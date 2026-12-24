@@ -21,22 +21,30 @@ module without a cycle.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import os
 import re
 import sys
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Concatenate, Final, Literal, ParamSpec, TypeVar
 
 import numpy as np
 
-from ._design_width import DesignWidth, design_width, design_width_reason
+from ._design_width import (
+    DesignWidth,
+    RegressionWidth,
+    design_width,
+    design_width_reason,
+    open_regressions,
+    regression_width_reason,
+)
 from ._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
     FEW_CLUSTER_THRESHOLD,
@@ -61,6 +69,9 @@ from .utils.text import distinct_texts
 if TYPE_CHECKING:
     from .inference import ParameterEstimate
     from .interventions.policy import _PolicyMap
+
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
 
 __all__ = [
     "ADAPTIVE_IN_SAMPLE_REASON",
@@ -239,6 +250,9 @@ class Support:
         measured on its own, such as a restricted mean or a ratio, is combined from these
         records and not from the checked ones (:func:`before_target_check`). Each later
         condition of the label, such as a truncated replay, applies to this record too.
+    width : WidthLayer or None
+        The wide regressions of a longitudinal estimate, which lie over the record and are no
+        part of it (:func:`with_width`). Two records that differ in this alone are equal.
     """
 
     label: SupportLabel
@@ -248,12 +262,126 @@ class Support:
     limits: tuple[str, ...] = ()
     derives: tuple[str, ...] = ()
     row_record: Support | None = field(default=None, repr=False)
+    width: WidthLayer | None = field(default=None, repr=False, compare=False)
+
+
+@dataclass(frozen=True)
+class WidthLayer:
+    """The width of the regressions behind a longitudinal estimate, over its support record.
+
+    A row can answer a wide regression for one kind of interval and not for another, and a
+    contrast, a restricted mean or a band is built later from the records of its inputs. So the
+    record keeps the ratios, and each step that rebuilds or combines records works on the record
+    without its width sentence and writes the width last, for the kind of the new estimate.
+
+    Parameters
+    ----------
+    ratios : tuple of RegressionWidth
+        Every ratio past its limit that the estimate reads, before any studied design.
+    kind : str
+        The :data:`Kind` the sentence was written for.
+    interval : str
+        The :data:`TargetInterval` the estimate shows, ``"point"`` for one that shows none.
+    base : Support or None
+        The record without the width sentence, or ``None`` when no sentence was written.
+    """
+
+    ratios: tuple[RegressionWidth, ...]
+    kind: Kind
+    interval: TargetInterval
+    base: Support | None = None
 
 
 #: The support of an estimate built outside a classified fit.
 UNCLASSIFIED: Final[Support] = Support(
     "experimental", "This estimate was built outside a classified fit."
 )
+
+
+def without_width(record: Support) -> Support:
+    """``record`` without the width of the regressions it reads, and with all else it states."""
+    layer = record.width
+    if layer is None:
+        return record
+    return replace(record, width=None) if layer.base is None else layer.base
+
+
+def with_width(
+    record: Support, ratios: Sequence[RegressionWidth], kind: Kind, interval: TargetInterval
+) -> Support:
+    """``record``, experimental when the estimate reads a regression too wide for its rows.
+
+    With :func:`without_width` it is the only function that writes the width of a longitudinal
+    estimate. A ratio that a studied design of the fit's row answers for this kind and interval is
+    left out, and the largest of the rest is named.
+
+    Parameters
+    ----------
+    record : Support
+        The record of the estimate, after every other condition.
+    ratios : sequence of RegressionWidth
+        The ratios past their limits that the estimate reads.
+    kind : str
+        The kind of the estimate.
+    interval : {"wald", "policy", "percentile", "bca", "point"}
+        The interval it shows. ``"point"`` keeps the ratios for a later estimate and writes
+        nothing.
+
+    Returns
+    -------
+    Support
+        ``record`` when there is no ratio. Otherwise a record that holds the ratios, with the
+        width sentence when one of them stays open.
+    """
+    record = without_width(record)
+    if not ratios:
+        return record
+    layer = WidthLayer(tuple(ratios), kind, interval)
+    unanswered = open_regressions(ratios, kind, interval)
+    if not unanswered:
+        return replace(record, width=layer)
+    sentence = regression_width_reason(unanswered, kind, interval)
+    kept = (
+        (sentence, *kept_conditions(record))
+        if record.label == "supported"
+        else (_joined_reasons([record.reason, sentence], [record]),)
+    )
+    return replace(
+        record,
+        label="experimental",
+        reason=" ".join(kept),
+        evidence=record.evidence if record.label == "experimental" else (),
+        derives=(),
+        width=replace(layer, base=record),
+    )
+
+
+def under_width(
+    step: Callable[Concatenate[Support, _P], Support],
+) -> Callable[Concatenate[Support, _P], Support]:
+    """A step that changes the record of one estimate, made to work beneath its width.
+
+    The step reads the record without its width, so a record that only its width made
+    experimental still gets the step's own check, and the width is written again last.
+    """
+
+    @functools.wraps(step)
+    def run(record: Support, /, *args: _P.args, **kwargs: _P.kwargs) -> Support:
+        layer = record.width
+        if layer is None:
+            return step(record, *args, **kwargs)
+        changed = step(without_width(record), *args, **kwargs)
+        return with_width(changed, layer.ratios, layer.kind, layer.interval)
+
+    return run
+
+
+def joint_ratios(records: Iterable[Support]) -> tuple[RegressionWidth, ...]:
+    """The wide regressions of several estimates, each once."""
+    return _unique(
+        item for record in records if record.width is not None for item in record.width.ratios
+    )
+
 
 #: A band configuration: the ``multiplier_kind`` that draws its critical value, the
 #: ``band_scale`` its limits are built on and the ``band_reference`` each band is calibrated on.
@@ -290,7 +418,7 @@ NO_ROW_DERIVED_REASON: Final[str] = (
 _TWO_ROWS_REASON: Final[str] = "This estimate combines estimates of two support rows."
 
 
-def _unique(items: Iterable[str]) -> tuple[str, ...]:
+def _unique(items: Iterable[_T]) -> tuple[_T, ...]:
     """The distinct items in first-seen order."""
     return tuple(dict.fromkeys(items))
 
@@ -390,6 +518,7 @@ def stated_support(support: Any) -> tuple[tuple[str, ...], str]:
     return apart, without_cluster_condition(support.reason)
 
 
+@under_width
 def with_cluster_condition(support: Support) -> Support:
     """``support`` with the cluster condition stated once, before a closing rate sentence."""
     if CLUSTER_POPULATION in support.reason:
@@ -417,6 +546,8 @@ def combine_support(
     kind: Kind | None = None,
     *,
     quantity: str | None = None,
+    interval: TargetInterval | None = None,
+    width_kind: Kind | None = None,
     arm_ratio: str | None = None,
 ) -> Support:
     """The support of an estimate built from several estimates.
@@ -440,6 +571,12 @@ def combine_support(
     quantity : str or None, default None
         What the new estimate is, when the caller knows it: ``"risk ratio"``. ``None`` for an
         arbitrary function of the inputs.
+    interval : {"wald", "policy", "percentile", "bca", "point"} or None, default None
+        The interval the new estimate shows, ``"point"`` when it shows none. The width of the
+        inputs' regressions is read for it (:func:`with_width`). Required with ``kind``.
+    width_kind : str or None, default None
+        The kind that the width is read for, when it is not ``kind``: a percentile restricted
+        mean checks its rows for ``"derived"`` and has a design of its own.
     arm_ratio : str or None, default None
         The ratio of two selected arm means, identified independently of the display name.
         The fitted route checks the direction and interval before granting support.
@@ -453,6 +590,8 @@ def combine_support(
     ------
     ValueError
         When ``supports`` is empty.
+    TypeError
+        When ``kind`` is given and ``interval`` is not.
 
     Examples
     --------
@@ -466,6 +605,20 @@ def combine_support(
     records = tuple(supports)
     if not records:
         raise ValueError("combine_support needs at least one Support")
+    if kind is not None and interval is None:
+        raise TypeError("combine_support needs interval= beside a kind")
+    return with_width(
+        _combined(tuple(without_width(record) for record in records), kind, quantity, arm_ratio),
+        joint_ratios(records),
+        width_kind or kind or "derived",
+        interval or "wald",
+    )
+
+
+def _combined(
+    records: tuple[Support, ...], kind: Kind | None, quantity: str | None, arm_ratio: str | None
+) -> Support:
+    """The combination of :func:`combine_support` over records without a width."""
     combined = _combine(records)
     if kind is None:
         return combined
@@ -5751,6 +5904,7 @@ def longitudinal_policy_maps(
     return _with_policy_maps(classification, reason)
 
 
+@under_width
 def experimental_for(support: Support, sentence: str) -> Support:
     """``support`` made experimental by one condition of the fit, found after classification.
 
@@ -5819,9 +5973,13 @@ def before_target_check(support: Support) -> Support:
     Returns
     -------
     Support
-        :attr:`Support.row_record`, or ``support`` when the target check did not change it.
+        :attr:`Support.row_record`, or ``support`` when the target check did not change it. It
+        holds the width of ``support`` for the next step, and no sentence of it.
     """
-    return support if support.row_record is None else support.row_record
+    record = without_width(support)
+    record = record if record.row_record is None else record.row_record
+    layer = support.width
+    return record if layer is None else replace(record, width=replace(layer, base=None))
 
 
 def kept_conditions(record: Support) -> tuple[str, ...]:
@@ -5841,6 +5999,7 @@ def kept_conditions(record: Support) -> tuple[str, ...]:
     return (*support_conditions(record.reason), *rate)
 
 
+@under_width
 def qualify_target(record: Support, target: Target | None, interval: TargetInterval) -> Support:
     """``record``, experimental when its row declares its targets and ``target`` is not one.
 
@@ -5891,6 +6050,7 @@ def _unmeasured(record: Support, reason: str) -> Support:
     )
 
 
+@under_width
 def _qualify_point(
     record: Support,
     row: SupportRow,
@@ -6168,6 +6328,7 @@ def _joined_phrases(texts: Sequence[str]) -> str:
     return _listed(texts) if len(texts) < 3 else f"{'; '.join(texts[:-1])}; and {texts[-1]}"
 
 
+@under_width
 def replay_support(support: Support, reason: str | None) -> Support:
     """The support of an estimate replayed at another bound, from the fitted estimate's.
 
@@ -6570,15 +6731,19 @@ def band_support(
                 )
     if kind == "band" and options[2] == "t" and shape != "plain":
         option_reasons.append(f"No band-t-reference cell measures a {shape} t band.")
-    if not option_reasons:
-        return combine_support([kind_support, *supports])
-    option_support = Support(
-        "experimental",
-        " ".join(option_reasons),
-        row=None if row is None else row.id,
-        limits=() if row is None else row.limits,
-    )
-    return combine_support([kind_support, option_support, *supports])
+    records = [kind_support, *supports]
+    if option_reasons:
+        records.insert(
+            1,
+            Support(
+                "experimental",
+                " ".join(option_reasons),
+                row=None if row is None else row.id,
+                limits=() if row is None else row.limits,
+            ),
+        )
+    shown = supplies_inference(status)
+    return combine_support(records, interval="wald" if shown else "point", width_kind=kind)
 
 
 def _option_text(option: BandOption) -> str:

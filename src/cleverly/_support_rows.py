@@ -19,8 +19,9 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Final, Literal
 
-from ._design_width import WidthUnit
+from ._design_width import StudiedDesign
 from ._reruns_pending import pending_limits
+from ._studied_widths import CONCENTRATED_LIMIT, LONGITUDINAL_DESIGNS, width_limits
 from ._support import (
     CLUSTER_COUNT,
     CLUSTER_SIZE,
@@ -3913,6 +3914,16 @@ def _cluster_limit_text(limit: tuple[float, float], count: int) -> str:
     )
 
 
+def _reads_events_in_sample(row: SupportRow) -> bool:
+    """Whether the row's intervals read the training residuals of a model of a binary outcome."""
+    key = row.key
+    return (
+        "in_sample" in key.splitting
+        and not {"ipw", "adaptive_iptw"} & {*key.engine}
+        and "binomial" in key.outcome
+    )
+
+
 def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     """Attach the shortfall, limit, ``t`` band and band-draw tables to their rows.
 
@@ -3922,7 +3933,8 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     :data:`STUDIED_POLICY_MAPS` and the cluster imbalance of each row of
     :data:`CLUSTER_LIMITS` and fewest clusters of :data:`CLUSTER_COUNTS`, which also join the
     row's key as the options ``cluster_size`` and ``cluster_count``. A
-    ``t`` band cell measured the band at :data:`DEFAULT_BAND_DRAWS` draws.
+    ``t`` band cell measured the band at :data:`DEFAULT_BAND_DRAWS` draws. An in-sample row of a
+    binary outcome takes :data:`~cleverly._studied_widths.CONCENTRATED_LIMIT`.
     """
     out = []
     for row in rows:
@@ -3937,6 +3949,7 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                     *MEASURED_LIMITS.get(row.id, ()),
                     *POLICY_NOTES.get(row.id, ()),
                     *ADAPTIVE_LEARNER_NOTES.get(row.id, ()),
+                    *((CONCENTRATED_LIMIT,) if _reads_events_in_sample(row) else ()),
                     *(
                         (
                             _SHIFT_PAIR_LIMITS.get(
@@ -10051,7 +10064,7 @@ STUDIED_PLANS: Final[Mapping[str, str]] = {
 
 
 def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
-    """Attach the measured targets and the studied plans to their rows."""
+    """Attach the measured targets, the studied plans and the studied widths to their rows."""
     measured = _measured_targets()
     bands = _measured_bands()
     return tuple(
@@ -10059,7 +10072,11 @@ def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
             row,
             targets=measured.get(row.id, row.targets),
             measured_bands=bands.get(row.id, ()),
-            limits=(*row.limits, *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ())),
+            limits=(
+                *row.limits,
+                *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ()),
+                *width_limits(row.id),
+            ),
         )
         for row in rows
     )
@@ -10111,6 +10128,15 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures how many columns an in-sample outcome regression may hold before the interval "
         "is too narrow. That ratio narrows the label of rows that other studies license, and the "
         "limits of T11.in_sample and T12 name its cells, so it licenses no estimate of its own."
+    ),
+    "in-sample-design-width-events": (
+        "The label reads its limit of one column per 12.5 effective events, not its cells. Other "
+        "studies license the settings it fits, so it licenses no estimate of its own."
+    ),
+    "in-sample-design-width-longitudinal": (
+        "The label reads its limits on the columns of each regression of a longitudinal fit, not "
+        "its cells. No row takes its cells as evidence, and a design that no row covers stays "
+        "experimental."
     ),
     "blip-projection-ladder": (
         "It reports the size ladder of the learned blip-projection cell N-sl at n = 1,000 and "
@@ -10563,6 +10589,8 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
 #: group (:mod:`cleverly._design_width`). It is a tolerance and not a theorem: the largest
 #: two-decimal ratio at which ``2 Phi(1.96 (1 - d/m)) - 1`` loses at most half a percentage point
 #: of coverage. It comes from that formula, not from where a study cell failed.
+#: A regression of a binary outcome keeps it also on four times its effective events, or non-events
+#: where those are fewer: one column for 12.5 of them.
 DESIGN_WIDTH_LIMIT: Final[float] = 0.02
 
 #: The most columns per cluster when treatment shares do not differ between clusters, beside
@@ -10576,11 +10604,16 @@ CLUSTER_WIDTH_CAP: Final[float] = 0.20
 #: ``clustered-few-cluster-tmle``. The 3 on 40 are ``whole_40`` of ``in-sample-design-width``,
 #: whose fits read ``T11.in_sample``. ``T12`` takes the same pair, because the width moves the
 #: standard error and not the reference: ``whole_80`` of that study is the same design at the
-#: fewest whole-treated clusters that read ``T12``, under its normal reference.
-STUDIED_DESIGNS: Final[Mapping[str, tuple[tuple[int, int, WidthUnit], ...]]] = MappingProxyType(
+#: fewest whole-treated clusters that read ``T12``, under its normal reference. Those of a
+#: longitudinal row are in :mod:`cleverly._studied_widths`.
+STUDIED_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingProxyType(
     {
-        "T11.in_sample": ((3, 40, "clusters"), (3, 10, "equal_clusters")),
-        "T12": ((3, 40, "clusters"),),
+        "T11.in_sample": (
+            StudiedDesign(3, 40, "clusters"),
+            StudiedDesign(3, 10, "equal_clusters"),
+        ),
+        "T12": (StudiedDesign(3, 40, "clusters"),),
+        **LONGITUDINAL_DESIGNS,
     }
 )
 

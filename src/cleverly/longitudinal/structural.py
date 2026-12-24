@@ -148,6 +148,7 @@ from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearner, resolve_learner
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
+from ..utils.frames import columns_of
 from ..utils.memory import check_max_memory_bytes
 from . import _memory_guard, _structural_memory
 from ._blip_features import (
@@ -5269,9 +5270,7 @@ class StructuralNestedMeanResult:
         for row, estimate in zip(rows, self.estimates.values(), strict=True):
             if "inference" in keys:
                 row.setdefault("inference", estimate.inference)
-        payload: dict[str, list[Any]] = {
-            key: [row.get(key, np.nan) for row in rows] for key in keys
-        }
+        payload = columns_of(rows)
         payload["kind"] = [self.kinds[name] for name in self.estimates]
         payload["model"] = [self.label for _ in self.estimates]
         payload.update(band_columns(self.simultaneous, list(self.estimates), "simultaneous"))

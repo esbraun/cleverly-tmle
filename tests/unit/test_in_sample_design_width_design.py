@@ -21,7 +21,7 @@ from scipy.special import expit
 from scipy.stats import betabinom, binom, norm
 
 from cleverly import _design_width, _support
-from cleverly._design_width import DesignWidth, design_width
+from cleverly._design_width import DesignWidth, StudiedDesign, design_width
 from cleverly._support_rows import (
     CLUSTER_WIDTH_CAP,
     DESIGN_WIDTH_LIMIT,
@@ -160,15 +160,16 @@ def at_least(name: str) -> float:
     return law.DESIGNS[name].columns / DESIGN_WIDTH_LIMIT
 
 
-#: The unit of the governing ratio, where it is not the rows of the regression.
+#: The unit of the governing ratio, where it is not the rows of the regression. A registered cell
+#: answers for the clusters of ``whole_40`` and ``whole_80``, so their events are the closest limit.
 UNITS = {
     "by_arm_2k": "arm_rows",
     "quadratic_4k": "arm_rows",
     "products_4k": "arm_rows",
     "rare_products": "arm_rows",
     "whole_200": "clusters",
-    "whole_80": "clusters",
-    "whole_40": "clusters",
+    "whole_80": "events",
+    "whole_40": "events",
     "whole_60": "clusters",
     "by_row_100": "equal_clusters",
     "site_100": "equal_clusters",
@@ -242,7 +243,7 @@ class TestTheWidths:
 
     def test_the_studied_pair_is_the_40_cluster_cell(self) -> None:
         design = law.AT_LIMIT["whole_40"]
-        pair = (design.columns, design.units, "clusters")
+        pair = StudiedDesign(design.columns, design.units, "clusters")
         assert pair in STUDIED_DESIGNS["T11.in_sample"]
         assert pair in STUDIED_DESIGNS["T12"]
         assert design.columns / design.units > DESIGN_WIDTH_LIMIT

@@ -30,6 +30,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
 import cleverly.validation._interpretation as interpretation
+from cleverly import _design_width
+from cleverly._support import Support
 from cleverly.sensitivity.missingness import (
     DEFAULT_TILT_GRID,
     TILT_INTERVAL_INSTRUMENT,
@@ -140,8 +142,8 @@ def test_each_study_fit_reads_its_interval_scope(scenario: str) -> None:
         for target in targets:
             assert fit_configuration(result, target).inference == "sparse_arm_plugin"
         result = _weighted_4k()
-    # These fits are inside the width limit, so each measured gamma keeps its licence whatever
-    # the estimate's own label.
+    # These fits are inside the width limit, or no wider than the study's own draws, so each
+    # measured gamma keeps its licence whatever the estimate's own label.
     tilt = missingness_tilt(result, study.GAMMAS)
     assert tilt.descriptive == ()
     assert [(name, gamma) for name, gamma, _ in tilt.readings] == list(_pairs(result, study.GAMMAS))
@@ -339,6 +341,71 @@ def test_dropping_the_width_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(interpretation, "_tilt_width", lambda support: None)
     gammas = (*BETWEEN, *study.GAMMAS)
     assert _descriptive_gammas(_width_fit("wide"), gammas) == set(BETWEEN)
+
+
+def test_the_study_ran_the_events_that_keep_the_licence() -> None:
+    """At least 99% of 2,000 of its draws hold the fewest events, and some are past the limit."""
+    columns, fewest = interpretation._TILT_STUDIED_EVENTS
+    counts = []
+    for replicate in range(2_000):
+        frame = study.draw_scenario(study.IN_SAMPLE, study.PRIMARY_N, replicate)[0]
+        counts.append(frame[frame["Y"].notna()].groupby(["A", "Y"]).size().min())
+    held = np.asarray(counts)
+    assert np.mean(held >= fewest) >= 0.99
+    assert 0.005 < np.mean(held < 12.5 * columns) < 0.03
+
+
+def _arm_events_text(columns: int, events: str) -> str:
+    return (
+        f"The outcome model fits {columns} columns to {events} effective events, or non-events if "
+        "fewer, in the treatment group with the fewest (0.1 per event)."
+    )
+
+
+@pytest.mark.parametrize(
+    ("columns", "events", "expected"),
+    [(3, "34", None), (3, "33.9", "wide"), (4, "40", "wide")],
+)
+def test_the_studied_events_answer_no_wider_fit(
+    columns: int, events: str, expected: str | None
+) -> None:
+    text = _arm_events_text(columns, events)
+    assert interpretation._tilt_width(Support("experimental", text)) == expected
+    # A sentence on another unit beside it is not answered, nor is a lower bound.
+    other = "The outcome model fits 3 columns to 100 effective rows."
+    assert interpretation._tilt_width(Support("experimental", f"{text} {other}")) == "wide"
+    least = text.replace("fits ", "fits at least ")
+    assert interpretation._tilt_width(Support("experimental", least)) == "wide"
+
+
+def test_a_second_ratio_past_its_limit_withdraws_the_licence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The label names the largest excess alone, so it says when another ratio is past too."""
+    frame = study.draw_scenario(study.LADDER, 1000, 0)[0]
+    own = _design_width.design_columns
+
+    def fit() -> Any:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return study.fit(frame, study.LADDER)
+
+    alone = fit()
+    reason = alone["ate"].support.reason
+    assert "to 37 effective events" in reason and "Another count" not in reason
+    assert missingness_tilt(alone, study.GAMMAS).descriptive == ()
+    # The same columns within an arm, and more over the whole model than its events allow.
+    pooled = int(frame["Y"].dropna().value_counts().min() / 12.5) + 1
+    monkeypatch.setattr(
+        _design_width,
+        "design_columns",
+        lambda *args, **kwargs: replace(own(*args, **kwargs), total=pooled),
+    )
+    wide = fit()
+    reason = wide["ate"].support.reason
+    assert "to 37 effective events" in reason
+    assert "Another count of the model is past its limit too." in reason
+    assert missingness_tilt(wide, study.GAMMAS).descriptive == _pairs(wide, study.GAMMAS)
 
 
 def test_the_width_withdraws_a_fit_with_another_reason_too() -> None:

@@ -256,6 +256,11 @@ a policy node through the branch code of its map, so a fit there with a `Scale`,
 declared `ModifiedPolicy` keeps its row and reads `experimental`, while a `Shift` with any cap
 keeps the label.
 
+A row's label also needs each model whose score enters the curve to be narrow for the rows that
+fitted it, and for a binary or categorical response for its rarest class
+([width of a longitudinal regression](inference.md#width-of-a-longitudinal-regression)). A rare
+covariate can therefore move the label of a common outcome.
+
 The study fits no survival outcome, no cluster, no weight, no declared mechanism and no
 `n_draws` above `10` for these rows. The rows are in `cleverly._support_rows`, and each has a case
 in `tests/studies/support_cases.py`.

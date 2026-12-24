@@ -595,6 +595,10 @@ class InteractionLogistic(BaseEstimator, ClassifierMixin):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """``(W1, W2, A, A W1)``, or the covariates alone."""
+        return 4 if columns == 3 else columns
+
     def _features(self, X: Any) -> np.ndarray:
         matrix = np.asarray(X, dtype=float)
         if matrix.shape[1] != 3:
@@ -620,6 +624,11 @@ class NoW2Logistic(InteractionLogistic):
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """``(W1, A)``."""
+        del columns
+        return 2
 
     def _features(self, X: Any) -> np.ndarray:
         return super()._features(X)[:, [0, 2]]

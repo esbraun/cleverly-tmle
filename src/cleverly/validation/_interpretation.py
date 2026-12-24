@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
-from .._design_width import states_unread_width, states_wide_design
+from .._design_width import states_unread_width, states_wide_design, wide_arm_events
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
 from .._summary import distinct_texts
@@ -3769,8 +3769,8 @@ TiltWidth = Literal["wide", "unread"]
 #: The same, as the clause that a sentence, a summary note and an assessment row print.
 TILT_WIDTH_CLAUSES: Final[Mapping[TiltWidth, str]] = {
     "wide": (
-        "the outcome model has too many columns for the rows or clusters it was both fitted and "
-        "evaluated on, which can make a tilted interval too narrow at every gamma"
+        "the outcome model has too many columns for the rows, clusters or events it was both "
+        "fitted and evaluated on, which can make a tilted interval too narrow at every gamma"
     ),
     "unread": (
         "the number of columns in the outcome model, which was fitted and evaluated on the same "
@@ -3785,15 +3785,30 @@ def _reads_supported(support: Any) -> bool:
     return getattr(support, "label", None) == "supported"
 
 
+#: The design past the limit on events that ``missingness-tilt-inference`` ran and passed at every
+#: measured gamma: the columns of the outcome model within an arm, and the fewest effective events,
+#: or non-events, of an arm. At least 99.5% of its 8,400 unweighted draws of 1,000 rows hold as
+#: many. A weighted fit takes the same floor. No other ratio of the study's model is past a limit,
+#: so a fit with a second one is not answered.
+_TILT_STUDIED_EVENTS: Final[tuple[int, float]] = (3, 34.0)
+
+
 def _tilt_width(support: Any) -> TiltWidth | None:
     """How a support label states an outcome model past the width limit, if it does.
 
-    A label that could not be read leaves the width unchecked.
+    A label that could not be read leaves the width unchecked. A width that the study of the
+    tilt ran counts as inside.
     """
     reason = getattr(support, "reason", None)
     if not isinstance(reason, str) or states_unread_width(reason):
         return "unread"
-    return "wide" if states_wide_design(reason) else None
+    if not states_wide_design(reason):
+        return None
+    most, fewest = _TILT_STUDIED_EVENTS
+    ran = wide_arm_events(reason)
+    if ran is not None and all(columns <= most and events >= fewest for columns, events in ran):
+        return None
+    return "wide"
 
 
 def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
@@ -3803,8 +3818,9 @@ def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
 
     *Width.* An in-sample outcome model with too many columns leaves training residuals that
     are too small, and the tilted influence curve reads them at every gamma as the estimate's
-    own curve does.  No cell measured such a fit, so a width past its limit, or one that could
-    not be checked, withdraws the license at every gamma, measured ones too.
+    own curve does.  A width past its limit, or one that could not be checked, therefore
+    withdraws the license at every gamma, measured ones too, unless the study of the tilt ran
+    that width (:data:`_TILT_STUDIED_EVENTS`).
 
     *Between the cells.* As gamma tends to zero the tilted interval tends to the estimate's own,
     for which the study of the tilt has no cell, so near zero the evidence is the estimate's

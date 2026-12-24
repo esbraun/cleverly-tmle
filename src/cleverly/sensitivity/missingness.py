@@ -59,7 +59,8 @@ sampling variability of a tilted estimate, and can understate it badly.  On an o
 (:mod:`cleverly.sensitivity._tilt_targeting`), and each row carries the estimate,
 standard error and interval of that targeted tilt.  A registered study measured those
 intervals at 95% and :math:`\gamma` = -1, 1 and 2, so a row outside that range, at another
-level, or beside an in-sample outcome model past the width limit reads descriptive
+level, or beside an in-sample outcome model past the width limit and wider than
+the study ran reads descriptive
 (:func:`missingness_tilt`).  A regime mean, an MSM coefficient,
 and every parameter of a fit the targeted tilt excludes keep the plug-in point, and
 report the MAR standard error on its inference scale, centred on the tilted point, under
