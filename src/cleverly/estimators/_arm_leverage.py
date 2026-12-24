@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
@@ -70,7 +70,9 @@ from ..targets.base import arm_alias, parameter_name, stratum_alias
 from ..utils.bounds import OutcomeScaler
 from ..utils.text import distinct_texts
 from ._nuisance import NuisanceEstimates, UnfittedPropensity
-from ._propensity_calibration import VarianceMechanism
+
+if TYPE_CHECKING:
+    from ._propensity_calibration import VarianceMechanism
 
 __all__ = [
     "CONCENTRATED_LEVERAGE_NOTE",
@@ -274,6 +276,32 @@ def _names(stem: str, arm: Any, versus: Any = None) -> tuple[str, ...]:
     )
 
 
+def _arm_block(
+    weights: FloatArray,
+    mask: BoolArray,
+    matrix: FloatArray,
+    j: int,
+    missingness: FloatArray | None = None,
+    numerator: FloatArray | None = None,
+) -> _Block:
+    """The inverse or odds weight in the order used by both calibration and arm counts."""
+    h = weights[mask] / matrix[mask, j]
+    if missingness is not None:
+        h = h / missingness[mask, j]
+    if numerator is not None:
+        h = h * numerator[mask]
+    return mask, h
+
+
+def _pooled_block(first: _Block, second: _Block) -> _Block:
+    """Scatter the two arms into input order before reducing their pooled label weight."""
+    mask = first[0] | second[0]
+    h = np.zeros(len(mask))
+    h[first[0]] = first[1]
+    h[second[0]] = second[1]
+    return mask, h[mask]
+
+
 def _estimand_blocks(
     data: CausalData,
     propensity: FloatArray,
@@ -300,13 +328,7 @@ def _estimand_blocks(
 
     def block(arm: float, matrix: FloatArray, numerator: FloatArray | None = None) -> _Block:
         mask = rows & observed & (treatment == arm)
-        j = column[arm]
-        h = weights[mask] / matrix[mask, j]
-        if missingness is not None:
-            h = h / missingness[mask, j]
-        if numerator is not None:
-            h = h * numerator[mask]
-        return mask, h
+        return _arm_block(weights, mask, matrix, column[arm], missingness, numerator)
 
     def flat(arm: float) -> _Block:
         mask = rows & observed & (treatment == arm)
@@ -314,13 +336,6 @@ def _estimand_blocks(
         if missingness is not None:
             h = h / missingness[mask, column[arm]]
         return mask, h
-
-    def pooled(first: _Block, second: _Block) -> _Block:
-        mask = first[0] | second[0]
-        h = np.zeros(data.n)
-        h[first[0]] = first[1]
-        h[second[0]] = second[1]
-        return mask, h[mask]
 
     label = data.arm_label
     arm_block = {arm: block(arm, propensity) for arm in column}
@@ -355,8 +370,8 @@ def _estimand_blocks(
         att = block(reference, conditional, conditional[:, column[arm]])
         atc = block(arm, conditional, conditional[:, column[reference]])
         # The development selection of the floor read the pooled label count.
-        att_label = pooled(flat(arm), att)
-        atc_label = pooled(flat(reference), atc)
+        att_label = _pooled_block(flat(arm), att)
+        atc_label = _pooled_block(flat(reference), atc)
         for name in _names("att", label(arm), label(reference)):
             out[name] = (
                 (
