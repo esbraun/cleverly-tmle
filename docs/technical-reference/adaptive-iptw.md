@@ -163,11 +163,13 @@ not read. `tests/unit/test_adaptive_iptw_fold_mechanism_cache.py` pins the slabs
 a reference that fits each ordered pair separately. The construction needs at least three folds,
 so a cross-fitted fit with `n_folds=2` is refused (R21).
 
-A drawn split in which two
-folds hold every trainable row of a class that an estimated factor needs is refused with a
+If two folds hold every trainable row of a class that an estimated factor needs, the fit raises
 `DataError` before any learner runs. The classes are each arm, both values of $\Delta$ and both
-values of $\Delta_A$, counted over the rows outside the pair. More folds do not help, so use more
-data or `cross_fit=False`. The X21 run-1 diagnosis
+values of $\Delta_A$, counted outside the pair. For a missing arm, the error names the treatment
+level as it appears in the data (`tests/unit/test_adaptive_iptw_untrainable.py`).
+More folds do not help, so use more data or `cross_fit=False`.
+
+The X21 run-1 diagnosis
 measured the pooled design that this replaced. On law WT at $n = 2{,}000$, its bias was about 0.4
 SD. That diagnosis is planning evidence outside the repository.
 `tests/unit/test_adaptive_iptw_foldwise.py` pins the construction.

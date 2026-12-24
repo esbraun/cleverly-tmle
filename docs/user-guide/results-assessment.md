@@ -63,7 +63,10 @@ in `point.support.reason` ([read the support label](reading-output.md#read-the-s
 When you export percentile bootstrap limits, keep `bootstrap_support` and
 `bootstrap_support_reason` with each row. In the same fit, the percentile interval for the
 average treatment effect can be supported while the intervals for the two arm means are
-experimental.
+experimental. If [DR-TMLE warns that a few people carry much of a group's
+weight](inference.md#treatment-groups-with-few-effective-rows), the bootstrap interval for
+that estimate also reads `experimental`. Its `bootstrap_support_reason` keeps the warning
+even when another reason applies.
 
 A fit that withholds its interval, such as a collaborative fit with the default `"greedy"` strategy,
 keeps its point estimate and refuses `std_error`, `ci` and `pvalue` with `CapabilityError`. The
