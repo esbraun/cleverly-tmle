@@ -2090,10 +2090,10 @@ Every row covers `TMLE` with an estimated mechanism, two arms, unweighted and un
 missing outcome, `targeting_scheme="pooled"` and the default settings. Here $p$ counts the
 adjustment columns. The bias of a cross-fitted end toward the estimate is of order $p/\sqrt{n}$
 standard errors, so a cap on $p/n$ alone would let it grow with $n$. At $n \ge 2{,}000$ the cap of
-0.05 implies $p/n \le 0.005$. The event floor is the smallest count of events, or of non-events, in either arm. An
-in-sample fit of a continuous outcome has no row, because its limits cover too little in moderate
-samples. At zero strength the limits are the estimate's own interval, so a limit whose estimate is
-not `supported` stays unlicensed under these rows too.
+0.05 implies $p/n \le 0.005$. The event floor is the smallest count of events, or of non-events, in either arm.
+At zero strength the limits are the estimate's own interval, so a limit whose estimate is not
+`supported` stays unlicensed under these rows too. An in-sample fit of a continuous outcome has no
+row for that reason.
 `tests/unit/test_ovb_limit_plain_registry.py` and `tests/unit/test_ovb_limit_plugin_registry.py`
 check each row against fits of its cells, with a control for each keyed axis.
 
