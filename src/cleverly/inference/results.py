@@ -919,7 +919,7 @@ def _decided(
     if own is None:
         return status, minimum_reference_df(inputs), fields, support
     if own.withheld is not None:
-        return own.withheld, None, own.fields, support
+        return own.withheld, None, {**own.fields, "design_status": status}, support
     if own.note is not None:
         status = precedent_status((status, SPARSE_ARM_STATUS))
         support = experimental_for(support, own.note)
@@ -933,18 +933,14 @@ def _status_before_deciding(
 
     A projection coefficient that too few units decide is withheld, but a combination of it can
     rest on many: two levels coded against a thin reference level have a dense difference.  So
-    that status is read again for the combination (:func:`derived_deciding`), and here the
-    status of the other inputs stands for the fit's.
+    that status is read again for the combination (:func:`derived_deciding`), and here each
+    withheld input gives the status it had before.
     """
     status = inference_status(estimates, chosen)
     inputs = [estimates[key] for key in chosen]
     if status != FEW_DECIDING_UNITS_STATUS or not all(item.deciding for item in inputs):
         return status
-    shown = [key for key in chosen if estimates[key].inference != FEW_DECIDING_UNITS_STATUS]
-    if shown:
-        return inference_status(estimates, shown)
-    # With few clusters the fit has a status of its own, which no input shows.
-    return "influence_curve" if all(item.design_df is None for item in inputs) else status
+    return precedent_status(item.design_status or item.inference for item in inputs)
 
 
 def smooth_contrast(
@@ -1336,6 +1332,7 @@ def transform_estimate(
         deciding=estimate.deciding,
         deciding_df=estimate.deciding_df,
         design_df=estimate.design_df,
+        design_status=estimate.design_status,
     )
 
 

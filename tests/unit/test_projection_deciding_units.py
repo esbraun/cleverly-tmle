@@ -21,6 +21,7 @@ from cleverly import CausalStudy, ConditionalContrast, PointTreatment
 from cleverly.bases import Linear, Modifiers
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.inference._projection_leverage import empty_cells
 from cleverly.inference.multiplier import simultaneous_bands
 from cleverly.msm import MSM, working_model_means
 
@@ -51,7 +52,8 @@ def fit(frame: Any, terms: Any = ("V", "X"), **settings: Any) -> Any:
             outcome="Y", treatment="A", adjustment=("W", *dict.fromkeys(("X", *terms))), **design
         ),
     )
-    contrast = ConditionalContrast(Modifiers(list(terms)), model=Linear(list(terms)))
+    scale = settings.pop("scale", "difference")
+    contrast = ConditionalContrast(Modifiers(list(terms)), model=Linear(list(terms)), scale=scale)
     options = {
         "outcome_learner": LinearRegression(),
         "treatment_learner": LogisticRegression(tol=1e-10, max_iter=1000),
@@ -98,10 +100,22 @@ def test_the_thin_coefficient_alone_reads_its_own_df(mixed: Any) -> None:
 @pytest.mark.usefixtures("first_order_projection")
 def test_the_correction_moves_only_the_thin_width(single: Any) -> None:
     plain = fit(draw())
-    ratio = {n: single.estimates[n].std_error / plain.estimates[n].std_error for n in (ONE, V, X)}
-    assert ratio[V] > 1.08
-    assert all(abs(ratio[name] - 1.0) < 0.015 for name in (ONE, X))
-    assert all(single.estimates[n].psi == plain.estimates[n].psi for n in ratio)
+    assert single.estimates[V].std_error > 1.08 * plain.estimates[V].std_error
+    assert all(single.estimates[n].psi == plain.estimates[n].psi for n in (ONE, V, X))
+
+
+def test_a_dense_width_moves_by_less_than_half_a_percent(
+    request: pytest.FixtureRequest,
+) -> None:
+    frame = draw(rows=2_000)
+    corrected = fit(frame)
+    request.getfixturevalue("first_order_projection")
+    plain = fit(frame)
+    for name in (ONE, X):
+        width, first = (
+            float(np.diff(fitted.estimates[name].ci)[0]) for fitted in (corrected, plain)
+        )
+        assert width != first and width == pytest.approx(first, rel=0.005)
 
 
 def test_a_contrast_a_point_and_a_hand_combination_agree(mixed: Any) -> None:
@@ -180,12 +194,20 @@ def test_a_dense_fit_keeps_its_band() -> None:
     assert all(estimate.stamped_df is None for estimate in result.estimates.values())
 
 
-@pytest.mark.parametrize("form", ["rows", "clusters", "rows, three splits"])
+@pytest.mark.parametrize(
+    "form",
+    ["rows", "clusters", "24 clusters", "rows, three splits", "24 clusters, three splits"],
+)
 @pytest.mark.parametrize("coding", ["level", "turned"])
 def test_a_level_of_one_unit_withholds_its_own_coefficient(form: str, coding: str) -> None:
     """One row or one cluster holds the level, whichever way the basis codes it."""
-    settings = dict(FORMS[form])
-    frame = draw((8, 9, 10, 11) if "cluster" in settings else (9,))
+    few = form.startswith("24")
+    settings = dict(FORMS[form.replace("24 ", "")])
+    size = ROWS // 24 if few else 4
+    frame = draw(
+        tuple(range(size)) if "cluster" in settings else (9,), rows=24 * size if few else ROWS
+    )
+    frame["C"] = np.arange(len(frame)) // size
     frame["U"] = 1.0 - 2.0 * frame["V"]
     column = "V" if coding == "level" else "U"
     result = fit(frame, (column, "X"), **settings)
@@ -210,7 +232,65 @@ def test_a_level_of_one_unit_withholds_its_own_coefficient(form: str, coding: st
     # The dense level's own effect is a contrast of two withheld inputs under that coding.
     if coding == "turned":
         dense = result.contrast(lambda t: t[0] + t[1], [ONE, lone.name])
-        assert dense.supplies_inference and dense.stamped_df is None
+        # On 24 clusters the contrast keeps the status and the t reference of the fit.
+        shown = result.estimates[X]
+        assert dense.supplies_inference and dense.inference == shown.inference
+        assert 21.5 < dense.stamped_df < 22.0 if few else dense.stamped_df is None
+        point = result.effect_curve().predict({column: [other], "X": [0.0]}, interval=True)
+        assert dense.ci == pytest.approx(
+            (point["ci_lower"].iloc[0], point["ci_upper"].iloc[0]), rel=2e-3
+        )
+
+
+EMPTY = {
+    "a continuous outcome": {},
+    "a yes/no outcome": {"binary": True},
+    "clusters": {"cluster": "C"},
+    "three splits": {"repeats": 3},
+    "in sample": {"cross_fit": False},
+    "a log ratio": {"binary": True, "scale": "log_ratio"},
+}
+
+
+@pytest.mark.parametrize("form", EMPTY)
+@pytest.mark.parametrize("treated", [0, 1, None])
+def test_an_empty_cell_of_a_saturated_projection_withholds_what_reads_it(
+    form: str, treated: int | None
+) -> None:
+    """Sixty rows hold the level.  With one arm among them nothing shows its fitted contrast."""
+    settings = dict(EMPTY[form])
+    frame = draw(tuple(range(60)), treated=treated)
+    if settings.pop("binary", False):
+        frame["Y"] = (frame["Y"] > 0.3).astype(float)
+        settings |= {"outcome_learner": LogisticRegression(), "q_bounds": None}
+    prefix = "log_crr_projection" if "scale" in settings else "cate_projection"
+    result = fit(frame, ("V",), **settings)
+    one, level = (result.estimates[f"{prefix}[{term}]"] for term in ("(intercept)", "V"))
+    assert one.supplies_inference and np.isfinite(level.psi)
+    if treated is None:
+        assert level.supplies_inference
+        return
+    assert level.inference == "few_deciding_units_plugin"
+    read = result.effect_curve().model.references({"V": [0.0, 1.0]})
+    assert read.withheld.tolist() == [False, True]
+    with pytest.raises(CapabilityError):
+        result.heterogeneity_test()
+
+
+def test_the_empty_cell_check_needs_a_saturated_basis() -> None:
+    basis = np.array([[1.0, 0.0], [1.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
+    positive, pair = np.ones(4, dtype=bool), (0.0, 1.0)
+    full = np.array([0.0, 0.0, 1.0, 1.0])
+    assert empty_cells(basis, positive, full, pair) == ()
+    ((part, whole),) = empty_cells(basis, positive, np.array([0.0, np.nan, 1.0, 1.0]), pair)
+    # The intercept reads the first level alone, and the slope is the second less the first.
+    assert part == pytest.approx(np.diag([0.0, 1.0]))
+    assert whole == pytest.approx(np.array([[1.0, -1.0], [-1.0, 2.0]]))
+    # A row of a third arm does not fill a cell, and a row of weight 0 defines none.
+    assert empty_cells(basis, positive, np.array([0.0, 2.0, 1.0, 1.0]), pair)
+    assert empty_cells(basis, np.array([True, False, True, False]), full, pair) == ()
+    trend = np.column_stack([np.ones(3), np.arange(3.0)])
+    assert empty_cells(trend, np.ones(3, dtype=bool), np.zeros(3), pair) == ()
 
 
 def working_model(frame: Any, **settings: Any) -> Any:

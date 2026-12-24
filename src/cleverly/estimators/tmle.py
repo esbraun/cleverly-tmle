@@ -221,7 +221,7 @@ from ..fluctuation.submodel import (
     stratify,
     stratify_columns,
 )
-from ..inference._projection_leverage import PointLeverage
+from ..inference._projection_leverage import PointLeverage, distinct_rows
 from ..inference.bootstrap import Resampling, run_bootstrap
 from ..inference.cluster import (
     EffectiveClusters,
@@ -11895,7 +11895,7 @@ def _coefficients_on_constant_cells(
     # loop below could only end in the empty answer. Leaving as soon as the scan finds one
     # pattern too many skips the rest of the scan and the cell loop, which is quadratic for
     # a continuous modifier.
-    found = _distinct_rows(design, weights, source, limit=terms if contrast is not None else None)
+    found = distinct_rows(design, weights, source, limit=terms if contrast is not None else None)
     if found is None:
         return frozenset()
     first, label = found
@@ -11932,62 +11932,6 @@ def _coefficients_on_constant_cells(
     reads = np.abs(inverse) > 1e-10 * np.abs(inverse).max()
     hit = np.asarray(flags, dtype=bool)
     return frozenset(float(j) for j in range(terms) if bool(np.any(reads[j] & hit)))
-
-
-#: Rows per block of the pattern scan: a block's signature copy stays a few MiB.
-_PATTERN_BLOCK = 4096
-
-
-def _distinct_rows(
-    design: FloatArray,
-    weights: FloatArray | None,
-    source: IntArray,
-    *,
-    limit: int | None,
-) -> tuple[IntArray, IntArray] | None:
-    """The distinct modifier patterns of the rows ``source``, scanned a block at a time.
-
-    A row's pattern is its row of ``design`` (flattened over the arms) and, for a working
-    model, its row of ``weights``. The values are finite (both designs are validated so)
-    and compared as numbers, so ``-0.0`` equals ``0.0``, as :func:`numpy.unique` compares
-    them. The scan never copies the whole design
-    (X159-F5): it holds one block and one key per pattern.
-
-    Parameters
-    ----------
-    design : ndarray
-        ``(n, p)`` projection basis or ``(n, K, p)`` working-model design.
-    weights : ndarray or None
-        ``(n, K)`` working-model weights, or ``None`` for a projection.
-    source : ndarray
-        ``(m,)`` the design rows to scan, in order.
-    limit : int or None
-        Return ``None`` as soon as more than ``limit`` patterns are found.
-
-    Returns
-    -------
-    tuple of ndarray, or None
-        ``first``, the position in ``source`` of each pattern's first row in the order found,
-        and ``label``, the pattern of each position; ``None`` past ``limit``.
-    """
-    seen: dict[bytes, int] = {}
-    first: list[int] = []
-    label = np.empty(source.size, dtype=np.intp)
-    for start in range(0, source.size, _PATTERN_BLOCK):
-        at = source[start : start + _PATTERN_BLOCK]
-        block = design[at].reshape(at.size, -1)
-        if weights is not None:
-            block = np.concatenate([block, weights[at]], axis=1)
-        # Adding 0.0 turns -0.0 into 0.0, so equal numbers give equal bytes.
-        block = np.ascontiguousarray(block + 0.0)
-        for offset, row in enumerate(block):
-            code = seen.setdefault(row.tobytes(), len(seen))
-            if code == len(first):
-                if limit is not None and code >= limit:
-                    return None
-                first.append(start + offset)
-            label[start + offset] = code
-    return np.asarray(first, dtype=np.intp), label
 
 
 def _pattern_has_constant_cell(

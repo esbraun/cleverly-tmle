@@ -4,11 +4,14 @@ The statistic :math:`T^2 = b^\top S^{-1} b` reads an estimated covariance :math:
 chi-square reference takes :math:`S` as known, which errs by more as the number ``q`` of terms
 grows, because the smallest directions of :math:`S` are the ones that inflate :math:`T^2`.
 
-Let :math:`\Gamma_g` be the working variance of unit :math:`g` for the tested terms and
-:math:`G_g = \Gamma^{-1/2} \Gamma_g \Gamma^{-1/2}`, so that :math:`\sum_g G_g = I`.  With unit
+Let :math:`\Gamma_g` be the working variance of unit :math:`g` for *all* the coefficients of the fit
+and :math:`G_g = \Gamma^{-1/2} \Gamma_g \Gamma^{-1/2}`, so that :math:`\sum_g G_g = I`.  With unit
 totals :math:`u_g \sim N(0, G_g)` and :math:`t = \sum_g u_g`, the corrected totals are
-:math:`(I - G_g)^{-1/2}(u_g - G_g t)`, and :math:`S` is the sum of their squares.  That
-:math:`S` does not depend on :math:`t`, so with :math:`w` uniform on the unit sphere
+:math:`(I - G_g)^{-1/2}(u_g - G_g t)`.  The tested terms are :math:`A t`, where :math:`A` has
+orthonormal rows, and :math:`S` is the sum of the squares of :math:`A` times the corrected totals.
+A coefficient that is fitted and not tested, such as the intercept, takes a share of every unit's
+residual, so the draws hold it too.  :math:`S` does not depend on :math:`t`, so with :math:`w`
+uniform on the unit sphere of the tested terms
 
 .. math::
 
@@ -62,6 +65,9 @@ BOUND_ERROR = 0.01
 #: The share of a direction that one unit holds above which the unit alone sets it.
 _ALONE = 1e-10
 
+#: The relative eigenvalue below which the working variance has no spread in a direction.
+_SINGULAR = 1e-12
+
 _SEED = 319
 
 
@@ -83,12 +89,14 @@ class _CovarianceLaw:
     Parameters
     ----------
     large : ndarray
-        The ``(K, q, q)`` matrices ``G_g`` of the units that are drawn.
+        The ``(K, r, r)`` matrices ``G_g`` of the units that are drawn.
     rest : ndarray
-        The ``(q, q)`` sum of the others.
+        The ``(r, r)`` sum of the others.
+    tested : ndarray
+        The ``(q, r)`` orthonormal rows ``A`` that give the tested terms.
     """
 
-    def __init__(self, large: FloatArray, rest: FloatArray) -> None:
+    def __init__(self, large: FloatArray, rest: FloatArray, tested: FloatArray) -> None:
         values, vectors = np.linalg.eigh(large)
         values = np.clip(values, 0.0, 1.0)
         turned = np.swapaxes(vectors, 1, 2)
@@ -96,10 +104,11 @@ class _CovarianceLaw:
         # A direction that a unit alone sets has a fitted total of 0, and no factor revives it.
         lift = np.where(left > _ALONE, 1.0 / np.sqrt(np.maximum(left, _ALONE)), 0.0)
         self._large = large
-        self._rest = rest
+        self._tested = tested
+        self._rest = tested @ rest @ tested.T
         self._root = (vectors * np.sqrt(values)[:, None, :]) @ turned
-        self._lift = (vectors * lift[:, None, :]) @ turned
-        # Every tested term can rest on the drawn units, so this root is semidefinite only.
+        self._lift = (vectors * lift[:, None, :]) @ turned @ tested.T
+        # Every term can rest on the drawn units, so this root is semidefinite only.
         self._rest_root = _semidefinite_root(rest)
         self._generator = np.random.default_rng(_SEED)
         count, size = large.shape[0], rest.shape[0]
@@ -108,13 +117,13 @@ class _CovarianceLaw:
 
     def averages(self, statistic: float, draws: int) -> FloatArray:
         """For each of ``draws`` new matrices, the mean chi-square tail over its directions."""
-        size = self._rest.shape[0]
+        size, width = self._tested.shape
         out = []
         for start in range(0, draws, self._block):
             count = min(self._block, draws - start)
             normal = self._generator.normal
-            totals = normal(size=(self._large.shape[0], count, size)) @ self._root
-            whole = totals.sum(axis=0) + normal(size=(count, size)) @ self._rest_root
+            totals = normal(size=(self._large.shape[0], count, width)) @ self._root
+            whole = totals.sum(axis=0) + normal(size=(count, width)) @ self._rest_root
             lifted = (totals - whole @ self._large) @ self._lift
             covariance = self._rest + lifted.transpose(1, 2, 0) @ lifted.transpose(1, 0, 2)
             values, vectors = np.linalg.eigh(covariance)
@@ -158,22 +167,44 @@ def _upper_bound(averages: FloatArray) -> float:
     return min(bound, 1.0)
 
 
-def _whitened(design: DecidingDesign, coefficients: FloatArray) -> tuple[FloatArray, BoolArray]:
-    """The map to terms whose working variance is ``I``, and the units large enough to draw.
+def _whitened(
+    design: DecidingDesign, coefficients: FloatArray
+) -> tuple[FloatArray, FloatArray, BoolArray]:
+    """The maps to whitened terms, and the units large enough to draw.
+
+    Returns
+    -------
+    tuple of ndarray
+        The ``(r, p)`` map from the coefficients of the fit to ``r`` terms whose working variance is
+        ``I``, the ``(q, r)`` orthonormal rows that give the tested terms from them, and whether
+        each unit has a trace above :data:`SMALL_UNIT` in the tested terms.
 
     Raises
     ------
     numpy.linalg.LinAlgError
-        When the working variance of the terms is singular.
+        When the working variance of the tested terms is singular.
     """
     units = design.units
-    total = coefficients @ units.total() @ coefficients.T
-    scale = np.sqrt(np.diag(total))
-    if not np.all(scale > 0.0):
+    total = units.total()
+    scale = np.sqrt(np.clip(np.diag(total), 0.0, None))
+    held = scale > 0.0
+    scale = np.where(held, scale, 1.0)
+    values, vectors = np.linalg.eigh(total / np.outer(scale, scale))
+    # A fitted direction without variance moves nothing, and the tested terms may not need it.
+    kept = values > _SINGULAR * values[-1]
+    root = np.sqrt(values[kept])
+    white = (vectors[:, kept] / root).T / scale
+    back = coefficients @ (scale[:, None] * vectors[:, kept] * root)
+    spread = np.sqrt(np.sum(back**2, axis=1))
+    if not np.all(spread > 0.0):
         raise np.linalg.LinAlgError("a tested term has no working variance")
-    inverse = np.linalg.inv(np.linalg.cholesky(total / np.outer(scale, scale)))
-    white = np.asarray((inverse / scale) @ coefficients, dtype=float)
-    return white, np.asarray(units.quadratic(white).sum(axis=1) > SMALL_UNIT, dtype=bool)
+    back = back / spread[:, None]
+    shared = back @ back.T
+    if np.linalg.eigvalsh(shared)[0] <= _SINGULAR:
+        raise np.linalg.LinAlgError("the tested terms repeat one another")
+    tested = np.linalg.solve(np.linalg.cholesky(shared), back)
+    sizes = units.quadratic(tested @ white).sum(axis=1)
+    return white, np.asarray(tested, dtype=float), np.asarray(sizes > SMALL_UNIT, dtype=bool)
 
 
 def joint_p_value(
@@ -203,11 +234,11 @@ def joint_p_value(
     """
     size = coefficients.shape[0]
     plain = float(chi2.sf(statistic, size))
-    white, drawn = _whitened(design, coefficients)
+    white, tested, drawn = _whitened(design, coefficients)
     if math.isnan(statistic) or not drawn.any():
         return JointPValue(plain, False)
     large = white @ design.units.matrices(np.flatnonzero(drawn)) @ white.T
-    law = _CovarianceLaw(large, np.eye(size) - large.sum(axis=0))
+    law = _CovarianceLaw(large, np.eye(white.shape[0]) - large.sum(axis=0), tested)
     draws = DRAWS_FEW_UNITS if large.shape[0] <= FEW_UNITS else DRAWS_MANY_UNITS
     averages = law.averages(statistic, draws)
     for _ in range(DOUBLINGS):

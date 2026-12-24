@@ -101,6 +101,7 @@ from ._projection_leverage import (
     ScorePiece,
     combine,
     correct,
+    empty_cells,
     pooled_covariance,
     sparse_rows_note,
     working_model_piece,
@@ -1056,7 +1057,13 @@ def _with_deciding_rows(estimate: ParameterEstimate) -> ParameterEstimate:
         return estimate
     withheld, df = deciding_reference(estimate.deciding)
     if withheld is not None:
-        return replace(estimate, inference=withheld, reference_df=None, deciding_df=None)
+        return replace(
+            estimate,
+            inference=withheld,
+            design_status=estimate.inference,
+            reference_df=None,
+            deciding_df=None,
+        )
     return estimate if df == estimate.deciding_df else replace(estimate, deciding_df=df)
 
 
@@ -1247,9 +1254,10 @@ def restamp_cluster_reference(
         status = _own_cluster_status(
             estimate.inference, effective, minimum if own_floor is None else own_floor
         )
-        if supplies_inference(status):
-            status = reference.withheld_status(name) or status
         changes: dict[str, Any] = {}
+        withheld = reference.withheld_status(name)
+        if withheld is not None and supplies_inference(status):
+            changes["design_status"], status = status, withheld
         if estimate.deciding:
             changes["design_df"] = reference.design_df(name, curve if own_rows else None, effective)
         if status != estimate.inference:
@@ -1352,6 +1360,7 @@ def stamp_inference(
                 changes["design_df"] = reference.design_df(name, read)
             withheld = reference.withheld_status(name)
             if withheld is not None:
+                changes["design_status"] = changes.get("inference", estimate.inference)
                 changes.update(inference=withheld, reference_df=None)
             else:
                 changes["reference_df"] = reference.reference_df(name, read)
@@ -2373,6 +2382,9 @@ class ParameterEstimate:
         On a clustered estimate with a :attr:`deciding` record, the degrees of freedom that the
         counts of the fit give, before the clusters that decide it lower them. A joint test
         reads it. ``None`` when no few-cluster rule applies.
+    design_status : str or None
+        On an estimate that too few units decide, the :attr:`inference` it had before that rule
+        withheld it. A contrast that more units decide reads it. ``None`` on every other estimate.
 
     Attributes
     ----------
@@ -2498,6 +2510,7 @@ class ParameterEstimate:
     deciding: tuple[DecidingCombination, ...] = field(default=(), compare=False, repr=False)
     deciding_df: float | None = None
     design_df: float | None = None
+    design_status: InferenceStatus | None = None
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
@@ -4741,6 +4754,9 @@ def with_precedent_status(
                 report[name] = replace(
                     estimate,
                     inference=stamp,
+                    design_status=estimate.inference
+                    if stamp == FEW_DECIDING_UNITS_STATUS
+                    else estimate.design_status,
                     reference_df=estimate.reference_df if supplies_inference(stamp) else None,
                     deciding_df=estimate.deciding_df if supplies_inference(stamp) else None,
                     support=support,
@@ -5049,6 +5065,11 @@ def median_estimates(
             design_df=min(
                 (part.design_df for part in parts if part.design_df is not None), default=None
             ),
+            design_status=precedent_status(
+                part.design_status or "influence_curve" for part in parts
+            )
+            if undecided
+            else None,
             support=parts[0].support,
             bounds=parts[0].bounds,
             outcome_family=parts[0].outcome_family,
@@ -6221,6 +6242,7 @@ def _corrected_coefficients(
     jacobian: FloatArray,
     leverage: PointLeverage,
     fixed: FloatArray | None = None,
+    unread: tuple[tuple[FloatArray, FloatArray], ...] = (),
 ) -> dict[float, ArmMean]:
     """The coefficients with their corrected curves and what decides each of them.
 
@@ -6236,6 +6258,9 @@ def _corrected_coefficients(
         fixed=fixed,
         cross_fitted=leverage.cross_fitted,
     )
+    design = corrected.design
+    if unread:
+        design = replace(design, unread=(*design.unread, *unread))
     added = corrected.curve.mean(axis=0) - first_order.mean(axis=0)
     unit = np.eye(beta.size)
     return {
@@ -6243,7 +6268,7 @@ def _corrected_coefficients(
             float(beta[j]),
             np.ascontiguousarray(corrected.curve[:, j]),
             float(offsets[j] + added[j]),
-            DecidingCombination(corrected.design, unit[j]),
+            DecidingCombination(design, unit[j]),
         )
         for j in range(beta.size)
     }
@@ -6263,6 +6288,7 @@ def effect_modification_coefficients(
     observed: BoolArray | None = None,
     corrections: Mapping[float, FloatArray] | None = None,
     leverage: PointLeverage | None = None,
+    treatment: FloatArray | None = None,
 ) -> dict[float, ArmMean]:
     r"""A conditional contrast's projection coefficients and their influence curves.
 
@@ -6324,6 +6350,9 @@ def effect_modification_coefficients(
     leverage : PointLeverage or None
         How the fluctuation was solved.  Given, the curves carry the leverage correction of
         :mod:`cleverly.inference._projection_leverage`; the ``corrections`` stay as they are.
+    treatment : ndarray or None
+        ``(n,)`` treatment codes.  Given with ``leverage``, a coefficient of a saturated basis
+        that reads a cell with no row of a contrasted arm has no interval.
 
     Returns
     -------
@@ -6414,8 +6443,14 @@ def effect_modification_coefficients(
     if correction_pair is not None:
         reduced = scaler.unscale_influence(correction_pair[0] - correction_pair[1])
         fixed = np.linalg.solve(fit.jacobian, (-w[:, None] * reduced).T).T
+    unread: tuple[tuple[FloatArray, FloatArray], ...] = ()
+    if treatment is not None:
+        informs = w > 0.0
+        if observed is not None:
+            informs = informs & np.asarray(observed, dtype=bool)
+        unread = empty_cells(phi, w > 0.0, np.where(informs, treatment, np.nan), model.pair)
     return _corrected_coefficients(
-        beta, influence, np.zeros(model.n_terms), pieces, fit.jacobian, leverage, fixed
+        beta, influence, np.zeros(model.n_terms), pieces, fit.jacobian, leverage, fixed, unread
     )
 
 

@@ -456,7 +456,7 @@ def test_the_longitudinal_warning_names_the_status_and_its_alternative(withheld:
     assert "constant_node" not in text and "horizons" not in text
 
 
-def test_an_unsolved_node_score_keeps_the_label_of_few_rows(
+def test_an_unsolved_node_score_keeps_the_t_reference_of_each_estimate(
     thin: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The longitudinal fit stamps its estimates again once it has read its score equations."""
@@ -467,8 +467,10 @@ def test_an_unsolved_node_score_keeps_the_label_of_few_rows(
     row = next(row for row in registered_rows() if row.id == "G01")
     # About 31 rows decide this one: enough for no label, and it still reads a t reference.
     some = replace(thin.estimates[ONE], deciding_df=30.0)
-    pair = replace(thin.estimates[X], components=(thin.estimates[V], some))
-    given = thin.estimates | {X: pair, ONE: some}
+    # A draw is not labelled for its few rows yet: the report is, after the median.
+    own = replace(thin.estimates[V], inference="influence_curve")
+    pair = replace(thin.estimates[X], components=(own, some))
+    given = thin.estimates | {X: pair, ONE: some, V: own}
     _, _, stamped = module._with_score_verdict(
         Classification(row.key, row=row), "tmle", None, None, None, (), given, policy=False
     )
@@ -476,7 +478,6 @@ def test_an_unsolved_node_score_keeps_the_label_of_few_rows(
     for name, estimate in [*stamped.items(), *parts.items()]:
         reason = estimate.support.reason
         assert "A score is unsolved." in reason
-        assert ("Few rows decide" in reason) == (name == V)
         assert ("Student t" in reason) == (name != X)
         assert "inverse-propensity" not in reason
 

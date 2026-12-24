@@ -658,6 +658,7 @@ class TargetContext:
                 self.observed,
                 self.corrections,
                 leverage=self.leverage,
+                treatment=self.treatment,
             )
         if self.msm_design is not None:
             assert self.msm_weights is not None

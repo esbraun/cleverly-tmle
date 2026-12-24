@@ -439,3 +439,62 @@ def test_a_contrast_across_causes_reads_the_joint_piece(monkeypatch: pytest.Monk
         patch.setattr(hazard_module, "working_model_piece", apart)
         separate, _ = deciding()
     assert abs(separate / joint - 1.0) > 1e-3
+
+
+def test_three_draws_of_an_unsolved_score_report_one_label_of_few_rows() -> None:
+    """The rows that decide a coefficient differ by draw, and the median reads the fewest.
+
+    A step bound of ``1e-4`` leaves the scores unsolved, so every draw is stamped again.
+    """
+    rng = np.random.default_rng(0)
+    n = 600
+    w, v = rng.normal(size=n), np.zeros(n)
+    v[rng.choice(n, 36, replace=False)] = 1.0
+    a1 = (rng.random(n) < expit(0.3 * w)).astype(float)
+    c1 = (rng.random(n) < expit(2.5 + 0.3 * w)).astype(float)
+    l2 = 0.5 * w + 0.4 * a1 + rng.normal(size=n)
+    a2 = (rng.random(n) < expit(0.3 * l2)).astype(float)
+    c2 = c1 * (rng.random(n) < expit(2.5 + 0.3 * l2))
+    y = (rng.random(n) < expit(0.4 * (w + l2 + a2) + 0.5 * (a1 + v - 1.0))).astype(float)
+    frame = pd.DataFrame({"W": w, "V": v, "A1": a1, "C1": c1, "L2": l2, "A2": a2, "C2": c2, "Y": y})
+    frame.loc[c1 == 0.0, ["L2", "A2"]] = np.nan
+    frame.loc[c2 == 0.0, "Y"] = np.nan
+
+    def design(label: Any, horizon: Any, history: Any) -> np.ndarray:
+        level = np.asarray(history["V"], dtype=float)
+        return np.column_stack([np.ones(level.size), np.full(level.size, label == "always"), level])
+
+    model = MSM(
+        design=design,
+        terms=("1", "always", "V"),
+        weights=lambda label, horizon, history: np.ones(len(history)),
+        design_kind="known",
+        weights_kind="known",
+    )
+    fitted = LTMLE(
+        {"always": 1, "never": 0},
+        msm=model,
+        n_folds=5,
+        repeats=3,
+        step_bound=1e-4,
+        random_state=1,
+        simultaneous=False,
+        outcome_learner=LogisticRegression(),
+        pseudo_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        censoring_learner=LogisticRegression(),
+    ).fit(
+        frame,
+        outcome="Y",
+        treatment=["A1", "A2"],
+        baseline=["W", "V"],
+        time_varying=[[], ["L2"]],
+        censoring=["C1", "C2"],
+    )
+    thin = fitted.estimates["msm_regimen[V]"]
+    counts = [draw.estimates[thin.name].deciding[0].deciding_df for draw in fitted.repeats]
+    assert len({round(count, 1) for count in counts}) == 3
+    assert thin.stamped_df == pytest.approx(min(counts))
+    assert thin.inference == "sparse_arm_plugin"
+    assert "Targeting did not solve" in thin.support.reason
+    assert thin.support.reason.count("Few rows decide") == 1

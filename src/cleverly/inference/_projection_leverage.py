@@ -69,6 +69,8 @@ __all__ = [
     "combine",
     "correct",
     "correct_working_model",
+    "distinct_rows",
+    "empty_cells",
     "first_order_curve",
     "pooled_covariance",
     "sparse_rows_note",
@@ -411,7 +413,8 @@ class DecidingDesign:
         sets.
     unread : tuple of (ndarray, ndarray), default ()
         For each piece whose equations no row sets in some direction, the quadratic form of the
-        part a combination reads there and the form of the whole.
+        part a combination reads there and the form of the whole.  :func:`empty_cells` adds the
+        cells of a projection that no row of an arm is in.
     cross_fitted : bool, default True
         Whether the outcome regression is out of fold, which sets the floor of the row count.
     """
@@ -1186,6 +1189,106 @@ def correct(
             by_unit.add(np.arange(by_unit.count), sums[:, :, None] * sums[:, None, :])
     lost = tuple(form for form in (own_lost, taken_lost) if np.any(form))
     return Corrected(curve, DecidingDesign(by_unit, by_row, lost, tuple(unread), cross_fitted))
+
+
+#: Rows per block of the pattern scan: a block's signature copy stays a few MiB.
+_PATTERN_BLOCK = 4096
+
+
+def distinct_rows(
+    design: FloatArray,
+    weights: FloatArray | None,
+    source: IntArray,
+    *,
+    limit: int | None,
+) -> tuple[IntArray, IntArray] | None:
+    """The distinct modifier patterns of the rows ``source``, scanned a block at a time.
+
+    A row's pattern is its row of ``design`` (flattened over the arms) and, for a working
+    model, its row of ``weights``. The values are finite (both designs are validated so)
+    and compared as numbers, so ``-0.0`` equals ``0.0``, as :func:`numpy.unique` compares
+    them. The scan never copies the whole design
+    (X159-F5): it holds one block and one key per pattern.
+
+    Parameters
+    ----------
+    design : ndarray
+        ``(n, p)`` projection basis or ``(n, K, p)`` working-model design.
+    weights : ndarray or None
+        ``(n, K)`` working-model weights, or ``None`` for a projection.
+    source : ndarray
+        ``(m,)`` the design rows to scan, in order.
+    limit : int or None
+        Return ``None`` as soon as more than ``limit`` patterns are found.
+
+    Returns
+    -------
+    tuple of ndarray, or None
+        ``first``, the position in ``source`` of each pattern's first row in the order found,
+        and ``label``, the pattern of each position; ``None`` past ``limit``.
+    """
+    seen: dict[bytes, int] = {}
+    first: list[int] = []
+    label = np.empty(source.size, dtype=np.intp)
+    for start in range(0, source.size, _PATTERN_BLOCK):
+        at = source[start : start + _PATTERN_BLOCK]
+        block = design[at].reshape(at.size, -1)
+        if weights is not None:
+            block = np.concatenate([block, weights[at]], axis=1)
+        # Adding 0.0 turns -0.0 into 0.0, so equal numbers give equal bytes.
+        block = np.ascontiguousarray(block + 0.0)
+        for offset, row in enumerate(block):
+            code = seen.setdefault(row.tobytes(), len(seen))
+            if code == len(first):
+                if limit is not None and code >= limit:
+                    return None
+                first.append(start + offset)
+            label[start + offset] = code
+    return np.asarray(first, dtype=np.intp), label
+
+
+def empty_cells(
+    basis: FloatArray, positive: BoolArray, received: FloatArray, pair: tuple[float, float]
+) -> tuple[tuple[FloatArray, FloatArray], ...]:
+    r"""What a combination of a saturated projection's coefficients reads from an empty cell.
+
+    A saturated basis has one modifier pattern a term, so with :math:`\Phi` its patterns the
+    coefficients are :math:`\Phi^{-1}` times one contrast a pattern.  The fluctuation pools the
+    two arms of a pattern in one equation.  Without a row of one arm it moves that arm's
+    predictions there by the other arm's residuals, and the curve holds no residual that shows
+    how far off they are.  A basis with fewer terms than patterns pools them and is not checked.
+
+    Parameters
+    ----------
+    basis : ndarray
+        The ``(n, p)`` basis.
+    positive : ndarray
+        ``(n,)`` booleans, the rows of positive weight, which define the patterns.
+    received : ndarray
+        ``(n,)`` treatment codes, ``nan`` on a row that shows no outcome.
+    pair : tuple of float
+        The codes of the two contrasted arms.
+
+    Returns
+    -------
+    tuple of (ndarray, ndarray)
+        One entry of :attr:`DecidingDesign.unread`, or none when every cell has a row.
+    """
+    rows = np.flatnonzero(positive)
+    found = distinct_rows(basis, None, rows, limit=basis.shape[1])
+    if found is None or found[0].size != basis.shape[1]:
+        return ()
+    first, pattern = found
+    seen = [np.bincount(pattern[received[rows] == arm], minlength=first.size) > 0 for arm in pair]
+    empty = ~np.logical_and(*seen)
+    if not empty.any():
+        return ()
+    try:
+        inverse = np.linalg.inv(basis[rows[first]])
+    except np.linalg.LinAlgError:
+        return ()
+    read = inverse[:, empty]
+    return ((read @ read.T, inverse @ inverse.T),)
 
 
 def first_order_curve(

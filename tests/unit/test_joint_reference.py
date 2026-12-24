@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
+from typing import Any
 from unittest.mock import patch
 
 import numpy as np
@@ -33,12 +34,20 @@ TOLERANCE = {0.05: 0.0075, 0.01: 0.0025}
 
 
 class Design:
-    """A finite design: terms, units and weights, with the shipped record and curves."""
+    """A finite design: terms, units and weights, with the shipped record and curves.
+
+    The first ``untested`` terms are fitted and left out of the joint statistic.
+    """
 
     def __init__(
-        self, terms: np.ndarray, unit: np.ndarray | None = None, weight: np.ndarray | None = None
+        self,
+        terms: np.ndarray,
+        unit: np.ndarray | None = None,
+        weight: np.ndarray | None = None,
+        untested: int = 0,
     ) -> None:
         n, q = terms.shape
+        self.tested = np.eye(q)[untested:]
         weight = np.ones(n) if weight is None else weight
         self.terms, self.weight, self.unit = terms, weight, unit
         self.bread = np.linalg.inv((weight[:, None] * terms).T @ terms)
@@ -77,16 +86,19 @@ class Design:
             score = errors @ (self.weight[:, None] * self.terms)
             units = np.tensordot(errors, self.maps, axes=(1, 2))
             covariance = np.einsum("mgp,mgq->mpq", units, units)
-            solved = np.linalg.solve(covariance, score[:, :, None])[:, :, 0]
-            out.append(np.einsum("mp,mp->m", score, solved))
+            # The tested coefficients: the pieces above load on the scores and not on them.
+            load = self.tested @ self.bread
+            read = score @ load.T
+            solved = np.linalg.solve(load @ covariance @ load.T, read[:, :, None])[:, :, 0]
+            out.append(np.einsum("mp,mp->m", read, solved))
         return np.concatenate(out)
 
     def critical(self, level: float) -> float:
         """The statistic whose shipped p-value is ``level``."""
-        q = self.terms.shape[1]
+        q, load = len(self.tested), self.tested @ self.bread
 
         def gap(statistic: float) -> float:
-            return math.log(joint_p_value(statistic, self.record, np.eye(q)).value / level)
+            return math.log(joint_p_value(statistic, self.record, load).value / level)
 
         # Secant steps on the log p-value, which is close to linear in the statistic's root.
         near = math.sqrt(stats.chi2.isf(level, q))
@@ -124,7 +136,21 @@ def clusters(
     return Design(x, unit, weight)
 
 
+def factor(count: int, levels: int, *, rows: int = 4) -> Design:
+    """An intercept that is not tested and a factor set by the unit, ``count / levels`` a level."""
+    unit = np.repeat(np.arange(count), rows)
+    held = unit % levels
+    blocks = [np.ones(unit.size), *(held == level for level in range(1, levels))]
+    terms = np.column_stack(blocks).astype(float)
+    return Design(terms, None if rows == 1 else unit, untested=1)
+
+
 SIZED = {
+    "40 clusters, a factor of 8 levels": lambda: factor(40, 8),
+    "40 clusters, a factor of 10 levels": lambda: factor(40, 10),
+    "60 clusters, a factor of 12 levels": lambda: factor(60, 12),
+    "a factor of three levels of four rows": lambda: factor(12, 3, rows=1),
+    "a factor of five levels of four rows": lambda: factor(20, 5, rows=1),
     "one thin term of five rows, 2 terms": lambda: thin_rows(5, 2, 1),
     "one thin term of five rows, 5 terms": lambda: thin_rows(5, 5, 1),
     "one thin term of five rows, 8 terms": lambda: thin_rows(5, 8, 1),
@@ -157,8 +183,24 @@ def test_the_reference_holds_its_size_where_the_chi_square_does_not(
     design, statistics = sized
     size = np.mean(statistics > design.critical(level))
     assert abs(size - level) <= TOLERANCE[level]
-    plain = np.mean(statistics > stats.chi2.isf(level, design.terms.shape[1]))
+    plain = np.mean(statistics > stats.chi2.isf(level, len(design.tested)))
     assert plain > level + TOLERANCE[level]
+
+
+def test_a_reference_of_the_tested_terms_alone_rejects_too_often(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The mutation: a law that leaves the fitted intercept out of the residuals."""
+    design = factor(40, 10)
+    statistics = design.statistics()
+    whitened = module._whitened
+
+    def reduced(*args: Any) -> Any:
+        white, tested, drawn = whitened(*args)
+        return tested @ white, np.eye(len(tested)), drawn
+
+    monkeypatch.setattr(module, "_whitened", reduced)
+    assert np.mean(statistics > design.critical(0.05)) > 0.05 + TOLERANCE[0.05]
 
 
 @pytest.mark.parametrize("name", WEIGHTED)
