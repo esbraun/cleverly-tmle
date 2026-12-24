@@ -42,7 +42,7 @@ UNPRINTED_DECIMALS: dict[str, str] = {
 #: Decimals a reading derives from a printed number: by "cell: literal", the code cell, the
 #: printed text, and the derivation (tests.unit.tutorial_semantics.derived_mismatches).
 DERIVED_DECIMALS = {
-    "refute-reading: 0.08": ("refute", "-0.0776", "magnitude"),
+    "refute-reading: 0.10": ("refute", "-0.0978", "magnitude"),
 }
 
 
