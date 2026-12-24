@@ -200,9 +200,10 @@ class MechanismFluctuation:
     score: FloatArray
     score_scale: FloatArray
     score_initial: FloatArray
-    #: Further mechanisms moved by the **same** tilt at the **same** ``epsilon``, in the
-    #: order they were passed as ``carry``, and truncated exactly when :attr:`propensity`
-    #: was.  Empty on every fit that did not ask for one.  :class:`~cleverly.DRTMLE` asks
+    #: Further mechanisms in carry order share the production coefficients.
+    #: For complete Q, each carry projects into its own frozen box and uses
+    #: the production block's segment fraction, even when production needed
+    #: no projection. Empty when unused. :class:`~cleverly.DRTMLE` asks
     #: for them with an ``evaluation=`` companion and with ``reduced_crossfit="foldwise"``.
     #: Nothing here reads them: they take the tilt and contribute nothing to it.
     carried: tuple[FloatArray, ...] = ()

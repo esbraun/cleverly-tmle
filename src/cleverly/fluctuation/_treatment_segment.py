@@ -251,7 +251,13 @@ def _audit(
     }
 
 
-def solve_segment(block: TreatmentBlock, free: TreatmentResult, box: TreatmentBox) -> SegmentResult:
+def solve_segment(
+    block: TreatmentBlock,
+    free: TreatmentResult,
+    box: TreatmentBox,
+    *,
+    diagnostics: _Detail | None = None,
+) -> SegmentResult:
     """Accept a certified free result or optimize toward its projected destination."""
     p, raw = block.p, free.prediction
     box.check(p)
@@ -268,7 +274,9 @@ def solve_segment(block: TreatmentBlock, free: TreatmentResult, box: TreatmentBo
     s = _interpolate(p, q, d, alpha)
     if alpha and np.array_equal(s, p):
         alpha, reason = 0.0, "rounded_identity"
-    checks = _audit(p, free.increment, raw, box, q, d, alpha, s)
+    # Publish checks as they become available, even if the final gate vetoes.
+    checks = {} if diagnostics is None else diagnostics
+    checks.update(_audit(p, free.increment, raw, box, q, d, alpha, s))
     if reason != "free":
         _recheck(derivative, s, alpha)
     checks.update(

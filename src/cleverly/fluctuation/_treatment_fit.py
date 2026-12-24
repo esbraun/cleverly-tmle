@@ -190,7 +190,22 @@ def _propose(
         stage = "finish"
         detail["proposal"] = tuple(map(float, epsilon))
         free = block.finish(epsilon, None)
-        detail.update(free.diagnostics)
+        # Only the proposal has a design certificate. Keep its likelihood
+        # under "free" so unavailable segment checks cannot inherit it.
+        for key in (
+            "rank",
+            "pivots",
+            "scales",
+            "condition",
+            "mass",
+            "threshold",
+            "gradient",
+            "updates",
+            "method",
+            "max_correction",
+            "min_margin",
+        ):
+            detail[key] = free.diagnostics[key]
         detail.update(
             free=free.diagnostics,
             free_certified=True,
@@ -331,10 +346,10 @@ def solve_treatment(
             )
         for code, rows, block, free, interval, detail in pending:
             try:
-                segment = solve_segment(block, free, interval)
+                segment = solve_segment(block, free, interval, diagnostics=detail)
                 if not math.isfinite(segment.objective):
                     raise ValueError("treatment segment objective unavailable")
-                detail.update(segment.diagnostics)
+
                 _contacts(segment.prediction, bounds, interval, detail)
                 detail.update(fraction=segment.alpha, segment_valid=True)
                 fractions[j, code], p[rows, j] = segment.alpha, segment.prediction
