@@ -64,7 +64,6 @@ control        what it changes                                         gate it m
 =============  ======================================================  ==================================
 ``former``     the rule this one replaced                              SE ratio, high, and jump
 ``plain``      no factor, and the reference and row counts alone       SE ratio and coverage, low
-``whole``      the factor on the whole variance                        SE ratio, high
 ``reference``  the reference and row counts alone                      coverage, low
 ``matched``    the Bell-McCaffrey degrees of freedom without those of  coverage, low
                the deciding clusters
@@ -73,12 +72,22 @@ control        what it changes                                         gate it m
 ``unlabelled`` the row-count label alone                               label
 =============  ======================================================  ==================================
 
+Three readings are published with no verdict, because the sizing pilot puts them within its error of
+their bar, where a control decides nothing: ``plain`` on ``site24``, ``arms`` on the ATT of ``site``
+(coverage 0.977, against 0.98) and ``whole``, the factor on the whole variance, on the arm means of
+``site24`` (SE ratio 1.066 to 1.069, against 1.07). The study does not separate the shipped rule from
+``whole``. The exact tests of ``tests/unit/test_cluster_form.py`` do.
+
+**Sizes.** A pilot of 20,000 fits a cell, on its own seeds, set them. With the pilot's own error in it, the
+misses of every gate but the expected red sum to 0.002, and the control passes to 0.001.
+
 **Expected red.** *below* on the ATT of ``site24``. With 24 clusters over half of the fits below the floor
 rest the reference arm on one cluster that holds over 87% of it. That cluster sets the arm's mean, so
 its residual is close to 0, the bound of 2 on the factor binds and the SE is about 0.86 of the SD. The
-gate stays. A red there is read under this diagnosis only if the ATE and the arm means pass the
-same gate, the shortfall sits in counts under 1.3, and the coverage over counts in [1.3, 2) has a lower
-end of at least 0.935 (``counts.csv``). A clustered ATT is experimental whatever this study reads.
+gate stays. In the pilot that coverage is 0.935, so the gate passes with probability 0.11. A red there is
+read under this diagnosis only if the ATE and the arm means pass the same gate, the shortfall sits in
+counts under 1.3, and the coverage over counts in [1.3, 2) has a lower end of at least 0.935
+(``counts.csv``). A clustered ATT is experimental whatever this study reads.
 
 **Red reading,** declared before the run. *se_ratio* low on ``siteu`` alone: the working covariance
 misstates the correlation inside a cluster. Low elsewhere: the factor. High on ``fold15`` alone: the
@@ -327,19 +336,21 @@ _SITES: Final = ("site", "siteu", "site24")
 CONTROLS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
     "former": dict.fromkeys(_SITES, ESTIMATES),
     "plain": {"site": ESTIMATES, "siteu": ESTIMATES},
-    "whole": {"site24": ("ey1", "ey0")},
     "reference": {"site": ("att",), "siteu": ("att", "ey1")},
     "matched": {"siteu": ("att",)},
-    "arms": dict.fromkeys(_SITES, ("ate", "att")),
+    "arms": {"site": ("ate",), "siteu": ("ate", "att"), "site24": ("ate", "att")},
     "half": {"siteu": ("ate",), "site24": ("ate",)},
 }
-#: The control that is also reported, with no verdict, on every estimate of ``site24``.
-REPORTED_PLAIN: Final[str] = "plain"
+#: The readings that are published with no verdict, because the pilot puts them near their bar.
+REPORTED_READINGS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
+    "plain": {"site24": ESTIMATES},
+    "arms": {"site": ("att",)},
+    "whole": {"site24": ("ey1", "ey0")},
+}
 #: The side of the gate on which each control must fail.
 FAILS: Final[Mapping[str, tuple[str, ...]]] = {
     "former": ("se_ratio_high", "jump"),
     "plain": ("se_ratio_low", "coverage_low"),
-    "whole": ("se_ratio_high",),
     "reference": ("coverage_low",),
     "matched": ("coverage_low",),
     "arms": ("coverage_high",),
@@ -355,10 +366,11 @@ def property_cell(cell: str, estimate: str, reading: str = SHIPPED) -> str:
 def readings_of(cell: Cell) -> tuple[tuple[str, str], ...]:
     """The ``(estimate, reading)`` pairs of a cell, in published order."""
     out = [(estimate, SHIPPED) for estimate in cell.estimates]
-    for reading, cells in CONTROLS.items():
-        held = cells.get(cell.name, ())
-        if reading == REPORTED_PLAIN and cell.name == "site24":
-            held = cell.estimates
+    for reading in dict.fromkeys((*CONTROLS, *REPORTED_READINGS)):
+        held = [
+            *CONTROLS.get(reading, {}).get(cell.name, ()),
+            *REPORTED_READINGS.get(reading, {}).get(cell.name, ()),
+        ]
         out += [(estimate, reading) for estimate in cell.estimates if estimate in held]
     return tuple(out)
 
@@ -367,7 +379,8 @@ def role_of(cell: Cell, estimate: str, reading: str) -> str:
     """``positive`` for a gated estimate, ``control`` for a gated control, else ``diagnostic``."""
     if reading == SHIPPED:
         return "positive" if cell.gated else "diagnostic"
-    return "control" if estimate in CONTROLS[reading].get(cell.name, ()) else "diagnostic"
+    held = CONTROLS.get(reading, {}).get(cell.name, ())
+    return "control" if estimate in held else "diagnostic"
 
 
 PROPERTY_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
@@ -1002,6 +1015,10 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
     "controls": {
         reading: {name: list(held) for name, held in cells.items()}
         for reading, cells in CONTROLS.items()
+    },
+    "reported": {
+        reading: {name: list(held) for name, held in cells.items()}
+        for reading, cells in REPORTED_READINGS.items()
     },
     "coverage": [COVERAGE_LOW, COVERAGE_HIGH],
     "se_ratio_band": list(SE_RATIO_BAND),

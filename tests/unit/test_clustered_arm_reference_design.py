@@ -121,7 +121,14 @@ def test_the_roles_follow_the_gates() -> None:
     }
     assert {name for name, role in roles.items() if role == "positive"} == positive
     assert {name for name, role in roles.items() if role == "control"} == controls
-    assert (len(positive), len(controls)) == (31, 12 + 8 + 2 + 3 + 1 + 6 + 2)
+    assert (len(positive), len(controls)) == (31, 12 + 8 + 3 + 1 + 5 + 2)
+    reported = {
+        study.property_cell(name, estimate, reading)
+        for reading, cells in study.REPORTED_READINGS.items()
+        for name, estimates in cells.items()
+        for estimate in estimates
+    }
+    assert not reported & (positive | controls) and reported <= set(roles)
     assert set(study.FAILS) == set(study.CONTROLS)
 
 
@@ -333,6 +340,42 @@ BROKEN = {
 }
 
 
+#: The sizing pilot's coverage and SE ratio of every gated estimate, on 20,000 fits a cell.
+PILOT = {
+    ("site", "ate"): (0.9623, 0.988),
+    ("site", "att"): (0.9459, 0.976),
+    ("site", "ey1"): (0.9538, 0.980),
+    ("site", "ey0"): (0.9532, 0.981),
+    ("siteu", "ate"): (0.9649, 0.975),
+    ("siteu", "att"): (0.9451, 0.965),
+    ("siteu", "ey1"): (0.9624, 0.971),
+    ("siteu", "ey0"): (0.9603, 0.967),
+    ("site24", "ate"): (0.9686, 1.041),
+    ("site24", "att"): (0.9512, 1.028),
+    ("site24", "ey1"): (0.9621, 1.022),
+    ("site24", "ey0"): (0.9607, 1.018),
+    ("within14", "ate"): (0.9464, 0.984),
+    ("within14", "att"): (0.9524, 1.003),
+    ("within14", "ey1"): (0.9490, 0.999),
+    ("within14", "ey0"): (0.9542, 1.012),
+    ("insample14", "ate"): (0.9517, 1.005),
+    ("insample14", "att"): (0.9538, 1.008),
+    ("insample14", "ey1"): (0.9527, 1.013),
+    ("insample14", "ey0"): (0.9485, 1.002),
+    ("fold15", "ate"): (0.9515, 1.007),
+    ("fold15", "ey1"): (0.9477, 1.001),
+    ("fold15", "ey0"): (0.9473, 1.002),
+    ("thin", "ate"): (0.9545, 1.022),
+    ("thin", "att"): (0.9508, 1.007),
+    ("thin", "ey1"): (0.9536, 1.023),
+    ("thin", "ey0"): (0.9512, 0.994),
+    ("weights", "ate"): (0.9590, 1.007),
+    ("weights", "att"): (0.9615, 1.023),
+    ("weights", "ey1"): (0.9557, 1.009),
+    ("weights", "ey0"): (0.9588, 1.014),
+}
+
+
 def _normal(size: int) -> np.ndarray:
     """Errors on a grid of normal quantiles, in an order that no count shares."""
     grid = stats.norm.ppf((np.arange(size) + 0.5) / size)
@@ -465,6 +508,36 @@ def test_a_control_that_passes_its_gate_is_red(synthetic: pd.DataFrame, reading:
     rows.loc[own, "std_error"] = 0.12 if low else 0.08
     rows.loc[own, "widening"] = np.where(synthetic.loc[own, "count"] < 2, 0.5, 1.0)
     assert {gate for gate, red in _failed(rows) if red == name} == reds
+
+
+def test_the_declared_sizes_decide_every_gate() -> None:
+    """The sizing rule of the declaration: with the pilot's own error, the misses of the coverage and
+    SE-ratio gates sum to at most 0.10. The declared sizes keep it, and a tenth of them does not."""
+    lead = stats.norm.ppf(0.995)
+
+    def misses(scale: float) -> float:
+        total = 0.0
+        for (name, estimate), (coverage, ratio) in PILOT.items():
+            size = scale * study.CELLS[name].kept
+            # The SD of the log ratio times the root of the fits: at most 1.00 on the ATT and 0.85
+            # on the others in the pilot.
+            log_sd = 1.0 if estimate == "att" else 0.85
+            for value, bounds, sd in (
+                (
+                    coverage,
+                    (study.COVERAGE_LOW, study.COVERAGE_HIGH),
+                    math.sqrt(coverage * (1 - coverage)),
+                ),
+                (math.log(ratio), np.log(study.SE_RATIO_BAND), log_sd),
+            ):
+                noise = sd * math.hypot(size**-0.5, 20_000**-0.5)
+                room = min(value - bounds[0], bounds[1] - value) - lead * sd * size**-0.5
+                total += stats.norm.sf(room / noise)
+        return total
+
+    assert misses(1.0) <= 0.10 < misses(0.1)
+    gated = (cell for cell in study.CELLS.values() if cell.gated)
+    assert set(PILOT) == {(cell.name, estimate) for cell in gated for estimate in cell.estimates}
 
 
 def test_the_summary_reads_the_gates(synthetic: pd.DataFrame) -> None:
