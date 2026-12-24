@@ -215,3 +215,22 @@ def test_synthetic_payload_retains_triggers_and_predecessors(monkeypatch):
     projection["pilot"]["11"]["ate"]["n"] += 1
     with pytest.raises(ValueError, match="pinned"):
         q.calculate({}, projection)
+
+
+def test_minimum_of_complete_products_not_lawwise_minima():
+    grid = small()
+    grid[11][2400]["model"]["envelope"] = 0.98
+    grid[13][2400]["model"].update(envelope_finite=0.98, envelope_finite_upper=0.98)
+    grid[13][2800] = row(13, 2800)
+    factors = [
+        {key: entry["model"][key] - entry["exposures"] * 1.001e-6 for key in qs.AMENDED}
+        for law, size in zip(fs.CAL, q.V0[:5], strict=True)
+        for entry in [grid[law][size]]
+    ]
+    expected = min(prod(values[key] for values in factors) for key in qs.AMENDED)
+    assert prod(min(values.values()) for values in factors) < 0.95 < expected
+    assert q.vector_report(grid, q.V0)["rates"]["1e-06"]["amended"][0] == pytest.approx(expected)
+    result = qs.search(grid)
+    assert result["frozen_vector"] == q.V0
+    for bracket in ("conservative", "optimistic"):
+        assert result[bracket]["winner"][3] == pytest.approx(expected)
