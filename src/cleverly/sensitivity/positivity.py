@@ -65,6 +65,7 @@ from ..estimators._nuisance import KnownPropensity
 from ..estimators.composite import composite_state
 from ..estimators.direct_effect import targeted_rows
 from ..estimators.targeting import build_submodel
+from ..estimators.tmle import _treatment_inputs
 from ..exceptions import CapabilityError, DataError, OutcomeTailWarning
 from ..inference.influence import median_estimates
 from ..riesz._refusals import DIRECT_NO_PROPENSITY
@@ -710,6 +711,9 @@ def _report_bounds(result: TMLEResult) -> tuple[float, float]:
     ``g_bounds``, and the report reads the ``g_bounds_conditional`` those groups applied
     (X177-F5).
     """
+    policy = getattr(result.nuisance.reduced, "treatment_policy", None)
+    if policy is not None:
+        return policy.working_bounds
     groups = [group for group in result.fluctuations if group not in ("ipsi", "natural_course")]
     if groups and all(group in CONDITIONAL_GROUPS for group in groups):
         return result.config.g_bounds_conditional
@@ -747,7 +751,10 @@ def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
     # from a clip written here and a complement written beside it.  The two forms agree
     # only while the bound pair is symmetric.
     truncation = propensity.truncate(bounds)
-    bounded = truncation.values[keep]
+    # The overlap distribution and projection count describe the input.
+    # Inverse weights describe the closing equation.
+    working, _ = _treatment_inputs(result.nuisance, result.config, result.fluctuations)
+    bounded = (truncation.values if working is result.nuisance else working.propensity.values)[keep]
     row_weights = np.asarray(data.weights, dtype=float)[keep]
     ess: dict[str, dict[str, float]] = {}
     share: dict[str, dict[str, float]] = {}
@@ -844,7 +851,10 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
     }
 
     truncation = propensity.truncate(bounds)
-    bounded = truncation.values[keep]
+    # The overlap distribution and projection count describe the input.
+    # Inverse weights describe the closing equation.
+    working, _ = _treatment_inputs(result.nuisance, result.config, result.fluctuations)
+    bounded = (truncation.values if working is result.nuisance else working.propensity.values)[keep]
     row_weights = np.asarray(data.weights, dtype=float)[keep]
     ess: dict[str, dict[str, float]] = {}
     share: dict[str, dict[str, float]] = {}
@@ -1108,8 +1118,9 @@ def _group_submodel(result: TMLEResult, group: str) -> Submodel:
     and the load measures describe the same array by construction, which they would not
     if each caller rebuilt the submodel with bounds and a reference arm of its own.
     """
-    bounds = g_bounds_for(group, result.config.g_bounds, result.config.g_bounds_conditional)
-    data, nuisance = result.data, result.nuisance
+    nuisance, config = _treatment_inputs(result.nuisance, result.config, result.fluctuations)
+    bounds = g_bounds_for(group, config.g_bounds, config.g_bounds_conditional)
+    data = result.data
     if result.extra.get("missing_data") == "composite":
         # A composite fit was fluctuated along C_a / g_c, built at the derivation site at the
         # fit's own bounds.  Rebuilt here from the raw data, the covariate would omit the
@@ -1277,6 +1288,9 @@ def group_clipping(
     if fluctuation is not None and (
         fluctuation.reduction is not None or fluctuation.mechanism is not None
     ):
+        policy = getattr(fluctuation.reduction, "treatment_policy", None)
+        if policy is not None:
+            pair = policy.working_bounds
         # These fits solve the outcome equation against a treatment mechanism changed
         # during targeting.  The retained initial nuisance cannot recover which cells the
         # bound moved, and reporting initial-g clipping here would attach the right
@@ -1580,6 +1594,10 @@ def truncation_curve(
     against the reduced-dimension regressions, so every bound refits them.  The ordinary
     closure refits them at the fitted reduced bounds; the missing-outcome construction is
     handed the swept bounds instead, because they define two of its regression targets.
+    For a complete-data Q guard the default grid includes the fitted policy. On an
+    automatic fit that row reports its reference pair with ``treatment_rule="free"``.
+    A requested numeric pair always constrains treatment, even at that reference.
+    The fitted reduced bounds stay fixed, so the sweep does not represent full refits.
     The primary outcome regression and the propensity stay cached, so one bound costs
     less than a fit -- but the default grid has several of them, so the **whole curve can
     cost more than the fit it describes**.  Budget it as refitting work.
@@ -1730,12 +1748,12 @@ def truncation_curve(
     known = declared is not None
     canned = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.2)
     if bounds is None:
-        admitted = (
+        admitted_pairs = {
             pair
             for pair in (pair_for(lower) for lower in canned)
             if not known or _moved_known_count(result, pair) == 0
-        )
-        grid = sorted({*admitted, *pairs.values()})
+        }
+        grid = sorted({*admitted_pairs, *pairs.values()})
     else:
         grid = _explicit_grid(bounds, pair_for, mechanism=mechanism)
         for pair in grid if known else ():
@@ -1756,8 +1774,18 @@ def truncation_curve(
                     )
                 )
 
+    policy = None if mechanism else getattr(result.nuisance.reduced, "treatment_policy", None)
+    # Tag the inserted automatic row independently of the grid's numeric
+    # pairs. A requested pair at its reference is a different intervention.
+    automatic = policy is not None and policy.automatic
+    trials = [(pair, False) for pair in grid]
+    if bounds is None and automatic:
+        trials = [(pair, False) for pair in admitted_pairs]
+        trials.append((result.config.g_bounds, True))
+        trials.sort()
+
     rows: list[dict[str, Any]] = []
-    for lower, upper in grid:
+    for (lower, upper), free in trials:
         if not 0.0 < lower < upper <= 1.0:  # pragma: no cover - fitted config is validated
             raise RuntimeError(f"invalid fitted truncation pair {(lower, upper)}")
         pair = (lower, upper)
@@ -1772,8 +1800,8 @@ def truncation_curve(
                 repeat.nuisance,
                 estimands=names,
                 intermediate_value=result.intermediate_value,
-                g_bounds=None if mechanism else pair,
-                g_bounds_conditional=None if mechanism else pair,
+                g_bounds=None if mechanism or free else pair,
+                g_bounds_conditional=None if mechanism or free else pair,
                 nuisance_bound=lower if mechanism else None,
                 conditions=result.config.support_conditions,
             )
@@ -1785,8 +1813,8 @@ def truncation_curve(
         estimates = estimator._retarget_leverage(
             result,
             estimates,
-            g_bounds=None if mechanism else pair,
-            g_bounds_conditional=None if mechanism else pair,
+            g_bounds=None if mechanism or free else pair,
+            g_bounds_conditional=None if mechanism or free else pair,
             nuisance_bound=lower if mechanism else None,
             fluctuations=[draw[1] for draw in retargeted],
             requested_stems=names,
@@ -1802,7 +1830,7 @@ def truncation_curve(
             )
         # One truncation load per bound pair: it reads the pair and the mechanism flag,
         # and nothing that varies between the parameters sharing that pair.
-        truncated_fraction = _clipped_fraction(result, pair, mechanism)
+        truncated_fraction = 0.0 if free else _clipped_fraction(result, pair, mechanism)
         moved = _moved_factor(result, mechanism)
         for name in reported:
             estimate = estimates[name]
@@ -1820,7 +1848,17 @@ def truncation_curve(
                     "psi": estimate.psi,
                     **estimate.spread_columns(pvalue=False),
                     "truncated_fraction": truncated_fraction,
-                    "is_fitted_bound": pair == (fitted_lower, fitted_upper),
+                    "is_fitted_bound": free if automatic else pair == (fitted_lower, fitted_upper),
+                    **(
+                        {
+                            "treatment_rule": "free" if free else "constrained",
+                            "fitted_treatment_rule": policy.rule,
+                            "reduced_lower_bound": policy.reduced_bounds[0],
+                            "reduced_upper_bound": policy.reduced_bounds[1],
+                        }
+                        if policy is not None
+                        else {}
+                    ),
                     # The upper bound and the fitted-reference columns follow the row's
                     # lower bound, estimate, spread and truncation columns.
                     "upper_bound": upper,
