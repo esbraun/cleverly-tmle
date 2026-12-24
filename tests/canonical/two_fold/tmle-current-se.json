@@ -1,0 +1,77 @@
+{
+ "what": "paired refit of stored gated draws of TMLE at its present standard error: a probe, not a declared reading",
+ "stored_commit": "feec0717",
+ "refit_commit": "6ca18fa2",
+ "cells": {
+  "tmle:cs": {
+   "draws": 12000,
+   "estimates_moved": 0,
+   "mean_se_ratio": {
+    "2": 0.9736,
+    "5": 0.9896,
+    "10": 0.9926
+   },
+   "stored": {
+    "excess": {
+     "2": 0.0279,
+     "5": 0.0062
+    },
+    "coverage": {
+     "2": 0.9554,
+     "5": 0.9573,
+     "10": 0.9576
+    },
+    "excess_gate": {
+     "2": "pass",
+     "5": "pass"
+    }
+   },
+   "present": {
+    "excess": {
+     "2": 0.0699,
+     "5": 0.0123
+    },
+    "coverage": {
+     "2": 0.9487,
+     "5": 0.9553,
+     "10": 0.9564
+    },
+    "excess_gate": {
+     "2": "defect",
+     "5": "pass"
+    }
+   }
+  },
+  "tmle:ad": {
+   "draws": 240,
+   "estimates_moved": 0,
+   "mean_se_ratio": {
+    "2": 0.9609,
+    "5": 0.9783,
+    "10": 0.9844
+   },
+   "stored": {
+    "excess": {
+     "2": 0.0118,
+     "5": -0.0383
+    },
+    "coverage": {
+     "2": 0.9783,
+     "5": 0.9875,
+     "10": 0.975
+    }
+   },
+   "present": {
+    "excess": {
+     "2": 0.0718,
+     "5": -0.0258
+    },
+    "coverage": {
+     "2": 0.9733,
+     "5": 0.9833,
+     "10": 0.9708
+    }
+   }
+  }
+ }
+}

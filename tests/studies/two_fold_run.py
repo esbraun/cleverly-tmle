@@ -565,11 +565,38 @@ def read(args: argparse.Namespace) -> None:
     report(record)
 
 
+def _last_draw(stream: str, cell: str) -> int:
+    """The declared number of draws of one cell in one stream."""
+    if stream == "control":
+        return max(c.draws for c in study.CONTROLS.values() if c.cell == cell)
+    if stream == "reported":
+        return study.REPORTED[cell]
+    return study.LOOKS[cell][0 if stream == "conditional" else 1]
+
+
+def refuse_undeclared(stream: str, rows: pd.DataFrame) -> None:
+    """Refuse a draw past the declared last one, and a fit with another number of repeats.
+
+    The driver writes neither.  The packaging command reads the rows again later, and an extra draw
+    would move a bound, as one repeat in the conditional stream would read as eleven.
+    """
+    repeats = study.CONDITIONAL_REPEATS if stream == "conditional" else 1
+    if (rows["repeats"] != repeats).any():
+        raise SystemExit(f"refused: a fit of the {stream} stream has another count than "
+                         f"{repeats} repeat(s)")  # fmt: skip
+    for cell, draws in rows.groupby("cell")["draw"]:
+        last = _last_draw(stream, str(cell))
+        if draws.max() >= last:
+            raise SystemExit(f"refused: {cell} holds a {stream} draw past the declared {last}")
+
+
 def record_of(
     rows: pd.DataFrame, key: Mapping[str, Any], accepted: Sequence[str] = ()
 ) -> dict[str, Any]:
     """The reading of every row drawn so far: the content of ``reading.json``."""
     streams = {name: rows[rows["stream"] == name] for name in STREAMS}
+    for name in ("gated", "control", "reported", "conditional"):
+        refuse_undeclared(name, streams[name])
     controls = read_controls(streams["control"]) if len(streams["control"]) else {}
     cells: dict[str, Any] = {}
     outcomes: dict[str, Any] = {}
