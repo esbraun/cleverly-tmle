@@ -629,6 +629,8 @@ class PointLeverage:
         The centring mass the clustered variance reads.
     block : ndarray or None, default None
         The ``(n,)`` codes of the folds or strata the fluctuation was solved within.
+    stratum : ndarray or None, default None
+        The ``(n,)`` codes of the strata alone, in which :func:`empty_cells` looks.
     cross_fitted : bool, default True
         Whether the outcome regression is out of fold (:attr:`DecidingDesign.cross_fitted`).
     """
@@ -639,6 +641,7 @@ class PointLeverage:
     cluster: IntArray | None = None
     centring: FloatArray | None = None
     block: IntArray | None = None
+    stratum: IntArray | None = None
     cross_fitted: bool = True
 
     def subset(self, rows: IntArray) -> PointLeverage:
@@ -652,6 +655,7 @@ class PointLeverage:
             cluster=None if self.cluster is None else self.cluster[rows],
             centring=None if self.centring is None else self.centring[rows],
             block=block,
+            stratum=None,
         )
 
     def fluctuation(
@@ -1261,9 +1265,11 @@ def empty_cells(
     coefficients are :math:`\Phi^{-1}` times one contrast a pattern.  The fluctuation pools the
     two arms of a pattern in one equation.  Without a row of one arm it moves that arm's
     predictions there by the other arm's residuals, and the curve holds no residual that shows
-    how far off they are.  A fluctuation that solves its equations in blocks, such as strata,
-    does so in each block, so a cell that is empty in one of them is unread.  A basis with fewer
-    terms than patterns pools them and is not checked.
+    how far off they are.  A fluctuation that solves its equations in each stratum does so in
+    each of them, so a cell that is empty in one stratum is unread.  A targeting fold is not such
+    a block: its rows are a random part of the sample, so an arm that one fold lacks is missing by
+    chance and the other folds show its residuals.  A basis with fewer terms than patterns pools
+    them and is not checked.
 
     Parameters
     ----------
@@ -1276,7 +1282,7 @@ def empty_cells(
     pair : tuple of float
         The codes of the two contrasted arms.
     block : ndarray or None, default None
-        The ``(n,)`` codes of the blocks of rows that solved their own equations.
+        The ``(n,)`` codes of the strata that solved their own equations.
 
     Returns
     -------

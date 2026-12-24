@@ -11158,6 +11158,7 @@ class TMLE:
             cluster=data.cluster,
             centring=data.weights if data.is_weighted else None,
             block=block,
+            stratum=None if pooled or data.strata is None else np.asarray(data.strata),
             cross_fitted=self.cross_fit,
         )
         return leverage if index is None else leverage.subset(index)

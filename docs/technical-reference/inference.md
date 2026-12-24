@@ -702,7 +702,10 @@ contrast pools the two arms in one equation. Its empty cells are found on a satu
 has one term for each pattern of the modifiers, and the coefficients, contrasts and curve points that
 read one are withheld under the same status. A cell counts only the rows that inform the fluctuation:
 those with an outcome, and at its own level of the intermediate for a controlled direct effect. A fit
-that solves its equations in each stratum or fold looks for empty cells in each of them.
+that solves its equations in each stratum looks for empty cells in each of them. Under
+`targeting_scheme="fold"` a projection counts the folds together, because an arm that one random fold
+lacks is missing by chance. A working model on that scheme has equations for each arm in each fold, so
+a thin feature can be withheld there although both arms hold it.
 
 `estimate.reference_df` holds the degrees of freedom of a clustered estimate and
 `estimate.deciding_df` those of an unclustered one that few rows decide. `estimate.stamped_df`

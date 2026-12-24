@@ -6470,7 +6470,7 @@ def effect_modification_coefficients(
         if observed is not None:
             informs = informs & np.asarray(observed, dtype=bool)
         received = np.where(informs, treatment, np.nan)
-        unread = empty_cells(phi, w > 0.0, received, model.pair, block=leverage.block)
+        unread = empty_cells(phi, w > 0.0, received, model.pair, block=leverage.stratum)
     return _corrected_coefficients(
         beta, influence, np.zeros(model.n_terms), pieces, fit.jacobian, leverage, fixed, unread
     )

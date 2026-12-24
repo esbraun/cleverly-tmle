@@ -306,6 +306,16 @@ def test_a_cell_that_one_stratum_leaves_empty_withholds_the_marginal_coefficient
     assert set(result.estimates) - shown == {V, f"{V}[S=1.0]"}
 
 
+def test_an_arm_that_one_targeting_fold_lacks_leaves_no_cell_empty() -> None:
+    """The folds are random, so the other folds show the residuals of the arm."""
+    frame = draw(tuple(range(100)))
+    result = fit(frame, ("V",), n_folds=20, targeting_scheme="fold")
+    folds = np.asarray(result.nuisance.folds.assignment)
+    held = frame[frame["V"] == 1.0].groupby(folds[:100])["A"].nunique()
+    assert held.size == 20 and held.min() == 1
+    assert result.estimates[V].supplies_inference
+
+
 def test_a_direct_effect_reads_the_arms_at_its_own_level() -> None:
     """Both arms hold the feature, but at ``Z = 1`` the treated alone do."""
     frame = draw(tuple(range(120)))
