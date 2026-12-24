@@ -37,6 +37,7 @@ from scipy.special import expit, logit
 
 from cleverly.estimators.iptw import _tilt_fold_slab
 from cleverly.estimators.targeting import _solve_missing_observation_mechanism
+from cleverly.fluctuation import _bounded_root
 from cleverly.fluctuation import mechanism as solver
 from cleverly.fluctuation.mechanism import (
     mechanism_score,
@@ -541,6 +542,61 @@ class TestRecoverBoundedRoot:
         fit = solve_bounded_mechanism(*args, bounds=LIMITS)
         _check_root(fit, args)
         assert fit.epsilon[0] * 1e-9 == pytest.approx(logit(0.8), abs=1e-10)
+
+    @pytest.mark.parametrize("columns", [1, 2])
+    def test_rounding_in_normalized_score_preserves_first_exact_plateau_root(self, columns):
+        a = np.array([1.0, 0.0])
+        g = np.full(2, 0.3)
+        h = np.tile(np.array([[3.0], [5.0]]) * 2.0**-29, (1, columns))
+        w = np.array([5.0, 3.0]) * 2.0**47
+        base = np.full(2, 0.25)
+        own = np.full_like(h, 2.0**-29)
+        fit = solve_bounded_mechanism(a, g, h, w, bounds=(0.2, 0.5), carry=((base, own),))
+        assert fit.converged and fit.failure is None
+        # Both rows pin at .5 as soon as the slower first row reaches its upper knot.
+        edge = -logit(0.3) / h[0, 0]
+        assert np.isfinite(fit.epsilon).all()
+        assert sum(fit.epsilon) == pytest.approx(edge, rel=5e-14)
+        np.testing.assert_array_equal(fit.propensity, [0.5, 0.5])
+        score = (w[:, None] * h * (a - fit.propensity)[:, None]).mean(axis=0)
+        np.testing.assert_array_equal(score, np.zeros(columns))
+        np.testing.assert_array_equal(fit.score, score)
+        scaled = (h / h.max(axis=0)).T @ ((w / w.sum()) * (a - fit.propensity))
+        assert np.max(abs(scaled)) <= 1e-12
+        # A remote point on the plateau would change this interior carry.
+        expected = expit(logit(base) + edge * 2.0**-29)
+        np.testing.assert_allclose(fit.carried[0], expected, atol=1e-14, rtol=0)
+
+    def test_joint_separation_even_though_each_axis_has_a_root(self, monkeypatch):
+        a = np.array([0.0, 1.0])
+        g = np.full(2, 0.3)
+        w = np.ones(2)
+        h = 1e-9 * np.array([[1.0, 1.0], [1.0, 2.0]])
+        for column in h.T:
+            one = solve_bounded_mechanism(a, g, column[:, None], w, bounds=LIMITS)
+            assert one.converged and abs(one.score[0]) <= 1e-12
+
+        # The combination -3 H1 + 2 H2 points toward (0, 1) beyond both bounds.
+        projection = h @ np.array([-3.0, 2.0])
+        corner = np.where(projection > 0, LIMITS[1], LIMITS[0])
+        assert np.mean(projection * (a - corner)) == pytest.approx(2e-10, abs=1e-24)
+        line = _bounded_root._line
+        separators = []
+
+        def track_line(response, predictor, slope, mass, bounds, tol):
+            try:
+                return line(response, predictor, slope, mass, bounds, tol)
+            except _bounded_root._Separated:
+                separators.append(slope.copy())
+                raise
+
+        monkeypatch.setattr(_bounded_root, "_line", track_line)
+        fit = solve_bounded_mechanism(a, g, h, w, bounds=LIMITS)
+        assert not fit.converged and fit.failure == "max_iter_reached"
+        assert separators, "an iteration cap alone cannot establish separation"
+        direction = separators[0]
+        tail = np.where(direction > 0, LIMITS[1], LIMITS[0])
+        assert np.mean(direction * (a - tail)) > 0
 
     def test_free_shortcut_can_require_a_clipped_solution(self):
         args = np.array([1.0, 0.0]), np.array([0.8, 0.3]), np.array([[1e-9], [0.5e-9]]), np.ones(2)
