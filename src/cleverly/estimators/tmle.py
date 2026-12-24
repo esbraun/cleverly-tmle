@@ -10514,6 +10514,16 @@ class TMLE:
         if reduction.treatment_policy is not None and treatment_override is not None:
             policy = reduction.treatment_policy
             pair = resolve_g_bounds(treatment_override, policy.n)
+            # Direct retargets must respect the same declaration check as
+            # full fits and grids, before projecting the cached probabilities.
+            if isinstance(nuisance.propensity, KnownPropensity):
+                moved = nuisance.propensity.truncate(pair).units
+                if np.any(moved):
+                    raise CapabilityError.from_refusal(
+                        moved_known_values_refusal(
+                            int(np.count_nonzero(moved)), pair, nuisance.propensity.values
+                        )
+                    )
             reduction = replace(
                 reduction,
                 treatment_policy=replace(

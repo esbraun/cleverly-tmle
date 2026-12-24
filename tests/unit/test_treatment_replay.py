@@ -8,6 +8,7 @@ import pytest
 
 from cleverly.estimators import DRTMLE
 from cleverly.estimators.tmle import _treatment_inputs
+from cleverly.exceptions import CapabilityError
 from cleverly.sensitivity.positivity import positivity_report, truncation_curve
 from cleverly.utils.bounds import resolve_g_bounds
 from tests.conftest import linear_drtmle
@@ -73,3 +74,10 @@ def test_closing_weights_do_not_read_the_reduced_bound(balanced):
     report = positivity_report(replace(balanced, repeats=(draw,)))
     assert report.bounds == (0.0, 1.0)
     assert report.clever_covariate_max["mean"] == pytest.approx(250.0)
+
+
+def test_direct_retarget_preserves_declaration_check(balanced):
+    declared = balanced.data.with_known_mechanism(np.full(balanced.data.n, 0.5))
+    fit = balanced.estimator.fit(declared).single()
+    with pytest.raises(CapabilityError, match="outside the truncation bounds"):
+        fit.estimator.retarget(fit.data, fit.nuisance, estimands=("ate",), g_bounds=(0.1, 0.45))
