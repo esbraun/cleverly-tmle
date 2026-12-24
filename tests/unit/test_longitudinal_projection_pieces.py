@@ -10,16 +10,21 @@ and reads the move of the fitted values.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.special import expit
+from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
+from cleverly.inference import _projection_leverage as leverage
 from cleverly.interventions import Stochastic
 from cleverly.longitudinal import LTMLE, SDR
+from cleverly.longitudinal import hazard as hazard_module
 from cleverly.msm import MSM
 
 REGIMENS: dict[str, Any] = {"never": 0, "always": 1, "early": (1, 0)}
@@ -106,9 +111,9 @@ def fit(estimator: Any, frame: pd.DataFrame, columns: dict[str, Any], **settings
         **settings,
     }
     if settings.get("survival_model") != "hazard":
-        options["pseudo_learner"] = LinearRegression()
+        options.setdefault("pseudo_learner", LinearRegression())
     if columns["outcome"] == "Y":
-        options["q_bounds"] = (-6.0, 9.0)
+        options.setdefault("q_bounds", (-6.0, 9.0))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return estimator(regimens, **options).fit(frame, **columns, **keywords)
@@ -196,3 +201,182 @@ def test_the_pieces_sum_to_the_first_order_curve(case: str) -> None:
         size = np.abs(found.influence_curves).max(axis=0)
         assert (size > 0.0).all()
         np.testing.assert_allclose(summed / size, found.influence_curves / size, atol=1e-10)
+
+
+# ------------------------------------------------------------------------ the pulls
+
+
+class Fixed(BaseEstimator, RegressorMixin):
+    """A regression on the unit scale that reads no outcome, so an outcome moves the targeting alone."""
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> Fixed:
+        return self
+
+    def predict(self, x: Any) -> np.ndarray:
+        values = np.nan_to_num(np.asarray(x, dtype=float))
+        return np.asarray(0.5 + 0.4 * np.tanh(values.sum(axis=1)), dtype=float)
+
+
+def _spied(run: Callable[[], Any], monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[Any]]:
+    """A fit and the pieces its leverage correction read."""
+    seen: list[Any] = []
+    shipped = leverage.correct
+
+    def spy(pieces: Any, *args: Any, **settings: Any) -> Any:
+        seen.extend(pieces)
+        return shipped(pieces, *args, **settings)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(leverage, "correct", spy)
+        return run(), seen
+
+
+def _arrays(piece: Any, mutation: str) -> tuple[np.ndarray, np.ndarray]:
+    """``U`` and ``D`` of a piece, as ``(n, R, q)`` arrays."""
+    rows = np.arange(piece.rows.size if piece.rows is not None else piece.design.shape[0])
+
+    def read(value: Any) -> np.ndarray:
+        return np.asarray(value(rows) if callable(value) else value[rows], dtype=float)
+
+    design, score = read(piece.design), read(piece.score)
+    if piece.pull is None:
+        moved = np.asarray(
+            np.einsum("irs,isq->irq", _event_covariance(piece.covariance.hazards), design)
+        )
+    else:
+        moved = design * read(piece.pull)[:, :, None]
+        if mutation == "no pull":
+            moved = design
+    if mutation == "no weight":
+        score = (score != 0.0).astype(float)
+    return design * score[:, :, None], moved
+
+
+def _event_covariance(hazards: np.ndarray) -> np.ndarray:
+    n, times, causes = hazards.shape
+    out = np.zeros((n, times, causes, times, causes))
+    for t in range(times):
+        out[:, t, :, t] = np.eye(causes) * hazards[:, t, None] - np.einsum(
+            "ij,il->ijl", hazards[:, t], hazards[:, t]
+        )
+    return out.reshape(n, times * causes, times * causes)
+
+
+def _pulled(score: np.ndarray, moved: np.ndarray, outcome: np.ndarray) -> np.ndarray:
+    """``D B^-1 U' dZ``: the move of the fitted values that the piece implies."""
+    pull = np.einsum("irq,irs->qs", score, moved)
+    step = np.linalg.lstsq(pull, np.einsum("irq,ir->q", score, outcome), rcond=None)[0]
+    return np.asarray(moved @ step, dtype=float)
+
+
+def _gap(shown: np.ndarray, expected: np.ndarray) -> float:
+    return float(np.linalg.norm(shown - expected) / np.linalg.norm(expected))
+
+
+STEP = 1e-3
+
+
+def _mean_moves(monkeypatch: pytest.MonkeyPatch, mutation: str) -> list[float]:
+    """The gap of each piece of an iterated-mean fit, over a small change of every outcome."""
+    frame, columns = panel(400)
+    move = np.random.default_rng(8).normal(size=len(frame)) * STEP
+
+    def run(outcome: np.ndarray) -> Any:
+        return fit(
+            LTMLE,
+            frame.assign(Y=outcome),
+            columns,
+            msm=model(weighted=True),
+            weights="weight",
+            outcome_learner=Fixed(),
+            pseudo_learner=Fixed(),
+            tol=1e-12,
+        )
+
+    y = frame["Y"].to_numpy()
+    (low, _), (high, _) = (_spied(lambda s=s: run(y + s * move), monkeypatch) for s in (-1, 1))
+    base, pieces = _spied(lambda: run(y), monkeypatch)
+    span = 15.0
+
+    def cells(result: Any, field: str, node: int) -> np.ndarray:
+        found = result.msm_fits[0]
+        return span * np.column_stack(
+            [np.asarray(getattr(cell.steps[node], field), dtype=float) for cell in found.fits]
+        )
+
+    gaps = []
+    for node in (0, 1):
+        score, moved = _arrays(pieces[node], mutation)
+        outcome = np.nan_to_num(
+            cells(high, "pseudo_outcome", node) - cells(low, "pseudo_outcome", node)
+        )
+        shown = cells(high, "targeted", node) - cells(low, "targeted", node)
+        gaps.append(_gap(np.nan_to_num(shown), _pulled(score, moved, outcome)))
+    score, moved = _arrays(pieces[2], mutation)
+    outcome = cells(high, "targeted", 0) - cells(low, "targeted", 0)
+    found = base.msm_fits[0].model
+    shown = found.fitted(high.msm_fits[0].beta) - found.fitted(low.msm_fits[0].beta)
+    gaps.append(_gap(shown, _pulled(score, moved, outcome)))
+    return gaps
+
+
+def test_the_pull_of_each_node_is_the_move_of_its_solver(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert max(_mean_moves(monkeypatch, "none")) < 1e-6
+
+
+def test_a_pull_without_its_slope_or_weight_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The projection's own slope is 1 on the identity link, so the first mutation is a node's.
+    assert min(_mean_moves(monkeypatch, "no pull")[:2]) > 1e-2
+    assert min(_mean_moves(monkeypatch, "no weight")) > 1e-3
+
+
+@pytest.mark.parametrize("causes", [1, 2])
+def test_the_walk_moves_as_one_piece(causes: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One piece for each node, or for each cause, implies another move.
+
+    The covariate of the walk depends on the hazards, which the pull holds fixed, so the move
+    agrees up to the mean of that change times the residuals.
+    """
+    frame, columns = panel(4000, causes=causes)
+    shipped = hazard_module.walk_curve
+    noise = np.random.default_rng(8).normal(size=(len(frame), 2, causes)) * STEP
+
+    def run(sign: int) -> Any:
+        def moved(state: Any, inputs: Any, *args: Any, **settings: Any) -> Any:
+            events = np.where(inputs.at_risk[:, :, None], inputs.events + sign * noise, 0.0)
+            return shipped(state, replace(inputs, events=events), *args, **settings)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(hazard_module, "walk_curve", moved)
+            return _spied(
+                lambda: fit(
+                    LTMLE,
+                    frame,
+                    columns,
+                    msm=model("logit"),
+                    survival_model="hazard",
+                    targeting="one_step",
+                    tol=1e-11,
+                ),
+                monkeypatch,
+            )[1][0]
+
+    low, base, high = run(-1), run(0), run(1)
+    shown = (high.covariance.hazards - low.covariance.hazards).reshape(len(frame), -1)
+    outcome = np.where(base.covariance.hazards != 0.0, 2.0 * noise, 0.0).reshape(len(frame), -1)
+    score, moved = _arrays(base, "none")
+
+    def apart(groups: np.ndarray) -> np.ndarray:
+        """The move when the residuals of each group solve equations of their own."""
+        total = np.zeros_like(shown)
+        for group in np.unique(groups):
+            own = np.flatnonzero(groups == group)
+            total[:, own] = _pulled(score[:, own], moved[:, own], outcome[:, own])
+        return total
+
+    node, cause = np.repeat([0, 1], causes), np.tile(np.arange(causes), 2)
+    together = apart(np.zeros(2 * causes))
+    assert _gap(shown, together) < 0.02
+    assert _gap(shown, apart(node)) > 0.2
+    if causes > 1:
+        assert _gap(shown, apart(cause)) > 0.3
