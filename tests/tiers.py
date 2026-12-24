@@ -412,6 +412,8 @@ ONCE: frozenset[str] = frozenset(
         "x315_impact_primary",
         "x315_impact_property",
         "x315_impact_runtime",
+        "x315_impact_sparse",
+        "x315_impact_variable",
         "x315_impact_wald",
         "x315_safety_driver",
         "x315_safety_fits",
