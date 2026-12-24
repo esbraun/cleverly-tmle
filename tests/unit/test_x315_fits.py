@@ -203,3 +203,43 @@ def test_iid_variance_mutation() -> None:
     check_design_variance(curve, mapped, case)
     with pytest.raises(AssertionError, match="design-I conditional variance"):
         check_design_variance(curve, curve, case)
+
+
+def test_signed_atc_covariance_and_package_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from cleverly.inference import make_estimate, reference_quantile
+    from tests.diagnostics.x315_block_noise.fits_readings import bounds
+
+    # A nonzero covariance makes the two SEs different. The mocked one-sided
+    # package limits use twice the SE the registration reads.
+    curve = np.array([-1.0, 1.0, -1.0, 1.0])
+    target = make_estimate("atc", 1.5, curve, n=4, rule_widened=False)
+    bias = np.array([-1.0, 1.0, 0.0, 0.0])
+    low, high = math.sqrt(2 / 12), math.sqrt(10 / 12)
+    ends = {"lower": ovb.Bound(0.5, low, None), "upper": ovb.Bound(2.5, high, None)}
+    critical = reference_quantile(0.1)
+    package = SimpleNamespace(
+        level=0.95,
+        confounding_strength=0.5,
+        ci_lower=0.5 - 2 * critical * low,
+        ci_upper=2.5 + 2 * critical * high,
+    )
+    monkeypatch.setattr(ovb, "parameter_rows", lambda *args: SimpleNamespace(bounds=ends))
+    monkeypatch.setattr(
+        ovb.omitted_variable_module, "omitted_variable_bounds", lambda *args, **kwargs: package
+    )
+    monkeypatch.setattr(
+        ovb.omitted_variable_module,
+        "sensitivity_elements",
+        lambda *args, **kwargs: SimpleNamespace(psi_max_bias=2 * bias),
+    )
+    base = {"multiplier": 2.0, "status": "influence_curve", "supported": True}
+    truths = ovb.truths("binary_unbalanced")
+    rows = bounds({"atc": target}, truths, "atc", base)
+    for end, se in (("lower", low), ("upper", high)):
+        assert rows["atc_" + end]["log_se"] == pytest.approx(math.log(se))
+        assert rows["atc_" + end]["package_se"] == pytest.approx(2 * se)
+    ends["lower"] = ovb.Bound(0.5, high, None)
+    with pytest.raises(ValueError, match="full bound SE"):
+        bounds({"atc": target}, truths, "atc", base)
