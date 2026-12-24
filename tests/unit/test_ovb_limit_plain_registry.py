@@ -1,0 +1,245 @@
+"""The ``ovb_limit`` rows of a bound with no feature that ``ovb-limit-plain`` licenses (X326).
+
+Each row must cite every passing cell of the fits it speaks for, equal what those fits recorded
+on every axis, and state their lowest coverage. A fresh draw of each fit reads its row, and one
+step past any axis does not.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import replace
+from functools import cache
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from cleverly.sensitivity.omitted_variable import omitted_variable_bounds, robustness_value
+from cleverly.validation import _interpretation as interpretation
+from cleverly.validation._interpretation import (
+    VERDICT_EVIDENCE,
+    FitConfiguration,
+    StudyCells,
+    VerdictEvidence,
+    limit_causes,
+    resolve,
+)
+from tests.studies import ovb_limit_plain as study
+
+pytestmark = pytest.mark.xdist_group("ovb_limit_plain_registry")
+
+RULE = interpretation.PLAIN_BOUND
+ROWS = [row for row in VERDICT_EVIDENCE if (row.instrument, row.rule) == ("ovb_limit", RULE)]
+#: Each study cell that licenses a row, to the row's name.
+NAME_OF = {cell: name for name, cells in study.ROWS.items() for cell in cells}
+FAMILIES = {
+    study.DEFAULT_LEVEL: study.DEFAULT_FAMILY,
+    study.UPPER_LEVEL: study.UPPER_FAMILY,
+}
+#: The scope field of each categorical axis, and the configuration's own name of it.
+AXES = {
+    "methods": "method",
+    "estimand_kinds": "estimand_kind",
+    "outcome_families": "outcome_family",
+    "treatment_kinds": "treatment_kind",
+    "cross_fitting": "cross_fitting",
+    "inference": "inference",
+    "known_mechanism": "known_mechanism",
+    "arms": "arms",
+    "nodes": "nodes",
+    "procedures": "procedure",
+    "targets": "target",
+    "weighted": "weighted",
+    "targeting_schemes": "targeting",
+}
+
+
+@pytest.fixture(scope="module")
+def table() -> pd.DataFrame:
+    rows = pd.read_csv(study.STUDY.artifacts / "properties.csv")
+    return rows.set_index(rows["property"] + "/" + rows["cell"])
+
+
+def _cells_of(row: VerdictEvidence) -> tuple[str, ...]:
+    """The study cells behind a row, read from the property cells it cites."""
+    return tuple(dict.fromkeys(name.split("/")[1].split("_")[0] for name in row.cells))
+
+
+def _row(cell: str) -> VerdictEvidence:
+    (row,) = [row for row in ROWS if cell in _cells_of(row)]
+    return row
+
+
+@cache
+def _fit(cell: str) -> Any:
+    return study.fit(cell, study.draw(cell, study.CELLS[cell].n, 11), 5)
+
+
+def _configuration(cell: str, estimand: str = "ate", level: float = 0.95) -> FitConfiguration:
+    found = interpretation.fit_configuration(_fit(cell), estimand)
+    return replace(found, level=level, strength=_row(cell).scope.strength_max)
+
+
+def _check(row: VerdictEvidence, table: pd.DataFrame) -> None:
+    """The row cites every cell of its fits at its levels, and each one passed."""
+    unknown = [cell for cell in row.cells if cell not in table.index]
+    assert not unknown, f"cites unknown cells {unknown}"
+    red = [cell for cell in row.cells if not table.loc[cell, ["passed", "property_passed"]].all()]
+    assert not red, f"cites red cells {red}"
+    names = {NAME_OF[cell] for cell in _cells_of(row)}
+    assert len(names) == 1
+    due = {
+        f"{FAMILIES[level]}/{name}"
+        for level in row.scope.levels or ()
+        for cell in study.ROWS[names.pop()]
+        for name in study.property_cells(cell)
+        if study.gated(cell, name.split("__")[1])
+    }
+    assert set(row.cells) == due, f"leaves out {sorted(due - set(row.cells))}"
+
+
+def test_every_row_cites_its_passing_cells(table: pd.DataFrame) -> None:
+    assert len(ROWS) == len(study.ROWS)
+    for row in ROWS:
+        assert row.study_ids == (study.STUDY.slug,)
+        _check(row, table)
+
+
+def test_control_a_red_or_missing_cell_is_seen(table: pd.DataFrame) -> None:
+    row = ROWS[0]
+    red = table.copy()
+    red.loc[row.cells[0], "passed"] = False
+    with pytest.raises(AssertionError, match="cites red cells"):
+        _check(row, red)
+    fewer = replace(row, studies=(StudyCells(study.STUDY.slug, row.cells[1:]),))
+    with pytest.raises(AssertionError, match="leaves out"):
+        _check(fewer, table)
+
+
+@pytest.mark.parametrize("row", ROWS, ids=lambda row: _cells_of(row)[0])
+def test_the_sentence_gives_the_lowest_coverage(row: VerdictEvidence, table: pd.DataFrame) -> None:
+    lowest = interpretation._PLAIN_LOWEST[NAME_OF[_cells_of(row)[0]]]
+    assert set(lowest) == row.scope.levels
+    for level, coverage in lowest.items():
+        cells = [cell for cell in row.cells if cell.startswith(f"{FAMILIES[level]}/")]
+        assert coverage == pytest.approx(table.loc[cells, "coverage"].min(), abs=0.00051)
+        assert f"{100 * coverage:.1f}% for a {100 * level:g}% limit" in row.sentence
+
+
+@pytest.mark.parametrize("row", ROWS, ids=lambda row: _cells_of(row)[0])
+def test_a_row_equals_its_cells_on_every_axis(row: VerdictEvidence) -> None:
+    cells, scope = _cells_of(row), row.scope
+    fits = [_configuration(cell, token) for cell in cells for token in study.ESTIMANDS]
+    for field, axis in AXES.items():
+        assert getattr(scope, field) == {getattr(item, axis) for item in fits}, field
+    specs = [study.CELLS[cell] for cell in cells]
+    assert scope.n_min == min(spec.n for spec in specs)
+    widths = {item.covariates_per_row**2 * item.n for item in fits}
+    assert scope.covariates_squared_per_row_max == pytest.approx(max(widths))
+    strongest = max(study.strength_of(name) for spec in specs for name in spec.strengths)
+    assert scope.strength_max == pytest.approx(strongest)
+    assert scope.min_event_count_min == study.EVENT_FLOORS.get(cells[0])
+
+
+@pytest.mark.parametrize("cell", NAME_OF)
+def test_a_fresh_study_fit_reads_its_row(cell: str) -> None:
+    row, spec = _row(cell), study.CELLS[cell]
+    cf_y, cf_d, rho = study.STRENGTHS[spec.strengths[-1]]
+    for estimand in study.ESTIMANDS:
+        bound = omitted_variable_bounds(_fit(cell), estimand, cf_y=cf_y, cf_d=cf_d, rho=rho)
+        assert bound.limit_reading.licensed, bound.limit_reading.sentence
+        assert bound.limit_reading.sentence == row.sentence
+
+
+STEPS: list[tuple[str, Mapping[str, Any]]] = [
+    ("C5", {"outcome_family": "binomial", "min_event_count": 100}),
+    ("C5", {"cross_fitting": "off"}),
+    ("C5", {"cross_fitting": "folds=3"}),
+    ("C5", {"cross_fitting": "folds=5,repeats=3"}),
+    ("C5", {"strength": 0.28}),
+    ("B10", {"strength": 0.707}),
+    ("B10", {"min_event_count": 274}),
+    ("B0", {"min_event_count": 274}),
+    ("B0", {"strength": 0.71}),
+    ("B0", {"in_sample_adaptive": True}),
+    *[
+        (cell, change)
+        for cell in ("C5", "B0")
+        for change in (
+            {"arms": 3},
+            {"weighted": True},
+            {"clusters": 200},
+            {"coarsened": True},
+            {"known_mechanism": True},
+            {"procedure": "g_bounds=(0.05, 0.95)"},
+            {"estimand_kind": "rr"},
+            {"n": 1999},
+            {"level": 0.90},
+            {"level": 0.99},
+        )
+    ],
+]
+
+
+@pytest.mark.parametrize(("cell", "change"), STEPS, ids=str)
+def test_one_step_past_an_axis_is_descriptive(cell: str, change: Mapping[str, Any]) -> None:
+    configuration = _configuration(cell)
+    assert resolve("ovb_limit", RULE, configuration).licensed
+    assert not resolve("ovb_limit", RULE, replace(configuration, **change)).licensed
+
+
+def test_the_squared_covariates_bind_where_the_ratio_does_not() -> None:
+    """60 covariates at n = 20,000: p / n is .003, below the .005 of the cells at n = 2,000."""
+    configuration = _configuration("C10")
+    large = replace(configuration, n=20_000, covariates_per_row=60 / 20_000)
+    scope = _row("C10").scope
+    assert scope.mismatch(large) == "squared covariates per row 0.18"
+    # Mutation control: without the cap, the fit reads the row.
+    assert replace(scope, covariates_squared_per_row_max=None).covers(large)
+
+
+def test_the_readings_agree_on_the_corners_of_every_row() -> None:
+    """``resolve`` and ``limit_causes`` license the same fits, and one row covers each."""
+    corners = [
+        replace(_configuration(cell), cross_fitting=folds, outcome_family=family, level=level)
+        for cell in ("C5", "B10", "B0")
+        for folds in ("off", "folds=5", "folds=10")
+        for family in ("gaussian", "binomial")
+        for level in (0.95, 0.975, 0.9)
+    ]
+    licensed = 0
+    for corner in corners:
+        covering = [row for row in ROWS if row.scope.covers(corner)]
+        assert len(covering) <= 1
+        held = limit_causes("ovb_limit", RULE, corner) == interpretation.LimitCauses()
+        assert held is bool(covering) is resolve("ovb_limit", RULE, corner).licensed
+        licensed += held
+    assert 0 < licensed < len(corners)
+
+
+def test_the_estimate_caps_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    configuration = _configuration("C10")
+    assert limit_causes("ovb_limit", RULE, configuration, supported=False).estimate
+    monkeypatch.setattr(interpretation, "_CAPPED_FEATURES", frozenset({"learned_rule"}))
+    assert not limit_causes("ovb_limit", RULE, configuration, supported=False).estimate
+
+
+def test_a_licensed_limit_prints_no_note_and_a_descriptive_one_prints_one() -> None:
+    fit = _fit("C10")
+    licensed = omitted_variable_bounds(fit, "ate")
+    value = robustness_value(fit, "ate")
+    codes = [code for code in licensed.summary().note_codes if code.startswith("limits_")]
+    # The robustness value is read at its own strength, which the rows may not reach.
+    assert set(codes) <= {"limits_descriptive_strength"}
+    assert bool(codes) is not value["limit_licensed"]
+    assert np.isfinite(licensed.ci_lower)
+    outside = omitted_variable_bounds(fit, "ate", level=0.9)
+    assert outside.limit_descriptive and outside.to_dict()["limit_licensed"] is False
+    assert outside.summary().note_codes.count("limits_descriptive_level") == 1
+
+
+def test_a_plugin_bound_never_reads_these_rows() -> None:
+    plugin = omitted_variable_bounds(_fit("C10"), "ate", nu2_estimator="plugin")
+    assert plugin.limit_reading is None or plugin.limit_descriptive

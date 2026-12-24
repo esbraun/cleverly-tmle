@@ -249,8 +249,8 @@ RED_CELL_READINGS = {
     UPPER_FAMILY: "the same for 0.975; a row with no level left is not registered",
     "adaptive cells": (
         "a defect suspect. Every draw of the cell is refitted with the correct parametric "
-        "nuisances of the adaptive law, under the same folds and gates (`diagnose` of the properties module). "
-        "If the cell is red there too, the estimator is at fault, and the cross-fitted row of "
+        "nuisances of the adaptive law, under the same folds and gates (`diagnose` of the "
+        "properties module). If the cell is red there too, the estimator is at fault, and the cross-fitted row of "
         "that outcome loses the level. If it is green, the learner missed: the cell is published "
         "red with an owner, the row stays, and its sentence gives the measured shortfall beside "
         "the nuisance errors. No learner is swapped"

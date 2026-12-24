@@ -1161,6 +1161,33 @@ def _covariates_squared_per_row(fit: FitConfiguration) -> float:
     return fit.covariates_per_row**2 * fit.n
 
 
+def _joined(parts: list[str]) -> str:
+    if len(parts) <= 1:
+        return "".join(parts)
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def level_texts(levels: Iterable[float], beside: Iterable[float] = ()) -> str:
+    """Confidence levels as percentages, such as ``"95%"`` or ``"90% and 95%"``.
+
+    Parameters
+    ----------
+    levels : iterable of float
+        The levels to print, as proportions.
+    beside : iterable of float
+        Levels printed elsewhere in the same sentence, from which the texts must differ.
+
+    Returns
+    -------
+    str
+        The levels in increasing order.
+    """
+    # Rounded to the tolerance that makes two levels one, so ``1 - 0.05`` prints as 95%.
+    shown = sorted({round(100.0 * value, 7) for value in levels})
+    texts = distinct_texts((*shown, *(round(100.0 * value, 7) for value in beside)))
+    return _joined([f"{texts[value]}%" for value in shown])
+
+
 #: Two tilts, or two confidence levels, that differ by no more than this are one value: a
 #: ``linspace`` end and ``1 - 0.05`` miss the value they stand for by rounding only.
 _SAME_VALUE: Final[float] = 1e-9
@@ -4709,36 +4736,9 @@ def _plain_inference(value: str) -> str:
     return "an interval from a plug-in standard error" if shown else "no interval"
 
 
-def _joined(parts: list[str]) -> str:
-    if len(parts) <= 1:
-        return "".join(parts)
-    return ", ".join(parts[:-1]) + " and " + parts[-1]
-
-
 def _either(values: Iterable[str]) -> str:
     items = sorted(set(values))
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " or " + items[-1]
-
-
-def level_texts(levels: Iterable[float], beside: Iterable[float] = ()) -> str:
-    """Confidence levels as percentages, such as ``"95%"`` or ``"90% and 95%"``.
-
-    Parameters
-    ----------
-    levels : iterable of float
-        The levels to print, as proportions.
-    beside : iterable of float
-        Levels printed elsewhere in the same sentence, from which the texts must differ.
-
-    Returns
-    -------
-    str
-        The levels in increasing order.
-    """
-    # Rounded to the tolerance that makes two levels one, so ``1 - 0.05`` prints as 95%.
-    shown = sorted({round(100.0 * value, 7) for value in levels})
-    texts = distinct_texts((*shown, *(round(100.0 * value, 7) for value in beside)))
-    return _joined([f"{texts[value]}%" for value in shown])
 
 
 def _count(value: int, noun: str) -> str:

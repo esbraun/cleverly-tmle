@@ -1525,6 +1525,7 @@ class TestPublishedVerdicts:
             "upper_level_coverage",
             "level_control",
             "wide_level_control",
+            "moved_logit_control",
         }
         limits = published.loc[published["property"].isin(limit_levels)]
         for row in limits.itertuples():
@@ -1542,7 +1543,7 @@ class TestPublishedVerdicts:
                 )
             elif row.property == "upper_level_coverage":
                 expected = row.coverage_ci_lower >= declared.UPPER_FLOOR
-            elif row.property == "level_control":
+            elif row.property in ("level_control", "moved_logit_control"):
                 expected = row.coverage_ci_upper < floor
             else:
                 expected = row.coverage_ci_lower > ceiling
@@ -3228,6 +3229,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "upper_level_coverage",
         "level_control",
         "wide_level_control",
+        # ``ovb-limit-plain`` (X326): the same families, and the limit of an older rule.
+        "moved_logit_control",
         # ``mediation-static``: a robustness control read on its declared side, and the
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
@@ -3405,6 +3408,19 @@ SAME_DRAW_FAMILIES = {
                 "upper_level_coverage",
                 "level_control",
                 "wide_level_control",
+            }
+        ),
+    ),
+    # ``ovb-limit-plain`` (X326): the same four levels, and the 95% limit of the rule before X326
+    # on the same draws.
+    "ovb-limit-plain": (
+        frozenset(
+            {
+                "default_level_coverage",
+                "upper_level_coverage",
+                "level_control",
+                "wide_level_control",
+                "moved_logit_control",
             }
         ),
     ),

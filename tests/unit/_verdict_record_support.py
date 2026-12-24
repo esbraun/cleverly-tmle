@@ -37,6 +37,7 @@ from tests.studies import missingness_tilt_inference as tilt_study
 from tests.studies import omitted_variable_bound_plugin as plugin_study
 from tests.studies import ovb_limit_coverage as ovb_study
 from tests.studies import ovb_limit_default_level as level_study
+from tests.studies import ovb_limit_plain as plain_study
 from tests.studies import refuter_calibration_band as band_study
 from tests.studies import refuter_calibration_continuous_survival as survival_study
 from tests.studies import refuter_calibration_longitudinal as panel_study
@@ -83,6 +84,10 @@ def _plugin(cell: str) -> Any:
     return plugin_study.fit(plugin_study.draw_from_seed(cell, 1_000, 5)[0], cell)
 
 
+def _plain(cell: str) -> Any:
+    return plain_study.fit(cell, plain_study.draw(cell, plain_study.CELLS[cell].n, 5), 3)
+
+
 def _evalue(cell: str) -> Any:
     return evalue_study.fit(cell, evalue_study.draw_from_seed(cell, evalue_study.PRIMARY_N, 5)[0])
 
@@ -122,6 +127,7 @@ FITS: Final[Mapping[str, Callable[[str], Any]]] = {
     survival_study.STUDY.slug: _survival,
     ovb_study.STUDY.slug: _omitted,
     plugin_study.STUDY.slug: _plugin,
+    plain_study.STUDY.slug: _plain,
     evalue_study.STUDY.slug: _evalue,
     marginal_study.STUDY.slug: _marginal,
     tilt_study.STUDY.slug: _tilt,
