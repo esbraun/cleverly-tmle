@@ -259,6 +259,14 @@ class Probe:
         self.reference = anchors(self)
         return {**self.reference, "streams": [asdict(s[0]) for s in self.streams.values()]}
 
+    def preflight(self):
+        from .bands_reader import registered
+
+        return {} if self.trial else registered(self)
+
+    def configure(self, preflight):
+        self.tables = preflight
+
     def summarize(self, pairs):
         from .bands_reader import summarize
 

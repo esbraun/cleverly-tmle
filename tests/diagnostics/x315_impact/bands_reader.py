@@ -300,6 +300,9 @@ def summarize(probe, pairs):
             "head": b,
             "cells": cells,
             "support": transitions(group),
+            "joint_counts": None
+            if probe.trial
+            else _joint(probe.tables[route], cells, left, right),
             "joint_passed": _conjoin(
                 [
                     cell["passed"]
@@ -313,3 +316,95 @@ def summarize(probe, pairs):
         "joint_passed": _conjoin([s["joint_passed"] for s in streams.values()]),
         "uncertainty": "Exact directional switches. Nonlinear interval shifts unresolved.",
     }
+
+
+def registered(probe):
+    """Recover the hit patterns of all gated rows and the paired normal arm."""
+    from collections import Counter
+
+    rows = _table(probe.study, probe.reference, "property-replicates.parquet")
+    out = {}
+    for route, stream in probe.streams.items():
+        payload = stream[0].payload
+        cells = probe.reference["cells"]
+        names = [k for k in payload["cells"] if cells[k]["role"] != "diagnostic"]
+        frame = rows.loc[rows.cell.isin(payload["cells"])]
+        coverage = frame.pivot(index="replicate", columns="cell", values="covered")
+        if (
+            list(coverage.index) != list(range(payload["requested"]))
+            or set(coverage.columns) != set(payload["cells"])
+            or not coverage.isin([0, 1]).all().all()
+        ):
+            raise ValueError("incomplete registered hit table")
+        summary = probe.module.summarize_properties(frame)
+        for row in summary.to_dict("records"):
+            anchor = cells[row["cell"]]
+            if (
+                row["passed"] != anchor["passed"]
+                or row["property_passed"] != anchor["property_passed"]
+                or any(
+                    not math.isclose(x, anchor[k], abs_tol=1e-13, rel_tol=1e-12)
+                    for k, x in _values(row).items()
+                )
+            ):
+                raise ValueError("replicate reader mismatch")
+        counts = Counter("".join(str(int(x)) for x in row) for row in coverage[names].to_numpy())
+        out[route] = {"names": names, "counts": dict(counts)}
+    return out
+
+
+def _joint(table, cells, left, right):
+    from collections import Counter
+
+    from .wald_reader import adjacent
+
+    names = table["names"]
+
+    def code(draw):
+        if draw["failure"]:
+            return "x" * len(names)
+        rows = {r["cell"]: r["covered"] for r in draw["rows"]}
+        return "".join(str(int(rows[k])) for k in names)
+
+    old, new = [list(map(code, side)) for side in (left, right)]
+    cases = []
+    for counts in adjacent(Counter(table["counts"]), Counter(old), Counter(new)):
+        lost = counts["x" * len(names)]
+        verdicts = {}
+        for i, name in enumerate(names):
+            hit = sum(n for pattern, n in counts.items() if pattern[i] == "1")
+            options = cells[name]["switches"]["covered"]["adjacent"]
+            matched = [x for x in options if x["lost"] == lost and x["shown"]["hits"] == hit]
+            if not matched:
+                break
+            if "passed" in matched[0]:
+                verdicts[name] = matched[0]["passed"]
+        else:
+            cases.append(
+                {
+                    "counts": dict(counts),
+                    "lost": lost,
+                    "passed": _conjoin(list(verdicts.values())) if verdicts else None,
+                }
+            )
+    result = {
+        "names": names,
+        "before": dict(Counter(old)),
+        "head": dict(Counter(new)),
+        "adjacent": cases,
+    }
+    if len(names) == 3:
+        # t, normal and pointwise. The gain is reporting only.
+        def gain(code):
+            return None if "x" in code else int(code[0]) - int(code[1])
+
+        result["normal_gain_switches"] = {
+            f"{i}->{j}": _exact(
+                sum(gain(a) == i and gain(b) == j for a, b in zip(old, new, strict=True)),
+                len(old),
+                0.99,
+            )
+            for i in (None, -1, 0, 1)
+            for j in (None, -1, 0, 1)
+        }
+    return result
