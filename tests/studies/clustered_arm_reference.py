@@ -1023,7 +1023,7 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
     "fit": f"TMLE, id=, n_folds={N_FOLDS}, one split, binomial outcome, simultaneous=False; "
     "drtmle14 is a DRTMLE with declared treatment probabilities",
     "learners": "GLM outcome and treatment",
-    "n": "the mean rows of a sample: siteu, within14 and insample14 draw their cluster sizes",
+    "rows": "the mean rows of a sample: siteu, within14 and insample14 draw their cluster sizes",
     "kept_fit": "the first attempt of the replicate's stream that returns with every interval; "
     "a lost attempt is a miss in the lower coverage gate",
     "cells": {
