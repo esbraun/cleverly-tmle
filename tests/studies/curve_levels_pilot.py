@@ -143,7 +143,7 @@ def collect(
             row["diagnostics"] = diagnostics(result)
             try:
                 observations = extract(design, result)
-            except ValueError as exc:
+            except curves.InvalidInterval as exc:
                 row["error"] = {
                     "stage": "extract",
                     "call": "extract",
@@ -174,13 +174,30 @@ def collect(
 def _invalid(row: Row) -> str | None:
     # The shared driver's validate channel keeps the entire failure in its
     # checkpoint message. JSON escapes embedded newlines before normalization.
-    return None if row["error"] is None else json.dumps(row, allow_nan=False)
+    return None if row["error"] is None else json.dumps({"pilot_loss": row}, allow_nan=False)
 
 
 def _vectors(outcomes: replication.Outcomes) -> list[Row]:
     rows = list(outcomes.fitted)
     for pos, failure in zip(outcomes.failed, outcomes.failures.to_dict("records"), strict=True):
-        row = json.loads(failure.pop("message"))
+        # A recordable exception outside the handled fit/extraction paths
+        # (e.g. in sampling) has no pilot vector. Keep its original context.
+        if (
+            failure["class"] != replication.INVALID_RESULT
+            or failure["stage"] != replication.ROW_STAGE
+        ):
+            raise RuntimeError(f"unexpected pilot failure at {outcomes.keys[pos]}: {failure}")
+        try:
+            row = json.loads(failure["message"])["pilot_loss"]
+        except (ValueError, TypeError, KeyError) as exc:
+            raise RuntimeError(f"invalid pilot failure at {outcomes.keys[pos]}: {failure}") from exc
+        if (
+            not isinstance(row, dict)
+            or row.get("replicate") != outcomes.keys[pos]
+            or not row.get("error")
+        ):
+            raise RuntimeError(f"invalid pilot failure at {outcomes.keys[pos]}: {failure}")
+        del failure["message"]
         row["failure_record"] = failure
         rows[pos] = row
     return rows

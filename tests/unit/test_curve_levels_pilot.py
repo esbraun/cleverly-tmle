@@ -92,7 +92,7 @@ def test_split_prefix_and_suffix():
 @pytest.mark.parametrize("stage", ["fit", "extract"])
 def test_failed_vector_keeps_warning_clock_and_original_error(stage):
     d = curves.WAVE_A[0]
-    error = FloatingPointError("a\nb") if stage == "fit" else ValueError("a\nb")
+    error = FloatingPointError("a\nb") if stage == "fit" else curves.InvalidInterval("a\nb")
     row = _collect(d, 1, **{f"{stage}_error": error})
     assert not row["levels"]
     assert row["error"]["stage"] == stage
@@ -101,6 +101,8 @@ def test_failed_vector_keeps_warning_clock_and_original_error(stage):
     message = pilot._invalid(row)
     assert "\n" not in message
     record = {
+        "class": replication.INVALID_RESULT,
+        "stage": replication.ROW_STAGE,
         "message": message,
         "seed": row["sample_seed"],
         "scenarios": d.slug,
@@ -112,8 +114,34 @@ def test_failed_vector_keeps_warning_clock_and_original_error(stage):
     rows = pilot._vectors(outcomes)
     pilot.check(d, "smoke", [0, 1], rows)
     assert rows[1] == {**row, "failure_record": {k: v for k, v in record.items() if k != "message"}}
+    assert rows[1]["replicate"] == 1
+    if stage == "extract":
+        assert rows[1]["fit_warnings"] == [["Warning", "retained", 2]]
+        assert rows[1]["diagnostics"]["fold_fingerprint"] == "folds"
+
+
+def test_structural_errors_stop_collection():
+    d = curves.WAVE_A[0]
+    with pytest.raises(ValueError, match="unexpected target"):
+        _collect(d, 0, extract_error=ValueError("unexpected target"))
     with pytest.raises(TypeError, match="programming"):
         _collect(d, 0, fit_error=TypeError("programming"))
+
+
+@pytest.mark.parametrize(
+    "kind,stage",
+    [
+        (replication.FITTING_FAILURE, replication.FIT_STAGE),
+        (replication.INVALID_RESULT, replication.ROW_STAGE),
+    ],
+)
+def test_plain_failure_stops_with_original_context(kind, stage):
+    record = {"class": kind, "stage": stage, "call": "sample", "message": "OverflowError: escaped"}
+    outcomes = replication.Outcomes(
+        keys=[6, 7], fitted=[{}, None], failed=[1], failures=pd.DataFrame([record])
+    )
+    with pytest.raises(RuntimeError, match=r"at 7.*sample.*OverflowError: escaped"):
+        pilot._vectors(outcomes)
 
 
 def test_resume_and_merge_refuse_stale_parts(tmp_path):
