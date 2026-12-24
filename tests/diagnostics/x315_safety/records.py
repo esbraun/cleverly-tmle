@@ -6,10 +6,12 @@ from functools import cache
 from scipy.stats import norm, t
 
 from cleverly._inference_status import SPARSE_ARM_STATUS, supplies_inference
+from tests.diagnostics.x315_block_noise.mechanism_support import veto
 from tests.diagnostics.x315_block_noise.records import Record, finite, parity, require
 from tests.studies import sparse_arm_support as sparse
 
 from .controls import check_pair, check_versions
+from .fits_guard import COMPONENTS, check_inventory
 from .fits_laws import TRUTHS
 from .seeds import TARGETS
 
@@ -72,6 +74,32 @@ def reading(law: int, target: str, row: Record) -> None:
         )
 
 
+def check_selection(law: int, guarded: Record) -> None:
+    guard = guarded["guard"]
+    counts = guard["counts"]
+    screens = guard["screens"]
+    check_inventory(screens, counts, 3 if law in (17, 21) else 2)
+    eligible = True
+    for row in screens.values():
+        mass = row["mass"]
+        carrier = row["carrier_mass"]
+        positive = row["positive_per_level"]
+        require(
+            len(mass) == len(carrier) == len(positive) > 0 and sum(positive) == row["positive"],
+            "carrier inventory",
+        )
+        passes = row["positive"] >= 160 and all(
+            m > 0 and c > 0 and c / m >= row["threshold"]
+            for m, c in zip(mass, carrier, strict=True)
+        )
+        require(passes is (row["reason"] is None), "guard screen")
+        eligible &= passes
+    require(eligible is guard["eligible"] is guarded["eligible"], "eligibility")
+    use = eligible and veto(counts["20"], counts["160"]) is None
+    require(use is (guarded["branch"] == "160") and use is (guard["reason"] is None), "branch veto")
+    require(law != 16 or not guard["separated_low"] or not use, "low block")
+
+
 def validate(law: int, i: int, draw: Record) -> None:
     check_versions(law, i, draw)
     guarded = draw["guarded"]
@@ -80,7 +108,14 @@ def validate(law: int, i: int, draw: Record) -> None:
         branch in ("20", "160") and (branch == "20" or (law >= 16 and guarded["eligible"])),
         "guard selection",
     )
+    if law > 15:
+        check_selection(law, guarded)
     for name, fit in draw.items():
+        require(
+            type(fit["calls"]) is int
+            and (fit["calls"] == 0 if name in ("uncal", "M1") else fit["calls"] > 0),
+            "variance calls",
+        )
         require(fit["errors"] == [] and finite(fit["seconds"]) and fit["seconds"] >= 0, "fit error")
         require(
             type(fit["eligible"]) is bool and fit["nuisance"]["converged"] is True,
@@ -92,6 +127,15 @@ def validate(law: int, i: int, draw: Record) -> None:
         require(set(fit["targets"]) == set(expected), "target inventory")
         for target, row in fit["targets"].items():
             reading(law, target, row)
+            if law >= 16:
+                parts = row["components"]
+                require(set(parts) == set(COMPONENTS[target]), "consumed components")
+                for field in ("membership_changed", "weight_changed"):
+                    require(
+                        all(c["positive"] > 0 and type(c[field]) is bool for c in parts.values())
+                        and row[field] is any(c[field] for c in parts.values()),
+                        field,
+                    )
             g = guarded["targets"][target]
             check_pair(g, row)
             if name == "20":
@@ -111,6 +155,8 @@ def validate(law: int, i: int, draw: Record) -> None:
                     "label_count",
                     "factor_count",
                     "concentrated",
+                    "membership_changed",
+                    "weight_changed",
                 ):
                     parity(g[field], row[field], f"selected {field}")
             if name == "uncal" and g["h"] is not None:

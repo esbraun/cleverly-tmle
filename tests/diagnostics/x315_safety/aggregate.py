@@ -198,6 +198,7 @@ def summarize(phase: int, law: int, draws: list[Record]) -> tuple[Record, Record
             "count": len(fits),
             "cpu_seconds": sum(f["seconds"] for f in fits),
             "bytes": sum(f["bytes"] for f in fits),
+            "wall_seconds": sum(f["wall_seconds"] for f in fits),
             "nuisance": {
                 k: describe(f["nuisance"][k] for f in fits)
                 for k in (

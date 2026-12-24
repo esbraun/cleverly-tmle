@@ -72,6 +72,8 @@ def _fit():
         "targets": targets,
         "errors": [],
         "seconds": 0.1,
+        "wall_seconds": 0.2,
+        "calls": 1,
         "nuisance": {"converged": True},
     }
 
@@ -79,6 +81,7 @@ def _fit():
 def test_paired_identity():
     draw = {name: _fit() for name in ("guarded", "20", "M1")}
     del draw["M1"]["targets"]["ey0"]
+    draw["M1"]["calls"] = 0
     records.validate(11, 0, draw)
     for field, value in (
         ("center", 0.5),
@@ -166,6 +169,7 @@ def test_reaggregation_and_missing_keys(monkeypatch, tmp_path):
     for path, key in paths.items():
         draw = {name: _fit() for name in ("guarded", "20", "M1")}
         del draw["M1"]["targets"]["ey0"]
+        draw["M1"]["calls"] = 0
         for name, fit in draw.items():
             fit["guard"] = {"reason": "cross_fit"}
             fit["nuisance"].update(
@@ -207,3 +211,38 @@ def test_reaggregation_and_missing_keys(monkeypatch, tmp_path):
     next(iter(paths)).unlink()
     with pytest.raises(ValueError, match="missing checkpoint"):
         run.execute(tmp_path, "smoke", 1, False)
+
+
+def test_serialized_veto_and_relabeling():
+    screens = {
+        k: {
+            "mass": [400.0],
+            "carrier_mass": [200.0],
+            "positive_per_level": [200.0],
+            "positive": 200,
+            "threshold": 0.0625,
+            "reason": None,
+        }
+        for k in ("mean:0", "mean:1", "pair:0:1", "pair:1:0")
+    }
+    flags = {"mean:0": {"sparse": False}, "mean:1": {"sparse": False}}
+    for a in (0, 1):
+        for ref in (0, 1):
+            flags[f"ref:{ref}:pair:{a}:{1 - a}"] = {"sparse": False}
+    guard = {
+        "screens": screens,
+        "counts": {"20": flags, "160": deepcopy(flags)},
+        "eligible": True,
+        "reason": None,
+    }
+    saved = {"guard": guard, "eligible": True, "branch": "160"}
+    records.check_selection(22, saved)
+    guard["counts"]["160"]["ref:1:pair:0:1"]["sparse"] = True
+    with pytest.raises(ValueError, match="branch veto"):
+        records.check_selection(22, saved)
+    saved["branch"] = "20"
+    guard["reason"] = "sparse:ref:1:pair:0:1"
+    records.check_selection(22, saved)
+    del guard["counts"]["20"]["ref:0:pair:1:0"]
+    with pytest.raises(ValueError, match="missing support pair"):
+        records.check_selection(22, saved)
