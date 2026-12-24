@@ -15,6 +15,7 @@ from cleverly._inference_status import SPARSE_ARM_STATUS
 from cleverly.data import CausalData
 from cleverly.estimators import CTMLE, DRTMLE, TMLE, two_phase
 from cleverly.estimators import _propensity_calibration as cal
+from cleverly.inference.multiplier import _band_endpoints
 from cleverly.sensitivity import omitted_variable as ovb
 from tests.diagnostics.x315_block_noise.mechanism import tmle
 from tests.diagnostics.x315_block_noise.mechanism_support import audit
@@ -165,6 +166,12 @@ def test_signed_effects_and_plugin_atc_covariance():
     old = _baseline(_cells())
     treated, control = fit["ey1"], fit["ey0"]
     assert treated.psi > control.psi > 0
+    # Fix the critical value to isolate the endpoint map from multiplier draws.
+    for result in (old, fit):
+        bands, scales = _band_endpoints(list(result.estimates.items()), 2.0, "identity")
+        assert scales["ate"] == "identity" and scales["rr"] == "log"
+        assert np.mean(bands["ate"]) == pytest.approx(fit["ate"].psi, rel=1e-9)
+        assert np.mean(np.log(bands["rr"])) == pytest.approx(np.log(fit["rr"].psi), rel=1e-9)
     np.testing.assert_allclose(
         fit["ate"].influence_curve,
         treated.influence_curve - control.influence_curve,
@@ -214,6 +221,9 @@ def test_declared_indicators_and_replicate_refits():
         return CausalData.from_frame(frame, weights="wt", **ROLES, **roles)
 
     assert engine._guard_calibration(data())
+    incomplete = np.arange(800) > 0
+    assert not engine._guard_calibration(replace(data(), observed=incomplete))
+    assert not engine._guard_calibration(replace(data(), treatment_observed=incomplete))
     for role in ("delta", "treatment_delta"):
         declared = data(**{role: "observed"})
         assert not declared.has_missing_outcome and not declared.has_missing_treatment
@@ -330,3 +340,22 @@ def test_first_pass_raw_and_mapped_counts(monkeypatch):
     broken = _fit(frame, **design)
     assert not np.allclose(state.targets, broken.nuisance.design.targets)
     assert np.max(np.abs(state.sampling - broken.nuisance.design.sampling)) > 1e-6
+
+
+def test_matched_sets_keep_cluster_calibration():
+    frame = _cells()
+    # One case and one control per set at each matching level.
+    matched = frame.assign(group=frame.groupby(["x", "Y"]).cumcount())
+    matched["set"] = matched.x * 1000 + matched.group
+    matched = matched[matched.groupby("set").Y.transform("size") == 2]
+    design = CaseControl(
+        matched_set="set",
+        matched_on="x",
+        prevalence_given_match=dict.fromkeys(matched.x.unique(), 0.4),
+    )
+    result = _fit(matched, targets=MEANS, case_control=design)
+    assert result.data.cluster is not None
+    assert not result.estimator._guard_calibration(result.data)
+    old = _baseline(matched, targets=MEANS, case_control=design)
+    np.testing.assert_array_equal(_stored(result).mean, _stored(old).mean)
+    assert result["ate"].std_error == old["ate"].std_error

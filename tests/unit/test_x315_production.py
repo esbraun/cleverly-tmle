@@ -188,3 +188,49 @@ def test_reference_permutation_and_unrequested_pair_transition(monkeypatch):
     monkeypatch.setattr(cal, "_same_support", damage_other_reference)
     kept = replace(x, options={**x.options, "guard": True}).version(20)
     np.testing.assert_array_equal(kept.mean, x.version(20).mean)
+
+
+def test_equal_merge_cost_favors_lower_neighbor():
+    # Equal masses on the outsides, equal rate gaps of 1/8, only the middle
+    # misses 160. An upper-neighbour tie break gives the opposite partition.
+    x = _inputs([[0.6, 0.4], [0.5, 0.5], [0.4, 0.6]], [[320, 192], [64, 64], [192, 320]])
+    _, ids = cal.calibrate(x.raw[:, 1], x.columns, x.weights, 160)
+    np.testing.assert_array_equal(ids, np.repeat([0, 1], [640, 512]))
+    _check(x, 160)
+
+
+def test_weighted_frequency_reverses_the_whole_fit():
+    x = _inputs([[0.56, 0.44], [0.44, 0.56]], [[300, 20], [20, 300]])
+    x = replace(
+        x,
+        options={
+            "mean_bounds": (0.44, 0.56),
+            "conditional_bounds": (0.44, 0.56),
+            "auto_bound": 0.01,
+        },
+    )
+    _check(x, 160)
+    w = x.weights.copy()
+    w[300] = 0.5
+    weighted = replace(x, weights=w)
+    counts = weighted.compare()
+    assert veto(counts["20"], counts["160"]) is None
+    _check(weighted, 20)
+
+
+def test_masked_transition_and_nonfinite_counts_still_veto():
+    from cleverly._inference_status import SPARSE_ARM_STATUS, precedent_status
+
+    columns, w = np.tile([0, 1], 200), np.ones(400)
+    old, new = (_reader(0, "mean", r) for r in (6, 1))
+    hidden = "working_mechanism_plugin"
+    for v, sparse in ((old, True), (new, False)):
+        read = support(v, columns, w, 0)["mean:0"]
+        assert read["sparse"] is sparse
+        status = SPARSE_ARM_STATUS if sparse else "influence_curve"
+        assert precedent_status([hidden, status]) == hidden
+    assert not cal._same_support(old, new, columns, w, 0)
+    for matrix in (new.mean, new.conditional):
+        matrix[0, 0] = np.nan
+        assert not cal._same_support(new, new, columns, w, 0)
+        matrix[0, 0] = 0.5
