@@ -403,7 +403,7 @@ were measured only on this study's primary at 10 clusters and on the committed
 `few-cluster-cross-fitted-ltmle` primary at 20. The contrast of the dynamic regimen against never
 was measured on no property cell. So the always and never means read their arm-mean floor of 5
 ([`few-cluster-arm-means-cross-fitted-ltmle`](few-cluster-arm-means-cross-fitted-ltmle.md)), and
-every other estimate reads 40 and takes `unmeasured_estimand_plugin` below it (X54 (l)). The primary passes every estimand at
+every other estimate reads the floor of its panel design and kind from [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md). The primary passes every estimand at
 10 clusters, with the lowest coverage 0.926 for `ey_regimen[always]`. This rule was added after the
 run, as the correction of an omission in the declaration, and it moves no gate, threshold,
 replication count or verdict.

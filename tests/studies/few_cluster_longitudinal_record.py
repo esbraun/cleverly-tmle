@@ -113,6 +113,8 @@ FILES: Final[tuple[str, ...]] = (
     TIMING,
     RUN,
 )
+#: Those files beside ``properties.csv``: the studies' ``StudyRecord.moment_files``.
+MOMENT_FILES: Final[tuple[str, ...]] = tuple(name for name in FILES if name != PROPERTIES)
 #: The significant digits of a published figure and of a published bound, which hold S-l2's 300,000
 #: rows under GitHub's 100 MB. A verdict is read before the rounding, and
 #: :func:`verdict_differences` checks that the rounded bounds give it too.

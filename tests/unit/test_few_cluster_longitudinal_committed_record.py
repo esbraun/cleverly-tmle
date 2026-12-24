@@ -11,11 +11,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from cleverly import _inference_status as status
+from tests.studies import clustered_panel_laws as law
 from tests.studies import few_cluster_longitudinal_designs as designs
 from tests.studies import few_cluster_longitudinal_looks as looks
 from tests.studies import few_cluster_longitudinal_msm as msm
 from tests.studies import few_cluster_longitudinal_pilot as pilot
 from tests.studies import few_cluster_longitudinal_record as record
+from tests.studies.evidence import red_cells
 
 
 @pytest.mark.parametrize("spec", [designs.S_L2, msm.S_L3], ids=["s-l2", "s-l3"])
@@ -58,3 +61,98 @@ def test_the_declaration_is_its_pilots_reading(spec: designs.Spec) -> None:
     value = sizing.set_index("row")["value"]
     assert value["keys below target"] == 0
     assert value["chance of any false red"] <= pilot.STUDY_ERROR
+
+
+def _floors() -> dict[tuple[str, status.PanelDesign, str], int]:
+    """Each package key's recorded floor (``point-floors.csv``)."""
+    table = pd.read_csv(designs.STUDY.artifact(record.FLOORS))
+    assert (table["unowned"] == 0).all()
+    return {
+        (row.package_family, law.DESIGNS_BY_NAME[row.design].package, row.kind): int(row.floor)
+        for row in table.itertuples()
+    }
+
+
+def test_the_package_tables_are_the_recorded_floors() -> None:
+    """Every ``LTMLE`` entry is its recorded floor, raised to its family's; a transfer red raises the
+    family's own (plan 5.4), and no entry lacks a measured key."""
+    recorded = _floors()
+    transfer = {
+        family: law.DESIGNS_BY_NAME[name].package
+        for family, name, kind in record.SHIPPED_BEFORE
+        if kind == "contrast_always_never"
+    }
+    for family, before in record.CONTRAST_FLOORS_BEFORE.items():
+        own = recorded[(family, transfer[family], "contrast_always_never")]
+        assert status.CLUSTER_INTERVAL_FLOORS[family] == max(before, own)
+    assert dict(status.LONGITUDINAL_ESTIMAND_FLOORS) == {
+        key: max(floor, status.CLUSTER_INTERVAL_FLOORS[key[0]]) for key, floor in recorded.items()
+    }
+    # A shipped entry never falls (plan 5.4).
+    for (family, name, kind), before in record.SHIPPED_BEFORE.items():
+        key = (family, law.DESIGNS_BY_NAME[name].package, kind)
+        assert status.LONGITUDINAL_ESTIMAND_FLOORS[key] >= before
+
+
+def test_the_magnitude_bounds_are_the_pilots() -> None:
+    """Each rule and stochastic key's follow-share bound and each policy key's shift bound are the
+    ones the pilot declared, and no such key ships a floor without its bound."""
+    here = designs.STUDY.artifacts
+    cells = pd.read_csv(here / pilot.CELLS, keep_default_na=False, na_values=[""])
+    cells["regimen"] = cells["regimen"].fillna("")
+    declared = pilot.follow_bounds(pd.read_csv(here / pilot.FOLLOW), pilot.removed_rules(cells))
+    expected = {
+        (family, law.DESIGNS_BY_NAME[name].package, f"{regimen}_{effect}"): bound
+        for (family, name, regimen), bound in declared.items()
+        for effect in ("contrast", "mean")
+    }
+    longitudinal = {
+        key: bound
+        for table in (status.MEASURED_FOLLOW_SHARES, status.MEASURED_SHIFT_BOUNDS)
+        for key, bound in table.items()
+        if len(key) == 3
+    }
+    assert longitudinal == expected
+    assert {
+        key
+        for key in status.LONGITUDINAL_ESTIMAND_FLOORS
+        if key[2].startswith(("rule_", "stochastic_", "policy_"))
+    } == set(expected)
+
+
+def test_no_recorded_floor_exceeds_the_package() -> None:
+    """The ledger reads one owner per key (``red_cells``), so no key may hold a floor above its
+    entry, and each of the two transfer contrasts is a measured key."""
+    keys = {f"key/{family}/{design}/{kind}" for family, design, kind in _names()}
+    assert keys >= red_cells.TRANSFER_CONTRASTS
+    path = designs.STUDY.artifact(record.FLOORS)
+    assert red_cells.moment_floor_keys(path, raised=True) == []
+
+
+def _names() -> list[tuple[str, str, str]]:
+    table = pd.read_csv(designs.STUDY.artifact(record.FLOORS))
+    return list(table[["family", "design", "kind"]].itertuples(index=False, name=None))
+
+
+def test_the_moment_files_are_the_records() -> None:
+    """The study module spells its files out, because the record module imports it."""
+    assert designs.STUDY.moment_files == record.MOMENT_FILES
+
+
+def test_the_primary_reads_the_property_fit() -> None:
+    """The primary's row is the shipped interval of the property run's own fit configuration: on
+    one draw it equals the ``t_reference`` reading :func:`fit_rows` writes."""
+    frame, truth = designs.draw_scenario(designs.SCENARIO, designs.PRIMARY_N, 0)
+    (row,) = designs.cleverly_rows(frame, truth, designs.SCENARIO, 0)
+    design = law.DESIGNS_BY_NAME[designs.PRIMARY_DESIGN]
+    rows, dropped = designs.fit_rows(
+        designs.PRIMARY_FIT, design, "equal40", 10, 0, frame, requested=1
+    )
+    cell = designs.cell_name(
+        designs.PRIMARY_FIT, design.name, designs.PRIMARY_ESTIMAND, "equal40", 10, "t_reference"
+    )
+    (own,) = [r for r in rows if r["cell"] == cell]
+    assert not dropped
+    assert row["n"] == designs.PRIMARY_N
+    for name in ("truth", "estimate", "std_error", "covered"):
+        assert row[name] == pytest.approx(own[name], rel=1e-12), name

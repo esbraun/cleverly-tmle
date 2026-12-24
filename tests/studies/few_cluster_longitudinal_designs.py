@@ -36,6 +36,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any, Final
 
 import numpy as np
+import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
 from cleverly.exceptions import LongitudinalError
@@ -46,6 +47,8 @@ from cleverly.longitudinal._estimand_kinds import contrast_kind, level_kind, pan
 from cleverly.targets.base import parameter_name
 from tests.studies import clustered_panel_laws as law
 from tests.studies import few_cluster_floor as floor
+from tests.studies.evidence import replication
+from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 
 FAMILIES: Final[tuple[str, ...]] = ("ltmle_in_sample", "ltmle_cross_fitted")
 MECHANISMS: Final[tuple[str, ...]] = ("known", "estimated")
@@ -894,8 +897,6 @@ def key_rows(
     import time
     from pathlib import Path
 
-    import pandas as pd
-
     spec = spec or S_L2
     name, sizes, clusters = key
     design = law.DESIGNS_BY_NAME[name]
@@ -1005,7 +1006,6 @@ def key_rows(
 def failure_records(lost: Any, stream: str, spec: Spec) -> Any:
     """The property failure records of a key's lost fits, one per fit (or estimate) and draw,
     each costing its arm cells one replicate; ``None`` when nothing was lost."""
-    import pandas as pd
 
     from tests.studies.evidence.failures import FAILURE_COLUMNS
 
@@ -1047,7 +1047,6 @@ def check_rows(rows: Any, lost: Any, stream: str, spec: Spec) -> tuple[Any, Any]
     A cell that keeps fewer than two draws (a regimen no unit follows at a few clusters, plan
     5.2 "What the pilot must show") is listed in the second frame with its requested and kept
     draws, and left out of the check. Rows that miss a draw with no record are refused."""
-    import pandas as pd
 
     from tests.studies.evidence import property_failures
 
@@ -1132,7 +1131,6 @@ def audit_rows(rows: Any, *, below: int) -> Any:
 def rebuild_rows(audit: Any) -> Any:
     """Every arm row of the audit block, rebuilt from :func:`audit_rows` through the readings
     :func:`fit_rows` takes."""
-    import pandas as pd
 
     out: list[dict[str, Any]] = []
     for row in audit.itertuples(index=False):
@@ -1241,8 +1239,6 @@ def run_shard(
     import json
     import shutil
     from pathlib import Path
-
-    import pandas as pd
 
     from tests.studies.evidence.manifest import write_csv
 
@@ -1376,66 +1372,176 @@ SCENARIO: Final[str] = f"longitudinal_designs_{PRIMARY_DESIGN}_j{PRIMARY_CLUSTER
 PRIMARY_N: Final[int] = law.CLUSTER_SIZE * PRIMARY_CLUSTERS
 
 
-def _study() -> Any:
-    from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-    from tests.studies.few_cluster_longitudinal_record import published_cells
+#: The commit the committed property record's shards ran at.
+PROPERTY_RUN_COMMIT: Final[str] = "3d1c9e1f34ad57aac856ee3ed1c3ccea9b055a21"
 
-    return StudyRecord(
-        name="the clustered interval floors of the longitudinal designs",
-        slug="few-cluster-longitudinal-designs",
-        artifacts=ROOT / "tests" / "canonical" / "few_cluster_longitudinal_designs",
-        document="docs/technical-reference/method-evidence/few-cluster-longitudinal-designs.md",
-        anchor="the-clustered-interval-floors-of-the-longitudinal-designs",
-        scenarios={SCENARIO: (PRIMARY_ESTIMAND,)},
-        replicates=PRIMARY_REPLICATES,
-        n=PRIMARY_N,
-        seed=SEED,
-        resampling_seed=RESAMPLING_SEED,
-        margins=Margins(),
-        implementation="cleverly",
-        reference=None,
-        failure_bound={"cleverly": floor.PRIMARY_FAILURE_BOUND},
-        modules=(
-            "tests/studies/few_cluster_longitudinal_designs.py",
-            "tests/studies/few_cluster_longitudinal_designs_properties.py",
-            "tests/studies/few_cluster_longitudinal_msm.py",
-            "tests/studies/few_cluster_longitudinal_looks.py",
-            "tests/studies/few_cluster_longitudinal_pilot.py",
-            "tests/studies/few_cluster_longitudinal_record.py",
-            "tests/studies/few_cluster_sequential.py",
-            "tests/studies/clustered_panel_laws.py",
-            "tests/studies/few_cluster_moments.py",
-            "tests/studies/few_cluster_floor.py",
-            "tests/studies/clustered_few_cluster_tmle.py",
-            "tests/studies/clustered_unequal_laws.py",
-            "tests/studies/canonical_ltmle.py",
-            "tests/studies/fractional_glm.py",
-            "tests/studies/evidence/inference.py",
-            "tests/studies/evidence/properties.py",
-            "tests/studies/evidence/property_failures.py",
-            "tests/studies/evidence/property_verdicts.py",
-            "tests/studies/evidence/seeds.py",
-        ),
-        runner_module="tests.studies.few_cluster_longitudinal_designs",
-        properties_module="tests.studies.few_cluster_longitudinal_designs_properties",
-        property_cells={FAMILY: published_cells(S_L2)},
-        publication_policy="reporting",
-        record_kind="moments",
+
+class _PublishedCells(Mapping[str, tuple[str, ...]]):
+    """The study's ``property_cells``, built on first use: about 300,000 published rows, which an
+    import of the registry must not pay for."""
+
+    def __iter__(self) -> Iterator[str]:
+        return iter((FAMILY,))
+
+    def __len__(self) -> int:
+        return 1
+
+    def __getitem__(self, key: str) -> tuple[str, ...]:
+        if key != FAMILY:
+            raise KeyError(key)
+        from tests.studies.few_cluster_longitudinal_record import published_cells
+
+        return published_cells(S_L2)
+
+
+STUDY: Final[StudyRecord] = StudyRecord(
+    name="the clustered interval floors of the longitudinal designs",
+    slug=S_L2.slug,
+    artifacts=ROOT / "tests" / "canonical" / "few_cluster_longitudinal_designs",
+    document="docs/technical-reference/method-evidence/few-cluster-longitudinal-designs.md",
+    anchor="the-clustered-interval-floors-of-the-longitudinal-designs",
+    scenarios={SCENARIO: (PRIMARY_ESTIMAND,)},
+    replicates=PRIMARY_REPLICATES,
+    n=PRIMARY_N,
+    seed=SEED,
+    resampling_seed=RESAMPLING_SEED,
+    margins=Margins(),
+    implementation="cleverly",
+    reference=None,
+    failure_bound={"cleverly": floor.PRIMARY_FAILURE_BOUND},
+    modules=(
+        "tests/studies/few_cluster_longitudinal_designs.py",
+        "tests/studies/few_cluster_longitudinal_designs_properties.py",
+        "tests/studies/few_cluster_longitudinal_msm.py",
+        "tests/studies/few_cluster_longitudinal_looks.py",
+        "tests/studies/few_cluster_longitudinal_pilot.py",
+        "tests/studies/few_cluster_longitudinal_record.py",
+        "tests/studies/few_cluster_sequential.py",
+        "tests/studies/clustered_panel_laws.py",
+        "tests/studies/few_cluster_moments.py",
+        "tests/studies/few_cluster_floor.py",
+        "tests/studies/clustered_few_cluster_tmle.py",
+        "tests/studies/clustered_unequal_laws.py",
+        "tests/studies/canonical_ltmle.py",
+        "tests/studies/canonical_tmle.py",
+        "tests/studies/canonical_cvtmle.py",
+        "tests/studies/point_study_helpers.py",
+        "tests/studies/fractional_glm.py",
+        "tests/studies/evidence/inference.py",
+        "tests/studies/evidence/properties.py",
+        "tests/studies/evidence/property_failures.py",
+        "tests/studies/evidence/property_verdicts.py",
+        "tests/studies/evidence/seeds.py",
+    ),
+    runner_module="tests.studies.few_cluster_longitudinal_designs",
+    properties_module="tests.studies.few_cluster_longitudinal_designs_properties",
+    property_cells=_PublishedCells(),
+    publication_policy="reporting",
+    record_kind="moments",
+    # ``few_cluster_longitudinal_record.MOMENT_FILES``, which imports this module.
+    moment_files=(
+        "property-not-decided.csv",
+        "property-unreadable.csv",
+        "point-floors.csv",
+        "property-looks.parquet",
+        "property-lost.parquet",
+        "property-moments.parquet",
+        "property-audit-rows.parquet",
+        "property-timing.csv",
+        "property-run.json",
+    ),
+)
+
+#: The declared configuration the manifest records beside the run.
+CONFIGURATION: Final[dict[str, Any]] = {
+    "fits": {fit: list(names) for fit, names in FITS.items()},
+    "designs": [design.name for design in law.DESIGNS],
+    "size_laws": list(SIZE_LAWS),
+    "ladders": {family: list(counts) for family, counts in LADDERS.items()},
+    "property_replicates": PROPERTY_REPLICATES,
+    "audit_replicates": AUDIT_REPLICATES,
+    "record_kind": "moments",
+    "primary": f"{SCENARIO}: {PRIMARY_FIT}, {PRIMARY_ESTIMAND}, {PRIMARY_CLUSTERS} clusters",
+    # The commit the property shards ran at; ``property-run.json`` holds the run's own stamp.
+    "property_run_commit": PROPERTY_RUN_COMMIT,
+}
+
+
+# ------------------------------------------------------------------------------------ primary
+
+
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """One primary draw: ``n // CLUSTER_SIZE`` clusters of :data:`PRIMARY_DESIGN` (plan 5.2)."""
+    if scenario != SCENARIO:
+        raise KeyError(scenario)
+    design = law.DESIGNS_BY_NAME[PRIMARY_DESIGN]
+    frame = law.draw(design, n // law.CLUSTER_SIZE, PRIMARY_SIZES, seed)
+    return frame, {PRIMARY_ESTIMAND: estimand_truths(PRIMARY_DESIGN)[PRIMARY_ESTIMAND]}
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Replication ``replicate`` of the primary from this study's seed stream."""
+    from tests.studies.evidence.seeds import draw_replicate
+
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
+
+
+def cleverly_rows(
+    frame: pd.DataFrame, truth: Mapping[str, float], scenario: str, replicate: int
+) -> list[dict[str, Any]]:
+    """The primary row of one draw: the package's interval of :data:`PRIMARY_ESTIMAND` from
+    :data:`PRIMARY_FIT`, as a user receives it.
+
+    A draw whose estimate withholds its interval is a miss (plan 5.0). Its row carries the
+    degenerate interval at the point, which covers only a truth equal to the point, and the
+    retained plug-in standard error, as ``few-cluster-point-estimands`` publishes one. A draw
+    whose fit had to drop the rule or its reference (:func:`fit_draw`) is a failed one.
+    """
+    import types
+
+    from tests.studies.canonical_cvtmle import rows_from_result
+
+    result, dropped = fit_draw(
+        law.DESIGNS_BY_NAME[PRIMARY_DESIGN],
+        frame,
+        len(frame) // law.CLUSTER_SIZE,
+        family_of(PRIMARY_FIT),
+        mechanism_of(PRIMARY_FIT),
     )
+    estimate = result.estimates.get(PRIMARY_ESTIMAND)
+    if estimate is None:
+        raise LongitudinalError(f"the fit dropped {dropped}, which {PRIMARY_ESTIMAND} reads")
+    if estimate.supplies_inference:
+        chosen = types.SimpleNamespace(estimates={PRIMARY_ESTIMAND: estimate}, n=len(frame))
+        return rows_from_result(STUDY, chosen, truth, scenario, replicate)
+    psi, reference = float(estimate.psi), float(truth[PRIMARY_ESTIMAND])
+    return [
+        {
+            "implementation": STUDY.implementation,
+            "scenario": scenario,
+            "replicate": replicate,
+            "n": len(frame),
+            "estimand": PRIMARY_ESTIMAND,
+            "truth": reference,
+            "estimate": psi,
+            "inference_estimate": psi,
+            "std_error": float(estimate.plugin_std_error),
+            "ci_lower": psi,
+            "ci_upper": psi,
+            "inference_scale": "identity",
+            "covered": int(psi == reference),
+            "initial_estimate": math.nan,
+        }
+    ]
 
 
-class _LazyStudy:
-    """:data:`STUDY`, built on first use (its property cells are about 300,000 names)."""
+def draw_and_fit(*, replicates: int, n: int, n_jobs: int = 1) -> replication.PhaseResult:
+    """Draw and fit every declared primary replication."""
+    from tests.studies.canonical_cvtmle import fitted_rows
 
-    _record: Any = None
-
-    def __getattr__(self, name: str) -> Any:
-        if _LazyStudy._record is None:
-            _LazyStudy._record = _study()
-        return getattr(_LazyStudy._record, name)
-
-
-STUDY: Any = _LazyStudy()
+    return fitted_rows(
+        STUDY, draw_scenario, cleverly_rows, replicates=replicates, n=n, n_jobs=n_jobs
+    )
 
 
 def main() -> None:

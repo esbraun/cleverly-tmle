@@ -529,9 +529,7 @@ def _msm(clusters: int, **settings: Any) -> Any:
 
 
 #: The kinds whose every estimate no floor study measured below 40 clusters.
-_UNMEASURED_KINDS = frozenset(
-    {"end of study, categorical", "survival", "competing risks", "msm_regimen"}
-)
+_UNMEASURED_KINDS = frozenset({"end of study, categorical", "msm_regimen"})
 KINDS = {
     "end of study, static and dynamic": _end_of_study,
     "end of study, categorical": _categorical,

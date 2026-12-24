@@ -10259,6 +10259,16 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "a law that cannot show the cluster effect. No support row was declared before the run, "
         "so the study licenses none and moves no label."
     ),
+    "few-cluster-longitudinal-designs": (
+        "It measures the clustered interval of every estimate of in-sample and cross-fitted LTMLE "
+        "that is no working-model coefficient (static, rule, stochastic and shift means and "
+        "contrasts), on 30 panel designs, to set their entries in LONGITUDINAL_ESTIMAND_FLOORS, "
+        "which the t-tier rows read. Its red rows, held by X54-estimand-floor and "
+        "X54-cluster-floor, are cells below their key's floor and IID controls on a law that "
+        "cannot show the cluster effect. No support row was declared before the run, so the study "
+        "licenses none. An estimate that a t-tier row covers reads that row's label from its own "
+        "entry up, where it read experimental below 40 clusters before."
+    ),
     "few-cluster-arm-means-cross-fitted-ltmle": (
         "It measures the clustered intervals of the always-treat and never-treat means of "
         "cross-fitted LTMLE to set its arm_mean_always_never entry in "

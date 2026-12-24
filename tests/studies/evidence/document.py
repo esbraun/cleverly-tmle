@@ -330,12 +330,31 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
 def _moment_key_table(record: StudyRecord) -> list[str]:
     """A moments record's property table (``record_kind="moments"``, X54 (l) plan 5.7): one row
     per floor key of its committed ``point-floors.csv``, not one per cell. Such a study reads
-    tens of thousands of cells; its ``properties.csv`` holds every one."""
+    tens of thousands of cells; its ``properties.csv`` holds every one. An ``LTMLE`` study's keys
+    also name a panel design, and its sequential run leaves cells below a red undecided, which the
+    row counts."""
     table = pd.read_csv(record.artifact("point-floors.csv"), keep_default_na=False)
+    designs = "design" in table.columns
     rows = []
     for row in table.itertuples():
         shipped = f", shipped {int(float(row.shipped))}" if str(row.shipped) else ""
         reds = int(row.reds)
+        if designs:
+            open_cells = int(row.not_decided)
+            rows.append(
+                (
+                    "`few_cluster_reference`",
+                    f"`{row.family}/{row.design}/{row.kind}`",
+                    "key",
+                    f"every `{row.kind}` cell of the `{row.package_family}` fits on `{row.design}`",
+                    "every cell from the floor up passes",
+                    f"floor {int(row.floor)} ({row.route}{shipped}); "
+                    + (f"{reds} red cells" if reds else "no red cell")
+                    + (f", {open_cells} cells not decided" if open_cells else ""),
+                    "reported" if int(row.unowned) == 0 else "**unowned red**",
+                )
+            )
+            continue
         rows.append(
             (
                 "`few_cluster_reference`",

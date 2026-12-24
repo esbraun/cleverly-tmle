@@ -303,7 +303,7 @@ PRIMARY_N: Final[int] = law.CLUSTER_SIZE * PRIMARY_CLUSTERS
 
 def _study() -> Any:
     from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-    from tests.studies.few_cluster_longitudinal_record import published_cells
+    from tests.studies.few_cluster_longitudinal_record import MOMENT_FILES, published_cells
 
     return StudyRecord(
         name="the clustered interval floors of the longitudinal working models",
@@ -334,6 +334,9 @@ def _study() -> Any:
             "tests/studies/clustered_few_cluster_tmle.py",
             "tests/studies/clustered_unequal_laws.py",
             "tests/studies/canonical_ltmle.py",
+            "tests/studies/canonical_tmle.py",
+            "tests/studies/canonical_cvtmle.py",
+            "tests/studies/point_study_helpers.py",
             "tests/studies/fractional_glm.py",
             "tests/studies/evidence/inference.py",
             "tests/studies/evidence/properties.py",
@@ -346,6 +349,7 @@ def _study() -> Any:
         property_cells={designs.FAMILY: published_cells(S_L3)},
         publication_policy="reporting",
         record_kind="moments",
+        moment_files=MOMENT_FILES,
     )
 
 

@@ -807,7 +807,7 @@ clusters in 10 folds on $t_{30}$, and the cluster-mean rule of R `tmle`.
 
 The [few-cluster study](method-evidence/clustered-few-cluster-tmle.md) measures the
 $t$ reference at 10, 20 and 30 clusters on five fits (in-sample `LTMLE` from 20), and pairs in-sample `LTMLE` with R `ltmle`
-1.3-0 at 20 clusters. Below those counts the six floor studies set each family's interval floor
+1.3-0 at 20 clusters. Below those counts the seven floor studies set each family's interval floor
 ([few clusters](inference.md#few-clusters)): [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
 [`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
@@ -815,7 +815,9 @@ for the measured contrast, and [`few-cluster-arm-means`](method-evidence/few-clu
 and [`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md)
 for the two arm means, and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) for every other
-point-treatment estimate kind, which also raised three point ATE floors to 9. The
+point-treatment estimate kind, which also raised three point ATE floors to 9, and
+[`few-cluster-longitudinal-designs`](method-evidence/few-cluster-longitudinal-designs.md) for every
+`LTMLE` estimate but a working-model coefficient, on 30 panel designs. The
 [in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-sample `TMLE` of a
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
 both ratios. The [site-composition study](method-evidence/clustered-site-composition.md) measures in-sample

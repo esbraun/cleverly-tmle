@@ -55,6 +55,8 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
+from cleverly import _inference_status
+
 DELTA: Final[float] = 0.95
 LATENT_LOWER: Final[Mapping[str, float]] = {"scaled": 0.5, "step": 0.75}
 SIZE_LAWS: Final[tuple[str, ...]] = ("equal40", "unequal40")
@@ -87,6 +89,11 @@ class PanelDesign:
         """``k<nodes>_l<levels>_<censoring>_<outcome>``, the design's key in cells and tables."""
         levels = "c" if self.levels == "continuous" else str(self.levels)
         return f"k{self.nodes}_l{levels}_{self.censoring}_{self.outcome}"
+
+    @property
+    def package(self) -> _inference_status.PanelDesign:
+        """The package's key of the same design."""
+        return _inference_status.PanelDesign(self.nodes, self.levels, self.censoring, self.outcome)
 
     @property
     def continuous(self) -> bool:
