@@ -1,5 +1,14 @@
 # Learned-rule omitted-variable bound limits
 
+**Recorded before** X326, which changed the confidence limits of the bound of a binary mean. The
+committed run read them on the logit scale at the moved end of the bound; the shipped rule joins the
+interval of the estimate with one for the bias term
+([small-sample scale](../inference.md#small-sample-scale)). A refit of 1,000 committed draws of each
+cell with such a limit moves its two-sided coverage by -0.004 to +0.008, and the 99% interval of every
+gated cell stays inside its band, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 The study measures the one-sided confidence limits of the omitted-variable bound of a learned-rule
 value, of its strata, levels and contrasts, and of the value of the optimal rule.
 [The bound of a learned-rule value](../validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)

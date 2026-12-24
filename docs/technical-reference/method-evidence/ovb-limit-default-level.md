@@ -1,5 +1,14 @@
 # Omitted-variable bound limits at the default level
 
+**Recorded before** X326, which changed the confidence limits of the bound of a binary mean. The
+committed run read them on the logit scale at the moved end of the bound; the shipped rule joins the
+interval of the estimate with one for the bias term
+([small-sample scale](../inference.md#small-sample-scale)). A refit of 1,000 committed draws of each
+cell with such a limit moves its one-sided coverage by 0 to +0.010, and the 99% interval of every
+gated cell stays inside its band, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 `omitted_variable_bounds` reports one-sided confidence limits, at `level=0.95` unless the caller
 names another. [Omitted-variable bound limit coverage](ovb-limit-coverage.md) and [learned-rule
 omitted-variable bound limits](learned-rule-ovb-limits.md) measured each limit at one-sided 97.5%,

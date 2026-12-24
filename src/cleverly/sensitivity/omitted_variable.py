@@ -3096,6 +3096,7 @@ class SensitivityBounds:
         (``truncation_active``, ``correction_unstable``, ``corrected_nonpositive``).
     ci_upper : float
         Upper one-sided confidence limit of the adjusted bound. It follows ``ci_lower``.
+        Either limit of a probability can lie outside ``[0, 1]``, as the bound itself can.
     level : float
         Coverage level of those limits.
     robustness_value : float or None
