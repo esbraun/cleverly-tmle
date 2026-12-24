@@ -889,6 +889,9 @@ def variant(name: str | None) -> Iterator[None]:
                 _patched(msm, msm, "cell_terms", [("for step in cell),", "for step in cell[:1]),")])
             )
             stack.enter_context(_set(blip, "cell_terms", msm.cell_terms))
+            # The leverage correction builds the curve from the fit's own steps, which hold
+            # every node, so the control reports the first-order curve.
+            stack.enter_context(_set(blip, "_corrected", lambda *args, **settings: ()))
         elif name == "complete_case":
             stack.enter_context(_set(blip, "_censored_before", lambda data, time: False))
         elif name == "features_only":

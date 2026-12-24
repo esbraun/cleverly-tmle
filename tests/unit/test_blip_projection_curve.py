@@ -36,6 +36,9 @@ from .test_blip_projection_prefix import (
 )
 from .test_blip_projection_stack import _assessed
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: Law R's designs reach eight binary columns, where a saturated GLM's Newton iteration stops
 #: short of machine precision; a cell mean is the same fit without the iteration.
 CELL_MEANS = _CellMeans()
@@ -175,6 +178,7 @@ def test_a_design_pooled_over_horizons_misses(monkeypatch: pytest.MonkeyPatch) -
             )
         ],
     )
+    monkeypatch.setattr(module, "_corrected", lambda *args, **settings: ())
     law = laws.law_v()
     assert max(_gaps(law, fit(law, outcome_learner=_Scaled()))) > FLOOR
 

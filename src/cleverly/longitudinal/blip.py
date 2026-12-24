@@ -77,6 +77,7 @@ from .._inference_status import (
     MINIMUM_T_REFERENCE_CLUSTERS,
     InferenceStatus,
     precedent_status,
+    supplies_inference,
 )
 from .._summary import Detail, Summary, check_detail
 from .._support import (
@@ -93,6 +94,12 @@ from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
+from ..inference._projection_leverage import (
+    Corrected,
+    ScorePiece,
+    correct_working_model,
+    working_model_piece,
+)
 from ..inference.delta import Transform
 from ..inference.influence import (
     ParameterEstimate,
@@ -143,7 +150,7 @@ from .estimator import (
     _reference_df,
     refuse_unsupported,
 )
-from .msm import cell_terms
+from .msm import cell_terms, node_pieces
 from .regimen import _same_label
 
 if TYPE_CHECKING:
@@ -464,13 +471,16 @@ class _NodePieces:
     """What one node's fit gives the report.
 
     ``curve`` is on every row of the full panel, zero on a row not in the study at the node
-    after the pre-node part, with the observation weight multiplied in.
+    after the pre-node part, with the observation weight multiplied in.  It is the first-order
+    curve.  ``corrected`` holds the leverage-corrected curves, one record for each cause, whose
+    columns are the cause's slots, then levels, then features.
     """
 
     beta: FloatArray
     alpha: FloatArray
     curve: FloatArray
     gram: FloatArray
+    corrected: tuple[Corrected, ...] = ()
     prefix: PrefixFit | None = None
 
 
@@ -636,6 +646,8 @@ def _read_node(
     weight: FloatArray,
     kappa: FloatArray,
     prefix: Callable[[FloatArray, FloatArray], PrefixFit] | None = None,
+    *,
+    cross_fitted: bool,
 ) -> _NodePieces:
     """The coefficients, the reference projection and the curve of one node.
 
@@ -677,11 +689,15 @@ def _read_node(
                 curve[rows] = np.linalg.solve(gram, (scaled * bracket[:, None]).T).T
                 curves.append(curve)
                 betas.append(beta)
+        curve = np.concatenate(curves, axis=1)
         return _NodePieces(
             beta=np.column_stack(betas),
             alpha=np.column_stack(alphas),
-            curve=np.concatenate(curves, axis=1),
+            curve=curve,
             gram=gram,
+            corrected=_corrected(
+                node, data, rows, fit, phi, weight, slots, betas, gram, cross_fitted=cross_fitted
+            ),
         )
     targeted = _targets(node, phi, weight, [values.raw for values in slots])
     stacked = [np.asarray(values.fold_first) for values in slots if values.fold_first is not None]
@@ -717,7 +733,7 @@ def _read_node(
             for values in slots
         ]
     )
-    betas, curves = [], []
+    betas, curves, brackets = [], [], []
     flat = [difference for slot_differences in differences for difference in slot_differences]
     for l, difference in enumerate(flat):
         beta = np.linalg.solve(gram, b[l])
@@ -725,6 +741,7 @@ def _read_node(
         post = np.zeros((n, p))
         post[rows] = phi * (weight * kappa * difference)[:, None]
         bracket = observation[:, None] * (pre + post)
+        brackets.append(observation[:, None] * pre)
         curves.append(np.linalg.solve(gram, bracket.T).T)
         betas.append(beta)
     return _NodePieces(
@@ -733,7 +750,135 @@ def _read_node(
         curve=np.concatenate(curves, axis=1),
         gram=gram,
         prefix=stage,
+        corrected=_corrected(
+            node,
+            data,
+            rows,
+            fit,
+            phi,
+            weight * kappa,
+            slots,
+            betas,
+            gram,
+            before=np.concatenate(brackets, axis=1),
+            cross_fitted=cross_fitted,
+        ),
     )
+
+
+def _corrected(
+    node: BlipNode,
+    data: LongitudinalData,
+    rows: BoolArray,
+    fit: LongitudinalResult,
+    phi: FloatArray,
+    weight: FloatArray,
+    slots: Sequence[_SlotValues],
+    betas: Sequence[FloatArray],
+    gram: FloatArray,
+    *,
+    before: FloatArray | None = None,
+    cross_fitted: bool,
+) -> tuple[Corrected, ...]:
+    r"""The leverage-corrected curves of a node's coefficients, one record for each cause.
+
+    The stage-A fit solved the stacked scores of the reference block and of the level blocks.  The
+    curve of level :math:`a` reads :math:`\varphi (D^a - D^r)`.  The score of the reference block
+    is the sum over every cell, so :math:`\varphi D^r` is that sum less every level's score.
+
+    Parameters
+    ----------
+    node : BlipNode
+        The declared node.
+    data : LongitudinalData
+        The full panel.
+    rows : BoolArray
+        ``(n,)`` the rows in the study at the node.
+    fit : LongitudinalResult
+        The node's stage-A fit.
+    phi, weight : FloatArray
+        The features and the projection weight on ``rows``, the inverse retention included.
+    slots : sequence of _SlotValues
+        The stage-A pieces of each slot.
+    betas : sequence of FloatArray
+        The coefficients of each slot and level.
+    gram : FloatArray
+        The matrix the projection inverted.
+    before : FloatArray or None, default None
+        ``(n, q)`` the pre-node part of the bracket of every coefficient, on a node with a
+        pre-node stage.  On the rows at the node it takes the correction of the projection.  The
+        rows that left before it solved no projection score, so their part enters as it stands.
+    cross_fitted : bool
+        Whether the regressions are out of fold.
+    """
+    contrasts, p = node.contrasts, node.p
+    place = np.flatnonzero(rows)
+    observation = np.asarray(data.weights, dtype=float)[rows]
+    reference = _level_index(node, node.reference)
+    width = p * (1 + len(contrasts))
+    # The sub-panel's weights average one over its rows, and the curve reads the full panel's.
+    restored = float(observation.sum() / np.sum(np.asarray(fit.data.weights, dtype=float)))
+    causes = list(dict.fromkeys(cause for cause, _ in node.slots))
+    by_cause = {msm_fit.cause: msm_fit for msm_fit in fit.msm_fits}
+    out = []
+    for cause in causes:
+        own = [k for k, slot in enumerate(node.slots) if slot[0] == cause]
+        count = len(own) * len(contrasts)
+        loading = np.zeros((count * p, width * max(len(node.horizons), 1)))
+        for block, (k, level) in enumerate((k, l) for k in own for l in range(len(contrasts))):
+            horizon = node.slots[k][1]
+            first = 0 if horizon is None else node.horizons.index(horizon) * width
+            at = slice(block * p, (block + 1) * p)
+            loading[at, first : first + p] = -np.eye(p)
+            for other in range(len(contrasts)):
+                start = first + (1 + other) * p
+                loading[at, start : start + p] = np.eye(p) * (1.0 + (other == level))
+        msm_fit = by_cause[cause]
+        pieces = [
+            replace(piece, loading=restored * loading, rows=place)
+            for piece in node_pieces(
+                fit.data, msm_fit.model, [cell.steps for cell in msm_fit.fits], fit.scaler
+            )
+        ]
+        residual = np.column_stack(
+            [
+                slots[k].raw[:, _level_index(node, level)]
+                - slots[k].raw[:, reference]
+                - phi @ betas[k * len(contrasts) + l]
+                for k in own
+                for l, level in enumerate(contrasts)
+            ]
+        )
+        projection: ScorePiece = replace(
+            working_model_piece(
+                phi[:, None, :],
+                weight[:, None],
+                observation,
+                lambda at: np.ones((at.size, 1)),
+                residual,
+                causes=count,
+            ),
+            rows=place,
+        )
+        gone = None
+        if before is not None:
+            columns = slice(own[0] * len(contrasts) * p, (own[-1] + 1) * len(contrasts) * p)
+            bracket = before[:, columns]
+            plain = (residual[:, :, None] * phi[:, None, :]).reshape(place.size, -1)
+            plain *= (observation * weight)[:, None]
+            projection = replace(projection, offset=bracket[rows] - plain)
+            left = np.where(rows[:, None], 0.0, bracket).reshape(data.n, count, p)
+            gone = np.linalg.solve(gram, left.reshape(-1, p).T).T.reshape(data.n, -1)
+        out.append(
+            correct_working_model(
+                [*pieces, projection],
+                np.asarray(np.kron(np.eye(count), gram), dtype=float),
+                data,
+                fixed=gone,
+                cross_fitted=cross_fitted,
+            )
+        )
+    return tuple(out)
 
 
 def _relayed(time: int, treatment: str, run: Callable[[], Any]) -> Any:
@@ -1208,7 +1353,19 @@ class BlipProjection:
                 if retention is not None and node.time in prefixed
                 else None
             )
-            pieces.append(_read_node(node, prepared, rows, fit, phi, weight, kappa, stage))
+            pieces.append(
+                _read_node(
+                    node,
+                    prepared,
+                    rows,
+                    fit,
+                    phi,
+                    weight,
+                    kappa,
+                    stage,
+                    cross_fitted=not folds.is_single,
+                )
+            )
             # The sub-panel's baseline is a full-history design; the result rebuilds it on
             # access, so only one node's is alive while the next node fits.
             node_fits[-1] = _slim(fit)
@@ -1578,14 +1735,23 @@ class BlipProjection:
         df = _reference_df(data, status)
         support = support_for(classification, status, df)
         estimates: dict[str, ParameterEstimate] = {}
+        corrected = supplies_inference(status)
         for node, piece in zip(nodes, pieces, strict=True):
-            for l, (slot, level) in enumerate(_blocks(node)):
+            blocks = _blocks(node)
+            causes = list(dict.fromkeys(cause for cause, _ in node.slots))
+            each = len(blocks) // len(causes)
+            for l, (slot, level) in enumerate(blocks):
+                record = piece.corrected[l // each] if corrected and piece.corrected else None
                 for k, feature in enumerate(node.features):
                     name = blip_name(node, level, feature, slot)
-                    estimates[name] = make_estimate(
+                    first_order = np.array(piece.curve[:, l * node.p + k])
+                    position = (l % each) * node.p + k
+                    estimate = make_estimate(
                         name,
                         float(piece.beta[k, l]),
-                        np.array(piece.curve[:, l * node.p + k]),
+                        first_order
+                        if record is None
+                        else np.ascontiguousarray(record.curve[:, position]),
                         n=data.n,
                         cluster=data.cluster,
                         scale="difference",
@@ -1595,6 +1761,11 @@ class BlipProjection:
                         support=support,
                         outcome_family=family_of(data),
                         rule_widened=False,
+                    )
+                    estimates[name] = (
+                        estimate
+                        if record is None
+                        else replace(estimate, **record.coefficient(position, first_order))
                     )
         # The status is the strictest of the node fits', each at its own floor on its
         # sub-panel, so the restamp adds no floor of its own: it withholds a coefficient below

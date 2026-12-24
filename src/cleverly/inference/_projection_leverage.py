@@ -273,6 +273,9 @@ class ScorePiece:
     solves : bool, default True
         Whether anything solved the piece's score equations at ``residual``.  A piece that solves
         nothing has no pull: its scores enter as they stand, and its working variance counts.
+    offset : ndarray or None, default None
+        An ``(m, q)`` part of the scores that ``residual`` does not give.  It takes the unit's
+        correction with the rest of the score, and the working variance does not read it.
     """
 
     design: RowArray
@@ -285,6 +288,7 @@ class ScorePiece:
     rows: IntArray | None = None
     fold: IntArray | None = None
     solves: bool = True
+    offset: FloatArray | None = None
 
 
 class UnitVariances:
@@ -814,6 +818,8 @@ def _piece_block(
     factor = _take(piece.score, rows)
     scored = design * factor[:, :, None]
     score = np.einsum("irq,ir->iq", scored, _take(piece.residual, rows))
+    if piece.offset is not None:
+        score = score + piece.offset[rows]
     root = piece.covariance.root(rows, scored)
     if piece.pull is None:
         # U = w X and D = Sigma X, so U'D is X' Sigma X times the row's one factor.

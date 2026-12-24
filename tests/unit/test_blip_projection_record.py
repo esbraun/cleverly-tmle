@@ -21,6 +21,7 @@ import cleverly
 from cleverly import plotting
 from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.inference.influence import has_t_reference
 from cleverly.learners import GLM
 from cleverly.longitudinal import BlipProjection, BlipProjectionResult
 
@@ -88,7 +89,9 @@ def test_every_coefficient_is_experimental_with_its_label(result: BlipProjection
         assert "Nearest row: G66." in estimate.support.reason
     assert result.label.startswith("the weighted least-squares projection of each node's blip")
     assert result.inference_status == "influence_curve"
-    assert result.simultaneous is not None
+    # Few of the 300 rows carry the weight of a coefficient, so it reads a t and has no band.
+    assert has_t_reference(result.estimates)
+    assert result.simultaneous is None
 
 
 def test_a_saved_fit_loads_with_its_numbers(result: BlipProjectionResult, tmp_path: Path) -> None:
@@ -103,7 +106,7 @@ def test_a_saved_fit_loads_with_its_numbers(result: BlipProjectionResult, tmp_pa
 
 def test_the_repr_and_summary(result: BlipProjectionResult) -> None:
     assert repr(result) == (
-        "BlipProjectionResult(blip_projection[A1:1.0:intercept]=0.40, 95% CI [0.20, 0.61], "
+        "BlipProjectionResult(blip_projection[A1:1.0:intercept]=0.40, 95% CI [0.18, 0.62], "
         "+2 more, n=300...)"
     )
     text = str(result.summary())
@@ -192,20 +195,20 @@ def test_each_node_plot_redirects_and_draws_on_the_node_fit(
     matplotlib.pyplot.close(figure)
 
 
-@pytest.mark.parametrize(("clusters", "banded"), [(30, False), (60, True)])
+@pytest.mark.parametrize(("clusters", "banded"), [(30, False), (150, True)])
 def test_a_few_cluster_fit_reports_no_band_at_the_default(clusters: int, banded: bool) -> None:
     """Fewer than 40 clusters read a Student t reference, which the band does not cover.
 
     The fit used to raise from ``simultaneous_bands`` after every node was fitted (X165-F2); it
-    now reports its intervals and no band, as the structural nested mean does.  Sixty clusters
-    keep the band, so the guard is not a blanket switch-off.
+    now reports its intervals and no band, as the structural nested mean does.  At 150
+    clusters at least 40 decide each intercept, and the fit has its band.
     """
     frame, _ = make_longitudinal(n=1_200, seed=3, censoring=False)
     frame["c"] = np.arange(len(frame)) % clusters
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fit = BlipProjection(
-            features={1: ["W1"], 2: ["L2", "A1"]},
+            features={},
             outcome_learner=GLM(family="binomial"),
             treatment_learner=GLM(family="binomial"),
             n_folds=2,

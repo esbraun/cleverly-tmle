@@ -156,6 +156,7 @@ __all__ = [
     "cell_terms",
     "evaluate_regimen_msm",
     "fit_regimens_msm",
+    "node_pieces",
     "project_sdr_cells",
     "refuse_evaluated_msm_functions",
 ]
@@ -860,7 +861,7 @@ def fit_regimens_msm(
     )
     corrected = correct_working_model(
         [
-            *_node_pieces(data, model, steps, scaler),
+            *node_pieces(data, model, steps, scaler),
             _projection_piece(data, model, projection, _raw_first(steps, scaler)),
         ],
         projection.jacobian,
@@ -1168,7 +1169,7 @@ def _projection_piece(
     )
 
 
-def _node_pieces(
+def node_pieces(
     data: LongitudinalData,
     model: RegimenMSM,
     steps: Sequence[Sequence[SequentialStep]],
@@ -1179,6 +1180,22 @@ def _node_pieces(
     Node :math:`s`'s stacked fluctuation solves
     :math:`\sum_i \sum_c w_i h_{ic} H^c_{si} \varphi_{ic} (Z^c_{si} - \bar Q^{*c}_{si}) = 0`
     by moving each cell's logit along :math:`\varphi_{ic}`.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container.
+    model : RegimenMSM
+        The evaluated working model.
+    steps : sequence of sequence of SequentialStep
+        Each cell's targeted nodes, the first node first.
+    scaler : OutcomeScaler
+        The outcome's scale.
+
+    Returns
+    -------
+    list of ScorePiece
+        One piece per node, each with the working model's terms as its scores.
     """
     weights = np.asarray(data.weights, dtype=float)
     pieces = []
