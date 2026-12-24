@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 import zlib
+from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
 from functools import cache
@@ -42,7 +43,7 @@ PRIMARY_ESTIMANDS = ("EY1", "ATE")
 PRIMARY_AUDIT_FILE = "primary-audit.csv.gz"
 PRIMARY_READINGS_FILE = "primary-readings.csv"
 # (sample size, provisional registered R)
-CELLS = {
+PROVISIONAL = {
     "Dprimary": (8000, 1200),
     "Dnegative": (8000, 1200),
     "S4000": (4000, 3200),
@@ -54,6 +55,9 @@ CELLS = {
     "DA": (8000, 3200),
     "L": (4000, 3200),
 }
+CELLS = PROVISIONAL.copy()
+EXTENSION = {"ext_smoke": 2, "extension": 6400}
+EXTENSION_CELLS = ("D", "W")
 DEVELOPMENT = {"smoke": 2, "pilot": 400}
 PRIMARY_N, PRIMARY_REPLICATES = CELLS[PRIMARY_SCENARIO]
 FAMILY = "sparse_support"
@@ -165,15 +169,17 @@ def historical_seeds() -> set[int]:
     return taken
 
 
-def schedule() -> tuple[dict[str, list[Job]], dict[str, dict[str, int]]]:
+def full_schedule() -> tuple[dict[str, list[Job]], dict[str, dict[str, int]]]:
     """Reserve all planned keys before fitting, independent of worker order.
 
-    Protect the primary first, then allocate by draw number across phases,
-    with a fixed-width retry counter for 32-bit collisions. Increasing the
-    largest R leaves every earlier round unchanged.
+    Replay the entire provisional reservation before the independent extension.
+    Only then may registration grow. New primary samples have a fixed public
+    replay contract, so a collision there must halt for review.
     """
     used = historical_seeds() | {0}
-    primary = [replicate_seed(PRIMARY, "Dprimary", i) for i in range(PRIMARY.replicates)]
+    primary = [
+        replicate_seed(PRIMARY, "Dprimary", i) for i in range(PROVISIONAL[PRIMARY_SCENARIO][1])
+    ]
     if len(set(primary)) != len(primary) or used.intersection(primary):
         raise ValueError("primary seed collision")
     used.update(primary)
@@ -195,10 +201,12 @@ def schedule() -> tuple[dict[str, list[Job]], dict[str, dict[str, int]]]:
         raise ValueError(f"seed collision for {phase}/{cell}/{role}/{draw}")
 
     jobs: dict[str, list[Job]] = {phase: [] for phase in (*DEVELOPMENT, "registered")}
-    boot = {phase: {key: reserve(phase, key, "bootstrap", 0) for key in CELLS} for phase in jobs}
-    for i in range(max(r for _, r in CELLS.values())):
+    boot = {
+        phase: {key: reserve(phase, key, "bootstrap", 0) for key in PROVISIONAL} for phase in jobs
+    }
+    for i in range(max(r for _, r in PROVISIONAL.values())):
         for phase, queue in jobs.items():
-            for cell, (_, count) in CELLS.items():
+            for cell, (_, count) in PROVISIONAL.items():
                 if i >= DEVELOPMENT.get(phase, count):
                     continue
                 seed = (
@@ -207,6 +215,38 @@ def schedule() -> tuple[dict[str, list[Job]], dict[str, dict[str, int]]]:
                     else reserve(phase, cell, "sample", i)
                 )
                 queue.append(Job(phase, cell, i, seed, reserve(phase, cell, "fold", i)))
+
+    for phase, count in EXTENSION.items():
+        names = list(EXTENSION_CELLS)
+        if phase == "extension":
+            names.extend(f"pool_{cell}" for cell in EXTENSION_CELLS)
+        boot[phase] = {name: reserve(phase, name, "bootstrap", 0) for name in names}
+        jobs[phase] = [
+            Job(phase, cell, i, reserve(phase, cell, "sample", i), reserve(phase, cell, "fold", i))
+            for i in range(count)
+            for cell in EXTENSION_CELLS
+        ]
+
+    phase = "registered"
+    jobs[phase] = [j for j in jobs[phase] if j.cell in CELLS and j.draw < CELLS[j.cell][1]]
+    for i in range(PROVISIONAL[PRIMARY_SCENARIO][1], CELLS[PRIMARY_SCENARIO][1]):
+        seed = replicate_seed(PRIMARY, PRIMARY_SCENARIO, i)
+        if seed in used:
+            raise ValueError("expanded primary seed collision")
+        used.add(seed)
+        primary.append(seed)
+    for i in range(max(r for _, r in CELLS.values())):
+        for cell, (_, count) in CELLS.items():
+            if PROVISIONAL[cell][1] <= i < count:
+                seed = primary[i] if cell == PRIMARY_SCENARIO else reserve(phase, cell, "sample", i)
+                jobs[phase].append(Job(phase, cell, i, seed, reserve(phase, cell, "fold", i)))
+    return jobs, boot
+
+
+def schedule() -> tuple[dict[str, list[Job]], dict[str, dict[str, int]]]:
+    jobs, boot = full_schedule()
+    for phase in EXTENSION:
+        del jobs[phase], boot[phase]
     return jobs, boot
 
 
@@ -429,7 +469,13 @@ def extra_artifacts(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
     }
 
 
-def _restore(directory: Path, jobs: list[Job], run: str) -> list[Job]:
+def _restore(
+    directory: Path,
+    jobs: list[Job],
+    run: str,
+    *,
+    collect: Callable[[Job, dict], None] | None = None,
+) -> list[Job]:
     expected = {job.filename for job in jobs}
     if len(expected) != len(jobs):
         raise ValueError("duplicate job")
@@ -456,6 +502,10 @@ def _restore(directory: Path, jobs: list[Job], run: str) -> list[Job]:
         if entry["run"] != run or entry["sha256"] != _digest(row):
             raise ValueError(f"checkpoint provenance or digest mismatch: {path}")
         _validate(job, row)
+        if collect is not None:
+            if set(entry) != {"row", "run", "sha256"}:
+                raise ValueError("unexpected checkpoint fields")
+            collect(job, entry)
     if missing and (directory / "summary.json").exists():
         raise ValueError("incomplete draw set with a finished summary")
     return missing
@@ -531,7 +581,6 @@ def _phase(
     resume: bool,
     verify_only: bool = False,
 ) -> None:
-    directory = root / phase
     manifest = {
         "phase": phase,
         "environment": environment,
@@ -541,6 +590,21 @@ def _phase(
         "draws_per_cell": DEVELOPMENT[phase],
         "cells": list(CELLS),
     }
+    _run_phase(root / phase, manifest, jobs, _aggregate, resume=resume, verify_only=verify_only)
+
+
+def _run_phase(
+    directory: Path,
+    manifest: dict,
+    jobs: list[Job],
+    aggregate: Callable[[Path, list[Job], dict[str, int], str], dict],
+    *,
+    resume: bool,
+    verify_only: bool = False,
+) -> None:
+    phase = manifest["phase"]
+    environment = manifest["environment"]
+    boot = manifest["bootstrap"]
     run = _digest(manifest)
     path = directory / "manifest.json"
     summary = directory / "summary.json"
@@ -559,7 +623,7 @@ def _phase(
     if missing:
         _execute(directory, missing, run, environment["workers"])
     try:
-        result = _aggregate(directory, jobs, boot, run)
+        result = aggregate(directory, jobs, boot, run)
         if summary.exists():
             if _encode(result) != summary.read_bytes():
                 raise ValueError(f"{phase} summary mismatch")
