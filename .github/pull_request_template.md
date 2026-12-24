@@ -4,6 +4,10 @@
 
 <!-- The claim this change makes, and the reason for it. Name the file to read first. -->
 
+<!-- The row this change belongs to, such as X315, or none. The `row-hold` check reads this line
+     when neither the title nor the branch names the row. -->
+Row:
+
 ## Evidence
 
 <!-- What moved, what stayed identical, and the gate you ran. For example:

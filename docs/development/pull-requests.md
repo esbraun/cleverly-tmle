@@ -140,6 +140,15 @@ no study applies when the change cannot affect a fitted result.
 you edit the pull request body, where the waivers live, and that must not restart the tests. It
 installs nothing and takes about a minute.
 
+`.github/workflows/row-hold.yml` runs `row-hold`, which fails while the pull request's audit row is
+on hold. Such a row has a `hold:` line in its file in the
+[planning repository](https://github.com/esbraun/cleverly-beta-plans), usually because a review
+found a blocker. Put the row's ID in the title or the branch name. Otherwise add a line `Row: X315`
+to the body, or `Row: none` when the change belongs to no row. The check fails without one.
+
+A hold can be set or cleared without a push here, so an hourly job re-runs each check whose
+result is out of date. Do not merge while the check is red, and re-run it right before you merge.
+
 The `tests` job runs the fast tier in two tiers (`tests/tiers.py`). The `every` tier checks the
 library's behavior, which can differ between Python versions. A pull request runs it on 3.11, the
 oldest supported version, and the `full` profile on each supported version.

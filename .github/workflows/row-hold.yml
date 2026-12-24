@@ -1,0 +1,57 @@
+name: row-hold
+
+# Fails a pull request whose audit row is on hold in the planning repository: a review found a
+# blocker, and the merge waits until it is settled. `scripts/check_row_hold.py` says how it finds
+# the row. This is its own workflow because it re-runs when the title or the body is edited, which
+# must not restart the test matrix, and because the hourly job re-runs it alone.
+#
+# A hold can be set or cleared without a push here, so the `refresh` job re-runs the check of
+# each open pull request whose last result no longer matches. It takes well under a minute.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: row-hold-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  row-hold:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      # The title and the body are read through the API, so none of their text reaches the shell.
+      - name: Refuse a pull request whose row is on hold
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/check_row_hold.py --pr "$NUMBER"
+
+  refresh:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Re-run each check that is out of date
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_row_hold.py --refresh
