@@ -1,9 +1,11 @@
 """No study draws or fits. Check the declared keys and committed decisions."""
 
+import numpy as np
 import pytest
 
 from tests.diagnostics.x315_impact import crossfit as cv
 from tests.diagnostics.x315_impact.checkpoint import decode, encode
+from tests.diagnostics.x315_impact.interface import Pair
 
 
 @pytest.mark.parametrize(
@@ -31,3 +33,66 @@ def test_declared_pair(registration, folds, evaluation, scheme, gain):
     assert pos["cv_evaluation"] == evaluation and pos["targeting_scheme"] == scheme
     assert pos["law"] == control["law"]
     assert pos["q_bounds"] == control["q_bounds"] == [0, 1]
+
+
+def _pair(probe, i):
+    key = probe.key(i)
+    row = {
+        "seed": key.payload["sample_seed"],
+        "alpha": 0.05,
+        "truth": 0.15,
+        "estimate": 0.1 + i / 100,
+        "std_error": 0.03,
+        "replicate": i,
+        "support": "experimental",
+        "shown": True,
+        "covered": True,
+        "rejected": True,
+    }
+    source = {probe.positive: row, cv.CONTROL: {**row, "std_error": 0.01, "covered": False}}
+    return Pair(key, source, {k: v.copy() for k, v in source.items()})
+
+
+@pytest.fixture
+def example(monkeypatch):
+    def indices(rows, width, *, replicates, rng):
+        assert replicates == 10000
+        yield np.arange(rows)[None, :]
+
+    monkeypatch.setattr(cv.prop, "bootstrap_index_blocks", indices)
+    probe = cv.build("zepid_cvtmle")
+    return probe, tuple(_pair(probe, i) for i in range(12))
+
+
+def test_gain_moves_joint_verdict(example):
+    probe, pairs = example
+    for pair in pairs[:4]:
+        pair.head[cv.CONTROL]["covered"] = True
+    out = decode(encode(probe.summarize(pairs)))
+    assert out["complete"]["endpoints"]["gain_lower"] == pytest.approx(0.33 - 4 / 12)
+    assert out["complete"]["endpoints"]["gain_upper"] == pytest.approx(0.465 - 4 / 12)
+    assert out["status"] == "projected failure"
+    assert out["switches"]["win/down"]["count"] == 4
+    assert out["switches"]["win/up"]["interval"]["high"] > 0
+
+
+def test_lost_control_keeps_denominator_and_fill(example):
+    probe, pairs = example
+    pairs[3].head[cv.CONTROL] = {"failure": {"replicate": 3}}
+    out = decode(encode(probe.summarize(pairs)))
+    assert out["head"]["complete"]["gain_lower"] == 1
+    assert out["head"]["filled"]["gain_lower"] == pytest.approx(11 / 12)
+    assert out["head"]["accounting"]
+    assert out["head_counts"]["overlap"] == 11
+    assert [x["count"] for x in out["loss_cases"]] == [33, 34]
+    assert out["status"] == "projected failure"
+
+
+def test_no_promotions_or_changing_positive(example):
+    probe, pairs = example
+    pairs[0].head[cv.CONTROL]["support"] = "supported"
+    with pytest.raises(ValueError, match="promotion"):
+        probe.check(pairs[0])
+    pairs[1].head[probe.positive]["estimate"] = 0
+    with pytest.raises(ValueError, match="positive"):
+        probe.check(pairs[1])

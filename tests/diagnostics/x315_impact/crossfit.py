@@ -2,9 +2,12 @@
 
 import hashlib
 import json
+import math
+from collections import Counter
 from dataclasses import asdict
 from importlib import import_module
 
+import numpy as np
 import pandas as pd
 
 from cleverly._inference_status import supplies_inference
@@ -203,7 +206,10 @@ class Probe:
             else:
                 (record,) = values
                 out[cell.cell] = {
-                    **asdict(record),
+                    **{
+                        k: v.item() if isinstance(v, np.generic) else v
+                        for k, v in asdict(record).items()
+                    },
                     "shown": bool(supplies_inference(record.inference)),
                 }
         return out
@@ -220,3 +226,222 @@ class Probe:
             and any(a[k] != b[k] for k in ("estimate", "seed", "replicate", "truth", "alpha"))
         ):
             raise ValueError("paired point or stream changed")
+
+    def _frame(self, draws):
+        rows = []
+        failures = []
+        for c in self.cells:
+            for i, draw in enumerate(draws):
+                value = draw[c.cell]
+                if "failure" in value:
+                    failures.append(
+                        {
+                            "group_id": f"{c.cell}/{i}",
+                            "replicates": str(i),
+                            "scenarios": f"{FAMILY}/{c.cell}",
+                        }
+                    )
+                    continue
+                if value["alpha"] != self.record.margins.alpha or value["replicate"] != i:
+                    raise ValueError("misaligned property record")
+                rows.append(
+                    {
+                        "property": FAMILY,
+                        "cell": c.cell,
+                        "role": c.role,
+                        "n": c.n,
+                        "requested_replicates": len(draws),
+                        "failed_replicates": 0,
+                        **{k: value[k] for k in ("replicate", "truth", "estimate", "std_error")},
+                        "covered": int(value["covered"]),
+                        "rejected": int(value["rejected"]),
+                    }
+                )
+        records = pd.DataFrame(failures) if failures else None
+        return pf.stamp(pd.DataFrame(rows), records), records
+
+    def _reading(self, frame, records):
+        margins = self.record.margins
+        summary = prop.summarize_cells(
+            frame,
+            margin=margins.standardized_bias,
+            confidence_level=margins.confidence_level,
+            alpha=margins.alpha,
+        )
+        summary["passed"] = summary["property_passed"] = False
+        pv.crossfit_overfitting_verdicts(summary, frame, self.record, positive_cell=self.positive)
+        accounting = pf.property_accounting(
+            frame, records, summary, record=self.record, module=self.module
+        )
+        complete = _ends(summary)
+        worst = complete.copy()
+        if records is not None:
+            # S5 reads every vertex and the mean fill. Keep both extreme ends so
+            # the two positive inequalities can be projected separately.
+            for c in self.cells:
+                arm = frame.loc[frame.cell == c.cell]
+                lost = int(arm.failed_replicates.iloc[0])
+                if not lost:
+                    continue
+                sets = pf.se_ratio_sets(arm, lost, truth_varies=False)
+                intervals = prop.ratio_intervals_each(
+                    [f for _, f in sets],
+                    replicates=margins.bootstrap_replicates,
+                    confidence_level=margins.confidence_level,
+                    seed=self.seed(c.cell),
+                )
+                worst[c.role + "_lower"] = min(x["se_ratio"].low for x in intervals)
+                worst[c.role + "_upper"] = max(x["se_ratio"].high for x in intervals)
+            ctx = pf.module_context(self.record, frame, summary, pf.counts(records), self.module)
+            gain = pf.aligned_gain_interval(
+                ctx,
+                ctx.cell(FAMILY, self.positive),
+                ctx.cell(FAMILY, CONTROL),
+                self.seed("coverage_gain"),
+            )
+            worst.update(gain_lower=gain.low, gain_upper=gain.high)
+        return {
+            "complete": complete,
+            "filled": worst,
+            "accounting": accounting.to_dict("records"),
+            "complete_decisions": _read(summary, self.module),
+        }
+
+    def _uncertainty(self, left, right):
+        # Smooth shifts only. Never subtract resamples of unaligned survivors.
+        result = {}
+        m = self.record.margins
+        opts = {"replicates": m.bootstrap_replicates, "confidence_level": m.confidence_level}
+        hits = []
+        for c in self.cells:
+            a, b = (f.loc[f.cell == c.cell] for f in (left, right))
+            subject, reference = b, a
+            a, b = prop.paired(a, b)
+            result[c.cell] = {"overlap": len(a), "shift": None}
+            if len(a) >= 2:
+                iv = prop.se_ratio_deficit_interval(
+                    subject, reference, seed=self.seed(c.cell), **opts
+                )
+                result[c.cell]["shift"] = asdict(iv)
+            hits.append(b.set_index("replicate").covered - a.set_index("replicate").covered)
+        changes = (hits[0] - hits[1]).dropna().to_numpy(dtype=float)
+        result["gain"] = {"overlap": len(changes), "shift": None}
+        if len(changes):
+            iv = prop.mean_difference_interval(changes, seed=self.seed("coverage_gain"), **opts)
+            result["gain"]["shift"] = asdict(iv)
+        return result
+
+    def summarize(self, pairs):
+        for i, pair in enumerate(pairs):
+            if pair.key != self.key(i):
+                raise ValueError("not a complete prefix")
+            self.check(pair)
+        anchor = self.anchors()
+        sides = [[getattr(p, side) for p in pairs] for side in ("before", "head")]
+        counts = [_counts(x, self.positive) for x in sides]
+        n = len(pairs)
+        out = {
+            "attempted": n,
+            "before_counts": counts[0],
+            "head_counts": counts[1],
+            "switches": _switches(*sides, self.positive),
+            "nonlinear_uncertainty": "unresolved",
+        }
+        if not n:
+            return {**out, "status": "inconclusive"}
+        out["loss_cases"] = _loss_cases(counts, n, anchor)
+        if min(x["overlap"] for x in counts) < 2:
+            return {**out, "status": "inconclusive", "reason": "insufficient paired survivors"}
+        (a, ra), (b, rb) = [self._frame(side) for side in sides]
+        out["before"] = self._reading(a, ra)
+        out["head"] = self._reading(b, rb)
+        out["smooth_shifts"] = self._uncertainty(a, b)
+        passed = set()
+        for leg in ("complete", "filled"):
+            projected = {
+                k: v + (out["head"][leg][k] - out["before"][leg][k])
+                for k, v in anchor["endpoints"].items()
+            }
+            if not all(map(math.isfinite, projected.values())):
+                return {**out, "status": "inconclusive", "reason": "undefined interval"}
+            clauses = _clauses(projected)
+            out[leg] = {"endpoints": projected, "clauses": clauses}
+        for case in out["loss_cases"]:
+            case["joint"] = case["within_bound"] and all(
+                c["passed"] for leg in ("complete", "filled") for c in out[leg]["clauses"].values()
+            )
+            passed.add(case["joint"])
+        out["status"] = (
+            "projected failure"
+            if passed == {False}
+            else "projected pass"
+            if passed == {True}
+            else "inconclusive"
+        )
+        return out
+
+
+def _state(draw, positive):
+    pos, control = draw[positive], draw[CONTROL]
+    complete = "failure" not in pos and "failure" not in control
+    gain = int(pos["covered"]) - int(control["covered"]) if complete else None
+    result = {"overlap": complete, "win": gain == 1, "loss": gain == -1, "tie": gain == 0}
+    for key, x in draw.items():
+        lost = "failure" in x
+        result.update(
+            {
+                key + "/lost": lost,
+                key + "/shown": not lost and x["shown"],
+                key + "/withheld": not lost and not x["shown"],
+                key + "/supported": x.get("support") == "supported",
+                key + "/experimental": x.get("support") == "experimental",
+                key + "/hit": bool(x.get("covered")),
+                key + "/rejected": bool(x.get("rejected")),
+            }
+        )
+    return result
+
+
+def _counts(draws, positive):
+    total = Counter()
+    for draw in draws:
+        total.update(_state(draw, positive))
+    return dict(total)
+
+
+def _switches(left, right, positive):
+    transitions = [
+        (_state(a, positive), _state(b, positive)) for a, b in zip(left, right, strict=True)
+    ]
+    out = {}
+    if transitions:
+        for k in transitions[0][0]:
+            for label, direction in (("up", 1), ("down", -1)):
+                n = sum(int(b[k]) - int(a[k]) == direction for a, b in transitions)
+                out[k + "/" + label] = _exact(n, len(left))
+    return out
+
+
+def _exact(k, n):
+    return {
+        "count": k,
+        "trials": n,
+        "interval": asdict(prop.clopper_pearson(k, n, confidence_level=0.99)),
+    }
+
+
+def _loss_cases(counts, n, anchor):
+    # The positive is fixed and its registered loss count is zero. A loss
+    # recovery beyond that possible in the original control is infeasible.
+    k = CONTROL + "/lost"
+    delta = (counts[1][k] - counts[0][k]) * anchor["requested"]
+    lo, rem = divmod(delta, n)
+    return [
+        {
+            **_exact(x, anchor["requested"]),
+            "within_bound": x <= anchor["allowed"],
+            "slack": anchor["allowed"] - x,
+        }
+        for x in range(lo, lo + 1 + bool(rem))
+        if 0 <= x <= anchor["requested"]
+    ]
