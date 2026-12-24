@@ -31,20 +31,23 @@ import pytest
 from scipy.optimize import brentq, minimize
 from scipy.special import expit, logit
 from scipy.stats import norm
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import (
     ATE,
     CausalStudy,
     CounterfactualMean,
+    LongitudinalTreatment,
     ModifiedTreatmentPolicy,
     PointTreatment,
+    RegimeContrast,
     _support,
     plotting,
 )
 from cleverly.bases import (
     Additive,
     BSpline,
+    Constant,
     Cosine,
     Indicators,
     Interactions,
@@ -1058,11 +1061,11 @@ def test_relabelling_the_arms_relabels_the_direct_representers() -> None:
         (None, "sieve"),
         (
             Sieve(Tensor(Tensor(COSINES["W1"], COSINES["W2"]), Indicators("W3", (0, 1))), _growing),
-            "sieve",
+            "fixed",
         ),
         (
             Sieve(Tensor(Tensor(SPLINES["W1"], COSINES["W2"]), Indicators("W3", (0, 1))), _growing),
-            "sieve_unbounded",
+            "fixed",
         ),
         (Additive(COSINES["W1"], COSINES["W2"], Indicators("W3")), "fixed"),
         (Interactions(Additive(COSINES["W1"], COSINES["W2"], Indicators("W3")), 2), "fixed"),
@@ -1093,6 +1096,9 @@ def test_relabelling_the_arms_relabels_the_direct_representers() -> None:
 )
 def test_the_dictionary_kind(dictionary: Any, kind: str) -> None:
     assert dictionary_kind(dictionary, ("W1", "W2", "W3"), (True, True, False)) == kind
+    if isinstance(dictionary, Sieve):
+        expected = "declared_sieve" if callable(dictionary.size) else "fixed"
+        assert DirectRiesz(dictionary=dictionary).support_dictionary(kind) == expected
 
 
 def test_a_saturated_dictionary_needs_declared_levels_over_a_categorical_history() -> None:
@@ -1101,6 +1107,192 @@ def test_a_saturated_dictionary_needs_declared_levels_over_a_categorical_history
     assert dictionary_kind(saturated, names, flags) == "saturated"
     assert dictionary_kind(Tensor(Indicators("B1"), Indicators("B2")), names, flags) == "fixed"
     assert dictionary_kind(saturated, names, (True, False)) == "fixed"
+
+    assert DirectRiesz(dictionary=saturated).support_dictionary("saturated") == "saturated"
+    wrapper = Sieve(saturated, {1: 0, 2: 1})
+    h = np.array([[0, 0], [1, 1]])
+    for n, member in [(1, Constant()), (2, saturated)]:
+        d = fit_dictionary(
+            wrapper, h, np.arange(2) < n, names=names, declared_continuous=flags, n_max=2
+        )
+        assert d.kind == "fixed" and d.basis == member
+        assert DirectRiesz(dictionary=wrapper).support_dictionary(d.kind) == "declared_sieve"
+
+
+def _step(n: int) -> int:
+    return 3 if n < 1024 else 4
+
+
+def _slow(n: int) -> int:
+    return 1 + int(n).bit_length() // 32
+
+
+def _tensor(left: int, right: int) -> Tensor:
+    return Tensor(
+        dataclasses.replace(COSINES["W1"], size=left),
+        dataclasses.replace(COSINES["W2"], size=right),
+    )
+
+
+@pytest.mark.parametrize(("left", "right", "after"), [(4, 4, 51), (3, 3, 33), (3, 4, 41)])
+def test_scheduled_tensor_caps_each_factor(left: int, right: int, after: int) -> None:
+    grid = (np.arange(32) + 0.5) / 16 - 1
+    h = np.array(list(itertools.product(grid, grid, [0, 1])))
+    basis = Tensor(_tensor(left, right), Indicators("Z", (0, 1)))
+    options = {
+        "names": ("W1", "W2", "Z"),
+        "declared_continuous": (True, True, False),
+        "n_max": len(h),
+    }
+
+    def modes(j: int, size: int) -> list[np.ndarray]:
+        return [
+            np.ones(len(h)),
+            *(np.sqrt(2) * np.cos(k * np.pi * (h[:, j] + 1) / 2) for k in range(1, size + 1)),
+        ]
+
+    for n, width in [(1023, 33), (1024, after), (1080, after)]:
+        mask = np.arange(len(h)) < n
+        columns = [
+            a * b * z
+            for a, b, z in itertools.product(
+                modes(0, min(left, _step(n))),
+                modes(1, min(right, _step(n))),
+                [np.ones(len(h)), h[:, 2]],
+            )
+        ]
+        expected = np.column_stack([np.ones(len(h)), *columns])
+        for schedule in (_step, {1: 3, 1024: 4}):
+            sieve = Sieve(basis, schedule)
+            d = fit_dictionary(sieve, h, mask, **options)
+            meta = fit_dictionary(sieve, h, mask, metadata_only=True, **options)
+            assert d.kind == meta.kind == "fixed"
+            assert d.n_columns == meta.n_columns == width
+            matrix = d.evaluate(h)
+            np.testing.assert_allclose(matrix, expected, atol=1e-14)
+            fifth = modes(0, 5)[5]
+            np.testing.assert_allclose(fifth @ matrix / len(h), 0, atol=1e-14)
+            augmented = np.column_stack([matrix, fifth])
+            assert (fifth @ augmented / len(h))[-1] == pytest.approx(1)
+
+
+def test_declared_spline_cap_and_default_growth() -> None:
+    assert [_slow(2**31 - 1), _slow(2**31)] == [1, 2]
+    assert [terms_per_column(n) for n in (3124, 3125)] == [4, 5]
+    h = np.linspace(-1, 1, 1080)[:, None]
+    for size in (_step, 4):
+        d = fit_dictionary(
+            Sieve(SPLINES["W1"], size),
+            h,
+            np.ones(len(h), bool),
+            names=("W1",),
+            declared_continuous=(True,),
+            n_max=len(h),
+        )
+        assert d.kind == "fixed"
+        assert d.basis.n_interior_knots == 2
+
+
+@pytest.mark.parametrize("panel", [False, True], ids=["point", "regimen"])
+def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> None:
+    """The same history at both nodes makes every fold vulnerable to false growth."""
+    frame = _arm_law(2160, 20)[0]
+    if panel:
+        frame["A2"] = np.random.default_rng(9).integers(2, size=len(frame))
+        study = CausalStudy(
+            frame,
+            design=LongitudinalTreatment(
+                outcome="Y", treatment=["A", "A2"], baseline=["W1", "W2"], time_varying=[[], []]
+            ),
+        )
+        target = RegimeContrast({"always": 1, "never": 0}, reference="never")
+    calls: list[int] = []
+
+    def spy(n: int) -> int:
+        assert n not in (1000, 10**9)
+        calls.append(n)
+        return _step(n)
+
+    tensor = _tensor(4, 4)
+    scheduled = Sieve(tensor, spy)
+    kind = dictionary_kind(scheduled, ("W1", "W2"), (True, True))
+    assert DirectRiesz(dictionary=scheduled).support_dictionary(kind) == "declared_sieve"
+    assert not calls
+    display = None
+    reference = None
+    default_key = None
+    for dictionary, key, width in [
+        (None, "sieve", 17),
+        (scheduled, "declared_sieve", 26),
+        (Sieve(tensor, {1: 3, 1024: 4}), "declared_sieve", 26),
+        (Sieve(tensor, _growing), "declared_sieve", 26),
+        (tensor, "fixed", 26),
+        (Sieve(tensor, _slow), "declared_sieve", 5),
+    ]:
+        rep = DirectRiesz(dictionary=dictionary)
+        if panel:
+            result = study.identify(target).estimate(
+                "riesz_tmle",
+                representer=rep,
+                n_folds=2,
+                random_state=5,
+                simultaneous=False,
+                outcome_learner=LinearRegression(),
+                pseudo_learner=LinearRegression(),
+            )
+            stages = [stage for fit in result.repeats[0].fits.values() for stage in fit.stages]
+            assert len(stages) == 4
+        else:
+            result = _fit(frame, representer=rep, n_folds=2)
+            stages = result.stacks[0]
+            assert len(stages) == 2
+        if dictionary is scheduled:
+            assert set(calls) == {1080}
+        kind = "sieve" if dictionary is None else "fixed"
+        for stage in stages:
+            record = stage.diagnostics.direct
+            assert record.converged and record.kind == kind
+            assert record.columns == (width, width)
+            assert len(stage.direct.dictionaries) == 2
+            for d in stage.direct.dictionaries:
+                assert d.names == ("W1", "W2") and d.n_train == 1080
+                assert (d.kind, d.n_columns) == (kind, width)
+        classification = _support.classify(result.estimator, result.data, result.config.estimands)
+        options = dict(classification.key.options)
+        assert options["dictionary"] == key and options["tuning"] == "theorem"
+        if dictionary is None:
+            default_key = classification.key
+            if not panel:
+                assert classification.row.id == "RZ01"
+        else:
+            assert classification.row is None
+            assert (
+                dataclasses.replace(classification.key, options=default_key.options) == default_key
+            )
+            assert options == dict(default_key.options) | {"dictionary": key}
+        values = []
+        assert result.estimates
+        for estimate in result.estimates.values():
+            low, high = estimate.plugin_interval
+            values.append((estimate.psi, estimate.plugin_std_error, low, high))
+            assert np.isfinite(values[-1]).all() and estimate.plugin_std_error > 0 and low < high
+            if dictionary is None:
+                assert estimate.supplies_inference
+                assert np.isfinite([estimate.std_error, *estimate.ci, estimate.pvalue]).all()
+            else:
+                assert (estimate.support.label, estimate.support.row) == ("experimental", None)
+                assert estimate.inference == FIXED and not estimate.supplies_inference
+                if display is None:
+                    display = tuple(estimate.spread_columns())
+                assert tuple(estimate.spread_columns()) == display
+                assert "p_value" not in display and "std_err" not in display
+                for field in ("std_error", "ci", "pvalue"):
+                    with pytest.raises(CapabilityError):
+                        getattr(estimate, field)
+        if width == 26:
+            if reference is None:
+                reference = values
+            np.testing.assert_allclose(values, reference, rtol=1e-9, atol=1e-11)
 
 
 @cache
@@ -1131,9 +1323,7 @@ def test_a_direct_key_sets_settings_off_the_studied_defaults_apart(
 
     Every registered direct arm ran ``penalty="cv"``, ``c2=0.1``, five inner folds and the
     default sieve. A theorem tuning that changes any of them keys as ``user``, and a declared
-    sieve of the default's kind as ``declared_sieve``, so neither borrows the row. The declared sieve is a
-    full cosine tensor that :func:`dictionary_kind` reads as ``sieve``: without the key change
-    it matched ``RZ01`` and read supported.
+    schedule keys as ``declared_sieve``, so neither borrows the row.
     """
     result = _studied_fit()
     estimator = shallow_copy(result.estimator)
@@ -1167,7 +1357,7 @@ def test_a_fixed_penalty_fit_reads_experimental() -> None:
     ("dictionary", "fixed"),
     [
         (None, False),
-        (Sieve(Tensor(SPLINES["W1"], COSINES["W2"]), _growing), False),
+        (Sieve(Tensor(SPLINES["W1"], COSINES["W2"]), _growing), True),
         (Sieve(Tensor(COSINES["W1"], COSINES["W2"]), 3), True),
         (Additive(COSINES["W1"], COSINES["W2"]), True),
     ],
@@ -2246,7 +2436,7 @@ def test_only_active_fold_support_is_live(monkeypatch: pytest.MonkeyPatch, decla
     assert digests == [1] and indices == ids[:1]
 
 
-def test_scheduled_tensor_of_kind_sieve_still_reads_raw_values() -> None:
+def test_scheduled_tensor_still_reads_raw_values() -> None:
     h = np.random.default_rng(69).uniform(-1, 1, size=(100, 2))
     names = ("W1", "W2")
     sieve = Sieve(Tensor(COSINES["W1"], COSINES["W2"]), _growing)
@@ -2258,7 +2448,7 @@ def test_scheduled_tensor_of_kind_sieve_still_reads_raw_values() -> None:
         declared_continuous=(False, False),
         n_max=100,
     )
-    assert d.kind == "sieve" and not d.default
+    assert d.kind == "fixed" and not d.default
     working = d._working("theorem")
     assert len(working.knots) == 0
     np.testing.assert_array_equal(

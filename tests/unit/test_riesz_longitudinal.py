@@ -506,7 +506,7 @@ def test_a_changed_regimen_tuning_reads_experimental() -> None:
 def test_a_declared_regimen_sieve_keys_apart_from_the_default() -> None:
     """A user cosine-tensor ``Sieve`` keys as ``declared_sieve`` on a regimen fit (X155-F4).
 
-    The sieve over ``W1, W2`` is of kind ``sieve`` at the first node and ``fixed`` at the
+    The sieve over ``W1, W2`` used to read as ``sieve`` at the first node and ``fixed`` at the
     second, which adds ``L2``. Before the fix the key took the first kind in option order,
     ``sieve``, so the fit matched ``RZ05``, which ran only the default dictionary.
     """
