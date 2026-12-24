@@ -697,12 +697,15 @@ cluster size to estimate the cluster-average mean $\mu_C$. Below 40 effective cl
 ([the effective number of clusters](inference.md#the-effective-number-of-clusters)) the interval
 uses a Student $t$ reference, a fold-evaluated estimate uses $t_{J-V}$ at every
 cluster count, and below 3 clusters the fit withholds the interval ([clusters](inference.md#clusters)).
-`cv_evaluation=True` refuses a clustered fit without a learned rule, before any learner, when the
-clusters differ in a requested estimand's denominator mass: the total weight, or the row count
-when unweighted, for the means and the ATE, the treated mass for the ATT and the control mass for
-the ATC. The refusal has code `api_redirection` and names the stacked report, which estimates the
-same parameter without the ratio bias of the equal fold average
-([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
+
+Without a learned rule, `cv_evaluation=True` checks the denominator mass across clusters
+of positive total weight before fitting any learner. The means and the ATE use total weight,
+or row count without weights. The ATT checks each non-reference arm and the ATC checks
+the reference arm. The default sums weights in that arm even with declared probabilities.
+`conditional_form="known_score"` instead sums the declared probabilities of that arm,
+weighted by observation weight, across the cluster. For unequal masses, the
+[`api_redirection` refusal](cv-tmle.md#clusters-of-unequal-mass) recommends
+`cv_evaluation=False` to estimate the same parameter from the pooled folds.
 
 A fit with a declared missing treatment admits fixed weights, clusters and baseline strata, as the
 missing-outcome TMLE does. The weights tilt the law, and the composite mechanism is the tilted
@@ -2005,8 +2008,8 @@ regime.
 
 A cluster effect on the outcome makes a main-terms outcome learner misspecified for the row-level
 regression, which averages over the effect. The interval then rests on condition C4 through a
-correct treatment model. When cluster sizes depend on the outcome, the fold-evaluated point carries
-the ratio bias of [clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass). For an
+correct treatment model. When rule value varies with cluster size, equal fold weights can
+amplify [ratio bias](cv-tmle.md#clusters-of-unequal-mass). For an
 unweighted fit the bias vanishes at equal sizes. A weighted fold mean is a ratio of weighted sums
 at any sizes. The learned-rule value is exempt from the refusal that bias triggers elsewhere,
 because its target is defined by the $1/V$ average, and the stacked report is a different
@@ -2408,11 +2411,10 @@ $\tilde\psi^{s}_{0n}$.
 | `strata=` with `id=` | refused, row 7 of the table below, as under fold evaluation |
 | the omitted-variable bound | runs, with its limits. Its combined representer averages the fold rules with the weights $W_v/W$, and the limits' curve carries the estimated fold weights |
 
-The stacked report motivates its own use with clusters. When cluster sizes depend on the outcome,
-the fold-evaluated point carries a ratio bias of order $V/J$, and the stacked point a smaller one:
-at 200 clusters in 5 folds the [unequal-size study](method-evidence/clustered-unequal-cv-tmle.md)
-measured 0.13 and 0.02 empirical SDs for the arm-indexed fit it read before `cv_evaluation=True`
-refused such clusters ([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
+The stacked report avoids the potential amplification of ratio bias by equal fold weights.
+At 200 clusters in 5 folds, the [unequal-size study](method-evidence/clustered-unequal-cv-tmle.md)
+measured bias of 0.13 empirical SDs for the fold-evaluated arm contrast and 0.02 for the
+stacked contrast before `cv_evaluation=True` refused such clusters ([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
 
 The registered [stacked study](method-evidence/learned-rule-stacked.md) calibrates the stacked
 learned-rule interval at nominal n = 2,000 with ten folds and the RM30 logistic learners, in

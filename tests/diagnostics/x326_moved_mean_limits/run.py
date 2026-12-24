@@ -39,7 +39,6 @@ from __future__ import annotations
 import argparse
 import math
 import warnings
-from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -69,7 +68,6 @@ def law(w1: Any, w2: Any, intercept: float) -> tuple[Any, Any, Any]:
     return expit(0.5 * w1 - 0.3 * w2), expit(index + 0.8), expit(index)
 
 
-@cache
 def truth(intercept: float) -> dict[str, tuple[float, float]]:
     """Each arm mean and its bias scale, by quadrature."""
     x, w = np.polynomial.hermite_e.hermegauss(80)
