@@ -7,8 +7,10 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.dummy import DummyRegressor
 
+from cleverly import load
 from cleverly.data import CausalData
 from cleverly.estimators import DRTMLE, _nuisance, _treatment_dispatch, reduced, targeting
+from cleverly.utils.bounds import resolve_g_bounds
 from tests.conftest import linear_drtmle
 
 
@@ -221,3 +223,51 @@ def test_only_q_guard_tilts_the_declaration(monkeypatch, guard):
     for j in (0, 1):
         assert_allclose(result[f"ey{j}"].influence_curve, curve[:, j], atol=1e-9)
     assert_allclose(result["ate"].influence_curve, curve[:, 1] - curve[:, 0], atol=1e-9)
+
+
+@pytest.mark.parametrize("automatic", [True, False])
+def test_equal_pair_full_fit_round_trip(tmp_path, automatic):
+    # An estimated .1 is below the automatic reference. Each W x A cell
+    # has mean .5, so the real fits have no reason to move either offset.
+    a = np.tile([1] * 4 + [0] * 36, 2).astype(float)
+    y = np.tile([0, 1], 40).astype(float)
+    data = CausalData.from_arrays(y, a, np.repeat([0, 1], 40)[:, None])
+    pair = resolve_g_bounds("auto", data.n)
+    setting = "auto" if automatic else pair
+    names = ("ey0", "ey1", "ate")
+    settings = linear_drtmle(
+        estimands=names,
+        cross_fit=False,
+        guard=("Q",),
+        n_jobs=1,
+        g_bounds=setting,
+        outcome_learner=DummyRegressor(strategy="constant", constant=0.5),
+    )
+    result = DRTMLE(**settings).fit(data).single()
+    path = tmp_path / "curve.cleverly"
+    result.save(path)
+    restored = load(path)
+    raw = result.nuisance.propensity.arm(1)
+    assert np.all(raw < pair[0])
+    p = raw if automatic else np.clip(raw, *pair)
+    curve = _pair(a) / _pair(p) * (y - 0.5)[:, None]
+    expected = {"ey0": curve[:, 0], "ey1": curve[:, 1], "ate": curve[:, 1] - curve[:, 0]}
+    fitted = result.nuisance.reduced.treatment_policy
+    assert fitted.setting == setting
+    assert fitted.reduced_bounds == fitted.reference_bounds == pair
+    assert fitted.rule == ("free" if automatic else "constrained")
+    assert fitted.treatment_bounds == (None if automatic else pair)
+    assert restored.nuisance.reduced.treatment_policy == fitted
+    assert_array_equal(restored.nuisance.propensity.arm(1), raw)
+    replay = restored.estimator.retarget(restored.data, restored.nuisance, estimands=names)
+    for estimates, draws in (
+        (result.estimates, result.fluctuations),
+        (restored.estimates, restored.fluctuations),
+        replay,
+    ):
+        fit = draws["mean"]
+        assert fit.reduction.reduced.treatment_policy == fitted
+        assert fit.reduction.treatment_policy == fitted
+        assert_allclose(fit.mechanism.propensity, p, atol=1e-13)
+        for name, values in expected.items():
+            assert_allclose(estimates[name].influence_curve, values, atol=1e-12)
