@@ -1033,7 +1033,8 @@ The check reads the realized count, so ten folds over three clusters are refused
 - the subclasses with another correction, such as `CTMLE`, `DRTMLE`, `SurvivalCTMLE`, `SurvivalDRTMLE` and
   the Riesz estimators. This study did not measure them. A fit below the count that their own studies measured reads
   `experimental`, and `SurvivalCTMLE` and `SurvivalDRTMLE` take the same split as `LTMLE`;
-- the nuisance fits inside an EP curve, a dose-response curve and a blip projection.
+- the nuisance fits inside an EP curve, a dose-response curve and a blip projection;
+- the refits inside a curve check on part of the clusters, which supply predictions and no interval.
 
 Lost is relative to ten folds. In the parametric cell the two-fold intervals of `LTMLE` still covered
 0.955 and 0.951, because its ten-fold intervals covered 0.967 and 0.965. The lowest two-fold coverage was 0.931, for
@@ -1125,7 +1126,11 @@ influence curve at the [calibrated variance propensity](inference.md#calibrated-
 estimates are the same, and the standard errors of the other three estimators did not change. All 12,000 draws of `tmle:cs`
 were fitted again with the present one, which is smaller by 2.6% on average at two folds, 1.0% at five and
 0.7% at ten. The two-fold excess is then 0.07, a **defect** where the table reads pass, and coverage is 0.949 against
-0.956 at ten folds. Five folds still pass, with an excess of 0.01 and coverage of 0.955. The result for
+0.956 at ten folds. Five folds still pass, with an excess of 0.01 and coverage of 0.955.
+
+A check on the first 240 draws of `tmle:ad` moves the same way. The present standard error is smaller by
+3.9% on average at two folds, 2.2% at five and 1.6% at ten. The two-fold excess rises by 0.06 and the
+five-fold excess by 0.01. That is too few draws to read a gate, so the table keeps the stored rows. The result for
 `TMLE` stands: two folds are not shown to cover, and five folds pass.
 
 **The seed moves a two-fold estimate.** The variance between splits of one data set, over the mean squared standard error, is

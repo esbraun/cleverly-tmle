@@ -153,7 +153,7 @@ class LearnedRegimen:
     Laan and Luedtke 2015, Section 7).  ``result.learned_regimen`` records the rules.
 
     Pass it as ``LTMLE(regimens=LearnedRegimen())``, alone.  The fit needs two or more treatment
-    nodes, each binary, an end-of-study outcome, at least two outer folds and explicit learners.
+    nodes, each binary, an end-of-study outcome, at least five outer folds and explicit learners.
     At :math:`K` nodes each fold fits :math:`2^{K+1} - 2` regressions, one per arm prefix and
     node, so each stratum of the last node needs training rows in every fold.  A
     ``SuperLearner`` or a cross-validated selector as the regression below the last node

@@ -1605,10 +1605,29 @@ def refuse_few_folds(splits: Sequence[Folds], *, estimator: str, in_sample: str)
     MethodConfigurationError
         If the splits are one partition with two to four folds.
     """
-    if not few_folds(splits[0]) or len({row_partition(folds) for folds in splits}) > 1:
-        return
-    raise MethodConfigurationError(
-        f"{estimator} cross-fits one split of {splits[0].n_folds} folds. The standard error of "
+    if few_folds(splits[0]) and len({row_partition(folds) for folds in splits}) == 1:
+        raise few_folds_error(splits[0].n_folds, estimator=estimator, in_sample=in_sample)
+
+
+def few_folds_error(n_folds: int, *, estimator: str, in_sample: str) -> MethodConfigurationError:
+    """The error of :func:`refuse_few_folds` for a split of ``n_folds`` folds.
+
+    Parameters
+    ----------
+    n_folds : int
+        The folds of the split.
+    estimator : str
+        The class the message names.
+    in_sample : str
+        How this estimator fits in sample, after "or".
+
+    Returns
+    -------
+    MethodConfigurationError
+        The error, unraised, for a caller that states the refusal before a fit.
+    """
+    return MethodConfigurationError(
+        f"{estimator} cross-fits one split of {n_folds} folds. The standard error of "
         "one split cannot see how far the estimate moves with another split (Chernozhukov et al. "
         "2018, Remark 3.1). In the library's study at n = 500, two-fold intervals covered less "
         "often than ten-fold ones or were not shown to cover as often, and five-fold intervals "

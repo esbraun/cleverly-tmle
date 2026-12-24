@@ -1715,6 +1715,17 @@ def _refuse_future_treatment(result: TMLEResult, request: _RefuteRequest) -> Ref
         return _invalid(
             f"future_treatment_control must be finite on every unit at risk at node {node}"
         )
+    if data.cluster is not None and int(getattr(result.estimator, "n_folds", 1) or 1) > 1:
+        from ..learners.crossfit import MIN_SINGLE_SPLIT_FOLDS
+
+        clusters = len(np.unique(np.asarray(data.cluster)[rows]))
+        if clusters < MIN_SINGLE_SPLIT_FOLDS:
+            # The control is one TMLE split, which refuses fewer folds than the floor.
+            return _invalid(
+                f"the future-treatment control of a cross-fitted fit needs "
+                f"{MIN_SINGLE_SPLIT_FOLDS} folds, and the units at risk at node {node} hold "
+                f"{clusters} cluster(s)"
+            )
     history, names = _future_history(data, node)
     column = _matching_column(control, history, rows)
     if column is not None:

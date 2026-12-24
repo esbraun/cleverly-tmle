@@ -17,12 +17,13 @@ from cleverly import (
     PointTreatment,
     ReplicateDesign,
 )
+from cleverly._curve_assessment import targeting_curve_refusal
 from cleverly.bases import Linear, Modifiers
 from cleverly.data import CausalData
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.dose_response import DoseResponse, DoseResponseTMLE
 from cleverly.estimators.iptw import AdaptiveIPTW
-from cleverly.exceptions import MethodConfigurationError
+from cleverly.exceptions import CapabilityError, MethodConfigurationError
 from cleverly.interventions import Incremental
 from cleverly.learners import GLM, SplitPlan, crossfit, random_partition
 from cleverly.learners.crossfit import FitSplits, refuse_few_folds
@@ -128,6 +129,16 @@ def test_a_refit_on_frozen_splits_is_refused(kind: Any) -> None:
     assert not result.estimator._exempt_fold_floor
 
 
+@pytest.mark.parametrize("kind", ESTIMATORS)
+def test_the_result_of_an_exempt_refit_meets_the_floor_again(kind: Any) -> None:
+    result = _fit(kind, n_folds=5)
+    split = random_partition(240, 2, seed=1)
+    seeds = {"frozen_seeds": (1,)}
+    refit = result.estimator.refit(result.data, frozen_folds=FitSplits((split,)), **seeds)
+    with pytest.raises(MethodConfigurationError, match=REFUSED.format(2)):
+        refit.estimator.refit(result.data, frozen_folds=(split,), **seeds)
+
+
 def test_a_supplied_plan_is_refused() -> None:
     plan = SplitPlan.from_folds([random_partition(240, 2, seed=1)])
     with pytest.raises(MethodConfigurationError, match=REFUSED.format(2)):
@@ -219,6 +230,9 @@ def test_the_design_cap_is_exempt_for_tmle_alone() -> None:
     assert result.nuisance.folds.n_folds == 2
     with pytest.raises(MethodConfigurationError, match=REFUSED.format(2)):
         _design_fit(TMLE, 2)
+    split = random_partition(320, 2, seed=1)
+    with pytest.raises(MethodConfigurationError, match=REFUSED.format(2)):
+        result.estimator.refit(result.data, frozen_folds=(split,), frozen_seeds=(1,))
     for kind in (LTMLE, SDR, IPSI):
         with pytest.raises(MethodConfigurationError, match=REFUSED.format(2)):
             _design_fit(kind, 5)
@@ -240,7 +254,9 @@ def _structural(**settings: Any) -> Any:
 
 @pytest.mark.filterwarnings("ignore")
 def test_the_structural_model_check_runs_on_a_repeated_two_fold_fit() -> None:
-    assert _structural(n_folds=2, repeats=11).check_model() is not None
+    check = _structural(n_folds=2, repeats=11).check_model()
+    with pytest.raises(MethodConfigurationError, match=REFUSED.format(2)):
+        check.ltmle.estimator.refit(check.ltmle.data)
 
 
 @pytest.mark.filterwarnings("ignore")
@@ -254,14 +270,56 @@ def test_the_future_treatment_control_of_a_two_fold_fit_has_five_folds() -> None
 
 
 @pytest.mark.filterwarnings("ignore")
-def test_the_ep_curve_runs_at_three_folds() -> None:
-    study = CausalStudy(
-        _frame(), design=PointTreatment(outcome="Y", treatment="A2", adjustment=("W", "L2"))
+def test_the_future_treatment_control_of_three_clusters_is_a_named_refusal() -> None:
+    result = _fit(LTMLE, cluster="few", n_folds=2, repeats=3)
+    control = np.random.default_rng(1).normal(size=240)
+    with pytest.raises(CapabilityError, match=r"needs 5 folds, .* hold 3 cluster"):
+        result.diagnostics.refute(
+            estimand="ey_regimen[always]",
+            tests=("future_treatment",),
+            future_treatment_control=control,
+        )
+
+
+def _curve(method: str, clusters: int | None = None, **settings: Any) -> Any:
+    frame = _frame(300)
+    if clusters is not None:
+        frame["few"] = np.arange(300) % clusters
+    design = PointTreatment(
+        outcome="Y",
+        treatment="A2",
+        adjustment=("W", "L2"),
+        cluster=None if clusters is None else "few",
     )
-    curve = study.identify(
-        ConditionalContrast(Modifiers(["W"], domains={"W": (-4.0, 4.0)}), model=Linear(["W"]))
-    ).estimate("ep", outcome_learner=GLM(), treatment_learner=GLM(), n_folds=3, random_state=0)
+    contrast = ConditionalContrast(
+        Modifiers(["W"], domains={"W": (-4.0, 4.0)}), model=Linear(["W"])
+    )
+    return (
+        CausalStudy(frame, design=design)
+        .identify(contrast)
+        .estimate(
+            method, outcome_learner=GLM(), treatment_learner=GLM(), random_state=0, **settings
+        )
+    )
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_the_ep_curve_runs_at_three_folds() -> None:
+    curve = _curve("ep", n_folds=3)
     assert curve.fitted_method == "ep"
+    with pytest.raises(MethodConfigurationError, match=REFUSED.format(3)):
+        curve.fit.nuisance_fit.estimator.refit(curve.fit.nuisance_fit.data)
+    # The targeting curve reads a TMLE of its own, and the preflight states its refusal.
+    assert REFUSED.format(3) in str(targeting_curve_refusal(curve))
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("method", ["tmle", "ep"])
+def test_the_curve_checks_refit_on_fewer_than_five_clusters(method: str) -> None:
+    """Each refit of a five-cluster fit trains on four, and gives held-out predictions alone."""
+    curve = _curve(method, clusters=5, n_folds=5)
+    curve = curve.effect_curve() if method == "tmle" else curve
+    assert curve.diagnostics.calibration() is not None
 
 
 @pytest.mark.filterwarnings("ignore")
@@ -285,22 +343,32 @@ def test_the_refits_of_a_fit_that_passed_run() -> None:
     repeated = _fit(TMLE, n_folds=2, repeats=3)
     report = repeated.diagnostics.refute(tests=("subset", "placebo"), n_replicates=2)
     assert all(len(test.values) == 2 for test in report.tests)
-    in_sample = _fit(TMLE, cluster="few", cross_fit=False)
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("kind", [TMLE, LTMLE])
+def test_the_overfit_gap_of_three_clusters_runs(kind: Any) -> None:
+    settings = {"cross_fit": False} if kind is TMLE else {"n_folds": 1}
+    in_sample = _fit(kind, cluster="few", **settings)
     gap = learner_assessment(in_sample, checks=("overfit_gap",))["overfit_gap"]
     assert gap.status == "ran"
 
 
-#: Every place in ``src`` that fits one of the four engines for another purpose, or lifts its floor.
-#: A new one joins with a test above that runs it at the shipped floor: the modules that lower the
-#: floor (``tests/few-fold-modules.txt``) cannot see an internal fit that the refusal stops.
+#: Every place in ``src`` that builds one of the four engines or lifts its floor. A new one joins
+#: with a test above that runs it at the shipped floor: the modules that lower the floor
+#: (``tests/few-fold-modules.txt``) cannot see an internal fit that the refusal stops. The scan
+#: reads names, so it misses an aliased import and a refit of a result on part of its rows.
 INTERNAL_FITS = {
+    "_curve_assessment.py:_subset_refitter": "exempt",
     "_curve_assessment.py:_targeting_ate": "the user's settings, held to the floor",
     "estimators/dose_response.py:_engine": "exempt",
     "estimators/ep.py:_nuisance_engine": "exempt",
+    "estimators/tmle.py:_refit_estimator": "exempt on the splits a refuter sliced",
     "estimators/tmle.py:_replicate_refit": "exempt",
     "estimators/tmle.py:tmle": "the user's fit",
     "exposure_ranking.py:_checked_candidates": "the user's settings, held to the floor",
     "longitudinal/blip.py:_node_estimator": "exempt",
+    "longitudinal/estimator.py:_refit_estimator": "exempt on the splits a refuter sliced",
     "longitudinal/estimator.py:_replicate_refit": "exempt",
     "longitudinal/estimator.py:ipsi": "the user's fit",
     "longitudinal/estimator.py:ltmle": "the user's fit",
@@ -324,18 +392,15 @@ def _internal_fits() -> set[str]:
     def visit(node: ast.AST, where: str, path: str) -> None:
         for child in ast.iter_child_nodes(node):
             inner = child.name if isinstance(child, ast.FunctionDef) else where
-            engine = (
-                isinstance(child, ast.Call)
-                and isinstance(child.func, ast.Name)
-                and child.func.id in {kind.__name__ for kind in ESTIMATORS}
-            )
+            engine = isinstance(child, ast.Call) and ast.unparse(child.func).rpartition(".")[2] in {
+                kind.__name__ for kind in ESTIMATORS
+            }
+            targets = child.targets if isinstance(child, ast.Assign) else []
+            if isinstance(child, ast.AugAssign):
+                targets = [child.target]
             lifted = (
-                isinstance(child, ast.Assign)
-                and ast.unparse(child.value) != "False"
-                and any(
-                    isinstance(target, ast.Attribute) and target.attr == "_exempt_fold_floor"
-                    for target in child.targets
-                )
+                any(ast.unparse(target).endswith("._exempt_fold_floor") for target in targets)
+                and ast.unparse(child.value) != "False"  # type: ignore[attr-defined]
             )
             if engine or lifted:
                 found.add(f"{path}:{where}")

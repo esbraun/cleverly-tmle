@@ -1088,7 +1088,7 @@ fitted policy, at a point treatment or at a longitudinal node.
 | a tuned map with no `target=` (R-e1) | `invalid_declaration` | | declare `target="population"` or `target="fold_average"` |
 | `target="population"` with a `SupportBoundary` whose learner has no finite-dimensional parameter (R-e2) | `inference_gap` | | declare `target="fold_average"`, or tune with `DoseQuantile` or `LinearQuantileRegression` |
 | a tuner that reads the outcome (R-e3) | `implementation_gap` | [X11](../roadmap.md#x11-learned-policy-follow-ups) | tune on the treatment law only, or pass the choice as a `FittedPolicy` with `target="fold_average"`; a map chosen to optimize the outcome is a learned policy |
-| `target="fold_average"` or a `FittedPolicy` with one fold (R-e4) | `invalid_declaration` | | use at least 2 folds, or a finite-dimensional tuner with `target="population"` |
+| `target="fold_average"` or a `FittedPolicy` with one fold (R-e4) | `invalid_declaration` | | use at least five folds, or a finite-dimensional tuner with `target="population"` |
 | two targets on the tuned maps of one policy, or a regimen that mixes a `FittedPolicy` node with a population-target tuned node | `invalid_declaration` | | declare one target per policy or regimen |
 | a tuned cap at a node or component that is not a continuous dose | `invalid_declaration` | | tune a continuous dose, or a continuous component of a `JointPolicy` |
 | `repeats` above 1 on the fold-average target (R75-4) | `different_estimand` | | set `repeats=1`; each split defines its own fold-average parameter. The population target takes `repeats`, and each split refits the tuner |

@@ -156,7 +156,7 @@ nominal rate. Seven pointwise intervals read together, the control, do not.
 | the tree cells gate the standard error, not the bias | the cross-fitted tree estimate has a standardized bias of -0.29, as at ten folds. The pair shows that cross-fitting repairs the standard error of an overfit learner. It does not show that such a learner is accurate |
 | GLM learners elsewhere | the study does not measure the interval with flexible learners or a learner library |
 | independent, complete rows and a binary treatment | no clusters, weights, missing outcomes or more than two arms |
-| one five-fold split | no repeated splits, fold evaluation or fold targeting. A single split of two to four folds is refused ([what is refused](../cv-tmle.md#what-is-refused)) |
+| one five-fold split | no repeated splits, fold evaluation or fold targeting. A single split of two to four folds is refused ([what is refused](../cv-tmle.md#one-split-of-two-folds)) |
 | a continuous outcome needs a known range | every continuous cell draws a proportion and declares its range |
 | no comparator | the comparison with R `tmle3` is at ten folds |
 

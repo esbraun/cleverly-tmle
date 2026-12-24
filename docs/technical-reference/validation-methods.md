@@ -5517,6 +5517,7 @@ these requests.
 | a point-treatment fit | no later treatment node exists |
 | one decision, or a held design | no later treatment exists |
 | `future_treatment_node` at the last node | no node `t + 1` exists |
+| fewer than five clusters at risk at node `t + 1`, on a cross-fitted fit | the control is one TMLE split, which needs five folds |
 | a control equal to a column of `H_{t+1}` | the fit adjusts for it by design |
 | a control whose cross-fitted residual share on `H_{t+1}` is below `negative_control_floor` | it is nearly a function of the history, so it is associated with `A_{t+1}` by design |
 | a control constant on the units at risk | its estimate is 0 by construction |

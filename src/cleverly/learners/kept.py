@@ -154,7 +154,7 @@ class FittedLearners(Mapping[LearnerKey, FoldFits]):
     ...     keep_learners=True,
     ... ).fit(frame, outcome="Y", treatment="A").single()
     >>> sorted(result.fitted_learners["outcome"])
-    [0, 1]
+    [0, 1, 2, 3, 4]
     >>> result.fitted_learners["outcome"].role
     'outcome_learner'
     >>> list(result.fitted_learners)

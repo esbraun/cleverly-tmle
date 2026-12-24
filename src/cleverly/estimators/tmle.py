@@ -5145,7 +5145,7 @@ class TMLE:
             repeats=tuple(repeats),
             data=data,
             config=config,
-            estimator=self,
+            estimator=self._kept_estimator(),
             fitted_method=self._assessment_method,
             solved_corrections=self._uses_corrections(),
             provenance=provenance_record(
@@ -8141,6 +8141,17 @@ class TMLE:
         self._refuse_constant_binary_outcome(data, estimands)
         return tuple(zip(folds, seeds, strict=True))
 
+    def _kept_estimator(self) -> TMLE:
+        """The estimator a result keeps: this one, at its class's fold rule.
+
+        An internal fit lifts the fold floor on its own copy. A user's refit meets it again.
+        """
+        if "_exempt_fold_floor" not in vars(self):
+            return self
+        kept = copy.copy(self)
+        del kept._exempt_fold_floor
+        return kept
+
     def _refuse_few_folds(self, data: CausalData, folds: Sequence[Folds]) -> None:
         """Refuse one split of two to four folds, unless a study measured the construction (X310).
 
@@ -8153,7 +8164,8 @@ class TMLE:
         if self._exempt_fold_floor or fold_targeted:
             return
         design = data.replicates is not None and data.replicates.strata is not None
-        if design and self.split_plan is None and self.n_folds >= MIN_SINGLE_SPLIT_FOLDS:
+        drawn = self.split_plan is None and self._frozen_folds is None
+        if design and drawn and self.n_folds >= MIN_SINGLE_SPLIT_FOLDS:
             return
         refuse_few_folds(
             folds,

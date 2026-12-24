@@ -35,6 +35,7 @@ from ._typing import FloatArray, IntArray
 from .assessment import AssessmentCapability, DiagnosticsFacade, _argument_resolved
 from .estimators import _memory as point_memory
 from .exceptions import CapabilityError, Refusal, RefusalReason
+from .learners import crossfit
 from .utils.frames import frame_from_dict
 
 __all__ = [
@@ -404,6 +405,17 @@ def stability_refusal(curve: Any) -> Refusal | None:
     return None
 
 
+def _subset_refitter(estimator: Any) -> Any:
+    """A copy that refits the curve on part of the clusters at any realized fold count.
+
+    A subset can hold fewer than five clusters where the whole fit held five. The checks read the
+    refit's predictions on the held-out rows, and no interval of it.
+    """
+    refitter = copy.copy(estimator)
+    refitter._exempt_fold_floor = True
+    return refitter
+
+
 def _targeting_ate(fit: Any, estimator: Any, seed: int) -> tuple[Any, Refusal | None]:
     """The ATE estimator of the targeting curve's evaluation rows, or why it is refused."""
     from .estimators import TMLE
@@ -421,6 +433,12 @@ def _targeting_ate(fit: Any, estimator: Any, seed: int) -> tuple[Any, Refusal | 
         check_targeting_settings(ate_estimator)
     except CapabilityError as error:
         return None, error.refusal
+    folds = ate_estimator.n_folds
+    fold_targeted = ate_estimator.cv_evaluation and ate_estimator.targeting_scheme == "fold"
+    if ate_estimator.cross_fit and folds < crossfit.MIN_SINGLE_SPLIT_FOLDS and not fold_targeted:
+        return None, crossfit.few_folds_error(
+            folds, estimator="TMLE", in_sample="fit the curve in sample with cross_fit=False"
+        ).refusal
     return ate_estimator, None
 
 
@@ -436,7 +454,8 @@ def targeting_curve_refusal(curve: Any) -> Refusal | None:
     -------
     Refusal or None
         The record when the producing fit repeats its cross-fitting split, declares replicate
-        weights, or carries a fluctuation setting the curve's ATE fit would drop.
+        weights, declares one split of two to four folds that the ATE fit would refuse, or
+        carries a fluctuation setting that fit would drop.
     """
     estimator = _estimator_of(curve)
     if estimator is None:
@@ -729,7 +748,7 @@ class CurveDiagnostics(DiagnosticsFacade):
         fit, data, _, _ = self._pieces()
         folds = self._folds(data, n_folds, seed)
         frame = self._frame(data)
-        estimator = self._estimator(fit, basis)
+        estimator = _subset_refitter(self._estimator(fit, basis))
         predictions = np.empty(data.n)
         for k in range(n_folds):
             test = folds == k
@@ -1164,7 +1183,7 @@ class CurveDiagnostics(DiagnosticsFacade):
             ties_bounded=True,
         )
         frame = self._frame(data)
-        refit = estimator.refit(data.subset(train), random_state=seed)
+        refit = _subset_refitter(estimator).refit(data.subset(train), random_state=seed)
         refit_curve = refit.effect_curve()
         score = np.asarray(refit_curve.predict(frame.iloc[evaluation]), dtype=float)
         # The diagnostic's own budget governs this fit (its preflight above), so the point

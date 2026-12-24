@@ -11104,6 +11104,8 @@ class _SequentialEstimator:
         template = self._refit_template()
         template._frozen_g_bounds = bounds
         template._keeps_frozen_g_bounds = False
+        # An internal fit lifts the fold floor on its own copy. A user's refit meets it again.
+        vars(template).pop("_exempt_fold_floor", None)
         return template
 
     def _cumulative_bounds(self, data: LongitudinalData) -> tuple[float, float]:

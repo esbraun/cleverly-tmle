@@ -2162,7 +2162,7 @@ IN_SAMPLE_ADAPTIVE_REASON: Final[str] = (
     "is outside the Donsker classes. Fitted and predicted on the same rows, "
     "the interval's remainder vanishes only for a Donsker class: a parametric or penalized "
     "fit, a fixed basis, or a fixed library of them. Cross-fit (cross_fit=True on a point "
-    "fit, where a continuous outcome then needs q_bounds; n_folds of 2 or more on a "
+    "fit, where a continuous outcome then needs q_bounds; n_folds of 5 or more on a "
     "longitudinal fit), or set cleverly_learner_family = 'donsker' on a learner class that "
     "is one."
 )
