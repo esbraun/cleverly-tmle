@@ -26,7 +26,7 @@ from cleverly.estimators.iptw import AdaptiveIPTW
 from cleverly.exceptions import CapabilityError, MethodConfigurationError
 from cleverly.interventions import Incremental
 from cleverly.learners import GLM, SplitPlan, crossfit, random_partition
-from cleverly.learners.crossfit import FitSplits, refuse_few_folds
+from cleverly.learners.crossfit import _FitSplits, refuse_few_folds
 from cleverly.longitudinal import (
     IPSI,
     LTMLE,
@@ -124,7 +124,7 @@ def test_a_refit_on_frozen_splits_is_refused(kind: Any) -> None:
     with pytest.raises(MethodConfigurationError, match=REFUSED.format(2)):
         result.estimator.refit(result.data, frozen_folds=(split,), frozen_seeds=(1,))
     # The marker of a refuter's sliced splits passes, and the estimator of the fit is not changed.
-    sliced = FitSplits((split,))
+    sliced = _FitSplits((split,))
     result.estimator.refit(result.data, frozen_folds=sliced, frozen_seeds=(1,))
     assert not result.estimator._exempt_fold_floor
 
@@ -134,7 +134,7 @@ def test_the_result_of_an_exempt_refit_meets_the_floor_again(kind: Any) -> None:
     result = _fit(kind, n_folds=5)
     split = random_partition(240, 2, seed=1)
     seeds = {"frozen_seeds": (1,)}
-    refit = result.estimator.refit(result.data, frozen_folds=FitSplits((split,)), **seeds)
+    refit = result.estimator.refit(result.data, frozen_folds=_FitSplits((split,)), **seeds)
     with pytest.raises(MethodConfigurationError, match=REFUSED.format(2)):
         refit.estimator.refit(result.data, frozen_folds=(split,), **seeds)
 

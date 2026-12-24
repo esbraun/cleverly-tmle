@@ -81,7 +81,6 @@ from ..utils.random import note_fresh_entropy
 __all__ = [
     "MIN_SINGLE_SPLIT_FOLDS",
     "CrossFitPlan",
-    "FitSplits",
     "FoldOrigin",
     "Folds",
     "SplitPlan",
@@ -93,6 +92,7 @@ __all__ = [
     "psu_fold_count",
     "random_partition",
     "refuse_few_folds",
+    "refuse_repeated_seeds",
     "refuse_scheme",
     "resolve_n_folds",
     "row_partition",
@@ -1557,7 +1557,7 @@ def row_partition(folds: Folds) -> bytes:
     return rank[inverse.reshape(-1)].tobytes()
 
 
-class FitSplits(tuple[Folds, ...]):
+class _FitSplits(tuple[Folds, ...]):
     """The splits of a fit, sliced to the rows of a refuter's refit, as ``frozen_folds``.
 
     Slicing compacts the labels that the drawn rows leave empty, so a split of a valid five-fold
@@ -1565,6 +1565,32 @@ class FitSplits(tuple[Folds, ...]):
     a user reports, and a refuter's refit reports none, so a ``refit`` that takes these splits
     does not call it.
     """
+
+
+def refuse_repeated_seeds(seeds: Sequence[int | None]) -> None:
+    """Refuse ``frozen_seeds`` that name one seed twice, where a seed draws its split.
+
+    A repeated seed repeats its split and its learner seeds, so the fit would combine one split
+    more than once and still count it as two.
+
+    Parameters
+    ----------
+    seeds : sequence of int or None
+        The frozen seeds; ``None`` draws a fresh one.
+
+    Raises
+    ------
+    MethodConfigurationError
+        If two given seeds are equal.
+    """
+    given = [seed for seed in seeds if seed is not None]
+    if len(set(given)) < len(given):
+        raise MethodConfigurationError(
+            f"frozen_seeds holds {len(given)} seeds, of which only {len(set(given))} "
+            "are distinct: a repeated seed draws the same split and the same learner "
+            "seeds, so the fit would combine one split more than once.",
+            alternative="Pass distinct seeds, one per split.",
+        )
 
 
 def few_folds(folds: Folds) -> bool:

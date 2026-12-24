@@ -35,7 +35,8 @@ from cleverly.data import CausalData
 from cleverly.datasets import make_binary_outcome, make_clustered
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.iptw import AdaptiveIPTW
-from cleverly.learners.crossfit import Folds
+from cleverly.exceptions import DataError, MethodConfigurationError
+from cleverly.learners.crossfit import Folds, random_partition
 from cleverly.longitudinal import LTMLE, LongitudinalData
 from cleverly.riesz import AnalyticRepresenter
 from cleverly.riesz.engine import RieszTMLE
@@ -536,6 +537,42 @@ class TestTheRealizedCount:
         assert "copied_splits" in key.splitting
         assert again.estimates["ate"].support.label == "experimental"
 
+    def test_a_repeated_frozen_seed_is_refused(self, binary: CausalData) -> None:
+        """A repeated seed draws one split twice, which the key would count as two."""
+        for seeds in ((17, 17, 23), (17, 17, 17)):
+            with pytest.raises(MethodConfigurationError, match="are distinct"):
+                tmle(n_folds=5, repeats=3).refit(binary, frozen_seeds=seeds)
+        again = tmle(n_folds=5, repeats=3).refit(binary, frozen_seeds=(17, 18, 23))
+        assert again.estimates["ate"].support.row == "T05.binary"
+
+    def test_nuisances_of_another_fold_count_are_not_retargeted(self, binary: CausalData) -> None:
+        """The estimates would carry this estimator's row and another fit's nuisances."""
+        folds = tmle(n_folds=2, cv_evaluation=True, targeting_scheme="fold", estimands=("ate",))
+        fold_fit = folds.fit(binary).single()
+        repeated = tmle(n_folds=2, repeats=3).fit(binary).single()
+        in_sample = tmle(cross_fit=False).fit(binary).single()
+        pooled = tmle(n_folds=5)
+        for nuisance in (
+            fold_fit.nuisance,
+            repeated.repeats[0].nuisance,
+            in_sample.nuisance,
+        ):
+            with pytest.raises(DataError, match="with the estimator that fitted them"):
+                pooled.retarget(binary, nuisance, estimands=("ate",))
+        assert folds.retarget(binary, fold_fit.nuisance, estimands=("ate",))[0]["ate"].psi
+
+    def test_a_longitudinal_refit_on_copies_or_mixed_counts_has_no_key(self) -> None:
+        """No longitudinal refit is classified, so a count of copies licenses nothing."""
+        fit = _longitudinal(5, repeats=3)
+        n = fit.data.n
+        a, b = random_partition(n, 5, seed=1), random_partition(n, 5, seed=2)
+        ten = random_partition(n, 10, seed=3)
+        for frozen in ((a, a, b), (b, ten, ten)):
+            again = fit.estimator.refit(fit.data, frozen_folds=frozen)
+            assert again.config.support_key is None
+            labels = {e.support.label for e in again.estimates.values()}
+            assert labels == {"experimental"}
+
     @pytest.mark.parametrize("counts", [(5, 10, 10), (10, 5, 5)])
     def test_frozen_splits_of_mixed_counts_match_no_row(
         self, binary: CausalData, counts: tuple[int, ...]
@@ -623,3 +660,8 @@ class TestMutations:
         dropped, _ = point_key(tmle(n_folds=2), binary, ARMS)
         assert dropped == without(key)
         assert classify_key(dropped, learners, rows=[row]).row is None
+
+
+def test_no_row_was_measured_above_ten_folds() -> None:
+    """``cv-tmle.md`` says so: a label above ten folds rests on the argument stated there."""
+    assert max(_support_folds.MEASURED_FOLDS.values()) == 10

@@ -798,9 +798,32 @@ cross-fitted row holds the count its study ran (`src/cleverly/_support_folds.py`
 | `repeats=` above 1, mean over the splits (a learned-rule value) | `outer_folds` and `mean_repeats` | the same `outer_folds`, and at least its `mean_repeats` |
 | in sample, `cross_fit=False` or one fold | none | not compared |
 
-With pooled targeting each nuisance trains on $n(V-1)/V$ units. More folds train on more units, so
-the second-order remainder does not grow and a measurement at $V$ folds carries to more. Fewer
-folds can fail: one two-fold split lost coverage for three longitudinal estimators
+With pooled targeting each nuisance trains on $n(V-1)/V$ units, so more folds train on more units.
+A measurement at $V$ folds is taken to carry to more under three conditions, which the label does not
+check:
+
+- the product of the nuisance errors meets the rate condition;
+- no learner's error rises with the size of its training set;
+- when $V$ grows faster than $\sqrt n$, up to leaving one unit out, the learners are stable: replacing
+  one training unit changes an out-of-fold prediction by less than order $n^{-1/2}$ in mean square root.
+
+Velez (2026, [arXiv:2411.01864v2](https://arxiv.org/abs/2411.01864v2)) proves this for the
+debiased-learning estimator that solves one pooled moment equation:
+
+- Theorem 3 and Corollary 1 give a normal limit and valid intervals at any count from 2 to $n$ under
+  stability, and Theorem 1 needs no stability up to order $\sqrt n$ folds;
+- Theorem 5 gives a second-order bias that falls as the count grows, for a scalar estimand and first
+  steps with a linear expansion.
+
+The paper does not know whether deep networks are stable, and it notes that the ordering can fail in
+small samples. It treats no TMLE: the library takes pooled targeting to behave the same way.
+
+So the rule is an asymptotic argument and not a finite-sample guarantee. No support row was measured
+above ten folds. In the study below, four estimators passed every gate at five folds against ten.
+On one coefficient of `BlipProjection`, two folds covered slightly more often than five (0.925
+against 0.920), while five and ten agreed. Its rows were measured at five and ten folds.
+
+Fewer folds can fail: one two-fold split lost coverage for three longitudinal estimators
 ([one split of two folds](#one-split-of-two-folds)), and for `StructuralNestedMean` on thin cells
 ([its support label](structural-dynamic-effects.md#support-label)). Fold evaluation and fold
 targeting also run a step on $n/V$ units, and that number falls as $V$ grows, so neither direction
@@ -1048,8 +1071,8 @@ the others. An `ad` cell has a Super Learner of a main-terms GLM, two penalized 
 boosted tree. Each draw is fitted once at ten folds, once at five, and five times at two. With
 $z = (\hat\psi - \psi)/\widehat{\mathrm{SE}}$, three gates compare $K$ folds with ten:
 
-- *excess*, $\operatorname{Var}(z_K)/\operatorname{Var}(z_{10}) - 1$, with margin 0.04. At 0.04 an
-  interval calibrated at ten folds covers 0.945;
+- *excess*, $\operatorname{Var}(z_K)/\operatorname{Var}(z_{10}) - 1$, with margin 0.04. At 0.04 a Wald
+  interval calibrated at ten folds covers about 0.945 if its error is centered and normal;
 - *shift*, the mean of $\hat\psi_K - \hat\psi_{10}$ in standard deviations of the ten-fold error,
   with margin 0.1;
 - *blow-up*, the share of $|z| > 5$ less that at ten folds, with margin 0.005.
@@ -1130,8 +1153,11 @@ were fitted again with the present one, which is smaller by 2.6% on average at t
 
 A check on the first 240 draws of `tmle:ad` moves the same way. The present standard error is smaller by
 3.9% on average at two folds, 2.2% at five and 1.6% at ten. The two-fold excess rises by 0.06 and the
-five-fold excess by 0.01. That is too few draws to read a gate, so the table keeps the stored rows. The result for
-`TMLE` stands: two folds are not shown to cover, and five folds pass.
+five-fold excess by 0.01. That is too few draws to read a gate.
+
+The `TMLE` verdicts in the table therefore describe the earlier standard error. The change makes the
+two-fold case worse, so the refusal is on the cautious side. A new declared run of both `TMLE` cells
+at the present standard error is in preparation, and it decides whether five folds pass in `tmle:ad`.
 
 **The seed moves a two-fold estimate.** The variance between splits of one data set, over the mean squared standard error, is
 0.5 to 0.9 in `ltmle:cs` and `sdr:cs`, 1.4 to 2.0 in `ipsi:cs`, 0.03 to 0.3 in the adaptive longitudinal cells and

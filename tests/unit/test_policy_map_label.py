@@ -362,10 +362,10 @@ def test_shift_checks_stay_on_the_learned_row(
     assert classification.row is None and not _policy_conditions(classification)
 
 
-def test_two_folds_keep_the_learned_shift_checks(point_cases: dict[str, Any]) -> None:
+def test_another_covered_fold_count_keeps_the_learned_shift_checks(point_cases: dict[str, Any]) -> None:
     original, data, estimands = point_cases[_LEARNED]
     estimator = copy.copy(original)
-    estimator.n_folds = 2
+    estimator.n_folds = 5  # the row measured three, and covers more
     _unrestricted(classify(estimator, data, estimands), _LEARNED)
     _restricted(
         _with_policy((estimator, data, estimands), Shift(1.0, 5.0, name="unmeasured")), _LEARNED
@@ -479,7 +479,7 @@ def _check_outputs(result: Any, row: str, names: set[str], failure: str = "") ->
                 ("shift-policies",) if row == _KNOWN else ("point-shift-learned-density",)
             )
         assert support.limits == record.limits
-        assert _MEASURED[row] in support.limits[-1]
+        assert _MEASURED[row] in " ".join(support.limits)
         assert "any cap" not in " ".join(support.limits)
 
 
@@ -738,7 +738,7 @@ def test_every_recorded_row_is_a_shift_mtp_row() -> None:
             assert _support_rows._SHIFT_PAIR_LIMITS[name] in row.limits
             assert (
                 f"{name} measured {_MEASURED[name]}, each against the natural course."
-                in row.limits[-1]
+                in " ".join(row.limits)
             )
             assert "any cap" not in " ".join(row.limits)
         else:

@@ -6252,7 +6252,7 @@ def _sliced_folds(result: Any, index: np.ndarray) -> tuple[Any, ...] | None:
     scatter it measures. Each drawn unit keeps its original label, so the fold sizes vary
     slightly and no split is redrawn. ``None`` for a stand-in result that holds no repeats.
     """
-    from ..learners.crossfit import FitSplits, Folds
+    from ..learners.crossfit import Folds, _FitSplits
 
     if is_structural(result):
         return structural_frozen_folds(result, index)
@@ -6268,7 +6268,7 @@ def _sliced_folds(result: Any, index: np.ndarray) -> tuple[Any, ...] | None:
         labels = np.asarray(folds.assignment)[index]
         _, compact = np.unique(labels, return_inverse=True)
         sliced.append(Folds(compact.astype(np.int64), int(compact.max()) + 1))
-    return FitSplits(sliced)
+    return _FitSplits(sliced)
 
 
 def _refute_preflight(

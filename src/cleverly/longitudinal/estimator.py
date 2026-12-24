@@ -347,14 +347,15 @@ from ..learners._keeping import draw as keeping_draw
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
     CrossFitPlan,
-    FitSplits,
     Folds,
     SplitPlan,
+    _FitSplits,
     _fresh_seed,
     check_integrity,
     psu_balanced_folds,
     random_partition,
     refuse_few_folds,
+    refuse_repeated_seeds,
 )
 from ..learners.glm import GLM
 from ..learners.library import _validate_learner
@@ -11218,8 +11219,10 @@ class _SequentialEstimator:
             estimator.random_state = random_state
         if frozen_folds is not None:
             estimator._frozen_folds = tuple(frozen_folds)
-            estimator._exempt_fold_floor |= isinstance(frozen_folds, FitSplits)
+            estimator._exempt_fold_floor |= isinstance(frozen_folds, _FitSplits)
         if frozen_seeds is not None:
+            if frozen_folds is None:
+                refuse_repeated_seeds(tuple(frozen_seeds))
             estimator._frozen_seeds = tuple(frozen_seeds)  # type: ignore[arg-type]
         # A refit of a result keeps the pair its parent resolved (:meth:`_frozen_template`).
         estimator._keeps_frozen_g_bounds = True

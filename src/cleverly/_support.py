@@ -1426,8 +1426,10 @@ def _weighting(data: Any) -> str:
 
 #: The fold options of a cross-fitted key (:func:`split_options`, X310). Each holds the realized
 #: count, not the one requested. ``single_split_folds`` is one split with pooled targeting: each
-#: nuisance trains on ``n (K - 1) / K`` rows, so the second-order remainder does not grow with
-#: ``K`` and a row covers at least its count. ``evaluation_folds`` is one split whose folds
+#: nuisance trains on ``n (K - 1) / K`` rows, so a row covers at least its count, on the
+#: conditions that ``docs/technical-reference/cv-tmle.md`` states (learners that do not get
+#: worse with more rows and, near ``K = n``, that one row barely moves). ``evaluation_folds`` is
+#: one split whose folds
 #: also target or evaluate the estimate: those steps read ``n / K`` rows, which shrink as ``K``
 #: grows, so no range transfers and a row covers its count alone. ``outer_folds`` is the
 #: count of a repeated fit's splits, exact, beside the number of splits its median

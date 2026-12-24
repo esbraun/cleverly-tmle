@@ -140,6 +140,7 @@ from ..learners.crossfit import (
     _fresh_seed,
     check_integrity,
     random_partition,
+    refuse_repeated_seeds,
 )
 from ..learners.crossfit import row_partition as _partition
 from ..learners.glm import GLM
@@ -2735,16 +2736,8 @@ class StructuralNestedMean:
                     "frozen_seeds must hold one seed per frozen split; "
                     f"got {len(seeds)} for {len(tuple(frozen_folds))} split(s)"
                 )
-            given = [seed for seed in seeds if seed is not None]
-            if frozen_folds is None and len(set(given)) < len(given):
-                # A seed draws the split, so a repeated seed repeats its split and its learner
-                # seeds; a refit cannot redraw a seed the user froze.
-                raise MethodConfigurationError(
-                    f"frozen_seeds holds {len(given)} seeds, of which only {len(set(given))} "
-                    "are distinct: a repeated seed draws the same split and the same learner "
-                    "seeds, so the fit would combine one split more than once.",
-                    alternative="Pass distinct seeds, one per split.",
-                )
+            if frozen_folds is None:
+                refuse_repeated_seeds(seeds)
             settings._frozen_seeds = seeds
             settings.repeats = len(seeds)
         return settings

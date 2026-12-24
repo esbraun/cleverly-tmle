@@ -380,10 +380,10 @@ from ..learners.crossfit import (
     LEARNED_RULE_IN_SAMPLE,
     MIN_SINGLE_SPLIT_FOLDS,
     CrossFitPlan,
-    FitSplits,
     Folds,
     SplitPlan,
     _cross_fit_policy_refusal,
+    _FitSplits,
     _fresh_seed,
     make_folds,
     missing_training_support,
@@ -391,6 +391,7 @@ from ..learners.crossfit import (
     psu_fold_count,
     random_partition,
     refuse_few_folds,
+    refuse_repeated_seeds,
     resolve_n_folds,
     row_partition,
 )
@@ -4162,10 +4163,12 @@ class TMLE:
             if estimator is self:
                 estimator = copy.copy(self)
             estimator._frozen_folds = tuple(frozen_folds)
-            estimator._exempt_fold_floor |= isinstance(frozen_folds, FitSplits)
+            estimator._exempt_fold_floor |= isinstance(frozen_folds, _FitSplits)
         if frozen_seeds is not None:
             if estimator is self:
                 estimator = copy.copy(self)
+            if estimator._frozen_folds is None:
+                refuse_repeated_seeds(tuple(frozen_seeds))
             estimator._frozen_seeds = tuple(frozen_seeds)
         plan = estimator.split_plan
         if plan is not None and plan.source_fingerprint is not None:
@@ -9096,7 +9099,20 @@ class TMLE:
         The estimates come before the arm leverage correction and the sparse-arm label
         (X151-F5), which the fit applies once it has combined its draws; a sweep applies them
         to its combined estimates at the bounds it sweeps.
+
+        ``nuisance`` must come from this estimator's own fit, because the estimates take its
+        support label. A fold count that this estimator does not realize on ``data`` raises
+        :class:`~cleverly.exceptions.DataError`. Another split or learner at the same count is
+        not detected.
         """
+        realized = self._realized_splits(data)[0]
+        counts = realized if isinstance(realized, tuple) else (realized,)
+        if nuisance.folds.n_folds not in counts:
+            raise DataError(
+                f"the nuisances were fitted with {nuisance.folds.n_folds} fold(s), and this "
+                f"estimator fits these data with {' or '.join(map(str, counts))}. Retarget "
+                "nuisances with the estimator that fitted them."
+            )
         classification = self._retarget_classification(
             data,
             nuisance,
