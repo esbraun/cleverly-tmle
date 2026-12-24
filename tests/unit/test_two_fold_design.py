@@ -769,7 +769,7 @@ def _fabricated(
                 "cell": name, "draw": np.arange(start, stop), "folds": folds, "split": split,
                 "estimand": estimand, "psi": values, "se": 1.0, "lo": values - 1.96,
                 "hi": values + 1.96, "truth": 0.0, "oracle": 0.0, "realized": folds, "error": "", "expected": True,
-                "seconds": 0.1, "described": "",
+                "seconds": 0.1, "described": "", "repeats": 1,
             }))  # fmt: skip
     return pd.concat(out, ignore_index=True)
 
@@ -865,6 +865,25 @@ def test_the_reading_refuses_a_missing_fit(missing: str) -> None:
         run.read_cell("tmle:cs", rows, stopped=False)
 
 
+def test_the_blow_up_grid_misses_less_than_its_allowance() -> None:
+    """The largest tail inside the set, on the 41 points and on a fine grid."""
+    b, c, size = 130, 5, 20_000
+    error = min(study.LEVELS) / 50.0
+    low = stats.beta.ppf(error / 2, c, size - c + 1)
+    high = stats.beta.ppf(1.0 - error / 2, c + 1, size - c)
+    observed = study._score(b, c, size)
+    counts = np.arange(400)
+    table = study._score(counts[None, :], np.arange(80)[:, None], size)
+    at_least = (table < observed - 1e-9).sum(axis=1)
+    tails = [
+        stats.binom.pmf(np.arange(80), size, p)
+        @ stats.binom.sf(at_least - 1, size - np.arange(80), (p + study.BLOWUP_MARGIN) / (1.0 - p))
+        for p in np.linspace(low, high, 1_201)
+    ]
+    miss = max(tails) + error - study.blowup_p_values(b, c, size)[1]
+    assert 1e-5 < miss < error
+
+
 @pytest.mark.usefixtures("quick")
 def test_a_whole_reading_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Control, gated, reported and conditional inputs through the ``read`` stage."""
@@ -890,7 +909,7 @@ def test_a_whole_reading_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPat
 
     def controls(excess: float, refused: float = 0.0) -> Any:
         parts = [
-            _fabricated(name, 14_000, excess if name == "sdr:present" else 0.0, seed=40 + i,
+            _fabricated(name, run._last_draw("control", name), excess if name == "sdr:present" else 0.0, seed=40 + i,
                         fits=[fit[:2] for fit in run._fits("control", (), name)])
             for i, name in enumerate(cells)
         ]  # fmt: skip
@@ -908,7 +927,9 @@ def test_a_whole_reading_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPat
     ])  # fmt: skip
     reported = write("reported", [_fabricated(n, 500, 0.0) for n in study.REPORTED])
     same = 60 + list(study.LOOKS).index("sdr:cs")
-    repeated = _fabricated("sdr:cs", 3_000, 0.0, fits=[(2, 0)], seed=same).assign(split=11)
+    repeated = _fabricated("sdr:cs", 3_000, 0.0, fits=[(2, 0)], seed=same).assign(
+        split=11, repeats=study.CONDITIONAL_REPEATS
+    )
     found = read(control, gated, reported, write("conditional", [repeated]))
     assert found["instrument_holds"], found["controls"]
     assert found["controls"]["aa blip:cs"]["failures"] == {"k10 CapabilityError: refused": 70}

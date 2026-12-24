@@ -29,7 +29,7 @@ def _run_directories(root: Path) -> list[Path]:
     """A whole study on fabricated errors, as the driver leaves it."""
     cells = list(dict.fromkeys(c.cell for c in study.CONTROLS.values()))
     controls = [
-        _fabricated(name, 14_000, 0.10 if name == "sdr:present" else 0.0, seed=40 + i,
+        _fabricated(name, run._last_draw("control", name), 0.10 if name == "sdr:present" else 0.0, seed=40 + i,
                     fits=[fit[:2] for fit in run._fits("control", (), name)])
         for i, name in enumerate(cells)
     ]  # fmt: skip
@@ -42,14 +42,18 @@ def _run_directories(root: Path) -> list[Path]:
     _refuse(gated[3], (gated[3]["draw"] == 7) & (gated[3]["split"] == 3))
     gated[4].loc[(gated[4]["draw"] == 9) & (gated[4]["folds"] == 10), ["se", "lo", "hi"]] = np.nan
     seed = 60 + list(study.LOOKS).index("sdr:cs")
-    repeated = [_fabricated("sdr:cs", 3_000, 0.0, fits=[(2, 0)], seed=seed).assign(split=11)]
+    repeated = [
+        _fabricated("sdr:cs", 3_000, 0.0, fits=[(2, 0)], seed=seed).assign(
+            split=11, repeats=study.CONDITIONAL_REPEATS
+        )
+    ]
     reported = [_fabricated(name, 500, 0.0) for name in study.REPORTED]
     streams = {"control": controls, "gated": gated, "conditional": repeated, "reported": reported}
     for stream, parts in streams.items():
         chunks = root / stream / "chunks"
         chunks.mkdir(parents=True)
         for index, part in enumerate(parts):
-            part.assign(repeats=1).to_parquet(chunks / f"{index}.parquet")
+            part.to_parquet(chunks / f"{index}.parquet")
         (root / stream / "run.json").write_text(json.dumps({"key": {**KEY, "stream": stream}}))
         (root / stream / "done.json").write_text("{}")
     return [root / stream for stream in streams]
@@ -144,6 +148,28 @@ def test_the_page_holds_the_estimators_with_an_outcome(packed: Any) -> None:
         assert not any("`blip:" in line for line in table)
 
 
+@pytest.mark.parametrize(
+    ("stream", "cell", "change", "message"),
+    [
+        ("gated", "tmle:cs", {"draw": study.LOOKS["tmle:cs"][1]}, "past the declared"),
+        ("conditional", "sdr:cs", {"draw": study.LOOKS["sdr:cs"][0]}, "past the declared"),
+        ("reported", next(iter(study.REPORTED)), {"draw": 10**6}, "past the declared"),
+        ("control", "sdr:present", {"draw": 10**6}, "past the declared"),
+        ("conditional", "sdr:cs", {"repeats": 1}, "has another count than 11"),
+        ("gated", "tmle:cs", {"repeats": 11}, "has another count than 1 "),
+    ],
+)
+def test_an_undeclared_draw_or_repeat_count_is_refused(
+    stream: str, cell: str, change: dict[str, int], message: str
+) -> None:
+    repeats = study.CONDITIONAL_REPEATS if stream == "conditional" else 1
+    rows = pd.DataFrame({"cell": cell, "draw": [0, 1], "repeats": repeats, "stream": stream})
+    run.refuse_undeclared(stream, rows)
+    extra = rows.iloc[[0]].assign(**change)
+    with pytest.raises(SystemExit, match=message):
+        run.refuse_undeclared(stream, pd.concat([rows, extra]))
+
+
 def test_a_package_is_not_written_over_another(packed: Any) -> None:
     with pytest.raises(SystemExit, match="exists; remove it"):
         package.pack(argparse.Namespace(inputs=[], pinned=Path("none"), output=packed[1]))
@@ -192,3 +218,75 @@ def test_the_page_tables_come_from_the_reading(packed: Any, tmp_path: Path) -> N
     assert "| **defect** | **lost** |" in row
     page.write_text(page.read_text().replace("**lost**", "within the margin"))
     assert package.fill(page, record) == ["gates"]
+
+
+# ---- the committed package.  These fail until the study is packed, which is what they are for ----
+
+PAGE = Path(__file__).resolve().parents[2] / "docs" / "technical-reference" / "cv-tmle.md"
+
+
+def _committed() -> dict[str, Any]:
+    path = package.ARTIFACTS / "reading.json"
+    assert path.is_file(), "the study is not packed: run `python -m tests.studies.two_fold_package`"
+    record: dict[str, Any] = json.loads(path.read_text())
+    return record
+
+
+def test_the_committed_reading_follows_from_its_numbers() -> None:
+    assert package.contradictions(_committed()) == []
+
+
+def test_the_page_holds_the_committed_tables(tmp_path: Path) -> None:
+    page = Path(shutil.copy(PAGE, tmp_path / "page.md"))
+    assert package.fill(page, _committed()) == []
+
+
+def _five_against_ten(rows: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """The excess and the shift at five folds by estimand, written without the study's code."""
+    rows = rows[(rows["stream"] == "gated") & (rows["split"] == 0) & rows["folds"].isin([5, 10])]
+    error = rows["psi"] - rows["truth"]
+    rows = rows.assign(error=error, z=error / rows["se"])
+    table = rows.pivot(index=["estimand", "draw"], columns="folds", values=["error", "z"]).dropna()
+    spread = table.groupby("estimand").var(ddof=0)
+    gap = (table["error"][5] - table["error"][10]).groupby("estimand").mean()
+    return spread["z"][5] / spread["z"][10] - 1.0, gap / np.sqrt(spread["error"][10])
+
+
+@pytest.mark.parametrize("cell", list(study.LOOKS))
+def test_the_five_fold_values_recompute_from_the_committed_rows(cell: str) -> None:
+    found = _committed()["cells"][cell]
+    tables = {
+        name: pd.read_parquet(package._path(package.ARTIFACTS, cell, name))
+        for name in ("estimates", "fits", "draws")
+    }
+    excess, shift = _five_against_ten(package.join_rows(tables))
+    order = found["estimands"]
+    numbers = found["looks"][-1]["numbers"]["k5"]
+    np.testing.assert_allclose(excess[order], numbers["excess"], rtol=0, atol=1e-6)
+    np.testing.assert_allclose(shift[order], numbers["shift"], rtol=0, atol=1e-6)
+
+
+def test_the_page_states_the_probe_of_the_present_standard_error() -> None:
+    """``tmle-current-se.json`` holds the paired refit, and the page quotes it."""
+    probe = json.loads((package.ARTIFACTS / "tmle-current-se.json").read_text())["cells"]
+    text = " ".join(PAGE.read_text(encoding="utf-8").split())
+    cs, ad = probe["tmle:cs"], probe["tmle:ad"]
+    assert cs["estimates_moved"] == ad["estimates_moved"] == 0
+
+    def smaller(cell: Any) -> list[str]:
+        return [f"{100 * (1 - cell['mean_se_ratio'][k]):.1f}%" for k in ("2", "5", "10")]
+
+    two, five, ten = smaller(cs)
+    assert f"smaller by {two} on average at two folds, {five} at five and {ten} at ten" in text
+    two, five, ten = smaller(ad)
+    assert f"smaller by {two} on average at two folds, {five} at five and {ten} at ten" in text
+    assert cs["present"]["excess_gate"] == {"2": "defect", "5": "pass"}
+    assert f"two-fold excess is then {cs['present']['excess']['2']:.2f}" in text
+    covered = cs["present"]["coverage"]
+    assert f"coverage is {covered['2']:.3f} against {covered['10']:.3f} at ten folds" in text
+    assert (
+        f"excess of {cs['present']['excess']['5']:.2f} and coverage of {covered['5']:.3f}" in text
+    )
+    moved = {k: ad["present"]["excess"][k] - ad["stored"]["excess"][k] for k in ("2", "5")}
+    assert f"excess rises by {moved['2']:.2f} and the five-fold excess by {moved['5']:.2f}" in text
+    assert f"first {ad['draws']} draws" in text
