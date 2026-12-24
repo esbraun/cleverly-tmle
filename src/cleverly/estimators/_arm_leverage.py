@@ -1122,8 +1122,9 @@ def label_sparse_arms(
     The rule for a composition whose clever covariate is not an arm indicator over a propensity
     (X151-F5 0.2.12 plan, section 2.1): the arm-mean derivation does not apply, so its estimates
     take no factor; they take :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` where the
-    smallest count among the arms its clever covariate divides by is under the floor, and a
-    well-supported fit is unchanged.
+    smallest count among the arms its clever covariate divides by, or the count of all rows that
+    follow a rule for the value of one rule, is under the floor, and a well-supported fit is
+    unchanged.
 
     Parameters
     ----------

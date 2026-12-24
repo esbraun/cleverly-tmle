@@ -97,13 +97,13 @@ from joblib import effective_n_jobs
 from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
+    COUNTED_RULE_ROWS,
     HELD_OUT_SCALE,
     MEASURED_POINT_ESTIMAND,
     MINIMUM_FOLD_TRAINING_CLUSTERS,
     OUT_OF_RANGE_STATUS,
     PROPENSITY_CALIBRATION_MIN_TREATED,
     REPLICATE_DF_FLOOR,
-    RULE_FOLLOWERS,
     InferenceStatus,
     cluster_interval_floor,
     estimand_interval_floor,
@@ -5441,14 +5441,11 @@ class TMLE:
         rows: BoolArray | None = None
         extra: FloatArray | None = None
         what = "an arm its clever covariate divides by, weighted by w / g"
-        followers = f"{RULE_FOLLOWERS}, weighted by w / g"
+        followers = f"{COUNTED_RULE_ROWS}, weighted by w / g"
         if first.treatment_observation is not None:
             extra = np.asarray(first.treatment_observation, dtype=float)
             rows = data.treatment_recorded
             what = "rows with a recorded treatment in an arm, weighted by w / (g P(Delta_A = 1))"
-            followers = (
-                f"{RULE_FOLLOWERS} with a recorded treatment, weighted by w / (g P(Delta_A = 1))"
-            )
         if intermediate_value is not None and first.intermediate is not None:
             density = first.intermediate_density(intermediate_value, config.missingness_bound)
             if density is not None and data.intermediate is not None:
@@ -5457,7 +5454,7 @@ class TMLE:
                 rows = level if rows is None else rows & level
                 what = "rows in an arm at the intermediate level, weighted by w / (g P(Z = z))"
                 followers = (
-                    f"{RULE_FOLLOWERS} at the intermediate level, weighted by w / (g P(Z = z))"
+                    f"{COUNTED_RULE_ROWS} at the intermediate level, weighted by w / (g P(Z = z))"
                 )
         in_stratum: dict[str | None, list[str]] = {None: []}
         for name in estimates:

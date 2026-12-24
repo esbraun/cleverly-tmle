@@ -2915,9 +2915,9 @@ correction recovered about a third of their gap. This item has five parts.
   (`working_model_projection`), and its working-model projection is not the per-arm fluctuation
   the correction is derived for.
 
-  On a cross-fitted fit the value of a deterministic rule counts all
-  its followers as one weight. An arm mean at an intermediate level still counts the smaller of both
-  arms, which labels more fits than its own arm would. What stays open is a derived count of the
+  On a cross-fitted fit the value of a deterministic rule counts all its followers as one weight.
+  An arm mean at an intermediate level still counts the smaller of both arms, which labels more fits
+  than its own arm would. What stays open is a derived count of the
   weight each other labelled curve reads, a count that also reads the residual variances, and a
   measurement of coverage at small counts.
 - (f) `DRTMLE`. It cannot take the calibrated variance of `TMLE`, because its mechanism correction

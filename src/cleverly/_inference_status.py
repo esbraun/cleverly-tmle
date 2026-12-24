@@ -45,6 +45,7 @@ __all__ = [
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
     "CONSTANT_NODE_STATUS",
+    "COUNTED_RULE_ROWS",
     "CROSS_FITTED_LTMLE_DESIGN",
     "DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS",
     "DEFAULT_POINT_INTERVAL_CLUSTERS",
@@ -81,7 +82,6 @@ __all__ = [
     "REPLICATE_DF_FLOOR",
     "REPLICATE_REFIT_FLOOR_STATUS",
     "REPLICATE_REFIT_STATUS",
-    "RULE_FOLLOWERS",
     "SPARSE_ARM_STATUS",
     "STACKED_MEASURED_G_BOUNDS",
     "STACK_FAILURE_STATUS",
@@ -2223,7 +2223,7 @@ ARM_COUNT_UNAVAILABLE_REASON: Final[str] = (
 #: What the count of a :data:`SPARSE_ARM_STATUS` estimate counts when it is the value of one
 #: treatment rule: the rows that follow the rule, in whichever arm. A reader of
 #: ``support.reason`` recognizes the case by this text.
-RULE_FOLLOWERS: Final[str] = "rows that follow the rule"
+COUNTED_RULE_ROWS: Final[str] = "rows that follow the rule"
 
 #: The status of an inverse-propensity arm estimate whose arm count is below
 #: :data:`ARM_SUPPORT_FLOOR`. The estimator stamps it by name, so the name lives here once.

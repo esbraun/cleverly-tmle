@@ -645,7 +645,7 @@ What the row count reads depends on the estimate:
 
 | estimate | count |
 | --- | --- |
-| the value of a learned rule, of the optimal rule, or of a known deterministic rule beside them or at an intermediate level, on a cross-fitted fit | all rows that follow the rule, in whichever arm, as one weight |
+| the value of a learned rule, of the optimal rule, or of a known deterministic rule beside them, beside a stochastic regime or at an intermediate level, on a cross-fitted fit | all rows that follow the rule, in whichever arm, as one weight |
 | the same values on an in-sample fit | the smaller of the arms' counts, among the rows that follow some rule of the fit |
 | a contrast of a learned rule | the smaller of the arms' counts, among the rows that follow some rule of the fit |
 | a contrast of two known rules that share rows, with no other composition | the smaller of the two rules' counts, each over all its followers |
@@ -654,7 +654,8 @@ What the row count reads depends on the estimate:
 The value of a rule $d$ has one clever covariate, $1\{A = d(W)\}\,w/g$, so a rule that sends few rows
 to one arm does not by that rest on few rows. Refitting such rules as known ones on fresh samples
 ($n = 2000$, 1 to 20 followers in one arm at a level of an intermediate, 896 fits) gave coverage
-0.959. The in-sample count stays by arm because that floor guards against nuisances that overfit a
+0.959 ([S5 of the limit
+study](method-evidence/learned-rule-ovb-limits.md#draws-whose-rule-sends-few-rows-to-one-arm)). The in-sample count stays by arm because that floor guards against nuisances that overfit a
 sparse arm, which a count of weights does not see.
 
 The count reads the weights and not the residuals. When the outcome varies far more in the arm that
