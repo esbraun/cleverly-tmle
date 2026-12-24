@@ -217,6 +217,7 @@ T_REFERENCE_BAND_REFUSAL = Refusal(
     "simultaneous_bands() has no joint result for an estimate with a Student t reference. "
     f"The estimate reads fewer than {FEW_CLUSTER_THRESHOLD} effective clusters (the count "
     "of clusters with positive weight mass, corrected for how unevenly the mass is spread), "
+    "fewer than that many clusters decide it in a structural nested mean model, "
     "or it is averaged over cross-fitting folds, and no source read here gives a "
     "simultaneous band calibrated to a t reference.",
     alternative="Report the pointwise intervals, which use the t reference.",

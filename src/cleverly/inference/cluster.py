@@ -65,6 +65,7 @@ __all__ = [
     "cluster_weight_mass",
     "clusters_text",
     "cross_validated_variance",
+    "deciding_clusters_df",
     "effective_clusters",
     "fewest_clusters",
     "fold_cluster_terms",
@@ -1991,6 +1992,72 @@ def cluster_reference_df(effective: EffectiveClusters) -> float | None:
             "shows an interval reads the reference"
         )
     return _df_value(max(effective.df_count - 2.0, 1.0))
+
+
+def deciding_clusters_df(shares: FloatArray) -> float:
+    r"""The degrees of freedom of a clustered variance that a few clusters can decide.
+
+    Cluster :math:`g` holds the share :math:`p_g` of the working variance of one estimate. When
+    one direction decides the estimate, its fitted total is :math:`u_g - p_g \sum_h u_h` with
+    :math:`\operatorname{Var}(u_g) = p_g`, and the leverage correction divides it by
+    :math:`\sqrt{1 - p_g}`. The variance estimate is then the sum of the squared corrected
+    totals. Under normal totals its mean is 1 and its variance is :math:`2 / d`, with
+
+    .. math::
+
+        d = \Bigl(\sum_g p_g^2 + \sum_{g \ne h} c_g c_h\Bigr)^{-1},
+        \qquad c_g = \frac{p_g^2}{1 - p_g},
+
+    so :math:`d` is the degrees of freedom of the scaled chi-square with the same two moments,
+    the Bell-McCaffrey match. :math:`K` equal shares give :math:`K - 1`, and two clusters give 1
+    at any split. :math:`d + 1` is the number of clusters that decide the estimate. When several
+    directions decide it, :math:`d` is an approximation.
+
+    Parameters
+    ----------
+    shares : ndarray
+        The working variance of each cluster, finite and on any scale. A cluster at 0 is not
+        counted.
+
+    Returns
+    -------
+    float
+        The degrees of freedom: ``inf`` when no cluster has a positive share, and 0 for a
+        single cluster.
+
+    Raises
+    ------
+    ValueError
+        If a share is not finite.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.inference.cluster import deciding_clusters_df
+    >>> deciding_clusters_df(np.ones(6))
+    5.0
+    >>> deciding_clusters_df(np.array([0.9, 0.1]))
+    1.0
+    """
+    values = np.asarray(shares, dtype=float).reshape(-1)
+    if not np.all(np.isfinite(values)):
+        raise ValueError("shares must be finite")
+    values = np.sort(values[values > 0.0])
+    if values.size == 0:
+        return float("inf")
+    if values.size == 1:
+        return 0.0
+    rest = float(values[:-1].sum())
+    p = values / (rest + values[-1])
+    # The largest share's complement is summed, because 1 - p cancels when p is near 1. The
+    # same share's cross terms are kept apart from the others' for the same reason.
+    complement = 1.0 - p
+    complement[-1] = rest / (rest + values[-1])
+    c = p * p / complement
+    others = c[:-1]
+    total = float(others.sum())
+    cross = 2.0 * float(c[-1]) * total + float(np.sum(others * (total - others)))
+    return _integral(1.0 / (float(np.sum(p * p)) + cross))
 
 
 def _df_value(df: float) -> float:

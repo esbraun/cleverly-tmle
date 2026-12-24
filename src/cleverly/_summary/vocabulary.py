@@ -765,7 +765,8 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         ),
         "t_reference": (
             "A row based on fewer than {threshold} effective clusters, in the fit or in its "
-            "stratum, or averaged over cross-fitting folds, takes its interval and p-value "
+            "stratum, or decided by fewer than that in a structural nested mean model, or "
+            "averaged over cross-fitting folds, takes its interval and p-value "
             "from a t distribution with the degrees of freedom in the df column, which widens "
             "them. The effective count is the number of clusters with positive weight mass "
             "when their masses are equal, and fewer when the mass is concentrated in some of "

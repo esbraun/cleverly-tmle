@@ -123,15 +123,33 @@ T_REFERENCE_SLUGS = frozenset(
 #: calibration cells read the normal one. ``learned-rule-compositions`` fits its ``clustered``
 #: law fold-evaluated, so its interval takes ``J - V`` (190 at 200 clusters in 10 folds) at any
 #: cluster count; ``longitudinal-sdr`` takes ``J - 2`` below 40 clusters, at 20 but not at 200.
+#: ``snmm-clustered-thin`` reads a t in every fit of its gated thin cells, and in most fits of three
+#: estimates of ``dense40`` (``references.csv``).
 T_REFERENCE_CELLS: Mapping[str, frozenset[str]] = {
     "learned-rule-compositions": frozenset(
         {"interval_calibration/clustered__declared", "interval_calibration/clustered_few__declared"}
     ),
     "longitudinal-sdr": frozenset({"clustered_calibration/clusters_20__known_ratio"}),
+    "snmm-clustered-thin": frozenset(
+        f"clustered_thin_calibration/{cell}__{estimate}__deciding"
+        for cell, estimates in {
+            "spread0": ("first", "modifier"),
+            "spread1": ("modifier", "contrast", "level_a"),
+            "sizes": ("first", "modifier"),
+            "packed": ("first", "modifier"),
+            "dense40": ("first", "second", "contrast"),
+        }.items()
+        for estimate in estimates
+    ),
 }
 #: The property families whose positive cell is the coverage of a Wald interval.
 _WALD_CALIBRATION_FAMILIES = frozenset(
-    {"interval_calibration", "clustered_calibration", "replicate_variance"}
+    {
+        "interval_calibration",
+        "clustered_calibration",
+        "replicate_variance",
+        "clustered_thin_calibration",
+    }
 )
 
 _POINT_FAMILIES = frozenset(
