@@ -131,3 +131,41 @@ def test_sparse_all_orientations():
                     pair = metrics[f"pair:{x}:{y}"]
                     assert pair["label_count"] == pytest.approx(6)
                     assert pair["sparse"] and not pair["concentrated"]
+
+
+def test_sparse_registered_bootstrap_alignment_without_draws(monkeypatch):
+    key = sparse._key("A3", 0)
+    est = "ey[0.0]"
+    anchor = {
+        "n": 1000,
+        "R": 1000,
+        "hits": 950,
+        "errors": 0,
+        "cov_ci": [0.94, 0.97],
+        "coverage": 0.95,
+        "ratio": 1.0,
+        "ratio_ci": [0.98, 1.02],
+    }
+    calls = []
+
+    def fixed(n, seed):
+        calls.append((n, seed))
+        return np.ones((2, n))
+
+    monkeypatch.setattr(s, "boot_counts", fixed)
+    pairs = []
+    for i in range(4):
+        before = _result(key)
+        before["rows"][est]["psi"] = i
+        after = copy.deepcopy(before)
+        after["rows"][est].update(lo=-0.1, hi=0.1)
+        pairs.append(Pair(sparse._key("A3", i), before, after))
+    result = sparse_reader._reading(s.BY_NAME["A3"], est, pairs, anchor)
+    assert calls == [(4, s.boot_seed("A3", est))] * 2
+    change = result["head"]["ratio"] - result["before"]["ratio"]
+    assert result["ratio_shift_ci"] == pytest.approx([change, change])
+    assert result["projected"]["ratio_ci"][0] < s.RATIO_BAR
+    assert result["projected"]["passed"]
+    for pair in pairs:
+        pair.head["rows"][est]["lo"] = 0.01
+    assert not sparse_reader._reading(s.BY_NAME["A3"], est, pairs, anchor)["projected"]["passed"]
