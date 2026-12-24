@@ -71,7 +71,7 @@ __all__ = ["RieszTMLE", "stage_records"]
 #: The inference status of a fit whose stage score equation was left unsolved.
 UNSOLVED: Literal["riesz_score_unsolved"] = "riesz_score_unsolved"
 
-#: The inference status of a direct fit on a dictionary that is not dense (plan 2.7).
+#: The inference status of a direct fit with a dictionary classified as fixed (plan 2.7).
 FIXED_DICTIONARY: Literal["riesz_fixed_dictionary_plugin"] = "riesz_fixed_dictionary_plugin"
 
 
@@ -709,9 +709,9 @@ class RieszTMLE(TMLE):
         so the point estimate is not the solution of the targeted estimating equation and
         the curve's spread does not describe it (``riesz_score_unsolved``). A direct
         representer whose minimum-distance solve reached its sweep limit is not the minimizer
-        its rate theorem reads, and takes the same status. A direct
-        representer on a dictionary that is not dense leaves a remainder term linear in the
-        regression's error (``riesz_fixed_dictionary_plugin``, plan 2.7).
+        its rate theorem reads, and takes the same status. For a direct dictionary of kind
+        ``fixed``, approximation is unverified. Projection error can leave a remainder term
+        linear in the regression error (``riesz_fixed_dictionary_plugin``, plan 2.7).
         """
         estimates, fluctuations, detail = super()._retarget_detailed(data, nuisance, **kwargs)
         applied: list[str] = []

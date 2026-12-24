@@ -125,7 +125,7 @@ __all__ = [
 #: The inference status of a fit whose stage score equation was left unsolved.
 UNSOLVED: Literal["riesz_score_unsolved"] = "riesz_score_unsolved"
 
-#: The inference status of a direct fit on a dictionary that is not dense (plan 2.7).
+#: The inference status of a direct fit with a dictionary classified as fixed (plan 2.7).
 FIXED_DICTIONARY: Literal["riesz_fixed_dictionary_plugin"] = "riesz_fixed_dictionary_plugin"
 
 
@@ -1280,8 +1280,9 @@ class RieszLTMLE(LTMLE):
         (:func:`~cleverly.riesz.diagnostics.warn_extreme_tails`).
 
         A node whose score equation was left unsolved, or a direct solve that stopped at its
-        sweep limit, withholds the interval (``riesz_score_unsolved``); a direct dictionary that
-        is not dense withholds it too (``riesz_fixed_dictionary_plugin``, plan 2.7).
+        sweep limit, withholds the interval (``riesz_score_unsolved``). A direct dictionary
+        of kind ``fixed`` also withholds it because approximation is unverified
+        (``riesz_fixed_dictionary_plugin``, plan 2.7).
         """
         with (
             cache_limit(self._riesz_cache_threshold),
