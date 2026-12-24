@@ -165,3 +165,121 @@ def test_differential_and_registered_use_same_projection_and_distinct_bootstrap_
         for mask in ([True, True, True], [True, False, True])
     ]
     assert props.STUDY.margins.bootstrap_replicates == metrics.BOOTSTRAPS == 10000
+
+
+def _projections(monkeypatch, settings):
+    """Deterministic differential rows, with interval endpoints supplied without resampling."""
+    monkeypatch.setattr(study, "CELLS", {s: study.CELLS[s] for s in settings})
+    monkeypatch.setattr(study, "phase_jobs", lambda phase: ({}, dict.fromkeys(settings, 37)))
+
+    def fixed_bounds(p, s, mask, seed, *, replicates):
+        upper = 0.8 if "Dnegative" in settings else 1.04
+        return {leg: {"ci": [upper - 0.08, upper]} for leg in ("mean", "median")}
+
+    monkeypatch.setattr(metrics, "_bootstrap", fixed_bounds)
+    i = np.arange(props.DIFFERENTIAL_BUDGET)
+    frames = []
+    for spec in props.declared_cells():
+        setting, target = spec.cell.split("__")
+        truth = 0.38 if target == "EY1" else 0.0
+        centre = -0.01 if spec.cell == "L__ATE" else truth
+        covered = (i % 20 < (16 if setting == "Dnegative" else 19)).astype(int)
+        sparse = setting in ("S", "SW")
+        frames.append(
+            pd.DataFrame(
+                {
+                    "property": spec.property,
+                    "cell": spec.cell,
+                    "role": spec.role,
+                    "phase": "registered",
+                    "n": spec.n,
+                    "requested_replicates": len(i),
+                    "failed_replicates": 0,
+                    "replicate": i,
+                    "truth": truth,
+                    "estimate": centre + np.where(i % 2, 0.01, -0.01),
+                    "std_error": 0.01,
+                    "covered": covered,
+                    "rejected": 1 - covered,
+                    "sparse": sparse,
+                    "unlabelled": not sparse,
+                    "incremental": sparse,
+                }
+            )
+        )
+    return pd.concat(frames, ignore_index=True)
+
+
+def _disagreements(rows, summary):
+    context = pf.module_context(study.STUDY, rows, summary, {}, props)
+    return set(pf.differential(summary, context, module=props)["cell"])
+
+
+def test_differential_rejects_flipped_verdict_and_indiscriminate_labelling(monkeypatch):
+    rows = _projections(monkeypatch, ("S", "SW", "D", "W"))
+    with pf.reduced(study.STUDY):
+        summary = props.summarize_properties(rows)
+        assert summary["passed"].all()
+        assert not _disagreements(rows, summary)
+        summary.loc[summary["cell"] == "SW__EY1", "passed"] = False
+        assert _disagreements(rows, summary) == {"SW__EY1"}
+        for label, failing in ((True, ("D", "W")), (False, ("S", "SW"))):
+            changed = rows.assign(sparse=label, unlabelled=not label, incremental=label)
+            summary = props.summarize_properties(changed)
+            assert set(summary.loc[~summary["passed"], "cell"]) == {
+                f"{s}__{target}" for s in failing for target in metrics.TARGETS
+            }
+            assert not _disagreements(changed, summary)
+
+
+@pytest.mark.parametrize(
+    ("setting", "target", "leg"),
+    [
+        ("S", "EY1", "incremental"),
+        ("Dnegative", "ATE", "coverage_rejected"),
+        ("Dnegative", "EY1", "mean_rejected"),
+        ("Dnegative", "ATE", "median_rejected"),
+        ("L", "ATE", "bias_direction"),
+    ],
+)
+def test_differential_detects_omitted_or_reversed_gate_on_one_target(
+    monkeypatch, setting, target, leg
+):
+    rows = _projections(monkeypatch, (setting,))
+    cell = f"{setting}__{target}"
+    measure = props._measure
+    gates = metrics.gates
+
+    def at_failure_boundary(law, name, part, seed):
+        report = measure(law, name, part, seed)
+        if name == target:
+            if leg == "incremental":
+                report["incremental"]["ci"][0] = 0.499
+            elif leg == "coverage_rejected":
+                report["negative"]["coverage"]["ci"][1] = 0.92
+            elif leg == "bias_direction":
+                report["groups"]["all"]["inference"]["bias_ci"] = [-0.5, -0.24]
+            else:
+                statistic = leg.removesuffix("_rejected")
+                report["negative"]["inference"]["bootstrap"][statistic]["ci"][1] = 0.93
+        return report
+
+    def broken(law, name, report):
+        checks = gates(law, name, report)
+        if name == target:
+            if leg == "bias_direction":
+                checks[leg] = report["groups"]["all"]["inference"]["bias_ci"][1] > -0.25
+            else:
+                del checks[leg]
+        return checks
+
+    with pf.reduced(study.STUDY):
+        assert props.summarize_properties(rows)["passed"].all()
+        monkeypatch.setattr(props, "_measure", at_failure_boundary)
+        summary = props.summarize_properties(rows)
+        assert set(summary.loc[~summary["passed"], "cell"]) == {cell}
+        assert not _disagreements(rows, summary)
+        monkeypatch.setattr(metrics, "gates", broken)
+        changed = props.summarize_properties(rows)
+        assert changed["passed"].all()
+        assert _disagreements(rows, changed) == {cell}
