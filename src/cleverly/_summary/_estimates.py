@@ -177,8 +177,8 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
 
     They are the ``plain_reason`` of the status's record, except that a ``sparse_arm_plugin``
     estimate says which case it is: its variance carries the leverage correction, it keeps a
-    jackknife or replicate-weight variance, its estimand has no derived correction, or its fit
-    has no count of the arm's rows.
+    jackknife or replicate-weight variance, few rows decide the coefficient, its estimand has no
+    derived correction, or its fit has no count of the arm's rows.
 
     Parameters
     ----------
@@ -193,6 +193,9 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     if estimate.inference == SPARSE_ARM_STATUS:
         if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
             return vocabulary.SPARSE_ARM_UNCOUNTED
+        if estimate.deciding:
+            sparse = any(part.sparse for part in estimate.deciding)
+            return vocabulary.SPARSE_ROWS if sparse else vocabulary.SPARSE_ARM_PROJECTION
         if estimate.jackknife is not None or estimate.replicate is not None:
             return vocabulary.SPARSE_ARM_OWN_VARIANCE
         if estimate.leverage is not None:
@@ -316,6 +319,7 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
         estimate.interval_scale == "skew_t"
         or estimate.curve_t_reference
         or estimate.leverage is not None
+        or estimate.deciding_df is not None
     ) and estimate.effective_df is not None:
         df = float(estimate.effective_df)
         return Cell(df, f"{df:.1f}" if df < DF_SHOWN_BELOW else f"{DF_SHOWN_BELOW:.0f}+")
@@ -402,7 +406,7 @@ def estimates_table(
     items = list(estimates.items())
     inferential = {name: bool(estimate.supplies_inference) for name, estimate in items}
     whole_diagnostic = not any(inferential.values())
-    t_reference = any(estimate.reference_df is not None for _, estimate in items)
+    t_reference = any(estimate.stamped_df is not None for _, estimate in items)
     skewed = [
         name
         for name, estimate in items

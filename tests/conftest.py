@@ -1310,3 +1310,32 @@ def exact_grid_law_module() -> Any:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(policy_module, "_ATOM_CHECK", False)
         yield
+
+
+#: The modules that build a projection's pieces and pass them to the leverage correction.
+_CORRECTED_MODULES = ("cleverly.inference.influence",)
+
+
+@pytest.fixture(scope="module")
+def first_order_projections() -> Iterator[None]:
+    """Projection curves without the leverage correction, summed from the pieces it reads.
+
+    An exact-law check compares a curve with a Gateaux derivative, which is the first-order
+    curve.  The correction moves it by a term of order one over the rows.  The curve here is the
+    sum of the pieces and not the builder's own array, so a module that uses this fixture also
+    checks every sign, mask and map of the pieces.
+    """
+    from cleverly.inference import _projection_leverage as leverage
+
+    shipped = leverage.correct
+
+    def uncorrected(
+        pieces: Any, jacobian: Any, n: int, *, fixed: Any = None, **settings: Any
+    ) -> leverage.Corrected:
+        design = shipped(pieces, jacobian, n, fixed=fixed, **settings).design
+        return leverage.Corrected(leverage.first_order_curve(pieces, jacobian, n, fixed), design)
+
+    with pytest.MonkeyPatch.context() as patch:
+        for name in _CORRECTED_MODULES:
+            patch.setattr(f"{name}.correct", uncorrected)
+        yield

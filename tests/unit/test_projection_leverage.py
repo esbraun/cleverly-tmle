@@ -14,9 +14,11 @@ import pytest
 
 from cleverly.inference import _projection_leverage as module
 from cleverly.inference._projection_leverage import (
+    DecidingCombination,
     EventCovariance,
     PooledCovariance,
     ScorePiece,
+    combine,
     correct,
     first_order_curve,
     pooled_covariance,
@@ -124,7 +126,6 @@ def _curve_map(case: Case, **changes: object) -> np.ndarray:
         curve = correct(
             [case.piece(residual.reshape(n, r), **changes)],
             np.eye(q),
-            [f"b{j}" for j in range(q)],
             n,
             cluster=case.cluster,
         ).curve
@@ -212,13 +213,12 @@ def test_recoding_moves_the_curve_as_the_coefficients(name: str) -> None:
     rng = np.random.default_rng(3)
     residual = rng.normal(size=case.score.shape)
     recode = np.array([[1.0, 0.0, 0.0], [0.7, 2.0, 0.0], [-0.3, 0.2, 1.5]])
-    names = ["a", "b", "c"]
     jacobian = np.einsum("nrp,nrq->pq", case.design, case.design) / ROWS
 
     def fit(turn: np.ndarray):
         # The terms become ``turn @ phi``, so the coefficients become ``turn^-T beta``.
         piece = case.piece(residual, design=case.design @ turn.T)
-        return correct([piece], turn @ jacobian @ turn.T, names, ROWS, cluster=case.cluster)
+        return correct([piece], turn @ jacobian @ turn.T, ROWS, cluster=case.cluster)
 
     plain, moved = fit(np.eye(3)), fit(recode)
     back = np.linalg.inv(recode).T
@@ -278,7 +278,7 @@ def test_the_deciding_df_is_the_explicit_sum(name: str) -> None:
         case.piece(rng.normal(size=case.score.shape)),
         second.piece(rng.normal(size=second.score.shape), loading=loading, fold=case.fold),
     ]
-    design = correct(pieces, jacobian, ["a", "b", "c"], ROWS, cluster=case.cluster).design
+    design = correct(pieces, jacobian, ROWS, cluster=case.cluster).design
     combination = np.array([0.3, 1.0, -0.4])
 
     def explicit(units: np.ndarray, maps=(np.eye(3), loading), used=(case, second)) -> float:
@@ -290,14 +290,14 @@ def test_the_deciding_df_is_the_explicit_sum(name: str) -> None:
                 gamma[units[i]] += h @ one.sigma[i] @ h
         return deciding_clusters_df(gamma)
 
-    named = {"a": 0.3, "b": 1.0, "c": -0.4}
-    assert design.deciding_df(named) == pytest.approx(explicit(case.units), rel=1e-10)
-    assert design.row_count(named) == pytest.approx(explicit(np.arange(ROWS)) + 1.0, rel=1e-10)
+    whole = DecidingCombination(design, combination)
+    assert whole.deciding_df == pytest.approx(explicit(case.units), rel=1e-10)
+    assert whole.row_count == pytest.approx(explicit(np.arange(ROWS)) + 1.0, rel=1e-10)
     # A dropped piece and a dropped map are both visible.
     assert abs(explicit(case.units, used=(case,)) - explicit(case.units)) > 1e-3
     assert abs(explicit(case.units, maps=(np.eye(3), np.eye(3))) - explicit(case.units)) > 1e-3
     if case.cluster is not None:
-        assert abs(design.row_count(named) - 1.0 - design.deciding_df(named)) > 1.0
+        assert abs(whole.row_count - 1.0 - whole.deciding_df) > 1.0
 
 
 def test_the_sum_of_the_pieces_is_the_first_order_curve() -> None:
@@ -323,10 +323,10 @@ def test_the_cluster_factor_cancels_the_divisor_of_the_variance() -> None:
     with pytest.MonkeyPatch.context() as patch:
         _no_centring(patch)
         bare = correct(
-            [case.piece(residual)], np.eye(3), "abc", ROWS, cluster=case.cluster, centring=weights
+            [case.piece(residual)], np.eye(3), ROWS, cluster=case.cluster, centring=weights
         ).curve
     curve = correct(
-        [case.piece(residual)], np.eye(3), "abc", ROWS, cluster=case.cluster, centring=weights
+        [case.piece(residual)], np.eye(3), ROWS, cluster=case.cluster, centring=weights
     ).curve
     sums = np.zeros((int(case.units.max()) + 1, 3))
     np.add.at(sums, case.units, bare)
@@ -342,9 +342,9 @@ def test_the_cluster_factor_cancels_the_divisor_of_the_variance() -> None:
 def test_one_row_in_each_cluster_gives_the_unclustered_curve() -> None:
     case = _case("rows, weights, arms, pull")
     residual = np.random.default_rng(6).normal(size=case.score.shape)
-    rows = correct([case.piece(residual)], np.eye(3), "abc", ROWS).curve
+    rows = correct([case.piece(residual)], np.eye(3), ROWS).curve
     label = np.random.default_rng(7).permutation(ROWS)
-    lone = correct([case.piece(residual)], np.eye(3), "abc", ROWS, cluster=label).curve
+    lone = correct([case.piece(residual)], np.eye(3), ROWS, cluster=label).curve
     np.testing.assert_allclose(lone, rows * np.sqrt((ROWS - 1) / ROWS), atol=1e-12)
 
 
@@ -370,7 +370,7 @@ def test_a_direction_one_unit_sets_is_reported_and_dropped(clustered: bool, codi
         piece = ScorePiece(
             design, weight, np.ones((ROWS, 1)), residual, PooledCovariance(np.eye(1)), np.eye(3)
         )
-        fitted = correct([piece], gram / ROWS, "abc", ROWS, cluster=cluster)
+        fitted = correct([piece], gram / ROWS, ROWS, cluster=cluster)
         # The value at the lone unit, the effect of its level, and the slope that ignores it.
         rows = np.array([[1.0, lone[0], 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
         if coding == "reference":
@@ -405,12 +405,12 @@ def test_a_direction_no_row_reads_is_reported() -> None:
         np.eye(4),
         metric=gram,
     )
-    fitted = correct([piece], gram, ["1", "a", "v", "av"], ROWS)
+    fitted = correct([piece], gram, ROWS)
     shares = fitted.design.unestimable_shares(np.eye(4))
     assert np.all(shares[:2] < 1e-8)
     assert np.all(shares[2:] > 0.1)
     # The effect of the arm that has thin rows is estimated.
-    assert fitted.design.unestimable_share({"v": 1.0, "av": 1.0}) < 1e-8
+    assert fitted.design.unestimable_shares(np.array([0.0, 0.0, 1.0, 1.0]))[0] < 1e-8
     assert np.all(np.isfinite(fitted.curve))
 
 
@@ -446,11 +446,42 @@ def test_row_blocks_change_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("rows, weights, arms, pull", "clusters, weights, folds"):
         case = _case(name)
         residual = np.random.default_rng(9).normal(size=case.score.shape)
-        whole = correct([case.piece(residual)], np.eye(3), "abc", ROWS, cluster=case.cluster)
+        whole = correct([case.piece(residual)], np.eye(3), ROWS, cluster=case.cluster)
         with monkeypatch.context() as patch:
             patch.setattr(module, "BLOCK_BYTES", 4096)
-            split = correct([case.piece(residual)], np.eye(3), "abc", ROWS, cluster=case.cluster)
+            split = correct([case.piece(residual)], np.eye(3), ROWS, cluster=case.cluster)
         np.testing.assert_allclose(split.curve, whole.curve, atol=1e-12)
         np.testing.assert_allclose(
             split.design.deciding_dfs(np.eye(3)), whole.design.deciding_dfs(np.eye(3)), rtol=1e-12
         )
+
+
+def test_a_piece_that_solves_nothing_has_no_pull() -> None:
+    case = _case("clusters, weights, arms, spread")
+    residual = np.random.default_rng(1).normal(size=case.score.shape)
+    pieces = [case.piece(residual, solves=False)]
+    for cluster in (None, case.cluster):
+        with pytest.MonkeyPatch.context() as patch:
+            _no_centring(patch)
+            free = correct(pieces, np.eye(3), ROWS, cluster=cluster)
+            np.testing.assert_allclose(
+                free.curve, first_order_curve(pieces, np.eye(3), ROWS), atol=1e-12
+            )
+            pulled = correct([case.piece(residual)], np.eye(3), ROWS, cluster=cluster)
+        assert np.abs(pulled.curve - free.curve).max() > 1e-3
+        np.testing.assert_allclose(
+            free.design.deciding_dfs(np.eye(3)), pulled.design.deciding_dfs(np.eye(3)), rtol=1e-10
+        )
+
+
+def test_a_combination_reads_its_own_units() -> None:
+    case = _case("rows")
+    design = correct([case.piece(np.zeros((ROWS, 1)))], np.eye(3), ROWS).design
+    other = correct([case.piece(np.zeros((ROWS, 1)))], np.eye(3), ROWS).design
+    first, second = (DecidingCombination(design, row) for row in np.eye(3)[:2])
+    mixed = combine([(1.0, first), (-2.0, second)])
+    assert mixed is not None
+    np.testing.assert_array_equal(mixed.coefficients, [1.0, -2.0, 0.0])
+    assert combine([(1.0, first), (1.0, DecidingCombination(other, np.eye(3)[0]))]) is None
+    assert combine([(1.0, first), (1.0, None)]) is None
+    assert combine([(1.0, first), (0.0, None)]) is not None

@@ -21,6 +21,7 @@ from .._inference_status import (
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     PARAMETER_STATUSES,
+    SPARSE_ARM_STATUS,
     UNMEASURED_ESTIMAND_STATUS,
     InferenceStatus,
     cluster_interval_floor,
@@ -33,6 +34,7 @@ from .._support import (
     Support,
     before_target_check,
     combine_support,
+    experimental_for,
     interval_floor,
     point_contrast_gap,
     support_conditions,
@@ -70,6 +72,7 @@ from .influence import (
     ParameterEstimate,
     Scale,
     _median_adjusted_variance,
+    derived_deciding,
     fewest_sampled_clusters,
     make_estimate,
     median_estimates,
@@ -932,7 +935,9 @@ def smooth_contrast(
     combined (:func:`~cleverly._support.before_target_check`).
     ``reference_of`` replaces the smallest degrees of freedom of the inputs by the derived
     estimate's own (:data:`DerivedReference`).  It is read only when the status of the inputs
-    supplies inference.
+    supplies inference.  A function of projection coefficients needs none: it reads the units
+    that decide it from the records its inputs carry
+    (:func:`~cleverly.inference.influence.derived_deciding`).
     """
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
@@ -987,6 +992,17 @@ def smooth_contrast(
     if reference_of is not None and supplies_inference(status):
         withheld, reference_df = reference_of([float(slope) for slope in slopes], curve)
         status = withheld or status
+    lowered = [item.deciding_df for item in inputs if item.deciding_df is not None]
+    decided: dict[str, Any] = {"deciding_df": min(lowered)} if lowered else {}
+    own = (
+        derived_deciding(inputs, [float(s) for s in slopes]) if supplies_inference(status) else None
+    )
+    if own is not None:
+        reference_df, decided = own.reference_df, own.fields
+        status = own.withheld or status
+        if own.note is not None and own.withheld is None:
+            status = precedent_status((status, SPARSE_ARM_STATUS))
+            support = experimental_for(support, own.note)
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
@@ -1012,7 +1028,7 @@ def smooth_contrast(
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
     estimate = with_leverage(
-        replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters(inputs)),
+        replace(estimate, **floors, **decided, sampled_clusters=fewest_sampled_clusters(inputs)),
         shared_leverage(
             inputs,
             [
@@ -1073,7 +1089,7 @@ def _difference_of_means(
     if (
         estimate.scale != "difference"
         or estimate.n_clusters < estimate.n
-        or estimate.reference_df is not None
+        or estimate.stamped_df is not None
         or len(inputs) != 2
         or any(part.bounds != (0.0, 1.0) or part.scale != "level" for part in inputs)
     ):
@@ -1227,6 +1243,9 @@ def transform_estimate(
         # The slope is one constant, so the variance ratio is the source estimate's.
         propensity_calibration=estimate.propensity_calibration,
         sampled_clusters=estimate.sampled_clusters,
+        deciding=estimate.deciding,
+        deciding_df=estimate.deciding_df,
+        design_df=estimate.design_df,
     )
 
 
@@ -1253,6 +1272,7 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
         draw,
         inference=reported.inference,
         reference_df=draw.reference_df if supplies_inference(reported.inference) else None,
+        deciding_df=draw.deciding_df if supplies_inference(reported.inference) else None,
         support=reported.support,
     )
 
@@ -2404,7 +2424,7 @@ def attach_bootstrap(
         support = support_for(
             classification,
             estimate.inference,
-            estimate.reference_df,
+            estimate.stamped_df,
             kind=kind,
             shown_reasons=uncounted_arm_reasons([estimate.support]),
             estimand=name,

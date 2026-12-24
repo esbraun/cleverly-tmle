@@ -51,7 +51,7 @@ __all__ = [
     "ESTIMAND_FLOOR_STATUSES",
     "FEW_CLUSTER_ESTIMAND_STATUS",
     "FEW_CLUSTER_THRESHOLD",
-    "FEW_DECIDING_CLUSTERS_STATUS",
+    "FEW_DECIDING_UNITS_STATUS",
     "FLOOR_FAMILY_NAMES",
     "HELD_OUT_SCALE",
     "IN_SAMPLE_LTMLE_DESIGN",
@@ -82,6 +82,7 @@ __all__ = [
     "REPLICATE_REFIT_FLOOR_STATUS",
     "REPLICATE_REFIT_STATUS",
     "SPARSE_ARM_STATUS",
+    "SPARSE_ROWS_REASON",
     "STACKED_MEASURED_G_BOUNDS",
     "STACK_FAILURE_STATUS",
     "STATUS_RECORDS",
@@ -123,7 +124,7 @@ InferenceStatus = Literal[
     "truncated_cumulative_plugin",
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
-    "few_deciding_clusters_plugin",
+    "few_deciding_units_plugin",
     "few_cluster_plugin",
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
@@ -1536,7 +1537,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             reopened_by="F28",
             alternative=NO_ALTERNATIVE,
         ),
-        "few_deciding_clusters_plugin": StatusRecord(
+        "few_deciding_units_plugin": StatusRecord(
             plain_reason=(
                 f"Fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters decide this estimate, "
                 "although the fit holds more. One or two clusters carry most of what "
@@ -1569,7 +1570,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "a diagnostic; no result validates the bootstrap of an estimate that fewer than "
                 f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters decide"
             ),
-            diagnostic_noun="few-deciding-clusters plug-in diagnostic",
+            diagnostic_noun="few-deciding-units plug-in diagnostic",
             reopened_by="F28",
             alternative=(
                 "Drop the blip feature that rests on those clusters, or merge treatment levels, "
@@ -2221,6 +2222,15 @@ ARM_COUNT_UNAVAILABLE_REASON: Final[str] = (
     "docs/roadmap.md holds the measurements by count."
 )
 
+#: What the experimental label of :data:`SPARSE_ARM_STATUS` says when few rows decide a
+#: coefficient of a projection or a working model, whatever its arms hold. A reader of
+#: ``support.reason`` recognizes the case by this text.
+SPARSE_ROWS_REASON: Final[str] = (
+    "Few rows decide this estimate. Its interval carries the leverage correction of those rows "
+    "and reads a t distribution on their number, and no registered study supports it there. F44 "
+    "in docs/roadmap.md holds the measurements by count."
+)
+
 #: The status of an inverse-propensity arm estimate whose arm count is below
 #: :data:`ARM_SUPPORT_FLOOR`. The estimator stamps it by name, so the name lives here once.
 SPARSE_ARM_STATUS: Final = "sparse_arm_plugin"
@@ -2313,7 +2323,7 @@ UNMEASURED_ESTIMAND_STATUS: Final[InferenceStatus] = "unmeasured_estimand_plugin
 #: fit that fewer than :data:`MINIMUM_T_REFERENCE_CLUSTERS` clusters decide
 #: (:func:`~cleverly.inference.cluster.deciding_clusters_df`), whatever the fit's own count is. A
 #: parameter status: the other estimates of the fit keep their intervals.
-FEW_DECIDING_CLUSTERS_STATUS: Final[InferenceStatus] = "few_deciding_clusters_plugin"
+FEW_DECIDING_UNITS_STATUS: Final[InferenceStatus] = "few_deciding_units_plugin"
 
 #: The parameter statuses of an estimate below its own floor rather than its fit's: a measured
 #: estimate below its kind's entry, or one no study gives a floor below 40 clusters. A reader that
@@ -2334,7 +2344,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         TRUNCATED_CUMULATIVE_STATUS,
         FEW_CLUSTER_ESTIMAND_STATUS,
         UNMEASURED_ESTIMAND_STATUS,
-        FEW_DECIDING_CLUSTERS_STATUS,
+        FEW_DECIDING_UNITS_STATUS,
         "stack_failure_plugin",
         "jackknife_refit_plugin",
         "replicate_refit_plugin",

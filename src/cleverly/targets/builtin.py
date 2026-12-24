@@ -960,6 +960,7 @@ def _msm(ctx: TargetContext) -> list[ParameterEstimate]:
             "level",
             reads=(code,),
             score_offset=coefficient.offset,
+            deciding=coefficient.deciding,
         )
         for code, coefficient in sorted(ctx.means.items())
     ]
@@ -982,6 +983,8 @@ def _projection(stem: str) -> Callable[[TargetContext], list[ParameterEstimate]]
                 coefficient.influence_curve,
                 "level",
                 reads=(code,),
+                score_offset=coefficient.offset,
+                deciding=coefficient.deciding,
             )
             for code, coefficient in sorted(ctx.means.items())
         ]

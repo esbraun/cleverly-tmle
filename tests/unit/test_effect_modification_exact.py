@@ -41,6 +41,8 @@ from tests import discrete_law_mar as mar
 from tests import discrete_law_multi as multi
 from tests.conftest import OracleMissingness, OracleOutcome, OracleTreatment
 
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: The basis ``(1, W)`` at ``W = 0, 1, 2``, as the oracle declares it.
 PHI = law.EFFECT_MODIFICATION_DESIGN
 

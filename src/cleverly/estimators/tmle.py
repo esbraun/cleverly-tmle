@@ -221,6 +221,7 @@ from ..fluctuation.submodel import (
     stratify,
     stratify_columns,
 )
+from ..inference._projection_leverage import PointLeverage
 from ..inference.bootstrap import Resampling, run_bootstrap
 from ..inference.cluster import (
     EffectiveClusters,
@@ -5246,8 +5247,11 @@ class TMLE:
         first = nuisances[0]
         if data.treatment_kind != "discrete":
             # A density ratio has no arm and so no row count: exempt, and documented as out of
-            # the correction's scope (X151-F5 0.2.12 plan, section 2.1).
-            return dict(estimates)
+            # the correction's scope (X151-F5 0.2.12 plan, section 2.1). Few rows can still
+            # decide a coefficient of a working model over the dose.
+            return label_sparse_arms(
+                estimates, estimates, math.inf, 0.0, classification, what="rows"
+            )
         reference = self._reference_arm(data)
         draws: list[Mapping[str, Fluctuation] | None] = (
             [None] * len(nuisances) if fluctuations is None else list(fluctuations)
@@ -5367,7 +5371,7 @@ class TMLE:
         classification: Classification | None,
         intermediate_value: float | None,
     ) -> dict[str, ParameterEstimate]:
-        """A composition's estimates under the sparse-arm label, without a correction.
+        """A composition's estimates under the sparse-arm label, without an arm correction.
 
         Its clever covariate is not an arm indicator over a propensity (a learned rule, a
         policy, an incremental tilt, a working model, an effect modifier, a missing treatment,
@@ -5375,7 +5379,9 @@ class TMLE:
         Every estimate takes :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` where the
         smallest row count among the arms its clever covariate divides by is under the floor
         (:func:`composition_count`; X151-F5 0.2.12 plan, section 2.1). A stratum estimate
-        divides by its stratum's rows, so its count reads those rows alone.
+        divides by its stratum's rows, so its count reads those rows alone. A coefficient of a
+        working model or a projection takes the label on the count of the rows that decide it
+        too (:func:`~cleverly.estimators._arm_leverage.label_sparse_arms`).
         """
         first = nuisances[0]
         rows: BoolArray | None = None
@@ -10930,6 +10936,11 @@ class TMLE:
             known_score=known_score,
             raw_submodel=raw_submodel,
             align_groups=_align_groups(align_folds, index, n),
+            leverage=(
+                None
+                if index is not None and cell_rows is None
+                else self._projection_leverage(data, group, fluctuation, index)
+            ),
             learned_natural_course=(
                 None
                 if (natural := natural_course_of(self)) is None or regimes is None
@@ -11102,6 +11113,46 @@ class TMLE:
             positions=positions,
         )
 
+    def _projection_leverage(
+        self,
+        data: CausalData,
+        group: TargetGroup,
+        fluctuation: Fluctuation,
+        index: IntArray | None,
+    ) -> PointLeverage | None:
+        """How the fluctuation of a coefficient group was solved, for its leverage correction.
+
+        ``None`` for every other group, for a fit whose status withholds its intervals, and
+        under a jackknife or replicate variance, which price leverage themselves. ``index``
+        holds the rows of one stratum, which solved its own equations.
+        """
+        if (
+            group not in ("msm", "effect_modification", "effect_modification_ratio")
+            or self.cluster_variance == "jackknife"
+            or data.replicates is not None
+            or not supplies_inference(self._inference_status(data))
+        ):
+            return None
+        # Under strata= the log ratio's marginal coefficients have a fluctuation of their own,
+        # solved over every stratum together. Every other group solved one block a stratum.
+        pooled = group == "effect_modification_ratio" and index is None
+        solved = _targeting_folds(fluctuation) if pooled else _alignment_groups(fluctuation, data)
+        block = None
+        if solved is not None:
+            block = np.zeros(data.n, dtype=np.int64)
+            for code, rows in enumerate(solved):
+                block[rows] = code
+        leverage = PointLeverage(
+            binary=data.family == "binomial",
+            linear=self.fluctuation == "linear",
+            target_weights=self.target_weights,
+            cluster=data.cluster,
+            centring=data.weights if data.is_weighted else None,
+            block=block,
+            cross_fitted=self.cross_fit,
+        )
+        return leverage if index is None else leverage.subset(index)
+
     def _stratum_estimates(
         self,
         data: CausalData,
@@ -11169,7 +11220,7 @@ class TMLE:
                 estimate: ParameterEstimate, name: str, index: IntArray = index
             ) -> ParameterEstimate:
                 curve = embed_stratum_curve(estimate.influence_curve, index, data.n)
-                return make_estimate(
+                whole = make_estimate(
                     name,
                     estimate.psi,
                     curve,
@@ -11189,6 +11240,8 @@ class TMLE:
                     # construction is the stratum's own.
                     score_offset=estimate.score_offset,
                 )
+                # The embedding scales every unit's share alike and adds units that hold none.
+                return replace(whole, deciding=estimate.deciding)
 
             for estimate in estimates.values():
                 name = stratum_alias(estimate.name, label)

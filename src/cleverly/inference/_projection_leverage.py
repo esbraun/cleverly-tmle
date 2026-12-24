@@ -40,27 +40,35 @@ rule, its limits and the study that measured it.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Protocol
 
 import numpy as np
 
+from .._inference_status import ATT_ARM_FLOOR, FEW_CLUSTER_THRESHOLD, SPARSE_ROWS_REASON
 from .._typing import BoolArray, FloatArray, IntArray
-from .cluster import _centring_shares, deciding_clusters_df
+from ..utils.text import distinct_texts
+from .cluster import _centring_shares, deciding_clusters_df, rounded_clusters
 
 __all__ = [
     "BLOCK_BYTES",
+    "UNESTIMABLE_SHARE",
     "ZERO_VARIANCE",
     "Corrected",
+    "DecidingCombination",
     "DecidingDesign",
     "EventCovariance",
+    "PointLeverage",
     "PooledCovariance",
     "ScorePiece",
     "UnitVariances",
+    "combine",
     "correct",
     "first_order_curve",
     "pooled_covariance",
+    "sparse_rows_note",
 ]
 
 #: The most bytes of per-unit matrices held at once.  One cluster larger than this is a block of
@@ -72,6 +80,10 @@ BLOCK_BYTES = 64 * 2**20
 #: outcome is.  It is read against the unit's own true-score variance and not against the fitted
 #: one, whose largest entry can itself be rounding error.
 ZERO_VARIANCE = 1e-10
+
+#: The largest share of an estimate's working variance that may lie in directions its data cannot
+#: show.  Such an estimate is shown without them, which costs at most 0.5% of its standard error.
+UNESTIMABLE_SHARE = 0.01
 
 #: An array over the rows, or a function that builds it for a block of row numbers.
 RowArray = FloatArray | Callable[[IntArray], FloatArray]
@@ -238,7 +250,11 @@ class ScorePiece:
     rows : ndarray or None, default None
         The row numbers of the fit that the ``m`` rows are, or ``None`` for all of them.
     fold : ndarray or None, default None
-        The ``(m,)`` fold codes of a piece that solves its equations within folds, or ``None``.
+        The ``(m,)`` codes of the blocks of rows that a piece solves its equations within, such
+        as folds or strata, or ``None`` when all rows solve them together.
+    solves : bool, default True
+        Whether anything solved the piece's score equations at ``residual``.  A piece that solves
+        nothing has no pull: its scores enter as they stand, and its working variance counts.
     """
 
     design: RowArray
@@ -250,6 +266,7 @@ class ScorePiece:
     metric: FloatArray | None = None
     rows: IntArray | None = None
     fold: IntArray | None = None
+    solves: bool = True
 
 
 class UnitVariances:
@@ -327,8 +344,6 @@ class DecidingDesign:
 
     Parameters
     ----------
-    names : tuple of str
-        The coefficients, in the order of the curve's columns.
     units : UnitVariances
         The working variances of the rows, or of the clusters of a clustered fit.
     rows : UnitVariances
@@ -339,20 +354,36 @@ class DecidingDesign:
     unread : tuple of (ndarray, ndarray), default ()
         For each piece whose equations no row sets in some direction, the quadratic form of the
         part a combination reads there and the form of the whole.
+    cross_fitted : bool, default True
+        Whether the outcome regression is out of fold, which sets the floor of the row count.
     """
 
-    names: tuple[str, ...]
     units: UnitVariances = field(repr=False)
     rows: UnitVariances = field(repr=False)
     lost: tuple[FloatArray, ...] = field(default=(), repr=False)
     unread: tuple[tuple[FloatArray, FloatArray], ...] = field(default=(), repr=False)
+    cross_fitted: bool = True
 
-    def vector(self, coefficients: Mapping[str, float]) -> FloatArray:
-        """The ``(p,)`` coefficients of a combination given by name."""
-        out = np.zeros(len(self.names))
-        for name, value in coefficients.items():
-            out[self.names.index(name)] += value
-        return out
+    @property
+    def row_floor(self) -> float:
+        """The row count below which an estimate is labelled sparse.
+
+        A coefficient's covariate is one contrast column that pools the arms, as an ATT's does,
+        so a cross-fitted fit reads the ATT's floor. In sample the outcome regression also
+        absorbs the thin rows, so every estimate that few rows decide is labelled.
+        """
+        return ATT_ARM_FLOOR if self.cross_fitted else float(FEW_CLUSTER_THRESHOLD)
+
+    def sparse(self, coefficients: FloatArray) -> BoolArray:
+        """Whether each combination's :meth:`row_counts` is under :attr:`row_floor`.
+
+        The in-sample count is rounded, as the switch to a t reference is.
+        """
+        counts = self.row_counts(coefficients)
+        if self.cross_fitted:
+            return np.asarray(counts < self.row_floor, dtype=bool)
+        rounded = np.array([rounded_clusters(count) for count in counts])
+        return np.asarray((rounded >= 0) & (rounded < self.row_floor), dtype=bool)
 
     def deciding_dfs(self, coefficients: FloatArray) -> FloatArray:
         """:func:`~cleverly.inference.cluster.deciding_clusters_df` of each combination.
@@ -393,17 +424,85 @@ class DecidingDesign:
             out = np.maximum(out, read / np.where(total > 0.0, total, 1.0))
         return np.asarray(out, dtype=float)
 
-    def deciding_df(self, coefficients: Mapping[str, float]) -> float:
-        """:meth:`deciding_dfs` of one combination given by name."""
-        return float(self.deciding_dfs(self.vector(coefficients))[0])
 
-    def row_count(self, coefficients: Mapping[str, float]) -> float:
-        """:meth:`row_counts` of one combination given by name."""
-        return float(self.row_counts(self.vector(coefficients))[0])
+@dataclass(frozen=True)
+class DecidingCombination:
+    """One linear combination of the coefficients of one :class:`DecidingDesign`.
 
-    def unestimable_share(self, coefficients: Mapping[str, float]) -> float:
-        """:meth:`unestimable_shares` of one combination given by name."""
-        return float(self.unestimable_shares(self.vector(coefficients))[0])
+    A coefficient carries its own, and a contrast carries the combination its gradient gives, so
+    a derived estimate reads the units that decide *it* and not the fewest of its inputs.
+
+    Parameters
+    ----------
+    design : DecidingDesign
+        The split's record.
+    coefficients : ndarray
+        The ``(p,)`` combination.
+    """
+
+    design: DecidingDesign = field(repr=False)
+    coefficients: FloatArray
+
+    @cached_property
+    def deciding_df(self) -> float:
+        """The degrees of freedom of the units that decide it, and 0 when it is not estimable.
+
+        The variance of a combination cannot be read when more than
+        :data:`UNESTIMABLE_SHARE` of it lies where its fitted score is 0 by construction.
+        """
+        if float(self.design.unestimable_shares(self.coefficients)[0]) > UNESTIMABLE_SHARE:
+            return 0.0
+        return float(self.design.deciding_dfs(self.coefficients)[0])
+
+    @cached_property
+    def row_count(self) -> float:
+        """The number of rows that decide it, on a clustered fit too."""
+        return float(self.design.row_counts(self.coefficients)[0])
+
+    @cached_property
+    def sparse(self) -> bool:
+        """Whether :attr:`row_count` is under the floor (:meth:`DecidingDesign.sparse`)."""
+        return bool(self.design.sparse(self.coefficients)[0])
+
+
+def combine(
+    parts: Sequence[tuple[float, DecidingCombination | None]],
+) -> DecidingCombination | None:
+    """The combination of several, or ``None`` when they do not share one design.
+
+    Parameters
+    ----------
+    parts : sequence of (float, DecidingCombination or None)
+        The slope of each input and what it carries.  An input with slope 0 is not read.
+    """
+    read = [(slope, part) for slope, part in parts if slope != 0.0]
+    if not read:
+        return None
+    first = read[0][1]
+    if first is None:
+        return None
+    total = np.zeros_like(first.coefficients)
+    for slope, part in read:
+        if part is None or part.design is not first.design:
+            return None
+        total = total + slope * part.coefficients
+    return DecidingCombination(first.design, total)
+
+
+def sparse_rows_note(parts: Sequence[DecidingCombination]) -> str | None:
+    """Why an estimate that few rows decide is experimental, or ``None`` when enough do.
+
+    Parameters
+    ----------
+    parts : sequence of DecidingCombination
+        What decides the estimate, one record a split.  The smallest count is read.
+    """
+    sparse = [part for part in parts if part.sparse]
+    if not sparse:
+        return None
+    fewest = min(sparse, key=lambda part: part.row_count)
+    held, floor = distinct_texts(fewest.row_count, fewest.design.row_floor, spec=".0f")
+    return f"{SPARSE_ROWS_REASON} About {held} rows decide it (floor {floor})."
 
 
 def _dfs(units: UnitVariances, coefficients: FloatArray) -> FloatArray:
@@ -415,6 +514,102 @@ def _dfs(units: UnitVariances, coefficients: FloatArray) -> FloatArray:
         for column in units.quadratic(a[start : start + step]).T
     ]
     return np.asarray(out, dtype=float)
+
+
+@dataclass(frozen=True)
+class PointLeverage:
+    """How a point fit solved its fluctuation, which the pull of its residual reads.
+
+    Parameters
+    ----------
+    binary : bool
+        Whether the outcome is binary, so that its residual has the model variance.
+    linear : bool
+        Whether the fluctuation is the linear one, whose mean moves by its covariate alone.
+    target_weights : bool
+        Whether it was fitted along the sign of its covariate, with the size in the weights.
+    cluster : ndarray or None, default None
+        The ``(n,)`` cluster labels.
+    centring : ndarray or None, default None
+        The centring mass the clustered variance reads.
+    block : ndarray or None, default None
+        The ``(n,)`` codes of the folds or strata the fluctuation was solved within.
+    cross_fitted : bool, default True
+        Whether the outcome regression is out of fold (:attr:`DecidingDesign.cross_fitted`).
+    """
+
+    binary: bool
+    linear: bool
+    target_weights: bool
+    cluster: IntArray | None = None
+    centring: FloatArray | None = None
+    block: IntArray | None = None
+    cross_fitted: bool = True
+
+    def subset(self, rows: IntArray) -> PointLeverage:
+        """This record on the rows of one stratum, which solved its own equations."""
+        block = None
+        if self.block is not None:
+            # Coded again from 0: a block with no row here solved nothing for these rows.
+            block = np.unique(self.block[rows], return_inverse=True)[1].reshape(-1)
+        return replace(
+            self,
+            cluster=None if self.cluster is None else self.cluster[rows],
+            centring=None if self.centring is None else self.centring[rows],
+            block=block,
+        )
+
+    def fluctuation(
+        self,
+        covariate: FloatArray,
+        weights: FloatArray,
+        targeted: FloatArray,
+        residual: FloatArray,
+        observed: BoolArray | None,
+        *,
+        loading: FloatArray,
+        metric: FloatArray,
+        solves: bool = True,
+    ) -> ScorePiece:
+        """The piece of the outcome residual.
+
+        Parameters
+        ----------
+        covariate : ndarray
+            The ``(n, q)`` clever covariate at the received treatment.
+        weights : ndarray
+            The ``(n,)`` observation weights.
+        targeted : ndarray
+            The ``(n,)`` fitted mean on the scaled outcome.
+        residual : ndarray
+            The ``(n,)`` residual on the outcome's own scale, 0 where the outcome is missing.
+        observed : ndarray or None
+            The outcome-observation mask.
+        loading, metric, solves
+            As in :class:`ScorePiece`.
+        """
+        mean = np.asarray(targeted, dtype=float).reshape(-1)
+        seen = np.ones(mean.size) if observed is None else np.asarray(observed, dtype=float)
+        score = np.asarray(weights, dtype=float).reshape(-1) * seen
+        variance = np.clip(mean * (1.0 - mean), 1e-12, None)
+        pull = np.ones(mean.size) if self.linear else variance
+        size = np.abs(covariate).sum(axis=1)
+        if self.target_weights:
+            pull = np.divide(pull, size, out=np.zeros_like(size), where=size > 0.0)
+        spread = np.sqrt(variance)[:, None] if self.binary else None
+        r = np.asarray(residual, dtype=float).reshape(-1, 1)
+        active = ((size > 0.0) & (score > 0.0)).astype(float)[:, None]
+        return ScorePiece(
+            covariate[:, None, :],
+            score[:, None],
+            pull[:, None],
+            r,
+            pooled_covariance(r, active, score, spread=spread, unit=self.binary),
+            loading,
+            metric=metric,
+            fold=self.block,
+            solves=solves,
+        )
 
 
 @dataclass(frozen=True)
@@ -633,12 +828,12 @@ def _row_ranks(pieces: Sequence[ScorePiece], fixed: FloatArray | None) -> int:
 def correct(
     pieces: Sequence[ScorePiece],
     jacobian: FloatArray,
-    names: Sequence[str],
     n: int,
     *,
     cluster: IntArray | None = None,
     centring: FloatArray | None = None,
     fixed: FloatArray | None = None,
+    cross_fitted: bool = True,
 ) -> Corrected:
     """The corrected influence curve of a coefficient vector, and its deciding units.
 
@@ -649,8 +844,6 @@ def correct(
         corrected on its own.
     jacobian : ndarray
         The ``(p, p)`` Jacobian of the projection, a mean over the rows.
-    names : sequence of str
-        The coefficients, in the order of the Jacobian.
     n : int
         The rows of the fit.
     cluster : ndarray or None, default None
@@ -659,31 +852,37 @@ def correct(
         The centring mass the clustered variance reads, ``None`` for one a row.
     fixed : ndarray or None, default None
         An ``(n, p)`` curve that solves no equation and is added as it stands.
+    cross_fitted : bool, default True
+        Whether the outcome regression is out of fold (:attr:`DecidingDesign.cross_fitted`).
 
     Returns
     -------
     Corrected
         The curve and the working variances.
     """
-    size = len(names)
     inverse = np.linalg.inv(np.asarray(jacobian, dtype=float))
+    size = inverse.shape[0]
     codes = None
     if cluster is not None:
         codes = np.unique(np.asarray(cluster).reshape(-1), return_inverse=True)[1].reshape(-1)
     by_row = UnitVariances(n, size, _row_ranks(pieces, fixed))
     by_unit = by_row if codes is None else UnitVariances(int(codes.max()) + 1, size)
     curve = np.zeros((n, size))
+    # What no equation pulled keeps the clustered variance's own divisor.
+    free = np.zeros((n, size))
     own_lost, taken_lost = np.zeros((size, size)), np.zeros((size, size))
     unread: list[tuple[FloatArray, FloatArray]] = []
     for piece in pieces:
         count, residuals, terms = _shape(piece)
         loading = inverse @ np.asarray(piece.loading, dtype=float)
-        solved, missing, metric = _totals(piece, size)
-        whole = loading @ metric @ loading.T
-        for directions in missing:
-            if directions.shape[1]:
-                read = loading @ metric @ directions
-                unread.append((read @ read.T, whole))
+        solved: list[_Solved] = []
+        if piece.solves:
+            solved, missing, metric = _totals(piece, size)
+            whole = loading @ metric @ loading.T
+            for directions in missing:
+                if directions.shape[1]:
+                    read = loading @ metric @ directions
+                    unread.append((read @ read.T, whole))
         place = np.arange(count) if piece.rows is None else np.asarray(piece.rows)
         own_codes = None if codes is None else codes[place]
         first = by_row.next_piece(residuals)
@@ -693,6 +892,13 @@ def correct(
             score, root, pull, design = _piece_block(piece, rows)
             factors = root @ loading.T
             by_row.add_factors(place[rows], factors, first)
+            if not piece.solves:
+                free[place[rows]] += score @ loading.T
+                if own_codes is not None:
+                    by_unit.add(
+                        units, np.add.reduceat(np.swapaxes(factors, 1, 2) @ factors, starts, axis=0)
+                    )
+                continue
             fold = np.zeros(starts.size, dtype=np.int64)
             if piece.fold is not None:
                 fold = piece.fold[rows[starts]]
@@ -751,6 +957,7 @@ def correct(
                 )
     if codes is not None:
         curve *= _centring_factor(codes, centring)[:, None]
+    curve += free
     if fixed is not None:
         kept = np.asarray(fixed, dtype=float)
         curve = curve + kept
@@ -761,7 +968,7 @@ def correct(
             np.add.at(sums, codes, kept)
             by_unit.add(np.arange(by_unit.count), sums[:, :, None] * sums[:, None, :])
     lost = tuple(form for form in (own_lost, taken_lost) if np.any(form))
-    return Corrected(curve, DecidingDesign(tuple(names), by_unit, by_row, lost, tuple(unread)))
+    return Corrected(curve, DecidingDesign(by_unit, by_row, lost, tuple(unread), cross_fitted))
 
 
 def first_order_curve(
