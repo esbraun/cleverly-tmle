@@ -776,14 +776,17 @@ covariates at n = 8,000, and none at a sample this small.
 
 A calibrated DR-TMLE interval is unavailable. Replacing the propensity can change the influence
 curve of the fitted estimate even with a correct outcome model. The
-[DR-TMLE curve](dr-tmle/theorem.md#the-objects) already subtracts a correction with coefficient
-$\hat g_{r,2}/\hat g_{r,1}$ under the `"g"` guard. When $g$ varies with $\bar Q$ alone, the
-population reductions give $1/g-g_{r,2}/g_{r,1}=1/g_{r,1}$. Replacing just the first denominator
-can correct the same error twice.
+[DR-TMLE curve](dr-tmle/theorem.md#the-objects) with the `"g"` guard already subtracts
+a correction from the inverse propensity. The univariate reduction subtracts
+$\hat g_{r,2}/\hat g_{r,1}$. When $g$ varies with $\bar Q$ alone, its population reductions
+give $1/g-g_{r,2}/g_{r,1}=1/g_{r,1}$. The bivariate reduction subtracts
+$(\hat g_r-\hat g)/(\hat g\hat g_r)$, leaving $1/\hat g_r$. Replacing just the main
+denominator can correct the same error twice.
 
-On a finite law with a correct outcome model and a wrong propensity, that substitution gives
-standard deviations of 1.010, 0.884 and 0.956 times the efficient influence function's for the
-treated mean, control mean and ATE. The fitted curve and a curve with both terms recalculated
+On a finite law with a correct outcome model and a wrong propensity, that substitution
+in the univariate reduction gives standard deviations of 1.010, 0.884 and 0.956 times
+the efficient influence function's for the treated mean, control mean and ATE.
+The fitted curve and a curve with both terms recalculated
 at the calibrated propensity each give 1 for all three targets on that law. On another law,
 recalculating both terms [changes the variance](dr-tmle/theorem.md#the-objects).
 `tests/unit/test_influence_gateaux_drtmle.py` checks both laws before leverage correction.
@@ -807,9 +810,12 @@ or accuracy of the additional warning.
 For [eligible arm estimates](dr-tmle/supported-estimands.md), the check examines two vectors
 on the $m$ observed rows of each contributing arm, separately for every split draw.
 
-- The final coefficient of the outcome residual is $k=1/\hat g-\hat g_{r,2}/\hat g_{r,1}$
-  with the `"g"` guard and $1/\hat g$ otherwise. It uses the bounded final mechanism and
-  reduced treatment probability. A zero residual can still have a large coefficient.
+- The final outcome residual coefficient starts at $k=1/\hat g$ and stays there without
+  the `"g"` guard. With that guard, the univariate coefficient is
+  $k=1/\hat g-\hat g_{r,2}/\hat g_{r,1}$ and the bivariate coefficient is
+  $k=1/\hat g-(\hat g_r-\hat g)/(\hat g\hat g_r)=1/\hat g_r$.
+  Both use the bounded final arm and reduced treatment probabilities. A zero residual
+  can still have a large coefficient.
 - The inverse weight $h=1/g^v$ uses the **initial** fitted arm scores and the
   [level-set calculation](#calibrated-variance-propensity) with a separate minimum of 20
   arm observations per block, subject to the available arm size. Calibration runs inside

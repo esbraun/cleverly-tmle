@@ -598,8 +598,17 @@ class DRTMLE(TMLE):
     mean fit does not account for it (``reviews/rm40/drift_attribution.py``).  The interval is
     offered as valid *conditionally* on nuisance conditions a fit cannot check for itself.
 
-    Every :class:`~cleverly.TMLE` keyword is accepted and behaves identically except the
-    ones listed under *Notes*, which are refused rather than approximated.
+    With a nonempty ``guard``, the fit checks each arm of a mean or contrast for
+    concentration of calibrated inverse weights or corrected outcome residual coefficients.
+    This extra check applies to complete data with an ordinary estimated treatment mechanism,
+    independent rows, equal positive weights and no replicate weights. Even above the usual
+    effective-row floor, a few rows can dominate either calculation. The warning marks the
+    interval experimental and leaves its standard error and limits unchanged.
+
+    Both settings of ``calibrate_propensity`` keep the fitted propensity for inference.
+    Setting ``calibrate_propensity=False`` leaves the extra check active on eligible fits.
+    Other :class:`~cleverly.TMLE` keywords behave as in TMLE except for the combinations
+    refused under *Notes*.
 
     Parameters
     ----------
@@ -831,10 +840,9 @@ class DRTMLE(TMLE):
     canonical implementation.
     """
 
-    #: The curve keeps its mechanism raw (X151-F18). The mechanism correction already repairs the
-    #: level of a wrong ``g``: ``1/g - g_r2/g_r1 = 1/g_r1`` where ``g`` varies with ``Qbar`` alone.
-    #: Calibrating the main term would repair it twice and make the standard error wrong, often
-    #: too short.
+    #: The curve keeps its fitted mechanism (X151-F18). The g guard can already correct
+    #: a propensity error. Replacing only the main denominator can correct it twice and
+    #: understate the standard error.
     _calibrates_variance = False
 
     _assessment_method = "drtmle"
