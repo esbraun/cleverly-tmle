@@ -371,6 +371,27 @@ def reopened(handle: DrawHandle | None) -> Iterator[None]:
     _collect(record)
 
 
+@contextmanager
+def staged_round() -> Iterator[None]:
+    """File a reduced fit and its round number only on normal exit.
+
+    Both direct filings and entries merged from worker frames use the staged
+    sink. Keep the parent's sink identity for enclosing draw frames.
+    """
+    frame = _FRAME.get()
+    if frame is None or frame.mode != "keep" or frame.sink is None:
+        yield
+        return
+    record = _current_draw(frame)
+    assert frame.store is not None
+    staged = replace(record, entries=record.entries.copy(), rounds=record.rounds.copy())
+    store = replace(frame.store, draws=[staged])
+    with _entered(replace(frame, store=store, sink=staged.entries)):
+        yield
+    record.entries.update(staged.entries)
+    record.rounds.update(staged.rounds)
+
+
 def next_round(name: str) -> int | None:
     """The number of the next round of an iterated nuisance fit in this draw, from ``0``.
 
