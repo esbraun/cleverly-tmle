@@ -823,21 +823,17 @@ class FittedModel:
             slope = self._slope(glm.predict(x))
             lean = class_weights[:, self.present[1], :] - class_weights[:, self.present[0], :]
             return np.asarray(glm.design_tdot(x, slope[:, None] * lean).T, dtype=float)
-        return np.einsum("nkj,nkp->jp", class_weights, self.class_jacobian(x), optimize=True)
-
-    def class_jacobian(self, x: FloatArray) -> FloatArray:
-        """``(N, K, P)`` derivative of every class probability in the parameters."""
-        glm = self.learner
-        raw = np.asarray(glm.mean_jacobian(x), dtype=float)
-        n = x.shape[0]
-        out = np.zeros((n, self.n_classes, self.n_parameters))
-        if glm.family_ == "binomial":
-            out[:, self.present[1], :] = raw
-            out[:, self.present[0], :] = -raw
-        else:
-            for column, class_index in enumerate(self.present):
-                out[:, class_index, :] = raw[:, column, :]
-        return out
+        # The softmax slope of class k in the linear predictor of label l is
+        # p_k (1{k = l} - p_l), so the weighted sum over k is p_l (w_l - sum_k p_k w_k).
+        probabilities = np.asarray(glm.predict_proba(x), dtype=float)
+        weights = class_weights[:, list(self.present), :]
+        lean = weights[:, 1:] - np.einsum("nk,nkj->nj", probabilities, weights)[:, None]
+        lean *= probabilities[:, 1:, None]
+        labels, cells = lean.shape[1:]
+        by_column = glm.design_tdot(x, lean.reshape(-1, labels * cells))
+        return np.asarray(
+            by_column.reshape(-1, labels, cells).transpose(2, 1, 0).reshape(cells, -1), dtype=float
+        )
 
     def draw_derivative(
         self,

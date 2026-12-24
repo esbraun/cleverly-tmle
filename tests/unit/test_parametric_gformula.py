@@ -2617,6 +2617,41 @@ class TestCurveMemory:
         assert np.isfinite(result.psi("ey_regimen[static]"))
 
 
+@pytest.mark.parametrize("present", [(0, 1), (0, 1, 2, 3), (0, 2, 3)])
+def test_the_class_derivative_is_the_dense_jacobian_product(present: tuple[int, ...]) -> None:
+    """The derivative of the weighted class probabilities, formed without the ``(N, K, P)`` array.
+
+    ``(0, 2, 3)`` leaves class 1 unseen at the fit, so its weights must not enter.
+    """
+    gf = importlib.import_module("cleverly.longitudinal.gformula")
+    rng = np.random.default_rng(11)
+    n, n_classes, cells = 5_000, 4, 3  # more rows than one design block
+    x = rng.normal(size=(n, 3))
+    x = np.column_stack([x, x[:, 0] + x[:, 1]])  # one aliased column
+    scores = x[:, : len(present)] + rng.gumbel(size=(n, len(present)))
+    y = np.asarray(present, dtype=float)[np.argmax(scores, axis=1)]
+    model = gf.FittedModel(
+        key="hazard:1",
+        label="the hazard model",
+        role="hazard",
+        response="multi",
+        prefix=4,
+        n_classes=n_classes,
+        learner=GLM(family="binomial" if len(present) == 2 else "multinomial").fit(x, y),
+        present=present,
+        sigma2=0.0,
+        rows=np.ones(n, dtype=bool),
+        weights=np.ones(n),
+        target=y,
+    )
+    weights = rng.normal(size=(n, n_classes, cells))
+    jacobian = model.learner.mean_jacobian(x)
+    if jacobian.ndim == 2:
+        jacobian = np.stack([-jacobian, jacobian], axis=1)
+    dense = np.einsum("nkj,nkp->jp", weights[:, list(present)], jacobian)
+    np.testing.assert_allclose(model.class_derivative(x, weights), dense, rtol=1e-10, atol=1e-9)
+
+
 class TestCategoricalCovariate:
     def test_a_saturated_law_matches_the_nonparametric_g_formula(self) -> None:
         """A three-level covariate with a non-monotone effect: a numeric 0/1/2 column would fail."""
