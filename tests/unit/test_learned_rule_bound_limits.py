@@ -48,11 +48,8 @@ from cleverly.sensitivity._rule_bound import (
     majorant_weights,
     vertex_moments,
 )
-from cleverly.validation._interpretation import (
-    ESTIMATE_CAP_SENTENCE,
-    Resolution,
-    cap_by_estimate,
-)
+from cleverly.validation import _interpretation as interpretation
+from cleverly.validation._interpretation import CalibrationScope, Resolution, VerdictEvidence
 from tests.unit import _learned_rule_support as support
 from tests.unit import _rule_bound_support as exact
 from tests.unit.test_learned_rule_optimal_compositions import _engine_pair
@@ -384,37 +381,53 @@ class TestCoherence:
             assert bounds.ci_upper >= bounds.upper - 1e-12
 
 
-def _reading(licensed: bool = True) -> Resolution:
-    return Resolution(rung="L2" if licensed else "L0", licensed=licensed, sentence="covered")
+def _covering(rule: str) -> VerdictEvidence:
+    """A registry row that licenses one rule on every fit."""
+    return VerdictEvidence(
+        instrument=ov.OVB_LIMIT_INSTRUMENT,
+        rule=rule,
+        rung="L2",
+        theory="test row",
+        scope=CalibrationScope.unrestricted(),
+        sentence="covered",
+        exact=True,
+    )
+
+
+#: What a limit capped by its estimate's label says.
+CAPPED = "the estimate that these limits adjust is experimental"
 
 
 class TestTheEstimateCap:
     """W17: a learned-rule limit never reads better than its estimate."""
 
-    EXPERIMENTAL = SimpleNamespace(label="experimental")
-    SUPPORTED = SimpleNamespace(label="supported")
+    @staticmethod
+    def _read(monkeypatch: pytest.MonkeyPatch, rule: str, *, supported: bool) -> Resolution:
+        monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering(rule),))
+        return interpretation.read_limits(
+            ov.OVB_LIMIT_INSTRUMENT, rule, None, 0.95, supported=supported
+        )
 
     @pytest.mark.parametrize(
-        "features",
-        [("learned_rule",), ("learned_rule", "optimal_rule"), ("learned_rule", "stacked_report")],
+        "rule", ["learned_rule", "learned_rule+optimal_rule", "learned_rule+stacked_report"]
     )
-    def test_an_experimental_estimate_caps_the_limit(self, features: tuple[str, ...]) -> None:
-        reading = cap_by_estimate(_reading(), self.EXPERIMENTAL, features)
+    def test_an_experimental_estimate_caps_the_limit(
+        self, monkeypatch: pytest.MonkeyPatch, rule: str
+    ) -> None:
+        reading = self._read(monkeypatch, rule, supported=False)
         assert not reading.licensed and reading.rung == "L0"
-        assert reading.sentence == ESTIMATE_CAP_SENTENCE
+        assert CAPPED in reading.sentence
+        assert self._read(monkeypatch, rule, supported=True).licensed
 
-    def test_a_supported_estimate_keeps_the_license(self) -> None:
-        reading = _reading()
-        assert cap_by_estimate(reading, self.SUPPORTED, ("learned_rule",)) is reading
+    @pytest.mark.parametrize("rule", ["intermediate", "msm", "response+stratum"])
+    def test_other_readings_are_unchanged(self, monkeypatch: pytest.MonkeyPatch, rule: str) -> None:
+        assert self._read(monkeypatch, rule, supported=False).licensed
 
-    @pytest.mark.parametrize("features", [("intermediate",), ("msm",), ("response", "stratum")])
-    def test_other_readings_are_unchanged(self, features: tuple[str, ...]) -> None:
-        reading = _reading()
-        assert cap_by_estimate(reading, self.EXPERIMENTAL, features) is reading
-
-    def test_an_unlicensed_reading_is_unchanged(self) -> None:
-        reading = _reading(licensed=False)
-        assert cap_by_estimate(reading, self.EXPERIMENTAL, ("learned_rule",)) is reading
+    def test_a_fit_no_row_covers_does_not_name_the_cap(self) -> None:
+        reading = interpretation.read_limits(
+            ov.OVB_LIMIT_INSTRUMENT, "learned_rule", None, 0.95, supported=False
+        )
+        assert not reading.licensed and CAPPED not in reading.sentence
 
     def test_a_patched_row_does_not_license_an_experimental_fit(
         self, monkeypatch: pytest.MonkeyPatch
@@ -423,16 +436,13 @@ class TestTheEstimateCap:
         covers it still prints unlicensed."""
         result = _fit("optimal")
         name = _name(result)
-        from cleverly.validation import _interpretation as interpretation
-
-        monkeypatch.setattr(
-            interpretation, "resolve", lambda *args, **kwargs: _reading(licensed=True)
-        )
+        features = ov.omitted_variable_bounds(result, name).features
+        monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering("+".join(features)),))
         bounds = ov.omitted_variable_bounds(result, name, cf_y=0.1, cf_d=0.1)
         if result[name].support.label != "supported":
             assert bounds.limit_descriptive
             assert bounds.limit_reading is not None
-            assert bounds.limit_reading.sentence == ESTIMATE_CAP_SENTENCE
+            assert CAPPED in bounds.limit_reading.sentence
         else:
             assert not bounds.limit_descriptive
 

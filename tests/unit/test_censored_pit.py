@@ -44,6 +44,7 @@ from cleverly.validation._interpretation import (
     CalibrationCell,
     CalibrationScope,
     FitConfiguration,
+    StudyCells,
     VerdictEvidence,
     censored_pit_configuration,
     check_scope_containment,
@@ -749,7 +750,7 @@ def _row(rule: str, scope: CalibrationScope, cells: dict[str, Any]) -> VerdictEv
         "stand-in",
         scope,
         "stand-in",
-        study=("survival-calibration-continuous", *cells),
+        studies=(StudyCells("survival-calibration-continuous", tuple(cells)),),
     )
 
 

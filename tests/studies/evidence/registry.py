@@ -677,6 +677,12 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as HAZARD_TIME_VARYING_MULTINODE,
     )
     from tests.studies.canonical_in_sample_design_width import STUDY as IN_SAMPLE_DESIGN_WIDTH
+    from tests.studies.canonical_in_sample_design_width_events import (
+        STUDY as IN_SAMPLE_DESIGN_WIDTH_EVENTS,
+    )
+    from tests.studies.canonical_in_sample_design_width_longitudinal import (
+        STUDY as IN_SAMPLE_DESIGN_WIDTH_LONGITUDINAL,
+    )
     from tests.studies.canonical_incremental_interventions import (
         STUDY as CANONICAL_INCREMENTAL_INTERVENTIONS,
     )
@@ -903,6 +909,7 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as OMITTED_VARIABLE_BOUND_PLUGIN_SE,
     )
     from tests.studies.ovb_limit_coverage import STUDY as OVB_LIMIT_COVERAGE
+    from tests.studies.ovb_limit_default_level import STUDY as OVB_LIMIT_DEFAULT_LEVEL
     from tests.studies.point_shift_learned_density import STUDY as POINT_SHIFT_LEARNED_DENSITY
     from tests.studies.projection_compositions import STUDY as PROJECTION_COMPOSITIONS
     from tests.studies.projection_evidence import STUDY as PROJECTION_EVIDENCE
@@ -1126,6 +1133,8 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_MECHANISM_DRTMLE,
         KNOWN_SCORE_ATT,
         IN_SAMPLE_DESIGN_WIDTH,
+        IN_SAMPLE_DESIGN_WIDTH_EVENTS,
+        IN_SAMPLE_DESIGN_WIDTH_LONGITUDINAL,
         DRTMLE_ONE_WRONG,
         DRTMLE_FOLDWISE,
         DRTMLE_FOLDWISE_N1500,
@@ -1149,6 +1158,7 @@ def registered() -> tuple[StudyRecord, ...]:
         OMITTED_VARIABLE_BOUND_SE,
         OMITTED_VARIABLE_BOUND_PLUGIN_SE,
         OVB_LIMIT_COVERAGE,
+        OVB_LIMIT_DEFAULT_LEVEL,
         EVALUE_LIMIT_COVERAGE,
         MARGINAL_BOUND_LIMIT_COVERAGE,
         LEARNED_RULE_OVB_LIMITS,

@@ -97,6 +97,8 @@ hazard-multinode,neutral,38,37,0.010833,,,2,
 hazard-time-varying,neutral,42,42,0.012917,,,2,
 hazard-time-varying-multinode,neutral,13,0,0.0,,,1,
 in-sample-design-width,neutral,17,17,0.013,,,0,"inside_limit rows repeat the ATE's estimate and std_error, but covered records whether the label names no width, not an interval, so the screen skips them; label_supported rows repeat the ATE's estimate and std_error, but covered records whether the label reads supported, not an interval, so the screen skips them; names_width rows repeat the ATE's estimate and std_error, but covered records whether the label names the width, not an interval, so the screen skips them"
+in-sample-design-width-events,neutral,2,2,0.000357,,,0,
+in-sample-design-width-longitudinal,neutral,25,23,0.00905,,,0,"early_horizon rows repeat the effect's estimate and std_error, but covered records an event of the label, not an interval, so the screen skips them; inside_limit rows repeat the effect's estimate and std_error, but covered records an event of the label, not an interval, so the screen skips them; label_supported rows repeat the effect's estimate and std_error, but covered records an event of the label, not an interval, so the screen skips them; names_width rows repeat the effect's estimate and std_error, but covered records an event of the label, not an interval, so the screen skips them"
 incremental-interventions,neutral,14,10,0.00625,,,0,
 inverse-weight-calibration,neutral,0,0,0.0,,,0,"balance rows hold a finding flag (B1: W1's weighted SMD and its null-form SE, read by a bootstrap of their SE ratio, not by covered); covered and rejected record the test's rejection, not an interval, so the screen skips them; inverse_weight rows hold a test's finding flag in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them"
 inverse-weight-calibration-families,neutral,0,0,0.0,,,0,"balance rows hold a confounding finding flag in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them; inverse_weight rows hold a test's finding flag in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them"
@@ -175,6 +177,7 @@ option-stopping-ltmle,neutral,4,4,0.0025,,,0,
 option-stopping-point,neutral,10,9,0.003963,,,0,
 option-treatment-adjustment,neutral,5,5,0.00625,,,0,
 ovb-limit-coverage,neutral,17,17,0.013,,,0,
+ovb-limit-default-level,neutral,73,73,0.013653,,,0,
 parametric-gformula,neutral,14,0,0.0,,,0,
 point-msm,neutral,21,20,0.011667,,double_robustness/(intercept)__both_correct;double_robustness/(intercept)__mechanism_correct;root_n_and_efficiency/(intercept)__n_2000;root_n_and_efficiency/a__n_2000,0,
 point-mtp-tuning,neutral,11,10,0.00225,,,0,

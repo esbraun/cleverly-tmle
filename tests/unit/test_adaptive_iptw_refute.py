@@ -39,6 +39,7 @@ from cleverly.validation import (
 from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
     CalibrationScope,
+    StudyCells,
     VerdictEvidence,
     fit_configuration,
     resolve,
@@ -664,7 +665,7 @@ class TestFitConfiguration:
             theory="witness",
             scope=CalibrationScope(methods=frozenset({"CTMLE[greedy]"})),
             sentence="covered",
-            study=("refuter-calibration-point", "C1"),
+            studies=(StudyCells("refuter-calibration-point", ("C1",)),),
         )
         assert resolve("placebo", "t", replace(greedy, replicates=20), evidence=(row,)).licensed
         assert not resolve("placebo", "t", replace(oat, replicates=20), evidence=(row,)).licensed

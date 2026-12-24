@@ -787,6 +787,21 @@ in-sample-design-width,label_supported,coverage floor,se_low
 in-sample-design-width,learned_rule_bias,bias discriminated on the declared side,control_diffuse
 in-sample-design-width,names_width,coverage floor,se_low
 in-sample-design-width,narrow_past_limit,se ratio below ceiling,se_high
+in-sample-design-width-events,inside_limit,coverage floor,se_low
+in-sample-design-width-events,interval_calibration,bias equivalent,bias
+in-sample-design-width-events,interval_calibration,coverage in calibration band,coverage/0.5
+in-sample-design-width-events,interval_calibration,se ratio in calibration band,se/0.05
+in-sample-design-width-events,label_supported,coverage floor,se_low
+in-sample-design-width-events,names_width,every completed fit,mixed/1
+in-sample-design-width-events,narrow_past_limit,se ratio below ceiling,se_high
+in-sample-design-width-longitudinal,early_horizon,every completed fit,se_high
+in-sample-design-width-longitudinal,inside_limit,coverage floor,se_low
+in-sample-design-width-longitudinal,interval_calibration,bias equivalent,bias
+in-sample-design-width-longitudinal,interval_calibration,coverage in calibration band,coverage/0.5
+in-sample-design-width-longitudinal,interval_calibration,se ratio in calibration band,affine
+in-sample-design-width-longitudinal,label_supported,coverage floor,se_low
+in-sample-design-width-longitudinal,names_width,every completed fit,mixed/1
+in-sample-design-width-longitudinal,narrow_past_limit,se ratio below ceiling,se_high
 incremental-interventions,interval_calibration,coverage in calibration band,shift/0.7
 incremental-interventions,interval_calibration,efficiency above band,pair_collapse
 incremental-interventions,interval_calibration,efficiency empirical in efficiency band,two_point/0.8892/1.03
@@ -2211,6 +2226,12 @@ ovb-limit-coverage,interval_calibration,se ratio in calibration band,se/0.05
 ovb-limit-coverage,response_mask_necessity,bias discriminated,pair_collapse
 ovb-limit-coverage,response_mask_necessity,bias equivalent,bias
 ovb-limit-coverage,response_mask_necessity,least displacement over labels,control_concentrated
+ovb-limit-default-level,default_level_coverage,coverage band,none
+ovb-limit-default-level,default_level_coverage,in-scope share,extra|in_scope|default_level_coverage|O1_ate_lower__default|floor
+ovb-limit-default-level,default_level_coverage,paired levels,extra|covered_975|default_level_coverage|O1_ate_lower__default|floor
+ovb-limit-default-level,level_control,coverage below the band,extra|covered_850|default_level_coverage|O1_ate_lower__measured|scale
+ovb-limit-default-level,upper_level_coverage,coverage floor,none
+ovb-limit-default-level,wide_level_control,coverage above the band,extra|covered_995|default_level_coverage|O1_ate_lower__measured|floor
 refuter-calibration-longitudinal,refuter_power,detections at least 38 of 50,se_low
 refuter-calibration-longitudinal,refuter_size,rejections at most 17 of 200,se_low
 refuter-calibration-point,refuter_power,detections at least 38 of 50,se_low

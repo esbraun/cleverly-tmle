@@ -209,7 +209,8 @@ def _changed(settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def limit_of(cell: str, fitted: tuple[Any, str]) -> FitConfiguration:
-    return replace(fit_configuration(*fitted), strength=ovb_study.CELLS[cell].strength)
+    strength = ovb_study.CELLS[cell].strength
+    return replace(fit_configuration(*fitted), strength=strength, level=0.975)
 
 
 def other_coin() -> list[Any]:

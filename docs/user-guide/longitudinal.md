@@ -448,7 +448,9 @@ reads the plan keeps its interval and reads `experimental`
 ([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). A coefficient of
 a working model (`msm=`) rests on the people who share its modifier values, and its interval widens
 when they are few ([how they are
-counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)).
+counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). Without
+cross-fitting, the outcome model also needs
+[enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 
 `weights=` names a survey or sampling weight, one per person. Every model and the standard error use
 it, as for a treatment given once ([data design](data-design.md#point-treatment)). Simulation

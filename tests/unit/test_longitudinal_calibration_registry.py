@@ -68,7 +68,7 @@ def _form(instrument: str) -> str:
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
 
 
 def _row(key: tuple[str, str, str]) -> VerdictEvidence:
@@ -162,7 +162,7 @@ def test_the_study_registers_the_declared_rows() -> None:
 
 @pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
 def test_each_row_names_its_size_and_power_cells(key: tuple[str, str, str]) -> None:
-    assert set(_row(key).study[1:]) == set(_cells(key))
+    assert set(_row(key).cells) == set(_cells(key))
 
 
 @pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))

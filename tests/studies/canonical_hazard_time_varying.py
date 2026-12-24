@@ -369,8 +369,10 @@ CONFIGURATIONS: dict[str, tuple[bool, bool, bool]] = {
 }
 
 
-def learners(configuration: str = "both_correct") -> dict[str, Any]:
+def learners(configuration: str = "both_correct", arms: int = 1) -> dict[str, Any]:
     """The learners of one nuisance configuration (:data:`CONFIGURATIONS`).
+
+    ``arms`` is the number of columns that hold the treatment.
 
     The wrong outcome side is the hazard and the continuation without ``L``; the wrong mechanism
     is the censoring model without ``L_k``.  The treatment is baseline and reads no ``L``, so its
@@ -378,7 +380,7 @@ def learners(configuration: str = "both_correct") -> dict[str, Any]:
     """
     hazard, continuation, mechanism = CONFIGURATIONS[configuration]
     return {
-        "outcome_learner": law.hazard_learner(hazard),
+        "outcome_learner": law.hazard_learner(hazard, arms),
         "pseudo_learner": law.continuation_learner(continuation),
         "treatment_learner": law.Logistic(),
         "censoring_learner": law.censoring_learner(mechanism),
@@ -521,7 +523,7 @@ def _estimator(fit_label: str, configuration: str, simultaneous: bool) -> LTMLE:
         targeting=ALGORITHM,
         tol=TOL,
         random_state=0,
-        **learners(configuration),
+        **learners(configuration, arms=2 if law_name == "three_arm" else 1),
     )
 
 

@@ -392,10 +392,12 @@ def test_matched_target_gate_independent_of_sparse_arms() -> None:
     assert arms.row == row
     parents = [support_for(arms, "influence_curve", estimand=name) for name in names]
     assert all(parent.label == "supported" for parent in parents)
-    odds = combine_support(parents, kind="derived", arm_ratio="or")
+    odds = combine_support(parents, kind="derived", interval="wald", arm_ratio="or")
     _check_or(odds, row)
     assert odds.reason.count(OR_REASON) == 1
-    ratio = combine_support(parents, kind="derived", quantity="risk ratio", arm_ratio="rr")
+    ratio = combine_support(
+        parents, kind="derived", interval="wald", quantity="risk ratio", arm_ratio="rr"
+    )
     assert ratio == parents[0]
     for record in (odds, ratio):
         assert record.reason.count(CLUSTER_POPULATION) == 1

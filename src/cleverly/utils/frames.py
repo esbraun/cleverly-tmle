@@ -20,6 +20,7 @@ happens to produce.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -120,6 +121,27 @@ def frame_from_dict(
     """Build a native dataframe from columns, in ``backend`` or the default one."""
     namespace = __import__(resolve_backend(backend))
     return nw.from_dict(dict(data), backend=namespace).to_native()
+
+
+def columns_of(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[Any]]:
+    """The columns of row records, in the order that their keys first appear.
+
+    A missing value is null in a column that holds text, because polars refuses a list of text and
+    numbers, and ``nan`` in every other column.
+
+    Parameters
+    ----------
+    rows : sequence of mapping
+        One record per row. A record leaves out a key that does not apply to it.
+
+    Returns
+    -------
+    dict
+        One list per key, each as long as ``rows``.
+    """
+    keys = dict.fromkeys(key for row in rows for key in row)
+    text = {key for row in rows for key, value in row.items() if isinstance(value, str)}
+    return {key: [row.get(key, None if key in text else math.nan) for row in rows] for key in keys}
 
 
 def emit_frame(

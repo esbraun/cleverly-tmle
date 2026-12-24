@@ -1502,7 +1502,7 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own limit"
                 )
 
-        shares = {"label_supported", "inside_limit", "names_width"}
+        shares = {"label_supported", "inside_limit", "names_width", "early_horizon"}
         width = published.loc[published["property"].isin({"narrow_past_limit", *shares})]
         for row in width.itertuples():
             declared = study.properties()
@@ -1510,10 +1510,42 @@ class TestPublishedVerdicts:
                 expected = True
             elif row.property == "narrow_past_limit":
                 expected = row.se_ratio_ci_upper < declared.NARROW_CEILING[row.cell]
+            elif row.property in getattr(declared, "EVERY_FIT", ()):
+                expected = row.coverage == 1.0 and row.coverage_ci_lower >= declared.SHARE_FLOOR
             elif row.property == "names_width":
                 expected = row.coverage_ci_lower >= declared.EVERY_DRAW
             else:
                 expected = row.coverage_ci_lower >= declared.SHARE_FLOOR
+            assert bool(row.passed) is bool(expected), (
+                f"{row.property}/{row.cell} publishes passed={row.passed} against its own endpoint"
+            )
+
+        limit_levels = {
+            "default_level_coverage",
+            "upper_level_coverage",
+            "level_control",
+            "wide_level_control",
+        }
+        limits = published.loc[published["property"].isin(limit_levels)]
+        for row in limits.itertuples():
+            declared = study.properties()
+            floor, ceiling = declared.DEFAULT_BAND
+            if row.role == property_verdicts.DIAGNOSTIC_ROLE:
+                expected = True
+            elif row.property == "default_level_coverage":
+                expected = (
+                    row.coverage_ci_lower >= floor
+                    and row.coverage_ci_upper <= ceiling
+                    and row.refusal_rate_ci_upper < getattr(row, declared.REFUSAL_LIMIT)
+                    and row.in_scope_share_ci_lower >= declared.IN_SCOPE_FLOOR
+                    and row.level_gain_ci_lower > 0.0
+                )
+            elif row.property == "upper_level_coverage":
+                expected = row.coverage_ci_lower >= declared.UPPER_FLOOR
+            elif row.property == "level_control":
+                expected = row.coverage_ci_upper < floor
+            else:
+                expected = row.coverage_ci_lower > ceiling
             assert bool(row.passed) is bool(expected), (
                 f"{row.property}/{row.cell} publishes passed={row.passed} against its own endpoint"
             )
@@ -3189,6 +3221,13 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "label_supported",
         "inside_limit",
         "names_width",
+        "early_horizon",
+        # ``ovb-limit-default-level`` (X321): one-sided coverage of a limit at each level against
+        # its own band, floor or control side.  Checked row by row above.
+        "default_level_coverage",
+        "upper_level_coverage",
+        "level_control",
+        "wide_level_control",
         # ``mediation-static``: a robustness control read on its declared side, and the
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
@@ -3344,6 +3383,30 @@ SAME_DRAW_FAMILIES = {
         frozenset({"interval_calibration", "inside_limit", "label_supported"}),
         frozenset({"narrow_past_limit", "names_width"}),
         frozenset({"learned_rule_bias", "names_width"}),
+    ),
+    # Its sibling on events.
+    "in-sample-design-width-events": (
+        frozenset({"interval_calibration", "inside_limit", "label_supported"}),
+        frozenset({"narrow_past_limit", "names_width"}),
+    ),
+    # Its longitudinal sibling.
+    "in-sample-design-width-longitudinal": (
+        frozenset({"interval_calibration", "inside_limit"}),
+        frozenset({"interval_calibration", "inside_limit", "label_supported"}),
+        frozenset({"narrow_past_limit", "names_width"}),
+    ),
+    # ``ovb-limit-default-level`` (X321): four levels read off one fit's limit.  The claim is
+    # about the limit of that fit, and the paired clause of the 95% rows and the two controls
+    # compare levels on the same draws by design.
+    "ovb-limit-default-level": (
+        frozenset(
+            {
+                "default_level_coverage",
+                "upper_level_coverage",
+                "level_control",
+                "wide_level_control",
+            }
+        ),
     ),
     # ``known-mechanism-sample-weights`` (Fix-16): every cell of a size reads one draw stream,
     # the paired design of method-benchmarking.md, so each control's paired difference against
@@ -3555,6 +3618,9 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # ``in-sample-design-width``: the arm means at the limits, and two ridge penalties.
         "arm_means",
         "penalty_contrast",
+        # ``in-sample-design-width-longitudinal``: the narrow twins, and the levels at the limits.
+        "twin_ratio",
+        "levels",
         # X290: the heavy-tailed, sieve and stratified pairs of the near-floor dose study.
         "near_floor_reported",
     }

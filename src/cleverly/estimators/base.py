@@ -1510,7 +1510,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         # The ratio has a target of its own, which _target_checked reads next.
         parents = [before_target_check(item.support) for item in inputs]
         combined = combine_support(
-            parents, kind="derived", arm_ratio=kind if pair is not None else None
+            parents,
+            kind="derived",
+            interval="wald" if ratio.supplies_inference else "point",
+            arm_ratio=kind if pair is not None else None,
         )
         if ratio.support.label == "supported":
             # A rowless license on a shared helper cannot identify a fitted arm pair.

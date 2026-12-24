@@ -357,7 +357,7 @@ def test_the_labels_of_an_arm_do_not_move_the_measured_text() -> None:
 
 def test_an_estimate_with_no_plan_and_an_ambiguous_label_read_apart() -> None:
     result, estimand = record.read(panel_study.STUDY.slug, "SN1")
-    row = next(row for row in VERDICT_EVIDENCE if row.study[1:2] == ("refuter_size/SN1__placebo",))
+    row = next(row for row in VERDICT_EVIDENCE if row.cells[:1] == ("refuter_size/SN1__placebo",))
     measured = replace(fit_configuration(result, estimand), replicates=20, placebo_draw="markov")
     assert row.scope.mismatches(measured) == []
 
@@ -457,7 +457,7 @@ def test_an_unguarded_survival_fit_is_named_as_the_fit_it_is() -> None:
     for max_iter in (200, 100, 20):
         fit = fitted((), max_iter)
         assert fit.method == "LTMLE" and fit.procedure == measured.procedure
-        assert resolve("evalue_limit", "time_to_event", fit).licensed
+        assert resolve("evalue_limit", "time_to_event", replace(fit, level=0.95)).licensed
     loose = fitted((), 5)
     assert loose.procedure == "hazards by node, looser targeting"
     assert not resolve("evalue_limit", "time_to_event", loose).licensed

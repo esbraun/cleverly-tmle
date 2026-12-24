@@ -66,7 +66,7 @@ import math
 import numbers
 import warnings
 from abc import ABCMeta, abstractmethod
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from itertools import pairwise
@@ -88,6 +88,7 @@ from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked, fit_threads, in_fit, nested
+from .._design_width import RegressionWidth, longitudinal_advice
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -147,8 +148,12 @@ from .._support import (
     regimen_tilt_measures,
     replay_support,
     support_for,
+    under_width,
     with_score_condition,
+    with_width,
+    without_width,
 )
+from .._support_rows import DESIGN_WIDTH_LIMIT
 from .._typing import (
     BoolArray,
     CumulativeGBounds,
@@ -380,10 +385,12 @@ from ..utils.bounds import (
     policy_scale_refusal,
     resolve_cumulative_g_bounds,
 )
+from ..utils.frames import columns_of
 from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, phase, profile_phases
 from ._estimand_kinds import contrast_kind, level_kind, panel_design
 from ._fit_cache import in_fit_cache
+from ._node_widths import NodeWidths, WidthLog, logging_widths
 from ._target_descriptors import reported_targets
 from .baselines import (
     IPW_NORMALIZATIONS,
@@ -3351,10 +3358,12 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         from .._support_rows import RESTRICTED_CALIBRATIONS
 
         bootstrap = estimate.bootstrap
-        if estimate.support.label != "supported" and (
+        # Beneath the width of its regressions: a sum that only the width made experimental
+        # still needs evidence of its own.
+        if without_width(estimate.support).label != "supported" and (
             bootstrap is None
             or bootstrap.interval != "percentile"
-            or bootstrap.support.label != "supported"
+            or without_width(bootstrap.support).label != "supported"
         ):
             return estimate
 
@@ -3373,6 +3382,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         unit = (sign,) * (node - 1)
         coefficients = unit if versus is None else unit + (-sign,) * (node - 1)
 
+        @under_width
         def qualify(record: Support, interval: str) -> Support:
             if record.label != "supported":
                 return record
@@ -3510,6 +3520,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             linear_function(tuple(weights.values()), constant),
             cluster=self.data.cluster,
             own_target=own_target,
+            support_kind=support_kind,
         )
 
     def rmtl(
@@ -3785,15 +3796,18 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     cluster=self.data.cluster,
                     centring=self.data.weights if self.data.is_weighted else None,
                 )
+                own_status = inference_status(self.estimates, names)
                 totals.append(
                     (
                         regimen.label,
                         self._time_of(int(horizon)),
                         total,
                         float(np.sqrt(variance[0, 0])),
-                        inference_status(self.estimates, names),
+                        own_status,
                         combine_support(
-                            [self[name].support for name in names], kind="derived"
+                            [self[name].support for name in names],
+                            kind="derived",
+                            interval="wald" if supplies_inference(own_status) else "point",
                         ).label,
                     )
                 )
@@ -4283,9 +4297,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         for row, estimate in zip(rows, self.estimates.values(), strict=True):
             if "inference" in keys:
                 row.setdefault("inference", estimate.inference)
-        payload: dict[str, list[Any]] = {
-            key: [row.get(key, np.nan) for row in rows] for key in keys
-        }
+        payload = columns_of(rows)
         if self.data.time_grid is not None and (self.parameter_index or self.restricted_index):
             # A fit with a time grid reports each horizon's grid time beside its name, which
             # carries the node index; a stored restricted mean reports its restriction time.
@@ -5440,13 +5452,119 @@ def with_target_check(estimate: ParameterEstimate, target: Target | None) -> Par
     ParameterEstimate
         The estimate with its number, curve and intervals unchanged.
     """
-    interval: TargetInterval = "wald" if estimate.supplies_inference else "point"
-    if interval == "wald" and estimate.covariance_rule == "policy_weighted":
+    _, interval = _shown_kind(estimate)
+    if interval == "policy" and target is not None and target.regimens == ("natural",):
         # The option leaves the variance of the natural level at the influence curve's.
-        natural = target is not None and target.regimens == ("natural",)
-        interval = "wald" if natural else "policy"
+        interval = "wald"
     checked = replace(estimate, support=qualify_target(estimate.support, target, interval))
     return with_bootstrap_target_check(checked, target)
+
+
+def _shown_kind(estimate: ParameterEstimate) -> tuple[Kind, TargetInterval]:
+    """The kind of evidence a reported estimate needs, and the interval it shows."""
+    if not estimate.supplies_inference:
+        return "point", "point"
+    if estimate.covariance_rule == "policy_weighted":
+        return "wald_policy", "policy"
+    return ("wald" if estimate.reference_df is None else "wald_t"), "wald"
+
+
+@dataclass(frozen=True)
+class _FitWidths:
+    """The width of an in-sample fit's regressions, for the label of each estimate.
+
+    Parameters
+    ----------
+    widths : NodeWidths
+        What the fit functions reported.
+    contributors : mapping of str to tuple of RegimenFit
+        The fits behind each reported name.
+    row : str or None
+        The support row of the fit.
+    refits : bool
+        Whether the variance of the fit comes from refits.
+    advice : str
+        What to do about a wide regression.
+    """
+
+    widths: NodeWidths
+    contributors: Mapping[str, tuple[RegimenFit, ...]]
+    row: str | None
+    refits: bool
+    advice: str
+
+    def ratios(self, name: str) -> tuple[RegressionWidth, ...]:
+        """Every ratio past its limit that the estimate ``name`` reads."""
+        fits = self.contributors.get(name, ())
+        found = [
+            RegressionWidth(
+                role=item.role,
+                plan=item.plan,
+                cause=item.cause,
+                visit=item.visit,
+                horizon=fit.horizon,
+                shared=item.horizon is None,
+                columns=item.ratio.columns,
+                units=item.ratio.units,
+                unit=item.ratio.unit,
+                limit=item.ratio.limit,
+                lower_bound=item.lower_bound,
+                row=self.row,
+                refits=self.refits,
+                advice=self.advice,
+            )
+            for fit in fits
+            for item in self.widths.of((fit.regimen.label,), (fit.cause,), fit.horizon)
+        ]
+        if self.widths.unread is not None:
+            found.append(
+                RegressionWidth(
+                    role=None,
+                    plan=None,
+                    cause=None,
+                    visit=None,
+                    horizon=0,
+                    shared=True,
+                    columns=0,
+                    units=0.0,
+                    unit="plan_rows",
+                    limit=DESIGN_WIDTH_LIMIT,
+                    lower_bound=False,
+                    row=self.row,
+                    refits=self.refits,
+                    advice=self.advice,
+                    unread=self.widths.unread,
+                )
+            )
+        return tuple(dict.fromkeys(found))
+
+    def label(self, estimates: Mapping[str, ParameterEstimate]) -> dict[str, ParameterEstimate]:
+        """``estimates`` with the width of what each reads, the last step of every label.
+
+        The levels that a contrast records as its components take their own.
+        """
+
+        def labelled(estimate: ParameterEstimate) -> ParameterEstimate:
+            ratios = self.ratios(estimate.name)
+            if not ratios:
+                return estimate
+            summary = estimate.bootstrap
+            if summary is not None:
+                kind: Kind = "bootstrap_bca" if summary.interval == "bca" else "bootstrap"
+                support = with_width(summary.support, ratios, kind, summary.interval)
+                estimate = replace(estimate, bootstrap=replace(summary, support=support))
+            return replace(
+                estimate, support=with_width(estimate.support, ratios, *_shown_kind(estimate))
+            )
+
+        out = {}
+        for name, estimate in estimates.items():
+            estimate = labelled(estimate)
+            if estimate.components is not None:
+                first, second = estimate.components
+                estimate = replace(estimate, components=(labelled(first), labelled(second)))
+            out[name] = estimate
+        return out
 
 
 def with_bootstrap_target_check(
@@ -8352,8 +8470,15 @@ class _SequentialEstimator:
                 )
             handles.append(handle)
         outcomes = []
+        # Only a fit that records its support reads the width of its regressions, and only one
+        # that evaluates them on the rows that fitted them has any to read.
+        widths = (
+            WidthLog(prepared, plans, transformed=self._estimator == "sdr")
+            if classification is not None and draws[0][0].is_single
+            else None
+        )
         for index, (folds, seed) in enumerate(draws):
-            with _draw_frame(handles[index], folds, self) as kept:
+            with _draw_frame(handles[index], folds, self) as kept, logging_widths(widths):
                 outcome = self._fit_draw(
                     prepared,
                     draw_plans[index],
@@ -8541,6 +8666,26 @@ class _SequentialEstimator:
             )
             if unprojected is not None:
                 unprojected = _checked_targets(unprojected, targets)
+        fit_widths = None
+        if widths is not None:
+            fit_widths = _FitWidths(
+                widths.widths,
+                outcomes[0].reported.contributors,
+                row=None if row is None else row.id,
+                refits=(rw is not None and self.replicate_variance == "refit")
+                or (self.cluster_variance == "jackknife" and prepared.cluster is not None),
+                advice=longitudinal_advice(
+                    self._estimator,
+                    needs_bounds=prepared.family != "binomial"
+                    and (self.q_bounds is None or self._q_bounds_observed),
+                ),
+            )
+            estimates = fit_widths.label(estimates)
+            repeats = tuple(
+                replace(repeat, estimates=fit_widths.label(repeat.estimates)) for repeat in repeats
+            )
+            if unprojected is not None:
+                unprojected = fit_widths.label(unprojected)
         # The sparse-history label and the replicate and jackknife variances reach the report
         # alone, so no draw keeps a label the report lost.
         repeats = tuple(_following_report(repeat, estimates) for repeat in repeats)
@@ -8646,6 +8791,7 @@ class _SequentialEstimator:
                 g_bounds=bounds,
                 classification=classification,
                 status=status,
+                widths=fit_widths,
             )
         result = self._with_restricted(result)
         record_fit(classification, result, source=f"{type(self).__name__}.fit")
@@ -10495,6 +10641,7 @@ class _SequentialEstimator:
         g_bounds: tuple[float, float],
         classification: Classification | None,
         status: InferenceStatus,
+        widths: _FitWidths | None,
     ) -> LongitudinalResult:
         """Run the full-refit bootstrap and attach its intervals and band to ``result``.
 
@@ -10558,6 +10705,9 @@ class _SequentialEstimator:
                 for name, estimate in result.estimates.items()
             },
         )
+        if widths is not None:
+            # The regressions of the fit itself: no replicate reads a width.
+            result = replace(result, estimates=widths.label(result.estimates))
         # An estimate that adds the boundary-node supplement stays out of the bootstrap band:
         # every resample keeps its flagged node's one value, as for the multiplier band.
         banded = {
@@ -14792,7 +14942,9 @@ def _refit_bound(
         for row in {estimate.support.row for estimate in fitted.values()}
     }
     estimates = {
-        name: _with_support_of(replayed[name], source, reasons[source.support.row])
+        name: _with_support_of(
+            replayed[name], source, reasons[source.support.row], result.restricted_weights
+        )
         for name, source in fitted.items()
     }
     if result.n_repeats == 1:
@@ -14868,28 +15020,38 @@ def _replay_truncation(
 
 
 def _with_support_of(
-    replayed: ParameterEstimate, fitted: ParameterEstimate, truncation: str | None = None
+    replayed: ParameterEstimate,
+    fitted: ParameterEstimate,
+    truncation: str | None = None,
+    restricted: Container[str] = (),
 ) -> ParameterEstimate:
     """``replayed`` under ``fitted``'s support record, and its components under theirs.
 
     A replay is built outside the classified fit, so its estimates and the levels a contrast
     records as :attr:`~ParameterEstimate.components` carry no classification until they take
     the fitted estimate's, with the truncation sentence of the replayed bound
-    (:func:`~cleverly._support.replay_support`).
+    (:func:`~cleverly._support.replay_support`). ``restricted`` names the restricted means.
     """
+
+    def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
+        support = replay_support(source.support, truncation)
+        if support.width is not None:
+            # A replay can show an interval that the fit withheld, so the width is read for the
+            # interval of the replay. A restricted mean keeps its kind, which the interval does
+            # not show.
+            kind, interval = _shown_kind(own)
+            if source.name in restricted:
+                kind = support.width.kind
+            support = with_width(support, support.width.ratios, kind, interval)
+        return replace(own, support=support)
+
     components = replayed.components
     if components is not None and fitted.components is not None:
         components = (
-            replace(
-                components[0], support=replay_support(fitted.components[0].support, truncation)
-            ),
-            replace(
-                components[1], support=replay_support(fitted.components[1].support, truncation)
-            ),
+            taken(components[0], fitted.components[0]),
+            taken(components[1], fitted.components[1]),
         )
-    return replace(
-        replayed, support=replay_support(fitted.support, truncation), components=components
-    )
+    return replace(taken(replayed, fitted), components=components)
 
 
 def _exact_replay_equal(left: Any, right: Any) -> bool:

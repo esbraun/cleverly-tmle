@@ -2674,6 +2674,9 @@ REPEATED_REGIMENS: dict[str, str] = {
 
 #: The bracketed half of a longitudinal estimand key.
 REGIMENS: dict[str, str] = {
+    # ``in-sample-design-width-longitudinal`` (X237).
+    "treated": "treat at every visit",
+    "untreated": "treat at no visit",
     "arm0": "assign arm 0 at baseline and hold it",
     "arm1": "assign arm 1 at baseline and hold it",
     "arm2": "assign arm 2 at baseline and hold it",
@@ -9500,6 +9503,296 @@ STUDY_CELLS.update(
     }
 )
 
+#: ``in-sample-design-width-longitudinal`` (X237 part B): each design of
+#: ``tests/studies/_design_width_longitudinal_law.py``, which this module cannot import;
+#: ``tests/unit/test_in_sample_design_width_longitudinal_design.py`` pins the names.  A count of
+#: columns is that of the last regression, which the governing limit reads.
+_LW_SLUG = "in-sample-design-width-longitudinal"
+_LW_RARE = "a rare event over four visits, one treatment held, hazard models"
+_LW_UNEVEN = "`LTMLE` with very uneven risks, two visits"
+_LW_AT_LIMIT = {
+    "ltmle_4k": "`LTMLE`, two visits, 18 columns on 4,000 people",
+    "ltmle_16k": "`LTMLE`, two visits, 76 columns on 16,000 people",
+    "confounded_4k": (
+        "`LTMLE` under confounding with later covariates, two visits, 19 columns on 4,000 people"
+    ),
+    "confounded_16k": (
+        "`LTMLE` under confounding with later covariates, three visits, 39 columns on 16,000 people"
+    ),
+    "censored_4k": (
+        "`LTMLE` under confounding and dropout, two visits, 15 columns on 4,000 people"
+    ),
+    "bounded_4k": (
+        "`LTMLE` of an outcome between 0 and 1 under confounding, two visits, 19 columns on 4,000 "
+        "people"
+    ),
+    "sdr_4k": "`SDR` under confounding, two visits, 19 columns on 4,000 people",
+    "sdr_16k": "`SDR` under confounding, three visits, 39 columns on 16,000 people",
+    "ipsi_2k": "`IPSI` at three times the odds of treatment, two visits, 40 columns on 2,000 people",
+    "policies_2k": "`LTMLE` of two stochastic plans, two visits, 40 columns on 2,000 people",
+    "means_held_4k": (
+        "survival by iterated means over four visits, one treatment held, 9 columns on 4,000 people"
+    ),
+    "means_each_8k": (
+        "survival by iterated means over three visits, a treatment at each, 5 columns on 8,000 "
+        "people"
+    ),
+    "hazard_held_2k": (
+        "survival by hazard models over four visits, one treatment held, iterative targeting, "
+        "9 columns on 2,000 people"
+    ),
+    "one_step_held_2k": (
+        "survival by hazard models over four visits, one treatment held, one-step targeting, "
+        "9 columns on 2,000 people"
+    ),
+    "hazard_each_4k": (
+        "survival by hazard models over three visits, a treatment at each, 30 columns on 4,000 "
+        "people"
+    ),
+    "continuation_8k": (
+        "survival by hazard models with later covariates, three visits, 13 columns on 8,000 people"
+    ),
+    "pooled_2k": (
+        "survival by one hazard model pooled over four visits, 30 columns on 2,000 people"
+    ),
+    "weighted_5k": "`LTMLE` with sampling weights, two visits, 18 columns on 5,000 people",
+    "by_row_100": (
+        "`LTMLE` on 100 clusters of 40 people, treatment randomized by person, 18 columns"
+    ),
+    "whole_1900": "`LTMLE` on 1,900 clusters of 5 people treated whole, 8 columns",
+    "msm_4k": (
+        "a working model of the number of treated visits, two visits, 18 columns on 4,000 people"
+    ),
+    "gcomp_2k": "`SequentialGComputation`, two visits, 8 columns on 2,000 people",
+    "gformula_2k": "`ParametricGFormula`, two visits, 40 columns on 2,000 people",
+    "narrow_2k": "`LTMLE`, two visits, 3 columns on 2,000 people",
+    "rare_hazard_10k": f"{_LW_RARE}, 5 columns on 10,000 people",
+    "uneven_8k": f"{_LW_UNEVEN}, 6 columns on 8,000 people",
+    "products_8k": (
+        "`LTMLE` of two stochastic plans with every product of two columns, 36 columns within "
+        "each combination of treatments, on 8,000 people"
+    ),
+    "shift_2k": "`LTMLE` of a shifted dose, two visits, 40 columns on 2,000 people",
+    "competing_4k": (
+        "two competing causes by hazard models over three visits, one treatment held, 13 columns "
+        "on 4,000 people"
+    ),
+    "closing_240": (
+        "`LTMLE` on 240 clusters of 40 people, half of which close before the last visit, 2 columns"
+    ),
+    "steep_2k": (
+        "`LTMLE` with risks spread over the whole range, two visits, 8 columns on 2,000 people"
+    ),
+    "stratum_16k": (
+        "`LTMLE` with the risk and the largest weights in one small group, two visits, 8 columns "
+        "on 16,000 people"
+    ),
+    "early_node_9k": (
+        "`LTMLE` with squares and products in the first visit's model, 14 columns there, on 9,000 "
+        "people"
+    ),
+    "gformula_marker_8k": (
+        "`ParametricGFormula` with a rare covariate that raises a rare risk, two visits, "
+        "10 columns on 8,000 people"
+    ),
+}
+_LW_PAST = {
+    "ltmle_fifth": "`LTMLE`, two visits, 100 columns on 2,000 people",
+    "ltmle_three_fifth": "`LTMLE`, three visits, 100 columns on 4,000 people",
+    "ltmle_audit": (
+        "`LTMLE` of an outcome between 0 and 1, two visits, 200 columns on 2,000 people"
+    ),
+    "sdr_fifth": "`SDR`, two visits, 100 columns on 2,000 people",
+    "hazard_each_quarter": (
+        "survival by hazard models over three visits, a treatment at each, 103 columns on 1,000 "
+        "people"
+    ),
+    "hazard_held_quarter": (
+        "survival by hazard models over four visits, one treatment held, 86 columns on 1,000 people"
+    ),
+    "whole_200": "`LTMLE` on 200 clusters of 20 people treated whole, 8 columns",
+    "closing_200": (
+        "`LTMLE` on 200 clusters of 40 people, half of which close before the last visit, "
+        "20 columns"
+    ),
+    "rare_hazard_wide": f"{_LW_RARE}, 65 columns on 3,500 people",
+    "uneven_wide": f"{_LW_UNEVEN}, 80 columns on 8,000 people",
+}
+_LW_PERSISTENT = (
+    "`LTMLE` with a small group that nearly always has the event, two visits, 14 columns on 8,000 "
+    "people"
+)
+#: The designs that are read beside a twin, with the twin's columns.
+_LW_TWINS = {
+    "confounded_4k": 2,
+    "sdr_16k": 3,
+    "policies_2k": 4,
+    "hazard_held_2k": 2,
+    "weighted_5k": 1,
+    "whole_1900": 1,
+    "rare_hazard_10k": 2,
+    "uneven_8k": 1,
+    "steep_2k": 1,
+    "stratum_16k": 1,
+}
+PROPERTIES.update(
+    {
+        "early_horizon": "a fit too wide at its last visit names no width at its first",
+        "twin_ratio": "the same design at a few columns, whose SE ratio divides the wide one's",
+        "levels": "the intervals of the mean under one plan at the width limits, reported",
+    }
+)
+STUDY_SCENARIOS[(_LW_SLUG, "confounded_4k")] = _LW_AT_LIMIT["confounded_4k"]
+STUDY_CELLS.update(
+    {
+        **{
+            (_LW_SLUG, "interval_calibration", f"{name}__correctly_specified"): (
+                f"{words}: the interval of the effect",
+                "SE ratio and coverage intervals both inside their calibration bands, and the "
+                "standardized bias inside +-0.25",
+            )
+            for name, words in _LW_AT_LIMIT.items()
+        },
+        **{
+            (_LW_SLUG, "narrow_past_limit", name): (
+                f"{words}: the interval of the effect",
+                "the SE-ratio interval must end below "
+                + ("0.80" if name == "ltmle_audit" else "0.95"),
+            )
+            for name, words in _LW_PAST.items()
+        },
+        **{
+            (_LW_SLUG, "inside_limit", name): (
+                f"{words}: the share of draws whose label finds the width inside its limit",
+                _DW_SHARE,
+            )
+            for name, words in _LW_AT_LIMIT.items()
+        },
+        **{
+            (_LW_SLUG, "label_supported", name): (
+                f"{_LW_AT_LIMIT[name]}: the share of draws whose interval reads `supported`",
+                _DW_SHARE,
+            )
+            for name in ("censored_4k", "means_held_4k", "hazard_each_4k", "continuation_8k")
+        },
+        **{
+            (_LW_SLUG, "names_width", name): (
+                f"{words}: the share of draws whose label names the width",
+                "every completed fit, and " + _DW_SHARE,
+            )
+            for name, words in _LW_PAST.items()
+        },
+        (_LW_SLUG, "early_horizon", "early_horizon_4k"): (
+            "survival by iterated means over four visits, one treatment held, 20 columns on 4,000 "
+            "people: the share of draws whose label names no width at the first visit and names the "
+            "width at the last",
+            "every completed fit, and " + _DW_SHARE,
+        ),
+        **{
+            (_LW_SLUG, "twin_ratio", f"{name}_twin"): (
+                f"the law and size of `{name}` at {count} column{'s' * (count > 1)}: the interval "
+                "of the effect",
+                _DW_NONE,
+            )
+            for name, count in _LW_TWINS.items()
+        },
+        (_LW_SLUG, "twin_ratio", "persistent_8k"): (
+            f"{_LW_PERSISTENT}: the interval of the effect",
+            _DW_NONE,
+        ),
+        (_LW_SLUG, "twin_ratio", "persistent_8k_twin"): (
+            "the law and size of `persistent_8k` at 2 columns: the interval of the effect",
+            _DW_NONE,
+        ),
+        **{
+            (_LW_SLUG, "levels", name): (
+                f"{words}: the interval of the mean under the plan of interest",
+                _DW_NONE,
+            )
+            for name, words in _LW_AT_LIMIT.items()
+        },
+    }
+)
+
+#: ``in-sample-design-width-events`` (X237 part B): each design of
+#: ``tests/studies/_design_width_events_law.py``, which this module cannot import;
+#: ``tests/unit/test_in_sample_design_width_events_design.py`` pins the names.
+_EW_SLUG = "in-sample-design-width-events"
+_EW_UNEVEN = "a correct logistic regression of an outcome with very uneven risks"
+_EW_AT_LIMIT = {
+    "uneven_4k": f"{_EW_UNEVEN}, 16 columns on 4,000 rows with about 239 events",
+    "rare_4k": (
+        "a correct logistic regression of a rare outcome, 5 columns on 4,000 rows with about 86 "
+        "events"
+    ),
+    "by_arm_8k": (
+        f"{_EW_UNEVEN} within each arm, 13 columns on 8,000 rows with about 209 events in the "
+        "arm that has fewer"
+    ),
+    "weighted_4k": (
+        f"{_EW_UNEVEN} with sampling weights, 12 columns on 4,000 rows with about 192 effective "
+        "events"
+    ),
+}
+_EW_PAST = {
+    "uneven_wide": f"{_EW_UNEVEN}, 80 columns on 4,000 rows with about 239 events",
+    "rare_wide": (
+        "a correct logistic regression of a rare outcome, 80 columns on 4,000 rows with about 86 "
+        "events"
+    ),
+}
+STUDY_SCENARIOS[(_EW_SLUG, "uneven_4k")] = (
+    f"{_EW_AT_LIMIT['uneven_4k']}, treatment randomized to half the rows"
+)
+STUDY_CELLS.update(
+    {
+        **{
+            (_EW_SLUG, "interval_calibration", f"{name}__correctly_specified"): (
+                f"{words}: the ATE interval",
+                "SE ratio and coverage intervals both inside their calibration bands, and the "
+                "standardized bias inside +-0.25",
+            )
+            for name, words in _EW_AT_LIMIT.items()
+        },
+        **{
+            (_EW_SLUG, "narrow_past_limit", name): (
+                f"{words}: the ATE interval",
+                "the SE-ratio interval must end below 0.98",
+            )
+            for name, words in _EW_PAST.items()
+        },
+        **{
+            (_EW_SLUG, "label_supported", name): (
+                f"{words}: the share of draws whose ATE interval reads `supported`",
+                _DW_SHARE,
+            )
+            for name, words in _EW_AT_LIMIT.items()
+        },
+        **{
+            (_EW_SLUG, "inside_limit", name): (
+                f"{words}: the share of draws whose label finds the width inside its limit",
+                _DW_SHARE,
+            )
+            for name, words in _EW_AT_LIMIT.items()
+        },
+        **{
+            (_EW_SLUG, "names_width", name): (
+                f"{words}: the share of draws whose label names the width",
+                "every completed fit, and " + _DW_SHARE,
+            )
+            for name, words in _EW_PAST.items()
+        },
+        **{
+            (_EW_SLUG, "arm_means", f"{name}__{mean}"): (
+                f"{words}: the interval of the arm-{mean[2]} mean",
+                _DW_NONE,
+            )
+            for name, words in _EW_AT_LIMIT.items()
+            for mean in ("ey1", "ey0")
+        },
+    }
+)
+
 #: ``projection-methods`` (P1 PR 3): the DR-TMLE projection and the per-arm outcome-adaptive
 #: C-TMLE projection on law P, in sample.  The groups and cell names are those of
 #: ``tests/studies/projection_methods.py``, which this module cannot import;
@@ -15685,6 +15978,110 @@ def _lr_ovb_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 
 STUDY_CELLS.update(_lr_ovb_cells())
+
+
+# --------------------------------------------- omitted-variable limits at the default level
+#: ``ovb-limit-default-level``: the one-sided limits of ``ovb-limit-coverage`` and of the gated
+#: cells of ``learned-rule-ovb-limits``, at the level the package reports by default, at the
+#: default strengths and at the strengths of those two studies. Mirrored from
+#: ``tests.studies.ovb_limit_default_level``, which this module cannot import.
+_DL_SLUG = "ovb-limit-default-level"
+_DL_STRENGTHS = {
+    "default": "at the default strengths, cf_y 0.03, cf_d 0.03, rho 1",
+    "measured": _LR_OVB_STRENGTH,
+}
+_DL_DIAGNOSTIC = "cde_z1"
+#: Each bound end, ``<cell>_<parameter>_<end>``, to its words without a strength.
+_DL_ENDS = {
+    **{
+        f"{cell}_{row}": words.removesuffix(f", {_SG_STRENGTH}")
+        for row, (cell, words) in _SG_OVB_ROWS.items()
+    },
+    **{
+        f"{cell}_{label}_{end}": _lr_ovb_end(label, end)
+        for cell, labels in _LR_OVB_CELLS.items()
+        if cell not in _LR_OVB_REPORTING
+        for label in labels
+        for end in ("lower", "upper")
+    },
+}
+_DL_NO_VERDICT = (
+    "reported with no verdict: the package marks this estimate's interval experimental on almost "
+    "every draw"
+)
+IMPLEMENTATIONS["cleverly-ovb-limit-default-level"] = (
+    "`cleverly` omitted-variable bound limits at the default strengths"
+)
+STUDY_SCENARIOS.update(
+    {(_DL_SLUG, cell): STUDY_SCENARIOS[_SG_OVB, cell] for cell in ("O1", "O2", "O3", "O4", "O5")}
+    | {
+        (_DL_SLUG, cell): words
+        for cell, words in _LR_OVB_SCENARIOS.items()
+        if cell in _LR_OVB_CELLS and cell not in _LR_OVB_REPORTING and cell != "S5"
+    }
+)
+STUDY_ESTIMANDS.update(
+    {
+        (_DL_SLUG, end.split("_", 1)[1]): f"{words}, {_DL_STRENGTHS['default']}"
+        for end, words in _DL_ENDS.items()
+        if not end.startswith("S5_") and _DL_DIAGNOSTIC not in end
+    }
+)
+PROPERTIES.update(
+    {
+        "default_level_coverage": (
+            "the one-sided 95% limits, the level the package reports by default, cover their target"
+        ),
+        "upper_level_coverage": "the one-sided 97.5% limits cover their target",
+        "level_control": "the coverage gates fail a limit whose level is too low",
+        "wide_level_control": "the coverage band fails a limit whose level is too high",
+    }
+)
+
+
+def _dl_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Every property cell of ``ovb-limit-default-level``, keyed as ``STUDY_CELLS`` is."""
+    positive = {
+        "default_level_coverage": (
+            "the reported 95% limit",
+            "one-sided coverage interval inside 0.92 to 0.98, the refusal rate's upper end below "
+            "0.12 in S5 and 0.015 elsewhere, at least 0.90 of the draws in the scope of the "
+            "registry row, and a 97.5% limit that covers more often on the same draws",
+        ),
+        "upper_level_coverage": (
+            "the reported 97.5% limit",
+            "one-sided coverage interval with its lower end at or above 0.955",
+        ),
+    }
+    control = {
+        "level_control": (
+            "the limit read at the level 0.85",
+            "one-sided coverage interval must fall below 0.92",
+        ),
+        "wide_level_control": (
+            "the limit read at the level 0.995",
+            "one-sided coverage interval must fall above 0.98",
+        ),
+    }
+    table = {}
+    for end, words in _DL_ENDS.items():
+        diagnostic = _DL_DIAGNOSTIC in end
+        for family, (read, rule) in positive.items():
+            for strength, at in _DL_STRENGTHS.items():
+                table[(_DL_SLUG, family, f"{end}__{strength}")] = (
+                    f"{words}, {at}: {read}",
+                    _DL_NO_VERDICT if diagnostic else rule,
+                )
+        for family, (read, rule) in control.items():
+            if not diagnostic:
+                table[(_DL_SLUG, family, f"{end}__measured")] = (
+                    f"{words}, {_DL_STRENGTHS['measured']}: {read}",
+                    rule,
+                )
+    return table
+
+
+STUDY_CELLS.update(_dl_cells())
 
 
 # ------------------------------------------------------------------ R1: riesz_tmle studies

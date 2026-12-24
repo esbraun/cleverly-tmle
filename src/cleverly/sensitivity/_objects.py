@@ -19,7 +19,7 @@ from ..utils.frames import emit_frame
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
-    from ..validation._interpretation import Resolution, StudiedTilts
+    from ..validation._interpretation import LimitCauses, Resolution, StudiedTilts
     from ._mechanism_stack import MechanismRefusal
 
 __all__ = ["MissingnessTilt", "RobustnessValue", "SensitivityContour"]
@@ -60,6 +60,9 @@ class RobustnessValue(dict[str, Any]):
         The value the strengths are measured against.
     refusal : MechanismRefusal or None
         Why the limit value is withheld, when an estimator rule withholds it.
+    causes : LimitCauses or None
+        Why the limit value is descriptive, as the summary and the assessment name it. ``None``
+        when it is licensed, withheld or not assessed.
     """
 
     estimand: str
@@ -68,6 +71,7 @@ class RobustnessValue(dict[str, Any]):
     level: float
     null_hypothesis: float
     refusal: MechanismRefusal | None
+    causes: LimitCauses | None
 
     def __init__(
         self,
@@ -79,6 +83,7 @@ class RobustnessValue(dict[str, Any]):
         level: float,
         null_hypothesis: float,
         refusal: MechanismRefusal | None = None,
+        causes: LimitCauses | None = None,
     ) -> None:
         super().__init__(values)
         self.estimand = estimand
@@ -87,6 +92,7 @@ class RobustnessValue(dict[str, Any]):
         self.level = float(level)
         self.null_hypothesis = float(null_hypothesis)
         self.refusal = refusal
+        self.causes = causes
 
     def __reduce__(self) -> tuple[Any, ...]:
         context = {
@@ -96,6 +102,7 @@ class RobustnessValue(dict[str, Any]):
             "level": self.level,
             "null_hypothesis": self.null_hypothesis,
             "refusal": self.refusal,
+            "causes": self.causes,
         }
         return (_rebuild_robustness, (dict(self), context))
 
