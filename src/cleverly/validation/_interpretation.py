@@ -3785,26 +3785,26 @@ def _reads_supported(support: Any) -> bool:
     return getattr(support, "label", None) == "supported"
 
 
-#: The designs past the limit on events that ``missingness-tilt-inference`` ran and passed at every
-#: measured gamma, by whether the fit reads weights: the columns of the outcome model within an arm,
-#: and the fewest effective events, or non-events, of an arm. Of its 8,400 draws of 1,000 rows,
-#: 99.5% hold as many. The events are the largest of a fit's ratios to their limits, so on such a
-#: fit no other count of the model is past its limit by more than the events are.
-_TILT_STUDIED_EVENTS: Final[Mapping[bool, tuple[int, float]]] = {False: (3, 34.0), True: (3, 27.0)}
+#: The design past the limit on events that ``missingness-tilt-inference`` ran and passed at every
+#: measured gamma: the columns of the outcome model within an arm, and the fewest effective events,
+#: or non-events, of an arm. At least 99.5% of its 8,400 unweighted draws of 1,000 rows hold as
+#: many. A weighted fit takes the same floor. No other ratio of the study's model is past a limit,
+#: so a fit with a second one is not answered.
+_TILT_STUDIED_EVENTS: Final[tuple[int, float]] = (3, 34.0)
 
 
-def _tilt_width(support: Any, rule: str) -> TiltWidth | None:
+def _tilt_width(support: Any) -> TiltWidth | None:
     """How a support label states an outcome model past the width limit, if it does.
 
     A label that could not be read leaves the width unchecked. A width that the study of the
-    tilt ran for ``rule`` counts as inside.
+    tilt ran counts as inside.
     """
     reason = getattr(support, "reason", None)
     if not isinstance(reason, str) or states_unread_width(reason):
         return "unread"
     if not states_wide_design(reason):
         return None
-    most, fewest = _TILT_STUDIED_EVENTS[rule.endswith("+weighted")]
+    most, fewest = _TILT_STUDIED_EVENTS
     ran = wide_arm_events(reason)
     if ran is not None and all(columns <= most and events >= fewest for columns, events in ran):
         return None
@@ -3846,7 +3846,7 @@ def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
     row = reading.evidence
     if not reading.licensed or row is None or row.scope.tilts is None:
         return reading
-    width = _tilt_width(support, row.rule)
+    width = _tilt_width(support)
     if width is not None:
         clause = TILT_WIDTH_CLAUSES[width]
         text = f"{clause[0].upper()}{clause[1:]}, so this interval is descriptive."
@@ -4005,7 +4005,7 @@ def studied_tilts(
                 gammas=None if tilts is None else tuple(sorted(tilts)),
                 levels=None if levels is None else tuple(sorted(levels)),
                 supported=_reads_supported(support),
-                width=_tilt_width(support, rule),
+                width=_tilt_width(support),
             )
     return None
 

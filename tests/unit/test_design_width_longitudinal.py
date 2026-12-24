@@ -1179,6 +1179,9 @@ class TestSurfaces:
         replayed = _refit_bound(fit, fit.repeats[0], fit.config.g_bounds).estimates
         for name, estimate in replayed.items():
             assert estimate.support.width == fit.estimates[name].support.width
+        loose = _refit_bound(fit, fit.repeats[0], (0.05, 1.0)).estimates
+        for name in means:
+            assert loose[name].support.width.kind == "restricted_mean_difference"  # type: ignore[union-attr]
         curve = fit.diagnostics.truncation_curve(bounds=[fit.config.g_bounds, (0.05, 1.0)])
         assert len(curve)
 

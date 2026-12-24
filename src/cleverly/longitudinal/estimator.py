@@ -384,6 +384,7 @@ from ..utils.bounds import (
     policy_scale_refusal,
     resolve_cumulative_g_bounds,
 )
+from ..utils.frames import columns_of
 from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, phase, profile_phases
 from ._estimand_kinds import contrast_kind, level_kind, panel_design
@@ -4295,12 +4296,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         for row, estimate in zip(rows, self.estimates.values(), strict=True):
             if "inference" in keys:
                 row.setdefault("inference", estimate.inference)
-        # A text column, such as the reason of the experimental rows alone, takes null for a missing
-        # value, because polars refuses a column of text and numbers.
-        text = {key for row in rows for key, value in row.items() if isinstance(value, str)}
-        payload: dict[str, list[Any]] = {
-            key: [row.get(key, None if key in text else np.nan) for row in rows] for key in keys
-        }
+        payload = columns_of(rows)
         if self.data.time_grid is not None and (self.parameter_index or self.restricted_index):
             # A fit with a time grid reports each horizon's grid time beside its name, which
             # carries the node index; a stored restricted mean reports its restriction time.

@@ -204,6 +204,8 @@ class DesignWidth:
         The error that kept the width from being read, or ``None``.
     learned : bool, default False
         Whether the fit scores a rule that it learned on the same rows.
+    others : bool, default False
+        Whether another ratio of the regression is past its limit too.
     """
 
     columns: int
@@ -216,6 +218,7 @@ class DesignWidth:
     needs_bounds: bool = False
     unread: str | None = None
     learned: bool = False
+    others: bool = False
 
     @property
     def ratio(self) -> float:
@@ -976,6 +979,7 @@ def _read_width(estimator: Any, data: Any, row: str | None, *, learned: bool) ->
         studied.get(governing.unit),
         past=bool(open_ratios) and governing.excess > 1.0 + _TOLERANCE,
         lower_bound=design.lower_bound,
+        others=sum(item.excess > 1.0 + _TOLERANCE for item in open_ratios) > 1,
     )
 
 
@@ -1001,6 +1005,9 @@ _ROLE_WORDS: Final[dict[Role, str]] = {
 _WIDE_NODE: Final[re.Pattern[str]] = re.compile(
     rf"(?:At visit \d+|Over all visits) the (?:{'|'.join(_ROLE_WORDS.values())}) .*?fits "
 )
+
+#: Said beside a count of events when a second ratio of the model is past its limit.
+_ANOTHER_RATIO: Final[str] = "Another count of the model is past its limit too."
 
 #: The point sentence whose governing ratio counts the events of one arm.
 _WIDE_ARM_EVENTS: Final[re.Pattern[str]] = re.compile(
@@ -1031,7 +1038,7 @@ def states_wide_design(reason: str) -> bool:
 
 
 def wide_arm_events(reason: str) -> tuple[tuple[int, float], ...] | None:
-    """The columns and events of each width sentence that counts events within an arm.
+    """The columns and events of each width sentence whose one ratio past its limit is an arm's.
 
     Parameters
     ----------
@@ -1042,11 +1049,13 @@ def wide_arm_events(reason: str) -> tuple[tuple[int, float], ...] | None:
     -------
     tuple of tuple of int and float, or None
         The columns of one arm and the effective events of the arm with the fewest, as printed.
-        ``None`` when the reason holds no width sentence, or one of another unit or of a width
-        that is only a lower bound.
+        ``None`` when the reason holds no width sentence, or one of another unit, of a second
+        ratio past its limit or of a width that is only a lower bound.
     """
     found = _WIDE_ARM_EVENTS.findall(reason)
-    if not found or len(found) != reason.count(f"{_WIDE_OPENING} ") or _WIDE_NODE.search(reason):
+    if not found or len(found) != reason.count(f"{_WIDE_OPENING} "):
+        return None
+    if _ANOTHER_RATIO in reason or _WIDE_NODE.search(reason):
         return None
     return tuple(
         (int(columns.replace(",", "")), float(events.replace(",", ""))) for columns, events in found
@@ -1179,6 +1188,8 @@ def design_width_reason(classification: Classification, kind: Kind) -> str | Non
     options = dict(classification.key.options)
     refit = kind in _REFIT_KINDS or options.get("replicate_variance") == "refit"
     if events:
+        if width.others:
+            advice = f"{_ANOTHER_RATIO} {advice}"
         extent = f"This label needs at least {1.0 / (scale * width.limit):g} events per column"
         beyond = (
             ""

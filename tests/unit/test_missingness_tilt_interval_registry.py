@@ -30,6 +30,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
 import cleverly.validation._interpretation as interpretation
+from cleverly import _design_width
 from cleverly._support import Support
 from cleverly.sensitivity.missingness import (
     DEFAULT_TILT_GRID,
@@ -337,51 +338,74 @@ def test_the_width_of_an_in_sample_outcome_model_withdraws_every_gamma(width: st
 
 def test_dropping_the_width_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation control: without the width, the label's rule alone licenses the measured gammas."""
-    monkeypatch.setattr(interpretation, "_tilt_width", lambda support, rule: None)
+    monkeypatch.setattr(interpretation, "_tilt_width", lambda support: None)
     gammas = (*BETWEEN, *study.GAMMAS)
     assert _descriptive_gammas(_width_fit("wide"), gammas) == set(BETWEEN)
 
 
-@pytest.mark.parametrize("weighted", [False, True])
-def test_the_study_ran_the_events_that_keep_the_licence(weighted: bool) -> None:
+def test_the_study_ran_the_events_that_keep_the_licence() -> None:
     """At least 99% of 2,000 of its draws hold the fewest events, and some are past the limit."""
-    columns, fewest = interpretation._TILT_STUDIED_EVENTS[weighted]
-    scenario = study.WEIGHTED if weighted else study.IN_SAMPLE
+    columns, fewest = interpretation._TILT_STUDIED_EVENTS
     counts = []
     for replicate in range(2_000):
-        frame = study.draw_scenario(scenario, study.PRIMARY_N, replicate)[0]
-        weights = frame["wt"] if weighted else pd.Series(1.0, index=frame.index)
-        groups = weights[frame["Y"].notna()].groupby([frame["A"], frame["Y"]])
-        counts.append(min(part.sum() ** 2 / (part**2).sum() for _, part in groups))
+        frame = study.draw_scenario(study.IN_SAMPLE, study.PRIMARY_N, replicate)[0]
+        counts.append(frame[frame["Y"].notna()].groupby(["A", "Y"]).size().min())
     held = np.asarray(counts)
     assert np.mean(held >= fewest) >= 0.99
-    assert np.mean(held < 12.5 * columns) > 0.005
+    assert 0.005 < np.mean(held < 12.5 * columns) < 0.03
 
 
-@pytest.mark.parametrize(
-    ("rule", "columns", "events", "expected"),
-    [
-        ("contrast", 3, "34", None),
-        ("contrast", 3, "33.9", "wide"),
-        ("contrast", 4, "40", "wide"),
-        ("contrast+weighted", 3, "27", None),
-        ("contrast+weighted", 3, "26.9", "wide"),
-    ],
-)
-def test_the_studied_events_answer_no_wider_fit(
-    rule: str, columns: int, events: str, expected: str | None
-) -> None:
-    text = (
+def _arm_events_text(columns: int, events: str) -> str:
+    return (
         f"The outcome model fits {columns} columns to {events} effective events, or non-events if "
         "fewer, in the treatment group with the fewest (0.1 per event)."
     )
-    record = Support("experimental", text)
-    assert interpretation._tilt_width(record, rule) == expected
+
+
+@pytest.mark.parametrize(
+    ("columns", "events", "expected"),
+    [(3, "34", None), (3, "33.9", "wide"), (4, "40", "wide")],
+)
+def test_the_studied_events_answer_no_wider_fit(
+    columns: int, events: str, expected: str | None
+) -> None:
+    text = _arm_events_text(columns, events)
+    assert interpretation._tilt_width(Support("experimental", text)) == expected
     # A sentence on another unit beside it is not answered, nor is a lower bound.
     other = "The outcome model fits 3 columns to 100 effective rows."
-    assert interpretation._tilt_width(Support("experimental", f"{text} {other}"), rule) == "wide"
+    assert interpretation._tilt_width(Support("experimental", f"{text} {other}")) == "wide"
     least = text.replace("fits ", "fits at least ")
-    assert interpretation._tilt_width(Support("experimental", least), rule) == "wide"
+    assert interpretation._tilt_width(Support("experimental", least)) == "wide"
+
+
+def test_a_second_ratio_past_its_limit_withdraws_the_licence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The label names the largest excess alone, so it says when another ratio is past too."""
+    frame = study.draw_scenario(study.LADDER, 1000, 0)[0]
+    own = _design_width.design_columns
+
+    def fit() -> Any:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return study.fit(frame, study.LADDER)
+
+    alone = fit()
+    reason = alone["ate"].support.reason
+    assert "to 37 effective events" in reason and "Another count" not in reason
+    assert missingness_tilt(alone, study.GAMMAS).descriptive == ()
+    # The same columns within an arm, and more over the whole model than its events allow.
+    pooled = int(frame["Y"].dropna().value_counts().min() / 12.5) + 1
+    monkeypatch.setattr(
+        _design_width,
+        "design_columns",
+        lambda *args, **kwargs: replace(own(*args, **kwargs), total=pooled),
+    )
+    wide = fit()
+    reason = wide["ate"].support.reason
+    assert "to 37 effective events" in reason
+    assert "Another count of the model is past its limit too." in reason
+    assert missingness_tilt(wide, study.GAMMAS).descriptive == _pairs(wide, study.GAMMAS)
 
 
 def test_the_width_withdraws_a_fit_with_another_reason_too() -> None:
