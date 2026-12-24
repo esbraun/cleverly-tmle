@@ -182,6 +182,13 @@ def solve_treatment(
     iterations = 0
     if has_subnormal_weight(weights):
         raise TreatmentFailure("subnormal treatment weight", "design")
+    try:
+        mass = math.fsum(weights)
+    except OverflowError as exc:
+        raise TreatmentFailure("nonfinite treatment mass", "design") from exc
+    threshold = tol * min(n, mass) / n
+    if not math.isfinite(threshold):
+        raise TreatmentFailure("nonfinite treatment score tolerance", "design")
     active = weights > 0
     for j, indicator in enumerate(indicators):
         a = response if propensity.ndim == 1 else (response == indicator).astype(float)
@@ -210,6 +217,20 @@ def solve_treatment(
             score[j], scale[j] = mechanism_score(a, p[:, j], masked, weights)
         if not all(np.isfinite(x[j]).all() for x in (initial, score, scale)):
             raise TreatmentFailure("nonfinite treatment score", "score", indicator=indicator)
+        # Strided summation can differ from the local reduction even for an
+        # exact root. Check the actual reported means before consumption.
+        misses = np.flatnonzero(np.abs(score[j]) > threshold)
+        if misses.size:
+            column = int(misses[0])
+            raise TreatmentFailure(
+                "assembled treatment score exceeds tolerance",
+                "score",
+                indicator=indicator,
+                stratum=None if strata is None else column // width,
+                column=column,
+                score=tuple(map(float, score[j])),
+                threshold=threshold,
+            )
     try:
         loglik = math.fsum(objectives)
     except OverflowError as exc:

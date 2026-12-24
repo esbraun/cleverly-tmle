@@ -30,6 +30,53 @@ def test_subnormal_weight_refused_before_selection() -> None:
     assert error.value.detail["stage"] == "design"
 
 
+@pytest.mark.parametrize("force_miss", [False, True])
+def test_assembled_score_cannot_exceed_tolerance(
+    monkeypatch: pytest.MonkeyPatch, force_miss: bool
+) -> None:
+    arms = (1.0, 2.0, 3.0)
+    response = np.array([1.0, 1, 2, 2, 2, 3, 3, 3, 2, 3])
+    p = np.full((10, 3), 0.5)
+    h = np.zeros((10, 6))
+    h[:4, 0] = [2.0**55, 2, 2.0**55, 2]
+    codes = np.repeat([0, 1], [8, 2])
+    weights = np.ones(10)
+    # The exact score vanishes. Depending on the NumPy reduction order,
+    # the reassembled score may instead retain the final -1 contribution.
+    original = treatment.mechanism_score
+    expected, _ = original((response == 1).astype(float), p[:, 0], h[:, ::3].copy(), weights)
+    if force_miss:
+        calls = 0
+
+        def forced(a, g, design, w):
+            nonlocal calls
+            calls += 1
+            score, scale = original(a, g, design, w)
+            if calls == 2:
+                score[0] = -0.1
+            return score, scale
+
+        monkeypatch.setattr(treatment, "mechanism_score", forced)
+        expected[0] = -0.1
+
+    def solve():
+        return treatment.solve_treatment(
+            response, p, h, weights, arms, bounds=None, tol=_TOL, strata=codes, n_strata=2
+        )
+
+    if np.any(np.abs(expected) > _TOL):
+        with pytest.raises(treatment.TreatmentFailure, match="assembled treatment score") as error:
+            solve()
+        assert error.value.detail["stage"] == "score"
+        assert error.value.detail["indicator"] == 1.0
+        assert error.value.detail["stratum"] == 0
+        if force_miss:
+            assert calls == 2
+    else:
+        fit, _ = solve()
+        assert np.all(np.abs(fit.score) <= _TOL)
+
+
 def test_armwise_terms_and_strata_preserve_solver_order_and_carry() -> None:
     arms = (9.0, 2.0, 5.0)
     counts = np.array([[2, 3, 5], [4, 2, 4], [1, 7, 2], [3, 4, 3]])
