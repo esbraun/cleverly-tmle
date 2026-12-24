@@ -56,6 +56,6 @@ def test_signed_sawtooth_and_suffix(monkeypatch):
 
 def test_discrete_crossing():
     for threshold in [2, 4, 7]:
-        found = cm.crossing(2, 6, lambda m: m, lambda v: v >= threshold)
+        found = cm.crossing(2, 6, lambda m: m, lambda v, t=threshold: v >= t)
         assert found["first"] == found["at"] == (threshold if threshold <= 6 else None)
         assert found["previous"] == (threshold - 1 if threshold > 2 else None)
