@@ -133,11 +133,15 @@ class Transaction:
 
     def outcome(
         self, fit: Fluctuation, slabs: _Companion | None, companion: _Companion | None
-    ) -> None:
+    ) -> Fluctuation:
         if self.policy is None:
-            return
+            return fit
         self.decision(fit)
-        if not np.isfinite(fit.loglik) or not _finite(fit.targeted, population_mask(self.data)):
+        if (
+            fit.loglik is None
+            or not np.isfinite(fit.loglik)
+            or not _finite(fit.targeted, population_mask(self.data))
+        ):
             raise TreatmentFailure("nonfinite outcome objective or prediction", "outcome")
         n = 0 if slabs is None else slabs.n_folds
         for k in range(n):
@@ -147,7 +151,7 @@ class Transaction:
                 raise TreatmentFailure(
                     "missing or nonfinite training outcome", "carry", population="training", fold=k
                 )
-        if companion is not None:
+        if companion is not None and self.evaluation_failure is None:
             rows = population_mask(companion.data)
             for k in range(companion.n_folds):
                 if n + k >= len(fit.carried) or not _finite(fit.carried[n + k], rows):
@@ -159,6 +163,9 @@ class Transaction:
                         }
                     )
                     break
+        if self.evaluation_failure is not None:
+            return replace(fit, carried=fit.carried[:n])
+        return fit
 
     def mechanism(self, fit: MechanismFluctuation) -> None:
         if self.dispatch is None:

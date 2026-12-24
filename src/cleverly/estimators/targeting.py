@@ -95,7 +95,13 @@ from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler
 from ._nuisance import CompanionEstimates, NuisanceEstimates, Propensity
 from ._strata import companion_stratum_codes, stratum_probabilities
-from ._treatment_policy import EntryAudit, TreatmentPolicy, treatment_entry
+from ._treatment_policy import (
+    EntryAudit,
+    TreatmentPolicy,
+    population_mask,
+    training_mask,
+    treatment_entry,
+)
 from ._treatment_transaction import Transaction, endpoint_likelihood
 from .composite import complement_form
 from .direct_effect import clever_covariate_inputs
@@ -1805,6 +1811,78 @@ class _Companion:
         )
 
 
+def _outcome_items(
+    tx: Transaction,
+    carrier: _Companion | None,
+    group: TargetGroup,
+    bounds: tuple[float, float],
+    nuisance_bound: float,
+) -> tuple[CarryItem, ...]:
+    """Build only this population's outcome design, before passing it to the solver."""
+    if carrier is None:
+        return ()
+
+    def items(current: _Companion) -> tuple[CarryItem, ...]:
+        if tx.equation == "(8)":
+            return current.outcome_carry(group, bounds, nuisance_bound)
+        if tx.equation == "(10)":
+            return current.extra_carry(bounds)
+        return current.joint_carry(group, bounds, nuisance_bound)
+
+    if tx.policy is None:
+        return items(carrier)
+    result: list[CarryItem] = []
+    for k in range(carrier.n_folds):
+        rows = (
+            training_mask(tx.data, tx.folds, k)
+            if carrier.fitting_rows
+            else population_mask(carrier.data)
+        )
+
+        # Full-size inputs keep the projection and stratum layout. Substitute
+        # inert padding *before* any arithmetic on a non-required row.
+        def padded(x: FloatArray, fill: float, mask: BoolArray = rows) -> FloatArray:
+            if mask.all():
+                return x
+            out = np.full_like(x, fill)
+            out[mask] = x[mask]
+            return out
+
+        try:
+            reduced = carrier.reduced[k]
+            local = replace(
+                carrier,
+                outcome=(carrier.outcome[k].map_arms(lambda x, pad=padded: pad(x, 0.5)),),
+                mechanism=(padded(carrier.mechanism[k], 0.5),),
+                reduced=(
+                    replace(
+                        reduced,
+                        qr=padded(reduced.qr, 0.0),
+                        gr1=padded(reduced.gr1, 0.5),
+                        gr2=padded(
+                            reduced.gr2, np.nan if reduced.reduction == "bivariate" else 0.0
+                        ),
+                    ),
+                ),
+            )
+            ((fit, design),) = _Companion._pairs(items(local))
+            along = design if design.fitting is None else design.fitting.submodel
+            if not all(
+                np.isfinite(x[rows]).all()
+                for x in (fit.observed, *fit.arms.values(), along.observed, *along.arms.values())
+            ):
+                raise ValueError("nonfinite outcome carry design or offset")
+            if not rows.all():
+                along = along.map_arms(lambda x, pad=padded: pad(x, 0.0))
+            result.append((fit, along))
+        except (ValueError, ArithmeticError, IndexError) as exc:
+            if carrier.fitting_rows:
+                raise TreatmentFailure(str(exc), "carry", population="training", fold=k) from exc
+            tx.discard({"reason": str(exc), "stage": "carry", "fold": k})
+            return ()
+    return tuple(result)
+
+
 def _split_carried(
     carried: Sequence[Any], inner: tuple[Any, ...] | None
 ) -> tuple[tuple[Any, ...] | None, tuple[Any, ...]]:
@@ -2236,15 +2314,8 @@ def _iterate_reduction(
     tx.begin("prime", "(8)")
 
     def outcome_carry() -> tuple[CarryItem, ...]:
-        return _combine(
-            None if slabs is None else slabs.outcome_carry(group, bounds, nuisance_bound),
-            () if companion is None else companion.outcome_carry(group, bounds, nuisance_bound),
-        )
-
-    def extra_carry() -> tuple[CarryItem, ...]:
-        return _combine(
-            None if slabs is None else slabs.extra_carry(bounds),
-            () if companion is None else companion.extra_carry(bounds),
+        return _outcome_items(tx, slabs, group, bounds, nuisance_bound) + _outcome_items(
+            tx, companion, group, bounds, nuisance_bound
         )
 
     def mechanism_carry() -> tuple[MechanismCarry, ...]:
@@ -2326,7 +2397,7 @@ def _iterate_reduction(
         stop=stop,
         transaction=tx,
     )
-    tx.outcome(fluctuation, slabs, companion)
+    fluctuation = tx.outcome(fluctuation, slabs, companion)
     if tx.evaluation_failure is not None:
         companion = None
     take_outcome(fluctuation.carried)
@@ -2382,7 +2453,7 @@ def _iterate_reduction(
                 stop=stop,
                 transaction=tx,
             )
-            tx.outcome(fluctuation, slabs, companion)
+            fluctuation = tx.outcome(fluctuation, slabs, companion)
             if tx.evaluation_failure is not None:
                 companion = None
             targeted_q = fluctuation.targeted
@@ -2406,11 +2477,11 @@ def _iterate_reduction(
                     observed,
                     spec,
                     warn=False,
-                    carry=extra_carry(),
+                    carry=outcome_carry(),
                     stop=stop,
                     transaction=tx,
                 )
-                tx.outcome(extra, slabs, companion)
+                extra = tx.outcome(extra, slabs, companion)
                 if tx.evaluation_failure is not None:
                     companion = None
                 targeted_q = extra.targeted
@@ -2455,11 +2526,11 @@ def _iterate_reduction(
                     observed,
                     spec,
                     warn=False,
-                    carry=extra_carry(),
+                    carry=outcome_carry(),
                     stop=stop,
                     transaction=tx,
                 )
-                tx.outcome(extra, slabs, companion)
+                extra = tx.outcome(extra, slabs, companion)
                 if tx.evaluation_failure is not None:
                     companion = None
                 # Updated in place: equation (8) below starts from this endpoint, for the
@@ -2489,7 +2560,7 @@ def _iterate_reduction(
                 stop=stop,
                 transaction=tx,
             )
-            tx.outcome(fluctuation, slabs, companion)
+            fluctuation = tx.outcome(fluctuation, slabs, companion)
             if tx.evaluation_failure is not None:
                 companion = None
             targeted_q = fluctuation.targeted
@@ -2676,6 +2747,13 @@ def _iterate_reduction(
         tx.discard(tx.dispatch.evaluation_failure)
         if tx.evaluation_failure is not None:
             companion = None
+            # A failure after the last successful carry must not leave an
+            # earlier batch reachable through the public fluctuation.
+            closing = replace(
+                closing,
+                fluctuation=replace(closing.fluctuation, carried=()),
+                mechanism=replace(closing.mechanism, carried=()),
+            )
         tx.commit(
             closing.fluctuation.targeted,
             targeted_g,
@@ -3611,8 +3689,10 @@ def _close_at_frozen_reductions(
     if tx.dispatch is not None:
         assert mechanism is not None
         value = endpoint_likelihood(response, targeted_g, weights, arms)
-        if not np.isfinite(value) or not np.isclose(
-            value, mechanism.loglik, rtol=128 * np.finfo(float).eps, atol=0
+        if (
+            mechanism.loglik is None
+            or not np.isfinite(value)
+            or not np.isclose(value, mechanism.loglik, rtol=128 * np.finfo(float).eps, atol=0)
         ):
             raise TreatmentFailure("inconsistent endpoint treatment objective", "objective")
         mechanism = replace(mechanism, loglik=value)
@@ -3632,13 +3712,11 @@ def _close_at_frozen_reductions(
             observed,
             spec,
             warn=False,
-            carry=()
-            if companion is None
-            else companion.outcome_carry(group, bounds, nuisance_bound),
+            carry=_outcome_items(tx, companion, group, bounds, nuisance_bound),
             stop=stop,
             transaction=tx,
         )
-        tx.outcome(fluctuation, None, companion)
+        fluctuation = tx.outcome(fluctuation, None, companion)
         if tx.evaluation_failure is not None:
             companion = None
         if companion is not None:
@@ -3702,11 +3780,11 @@ def _close_at_frozen_reductions(
         # Four columns here too: the companion is fluctuated along the same stack, so its
         # endpoint is the same map of its own initial fit rather than an approximation of
         # one taken from the two-column submodel this function returns.
-        carry=() if companion is None else companion.joint_carry(group, bounds, nuisance_bound),
+        carry=_outcome_items(tx, companion, group, bounds, nuisance_bound),
         stop=stop,
         transaction=tx,
     )
-    tx.outcome(joint, None, companion)
+    joint = tx.outcome(joint, None, companion)
     if tx.evaluation_failure is not None:
         companion = None
     if companion is not None:
