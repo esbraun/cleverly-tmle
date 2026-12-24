@@ -3563,7 +3563,9 @@ def _survival_pair_counts(
         assert side["covered"].isin([0, 1]).all()
         assert np.isfinite(side[["estimate", "std_error"]]).all().all()
         assert (side["covered"] == (side["estimate"] <= side["std_error"])).all()
-    pairs = band[["covered"]].join(control[["covered"]], rsuffix="_point", validate="one_to_one")
+    pairs = band[["covered"]].join(
+        control["covered"].rename("covered_point"), validate="one_to_one"
+    )
     b, p = pairs["covered"].astype(bool), pairs["covered_point"].astype(bool)
     band_only, point_only = int((b & ~p).sum()), int((p & ~b).sum())
     return int((b & p).sum()), band_only, point_only, int((~b & ~p).sum()), band_only - point_only
@@ -3762,9 +3764,24 @@ def test_joint_coverage_documentation_distinguishes_the_two_rules() -> None:
     _coverage_passage(
         stacked, theory, "A separate check", "limiting max-t quantile", "quantile accuracy"
     )
-    _coverage_passage(stacked, theory, "| target | the limiting max-t", "0.94910")
+    _coverage_passage(
+        stacked, theory, "stored band maxima", "Šidák", "Bonferroni", "three of the four", "L3"
+    )
+    _coverage_passage(
+        stacked, theory, "| target | the limiting max-t", "10,000 multiplier draws", "0.94991"
+    )
     _coverage_passage(stacked, theory, "| mean committed critical value |", "within `0.005`")
-    _coverage_passage(stacked, theory, "| mutation: a Šidák", "Bonferroni", "at least `0.08`")
+    _coverage_passage(
+        stacked, theory, "| mutation: a Šidák", "Bonferroni", "more than `0.07` above"
+    )
+    _coverage_passage(
+        stacked,
+        theory,
+        "observed absolute offset",
+        "0.005 tolerance",
+        "by more than four Monte Carlo standard errors",
+        "2,000 replications",
+    )
 
     _coverage_passage(
         survival,
