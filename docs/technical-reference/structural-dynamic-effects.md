@@ -468,11 +468,17 @@ Every estimate carries `.support`, as the estimates of the other estimators do. 
 `structural_key` reads the key before the first nuisance fit. The engine is `("snmm",)`, and the
 family holds `end_of_study`, `blips` and, with a declared regimen, `regimens` and `static`.
 
-The `G42` rows match fit configurations. A match cannot establish treatment overlap in the sample or
-validate the analyst's learners. Every row is cross-fitted, with a Gaussian outcome and no declared
-bounds. Each row licenses the point estimate and the Wald interval. `G42.clustered` also licenses
-the Student $t$ interval of an estimate that few clusters decide. The study fits no simultaneous
-band, so a band reads `experimental`.
+For the blip coefficients and `ey_reference`, the label depends on which `G42` row matches the
+fit. For a static mean or a built-in difference, the study for that row must also have scored
+that statistic for the requested plans. Checking each coefficient separately leaves the
+covariances in a sum of blips unchecked. A difference also cancels the reference mean that
+each static mean includes.
+
+Every row requires cross-fitting, a Gaussian outcome and no declared bounds. Each covers point
+estimates and Wald intervals. `G42.clustered` also covers the Student $t$ interval when few
+clusters decide an estimate. A simultaneous band reads `experimental` because the studies
+checked no bands. A match cannot establish treatment overlap in the sample or validate the
+analyst's learners.
 
 | row | key |
 | --- | --- |
@@ -485,6 +491,23 @@ band, so a band reads `experimental`.
 | `G42.clustered` | two binary nodes with 200 or more equal clusters. Law `S2C`, and the cells `spread0`, `spread1` and `packed` of the [study of few deciding clusters](method-evidence/snmm-clustered-thin.md) |
 | `G42.repeated` | the key of `G42.two_nodes` with drawn repeated splits: two folds, an odd number of at least 11 splits, and at least 500 units. Laws `S2`, `H`, `P` and `M` of the [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) |
 | `G42.repeated_covariate_feature` | the key of `G42.covariate_feature` with the same repeated splits. Law `L` of the same study |
+
+The table gives the plans in decision order at the final visit. Each digit is a fitted level
+code. Dose pairs give the exact values. The last column compares each listed plan with zero
+at every decision, in either direction. Plan names do not affect the match.
+
+| row | static means | differences from the all-zero plan |
+| --- | --- | --- |
+| `G42.two_nodes`, `G42.repeated` | `11`, `10`, `01` | `11`, `10` |
+| `G42.three_nodes` | none | `111`, `101` |
+| `G42.categorical` | `12` | `12`, `21` |
+| `G42.dose` | `(0.5, 0.25)` | `(0.5, 0.25)`, `(1, -0.5)` |
+| `G42.weighted`, `G42.clustered` | `11` | `11` |
+
+An unlisted mean or difference keeps its estimate and inference and reads `experimental`.
+For example, the three-node study checked always versus never. Neither mean alone qualifies,
+even though the mean under never equals `ey_reference`. Both covariate-feature rows omit
+regimens altogether.
 
 A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights,
 fewer than 200 clusters and a repeated fit on any other key or shape. The splitting of a fit of
@@ -518,7 +541,9 @@ falls outside. For example: "The fit combines
 have 3 folds; the nearest row's study measured repeated fits of 2 folds only." and "The fit's
 splits were supplied as frozen folds; the rows cover splits the fit draws."
 
-The reason of the label names the nearest row and the axes that differ. The summary prints a
+For a fit outside the rows, the reason names the nearest row and the axes that differ.
+For an unmeasured mean or difference on a matching row, it lists the targets the study scored.
+The summary prints a
 `support` column, one `experimental:` note for each distinct reason, and the marker
 `[experimental]` after the band. The frame carries `support` and `support_reason`, and the band's own label in
 `simultaneous_support` and its reason. The label
@@ -526,8 +551,8 @@ survives `save()` and `load()`, and so does the key in `config.support_key`.
 
 The label is separate from the status. A status that shows its interval adds its own reason to the
 label. A status that withholds its interval raises on `ci`, as for the other estimators.
-`tests/unit/test_structural_support.py` checks that a fit inside a `G42` row reads `supported`.
-A fit that differs on one axis reads `experimental`. Its class `TestTheRepeatedRowsComparisonsBite`
+`tests/unit/test_structural_support.py` checks the labels of individual estimates
+on matching fits and of fits that miss a row on one axis. Its class `TestTheRepeatedRowsComparisonsBite`
 replaces each of the four comparisons against `G42.repeated` with a wrong one and shows that a
 fit the comparison keeps `experimental` then reads `supported`.
 
@@ -875,7 +900,7 @@ clusters do, and the tests below give the exact-law evidence.
 | W8 | each standard error and the simultaneous bands sum the curve within a cluster. The data share a cluster effect, so a variance that ignores the clusters differs from the hand calculation | `test_w8_the_variance_sums_the_curve_within_a_cluster`, `test_w8_the_bands_and_the_joint_covariance_read_the_clusters`. A control that drops `cluster=` fails both: `test_w8_dropping_the_cluster_from_the_variance_fails_the_witness` |
 | W9 | `check_model` reports the closed-form gap between the structural and the nonparametric contrasts on law L, and its covariance, degrees of freedom and p-value follow from the curves, at the cluster level | `test_check_model_statistic_on_exact_law_l`, `test_check_model_covariance_degrees_of_freedom_and_clusters` |
 | W10 | the share of rows with an extreme class probability equals the mass of the extreme cell | `test_the_extreme_share_is_the_mass_of_the_cells_near_zero_or_one` |
-| W11 | a fit inside `G42.two_nodes` reads `supported` and its band reads `experimental`. A fit that no row covers and the model check read `experimental`. The key covers a fit when a row names it, and the shown and withheld statuses keep their intervals | `tests/unit/test_structural_support.py` |
+| W11 | on `G42.two_nodes`, measured means and differences read `supported`. Other means and differences and the band read `experimental`. A fit that no row covers and the model check read `experimental`. The key covers a fit when a row names it, and the shown and withheld statuses keep their intervals | `tests/unit/test_structural_support.py` |
 | W12 | a repeated fit keys `split_source`, `outer_folds`, `repeats` and `units`. `G42.repeated` covers drawn `2 x 11` and `2 x 13` fits at n = 500, and leaves `experimental`, each with its sentence, a `2 x 12` fit, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit keys a single split. The range options cover 500 units and not 499, and 11 and 13 splits and not 12 | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
 | W12 | the splits are distinct partitions: a label-swapped split reads one partition; seven clusters redraw their repeated partitions and fit 11 distinct ones, counted in `fold_redraws`; two and four clusters, a spent pool, frozen copies, a label-swapped frozen copy, repeated frozen seeds (at five folds too) and distinct seeds that draw one partition are refused in the fit, the refit and its preview; a learner redraw never repeats a kept partition, and at two to four folds never keeps one. Eleven frozen copies of one five-fold split key a single split and read `supported` with its estimates | the distinct-split tests of `tests/unit/test_structural_repeats.py` |
 | W13 | the leverage correction equals its definition with an independent matrix root. Over exact expectations, the corrected sum of squares is unbiased on a thin cell, by row and by cluster, and equals HC2 for one binary node. A weighted, unequally clustered fit equals a closed form that reads the weight shares. The controls drop the later node's leverage, transpose the share, use the row's share for the cluster's, keep the centring divisor, or read row shares on the weighted fit, and each fails | `tests/unit/test_structural_leverage.py` |
