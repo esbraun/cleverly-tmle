@@ -3125,9 +3125,9 @@ class SensitivityBounds:
         for the shipped bound.
     limit_reading : Resolution or None, default=None
         What the registry licenses for the confidence limits of a part G configuration, at
-        ``level``. ``None`` means "not assessed": a bound with no feature has no registry row,
-        and gets a reading only when an in-sample outcome model is too wide for its rows or
-        could not be checked.
+        ``level``. ``None`` means "not assessed": the limits refuse, or the bound has no
+        feature and so no registry row. The latter gets a reading only when an in-sample
+        outcome model is too wide for its rows or could not be checked.
     rva_reading : Resolution or None, default=None
         What the registry licenses for ``robustness_value_ci``, read at that value's own
         strength (:func:`robustness_value` reads the same). ``None`` where
@@ -3709,6 +3709,13 @@ def omitted_variable_bounds(
     rv, rva = _robustness_values(
         result, draws, float(estimate.psi), rho, level, null_hypothesis, estimate
     )
+    # A bound whose limits refuse has nothing for the registry to license.
+    reading = rva_reading = None
+    if ci_lower is not None:
+        reading = _limit_reading(result, estimand, elements.features, strength, level)
+        rva_reading = _limit_reading(
+            result, estimand, elements.features, _rva_strength(rva, rho), level
+        )
     return SensitivityBounds(
         estimand=estimand,
         psi=estimate.psi,
@@ -3737,10 +3744,8 @@ def omitted_variable_bounds(
         plugin_mechanism=elements.plugin_mechanism,
         nu2_correction=elements.nu2_correction,
         features=elements.features,
-        limit_reading=_limit_reading(result, estimand, elements.features, strength, level),
-        rva_reading=_limit_reading(
-            result, estimand, elements.features, _rva_strength(rva, rho), level
-        ),
+        limit_reading=reading,
+        rva_reading=rva_reading,
         assumption=(
             _consistent_mechanism_assumption(result, mechanism_learner)
             if assume_consistent_mechanism

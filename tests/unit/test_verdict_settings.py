@@ -72,15 +72,20 @@ def _row_id(row: VerdictEvidence) -> str:
     return f"{row.instrument}-{row.rule}-{_cell(row.study_ids[0], row.cells[0])[0]}"
 
 
-def _cells(row: VerdictEvidence) -> list[tuple[str, str | None]]:
-    named = [_cell(row.study_ids[0], name) for name in row.cells if "gamma2__" not in name]
+def _cells(row: VerdictEvidence) -> list[tuple[str, str, str | None]]:
+    """The study, the scenario and the estimate of every cell the row cites."""
+    named = [
+        (part.study, *_cell(part.study, name))
+        for part in row.studies
+        for name in part.cells
+        if "gamma2__" not in name
+    ]
     return list(dict.fromkeys(named))
 
 
 def _measured(row: VerdictEvidence) -> Iterator[FitConfiguration]:
     """Every configuration the row's committed cells speak for."""
-    slug = row.study_ids[0]
-    for cell, label in _cells(row):
+    for slug, cell, label in _cells(row):
         for fit in record.ran(slug, cell, label):
             yield fit
             if cell in BOUNDED:
@@ -227,7 +232,7 @@ def test_each_tilt_row_names_the_weights_its_scenario_declares() -> None:
     assert {scenario.weighted for scenario in scenarios.values()} == {False, True}
     for row in ROWS:
         if row.instrument == TILT_INTERVAL_INSTRUMENT:
-            assert row.scope.weighted == {scenarios[cell].weighted for cell, _ in _cells(row)}
+            assert row.scope.weighted == {scenarios[cell].weighted for _, cell, _ in _cells(row)}
 
 
 # ---- the measured fits ----------------------------------------------------------------------
@@ -258,9 +263,8 @@ def _reading(row: VerdictEvidence, fit: FitConfiguration) -> FitConfiguration:
 
 @pytest.mark.parametrize("row", ROWS, ids=_row_id)
 def test_a_measured_fit_keeps_its_verdict(row: VerdictEvidence) -> None:
-    slug = row.study_ids[0]
     kept = 0
-    for cell, label in _cells(row):
+    for slug, cell, label in _cells(row):
         for ran in record.ran(slug, cell, label):
             fit = _reading(row, ran)
             if cell.endswith("P-ins"):
@@ -276,7 +280,7 @@ def test_a_measured_fit_keeps_its_verdict(row: VerdictEvidence) -> None:
                 kept += 1
             reading = resolve(row.instrument, row.rule, fit)
             assert reading.licensed, (cell, label, reading.sentence)
-    assert kept or slug == "learner-assessment-reassignment"
+    assert kept or row.study_ids[0] == "learner-assessment-reassignment"
 
 
 @pytest.mark.parametrize("row", ROWS, ids=_row_id)
@@ -289,8 +293,8 @@ def test_changing_one_setting_withdraws_the_licence_and_names_it(row: VerdictEvi
     }
     influence = next(iter(row.scope.inference or {"influence_curve"}))
     fits = (
-        replace(_reading(row, record.ran(row.study_ids[0], cell, label)[0]), inference=influence)
-        for cell, label in _cells(row)
+        replace(_reading(row, record.ran(slug, cell, label)[0]), inference=influence)
+        for slug, cell, label in _cells(row)
     )
     # The first reassignment row names two sizes, and its covariate bound leaves out the smaller.
     fit = next(fit for fit in fits if row.scope.mismatches(fit) == [])
@@ -313,7 +317,9 @@ def test_the_declared_bounds_change_nothing(cell: str) -> None:
     """The rows of these cells cover ``g_bounds="auto"`` because both give one fit."""
     slug = "evalue-limit-coverage" if cell == "E3" else "ovb-limit-coverage"
     rows = [row for row in ROWS if row.study_ids[0] == slug]
-    labels = [label for row in rows for name, label in _cells(row) if name == cell]
+    labels = [
+        label for row in rows for study, name, label in _cells(row) if (study, name) == (slug, cell)
+    ]
     for label in labels:
         declared, estimand = record.read(slug, cell, label)
         estimator = declared.estimator

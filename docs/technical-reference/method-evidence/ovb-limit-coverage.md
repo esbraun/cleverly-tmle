@@ -157,7 +157,7 @@ limit and the rows cover that level only. The gate judged the two limits of an e
 each side. The package default is a one-sided 95% limit, which this study did not measure.
 
 The `intermediate` row does not cite the passing cells at `Z = 1`. The arm-count floor came after
-this run and withholds the interval of that estimate on nearly every draw of this law
+this run and marks the interval of that estimate experimental on nearly every draw of this law
 (`sparse_arm_plugin`), so its limits stay descriptive here.
 `tests/unit/test_sensitivity_limit_coverage_registry.py` checks a fresh draw. The row does not key
 the level of `Z`, so it also licenses the limits at `Z = 1` of a fit whose arms clear the floor.

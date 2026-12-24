@@ -667,3 +667,17 @@ def test_a_row_refuses_two_records_of_one_study() -> None:
     row = _two_study_row()
     with pytest.raises(ValueError, match="one study in two records"):
         replace(row, studies=(row.studies[0], row.studies[0]))
+
+
+# ---------------------------------------------------------------------------- refused limits
+
+
+def test_a_bound_whose_limits_refuse_carries_no_reading() -> None:
+    """The plug-in second moment has no curve, so no limit exists for a row to license."""
+    result, name = _ovb_fit()
+    settings = {**MEASURED, "level": OVB_LEVEL}
+    licensed = ov.omitted_variable_bounds(result, name, **settings)
+    assert licensed.limit_reading is not None and licensed.limit_reading.licensed
+    refused = ov.omitted_variable_bounds(result, name, nu2_estimator="plugin", **settings)
+    assert refused.limit_refusal is not None
+    assert refused.limit_reading is None and refused.rva_reading is None

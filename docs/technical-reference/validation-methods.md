@@ -2012,11 +2012,12 @@ Every row also requires a binary outcome, unweighted rows, the default settings 
 saturated logistic nuisances of the study. The bias multiplier $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may
 not exceed 0.274, the cells' value at $c_y = 0.3$, $c_d = 0.2$ and $\rho = 1$. The study also passed
 the CDE at $z = 1$. The `intermediate` row does not cite those cells, because the arm-count floor
-that came after the run withholds the interval of that estimate on nearly every draw of the study's
-law. The row does not key the level of `Z`, so it also licenses the limits at $z = 1$ of a fit whose
+that came after the run marks the interval of that estimate experimental on nearly every draw of the
+study's law. The row does not key the level of `Z`, so it also licenses the limits at $z = 1$ of a fit whose
 arms clear the floor.
 
-Each event floor lies between the minimum and the 5th percentile of the smallest arm event count over the cell's 1,600 primary draws.
+Each event floor lies between the minimum and the 5th percentile of the smallest arm event count over
+the cell's 1,600 primary draws.
 `tests/unit/test_sensitivity_limit_coverage_registry.py` recomputes that range from the declared
 seeds. A fit outside a row prints its limits as descriptive.
 

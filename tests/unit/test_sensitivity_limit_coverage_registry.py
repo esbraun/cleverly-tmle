@@ -255,7 +255,7 @@ def test_a_fresh_fit_of_every_cited_cell_lies_inside_its_row(row: VerdictEvidenc
 def test_control_a_cell_below_the_arm_floor_cannot_be_cited(
     rule: str, cell: str, estimand: str, named: list[str]
 ) -> None:
-    """Both cells passed before the arm-count floor, which now withholds their intervals."""
+    """Both cells passed before the arm-count floor, which now marks their intervals experimental."""
     (row,) = [item for item in _rows() if item.rule == rule]
     record = _cited(row)
     cited = replace(row, studies=(StudyCells(record.study, (*record.cells, cell)),))
