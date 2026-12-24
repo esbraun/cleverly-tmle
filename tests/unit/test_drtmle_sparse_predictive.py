@@ -1,5 +1,6 @@
 """Independent deterministic witnesses for X314 predictive sizing, revision 2."""
 
+import itertools
 import math
 
 import numpy as np
@@ -73,7 +74,7 @@ def test_worst_conditional_coverage_is_one_sum_at_one_admitted_denominator(fixed
     )
     # Force a witness for maximizing the tails separately. With the same
     # accepted failure counts at adjacent n, the two tails move oppositely.
-    for prev, cur in zip(rows[:-1], rows[1:], strict=True):
+    for prev, cur in itertools.pairwise(rows):
         if cur[2] == prev[2] + 1 and cur[3] == prev[3] + 1:
             witness = pred.count_miss(
                 prev[1], cur[1], "coverage", 6061, 6380, rate=0.95 if fixed else None
@@ -437,3 +438,31 @@ def test_limits_keep_fixed_controls_and_distinguish_unknown_activation():
     # on detection success. Use a hypothetical K that admits just one count.
     assert pred._activation(6000, 3000, 200, 400, 0.50) == pytest.approx(binom.pmf(3000, 6000, 0.5))
     assert pred._activation(6000, 3001, 200, 400, 0.50) == 0
+
+
+def test_no_common_pass_preserves_ceiling_and_both_limits(monkeypatch):
+    # Isolate the search from the arithmetic. At each step exactly one
+    # binding prediction fails, while both nonbinding sensitivities pass.
+    modes = ("pooled", "unpooled", "target")
+
+    def staggered(pilots, r, mode, *, separate=False, limit=None):
+        ok = mode != modes[(r // 400) % 3] or limit == "analytic"
+        return {
+            "passes": ok,
+            "joint_lower": 0.91 if ok else 0.89,
+            "minimum_cell": 0.99,
+            "calibration_lower": 0.96,
+            "below_90": [],
+            "limiting_legs": [],
+            "limit": limit,
+        }
+
+    monkeypatch.setattr(pred, "project", staggered)
+    result = pred.search(_pilots())
+    assert result["candidate"] is None
+    assert [s["r"] for s in result["steps"]] == list(range(400, 20001, 400))
+    assert {"4400", "20000"} <= result["details"].keys()
+    for limit in ("analytic", "grid"):
+        assert result["limits"][limit]["target"]["limit"] == limit
+    assert result["quadrature_loss"][modes[50 % 3]]["changes_pass"]
+    assert result["reviewed_shortfalls"] == []
