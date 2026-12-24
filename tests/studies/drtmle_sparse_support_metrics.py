@@ -86,6 +86,19 @@ def validate_row(row: Record) -> None:
     """Reject a failed audit before it can enter a checkpoint or denominator."""
     setting = row["setting"]
     expected = _truths(setting)
+    if setting == "Dnegative":
+        from tests.studies.drtmle_sparse_support_readings import control_reports
+
+        inputs = row["ATE"]["control_inputs"]
+        for factor in (1.0, 0.70):
+            for target, values in control_reports(**inputs, factor=factor).items():
+                stored = row[target] if factor == 1.0 else row[target]["negative"]
+                for field, value in values.items():
+                    if field != "correlation" or factor != 1.0:
+                        _require(
+                            math.isclose(stored[field], value, rel_tol=1e-10, abs_tol=1e-12),
+                            f"covariance replay {target} {field}",
+                        )
     diag = row["diagnostics"]
     _require(diag["numerical_identity"] is True and diag["rule_agreement"] is True, "failed audit")
     _require(

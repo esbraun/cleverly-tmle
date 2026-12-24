@@ -231,6 +231,35 @@ def _project(pilots: dict[str, Record] | None, r: int, *, observed: bool) -> Rec
     }
 
 
+def _check_pilot_counts(row: Record) -> None:
+    def check(rate: Record, n: int) -> int:
+        count = rate["count"]
+        if not (
+            0 <= count <= n
+            and rate["denominator"] == n
+            and rate["fraction"] == (count / n if n else None)
+        ):
+            raise ValueError("invalid pilot denominator")
+        return count
+
+    total = row["draws"]
+    check(row["converged"], total)
+    for target in TARGETS:
+        report = row[target]
+        groups = report["groups"]
+        labelled = check(groups["final_sparse"]["share"], total)
+        unlabelled = check(groups["final_unlabelled"]["share"], total)
+        if labelled + unlabelled > total or check(report["incremental"], total) > labelled:
+            raise ValueError("inconsistent pilot subsets")
+        for name, group in groups.items():
+            n = check(group["share"], total)
+            if name == "all" and n != total:
+                raise ValueError("incomplete pilot denominator")
+            check(group["coverage"], n)
+        if row["setting"] == "Dnegative":
+            check(report["negative"]["coverage"], total)
+
+
 def power(summaries: dict[str, Record] | None = None) -> Record:
     """Assess the proposed declaration, without changing any sample size or gate."""
     if summaries is not None:
@@ -244,6 +273,7 @@ def power(summaries: dict[str, Record] | None = None) -> Record:
                 0,
             ):
                 raise ValueError("invalid pilot denominator or numerical failure")
+            _check_pilot_counts(row)
     planned = REGISTERED["D"]
     at_target = _project(summaries, planned, observed=False)
     first = None

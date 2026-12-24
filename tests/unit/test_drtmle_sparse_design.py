@@ -199,10 +199,10 @@ def test_reselect_and_recompute_median_and_within_subset_sd(monkeypatch):
         )
 
 
-def _group():
+def _group(n=4400, total=4400):
     return {
-        "share": metrics._rate(4400, 4400),
-        "coverage": metrics._rate(4180, 4400),
+        "share": metrics._rate(n, total),
+        "coverage": metrics._rate(round(0.95 * n), n),
         "inference": {
             "resolved": True,
             "standardized_bias": 0.0,
@@ -255,11 +255,20 @@ def test_at_target_and_plugin_use_each_pilot_dispersion_and_do_not_excuse_depart
         sizing.power({"D": pilots["D"]})
     for row in pilots.values():
         for target in metrics.TARGETS:
+            sparse = row["setting"] in ("S", "SW")
             row[target] = {
-                "groups": {k: _group() for k in ("all", "final_unlabelled", "final_sparse")},
-                "incremental": metrics._rate(300, 400),
-                "negative": _group(),
+                "groups": {
+                    "all": _group(400, 400),
+                    "final_unlabelled": _group(0 if sparse else 400, 400),
+                    "final_sparse": _group(400 if sparse else 0, 400),
+                },
+                "incremental": metrics._rate(300 if sparse else 0, 400),
+                "negative": _group(400, 400),
             }
+    broken = deepcopy(pilots)
+    broken["D"]["ATE"]["groups"]["final_unlabelled"]["coverage"]["denominator"] = 399
+    with pytest.raises(ValueError, match="denominator"):
+        sizing.power(broken)
     changed = pilots["D"]["ATE"]["groups"]["final_unlabelled"]["inference"]
     changed["median"] = 0.83
     changed["bootstrap"]["median"]["tau"] = 1.6
