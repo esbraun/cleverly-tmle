@@ -19,7 +19,7 @@ MINIMUM = study.detect_minimum(ARM.count)
 
 
 def _hit(row):
-    return study.se_ratio_below(row) and not study.withheld(row)
+    return not study.withheld(row) and study.se_ratio_below(row)
 
 
 def _whole(row, index):
@@ -35,6 +35,16 @@ def _project(history, before, head):
     high = low + ARM.count - len(head)
     result.update(
         minimum=MINIMUM,
+        sensitivity=[
+            {
+                "below": x,
+                "passed": x >= MINIMUM,
+                "slack": x - MINIMUM,
+                "cp95": list(study.clopper_pearson_bounds(x, ARM.count)),
+            }
+            for x in result["adjacent"]
+            if 0 <= x <= ARM.count
+        ],
         projected_slack=result["projected"] - MINIMUM,
         projected_fail=any(x < MINIMUM for x in result["adjacent"]),
         replaced=low + sum(history[len(head) :]),
