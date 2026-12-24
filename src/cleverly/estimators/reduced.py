@@ -88,9 +88,11 @@ from ._nuisance import (
     InnerDesigns,
     NuisanceEstimates,
     Propensity,
+    _evaluation_batch,
     cross_fit_companion,
     design_row_units,
     fit_on_rows,
+    isolated_evaluation,
 )
 from ._strata import companion_stratum_codes
 from ._treatment_policy import EntryAudit, TreatmentPolicy
@@ -694,9 +696,9 @@ def fit_reduced(
         if companion is None or data.strata is None
         else companion_stratum_codes(data, companion.data)
     )
-    # The slab rows are the fitting rows, so a foldwise fit predicts each fold's model at
-    # the evaluation rows and then at its own slab, in one stacked design per fold, and
-    # splits the result. The strata of the stacked rows are stacked the same way.
+    # Foldwise storage is evaluation rows followed by training rows. Under
+    # the treatment policy these are separate prediction calls on each model.
+    evaluation_failure: dict[str, object] | None = None
     m = 0 if companion is None else companion.data.n
     if inner is not None and data.strata is not None:
         own = np.asarray(data.strata)
@@ -809,13 +811,21 @@ def fit_reduced(
             term_values: list[FloatArray] = []
             term_slabs: list[FloatArray] = []
             for term, weight in enumerate(term_weights):
-                with kept_as(
-                    nuisance=name,
-                    arm=float(arm),
-                    round=rounds[name],
-                    role=None if kept_roles is None else kept_roles[spec.learner],
-                    term=term if weighted else None,
+                evaluation = (
+                    None if treatment_policy is None or companion is None else companion.data
+                )
+                with (
+                    isolated_evaluation(evaluation, "reduction") as batch,
+                    kept_as(
+                        nuisance=name,
+                        arm=float(arm),
+                        round=rounds[name],
+                        role=None if kept_roles is None else kept_roles[spec.learner],
+                        term=term if weighted else None,
+                    ),
                 ):
+                    if batch is not None and evaluation_failure is not None:
+                        batch.failures.append(evaluation_failure)
                     values, at_companion = _reduced_column(
                         learner,
                         design=design,
@@ -840,6 +850,8 @@ def fit_reduced(
                         diagnostics=diagnostics[name],
                         companion_strata=companion_strata,
                     )
+                    if batch is not None and batch.failures and evaluation_failure is None:
+                        evaluation_failure = dict(batch.failures[0], arm=arm, family=name)
                     term_values.append(values)
                     if at_companion is not None:
                         if companion is not None:
@@ -851,7 +863,7 @@ def fit_reduced(
                 slab_columns[name].append(np.stack(term_slabs, -1) if weighted else term_slabs[0])
 
     at_folds: tuple[ReducedSet, ...] = ()
-    if companion is not None:
+    if companion is not None and evaluation_failure is None:
         companions: list[ReducedSet] = []
         for fold in range(companion.n_folds):
             fresh = {
@@ -923,6 +935,8 @@ def fit_reduced(
             reduction=reduction,
         )
 
+    if evaluation_failure is not None:
+        evaluated = replace(evaluated, evaluation_failure=evaluation_failure)
     return evaluated, diagnostics, at_folds, at_slabs
 
 
@@ -1356,9 +1370,13 @@ def _slab_column(
     def clipped(values: FloatArray) -> FloatArray:
         return values if clip is None else np.clip(values, clip[0], clip[1])
 
+    batch = _evaluation_batch.get()
+    active = None if batch is None else batch.active
+    failed = batch is not None and bool(batch.failures)
+
     def run_fold(
         index: int, train: IntArray, test: IntArray
-    ) -> tuple[int, IntArray, FloatArray, FloatArray | None, Any]:
+    ) -> tuple[int, IntArray, FloatArray, FloatArray | None, Any, str | None]:
         rows = train[mask[train]]
         if rows.size == 0:
             raise ValueError(
@@ -1384,17 +1402,43 @@ def _slab_column(
                 units,
             )
         values = clipped(np.asarray(predict_mean(model, matrix[test], task), dtype=float))
-        elsewhere = (
-            None
-            if companion is None
-            else clipped(np.asarray(predict_mean(model, companion[index], task), dtype=float))
-        )
-        return index, test, values, elsewhere, getattr(model, "diagnostics_", None)
+        failure = None
+        elsewhere = None
+        if companion is not None:
+            matrix_at_fold = companion[index]
+            if active is None:
+                elsewhere = clipped(
+                    np.asarray(predict_mean(model, matrix_at_fold, task), dtype=float)
+                )
+            else:
+                # The slab has the same prediction batch with or without evaluation.
+                split = len(active)
+                slab = clipped(
+                    np.asarray(predict_mean(model, matrix_at_fold[split:], task), dtype=float)
+                )
+                evaluation = np.zeros(split, dtype=float)
+                if not failed and active.any():
+                    try:
+                        predicted = predict_mean(model, matrix_at_fold[:split][active], task)
+                        if (
+                            predicted.shape != (int(active.sum()),)
+                            or not np.isfinite(predicted).all()
+                        ):
+                            raise ValueError("invalid evaluation predictions")
+                        evaluation[active] = clipped(predicted)
+                    except Exception as exc:
+                        failure = str(exc)
+                elsewhere = np.concatenate([evaluation, slab])
+        return index, test, values, elsewhere, getattr(model, "diagnostics_", None), failure
 
     jobs = [(index, train, test) for index, (train, test) in enumerate(folds)]
     out = np.empty(n, dtype=float)
     slabs: dict[int, FloatArray] = {}
-    for index, test, values, elsewhere, fitted in map_parallel(run_fold, jobs, n_jobs=n_jobs):
+    for index, test, values, elsewhere, fitted, failure in map_parallel(
+        run_fold, jobs, n_jobs=n_jobs
+    ):
+        if batch is not None:
+            batch.record(index, failure)
         out[test] = values
         if elsewhere is not None:
             slabs[index] = elsewhere

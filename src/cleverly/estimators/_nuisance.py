@@ -25,7 +25,9 @@ sensitivity analyses can re-truncate and re-target without refitting anything.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, cast
 
@@ -1381,6 +1383,37 @@ _STACKED_ROWS = 200_000
 _NODE_MATRIX = "\x00nodes"
 
 
+@dataclass
+class _EvaluationBatch:
+    """Only the optional prediction population of a complete Q-guard fit."""
+
+    active: BoolArray
+    stage: str
+    failures: list[dict[str, object]] = field(default_factory=list)
+
+    def record(self, fold: int, reason: str | None) -> None:
+        if reason is not None:
+            self.failures.append(
+                {"stage": self.stage, "population": "evaluation", "fold": fold, "reason": reason}
+            )
+
+
+_evaluation_batch: ContextVar[_EvaluationBatch | None] = ContextVar(
+    "_evaluation_batch", default=None
+)
+
+
+@contextmanager
+def isolated_evaluation(data: CausalData | None, stage: str) -> Iterator[_EvaluationBatch | None]:
+    """Collect optional prediction failures outside fold workers, scoped to one fit."""
+    batch = None if data is None else _EvaluationBatch(np.asarray(data.weights) > 0, stage)
+    token = _evaluation_batch.set(batch)
+    try:
+        yield batch
+    finally:
+        _evaluation_batch.reset(token)
+
+
 def cross_fit_companion(
     learner: Learner,
     design: Design,
@@ -1550,12 +1583,45 @@ def cross_fit_companion(
         # prediction is the same either way.
         return _stacked_predictions(predict, model, predict_designs, rows, n, node_column)
 
-    def companion_at(model: Learner, fold: int) -> dict[str, np.ndarray]:
-        values = {
-            name: _companion_predictions(predict, model, matrix, fold)
-            for name, matrix in companion_designs.items()
-        }
-        return values if companion_reduce is None else companion_reduce(fold, values)
+    batch = _evaluation_batch.get()
+    active = None if batch is None else batch.active
+    failed = batch is not None and bool(batch.failures)
+
+    def companion_at(model: Learner, fold: int) -> tuple[dict[str, np.ndarray], str | None]:
+        # Keep the worker return shape stable even on a failed fold. Temporary
+        # padding goes only to the discarded evaluation object, never to a fit.
+        if active is None or not companion_designs:
+            values = {
+                name: _companion_predictions(predict, model, matrix, fold)
+                for name, matrix in companion_designs.items()
+            }
+            return (values if companion_reduce is None else companion_reduce(fold, values)), None
+
+        width = () if classes is None else (len(classes),)
+        padding = 0.5 if classes is None else 1.0 / len(classes)
+        values = {name: np.full((len(active), *width), padding) for name in companion_designs}
+        if failed or not active.any():
+            return values, None
+        for name, matrix in companion_designs.items():
+            try:
+                if isinstance(matrix, (list, tuple)):
+                    design_at_fold = np.asarray(matrix[fold])
+                elif isinstance(matrix, np.ndarray):
+                    design_at_fold = matrix
+                else:
+                    design_at_fold = cast("RowSource", matrix).rows(None)
+                prediction = predict(model, design_at_fold[active])
+                if (
+                    prediction.shape != (int(active.sum()), *width)
+                    or not np.isfinite(prediction).all()
+                ):
+                    raise ValueError("invalid evaluation predictions")
+                if classes is not None:
+                    Propensity(prediction, tuple(classes))
+                values[name][active] = prediction
+            except Exception as exc:
+                return values, f"{name}: {exc}"
+        return values, None
 
     if folds.is_single:
         rows = np.flatnonzero(mask)
@@ -1570,7 +1636,10 @@ def cross_fit_companion(
         predictions = predict_all(model, None)
         if node_out is not None and _NODE_MATRIX in predictions:
             node_out.append((np.arange(n), predictions.pop(_NODE_MATRIX)))
-        companion = {name: values[None, ...] for name, values in companion_at(model, 0).items()}
+        at_fold, failure = companion_at(model, 0)
+        if batch is not None:
+            batch.record(0, failure)
+        companion = {name: values[None, ...] for name, values in at_fold.items()}
         diagnostics = getattr(model, "diagnostics_", None)
         return predictions, companion, [diagnostics] if diagnostics is not None else []
 
@@ -1586,7 +1655,12 @@ def cross_fit_companion(
     def run_fold(
         fold: int, train: IntArray, test: IntArray
     ) -> tuple[
-        int, IntArray, dict[str, FloatArray], dict[str, np.ndarray], Any, MechanismFit | None
+        int,
+        IntArray,
+        dict[str, FloatArray],
+        tuple[dict[str, np.ndarray], str | None],
+        Any,
+        MechanismFit | None,
     ]:
         rows = train[mask[train]]
         if rows.size == 0:
@@ -1616,7 +1690,9 @@ def cross_fit_companion(
     order: list[int] = []
     diagnostics_list: list[SuperLearnerDiagnostics] = []
     records: dict[int, MechanismFit | None] = {}
-    for fold, test, predictions, companion_values, diagnostics, record in results:
+    for fold, test, predictions, (companion_values, failure), diagnostics, record in results:
+        if batch is not None:
+            batch.record(fold, failure)
         records[fold] = record
         # Read from the rows, by the test ``fit`` applies, rather than from the workers'
         # models, which a process pool does not hand back.

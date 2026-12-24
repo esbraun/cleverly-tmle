@@ -180,7 +180,13 @@ from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import OutcomeScaler
 from ..utils.frames import as_frame
-from ._nuisance import NuisanceEstimates, fit_inner_designs, screened_learner
+from ._nuisance import (
+    KnownPropensity,
+    NuisanceEstimates,
+    fit_inner_designs,
+    isolated_evaluation,
+    screened_learner,
+)
 from ._strata import refuse_untrainable_leave_two_out, refuse_untrainable_stratum_folds
 from ._treatment_policy import (
     EntryAudit,
@@ -1113,14 +1119,29 @@ class DRTMLE(TMLE):
         route = missing_data_route(self, data)
         # A declared known mechanism is read off the data by the nuisance fit, which then
         # fits no treatment learner.  The leave-two-out designs reuse it in every fold.
-        base = self._fit_nuisances(
-            data,
-            folds,
-            scaler,
-            intermediate_value,
-            seed=seed,
-            companion=self._companion(data),
+        policy = resolve_treatment_policy(
+            data, config, setting=self.g_bounds, route=route, guard=self.guard
         )
+        evaluation = self._companion(data)
+        with isolated_evaluation(evaluation if policy is not None else None, "primary") as batch:
+            base = self._fit_nuisances(
+                data,
+                folds,
+                scaler,
+                intermediate_value,
+                seed=seed,
+                companion=evaluation,
+            )
+        primary_failure = batch.failures[0] if batch is not None and batch.failures else None
+        if primary_failure is not None:
+            base = replace(base, companion=None)
+        elif (
+            policy is not None
+            and base.companion is not None
+            and isinstance(base.propensity, KnownPropensity)
+        ):
+            declared = tuple(KnownPropensity(p.values, p.arms) for p in base.companion.propensity)
+            base = replace(base, companion=replace(base.companion, propensity=declared))
         if self._foldwise() and route == "complete":
             # Before the reductions, because they read it. Once per fit rather than once
             # per round: every refit inside the alternation moves these slabs, each along
@@ -1190,9 +1211,6 @@ class DRTMLE(TMLE):
                 },
             )
 
-        policy = resolve_treatment_policy(
-            data, config, setting=self.g_bounds, route=route, guard=self.guard
-        )
         # Replay starts from the raw law. Attach only the fitted reductions to it.
         entry = None if policy is None else treatment_entry(data, base, policy)
         reduced, diagnostics, at_companion, at_slabs = self._fit_reduced(
@@ -1208,7 +1226,7 @@ class DRTMLE(TMLE):
             failure = (
                 entry.evaluation_failure.detail
                 if entry.evaluation_failure is not None
-                else reduced.evaluation_failure
+                else primary_failure or reduced.evaluation_failure
             )
             reduced = replace(reduced, entry_audit=audit, evaluation_failure=failure)
         if base.inner is not None:
