@@ -107,7 +107,7 @@ def test_the_laws_are_the_declared_ones() -> None:
 
 def test_the_shared_driver_can_read_the_module() -> None:
     """The names the driver's parser reads, and a configuration that leaves the record its keys."""
-    assert (study.PRIMARY_REPLICATES, study.PRIMARY_N) == (study.STUDY.replicates, study.STUDY.n)
+    assert (study.STUDY.replicates, study.STUDY.n) == (study.PRIMARY_REPLICATES, study.PRIMARY_N)
     assert not RECORD_CONFIGURATION_KEYS & set(study.CONFIGURATION)
 
 
