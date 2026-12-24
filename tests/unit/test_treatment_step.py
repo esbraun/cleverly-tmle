@@ -126,15 +126,18 @@ def test_independent_direction_retained_with_unequal_weights(scale: float) -> No
 
 @pytest.mark.parametrize("ratio", [1.0, 2.0])
 @pytest.mark.parametrize("bounds", [None, _BOUNDS])
-def test_minimum_norm_carry_uses_its_own_design_and_bounds(ratio, bounds) -> None:
+def test_minimum_norm_carry_uses_its_own_design_and_bounds(
+    ratio: float, bounds: tuple[float, float] | None
+) -> None:
     block = _constant([1.0, ratio])
     delta = _logit(0.4) - _logit(0.3)
     e = block.solve_free() if bounds is None else np.array([delta, 0.0])
     result = block.finish(e, bounds)
     expected = delta * np.array([1, ratio]) / (1 + ratio**2)
     np.testing.assert_allclose(result.epsilon, expected, atol=1e-9, rtol=0)
+    extreme = 100 if ratio == 1 else 200
     carried = step.predict(
-        np.array([0.2, 0.2]), np.array([[2, 1], [100, 100]]), result.epsilon, bounds
+        np.array([0.2, 0.2]), np.array([[2, 1], [extreme, extreme]]), result.epsilon, bounds
     )
     assert carried[0] == pytest.approx(_shift(0.2, 2 * expected[0] + expected[1]), abs=1e-9)
     if bounds is None:
