@@ -275,6 +275,10 @@ class QuasiBinomialGLM(BaseEstimator):
     #: reads it, so a few-cluster fit with this learner carries no ``adaptive_nuisance``.
     cleverly_learner_family = "parametric"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """Every column of the design."""
+        return columns
+
     def __init__(
         self,
         *,

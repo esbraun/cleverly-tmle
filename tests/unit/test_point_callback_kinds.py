@@ -19,7 +19,7 @@ def test_point_callbacks_cannot_borrow_a_different_input_kind() -> None:
     assert fit["ey1"].psi != fit["ey0"].psi
     kinds: tuple[Kind, ...] = ("derived", "point", "wald")
     for kind in kinds:
-        assert combine_support(parents, kind=kind).label == "supported"
+        assert combine_support(parents, kind=kind, interval="wald").label == "supported"
         estimate = smooth_contrast(
             fit.estimates,
             lambda p: 1 / (p[0] - p[1]),

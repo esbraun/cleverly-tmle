@@ -445,7 +445,9 @@ refuses.
 A plan that few people followed from start to finish rests on those few. When the weights of its
 followers amount to fewer than 20 equally weighted people, an `LTMLE`, `SDR` or `IPSI` estimate that
 reads the plan keeps its interval and reads `experimental`
-([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)).
+([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). Without
+cross-fitting, the outcome model also needs
+[enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 
 `weights=` names a survey or sampling weight, one per person. Every model and the standard error use
 it, as for a treatment given once ([data design](data-design.md#point-treatment)). Simulation
