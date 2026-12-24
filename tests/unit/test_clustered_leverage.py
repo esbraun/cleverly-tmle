@@ -20,11 +20,12 @@ import pytest
 from scipy import special, stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly.estimators import TMLE, AdaptiveIPTW, _arm_leverage
+from cleverly.estimators import TMLE, AdaptiveIPTW, _arm_leverage, iptw
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.estimators.tmle import _stored_variance
 from cleverly.inference import influence
 from cleverly.inference.cluster import cluster_terms, deciding_clusters_df, fold_cluster_terms
+from cleverly.inference.multiplier import simultaneous_bands
 from cleverly.interventions import Rule, Static
 from cleverly.sensitivity import marginal, omitted_variable_bounds
 
@@ -389,6 +390,47 @@ def test_a_fitted_estimate_takes_the_dense_correction(kind: str, outcome: str, n
     assert estimate.effective_df <= record.df
 
 
+def test_a_fold_evaluated_known_score_effect_weighs_folds_by_the_arm() -> None:
+    """The residual part of each fold divides by the treated rows there, and the curve is centred
+    on the declared propensity's mass. Fold weights read off that mass miss the totals."""
+    rng = np.random.default_rng(12)
+    g = np.repeat(np.arange(24), 20)
+    a = np.concatenate(
+        [rng.permutation(np.r_[np.ones(8, int), np.zeros(12, int)]) for _ in range(24)]
+    )
+    x = rng.normal(size=g.size) + 0.8 * rng.normal(size=24)[g]
+    y = rng.binomial(1, special.expit(-0.2 + 0.5 * a + 0.6 * x))
+    one = special.expit(-0.4 + 0.5 * x)
+    frame = pd.DataFrame({"y": y, "a": a, "x": x, "g": g, "p1": one, "p0": 1.0 - one})
+    fit = (
+        TMLE(
+            outcome_learner=LogisticRegression(),
+            n_folds=5,
+            cv_evaluation=True,
+            conditional_form="known_score",
+            simultaneous=False,
+            random_state=0,
+            estimands=("att",),
+        )
+        .fit(
+            frame,
+            outcome="y",
+            treatment="a",
+            covariates=["x"],
+            treatment_probabilities={1: "p1", 0: "p0"},
+            id="g",
+        )
+        .single()
+    )
+    rows = Rows(fit, "att")
+    for arm, residual in zip(rows.estimate.leverage.arms, rows.residual, strict=True):
+        exact = rows.by_cluster(residual)
+        size = np.max(np.abs(exact))
+        np.testing.assert_allclose(arm.gradient * arm.clusters.total, exact, atol=1e-8 * size)
+        wrong = exact * rows.by_cluster(rows.scale / rows.weigh) / np.bincount(rows.cluster)
+        assert np.max(np.abs(wrong - exact)) > 1e-3 * size
+
+
 def test_the_scale_of_each_arm_is_needed() -> None:
     """The mutations: an attributable risk or fraction at slope 1, an ATT at the whole mass, and a
     continuous outcome at range 1. Each leaves part of the arm's residual in the plug-in part, and
@@ -718,7 +760,13 @@ def test_an_unclustered_record_survives_a_round_trip() -> None:
     assert loads(dumps(fit))["ate"].leverage == fit["ate"].leverage
 
 
-def _iptw(form: str, repeats: int, by_cluster: bool = True) -> Any:
+def _iptw(form: str, repeats: int, outcome: str = "binary") -> Any:
+    names = ("ate", "ey1", "ey0", "rr", "or") if outcome == "binary" else ("ate", "ey1", "ey0")
+    frame = _frame(outcome, outcome == "binary")
+    if outcome != "binary":
+        # A declared propensity that varies, so the tilt moves the mechanism and the regression.
+        one = special.expit(-0.6 + 0.7 * frame["x"])
+        frame = frame.assign(p1=one, p0=1.0 - one)
     return (
         AdaptiveIPTW(
             form=form,
@@ -727,11 +775,11 @@ def _iptw(form: str, repeats: int, by_cluster: bool = True) -> Any:
             repeats=repeats,
             n_folds=3,
             random_state=0,
-            estimands=("ate", "ey1", "ey0", "rr", "or"),
+            estimands=names,
             simultaneous=False,
         )
         .fit(
-            _frame("binary", by_cluster),
+            frame,
             outcome="y",
             treatment="a",
             covariates=["x"],
@@ -757,6 +805,47 @@ def test_an_inverse_weighted_mean_reads_its_own_residual_part(form: str) -> None
         spread[np.unique(cluster, return_index=True)[1]] = arm.clusters.total
         np.testing.assert_allclose(cluster_terms(spread, cluster).variance, curve, atol=1e-8)
         assert estimate.leverage.multiplier == pytest.approx(arm.factor(0.0), rel=1e-8)
+
+
+@pytest.mark.parametrize("form", ["targeted", "one_step"])
+def test_the_residual_part_reads_the_reported_form(
+    form: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An outcome on [0, 40] and a propensity that varies. The arm's total is the curve's total
+    less that of ``Q_r - psi`` at the regression of the reported form. The other form's regression
+    gives another total."""
+    solved: list[Any] = []
+    original = iptw._residual_parts
+
+    def recorded(items: Any, which: str) -> Any:
+        solved.extend(items)
+        return original(items, which)
+
+    monkeypatch.setattr(iptw, "_residual_parts", recorded)
+    fit = _iptw(form, 1, "continuous")
+    cluster = np.unique(np.asarray(fit.data.cluster), return_inverse=True)[1]
+    # AdaptiveIPTW bounds no outcome, so its scale is the outcome's own.
+    assert fit.repeats[0].nuisance.scaler.range == 1.0
+    for code, name in ((1.0, "ey1"), (0.0, "ey0")):
+        [item] = [entry for entry in solved if entry.spec.owner == code]
+        [arm] = fit[name].leverage.arms
+        first, last = item.regression_initial, item.regression
+        own, other = (first, last) if form == "one_step" else (last, first)
+
+        def rest(regression: np.ndarray, estimate: Any = fit[name]) -> np.ndarray:
+            level = np.asarray(fit.repeats[0].nuisance.scaler.unscale_levels(regression))
+            return np.bincount(
+                cluster, weights=np.asarray(estimate.influence_curve) - level + level.mean()
+            )
+
+        def centred(totals: np.ndarray) -> np.ndarray:
+            sizes = np.bincount(cluster) / cluster.size
+            return totals - sizes * totals.sum()
+
+        size = np.max(np.abs(arm.clusters.total))
+        total = centred(arm.clusters.total)
+        np.testing.assert_allclose(total, centred(rest(own)), atol=1e-8 * size)
+        assert np.max(np.abs(total - centred(rest(other)))) > 1e-6 * size
 
 
 @pytest.mark.parametrize("form", ["targeted", "one_step"])
@@ -818,7 +907,7 @@ def test_each_term_of_the_degrees_of_freedom_binds_somewhere() -> None:
 
 @functools.cache
 def _rows_bind() -> Any:
-    """Forty clusters of three, one treated row in each of ten: the arm has ten rows."""
+    """Sixty clusters of three, one treated row in each of twelve: the arm has twelve rows."""
     rng = np.random.default_rng(2)
     g = np.repeat(np.arange(60), 3)
     x = rng.normal(size=g.size)
@@ -989,8 +1078,9 @@ def test_an_e_value_limit_reads_the_reported_interval() -> None:
 
 
 def test_a_band_takes_the_factor_once() -> None:
-    """At 40 clusters or more a clustered fit has a band. It standardizes by the uncorrected
-    standard error, and each half-width carries the estimate's own factor once."""
+    """At 40 clusters or more a clustered fit has a band. Each half-width carries the estimate's own
+    factor once, and the critical value is that of the curves without the factor: dropping the
+    records moves the half-widths by the factors alone."""
     frame = pd.concat([_frame("binary"), _frame("binary", seed=5).assign(g=lambda d: d["g"] + 24)])
     _, settings = _varied(estimands=("ate", "ey1", "ey0"), simultaneous=True)
     fit = TMLE(**settings).fit(frame, outcome="y", treatment="a", covariates=["x"], id="g").single()
@@ -1007,3 +1097,9 @@ def test_a_band_takes_the_factor_once() -> None:
             estimate.leverage.total_variance * estimate.leverage.multiplier, rel=1e-10
         )
     assert fit["ey1"].leverage.multiplier > 1.0
+    bare = {
+        name: influence.without_leverage(estimate)[0] for name, estimate in fit.estimates.items()
+    }
+    plain = simultaneous_bands(bare, random_state=0, cluster=fit.data.cluster)
+    corrected = simultaneous_bands(fit.estimates, random_state=0, cluster=fit.data.cluster)
+    assert corrected.critical_value == pytest.approx(plain.critical_value, rel=1e-10)
