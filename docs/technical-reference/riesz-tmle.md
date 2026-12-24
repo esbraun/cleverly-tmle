@@ -403,7 +403,9 @@ no cumulative mechanism and never takes that status.
 
 On point and regimen keys alike, the default tuning means `penalty="cv"`, `c2=0.1` and
 `inner_folds=5`, the settings every registered direct arm ran. A theorem tuning that changes
-any of them keys as `user`. The dictionary key `declared_sieve` records a callable or mapping
+any of them keys as `user`.
+
+The dictionary key `declared_sieve` records a callable or mapping
 schedule, including one on a partial tensor or spline. An integer size keys as `fixed`.
 Both forms of user `Sieve` have fitted kind `fixed`. No study row covers these declarations
 or the changed tuning, so they read experimental. The fitted kind determines whether the
