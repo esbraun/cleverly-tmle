@@ -240,7 +240,7 @@ def words(record: Mapping[str, Any]) -> dict[str, Any]:
             "as_declared": set(verdicts.values()) == {study.CONTROLS[name].expected}
             and not any(share["above"] for share in found["failed"].values()),
         }
-    holds = set(controls) == set(study.CONTROLS) and all(
+    holds = set(controls) == set(study.controls_of(run.round_of(record))) and all(
         c["as_declared"] for c in controls.values()
     )
     cells: dict[str, Any] = {}

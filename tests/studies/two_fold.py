@@ -1,6 +1,6 @@
 r"""Does one two-fold split report intervals that cover at n = 500?  (X310, plan rev 8, section 5.2)
 
-**Status: run and read, except for** ``BlipProjection``.  ``TMLE``, ``LTMLE``, ``SDR``, ``IPSI`` and ``BlipProjection`` accept
+**Status: run and read, except for** ``BlipProjection`` **and round 2.**  ``TMLE``, ``LTMLE``, ``SDR``, ``IPSI`` and ``BlipProjection`` accept
 one cross-fitted split of two folds.  Each nuisance then trains on 250 of 500 rows, and the
 influence-curve standard error cannot see how far the estimate moves from split to split.  This
 study fits two, five and ten folds on the same draws and reads what the smaller fold counts cost.
@@ -51,6 +51,19 @@ plan's table.  The design test enumerates the states.
 **Controls** (:data:`CONTROLS`) run on their own streams and are read once at
 :data:`CONTROL_LEVEL`.  A control that does not return its declared verdict means the instrument
 failed, and the study decides nothing until that is diagnosed: the driver writes no outcome.
+
+**Round 2** (:data:`ROUND_TWO`).  The first round was drawn at commit ``feec0717``.  The library then
+changed the standard error of ``TMLE`` (the arm leverage correction and the calibrated variance
+propensity).  A paired refit of the first round's draws reproduced every estimate of ``TMLE`` and
+moved the two-fold ``excess`` of ``tmle:cs`` from a pass to a defect, so the first round's outcome
+does not describe the shipped interval.  Round 2 is declared after that refit was read.  It draws
+``tmle:cs`` and ``tmle:ad``, and the controls on them, on seeds of its own, with every fit, gate,
+margin, level and outcome line as above.  One size differs, and was set before any draw of the round:
+the last look of ``tmle:ad`` is 40,000 draws (:data:`LAST_LOOK_TWO`), because the refit puts its
+five-fold ``excess`` near 0.024 with a standard error of 0.008, and 20,000 draws would often leave a
+value above that undetermined.  It is read alone, whatever the first round read, and
+no reading pools the two.  The first round's outcomes stay published as they were declared.  Round 2
+has no conditional stage and no reported cell: the repeated fit of ``TMLE`` keeps its first reading.
 
 **Red cells.**  A defect is a finding that goes to the owner with its coverage numbers.  It is not a
 red cell to repair by a rerun.  A failed control, a cell that measured the wrong thing, or a fit
@@ -117,7 +130,15 @@ SLUG = "two-fold-single-split"
 #: The named seed streams.  Every seed is ``SeedSequence([root, cell, draw, role, folds, split])``,
 #: so no two streams, cells or fits share a key, and all keys have one length.
 GATED_SEED, CONTROL_SEED, SMOKE_SEED = 2026122201, 2026122202, 2026122203
-STREAMS: dict[str, int] = {"gated": GATED_SEED, "control": CONTROL_SEED, "smoke": SMOKE_SEED}
+#: The roots of :data:`ROUND_TWO`.
+GATED_SEED_2, CONTROL_SEED_2 = 2026122405, 2026122406
+STREAMS: dict[str, int] = {
+    "gated": GATED_SEED,
+    "control": CONTROL_SEED,
+    "smoke": SMOKE_SEED,
+    "gated-2": GATED_SEED_2,
+    "control-2": CONTROL_SEED_2,
+}
 #: The root of the reading's own generators: the bootstrap and the pseudo-splits.
 READING_SEED = 2026122204
 
@@ -156,6 +177,10 @@ LOOKS: dict[str, tuple[int, int]] = {
     "ipsi:ad": (4_000, 10_000),
     "blip:ad": (6_000, 24_000),
 }
+#: The cells of round 2, which read the standard error that ``TMLE`` has now.
+ROUND_TWO: tuple[str, ...] = ("tmle:cs", "tmle:ad")
+#: The last look of round 2 where it differs from :data:`LOOKS`.
+LAST_LOOK_TWO = {"tmle:ad": 40_000}
 #: The draws of each reported cell: the present-law stress cells and the known-mechanism cells.
 REPORTED = {name: 12_000 for name in laws.CELLS if name not in LOOKS}
 
@@ -163,6 +188,13 @@ REPORTED = {name: 12_000 for name in laws.CELLS if name not in LOOKS}
 PUBLICATION_POLICY = "reporting"
 #: The largest share of fits that may fail: a failed fit counts as withheld.
 FAILURE_BOUND = WITHHELD_SHARE
+
+
+def looks_of(cell: str, number: int = 1) -> tuple[int, int]:
+    """The first and the last look of ``cell`` in round ``number``."""
+    first, last = LOOKS[cell]
+    return first, last if number == 1 else LAST_LOOK_TWO.get(cell, last)
+
 
 Verdict = Literal["pass", "defect", "undetermined"]
 Clause = Literal["covers", "under_covers", "undetermined"]
@@ -879,6 +911,11 @@ CONTROLS: dict[str, Control] = {
         for c in ("tmle:cs", "ltmle:cs")
     },
 }
+
+
+def controls_of(number: int) -> dict[str, Control]:
+    """The controls of round ``number``: in round 2, those whose cell it draws."""
+    return {k: c for k, c in CONTROLS.items() if number == 1 or c.cell in ROUND_TWO}
 
 
 def deviation_pool(pilot: Draws) -> np.ndarray:
