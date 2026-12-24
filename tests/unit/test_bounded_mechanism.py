@@ -78,13 +78,10 @@ def forbid_recovery(monkeypatch):
 
 @pytest.mark.usefixtures("forbid_recovery")
 class TestTheFastPathIsTheOldSolver:
-    """Where the bound does not bind, this **is** :func:`solve_mechanism`, array for array.
+    """Keep a current, gradient-qualified free proposal or an explicit Newton failure.
 
-    Not an optimisation and not a tolerance: the clip is the identity on every row, so the
-    unconstrained root *is* the bounded root, and the object is returned untouched.  That is
-    what makes every module fitting at inert bounds a regression surface by construction --
-    ``tests/unit/test_influence_gateaux_drtmle.py`` asserts ``1e-12`` with ``rtol=0`` on a
-    real fit, and it is on this branch.
+    A missing early objective needs filling. A successful shortcut or small step
+    can still miss its score criterion and need recovery.
     """
 
     def test_it_returns_the_unconstrained_solve_unchanged(self) -> None:
@@ -99,6 +96,17 @@ class TestTheFastPathIsTheOldSolver:
         assert bounded.hessian_condition == plain.hessian_condition
         assert bounded.failure is plain.failure
 
+    def test_weighted_gradient_exit_uses_total_weight(self):
+        args = np.array([0.0, 1.0]), np.full(2, 0.5 + 2.0**-42), np.ones((2, 1)), np.full(2, 16.0)
+        plain = solve_mechanism(*args)
+        assert plain.converged and abs(plain.score[0]) > 1e-12
+        assert abs(plain.score[0]) / 16 < 1e-12
+        fit = solve_bounded_mechanism(*args, bounds=BINDING)
+        assert fit.converged and fit.loglik == plain.loglik
+        np.testing.assert_array_equal(fit.propensity, plain.propensity)
+        np.testing.assert_array_equal(fit.score, plain.score)
+        np.testing.assert_array_equal(fit.epsilon, plain.epsilon)
+
     def test_and_the_fixture_would_have_noticed_a_difference(self) -> None:
         """The control: this bound is inert *for this tilt*, which is a fact about the draw."""
         treatment, mechanism, covariate, weights = setup(INERT)
@@ -108,15 +116,7 @@ class TestTheFastPathIsTheOldSolver:
         assert np.max(np.abs(plain.epsilon)) > 1.0, "an untilted mechanism would test nothing"
 
     def test_a_plain_solve_that_failed_is_returned_with_its_failure(self) -> None:
-        """The case that makes the fast path load-bearing rather than a shortcut.
-
-        Where the bound never binds and the *plain* solve stopped short -- a singular
-        Hessian, a cap, a line search that gave up -- the bounded branch would happily go
-        looking for the root with a different solver and find it.  That would be a better
-        answer to a different question: this function must not improve a fit whose bound
-        does not bind, or the DRTMLE path stops being the surface it is here to stay.
-        ``max_iter=1`` is the cheapest way to manufacture such a solve.
-        """
+        """A one-step cap is an explicit failure even when a different solver could succeed."""
         treatment, mechanism, covariate, weights = setup(INERT)
         plain = solve_mechanism(treatment, mechanism, covariate, weights, max_iter=1)
         bounded = solve_bounded_mechanism(
@@ -427,6 +427,41 @@ def _check_root(fit, args):
 
 
 class TestRecoverBoundedRoot:
+    @pytest.mark.parametrize("scale,tol", [(1e12, 1e-12), (1e6, 1e-6)])
+    def test_small_newton_step_can_hide_a_large_gradient(self, scale, tol):
+        a = np.array([0.0, 1.0])
+        g = np.full(2, 0.3)
+        h = np.full((2, 1), scale)
+        w = np.ones(2)
+        plain = solve_mechanism(a, g, h, w, tol=tol)
+        assert plain.converged and 0 < plain.epsilon[0] < tol
+        np.testing.assert_allclose(
+            plain.propensity, expit(logit(0.3) + 0.2 / 0.21), atol=1e-14, rtol=0
+        )
+        assert abs(plain.score[0]) > 0.02 * scale
+        fit = solve_bounded_mechanism(a, g, h, w, bounds=LIMITS, tol=tol)
+        assert fit.converged and fit.failure is None
+        assert fit.hessian_condition is None and fit.epsilon_std_error is None
+        assert fit.epsilon[0] * scale == pytest.approx(-logit(0.3), abs=1e-14)
+        np.testing.assert_allclose(fit.propensity, 0.5, atol=1e-14, rtol=0)
+        gradient = h.T @ (w * (a - fit.propensity)) / w.sum()
+        assert abs(gradient[0]) <= tol and abs(fit.score[0]) <= tol
+        assert fit.loglik == pytest.approx(2 * log(0.5), abs=1e-14)
+
+    def test_recovered_step_must_also_pass_the_weight_normalized_gradient(self):
+        args = np.array([0.0, 1.0]), np.full(2, 0.3), np.full((2, 1), 1e12), np.full(2, 1e-25)
+        plain = solve_mechanism(*args)
+        assert plain.converged and abs(plain.score[0]) < 1e-12
+        assert abs(plain.score[0]) / 1e-25 > 2e10
+        with patch.object(solver, "recover_bounded_root", return_value=plain.epsilon) as recover:
+            fit = solve_bounded_mechanism(*args, bounds=LIMITS)
+        recover.assert_called_once()
+        assert not fit.converged and fit.failure == "max_iter_reached"
+        assert fit.loglik == plain.loglik
+        np.testing.assert_array_equal(fit.epsilon, plain.epsilon)
+        np.testing.assert_array_equal(fit.propensity, plain.propensity)
+        np.testing.assert_array_equal(fit.score, plain.score)
+
     @pytest.mark.parametrize("tiny", [False, True])
     def test_recovery_maps_epsilon_back_to_the_original_design_and_carry(self, tiny):
         if tiny:
