@@ -111,7 +111,7 @@ def probabilities(pilot, cutoffs):
                 )
                 b = cutoffs[law][name]
                 table[law][name] = (
-                    cm.failure(p, b, changed)
+                    cm.failure(p, b, changed, first=cm.MINIMUM)
                     if b is not None
                     else {"b": None, "failure": 1.0, "success": 0.0}
                 )
@@ -162,6 +162,15 @@ def joint(q, vectors):
         law: {name: sum(row["cells"]) for name, row in q["pilot"][str(law)].items()}
         for law in SIZES
     }
+    cm.check(
+        all(
+            len(pilot[law]) == size
+            and sum(k.endswith("/changed") for k in pilot[law]) == 2
+            and all(0 < k <= 400 for k in pilot[law].values())
+            for law, size in ((21, 7), (22, 4))
+        ),
+        "pilot reading inventory",
+    )
     thresholds_by_type = thresholds(vectors)
     base = {
         law: {name: thresholds_by_type[law][name.split("/")[-1]]["b"] for name in table}
@@ -179,7 +188,7 @@ def joint(q, vectors):
     if any(None in table.values() for table in base.values()):
         result["reason"] = "no simultaneous count cutoff"
         return result
-    rows = [q["grid"][str(law)][str(r)] for law, r in vectors["Vstar"].items()]
+    rows = [q["grid"][str(law)][str(vectors["Vstar"][law])] for law in fs.LAWS]
     result["at_base"] = renewal(rows, base, 0)
     witness = cm.crossing(0, 10000, lambda t: renewal(rows, base, t), lambda d: d["clears"])
     result["renewal"] = witness
