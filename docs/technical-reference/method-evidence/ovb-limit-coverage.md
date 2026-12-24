@@ -142,14 +142,15 @@ configuration only, as the table below states.
 | --- | --- |
 | `response` | `ate` or `ey1`, binary outcome, two arms |
 | `intermediate` | the `ate` at a level of `Z`, measured at `Z = 0`, binary outcome, two arms |
-| `regime` | `ey_regime[coin]` or `ate_regime[coin vs always]`, binary outcome |
-| `msm` | `msm[W2]` or `msm[a:W2]`, binary outcome |
-| `shift` | `ey_policy[+1]` or `ate_policy[+1 vs natural course]`, a dose on declared atoms |
+| `regime` | `ey_regime[coin]` or `ate_regime[coin vs always]`: the level of a regime that gives arm 1 to every row with probability 0.7, or its difference from always giving arm 1, binary outcome |
+| `msm` | `msm[W2]` or `msm[a:W2]` of a linear working model with one modifier and its interactions, the identity link and no projection weights, binary outcome |
+| `shift` | `ey_policy[+1]` or `ate_policy[+1 vs natural course]`: the level of a shift by 1 capped at a dose of 3, or its difference from the natural course, a dose on declared atoms, with the density route (`ratio=None` or `"density"`) |
 
 Every row also requires in-sample TMLE, the saturated logistic learner above for every nuisance,
-influence-curve inference, no declared mechanism, no repeats, $n \ge 2000$, at most 0.001
-adjustment columns per row, a smallest event count of 250 (O1, O2) or 325 (O3, O4), and a bias
-multiplier $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ of at most the cells' 0.274.
+influence-curve inference, no declared mechanism, no repeats, unweighted rows, targeting no looser
+than the default, $n \ge 2000$, at most 0.001 adjustment columns per row, a smallest event count of
+250 (O1, O2) or 325 (O3, O4), and a bias multiplier $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ of at most the
+cells' 0.274.
 
 The cells read each end plus or minus 1.96 standard errors, so each limit is a one-sided 97.5%
 limit and the rows cover that level only. The gate judged the two limits of an end together, not
@@ -215,7 +216,8 @@ from the committed results and checked at the precision printed.
 | There is no cross-implementation evidence | No maintained implementation computes these bounds |
 | One law, size, strength and learner per rule | A fit outside the covered configuration prints the descriptive sentence and names the covered one |
 | Single-feature rules only | A combined rule such as `response+regime` stays descriptive |
-| The scope names the measured parameters | A regime with another name, another MSM term, or another shift is outside the row |
+| The scope names the measured targets | Another regime, another working model or term, or another shift is outside the row, even under a measured name. So is a measured regime or shift under another name, because the row also holds the parameter's name |
+| The settings that the cells ran | The cells ran `g_bounds=(0.01, 0.99)`, which the rows cover beside the automatic bounds. Another declared bound, one-step targeting, a linear fluctuation or a classifier density ratio stays descriptive |
 | The MSM Gram term has no study control | Removing it moves the limit SE by at most 4% up to $n = 40000$, so no SE-ratio control can see it. The Gateaux unit test in `tests/unit/test_omitted_variable_axes.py` is its witness |
 | `stratum`, `missing_treatment` and `repeats` have no cell | Those limits stay descriptive |
 

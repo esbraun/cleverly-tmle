@@ -7,6 +7,7 @@ leaves a fit outside it descriptive.
 
 from __future__ import annotations
 
+import sys
 import warnings
 from dataclasses import replace
 from typing import Any, Literal
@@ -58,6 +59,7 @@ DESIGN_AXES = (
     "procedure",
     "targeting",
     "weighted",
+    "target",
 )
 
 
@@ -68,9 +70,11 @@ def _design(name: str) -> dict[str, Any]:
     treatments = COLUMNS[cell.law]["treatment"]
     if cell.estimator == "ipsi":
         kinds = [f"incremental x{tilt.delta:g}" for tilt in declared.regimens.values()]
+        target = " and ".join(sorted(kinds))
     else:
         assert set(REGIMENS.values()) == {0, 1}
         kinds = ["static", "static"]
+        target = "static plans that differ at every decision"
     procedures = {
         "ipw": lambda: declared.normalization,
         "gformula": lambda: f"draws={declared.n_draws}",
@@ -84,6 +88,7 @@ def _design(name: str) -> dict[str, Any]:
         "procedure": procedures.get(cell.estimator, lambda: None)(),
         "targeting": None,
         "weighted": "weights" in COLUMNS[cell.law],
+        "target": target,
     }
 
 
@@ -207,6 +212,7 @@ UNMEASURED = {
     "procedures": "another",
     "targeting_schemes": "one_step",
     "weighted": True,
+    "targets": "another",
 }
 
 
@@ -223,6 +229,16 @@ def test_a_row_dropped_or_widened_on_a_design_axis_fails_containment(cell: str, 
     assert any(
         "has no passing size cell" in text for text in check_scope_containment(wider, _cells())
     )
+
+
+@pytest.mark.parametrize("axis", ["target", "procedure", "weighted"])
+def test_the_cells_hold_what_the_study_declares(axis: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Mutation control on the record and not on the built cell.
+    module = sys.modules[__name__]
+    actual = _design
+    other = True if axis == "weighted" else "another"
+    monkeypatch.setattr(module, "_design", lambda name: actual(name) | {axis: other})
+    assert all(check_scope_containment(row, _cells()) for row in _rows())
 
 
 def _ipw_placebo(n: int) -> bool | None:

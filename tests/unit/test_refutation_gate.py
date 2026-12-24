@@ -63,6 +63,10 @@ def _fit_configuration(**overrides: Any) -> FitConfiguration:
         "arms": 2,
         "replicates": 5,
         "placebo_draw": "permute",
+        "weighted": False,
+        "target": None,
+        "procedure": None,
+        "targeting": "pooled",
     }
     base.update(overrides)
     return FitConfiguration(**base)
@@ -416,6 +420,10 @@ class TestScopeContainment:
                 placebo_draws=frozenset({"permute"}),
                 n_min=fit.n,
                 covariates_per_row_max=fit.covariates_per_row,
+                weighted=frozenset({fit.weighted}),
+                targets=frozenset({fit.target}),
+                procedures=frozenset({fit.procedure}),
+                targeting_schemes=frozenset({fit.targeting}),
             ),
             "s",
             studies=(StudyCells("study", ("s1", "p1")),),

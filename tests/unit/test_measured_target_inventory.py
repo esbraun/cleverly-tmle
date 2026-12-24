@@ -1066,6 +1066,10 @@ POINT_SCORED: dict[str, tuple[tuple[str, str, str], ...]] = {
         (_COMPOSITE, "ordinary_targeting/three_arm", "ate[mid vs high]"),
         *_ordinary("three_arm_mar_outcome_and_treatment", "three_arm", (*_THREE_ARM, *_LOW_MID)),
     ),
+    "T04": tuple(
+        ("fold-targeted-cvtmle", check, "ate")
+        for check in ("primary/binary/ate", "interval_calibration/correctly_specified")
+    ),
     **{
         f"T53.stacked.{outcome}": (
             (

@@ -822,6 +822,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.deep_ltmle_stack import STUDY as DEEP_LTMLE_STACK
     from tests.studies.default_bands import STUDY as DEFAULT_SIMULTANEOUS_BANDS
     from tests.studies.dose_response import STUDY as DOSE_RESPONSE
+    from tests.studies.dose_response_near_floor import STUDY as DOSE_RESPONSE_NEAR_FLOOR
     from tests.studies.dose_response_npcausal import STUDY as DOSE_RESPONSE_NPCAUSAL
     from tests.studies.drtmle_foldwise import STUDY as DRTMLE_FOLDWISE
     from tests.studies.drtmle_foldwise_n1500 import STUDY as DRTMLE_FOLDWISE_N1500
@@ -1050,6 +1051,7 @@ def registered() -> tuple[StudyRecord, ...]:
         ASYMMETRIC_WALD,
         DOSE_RESPONSE,
         MISSINGNESS_TILT_INFERENCE,
+        DOSE_RESPONSE_NEAR_FLOOR,
         DOSE_RESPONSE_NPCAUSAL,
         CANONICAL_STOCHASTIC_REGIMES,
         CANONICAL_SHIFT_POLICIES,

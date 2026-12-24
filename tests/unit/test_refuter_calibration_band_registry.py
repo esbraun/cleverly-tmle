@@ -30,6 +30,7 @@ from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
     CalibrationCell,
     FitConfiguration,
+    StudyCells,
     VerdictEvidence,
     check_scope_containment,
     resolve,
@@ -37,6 +38,7 @@ from cleverly.validation._interpretation import (
 from cleverly.validation.refute import RefutationTest
 from tests.studies import refuter_calibration_band as study
 from tests.unit import _refute_checkpoint_support as support
+from tests.unit import _verdict_record_support as record
 
 ARTIFACTS = study.STUDY.artifacts
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,9 +48,15 @@ def _rows() -> list[VerdictEvidence]:
     return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
 
 
-def _cells() -> dict[str, CalibrationCell]:
+def _recorded_table() -> pd.DataFrame:
+    return pd.read_csv(ARTIFACTS / "cells.csv", keep_default_na=False)
+
+
+def _cells(recorded_table: pd.DataFrame | None = None) -> dict[str, CalibrationCell]:
     """Every property cell of the run, keyed ``family/cell``, with its recorded configuration."""
-    configurations = pd.read_csv(ARTIFACTS / "cells.csv", keep_default_na=False).set_index("cell")
+    configurations = (_recorded_table() if recorded_table is None else recorded_table).set_index(
+        "cell"
+    )
     table = pd.read_csv(ARTIFACTS / "properties.csv")
     cells: dict[str, CalibrationCell] = {}
     for row in table.itertuples():
@@ -56,6 +64,7 @@ def _cells() -> dict[str, CalibrationCell]:
         recorded = configurations.loc[name]
         events = recorded["min_event_count_min"]
         nodes = recorded["nodes"]
+        fit = record.recorded(study.STUDY.slug, name)
         configuration = FitConfiguration(
             method=str(recorded["method"]),
             estimand_kind=str(recorded["estimand_kind"]),
@@ -73,9 +82,13 @@ def _cells() -> dict[str, CalibrationCell]:
             replicates=int(recorded["replicates"]),
             nodes=None if nodes == "" else int(float(nodes)),
             placebo_draw=str(recorded["placebo_draw"]),
-            # The historical table predates this axis. Both study.estimator branches fix
-            # classifier explicitly, checked on actual fits in the public regressions below.
-            ratio_route=recorded.get("ratio_route", "classifier"),
+            coarsened=str(recorded["coarsened"]) == "True",
+            decisions=fit.decisions,
+            horizon=fit.horizon,
+            survival_model=fit.survival_model,
+            regimens=fit.regimens,
+            # The historical table predates the ratio route, the target and the settings.
+            **record.new_axes(fit, weighted=str(recorded["weighted"]) == "True"),
         )
         kind: Literal["size", "power"] = "size" if row.property == "refuter_size" else "power"
         cells[f"{row.property}/{row.cell}"] = CalibrationCell(
@@ -173,6 +186,53 @@ def test_a_wider_row_fails_containment(axis: str, widened: frozenset[object]) ->
         assert check_scope_containment(smaller, _cells())
 
 
+#: One value of each axis that neither cell ran.
+UNMEASURED = {
+    "weighted": True,
+    "targets": "band-capped shift +2 and natural course",
+    "procedures": "another",
+    "targeting_schemes": "one_step",
+    "decisions": 1,
+    "horizons": 1,
+    "survival_models": "hazard",
+    "regimens": "static and static",
+}
+
+
+@pytest.mark.parametrize("axis", UNMEASURED)
+def test_a_row_dropped_or_widened_on_an_axis_of_the_fit_fails_containment(axis: str) -> None:
+    for row in _rows():
+        covered = getattr(row.scope, axis)
+        if covered is None:
+            # A point fit decides its treatment once, so its row states no longitudinal axis.
+            assert row == _row("PJ1")
+            continue
+        dropped = replace(row, scope=replace(row.scope, **{axis: None}))
+        assert any(
+            f"axis {axis} is unrestricted" in text
+            for text in check_scope_containment(dropped, _cells())
+        )
+        wider = replace(row, scope=replace(row.scope, **{axis: covered | {UNMEASURED[axis]}}))
+        assert any(
+            "has no passing size cell" in text for text in check_scope_containment(wider, _cells())
+        )
+
+
+def test_the_cells_hold_what_the_study_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Mutation controls on the record and not on the built cell.
+    weighted = _recorded_table().assign(weighted="True")
+    assert all(check_scope_containment(row, _cells(weighted)) for row in _rows())
+    actual = record.recorded
+    for axis in ("target", "procedure", "ratio_route"):
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                record,
+                "recorded",
+                lambda *key, axis=axis: replace(actual(*key), **{axis: "another"}),
+            )
+            assert all(check_scope_containment(row, _cells()) for row in _rows())
+
+
 def _pj1_placebo(n: int) -> RefutationTest:
     frame = study.draw_point(n, seed=7)
     result = study.fit_cell("PJ1", frame, seed=8)
@@ -266,7 +326,7 @@ def test_only_the_same_band_design_takes_precedence(cell: str, axis: str) -> Non
     # A closer comparison that still misses on the draw count.
     neighbor = replace(
         row,
-        study=("other",),
+        studies=(StudyCells("other", ("cell",)),),
         scope=replace(
             row.scope, methods=None, estimand_kinds=None, placebo_draws=None, ratio_routes=None
         ),

@@ -1064,7 +1064,7 @@ def evalue_summary(value: EValue, detail: Detail) -> Summary:
         (_label(limit_name), _number(nearest, 3), _number(value.limit, 2)),
     )
     tables = [SummaryTable(("", "risk ratio", "E-value"), rows)]
-    limit_sentence = (
+    limit = (
         TEXTS["evalue_limit_reached"].format(limit=number_text(value.limit, 2))
         if value.limit > 1.0
         else TEXTS["evalue_limit_covers"]
@@ -1072,6 +1072,9 @@ def evalue_summary(value: EValue, detail: Detail) -> Summary:
     single = value.bias_factor == "single"
     key = "assumption_evalue" if single else "assumption_evalue_per_arm"
     verdict_key = "verdict_evalue" if single else "verdict_evalue_per_arm"
+    trade_off_key = "evalue_trade_off" if single else "evalue_trade_off_per_arm"
+    # An E-value of 1 or infinity has no pair to trade, and its plot refuses.
+    trades = 1.0 < value.point < math.inf
     notes = [note("sensitivity_assumption", TEXTS[key])]
     for kind, _ in value.note_parts:
         if kind in _EVALUE_PARTS:
@@ -1131,7 +1134,10 @@ def evalue_summary(value: EValue, detail: Detail) -> Summary:
         tables=tables,
         notes=notes,
         reading=TEXTS[verdict_key].format(
-            point=number_text(value.point, 2), limit_sentence=limit_sentence
+            point=number_text(value.point, 2),
+            conversion=TEXTS["evalue_approximate"] if value.approximate else "",
+            limit=limit,
+            trade_off=TEXTS[trade_off_key] if trades else "",
         ),
         sections=sections,
     )

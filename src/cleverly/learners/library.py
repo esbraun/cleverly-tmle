@@ -20,6 +20,7 @@ from sklearn.ensemble import (
     RandomForestRegressor,
 )
 from sklearn.linear_model import LassoCV
+from sklearn.metrics import get_scorer
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -74,25 +75,29 @@ def default_library(task: Task, *, random_state: int | None = None) -> list[Libr
         "n_jobs": 1,
         "random_state": random_state,
     }
+    # These requests belong to the generated library. A caller may build it
+    # before enabling routing, then clone its members under either setting.
+    with sklearn.config_context(enable_metadata_routing=True):
+        scale = StandardScaler().set_fit_request(sample_weight=False)
+        if task == "classification":
+            scorer = get_scorer("neg_log_loss").set_score_request(sample_weight=True)
+            # The scorer is copied with the model's constructor parameters. Mark
+            # only this scorer so explicit user scoring choices remain theirs.
+            scorer._cleverly_weighted_validation = True
+            model = logistic_regression_cv(
+                Cs=np.logspace(-3, 2, 8),
+                cv=5,
+                l1_ratios=(1.0,),
+                solver="saga",
+                scoring=scorer,
+                max_iter=2000,
+                random_state=random_state,
+                **_LEGACY_ATTRIBUTES,
+            )
+        else:
+            model = LassoCV(cv=5, max_iter=5000, random_state=random_state)
+        lasso = Pipeline([("scale", scale), ("model", model.set_fit_request(sample_weight=True))])
     if task == "classification":
-        lasso: Learner = Pipeline(
-            [
-                ("scale", StandardScaler()),
-                (
-                    "model",
-                    logistic_regression_cv(
-                        Cs=np.logspace(-3, 2, 8),
-                        cv=5,
-                        l1_ratios=(1.0,),
-                        solver="saga",
-                        scoring="neg_log_loss",
-                        max_iter=2000,
-                        random_state=random_state,
-                        **_LEGACY_ATTRIBUTES,
-                    ),
-                ),
-            ]
-        )
         return [
             ("hist_gradient_boosting", HistGradientBoostingClassifier(**boost_common)),
             ("random_forest", RandomForestClassifier(**forest_common)),
@@ -101,15 +106,7 @@ def default_library(task: Task, *, random_state: int | None = None) -> list[Libr
     return [
         ("hist_gradient_boosting", HistGradientBoostingRegressor(**boost_common)),
         ("random_forest", RandomForestRegressor(**forest_common)),
-        (
-            "lasso",
-            Pipeline(
-                [
-                    ("scale", StandardScaler()),
-                    ("model", LassoCV(cv=5, max_iter=5000, random_state=random_state)),
-                ]
-            ),
-        ),
+        ("lasso", lasso),
     ]
 
 

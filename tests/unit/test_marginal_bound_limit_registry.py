@@ -31,6 +31,7 @@ from cleverly.validation._interpretation import (
 )
 from tests.studies import marginal_bound_coverage as study
 from tests.studies.evidence import descriptions
+from tests.unit import _verdict_record_support as record
 
 #: The two-sided level of each row's interval, from the study's own multiplier.
 LEVEL = 2.0 * float(norm.cdf(study.TWO_SIDED)) - 1.0
@@ -62,6 +63,10 @@ def _configurations() -> dict[str, FitConfiguration]:
             # The cells read each end at the study's declared Gamma (cells.csv records none).
             strength=study.GAMMA,
             level=LEVEL,
+            **record.new_axes(
+                record.recorded(study.STUDY.slug, str(row.scenario)),
+                weighted=str(row.weighted) == "True",
+            ),
         )
     return configurations
 

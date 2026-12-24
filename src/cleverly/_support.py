@@ -68,7 +68,6 @@ __all__ = [
     "ADAPTIVE_UNMEASURED_REASON",
     "CLUSTER_COUNT",
     "CLUSTER_SIZE",
-    "CUSTOM_CONTRAST_REASON",
     "DEFAULT_BAND_OPTION",
     "IN_SAMPLE_ADAPTIVE",
     "IN_SAMPLE_ADAPTIVE_REASON",
@@ -125,6 +124,7 @@ __all__ = [
     "classify_structural_fit",
     "cluster_imbalance",
     "combine_support",
+    "custom_contrast_reason",
     "declares_targets",
     "default_library_learner",
     "density_bins_reading",
@@ -5910,11 +5910,22 @@ def _qualify_point(
     return replace(record, reason=f"{reason}{advice} {record.reason}", row_record=record)
 
 
-#: What the reason of a custom contrast on a declaring point row adds.
-CUSTOM_CONTRAST_REASON: Final[str] = (
-    "No study scores a custom contrast. Request the average treatment effect or a ratio by name "
-    "to read its own evidence."
-)
+def custom_contrast_reason(row: SupportRow) -> str:
+    """What the reason of a custom contrast adds on a point row that declares its targets.
+
+    Parameters
+    ----------
+    row : SupportRow
+        A point row whose :attr:`SupportRow.targets` is not ``None``.
+
+    Returns
+    -------
+    str
+        The advice, which names a ratio only where a study of the row scored one.
+    """
+    ratio = any(item.statistic in ("risk_ratio", "odds_ratio") for item in row.targets or ())
+    named = "the average treatment effect or a ratio" if ratio else "the average treatment effect"
+    return f"No study scores a custom contrast. Request {named} by name to read its own evidence."
 
 
 def qualify_derived(
@@ -5938,7 +5949,7 @@ def qualify_derived(
         The support of each input estimate.
     target : Target or None
         What the derived estimate estimates, or ``None`` for an arbitrary function, whose reason
-        then says to request a named effect (:data:`CUSTOM_CONTRAST_REASON`).
+        then says to request a named effect (:func:`custom_contrast_reason`).
     interval : {"wald", "percentile", "bca", "point"}
         The interval it shows, ``"point"`` when it shows none.
     arms : ArmTargets
@@ -5956,7 +5967,7 @@ def qualify_derived(
     )
     if row is None:
         return record
-    advice = "" if target is not None else f" {CUSTOM_CONTRAST_REASON}"
+    advice = "" if target is not None else f" {custom_contrast_reason(row)}"
     return _qualify_point(record, row, target, interval, arms, advice)
 
 
@@ -5985,7 +5996,7 @@ def unchecked_derived(record: Support, parents: Sequence[Support]) -> Support:
     if row is None:
         return record
     if row.key.kind == "point":
-        return _qualify_point(record, row, None, "wald", None, f" {CUSTOM_CONTRAST_REASON}")
+        return _qualify_point(record, row, None, "wald", None, f" {custom_contrast_reason(row)}")
     return qualify_target(record, None, "wald")
 
 

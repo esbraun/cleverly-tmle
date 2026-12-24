@@ -85,6 +85,9 @@ def _configuration(cell: str, run: str, share: float) -> FitConfiguration:
         causes=2 if law.competing else 1,
         variance=None,
         observed_share=share,
+        # The study declares no weights, and a censored PIT names no treatment plan.
+        weighted=False,
+        target=None,
     )
 
 
@@ -136,7 +139,7 @@ def test_each_row_names_its_size_and_power_cells(curve: str) -> None:
 
 @pytest.mark.parametrize("curve", RUNS)
 def test_readings_oracle_and_control_cells_stay_out_of_the_rows(curve: str) -> None:
-    named = {name.split("/")[0] for name in _row(curve).study[1:]}
+    named = {name.split("/")[0] for name in _row(curve).cells}
     assert not named & {"O1", "O2", "O3", "M1", "M2", "L1", "D5", "D5c", "D6", "D7"}
 
 

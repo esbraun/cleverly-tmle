@@ -451,18 +451,21 @@ def test_a_correction_with_declared_mechanisms_moves_no_mechanism() -> None:
 
 
 def test_the_method_axes_name_the_algorithm_only_where_the_form_is_read(triple: Any) -> None:
-    """The path axis tells the forms of ``LTMLE`` apart; the shared axis does not (X320)."""
+    """The path axis tells the forms of ``LTMLE`` apart; the shared axis does not (X320).
+
+    An empty guard is the hazard ``LTMLE`` fit, so both axes name it that way (X322).
+    """
     from cleverly.validation._interpretation import fit_configuration, path_method
 
     reference, empty, corrected = triple("crossfit_1k")
     assert path_method(empty) == path_method(reference) == "LTMLE"
     assert path_method(corrected) == "SurvivalDRTMLE"
-    for result in (empty, corrected):
-        assert fit_configuration(result, DIFFERENCE).method == "SurvivalDRTMLE"
+    assert fit_configuration(empty, DIFFERENCE).method == "LTMLE"
+    assert fit_configuration(corrected, DIFFERENCE).method == "SurvivalDRTMLE"
 
 
 def test_a_placebo_verdict_measured_on_another_form_is_not_read() -> None:
-    """The placebo cell ran iterated-mean fits; the shared axis would lend it to an empty guard."""
+    """The placebo cell ran iterated-mean fits, and an empty guard fits hazards."""
     from cleverly.validation import refute
 
     frame = law.sample(2000, 4, trial=False)

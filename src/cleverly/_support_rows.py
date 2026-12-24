@@ -686,6 +686,13 @@ def _t_rows() -> tuple[SupportRow, ...]:
             families=("P1",),
             splitting=("fold_targeted_evaluated",),
             cells=["binary"],
+            limits=[
+                "The study compares the fit with zEpid on one binary-outcome law with complete "
+                "data, and its property cells draw bounded outcomes.",
+                "Every cross-fitted cell has two equal folds. The label does not check the number "
+                "of folds, and more folds leave fewer rows for the update of each fold.",
+            ],
+            targets=_arm_measured(differences=((1, 0),)),
         )
     )
     rows += rows_over(
@@ -3298,8 +3305,8 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "RM18-boundary: bias -0.000902, coverage 0.8965 to 0.9627, SE ratio 0.9888",
     ),
     "D03": (
-        "X151-F5: the paired calibration leg at stratum V=2 reads a calibration excess "
-        "bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate "
+        "X8-drtmle-small-stratum: the paired calibration leg at stratum V=2 reads a calibration "
+        "excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate "
         "difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
         "X8-drtmle-small-stratum: bias 0.0023 to 0.0112, coverage 0.9000, SE ratio 0.9388",
         "X8-drtmle-one-sided-bias: bias 0.0136 to 0.0185, margin 0.0067, SE ratio 0.9902",
@@ -10252,6 +10259,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.estimators.dose_response."
         "DOSE_RESPONSE_MEASURED, not a support row, records the configurations the study "
         "licenses, and a pair below the Kish floor reads experimental (low_dose_support_plugin)."
+    ),
+    "dose-response-near-floor": (
+        "It measures the interval of DoseResponseTMLE pairs just above the Kish floor, which is "
+        "no Target and no fit of a point row. cleverly.estimators.dose_response."
+        "DOSE_RESPONSE_NEAR_FLOOR_MEASURED, not a support row, records the configurations it "
+        "measures, and the limits of those pairs carry its numbers."
     ),
     "missingness-tilt-inference": (
         "It measures the targeted missingness tilt's intervals off gamma = 0, a sensitivity "

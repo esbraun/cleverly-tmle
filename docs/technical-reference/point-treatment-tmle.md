@@ -318,7 +318,7 @@ composite construction is in
 [Stacked CV-TMLE for arm-indexed targets](#stacked-cv-tmle-for-arm-indexed-targets) states the
 cross-fitted contract and its evidence.
 
-### Which composite estimates a study scored
+### Which estimates a study scored
 
 One fit reports every arm mean and every contrast with the reference, and evidence for one of them
 does not carry to another. An error common to two arms cancels in their difference and stays in
@@ -327,10 +327,12 @@ variance reads their covariance.
 
 So each support row of the table below lists the functionals of the arms that its studies scored, by
 arm code. Any other estimate of such a fit reads `experimental`, with a reason that names the
-measured ones. The rows cover in-sample fits of static arms with a binary outcome: a `TMLE` or `DRTMLE` with
+measured ones. The number, the standard error and the interval do not change.
+
+The `D10` rows cover in-sample fits of static arms with a binary outcome: a `TMLE` or `DRTMLE` with
 both the treatment and the outcome missing for some rows, and a two-arm `DRTMLE` with only the
-outcome missing and an observational treatment. The number, the standard error and the interval do
-not change.
+outcome missing and an observational treatment. The other rows cover complete-data `TMLE` fits of
+two arms, each at settings whose study scored the difference alone.
 
 The [observational missing-data study](method-evidence/observational-missing-data-dr-tmle.md)
 scored the `DRTMLE` rows and one difference of each `TMLE` row. The
@@ -343,6 +345,9 @@ scored the `DRTMLE` rows and one difference of each `TMLE` row. The
 | `D10.tmle_three_arm` | `TMLE`, three arms | the three means, and the difference and both ratios of every pair |
 | `D10.outcome`, `D10.outcome_treatment` | `DRTMLE`, two arms | both means, the difference and both ratios |
 | `D10.three_arm` | `DRTMLE`, three arms | the three means, and the difference and both ratios of every pair |
+| `T04` | `TMLE` with `targeting_scheme="fold"` and `cv_evaluation=True` ([study](method-evidence/fold-targeted-point-treatment-cv-tmle.md)) | the difference |
+| `T53.stacked.binary`, `T53.stacked.bounded` | stacked `TMLE` with `outcome_by_arm=True` ([study](method-evidence/option-outcome-by-arm.md)) | the difference |
+| `T54.stacked` | stacked `TMLE` with `treatment_adjustment=` ([study](method-evidence/option-treatment-adjustment.md)) | the difference |
 
 A code is the position of an arm in the sorted treatment labels. A comparison also matches when it
 is reversed, because the reversal only changes the sign of the estimate, or of the log ratio, and of
@@ -1760,6 +1765,13 @@ it the fit refuses before any learner. Constant weights tilt nothing, so they ne
 | --- | --- | --- |
 | `"target"` | the tilted law's mechanism: randomization before sampling, as in a case-cohort subsample of a trial whose weights undo the subsampling, or weights that read $W$ only | divides by it. Every claim above holds, with $P_w$ in place of $P_0$ |
 | `"sample"` | the mechanism of the rows as drawn, which the weights may tilt because they read $A$ or $Y$ | estimates $\hat g_w(a\mid W) \propto g_0(a\mid W)\,\hat r(a\mid W)$, where $\hat r$ is the treatment learner's classification of $A$ on $W$ with weights $v = w/g_0(A\mid W)$, normalised to mean one in each training fold |
+
+When TMLE learns a discrete treatment mechanism with unequal design weights, each classifier's
+`fit` must name `sample_weight`. This includes the final classifier of a nested pipeline and
+every candidate in a treatment ensemble. Accepting `**kwargs` alone gives no assurance that the
+classifier uses the weights. Without a declaration, each training fold receives its rows of the
+design weights normalized to mean one over the full sample. Only the sample-law tilt above
+rescales $v$ within each training fold. See [pipeline weight routing](nuisance-learners.md#what-a-learner-must-provide).
 
 The `"sample"` route rests on $P_v(A=a\mid W) = m(a,W)/\sum_{a'}m(a',W)$, so the normalised
 product is $P_w(A=a\mid W)$ for any positive $g_0$. The result is an estimated mechanism, and the

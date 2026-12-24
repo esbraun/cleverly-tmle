@@ -84,6 +84,9 @@ def _configuration(cell: str, run: str, share: float) -> FitConfiguration:
         causes=2 if law.competing else 1,
         variance=None,
         observed_share=share,
+        # The study declares no weights, and a censored PIT names no treatment plan.
+        weighted=False,
+        target=None,
     )
 
 
@@ -135,7 +138,7 @@ def test_each_row_names_its_size_and_power_cells(curve: str) -> None:
 def test_the_blind_spot_and_oracle_cells_stay_out_of_the_rows(curve: str) -> None:
     # D2 and D5 (the omitted interaction) are ungated readings, the O cells fit nothing and
     # M1 reads a broken test: none of them is a row's evidence.
-    named = {name.split("/")[0] for name in _row(curve).study[1:]}
+    named = {name.split("/")[0] for name in _row(curve).cells}
     assert not named & {"D2", "D5", "O1", "O2", "O3", "M1"}
     for cell in ("D2", "D5"):
         assert study.CELLS[cell].role(curve) == study.READING

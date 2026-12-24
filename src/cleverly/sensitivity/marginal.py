@@ -1671,7 +1671,8 @@ def _limit_readings(
         features.append("ratio")
     if target.stratum is not None:
         features.append("stratum")
-    if data.weights_name is not None:
+    # Constant weights fit the unweighted estimator.
+    if data.is_weighted:
         features.append("weighted")
     if data.has_missing_outcome:
         features.append("missing_outcome")

@@ -116,6 +116,7 @@ ONCE: frozenset[str] = frozenset(
         "documentation_runtime",
         "documentation_settings",
         "dose_response_design",
+        "dose_response_near_floor_design",
         "dose_response_npcausal_design",
         "design_width_studies",
         "drtmle_evidence",
@@ -136,6 +137,7 @@ ONCE: frozenset[str] = frozenset(
         "ep_hte3_comparator",
         "ep_hte3_design",
         "ep_outcome_types_design",
+        "evalue_pages",
         "evidence_framework",
         "evidence_property_helpers",
         "execute_notebook",
@@ -384,6 +386,9 @@ ONCE: frozenset[str] = frozenset(
         "underflow_rerun",
         "variable_importance_design",
         "vector_mtp_design",
+        "verdict_limits",
+        "verdict_setting_homes",
+        "verdict_settings",
         "verification_budget",
         "weighted_ltmle_crossfit_convention",
         "weighted_ltmle_method_study",
@@ -406,6 +411,7 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "fit_record",
         "missingness_tilt_targeted",
         "sensitivity_limit_causes",
         "sensitivity_summaries",
@@ -459,6 +465,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "datasets_two_decisions",
         "density_reconstruction",
         "dose_response",
+        "dose_response_intervals",
         "drtmle_crossfit",
         "drtmle_missing",
         "drtmle_missing_multi_arm",

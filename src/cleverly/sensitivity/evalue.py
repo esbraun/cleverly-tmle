@@ -51,8 +51,9 @@ records ``"per_arm_product"``.
 **Readings without coverage evidence.**  A confidence-limit E-value reads an interval, so it
 is calibrated only where that interval's coverage is.  The branches this module shipped
 before X82 part G have no registry row, so their limit gets a reading only when the
-in-sample outcome model is past its width limit.  Each configuration part G adds resolves its limit through the registry of
-:mod:`cleverly.validation._interpretation`, instrument :data:`EVALUE_LIMIT_INSTRUMENT`.
+in-sample outcome model is past its width limit.  Each configuration part G adds resolves
+its limit through the registry of :mod:`cleverly.validation._interpretation`, instrument
+:data:`EVALUE_LIMIT_INSTRUMENT`.
 The ``evalue-limit-coverage`` study registers rows for ``stratum`` and ``time_to_event``
 on its measured configurations.  Every other configuration prints with the registry's
 descriptive sentence.
@@ -1112,7 +1113,7 @@ def evalue(result: TMLEResult, estimand: str | tuple[str, str] | None = None) ->
     Returns
     -------
     EValue
-        The association needed to explain the estimate and the interval away.
+        The equal-strength associations needed to explain the estimate and the interval away.
 
     Raises
     ------

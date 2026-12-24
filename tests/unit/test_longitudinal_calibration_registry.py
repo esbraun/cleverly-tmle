@@ -127,6 +127,9 @@ def _configuration(cell: str, clock: str, instrument: str, share: float) -> FitC
         causes=2 if continuous else None,
         coarsened=True,
         observed_share=share,
+        # The study declares no weights, and a path reading names no treatment plan.
+        weighted=False,
+        target=None,
     )
 
 
@@ -159,7 +162,7 @@ def test_the_study_registers_the_declared_rows() -> None:
 
 @pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
 def test_each_row_names_its_size_and_power_cells(key: tuple[str, str, str]) -> None:
-    assert set(_row(key).study[1:]) == set(_cells(key))
+    assert set(_row(key).cells) == set(_cells(key))
 
 
 @pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
