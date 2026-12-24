@@ -489,8 +489,8 @@ gives the other conditions for a pass or fail.
 treatments and covariates). If nothing unrecorded drives that later treatment, it should not depend
 on the control once the history is taken into account, and the test checks that. The test means
 something only when the control was measured before that treatment and neither affects it nor
-responds to it; the code cannot check this, so the report states the condition. The "Negative
-controls" part of [refutation
+responds to it; the code cannot check this, so the report states the condition. On a cross-fitted fit the test fits the control with at least
+five folds, so it refuses data with fewer than five clusters. The "Negative controls" part of [refutation
 operations](../technical-reference/validation-methods.md#refutation-operations) gives every refusal.
 
 ### Stability on bootstrap samples
