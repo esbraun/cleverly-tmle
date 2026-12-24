@@ -1,0 +1,784 @@
+r"""The leverage correction and the deciding units of a projection's coefficients (X319).
+
+With the nuisances held fixed, the influence curve of a coefficient vector is a sum over pieces,
+
+.. math::
+
+    \mathrm{IC}_i = J^{-1} \sum_k K_k s_{ki}, \qquad s_{ki} = U_{ki}^\top r_{ki}.
+
+Piece :math:`k` is one residual vector :math:`r_{ki}` with the score equations
+:math:`\sum_i s_{ki} = 0` that a fluctuation or a projection solved.  Solving them moves the
+residuals along the pull design :math:`D_{ki}`:
+
+.. math::
+
+    \hat r_{ki} = r_{ki} - D_{ki} B_k^{-1} \sum_j s_{kj},
+    \qquad B_k = \sum_i U_{ki}^\top D_{ki}.
+
+So the rows that decide a coefficient have fitted residuals that are too small.  Let a unit
+:math:`g` be a row or a cluster, :math:`V_g = \sum_{i \in g} U_i^\top \Sigma_i U_i` the variance of
+its true score under the working covariance, :math:`V = \sum_g V_g`, and
+:math:`L_g = \sum_{i \in g} U_i^\top D_i B^{-1}` its pull.  Its fitted score has the variance
+
+.. math::
+
+    W_g = V_g - L_g V_g - V_g L_g^\top + L_g V L_g^\top,
+
+and the corrected score is :math:`A_g \hat s_g` with :math:`A_g = (V_g W_g^{-1})^{1/2}`, the
+principal root.  :math:`V_g W_g^{-1} W_g` is symmetric, so :math:`A_g W_g A_g^\top = V_g`: the sum
+of squares of the corrected scores is unbiased for the variance of every linear combination at
+once under the working covariance, with unequal weights and unequal units included.  The root is
+equivariant, so recoding the basis moves the corrected curve as it moves the coefficients.
+
+The working covariance sets the correction and the degrees of freedom only.  The reported
+variance stays the robust one.
+
+``docs/technical-reference/inference.md``, "Leverage of a projection coefficient", states the
+rule, its limits and the study that measured it.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Protocol
+
+import numpy as np
+
+from .._typing import BoolArray, FloatArray, IntArray
+from .cluster import _centring_shares, deciding_clusters_df
+
+__all__ = [
+    "BLOCK_BYTES",
+    "ZERO_VARIANCE",
+    "Corrected",
+    "DecidingDesign",
+    "EventCovariance",
+    "PooledCovariance",
+    "ScorePiece",
+    "UnitVariances",
+    "correct",
+    "first_order_curve",
+    "pooled_covariance",
+]
+
+#: The most bytes of per-unit matrices held at once.  One cluster larger than this is a block of
+#: its own.
+BLOCK_BYTES = 64 * 2**20
+
+#: The share of a unit's own variance below which its fitted score has no variance in a
+#: direction: the unit alone sets that direction, and its fitted score is 0 there whatever its
+#: outcome is.  It is read against the unit's own true-score variance and not against the fitted
+#: one, whose largest entry can itself be rounding error.
+ZERO_VARIANCE = 1e-10
+
+#: An array over the rows, or a function that builds it for a block of row numbers.
+RowArray = FloatArray | Callable[[IntArray], FloatArray]
+
+
+def _take(value: RowArray, rows: IntArray) -> FloatArray:
+    """``value`` on ``rows``."""
+    if callable(value):
+        return np.asarray(value(rows), dtype=float)
+    return np.asarray(value[rows], dtype=float)
+
+
+class RowCovariance(Protocol):
+    """The working covariance of a piece's residual vector, row by row."""
+
+    def root(self, rows: IntArray, design: FloatArray) -> FloatArray:
+        r"""``y`` with :math:`y^\top y = x^\top \Sigma_i x` for each row's ``(R, q)`` design."""
+
+
+@dataclass(frozen=True)
+class PooledCovariance:
+    r"""The working covariance :math:`\operatorname{diag}(c_i) S \operatorname{diag}(c_i)`.
+
+    Parameters
+    ----------
+    matrix : ndarray
+        The ``(R, R)`` covariance :math:`S`, positive semidefinite.
+    spread : ndarray or None, default None
+        The ``(n, R)`` standard deviations :math:`c_i`, or ``None`` for 1 in every row.
+    """
+
+    matrix: FloatArray
+    spread: FloatArray | None = None
+
+    def root(self, rows: IntArray, design: FloatArray) -> FloatArray:
+        """See :meth:`RowCovariance.root`."""
+        scaled = design if self.spread is None else design * self.spread[rows][:, :, None]
+        values, vectors = np.linalg.eigh(self.matrix)
+        factor = vectors * np.sqrt(np.clip(values, 0.0, None))
+        return np.asarray(np.einsum("rk,irq->ikq", factor, scaled), dtype=float)
+
+
+@dataclass(frozen=True)
+class EventCovariance:
+    r"""The covariance of the events of a hazard walk, given the history of each visit.
+
+    The residuals of one visit are the event indicators less their hazards, with the
+    multinomial covariance :math:`\operatorname{diag}(\lambda) - \lambda\lambda^\top` over the
+    causes.  Two visits are uncorrelated.
+
+    Parameters
+    ----------
+    hazards : ndarray
+        The ``(n, T, J)`` fitted hazards at the received history, and 0 where the row is not at
+        risk.  A residual vector lists the visits, and the causes within a visit.
+    """
+
+    hazards: FloatArray
+
+    def root(self, rows: IntArray, design: FloatArray) -> FloatArray:
+        """See :meth:`RowCovariance.root`."""
+        hazards = np.clip(self.hazards[rows], 0.0, 1.0)
+        m, times, causes = hazards.shape
+        s = np.sqrt(hazards)
+        scaled = design.reshape(m, times, causes, -1) * s[:, :, :, None]
+        total = np.minimum(np.sum(hazards, axis=2), 1.0)
+        # The root of I - s s' is I - (1 - sqrt(1 - s's)) / (s's) s s'.
+        safe = np.where(total > 0.0, total, 1.0)
+        shrink = np.where(total > 0.0, (1.0 - np.sqrt(1.0 - total)) / safe, 0.5)
+        along = np.einsum("itj,itjq->itq", s, scaled)
+        out = scaled - (shrink[:, :, None] * s)[:, :, :, None] * along[:, :, None, :]
+        return np.asarray(out.reshape(m, times * causes, -1), dtype=float)
+
+
+def pooled_covariance(
+    residual: RowArray,
+    active: RowArray,
+    weights: FloatArray,
+    *,
+    spread: FloatArray | None = None,
+    unit: bool = False,
+    block: int = 65536,
+) -> PooledCovariance:
+    r"""The working covariance read from the fitted residuals.
+
+    Parameters
+    ----------
+    residual : ndarray or callable
+        The ``(n, R)`` fitted residuals.
+    active : ndarray or callable
+        The ``(n, R)`` indicator of the entries whose score is not zero.  Entry ``(r, s)`` of the
+        covariance is the weighted mean product over the rows where both are active.
+    weights : ndarray
+        The ``(n,)`` observation weights.
+    spread : ndarray or None, default None
+        The ``(n, R)`` model standard deviations that the residuals are divided by, or ``None``.
+    unit : bool, default False
+        Whether to scale the diagonal to 1: the variance of a binary outcome is its model
+        variance and needs no scale.
+    block : int, default 65536
+        The rows read at once.
+
+    Returns
+    -------
+    PooledCovariance
+        The covariance, projected on the positive semidefinite cone.
+    """
+    n = weights.shape[0]
+    total: FloatArray | None = None
+    mass: FloatArray | None = None
+    for start in range(0, n, block):
+        rows = np.arange(start, min(start + block, n))
+        on = _take(active, rows)
+        r = np.where(on > 0.0, _take(residual, rows), 0.0)
+        if spread is not None:
+            r = r / spread[rows]
+        w = weights[rows][:, None]
+        if total is None or mass is None:
+            total = np.zeros((r.shape[1], r.shape[1]))
+            mass = np.zeros_like(total)
+        total += (w * r).T @ r
+        mass += (w * on).T @ on
+    assert total is not None and mass is not None
+    matrix = np.divide(total, mass, out=np.zeros_like(total), where=mass > 0.0)
+    values, vectors = np.linalg.eigh((matrix + matrix.T) / 2.0)
+    matrix = (vectors * np.clip(values, 0.0, None)) @ vectors.T
+    if unit:
+        scale = np.sqrt(np.diag(matrix))
+        safe = np.where(scale > 0.0, scale, 1.0)
+        matrix = matrix / np.outer(safe, safe)
+        # An entry with no residual at all still has its model variance.
+        matrix[np.diag_indices_from(matrix)] = 1.0
+    return PooledCovariance(np.asarray(matrix, dtype=float), spread)
+
+
+@dataclass(frozen=True)
+class ScorePiece:
+    r"""One residual vector and the score equations it solved.
+
+    The score of row ``i`` is :math:`U_i^\top r_i` with
+    :math:`U_i = \operatorname{diag}(\mathtt{score}_i)\,\mathtt{design}_i`.  Its pull design is
+    :math:`D_i = \operatorname{diag}(\mathtt{pull}_i)\,\mathtt{design}_i`.  The two share a design
+    in every fluctuation and projection, so a fit keeps its own array and no copy.
+
+    Parameters
+    ----------
+    design : ndarray or callable
+        The ``(m, R, q)`` design.
+    score : ndarray or callable
+        The ``(m, R)`` factor of the score, with every weight inside.
+    pull : ndarray, callable or None
+        The ``(m, R)`` factor of the pull, on any scale.  ``None`` is the canonical case
+        :math:`D_i = \Sigma_i\,\mathtt{design}_i`, which needs one factor a row in ``score``.
+    residual : ndarray or callable
+        The ``(m, R)`` fitted residuals.
+    covariance : RowCovariance
+        The working covariance of the residuals.
+    loading : ndarray
+        The ``(p, q)`` map :math:`K` from the solved scores to the coefficients' equations.
+    metric : ndarray or None, default None
+        A ``(q, q)`` Gram matrix of the terms on every row, whether or not the piece's score
+        reaches the row.  It tells a direction that no scored row can set.  ``None`` takes the Gram
+        matrix of ``design``.
+    rows : ndarray or None, default None
+        The row numbers of the fit that the ``m`` rows are, or ``None`` for all of them.
+    fold : ndarray or None, default None
+        The ``(m,)`` fold codes of a piece that solves its equations within folds, or ``None``.
+    """
+
+    design: RowArray
+    score: RowArray
+    pull: RowArray | None
+    residual: RowArray
+    covariance: RowCovariance
+    loading: FloatArray
+    metric: FloatArray | None = None
+    rows: IntArray | None = None
+    fold: IntArray | None = None
+
+
+class UnitVariances:
+    r"""The working variance :math:`\Gamma_g` of the coefficients' curve in each unit.
+
+    A ``(p, p)`` matrix a unit, held as its upper triangle or, where that is smaller, as factors
+    :math:`Z_g` with :math:`\Gamma_g = Z_g^\top Z_g`.
+
+    Parameters
+    ----------
+    count : int
+        The number of units.
+    size : int
+        The number ``p`` of coefficients.
+    ranks : int or None, default None
+        The number of factor rows a unit needs, or ``None`` to hold the triangle.
+    """
+
+    def __init__(self, count: int, size: int, ranks: int | None = None) -> None:
+        self.count = count
+        self.size = size
+        self._upper = np.triu_indices(size)
+        triangle = self._upper[0].size
+        self._factors: FloatArray | None = None
+        self._packed: FloatArray | None = None
+        self._used = 0
+        if ranks is not None and ranks * size <= triangle:
+            self._factors = np.zeros((count, ranks, size))
+        else:
+            self._packed = np.zeros((count, triangle))
+
+    def next_piece(self, ranks: int) -> int:
+        """The first factor row of a new piece that needs ``ranks`` of them."""
+        first = self._used
+        self._used += ranks
+        return first
+
+    def add_factors(self, units: IntArray, factors: FloatArray, first: int) -> None:
+        """Add :math:`z^\\top z` of the ``(m, k, p)`` ``factors`` to distinct ``units``."""
+        if self._factors is not None:
+            self._factors[units, first : first + factors.shape[1]] = factors
+            return
+        self.add(units, np.swapaxes(factors, 1, 2) @ factors)
+
+    def add(self, units: IntArray, matrices: FloatArray) -> None:
+        """Add the ``(m, p, p)`` ``matrices`` to distinct ``units``."""
+        assert self._packed is not None
+        self._packed[units] += matrices[:, self._upper[0], self._upper[1]]
+
+    def quadratic(self, coefficients: FloatArray) -> FloatArray:
+        r"""``(units, m)`` values :math:`a^\top \Gamma_g a` for the rows of an ``(m, p)`` array."""
+        a = np.atleast_2d(np.asarray(coefficients, dtype=float))
+        if self._factors is not None:
+            return np.asarray(np.sum((self._factors @ a.T) ** 2, axis=1), dtype=float)
+        assert self._packed is not None
+        first, second = self._upper
+        products = a[:, first] * a[:, second] * np.where(first == second, 1.0, 2.0)
+        return np.asarray(np.clip(self._packed @ products.T, 0.0, None), dtype=float)
+
+    def matrices(self, units: IntArray) -> FloatArray:
+        """The ``(m, p, p)`` matrices of ``units``."""
+        if self._factors is not None:
+            z = self._factors[units]
+            return np.asarray(np.swapaxes(z, 1, 2) @ z, dtype=float)
+        assert self._packed is not None
+        out = np.empty((len(units), self.size, self.size))
+        out[:, self._upper[0], self._upper[1]] = self._packed[units]
+        out[:, self._upper[1], self._upper[0]] = self._packed[units]
+        return out
+
+
+@dataclass(frozen=True)
+class DecidingDesign:
+    """What sizes the reference of each coefficient of one split, and of their combinations.
+
+    Parameters
+    ----------
+    names : tuple of str
+        The coefficients, in the order of the curve's columns.
+    units : UnitVariances
+        The working variances of the rows, or of the clusters of a clustered fit.
+    rows : UnitVariances
+        The working variances of the rows.  The same object as ``units`` on independent rows.
+    lost : tuple of ndarray, default ()
+        ``(p, p)`` quadratic forms of the working variance in directions that one unit alone
+        sets.
+    unread : tuple of (ndarray, ndarray), default ()
+        For each piece whose equations no row sets in some direction, the quadratic form of the
+        part a combination reads there and the form of the whole.
+    """
+
+    names: tuple[str, ...]
+    units: UnitVariances = field(repr=False)
+    rows: UnitVariances = field(repr=False)
+    lost: tuple[FloatArray, ...] = field(default=(), repr=False)
+    unread: tuple[tuple[FloatArray, FloatArray], ...] = field(default=(), repr=False)
+
+    def vector(self, coefficients: Mapping[str, float]) -> FloatArray:
+        """The ``(p,)`` coefficients of a combination given by name."""
+        out = np.zeros(len(self.names))
+        for name, value in coefficients.items():
+            out[self.names.index(name)] += value
+        return out
+
+    def deciding_dfs(self, coefficients: FloatArray) -> FloatArray:
+        """:func:`~cleverly.inference.cluster.deciding_clusters_df` of each combination.
+
+        Parameters
+        ----------
+        coefficients : ndarray
+            ``(m, p)``: a combination of the coefficients in each row.
+
+        Returns
+        -------
+        ndarray
+            ``(m,)`` degrees of freedom.
+        """
+        return _dfs(self.units, coefficients)
+
+    def row_counts(self, coefficients: FloatArray) -> FloatArray:
+        """One plus the same degrees of freedom with rows as the units, on a clustered fit too."""
+        return _dfs(self.rows, coefficients) + 1.0
+
+    def unestimable_shares(self, coefficients: FloatArray) -> FloatArray:
+        """The share of each combination's variance that its data cannot show.
+
+        It is the working variance in directions that one unit alone sets, whose fitted score is 0
+        there whatever its outcome is.  Where no row sets a direction at all, it is the share of
+        the combination that reads the direction.
+        """
+        a = np.atleast_2d(np.asarray(coefficients, dtype=float))
+        out = np.zeros(a.shape[0])
+        if self.lost:
+            total = self.units.quadratic(a).sum(axis=0)
+            safe = np.where(total > 0.0, total, 1.0)
+            for form in self.lost:
+                out = np.maximum(out, np.einsum("mp,pq,mq->m", a, form, a) / safe)
+        for part, whole in self.unread:
+            read = np.einsum("mp,pq,mq->m", a, part, a)
+            total = np.einsum("mp,pq,mq->m", a, whole, a)
+            out = np.maximum(out, read / np.where(total > 0.0, total, 1.0))
+        return np.asarray(out, dtype=float)
+
+    def deciding_df(self, coefficients: Mapping[str, float]) -> float:
+        """:meth:`deciding_dfs` of one combination given by name."""
+        return float(self.deciding_dfs(self.vector(coefficients))[0])
+
+    def row_count(self, coefficients: Mapping[str, float]) -> float:
+        """:meth:`row_counts` of one combination given by name."""
+        return float(self.row_counts(self.vector(coefficients))[0])
+
+    def unestimable_share(self, coefficients: Mapping[str, float]) -> float:
+        """:meth:`unestimable_shares` of one combination given by name."""
+        return float(self.unestimable_shares(self.vector(coefficients))[0])
+
+
+def _dfs(units: UnitVariances, coefficients: FloatArray) -> FloatArray:
+    a = np.atleast_2d(np.asarray(coefficients, dtype=float))
+    step = max(1, BLOCK_BYTES // (8 * max(units.count, 1)))
+    out = [
+        deciding_clusters_df(column)
+        for start in range(0, a.shape[0], step)
+        for column in units.quadratic(a[start : start + step]).T
+    ]
+    return np.asarray(out, dtype=float)
+
+
+@dataclass(frozen=True)
+class Corrected:
+    """The corrected curve of a coefficient vector, and what sizes its references.
+
+    Parameters
+    ----------
+    curve : ndarray
+        The ``(n, p)`` corrected influence curve.
+    design : DecidingDesign
+        The working variances of its units.
+    """
+
+    curve: FloatArray
+    design: DecidingDesign
+
+
+@dataclass(frozen=True)
+class _Solved:
+    """The solved equations of one piece in one fold, in the basis where the pull is the identity.
+
+    ``white`` takes a score to that basis, ``back`` takes it back, and ``total`` is the summed
+    working variance there.
+    """
+
+    white: FloatArray
+    back: FloatArray
+    total: FloatArray
+
+
+def _symmetric(matrix: FloatArray) -> FloatArray:
+    return np.asarray((matrix + np.swapaxes(matrix, -1, -2)) / 2.0, dtype=float)
+
+
+def _power(values: FloatArray, vectors: FloatArray, keep: BoolArray, exponent: float) -> FloatArray:
+    powered = np.where(keep, np.where(keep, values, 1.0) ** exponent, 0.0)
+    return np.asarray((vectors * powered[..., None, :]) @ np.swapaxes(vectors, -1, -2), dtype=float)
+
+
+def _piece_block(
+    piece: ScorePiece, rows: IntArray
+) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray]:
+    """The scores, the variance factors, the pull and the design of a block of a piece's rows."""
+    design = _take(piece.design, rows)
+    factor = _take(piece.score, rows)
+    scored = design * factor[:, :, None]
+    score = np.einsum("irq,ir->iq", scored, _take(piece.residual, rows))
+    root = piece.covariance.root(rows, scored)
+    if piece.pull is None:
+        # U = w X and D = Sigma X, so U'D is X' Sigma X times the row's one factor.
+        plain = piece.covariance.root(rows, design)
+        pull = (np.swapaxes(plain, 1, 2) @ plain) * factor[:, 0][:, None, None]
+    else:
+        pull = np.swapaxes(scored * _take(piece.pull, rows)[:, :, None], 1, 2) @ design
+    return score, root, np.asarray(pull, dtype=float), design
+
+
+def _shape(piece: ScorePiece) -> tuple[int, int, int]:
+    """The rows, residuals and terms of a piece."""
+    residual_count = _take(piece.score, np.zeros(1, dtype=np.int64)).shape[1]
+    design = _take(piece.design, np.zeros(1, dtype=np.int64))
+    if piece.rows is not None:
+        n = int(piece.rows.size)
+    elif not callable(piece.design):
+        n = int(piece.design.shape[0])
+    elif not callable(piece.score):
+        n = int(piece.score.shape[0])
+    else:
+        raise ValueError("a piece needs its row numbers or one array over its rows")
+    return n, max(residual_count, design.shape[1]), design.shape[2]
+
+
+def _block_rows(residuals: int, terms: int, size: int) -> int:
+    """The rows whose per-row matrices fit in :data:`BLOCK_BYTES`."""
+    held = 5 * residuals * terms + 6 * terms**2 + residuals * size + size**2
+    return max(1, BLOCK_BYTES // (8 * held))
+
+
+def _solve(
+    pull: FloatArray, variance: FloatArray, metric: FloatArray
+) -> tuple[_Solved, FloatArray]:
+    """The basis of one set of equations, and the directions no row sets.
+
+    The second value holds the directions as columns, orthonormal in ``metric``.  It has no
+    column where the equations have full rank.
+    """
+    pull = _symmetric(pull)
+    size = pull.shape[0]
+    values, vectors = np.linalg.eigh(_symmetric(metric))
+    keep = values > ZERO_VARIANCE * max(float(values[-1]), 0.0)
+    # In the basis where the metric is the identity, a direction with no pull is one that no
+    # scored row reads, whatever the terms' scales are.
+    basis = vectors[:, keep] / np.sqrt(values[keep])
+    strength, turned = np.linalg.eigh(_symmetric(basis.T @ pull @ basis))
+    top = float(strength[-1]) if strength.size else 0.0
+    read = strength > ZERO_VARIANCE * max(top, 0.0)
+    if int(read.sum()) == size:
+        back = np.linalg.cholesky(pull)
+        white = np.linalg.inv(back)
+    else:
+        white = (basis @ (turned[:, read] / np.sqrt(strength[read]))).T
+        back = pull @ white.T
+    solved = _Solved(white, back, _symmetric(white @ variance @ white.T))
+    return solved, np.asarray(basis @ turned[:, ~read], dtype=float)
+
+
+def _totals(piece: ScorePiece, size: int) -> tuple[list[_Solved], list[FloatArray], FloatArray]:
+    """Solve a piece's equations in each fold.
+
+    Returns the solved equations by fold, the unread directions by fold, and the metric.
+    """
+    n, residuals, terms = _shape(piece)
+    folds = 1 if piece.fold is None else int(piece.fold.max()) + 1
+    pull = np.zeros((folds, terms, terms))
+    variance = np.zeros((folds, terms, terms))
+    metric = np.zeros((terms, terms))
+    step = _block_rows(residuals, terms, size)
+    for start in range(0, n, step):
+        rows = np.arange(start, min(start + step, n))
+        _, root, own, design = _piece_block(piece, rows)
+        spread = np.swapaxes(root, 1, 2) @ root
+        code = np.zeros(rows.size, dtype=np.int64) if piece.fold is None else piece.fold[rows]
+        for fold in np.unique(code).tolist():
+            chosen = code == fold
+            pull[fold] += own[chosen].sum(axis=0)
+            variance[fold] += spread[chosen].sum(axis=0)
+        if piece.metric is None:
+            flat = design.reshape(-1, terms)
+            metric += flat.T @ flat
+    if piece.metric is not None:
+        metric = np.asarray(piece.metric, dtype=float)
+    solved, unread = [], []
+    for fold in range(folds):
+        one, missing = _solve(pull[fold], variance[fold], metric)
+        solved.append(one)
+        unread.append(missing)
+    return solved, unread, metric
+
+
+def _unit_blocks(
+    n: int, cluster: IntArray | None, step: int
+) -> Iterator[tuple[IntArray, IntArray, IntArray]]:
+    """Blocks of whole units: the row numbers, the first row of each unit, and its code."""
+    if cluster is None:
+        for start in range(0, n, step):
+            rows = np.arange(start, min(start + step, n))
+            yield rows, np.arange(rows.size), rows
+        return
+    order = np.argsort(cluster, kind="stable")
+    codes, first = np.unique(cluster[order], return_index=True)
+    ends = np.append(first[1:], n)
+    begin = 0
+    while begin < codes.size:
+        stop = int(np.searchsorted(ends, first[begin] + step, side="right"))
+        stop = max(stop, begin + 1)
+        yield (
+            order[first[begin] : ends[stop - 1]],
+            first[begin:stop] - first[begin],
+            codes[begin:stop],
+        )
+        begin = stop
+
+
+def _unit_roots(
+    variance: FloatArray, pull: FloatArray, total: FloatArray
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+    r"""The corrections :math:`A_g` of a batch of units in the basis where the pull is the identity.
+
+    Returns ``(units, r, r)`` matrices, the summed variance of the directions each unit alone
+    sets, and the summed variance that dropping them takes from the corrected scores.
+    """
+    cross = pull @ variance
+    fitted = _symmetric(
+        variance - cross - np.swapaxes(cross, 1, 2) + pull @ total @ np.swapaxes(pull, 1, 2)
+    )
+    top = np.linalg.eigvalsh(variance)[:, -1:]
+    values, vectors = np.linalg.eigh(fitted)
+    keep = values > ZERO_VARIANCE * np.maximum(top, np.finfo(float).tiny)
+    half = _power(values, vectors, keep, 0.5)
+    inverse = _power(values, vectors, keep, -0.5)
+    inner = _symmetric(inverse @ variance @ inverse)
+    inner_values, inner_vectors = np.linalg.eigh(inner)
+    root = half @ _power(inner_values, inner_vectors, inner_values > 0.0, 0.5) @ inverse
+    own = np.zeros_like(total)
+    taken = np.zeros_like(total)
+    # A unit with no variance at all, such as one of weight zero, loses nothing.
+    dropped = np.flatnonzero(np.any(~keep, axis=1) & (top[:, 0] > 0.0))
+    if dropped.size:
+        basis = vectors[dropped]
+        out = (basis * (~keep[dropped])[:, None, :]) @ np.swapaxes(basis, 1, 2)
+        kept = np.eye(total.shape[0]) - out
+        shown = variance[dropped]
+        own = np.sum(out @ shown @ out, axis=0)
+        taken = np.sum(shown - kept @ shown @ kept, axis=0)
+    return root, own, taken
+
+
+def _centring_factor(cluster: IntArray, centring: FloatArray | None) -> FloatArray:
+    r"""The factor :math:`(1 - s_g)\sqrt{m / (m - 1)}` of each row's cluster.
+
+    The clustered variance divides the sum of cluster :math:`g` by one minus its share
+    :math:`s_g` of the centring mass.  The corrected curve already holds the cluster's whole
+    leverage, so this factor cancels the divisor.  :math:`m` counts the clusters with any mass.
+    """
+    shares = _centring_shares(cluster, centring, int(cluster.max()) + 1)
+    count = int(np.count_nonzero(shares > 0.0))
+    scale = math.sqrt(count / (count - 1)) if count > 1 else 1.0
+    return np.asarray(((1.0 - shares) * scale)[cluster], dtype=float)
+
+
+def _row_ranks(pieces: Sequence[ScorePiece], fixed: FloatArray | None) -> int:
+    return sum(_shape(piece)[1] for piece in pieces) + (0 if fixed is None else 1)
+
+
+def correct(
+    pieces: Sequence[ScorePiece],
+    jacobian: FloatArray,
+    names: Sequence[str],
+    n: int,
+    *,
+    cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
+    fixed: FloatArray | None = None,
+) -> Corrected:
+    """The corrected influence curve of a coefficient vector, and its deciding units.
+
+    Parameters
+    ----------
+    pieces : sequence of ScorePiece
+        The pieces of the first-order curve.  Two pieces are uncorrelated at the truth, so each is
+        corrected on its own.
+    jacobian : ndarray
+        The ``(p, p)`` Jacobian of the projection, a mean over the rows.
+    names : sequence of str
+        The coefficients, in the order of the Jacobian.
+    n : int
+        The rows of the fit.
+    cluster : ndarray or None, default None
+        The ``(n,)`` cluster labels, or ``None`` when the unit is the row.
+    centring : ndarray or None, default None
+        The centring mass the clustered variance reads, ``None`` for one a row.
+    fixed : ndarray or None, default None
+        An ``(n, p)`` curve that solves no equation and is added as it stands.
+
+    Returns
+    -------
+    Corrected
+        The curve and the working variances.
+    """
+    size = len(names)
+    inverse = np.linalg.inv(np.asarray(jacobian, dtype=float))
+    codes = None
+    if cluster is not None:
+        codes = np.unique(np.asarray(cluster).reshape(-1), return_inverse=True)[1].reshape(-1)
+    by_row = UnitVariances(n, size, _row_ranks(pieces, fixed))
+    by_unit = by_row if codes is None else UnitVariances(int(codes.max()) + 1, size)
+    curve = np.zeros((n, size))
+    own_lost, taken_lost = np.zeros((size, size)), np.zeros((size, size))
+    unread: list[tuple[FloatArray, FloatArray]] = []
+    for piece in pieces:
+        count, residuals, terms = _shape(piece)
+        loading = inverse @ np.asarray(piece.loading, dtype=float)
+        solved, missing, metric = _totals(piece, size)
+        whole = loading @ metric @ loading.T
+        for directions in missing:
+            if directions.shape[1]:
+                read = loading @ metric @ directions
+                unread.append((read @ read.T, whole))
+        place = np.arange(count) if piece.rows is None else np.asarray(piece.rows)
+        own_codes = None if codes is None else codes[place]
+        first = by_row.next_piece(residuals)
+        scalar = codes is None and residuals == 1 and piece.pull is not None
+        step = _block_rows(residuals, terms, size)
+        for rows, starts, units in _unit_blocks(count, own_codes, step):
+            score, root, pull, design = _piece_block(piece, rows)
+            factors = root @ loading.T
+            by_row.add_factors(place[rows], factors, first)
+            fold = np.zeros(starts.size, dtype=np.int64)
+            if piece.fold is not None:
+                fold = piece.fold[rows[starts]]
+            if scalar:
+                assert piece.pull is not None
+                spread = np.sum(root[:, 0] ** 2, axis=1)
+                along = design[:, 0] * _take(piece.pull, rows)
+                scored = design[:, 0] * _take(piece.score, rows)
+                factor = np.ones(rows.size)
+                for code in np.unique(fold).tolist():
+                    at = np.flatnonzero(fold == code)
+                    one = solved[code]
+                    d = along[at] @ one.white.T
+                    u = scored[at] @ one.white.T
+                    # The row's variance per unit of u u'.  A row with no score needs no factor.
+                    norm = np.sum(scored[at] ** 2, axis=1)
+                    has = (norm > 0.0) & (spread[at] > 0.0)
+                    variance = np.where(has, spread[at] / np.where(has, norm, 1.0), 1.0)
+                    fitted = (
+                        1.0
+                        - 2.0 * np.sum(d * u, axis=1)
+                        + np.einsum("ip,pq,iq->i", d, one.total, d) / variance
+                    )
+                    alone = has & (fitted < ZERO_VARIANCE)
+                    factor[at] = np.where(
+                        has & ~alone, 1.0 / np.sqrt(np.where(alone, 1.0, fitted)), 0.0
+                    )
+                    if np.any(alone):
+                        z = factors[at[alone], 0]
+                        own_lost += z.T @ z
+                        taken_lost += z.T @ z
+                curve[place[rows]] += (factor[:, None] * score) @ loading.T
+                continue
+            spread_g = np.add.reduceat(np.swapaxes(root, 1, 2) @ root, starts, axis=0)
+            pull_g = np.add.reduceat(pull, starts, axis=0)
+            if own_codes is not None:
+                by_unit.add(units, loading @ spread_g @ loading.T)
+            member = np.repeat(np.arange(starts.size), np.diff(np.append(starts, rows.size)))
+            for code in np.unique(fold).tolist():
+                at = np.flatnonzero(fold == code)
+                one = solved[code]
+                matrices, own, taken = _unit_roots(
+                    _symmetric(one.white @ spread_g[at] @ one.white.T),
+                    _symmetric(one.white @ pull_g[at] @ one.white.T),
+                    one.total,
+                )
+                back = loading @ one.back
+                own_lost += back @ own @ back.T
+                taken_lost += back @ taken @ back.T
+                maps = back @ matrices @ one.white
+                position = np.full(starts.size, -1)
+                position[at] = np.arange(at.size)
+                inside = position[member] >= 0
+                curve[place[rows[inside]]] += np.einsum(
+                    "ipq,iq->ip", maps[position[member[inside]]], score[inside]
+                )
+    if codes is not None:
+        curve *= _centring_factor(codes, centring)[:, None]
+    if fixed is not None:
+        kept = np.asarray(fixed, dtype=float)
+        curve = curve + kept
+        everyone = np.arange(n)
+        by_row.add_factors(everyone, kept[:, None, :], by_row.next_piece(1))
+        if codes is not None:
+            sums = np.zeros((by_unit.count, size))
+            np.add.at(sums, codes, kept)
+            by_unit.add(np.arange(by_unit.count), sums[:, :, None] * sums[:, None, :])
+    lost = tuple(form for form in (own_lost, taken_lost) if np.any(form))
+    return Corrected(curve, DecidingDesign(tuple(names), by_unit, by_row, lost, tuple(unread)))
+
+
+def first_order_curve(
+    pieces: Sequence[ScorePiece],
+    jacobian: FloatArray,
+    n: int,
+    fixed: FloatArray | None = None,
+) -> FloatArray:
+    """The ``(n, p)`` curve the pieces sum to with no correction: the first-order curve."""
+    inverse = np.linalg.inv(np.asarray(jacobian, dtype=float))
+    curve = np.zeros((n, inverse.shape[0]))
+    for piece in pieces:
+        count, residuals, terms = _shape(piece)
+        loading = inverse @ np.asarray(piece.loading, dtype=float)
+        place = np.arange(count) if piece.rows is None else np.asarray(piece.rows)
+        step = _block_rows(residuals, terms, inverse.shape[0])
+        for start in range(0, count, step):
+            rows = np.arange(start, min(start + step, count))
+            curve[place[rows]] += _piece_block(piece, rows)[0] @ loading.T
+    return curve if fixed is None else curve + np.asarray(fixed, dtype=float)
