@@ -11,18 +11,23 @@ study again from those files alone::
 =======================================  =========================================================
 file                                     content
 =======================================  =========================================================
-``rows/<estimator>-estimates.parquet``   one row per fit and estimand: estimate, standard error,
+``rows/<cell>-estimates.parquet``        one row per fit and estimand: estimate, standard error,
                                          interval
-``rows/<estimator>-fits.parquet``        one row per fit: realized folds, error, seconds, and the
+``rows/<cell>-fits.parquet``             one row per fit: realized folds, error, seconds, and the
                                          nuisance errors or sparse-cell shares
-``rows/<estimator>-draws.parquet``       one row per draw and estimand: truth and exact curve mean
-``run.json``                             the run key of every directory: code, libraries, stream
+``rows/<cell>-draws.parquet``            one row per draw and estimand: truth and exact curve mean
+``run.json``                             the packaged cells, and the run key of every directory:
+                                         code, libraries, stream
 ``reading.json``                         every gate, bound, reading and outcome
 =======================================  =========================================================
 
-``page`` writes the tables of the results section from ``reading.json``.  ``pack`` refuses unless the reading holds every entry of ``--pinned``, the reading that
-``two_fold_run read`` wrote at the commit that drew the rows.  No command fits anything.
-``pack`` and ``check`` resample every cell 50,000 times, which takes about an hour.
+A cell's files are named with ``-`` for the ``:`` of its name.
+
+``page`` writes the tables of the results section from ``reading.json``.  ``pack`` refuses unless
+the reading holds every entry of ``--pinned``, the reading that ``two_fold_run read`` wrote at the
+commit that drew the rows.  It writes beside ``--output`` and moves the directory there once every
+comparison holds.  No command fits anything.  ``pack`` and ``check`` resample every cell 50,000
+times, which takes about an hour.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -60,7 +66,7 @@ def _write(frame: pd.DataFrame, path: Path) -> None:
 
 
 def split_rows(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    """The three tables of the rows of one estimator."""
+    """The three tables of the rows of one cell."""
     fits = rows.drop_duplicates(FIT).sort_values(FIT)
     described = [json.loads(text) if text else {} for text in fits["described"]]
     return {
@@ -97,18 +103,23 @@ def join_rows(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
     return rows.merge(tables["draws"], on=keys, how="left", validate="many_to_one")
 
 
-def packaged(estimators: Sequence[str] = laws.ESTIMATORS, root: Path = ARTIFACTS) -> pd.DataFrame:
-    """The committed rows of ``estimators``, checked as the driver checks a run's."""
+def _path(root: Path, cell: str, table: str) -> Path:
+    return root / "rows" / f"{cell.replace(':', '-')}-{table}.parquet"
+
+
+def packaged(root: Path = ARTIFACTS) -> pd.DataFrame:
+    """The committed rows, checked as the driver checks a run's."""
+    head = json.loads((root / "run.json").read_text())
     out = []
-    for estimator in estimators:
+    for cell in head["cells"]:
         tables = {}
         for name in ("estimates", "fits", "draws"):
-            table = pd.read_parquet(root / "rows" / f"{estimator}-{name}.parquet")
+            table = pd.read_parquet(_path(root, cell, name))
             text = table.select_dtypes("category").columns
             tables[name] = table.astype(dict.fromkeys(text, "str"))
         out.append(join_rows(tables))
     rows = pd.concat(out, ignore_index=True)
-    run._check(rows, json.loads((root / "run.json").read_text())["accepted_errors"])
+    run._check(rows, head["accepted_errors"])
     return rows
 
 
@@ -175,22 +186,35 @@ def _readings(calibration: Mapping[str, Any]) -> dict[str, list[study.Calibratio
     }  # fmt: skip
 
 
-def _cell_words(found: Mapping[str, Any]) -> dict[str, Any]:
-    """Every word of one deciding cell, from its numbers."""
-    looks = []
+def _cell_words(found: Mapping[str, Any], *, stopped: bool) -> dict[str, Any]:
+    """Every word of one deciding cell, from its numbers.
+
+    ``stopped`` says that two folds stopped at the first look, as in
+    :func:`tests.studies.two_fold_run.read_cell`.
+    """
+    looks: list[dict[str, Any]] = []
+    due = False
     for look in found["looks"]:
         numbers = look["numbers"]
-        bounds = numbers.get("k2", {}).get("clause_bounds")
         gates = _gates(numbers, numbers["level"])
-        looks.append({"gates": gates, "clause": bounds and study.clause_of(bounds)})
+        due = due or "defect" in (gates.get("excess k2"), gates.get("shift k2"))
+        bounds = numbers.get("k2", {}).get("clause_bounds")
+        clause = study.clause_of(bounds) if bounds else None
+        if "k2" in numbers and due != bool(bounds):
+            clause = "bounds missing" if due else "bounds not due"
+        looks.append({"gates": gates, "clause": clause})
     gates, clause = dict(looks[0]["gates"]), looks[0]["clause"]
     for look in looks[1:]:
         gates |= {k: v for k, v in look["gates"].items() if gates[k] == "undetermined"}
         if clause not in ("covers", "under_covers") and look["clause"]:
             clause = look["clause"]
     readings = _readings(found["calibration"])
+    needed = (5,) if stopped else (2, 5)
+    opening = {(g, k): looks[0]["gates"].get(f"{g} k{k}") for g in study.GATES for k in needed}
+    settled = study.settled(study.Look(opening, looks[0]["clause"], {}), folds=needed)
     return {
         "looks": looks,
+        "done": len(looks) > 1 or settled,
         "gates": gates,
         "clause": clause,
         "calibration": {k: [{"reading": r} for r in part] for k, part in readings.items()},
@@ -208,7 +232,8 @@ def words(record: Mapping[str, Any]) -> dict[str, Any]:
     controls = {}
     for name, found in record["controls"].items():
         gates = _gates(found["numbers"], study.CONTROL_LEVEL)
-        verdicts = {gate: gates[f"{gate} k2"] for gate in found["verdicts"]}
+        read = {(gate, 2): gates[f"{gate} k2"] for gate in study.GATES}
+        verdicts = study.control_verdicts(study.CONTROLS[name], study.Look(read, None, {}))
         controls[name] = {
             "expected": study.CONTROLS[name].expected,
             "verdicts": verdicts,
@@ -218,12 +243,17 @@ def words(record: Mapping[str, Any]) -> dict[str, Any]:
     holds = set(controls) == set(study.CONTROLS) and all(
         c["as_declared"] for c in controls.values()
     )
-    cells = {name: _cell_words(found) for name, found in record["cells"].items()}
+    cells: dict[str, Any] = {}
     outcomes = {}
     for estimator in laws.ESTIMATORS:
-        named = [f"{estimator}:{arm}" for arm in ("cs", "ad")]
-        if holds and all(record["cells"].get(name, {}).get("done") for name in named):
-            states = [run.cell_state({**record["cells"][name], **cells[name]}) for name in named]
+        states = []
+        for name in (f"{estimator}:cs", f"{estimator}:ad"):
+            if name in record["cells"]:
+                stopped = bool(states) and study.outcome(states).two_folds == "k_defect"
+                cells[name] = _cell_words(record["cells"][name], stopped=stopped)
+                if cells[name]["done"]:
+                    states.append(run.cell_state({**record["cells"][name], **cells[name]}))
+        if holds and len(states) == 2:
             outcomes[estimator] = vars(study.outcome(states))
     conditional = {}
     for name, found in record["conditional"].items():
@@ -244,6 +274,17 @@ def words(record: Mapping[str, Any]) -> dict[str, Any]:
         "outcomes": outcomes,
         "conditional": conditional,
     }
+
+
+def contradictions(record: Mapping[str, Any]) -> list[str]:
+    """Where a word of ``record`` is not the one that its numbers give, or has none behind it."""
+    given = words(record)
+    out = differences(given, record)
+    out += differences(record["outcomes"], given["outcomes"], "/outcomes")
+    for name, found in record["controls"].items():
+        at = f"/controls/{name}/verdicts"
+        out += differences(found["verdicts"], given["controls"][name]["verdicts"], at)
+    return out
 
 
 def _pair(values: Sequence[float], digits: int) -> str:
@@ -271,7 +312,10 @@ NAMES = {
 
 
 def render(record: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The tables of the results section, by the name of their block on :data:`PAGE`."""
+    """The tables of the results section, by the name of their block on :data:`PAGE`.
+
+    They hold the estimators that have an outcome.
+    """
     gates = [
         "| cell | excess, two folds | shift, two folds | gate, two folds | coverage lost "
         "| excess, five folds | gate, five folds |",
@@ -283,7 +327,7 @@ def render(record: Mapping[str, Any]) -> dict[str, list[str]]:
     ]
     order = ("defect", "undetermined", "pass")
     for name, found in record["cells"].items():
-        if not found["done"]:
+        if name.split(":")[0] not in record["outcomes"]:
             continue
         last = found["looks"][-1]["numbers"]
         two = last.get("k2") or found["looks"][0]["numbers"]["k2"]
@@ -333,38 +377,49 @@ def _plain(record: Mapping[str, Any]) -> dict[str, Any]:
 
 def pack(args: argparse.Namespace) -> None:
     """The ``pack`` stage."""
+    if args.output.exists():
+        raise SystemExit(f"refused: {args.output} exists; remove it to package the study again")
     pinned = json.loads(args.pinned.read_text())
     accepted = pinned["accepted_errors"]
     rows, keys = run._load(args.inputs, accepted, here=False)
-    rows_dir = args.output / "rows"
-    rows_dir.mkdir(parents=True, exist_ok=True)
-    estimator = rows["cell"].str.split(":").str[0]
-    for name in laws.ESTIMATORS:
-        for table, frame in split_rows(rows[estimator == name]).items():
-            _write(frame, rows_dir / f"{name}-{table}.parquet")
-    head = {"accepted_errors": accepted, "runs": keys}
-    (args.output / "run.json").write_text(json.dumps(head, indent=1) + "\n")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="two_fold-", dir=args.output.parent) as held:
+        record = _package(rows, keys, pinned, Path(held) / "package")
+        (Path(held) / "package").rename(args.output)
+    run.report(record)
+
+
+def _package(
+    rows: pd.DataFrame, keys: list[Any], pinned: Mapping[str, Any], root: Path
+) -> dict[str, Any]:
+    """Write the package of ``rows`` into the new directory ``root``; return its reading."""
+    accepted = pinned["accepted_errors"]
+    (root / "rows").mkdir(parents=True)
+    cells = [name for name in laws.CELLS if (rows["cell"] == name).any()]
+    for name in cells:
+        for table, frame in split_rows(rows[rows["cell"] == name]).items():
+            _write(frame, _path(root, name, table))
+    head = {"accepted_errors": accepted, "cells": cells, "runs": keys}
+    (root / "run.json").write_text(json.dumps(head, indent=1) + "\n")
     order = [*FIT, "estimand"]
-    back = packaged(root=args.output)[rows.columns].sort_values(order, ignore_index=True)
+    back = packaged(root)[rows.columns].sort_values(order, ignore_index=True)
     pd.testing.assert_frame_equal(
         rows.sort_values(order, ignore_index=True), back, check_dtype=False, check_exact=True
     )
     record = _plain(run.record_of(back, keys[0], accepted))
-    _refuse(differences(pinned, record) + differences(words(record), record))
-    (args.output / "reading.json").write_text(json.dumps(record, indent=1) + "\n")
-    run.report(record)
+    _refuse(differences(pinned, record) + contradictions(record))
+    (root / "reading.json").write_text(json.dumps(record, indent=1) + "\n")
+    return record
 
 
 def check(args: argparse.Namespace) -> None:
     """The ``check`` stage."""
     head = json.loads((args.output / "run.json").read_text())
-    rows = packaged(root=args.output)
+    rows = packaged(args.output)
     record = _plain(run.record_of(rows, head["runs"][0], head["accepted_errors"]))
     committed = json.loads((args.output / "reading.json").read_text())
     _refuse(
-        differences(committed, record)
-        + differences(record, committed)
-        + differences(words(committed), committed)
+        differences(committed, record) + differences(record, committed) + contradictions(committed)
     )
     run.report(record)
 

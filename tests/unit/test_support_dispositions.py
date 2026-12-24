@@ -153,8 +153,9 @@ class TestKinds:
         row = next(row for row in registered_rows() if row.id == "G42.clustered")
         assert {"wald", "wald_t"} <= row.kinds
         thin = [cell for cell in row.cells if cell.startswith("clustered_thin_calibration/")]
-        kinds = [sd.kinds_of(positive("snmm-clustered-thin", "property", cell)) for cell in thin]
-        assert (kinds.count(("wald_t",)), kinds.count(("wald",)), len(kinds)) == (7, 6, 13)
+        assert len(thin) == 7
+        for cell in thin:
+            assert sd.kinds_of(positive("snmm-clustered-thin", "property", cell)) == ("wald_t",)
         dense = [cell for cell in row.cells if cell.startswith("interval_calibration/")]
         assert len(dense) == 4
         for cell in dense:

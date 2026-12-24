@@ -75,14 +75,14 @@ def packed(
 def test_the_package_gives_back_every_row_and_word(packed: Any) -> None:
     """``pack`` compares the rows exactly itself; here, what the comparison rests on."""
     inputs, out, record = packed
-    rows = package.packaged(root=out)
+    rows = package.packaged(out)
     drawn, _ = run._load(inputs, here=False)
     assert len(rows) == len(drawn)
     assert (rows["error"] != "").sum() == (drawn["error"] != "").sum() > 0
     assert set(rows["described"]) == set(drawn["described"])
     assert set(record["outcomes"]) == set(laws.ESTIMATORS)
     assert record["outcomes"]["sdr"]["two_folds"] == "k_defect"
-    assert package.differences(package.words(record), record) == []
+    assert package.contradictions(record) == []
     package.check(argparse.Namespace(output=out))
 
 
@@ -108,19 +108,51 @@ def _set(record: dict[str, Any], path: str, value: Any) -> None:
         ("controls/real two folds sdr:present/numbers/k2/excess", [0.0, 0.0]),
         ("conditional/sdr:cs/clean", False),
         ("instrument_holds", False),
+        ("cells/tmle:cs/done", False),
+        ("outcomes/other", {"two_folds": "k_defect"}),
     ],
 )
 def test_a_changed_word_or_number_is_seen(packed: Any, path: str, value: Any) -> None:
     changed = copy.deepcopy(packed[2])
     _set(changed, path, value)
     assert changed != packed[2]
-    assert package.differences(package.words(changed), changed) != []
+    assert package.contradictions(changed) != []
+
+
+def test_a_missing_clause_or_control_gate_is_seen(packed: Any) -> None:
+    """A clause removed with its bounds, bounds without a defect, and an A/A control's gate."""
+    record = copy.deepcopy(packed[2])
+    cell = record["cells"]["sdr:cs"]
+    bounds = cell["looks"][0]["numbers"]["k2"].pop("clause_bounds")
+    cell["clause"] = cell["looks"][0]["clause"] = None
+    assert any("/cells/sdr:cs/clause" in line for line in package.contradictions(record))
+    record = copy.deepcopy(packed[2])
+    look = record["cells"]["tmle:cs"]["looks"][0]
+    assert look["clause"] is None
+    look["numbers"]["k2"]["clause_bounds"] = bounds
+    assert any("/cells/tmle:cs/looks/0/clause" in line for line in package.contradictions(record))
+    record = copy.deepcopy(packed[2])
+    del record["controls"]["aa tmle:cs"]["verdicts"]["blowup"]
+    assert package.contradictions(record) == ["/controls/aa tmle:cs/verdicts/blowup: missing"]
+
+
+def test_the_page_holds_the_estimators_with_an_outcome(packed: Any) -> None:
+    record = copy.deepcopy(packed[2])
+    del record["outcomes"]["blip"]
+    for table in package.render(record).values():
+        assert any("`sdr:cs`" in line for line in table)
+        assert not any("`blip:" in line for line in table)
+
+
+def test_a_package_is_not_written_over_another(packed: Any) -> None:
+    with pytest.raises(SystemExit, match="exists; remove it"):
+        package.pack(argparse.Namespace(inputs=[], pinned=Path("none"), output=packed[1]))
 
 
 def test_a_changed_row_fails_the_check(packed: Any, tmp_path: Path) -> None:
     """A dropped draw, and two fold counts swapped."""
     out = Path(shutil.copytree(packed[1], tmp_path / "out"))
-    path = out / "rows" / "sdr-estimates.parquet"
+    path = out / "rows" / "sdr-cs-estimates.parquet"
     kept = pd.read_parquet(path)
     package._write(kept[kept["draw"] != 5], path)
     with pytest.raises(SystemExit, match="does not hold every fit"):
@@ -144,7 +176,7 @@ def test_a_pinned_reading_that_the_rows_do_not_give_is_refused(packed: Any, tmp_
     pinned.write_text(json.dumps(record))
     with pytest.raises(SystemExit, match="shift"):
         package.pack(argparse.Namespace(inputs=inputs, pinned=pinned, output=tmp_path / "again"))
-    assert not (tmp_path / "again" / "reading.json").exists()
+    assert [path.name for path in tmp_path.iterdir()] == ["other.json"]
 
 
 def test_the_page_tables_come_from_the_reading(packed: Any, tmp_path: Path) -> None:

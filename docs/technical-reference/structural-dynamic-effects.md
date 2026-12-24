@@ -490,8 +490,9 @@ A single-split key also holds the realized fold count as `single_split_folds`, a
 own count and every larger one
 ([the fold count in the support label](cv-tmle.md#the-fold-count-in-the-support-label)).
 `G42.two_nodes` and `G42.covariate_feature` cover five folds or more, because the repeated study
-refits their estimates at five folds, and so does `G42.clustered`, because the study of few deciding
-clusters ran five. The other single-split rows cover ten folds or more.
+refits their estimates at five folds. The other single-split rows cover ten folds or more. The
+study of few deciding clusters ran five folds, but it gates only the Student *t* intervals there, and
+the Wald intervals of `G42.clustered` were measured at ten.
 
 A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights,
 fewer than 200 clusters and a repeated fit on any other key or shape. The splitting of a fit of

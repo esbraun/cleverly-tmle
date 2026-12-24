@@ -253,7 +253,8 @@ coefficients answer a different question.
 
 The summary's `support` column reads `supported` when your fit matches a
 [support row](../technical-reference/structural-dynamic-effects.md#support-label).
-The rows need ten folds, or five for fits with two binary time points and no weights.
+The rows need ten folds, or five for fits with two binary time points, no weights and no
+clusters.
 Other fits, including fits in sample, read `experimental`. Check whether people with similar
 histories received different treatments in your data. You also choose and
 [validate the learners](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners).

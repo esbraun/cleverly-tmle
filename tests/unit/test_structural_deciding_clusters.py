@@ -828,7 +828,7 @@ def test_the_thin_cell_warning_says_which_intervals_it_speaks_of() -> None:
 
 
 def test_a_thin_and_a_dense_estimate_of_equal_clusters_are_both_supported() -> None:
-    result = _fit(_panel(EQUAL, 7))
+    result = _fit(_panel(EQUAL, 7), n_folds=10)
     thin, dense = result[FIRST], result[SECOND]
     assert thin.reference_df is not None and dense.reference_df is None
     row = next(row for row in _support.registered_rows() if row.id == "G42.clustered")
@@ -845,7 +845,7 @@ def test_a_t_reads_experimental_without_its_licence(monkeypatch: pytest.MonkeyPa
         for row in _support.registered_rows()
     )
     monkeypatch.setattr(_support, "registered_rows", lambda: rows)
-    result = _fit(_panel(EQUAL, 7))
+    result = _fit(_panel(EQUAL, 7), n_folds=10)
     assert result[FIRST].support.label == "experimental"
     assert result[SECOND].support.label == "supported"
 

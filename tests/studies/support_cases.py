@@ -1995,7 +1995,8 @@ def _long_cases() -> tuple[RowCase, ...]:
             lambda study, frame, scenario=scenario: study.fit(study.SETUP_OF[scenario], frame),
         )
 
-    # The gated thin cells of the few-deciding-clusters study (X318) with equal clusters.
+    # The gated thin cells of the few-deciding-clusters study (X318) with equal clusters. The study
+    # ran five folds and the row's Wald interval was measured at ten, so the case fits ten.
     for scenario in ("spread0", "spread1", "packed"):
         seeded(
             "G42.clustered",
@@ -2004,7 +2005,7 @@ def _long_cases() -> tuple[RowCase, ...]:
             "snmm_clustered_thin.py:384",
             scenario,
             2000,
-            lambda study, frame: study.fit(frame, 0),
+            lambda study, frame: study.fit(frame, 0, n_folds=10),
         )
 
     # The repeated two-fold structural fits (X165-F10b): 2 x 11 at the rows' floor of 500 units.

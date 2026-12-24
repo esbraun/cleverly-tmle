@@ -7324,16 +7324,14 @@ def _structural_five_fold_cells(*setups: str) -> list[str]:
     ]
 
 
-#: The gated cells of ``snmm-clustered-thin`` with equal clusters, which the key of
-#: ``G42.clustered`` matches. Each law lists first the estimates that few clusters
-#: decide, which read a Student t, and then the two that read the Wald interval. Both ran five
-#: folds, so the row covers five (``cleverly._support_folds``).
+#: The gated thin cells of ``snmm-clustered-thin`` with equal clusters, which the key of
+#: ``G42.clustered`` matches.
 _STRUCTURAL_THIN_CELLS: Final[tuple[str, ...]] = tuple(
     f"clustered_thin_calibration/{cell}__{estimate}__deciding"
     for cell, estimates in (
-        ("spread0", ("first", "modifier", "second", "contrast")),
-        ("spread1", ("modifier", "contrast", "level_a", "first", "second")),
-        ("packed", ("first", "modifier", "second", "contrast")),
+        ("spread0", ("first", "modifier")),
+        ("spread1", ("modifier", "contrast", "level_a")),
+        ("packed", ("first", "modifier")),
     )
     for estimate in estimates
 )
