@@ -3361,6 +3361,15 @@ def _projection_cases() -> tuple[RowCase, ...]:
     return (
         case("T49", "obs_4k"),
         case("T49.known", "trial_2k"),
+        _observed(
+            "T49.known",
+            "projection-thin-cells",
+            "rows_binary",
+            "projection_thin_cells_law.py:287",
+            "projection_thin_cells",
+            lambda study: study.draw_from_seed("rows_binary", 2000, 0)[0],
+            lambda study, frame: study.laws.fit(study.CELLS["rows_binary"].law, frame),
+        ),
         case("T49.arms3", "multi_4k"),
         case("T49.weighted", "weighted_sl_2k"),
         case("T49.clustered", "clustered_4k"),

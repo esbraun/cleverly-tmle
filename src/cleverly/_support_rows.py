@@ -4500,6 +4500,7 @@ def _projection_rows() -> tuple[SupportRow, ...]:
             "trial_2k",
             "type_i_error/heterogeneity__sharp_null",
             "power/heterogeneity__slope_0.10",
+            "thin_projection_calibration/rows_binary__V__corrected",
         ],
         "arms3": ["multi_4k"],
         "weighted": ["weighted_sl_2k"],
@@ -4508,7 +4509,7 @@ def _projection_rows() -> tuple[SupportRow, ...]:
     }
     variants: dict[str, dict[str, Any]] = {
         "": {},
-        "known": {"qualifiers": ("known_mechanism",)},
+        "known": {"qualifiers": ("known_mechanism",), "kinds": _WALD | {"wald_t"}},
         "arms3": {"treatment": ("arms3",)},
         "weighted": {"weighting": "fixed"},
         "clustered": {"dependence": "clustered"},
@@ -4516,7 +4517,13 @@ def _projection_rows() -> tuple[SupportRow, ...]:
     }
     variant_limits = {
         "": [],
-        "known": ["The trial groups declare P(A = 1) = 0.5 through treatment_probabilities=."],
+        "known": [
+            "The trial groups declare P(A = 1) = 0.5 through treatment_probabilities=.",
+            "A coefficient that fewer than 40 rows decide reads a Student t. The study "
+            "projection-thin-cells measures one on a feature that is 1 on 30 of 2,000 rows, with "
+            "P(A = 1) = 0.4, where about 25 rows decide it. The other rows of T49 and T50 have no "
+            "such measurement, so there an estimate that reads this t reads experimental.",
+        ],
         "arms3": ["The study measures three arms and the contrast of arm 2 with arm 0."],
         "weighted": [
             "The study measures one weight, 0.25 + 1.75 expit(6 W3), which moves the intercept "
@@ -4543,7 +4550,10 @@ def _projection_rows() -> tuple[SupportRow, ...]:
             rows.append(
                 point_row(
                     row_id if not suffix else f"{row_id}.{suffix}",
-                    ["conditional-projection"],
+                    [
+                        "conditional-projection",
+                        *(["projection-thin-cells"] if suffix == "known" else []),
+                    ],
                     families=(family,),
                     splitting=("stacked",),
                     options={"outcome_by_arm": True},

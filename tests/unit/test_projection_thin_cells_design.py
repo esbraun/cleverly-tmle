@@ -30,7 +30,8 @@ from tests.studies import projection_thin_cells_law as laws
 from tests.studies import projection_thin_cells_properties as properties
 from tests.studies import snmm_clustered_thin
 from tests.studies import snmm_near_floor as near
-from tests.studies.evidence import replication
+from tests.studies.evidence import descriptions, replication
+from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.unit.test_snmm_near_floor_design import _pass_probability
 from tests.unit.test_study_provenance import _required_from
@@ -628,3 +629,45 @@ def test_the_primary_rows_have_the_schema_and_the_declared_estimands() -> None:
     assert all(study.CELLS[name].n == study.PRIMARY_N for name in study.SCENARIOS)
     with pytest.raises(ValueError, match="declared at n"):
         study.draw_from_seed("packed", 500, 5)
+
+
+def test_the_published_descriptions_state_the_declared_gates() -> None:
+    slug = study.STUDY.slug
+    for name in study.PROPERTY_CELLS[study.FAMILY]:
+        cell, target, reading = study.split_name(name)
+        _, required = descriptions.STUDY_CELLS[slug, study.FAMILY, name]
+        role = study.role_of(cell, target, reading)
+        assert required.startswith("control: ") == (role == "control"), name
+        assert required.startswith("none.") == (role == "diagnostic"), name
+        if role == "positive":
+            assert ("wider" in required) == (target in cell.widths), name
+            assert ("SE ratio" in required) == (target in cell.gated), name
+            assert ("rejection rate" in required) == (target == study.JOINT), name
+
+
+def _committed(columns: tuple[str, ...]) -> pd.DataFrame:
+    return read_rows(study.STUDY.artifact("property-replicates.parquet"), columns=list(columns))
+
+
+def test_every_committed_truth_is_the_laws_own() -> None:
+    published = _committed(("cell", "truth")).groupby("cell")["truth"].agg(["min", "max"])
+    assert set(published.index) == set(study.PROPERTY_CELLS[study.FAMILY])
+    for name, row in published.iterrows():
+        cell, target, _ = study.split_name(str(name))
+        assert row["min"] == row["max"], name
+        assert row["min"] == pytest.approx(study.truth_of(cell, target), abs=1e-10), name
+
+
+def test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute() -> None:
+    side = [name for name in properties.SIDE_COLUMNS if name != "width"]
+    rows = _committed(("cell", "replicate", "covered", "rejected", *side))
+    counts = rows.groupby("cell")["replicate"].agg(["size", "nunique"])
+    for name, row in counts.iterrows():
+        cell, target, _ = study.split_name(str(name))
+        assert row["size"] == row["nunique"] == cell.replicates(target), name
+    for table, file in (
+        (study.attempt_table(rows), study.ATTEMPTS_FILE),
+        (study.count_table(rows), study.COUNTS_FILE),
+    ):
+        committed = pd.read_csv(study.STUDY.artifact(file))
+        pd.testing.assert_frame_equal(table, committed, check_dtype=False)

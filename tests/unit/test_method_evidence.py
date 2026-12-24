@@ -1897,6 +1897,35 @@ class TestPublishedVerdicts:
             reported = published.loc[clustered_thin & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
 
+        # ``projection-thin-cells`` (X319): the same rule on its own family.
+        thin_projection = published["property"] == "thin_projection_calibration"
+        if thin_projection.any():
+            assert study.slug == "projection-thin-cells", (
+                f"{study.slug} reuses the thin_projection_calibration family name, which only X319's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            # The columns the gates read: the 9.6 million rows are 28 columns wide.
+            read = ["cell", "replicate", "covered", "rejected", "estimate", "std_error", "width"]
+            read += ["fit_attempts", "lost_withheld", "lost_unclassified"]
+            rows = read_rows(study.artifact("property-replicates.parquet"), columns=read)
+            table = declared.gate_table(rows)
+            recomputed = table.set_index(["gate", "cell"])["passed"]
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            verdicts = committed.set_index(["gate", "cell"])["passed"]
+            assert recomputed.to_dict() == verdicts.to_dict(), (
+                "gates.csv is not the gate table its committed rows render"
+            )
+            values = ["gate", "cell", "value", "ci_lower", "ci_upper"]
+            pd.testing.assert_frame_equal(table[values], committed[values], rtol=1e-6)
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[thin_projection & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[thin_projection & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -3247,6 +3276,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "near_floor_calibration",
         # ``snmm-clustered-thin`` (X318): the same rule on its own family. Checked above.
         "clustered_thin_calibration",
+        # ``projection-thin-cells`` (X319): the same rule on its own family. Checked above.
+        "thin_projection_calibration",
         # ``dose-response-near-floor`` (X290): a gated pair against its coverage floor and a
         # narrowed control against its ceiling.  Checked row by row above.
         "near_floor_binary",
@@ -4276,6 +4307,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "exact (quadrature) truth; tests/unit/test_cumulative_bound_rate_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
     ),
+    "projection-thin-cells": (
+        "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
+        "law; tests/unit/test_projection_thin_cells_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
     "snmm-clustered-thin": (
         "a declared cell names a fit set, an estimate and a reading, and its truth is a coefficient "
         "of the outcome formula; tests/unit/test_snmm_clustered_thin_design.py::"
@@ -4526,6 +4562,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
     # The named test also holds the cell codes distinct; ``SeedSequence`` spawn keys do the rest.
+    "projection-thin-cells": (
+        "tests/unit/test_projection_thin_cells_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
     "snmm-clustered-thin": (
         "tests/unit/test_snmm_clustered_thin_design.py::"
         "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
@@ -6718,6 +6758,8 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # snmm-clustered-thin (X318): the gates pair two references of one fit and bootstrap a root
         # mean square, so a lost fit has no candidate value to defend.
         ("clustered_thin_calibration", "the declared gates of snmm-clustered-thin on the cell"),
+        # projection-thin-cells (X319): the same, with the two curves of one fit.
+        ("thin_projection_calibration", "the declared gates of projection-thin-cells on the cell"),
     }
 )
 
