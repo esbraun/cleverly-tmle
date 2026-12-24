@@ -10,7 +10,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from tests.studies.evidence import comparison, failures, inference, performance
+from tests.studies.evidence import comparison, failures, inference, performance, replication
 from tests.studies.evidence.seeds import stream_seed
 
 from . import primary_gates as gates
@@ -25,11 +25,19 @@ def _side(record, draws, reference):
     # Capture the actual registered bootstrap arrays. Nothing extra is drawn.
     samples = {}
 
-    def capture(*args, **kw):
+    def capture(arrays, statistics, **kw):
         seed = kw["seed"]
         if seed in samples:
             raise ValueError("duplicate primary bootstrap stream")
-        samples[seed] = inference.bootstrap(*args, **kw)
+        # Also retain smooth location and scale shifts on the inference
+        # scale. The location shift is the bias shift for these fixed truths.
+        if "inference" in arrays:
+            statistics = statistics | {
+                "bias": lambda d: d["inference"].mean(axis=1),
+                "empirical_sd": lambda d: d["inference"].std(axis=1, ddof=1),
+                "mean_se": lambda d: d["std_error"].mean(axis=1),
+            }
+        samples[seed] = inference.bootstrap(arrays, statistics, **kw)
         return samples[seed]
 
     with (
@@ -50,6 +58,9 @@ def _side(record, draws, reference):
         .set_index("estimand")
         .to_dict("index"),
         "paired": equiv,
+        "reference": perf.loc[perf.implementation == record.reference]
+        .set_index("estimand")
+        .to_dict("index"),
         "accounting": accounting.to_dict("records"),
         "samples": samples,
     }
@@ -202,6 +213,9 @@ def _scenario(primary, scenario, pairs):
         anchor = primary.cells[f"{scenario}/{name}"]
         result["cells"][name] = _counts(pairs, name, anchor["truth"]["row"], level)
     lost = sum("failure" in p.before for p in pairs)
+    prefix = replication.SYSTEMATIC_PREFIX
+    if len(pairs) >= prefix and all("failure" in p.before for p in pairs[:prefix]):
+        raise replication.SystematicFailure(f"systematic primary losses in {scenario}")
     if len(pairs) - lost < 2:
         return result | {"status": "inconclusive: fewer than two successful draws"}
     a, b = (
@@ -248,6 +262,13 @@ def _scenario(primary, scenario, pairs):
                 lambda r, valid=truth["decision"]["passed"]: gates.paired(r, valid),
                 stats,
             )
+            paired["reference_truth"] = a["reference"][name]
+            if comparable:
+                paired["absolute_calibration_error"] = {
+                    "before": abs(a["truth"][name]["se_ratio"] - 1),
+                    "head": abs(b["truth"][name]["se_ratio"] - 1),
+                    "reference": abs(a["reference"][name]["se_ratio"] - 1),
+                }
             _status(paired)
     return result
 

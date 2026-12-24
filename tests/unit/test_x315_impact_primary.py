@@ -172,3 +172,34 @@ def test_original_superiority_and_resolution(fixed):
     paf = reader.cells["binary/paf"]["paired"]["row"]
     assert not paf["se_comparable"]
     assert "calibration_excess_upper" not in primary_gates.paired(paf, True)["legs"]
+
+
+def test_systematic_prefix_is_not_a_statistical_shortfall(fixed):
+    reader, _ = fixed
+    lost = {
+        "support": {},
+        "truth": {"ate": 0.0},
+        "sample": "0",
+        "failure": {"class": "invalid_result"},
+    }
+    pairs = tuple(
+        Pair(reader.key("binary", i), lost, lost)
+        for i in range(primary.replication.SYSTEMATIC_PREFIX)
+    )
+    with pytest.raises(primary.replication.SystematicFailure):
+        reader.summarize(pairs)
+
+
+def test_coverage_projection_keeps_both_adjacent_counts(fixed):
+    reader, pairs = fixed
+    p = pairs[0]
+    pairs[0] = replace(
+        p, head=p.head | {"rows": [p.head["rows"][0] | {"covered": 0, "ci_upper": -0.1}]}
+    )
+    cell = reader.summarize(tuple(pairs))["binary"]["cells"]["ate"]
+    assert cell["switches"]["hit"]["down"]["count"] == 1
+    assert len(cell["adjacent"]) == 2
+    assert all(r["hit"] + r["miss"] + r["lost"] == 1600 for r in cell["adjacent"])
+    assert cell["truth"]["shift_intervals"]["bias"] == {"low": 0, "high": 0}
+    error = cell["paired"]["absolute_calibration_error"]
+    assert error["before"] == error["head"] == error["reference"]
