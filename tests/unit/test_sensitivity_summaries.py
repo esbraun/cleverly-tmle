@@ -49,6 +49,8 @@ T4_CODES = {
     "limits_withheld",
     "limits_descriptive",
     "limits_descriptive_level",
+    "limits_descriptive_strength",
+    "limits_descriptive_width",
     "tilt_descriptive_gamma",
     "tilt_descriptive_between",
     "tilt_descriptive_width",
