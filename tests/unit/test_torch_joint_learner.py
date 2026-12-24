@@ -631,7 +631,9 @@ class TestProbe:
             _fit(module=_ReadsPaddedTokens)
 
     @pytest.mark.parametrize("seed", range(12))
-    def test_a_lone_masked_unit_is_replaced_under_every_permutation(self, seed: int) -> None:
+    def test_a_lone_masked_unit_is_replaced_under_every_permutation(
+        self, seed: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # One probe unit with a masked token among fifteen without: a single permuted batch
         # replaces it only about half the time, so `_ReadsPaddedTokens` would pass that often.
         tokens, _, _ = _panel()
@@ -652,6 +654,10 @@ class TestProbe:
         generator = torch.Generator().manual_seed(seed)
         module = _ReadsPaddedTokens(learner.spec_, generator).eval()
         args = (torch.as_tensor(types_), torch.as_tensor(nodes), attention, units, generator)
+        # Unset memory can hold any value. A NaN there once hid the leak of another unit.
+        monkeypatch.setattr(
+            torch, "empty_like", lambda like, **kwargs: torch.full_like(like, np.nan, **kwargs)
+        )
         with torch.no_grad(), pytest.raises(ValueError, match="different output when the other"):
             transformer_module._row_independence(torch, module, values, *args)
 

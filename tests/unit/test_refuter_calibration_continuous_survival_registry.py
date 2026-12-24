@@ -28,6 +28,7 @@ from cleverly.validation._interpretation import (
     resolve,
 )
 from tests.studies import refuter_calibration_continuous_survival as study
+from tests.unit import _verdict_record_support as record
 
 ARTIFACTS = study.STUDY.artifacts
 CELLS = pd.read_csv(ARTIFACTS / "cells.csv", keep_default_na=False)
@@ -67,6 +68,10 @@ def _configuration(recorded: pd.Series, *, variance: str = "switched") -> FitCon
         event_share=float(recorded["event_share_min"]),
         causes=int(recorded["causes"]),
         variance=variance,
+        **record.new_axes(
+            record.recorded(study.STUDY.slug, str(recorded["cell"])),
+            weighted=str(recorded["weighted"]) == "True",
+        ),
     )
 
 

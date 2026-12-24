@@ -252,8 +252,9 @@ AXIS_WORDS = (
     ("treatment decision count ", "treatment decision"),
     ("horizon ", "time"),
     ("survival model ", "survival model"),
-    ("regimen kinds ", "treatment plans"),
+    ("regimen kinds ", "treatment plan"),
     ("procedure ", "setting"),
+    ("declared target ", "policy, plan or working model"),
     ("placebo draw ", "shuffled treatment"),
     ("density ratio method ", "density"),
     ("rule learner ", "rule"),
@@ -336,6 +337,8 @@ def _scopes() -> list[CalibrationScope]:
             "regimens": "dynamic and static",
             "procedure": "pooled hazards",
         },
+        {"target": "shift +1"},
+        {"target": "unnamed", "regimens": "unnamed"},
     ],
 )
 def test_plain_mismatches_name_the_same_axes_as_mismatches(changes: dict[str, Any]) -> None:
@@ -393,7 +396,15 @@ DESIGN_PHRASES: list[tuple[str, str, Any, Any, str, str]] = [
         "static",
         "dynamic and static",
         "other treatment plans (dynamic and static)",
+        "an estimate of no single treatment plan",
+    ),
+    (
+        "regimens",
+        "regimens",
+        "static and static",
+        "unnamed",
         "treatment plans cleverly cannot name",
+        "an estimate of no single treatment plan",
     ),
     (
         "procedure",
@@ -402,6 +413,22 @@ DESIGN_PHRASES: list[tuple[str, str, Any, Any, str, str]] = [
         "pooled hazards",
         "another setting (pooled hazards)",
         "no such setting",
+    ),
+    (
+        "target",
+        "targets",
+        "shift +1",
+        "shift +2",
+        "another policy, plan or working model (shift +2)",
+        "no declared policy, plan or working model",
+    ),
+    (
+        "target",
+        "targets",
+        "shift +1",
+        "unnamed",
+        "a policy, plan or working model cleverly cannot describe",
+        "no declared policy, plan or working model",
     ),
     (
         "targeting",

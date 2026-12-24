@@ -446,7 +446,9 @@ key.
 
 A [simulation study](../technical-reference/method-evidence/marginal-bound-limit-coverage.md) backs
 the interval for the range for the average effect of a two-arm `TMLE` fit cross-fitted on five
-folds with at least 8,000 rows; an arm is one treatment group. It measured `gamma=1.5`, so it backs
+folds with at least 8,000 unweighted rows; an arm is one treatment group. It backs the default
+targeting and probability limits only, so a declared `g_bounds=` makes the interval descriptive. It
+measured `gamma=1.5`, so it backs
 the interval up to that value only; the summary marks the interval at a larger `gamma` as
 descriptive, meaning no study checked its coverage there. The study ran its own regression
 models, and it covers yours under the usual condition that they predict well enough as the
@@ -512,7 +514,8 @@ intervals for a yes/no outcome with two arms and at least 1,000 rows. The study 
 specified logistic regressions. Other models are covered only when they predict well enough as
 the sample grows, which no simulation checked, and a wrong outcome model moves the tilted answer
 itself. The summary and the figure call the
-intervals of every other fit descriptive, a continuous outcome included.
+intervals of every other fit descriptive. That includes a continuous outcome, a declared
+`g_bounds=`, and a weighted fit that is cross-fitted.
 
 The study checked 95% intervals at `gamma` -1, 1 and 2. An interval at any other nonzero `gamma`
 between -1 and 2 is covered only when the estimate itself is labelled `supported`. Outside that
