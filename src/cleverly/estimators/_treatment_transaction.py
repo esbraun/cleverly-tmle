@@ -24,10 +24,11 @@ if TYPE_CHECKING:
     from ..data import CausalData
     from ..fluctuation.iterative import InitialFit
     from ..learners.crossfit import Folds
+    from ._missing_dispatch import MissingDispatch
     from ._treatment_dispatch import TreatmentDispatch
     from ._treatment_policy import EntryAudit, TreatmentPolicy
-    from .reduced import ReducedSet
-    from .targeting import _Companion
+    from .reduced import MissingOutcomeReducedSet, ReducedSet
+    from .targeting import ObservationMechanismFluctuation, _Companion
 
 
 def _finite(fit: InitialFit, rows: BoolArray) -> bool:
@@ -50,6 +51,7 @@ class Transaction:
     _committed: int = 0
     _vintage: dict[str, str] = field(default_factory=dict)
 
+    missing: MissingDispatch | None = None
     route: str = "complete_q"
     group: str | None = None
     declared_rule: bool = False
@@ -70,6 +72,8 @@ class Transaction:
 
     @property
     def audit(self) -> tuple[dict[str, object], ...]:
+        if self.missing is not None:
+            return tuple(self.missing.audit)
         return () if self.dispatch is None else tuple(self.dispatch.audit)
 
     def discard(self, detail: dict[str, object] | None) -> None:
@@ -132,11 +136,15 @@ class Transaction:
         self,
         outcome: InitialFit,
         treatment: FloatArray,
-        reduced: ReducedSet,
+        reduced: ReducedSet | MissingOutcomeReducedSet,
         slabs: _Companion | None,
         companion: _Companion | None,
+        observation: FloatArray | None = None,
         **state: object,
     ) -> None:
+        if self.missing is not None:
+            self.missing.check(self, "commit", treatment, observation)
+            state["observation"] = observation
         # Keep the outer counters and prior trace when a closing step replaces
         # the current records. Do not retain a chain of previous array states.
         for key in ("trace", "rule_trace", "ill_conditioned"):
@@ -152,16 +160,17 @@ class Transaction:
             companion=None if companion is None else replace(companion),
             **state,
         )
-        if self.dispatch is not None:
-            self._committed = len(self.dispatch.audit)
+        self._committed = len(self.audit)
 
-    def decision(self, fit: Fluctuation | MechanismFluctuation) -> None:
+    def decision(
+        self, fit: Fluctuation | MechanismFluctuation | ObservationMechanismFluctuation
+    ) -> None:
         if not fit.converged or fit.failure is not None:
             raise TreatmentFailure(
                 fit.failure or "inner solve did not converge",
                 "solve",
                 converged=fit.converged,
-                iterations=fit.n_iter,
+                iterations=getattr(fit, "n_iter", None),
                 objective=fit.loglik,
                 score=tuple(map(float, fit.score)),
                 scale=None if fit.score_scale is None else tuple(map(float, fit.score_scale)),
@@ -178,7 +187,9 @@ class Transaction:
             if fit.method != "linear" and (fit.loglik is None or not np.isfinite(fit.loglik)):
                 raise TreatmentFailure("missing or nonfinite outcome objective", "objective")
 
-    def scores(self, fit: Fluctuation | MechanismFluctuation) -> None:
+    def scores(
+        self, fit: Fluctuation | MechanismFluctuation | ObservationMechanismFluctuation
+    ) -> None:
         if isinstance(fit, Fluctuation) and (
             (fit.rule_ratio is not None and not np.isfinite(fit.rule_ratio))
             or (fit.thresholds is not None and not np.isfinite(fit.thresholds).all())
@@ -221,13 +232,12 @@ class Transaction:
             return replace(fit, carried=fit.carried[:n])
         return fit
 
-    def mechanism(self, fit: MechanismFluctuation) -> None:
-        if self.dispatch is None:
-            return
-        self.discard(self.dispatch.evaluation_failure)
+    def mechanism(self, fit: MechanismFluctuation | ObservationMechanismFluctuation) -> None:
+        if self.dispatch is not None:
+            self.discard(self.dispatch.evaluation_failure)
         self.decision(fit)
         if fit.loglik is None or not math.isfinite(fit.loglik):
-            raise TreatmentFailure("missing or nonfinite treatment objective", "objective")
+            raise TreatmentFailure("missing or nonfinite mechanism objective", "objective")
 
 
 def endpoint_likelihood(

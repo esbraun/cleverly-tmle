@@ -1918,6 +1918,7 @@ def _solve_reduced_mechanism(
     tol: float,
     carry: Sequence[MechanismCarry] = (),
     blocks: StratumBlocks | None = None,
+    tx: Transaction | None = None,
 ) -> MechanismFluctuation:
     """Solve equation (9), retaining the exact binary route and looping at K arms.
 
@@ -1930,6 +1931,8 @@ def _solve_reduced_mechanism(
     covariate = _blocked_columns(
         blocks, reduced_mechanism_covariate(reduced, propensity, bounds=bounds)
     )
+    if tx is not None and tx.missing is not None:
+        return tx.missing.solve(tx, response, propensity, covariate, tol)
     if np.asarray(propensity).ndim == 1:
         return solve_bounded_mechanism(
             response, propensity, covariate, weights, bounds=bounds, tol=tol, carry=carry
@@ -2181,29 +2184,16 @@ def solve_with_reduction(
             "carry the reduced-dimension regressions that define them; this "
             "NuisanceEstimates has none"
         )
-    if isinstance(nuisance.reduced, MissingOutcomeReducedSet):
-        return _solve_missing_outcome_reduction(
-            data,
-            nuisance,
-            group,
-            spec,
-            reduction=reduction,
-            bounds=bounds,
-            nuisance_bound=nuisance_bound,
-            scaled=scaled,
-            weights=weights,
-            observed=observed,
-            max_outer=max_outer,
-            warn=warn,
-            blocks=blocks,
-            stop=stop,
-        )
-    policy = reduction.treatment_policy or nuisance.reduced.treatment_policy
-    route = (
-        "composite"
-        if data.composite_view
-        else ("complete_q" if "Q" in reduction.guard else "complete_g")
-    )
+    randomized = isinstance(nuisance.reduced, MissingOutcomeReducedSet)
+    if randomized:
+        route = "randomized_missing"
+    elif data.composite_view:
+        route = "composite"
+    else:
+        route = "complete_q" if "Q" in reduction.guard else "complete_g"
+    policy = None
+    if isinstance(nuisance.reduced, ReducedSet) and route == "complete_q":
+        policy = reduction.treatment_policy or nuisance.reduced.treatment_policy
     tx = Transaction(
         policy,
         data,
@@ -2213,6 +2203,30 @@ def solve_with_reduction(
         declared_rule=spec.stopping != "relative",
     )
     try:
+        if randomized or route == "composite":
+            from ._missing_dispatch import MissingDispatch
+
+            tx.missing = MissingDispatch(
+                data, nuisance, weights, blocks, bounds, nuisance_bound, randomized=randomized
+            )
+        if isinstance(nuisance.reduced, MissingOutcomeReducedSet):
+            return _solve_missing_outcome_reduction(
+                data,
+                nuisance,
+                group,
+                spec,
+                reduction=reduction,
+                bounds=bounds,
+                nuisance_bound=nuisance_bound,
+                scaled=scaled,
+                weights=weights,
+                observed=observed,
+                max_outer=max_outer,
+                warn=warn,
+                blocks=blocks,
+                stop=stop,
+                tx=tx,
+            )
         if policy is not None or route == "complete_g":
             tx.discard(nuisance.reduced.evaluation_failure)
             if tx.evaluation_failure is not None:
@@ -2330,6 +2344,8 @@ def _iterate_reduction(
         None if nuisance.companion is None else _Companion.of(nuisance, nuisance.companion, blocks)
     )
 
+    if tx.missing is not None:
+        tx.missing.check(tx, "entry", targeted_g)
     tx.commit(nuisance.outcome, targeted_g, reduced, slabs, companion)
     tx.begin("prime", "(8)")
 
@@ -2362,10 +2378,25 @@ def _iterate_reduction(
         """Refit ``families`` at the current state and move every slab and companion set."""
         nonlocal companion
         tx.equation = "(9)" if "qr" in families else "(10)"
-        fresh, at_companion, at_slabs = reduction.refit(
-            _reduction_inputs(current, targeted_q, targeted_g, base, slabs, companion),
-            families,
-        )
+        inputs = _reduction_inputs(current, targeted_q, targeted_g, base, slabs, companion)
+        fresh, at_companion, at_slabs = reduction.refit(inputs, families)
+        if tx.route in ("complete_g", "composite"):
+            from ._dr_entry import check_reductions
+
+            tx.discard(
+                check_reductions(
+                    data,
+                    inputs,
+                    fresh,
+                    at_companion,
+                    at_slabs,
+                    route=tx.route,
+                    guard=guard,
+                    stage="refit",
+                )
+            )
+            if tx.evaluation_failure is not None:
+                companion = None
         tx.refitted(families)
         if fresh.evaluation_failure is not None:
             tx.discard(fresh.evaluation_failure)
@@ -2380,7 +2411,7 @@ def _iterate_reduction(
         nonlocal companion
         tx.equation = "(9)"
         if tx.dispatch is None:
-            return _solve_reduced_mechanism(
+            fit = _solve_reduced_mechanism(
                 response,
                 targeted_g,
                 reduced,
@@ -2390,8 +2421,12 @@ def _iterate_reduction(
                 tol=spec.tol,
                 blocks=blocks,
                 carry=mechanism_carry(),
+                tx=tx,
             )
-        fit = tx.dispatch.solve(response, targeted_g, reduced, spec.tol, slabs, companion, tx.step)
+        else:
+            fit = tx.dispatch.solve(
+                response, targeted_g, reduced, spec.tol, slabs, companion, tx.step
+            )
         tx.mechanism(fit)
         if tx.evaluation_failure is not None:
             companion = None
@@ -2758,6 +2793,8 @@ def _iterate_reduction(
         tx=tx,
         frozen_slabs=slabs,
     )
+    if tx.missing is not None and closing.mechanism is not None:
+        targeted_g = closing.mechanism.propensity
     if tx.dispatch is not None:
         assert closing.mechanism is not None
         if tx.evaluation_failure is not None:
@@ -2795,6 +2832,8 @@ def _iterate_reduction(
         closing_step=closing.steps,
         trace=tuple(trace),
     )
+    if tx.missing is not None:
+        tx.missing.check(tx, "readout", targeted_g)
     submodel = closing.submodel
     fluctuation = closing.fluctuation
     mechanism = closing.mechanism
@@ -2912,6 +2951,7 @@ def _solve_missing_outcome_reduction(
     spec: TargetingSpec,
     *,
     reduction: ReductionSpec,
+    tx: Transaction,
     bounds: tuple[float, float],
     nuisance_bound: float,
     scaled: FloatArray,
@@ -2958,7 +2998,13 @@ def _solve_missing_outcome_reduction(
     # Under a declared rule: (ratio the exit read, ratio the outcome solve reported) per round.
     rule_rows: list[tuple[float, float]] = []
     exit_reason: ReductionExit = "cap"
+    from ._dr_entry import check_reductions
+
+    assert tx.missing is not None
+    tx.missing.check(tx, "entry", targeted_g, targeted_m)
+    tx.commit(targeted_q, targeted_g, reduced, None, None, observation=targeted_m)
     for outer in range(1, max_outer + 1):
+        tx.begin(f"outer:{outer}", "stacked outcome")
         current = _missing_outcome_state(nuisance, targeted_q, targeted_g, targeted_m)
         standard = build_submodel(
             data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
@@ -2979,13 +3025,16 @@ def _solve_missing_outcome_reduction(
             spec,
             warn=False,
             stop=stop,
+            transaction=tx,
         )
+        outcome_fit = tx.outcome(outcome_fit, None, None)
         targeted_q = outcome_fit.targeted
         if first_extra is None:
             initial = np.asarray(outcome_fit.score_initial, dtype=float)
             first_extra = np.asarray(initial[_blocked(blocks, standard).dim :], dtype=float)
 
         current = _missing_outcome_state(nuisance, targeted_q, targeted_g, targeted_m)
+        tx.equation = "observation"
         observation_fit = _solve_missing_observation_mechanism(
             data,
             current,
@@ -2995,8 +3044,12 @@ def _solve_missing_outcome_reduction(
             missingness_bound=nuisance_bound,
             tol=spec.tol,
             blocks=blocks,
+            tx=tx,
         )
+        tx.mechanism(observation_fit)
         targeted_m = np.asarray(observation_fit.propensity, dtype=float)
+        tx.missing.check(tx, "observation", targeted_g, targeted_m)
+        tx.equation = "treatment"
 
         current = _missing_outcome_state(nuisance, targeted_q, targeted_g, targeted_m)
         z_a = _blocked_columns(blocks, _missing_treatment_covariate(reduced, current, bounds))
@@ -3008,8 +3061,13 @@ def _solve_missing_outcome_reduction(
             arms,
             bounds=bounds,
             tol=spec.tol,
+            tx=tx,
+            observation=targeted_m,
         )
+        tx.mechanism(treatment_fit)
         targeted_g = np.asarray(treatment_fit.propensity, dtype=float)
+        tx.missing.check(tx, "treatment", targeted_g, targeted_m)
+        tx.equation = "five-regression refit"
 
         current = _missing_outcome_state(nuisance, targeted_q, targeted_g, targeted_m)
         if reduction.missing_refit is None:
@@ -3021,7 +3079,19 @@ def _solve_missing_outcome_reduction(
             raise ValueError("missing-outcome targeting does not support evaluation companions")
         if not isinstance(refreshed, MissingOutcomeReducedSet):
             raise TypeError("the missing-outcome reduction refit returned the wrong state type")
+        check_reductions(
+            data,
+            current,
+            refreshed,
+            companion,
+            slabs,
+            route=tx.route,
+            guard=reduction.guard,
+            stage="refit",
+        )
+        tx.refitted(("gamma_a", "gamma_m", "r_a", "r_m", "e"))
         reduced = refreshed
+        tx.equation = "stacked outcome"
 
         standard = build_submodel(
             data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
@@ -3042,14 +3112,29 @@ def _solve_missing_outcome_reduction(
             scaled, targeted_q.observed, extra_blocks.observed, weights, mask
         )
         extra_scale = score_scale(extra_blocks.observed, weights, mask)
+        restated = replace(
+            outcome_fit,
+            score=np.concatenate((standard_score, extra_score)),
+            score_scale=np.concatenate((standard_scale, extra_scale)),
+        )
+        tx.scores(restated)
+        tx.equation = "treatment"
         z_a = _blocked_columns(blocks, _missing_treatment_covariate(reduced, current, bounds))
         treatment_score, treatment_scale = _missing_treatment_score(
             treatment, targeted_g, z_a, weights, arms
         )
+        treatment_fit = replace(treatment_fit, score=treatment_score, score_scale=treatment_scale)
+        tx.scores(treatment_fit)
+        tx.equation = "observation"
         observation_score, observation_scale = _missing_observation_score(
             data, current, reduced, weights, bounds, nuisance_bound, blocks
         )
 
+        observation_fit = replace(
+            observation_fit, score=observation_score, score_scale=observation_scale
+        )
+        tx.scores(observation_fit)
+        tx.equation = "stacked outcome"
         scores = (
             (relative_score(standard_score, standard_scale), float(np.max(np.abs(standard_score)))),
             (relative_score(extra_score, extra_scale), float(np.max(np.abs(extra_score)))),
@@ -3070,7 +3155,7 @@ def _solve_missing_outcome_reduction(
             # So the ratio is computed again, here, from the restated scores and their
             # contributions at the targeted Q*; the solver's `rule_ratio` is never read.
             assert stop is not None and outcome_fit.rule_ratio is not None
-            _, restated_ratio = _rule_state(
+            restated_thresholds, restated_ratio = _rule_state(
                 scaled,
                 targeted_q,
                 _stacked(standard_blocks, extra_blocks),
@@ -3080,6 +3165,8 @@ def _solve_missing_outcome_reduction(
                 stop,
                 spec.stopping,
             )
+            restated = replace(restated, thresholds=restated_thresholds, rule_ratio=restated_ratio)
+            tx.scores(restated)
             rule_rows.append((restated_ratio, outcome_fit.rule_ratio))
             worst = max(
                 _outcome_ruler(spec, scores[0][0], restated_ratio), scores[2][0], scores[3][0]
@@ -3097,9 +3184,19 @@ def _solve_missing_outcome_reduction(
             )
         )
 
-        treatment_fit = replace(treatment_fit, score=treatment_score, score_scale=treatment_scale)
-        observation_fit = replace(
-            observation_fit, score=observation_score, score_scale=observation_scale
+        tx.commit(
+            targeted_q,
+            targeted_g,
+            reduced,
+            None,
+            None,
+            observation=targeted_m,
+            fluctuation=restated,
+            mechanism=treatment_fit,
+            observation_fit=observation_fit,
+            trace=tuple(trace),
+            rule_trace=tuple(rule_rows),
+            joint=joint_loglik,
         )
         # **The relative bar alone, unlike the verdicts below.**  The complete-data loop's exit
         # is a dual test, and copying it here was tried and reverted: the drift blocks'
@@ -3116,6 +3213,8 @@ def _solve_missing_outcome_reduction(
     assert outcome_fit is not None
     assert treatment_fit is not None
     assert observation_fit is not None
+    tx.begin("readout", "stacked outcome")
+    tx.missing.check(tx, "readout", targeted_g, targeted_m)
     current = _missing_outcome_state(nuisance, targeted_q, targeted_g, targeted_m)
     standard = build_submodel(data, current, group, bounds=bounds, nuisance_bound=nuisance_bound)
     extra = missing_outcome_outcome_submodel(
@@ -3132,6 +3231,13 @@ def _solve_missing_outcome_reduction(
     standard_scale = score_scale(standard_blocks.observed, weights, mask)
     extra_score = score_columns(scaled, targeted_q.observed, extra_blocks.observed, weights, mask)
     extra_scale = score_scale(extra_blocks.observed, weights, mask)
+    tx.scores(
+        replace(
+            outcome_fit,
+            score=np.concatenate((standard_score, extra_score)),
+            score_scale=np.concatenate((standard_scale, extra_scale)),
+        )
+    )
     # Both rulers here too, and for the same reason as the complete-data branch: the three
     # drift blocks carry covariates that vanish where their own nuisance is right, so a
     # relative-only verdict reports an absolutely negligible score as an unsolved equation.
@@ -3168,6 +3274,7 @@ def _solve_missing_outcome_reduction(
             stop,
             spec.stopping,
         )
+        tx.scores(replace(outcome_fit, thresholds=stacked_thresholds, rule_ratio=outcome_ratio))
         split = standard_blocks.dim
         standard_thresholds = stacked_thresholds[:split]
         extra_thresholds = stacked_thresholds[split:]
@@ -3220,6 +3327,7 @@ def _solve_missing_outcome_reduction(
         rule_trace=tuple(rule_rows),
         thresholds=extra_thresholds,
         rule_ratio=extra_ratio,
+        treatment_audit=tx.audit,
     )
     treatment_fit = replace(treatment_fit, failure=treatment_fit.failure or unsolved)
     return standard, replace(
@@ -3296,19 +3404,16 @@ def _solve_missing_treatment_mechanism(
     *,
     bounds: tuple[float, float],
     tol: float,
+    tx: Transaction,
+    observation: FloatArray,
 ) -> MechanismFluctuation:
     """Solve the treatment-drift equation: one shared tilt at two arms, armwise above.
 
     ``treatment`` is the arm codes. At two arms they are the binary response of the tilt of
     ``g_1``; above two arms the armwise solver forms ``1(A = a)`` per column.
     """
-    if len(arms) == 2:
-        return solve_bounded_mechanism(
-            treatment, propensity, covariate, weights, bounds=bounds, tol=tol
-        )
-    return solve_armwise_bounded_mechanism(
-        treatment, propensity, covariate, weights, arms, bounds=bounds, tol=tol
-    )
+    assert tx.missing is not None
+    return tx.missing.solve(tx, treatment, propensity, covariate, tol, observation)
 
 
 def _missing_treatment_score(
@@ -3368,6 +3473,7 @@ def _solve_missing_observation_mechanism(
     missingness_bound: float,
     tol: float,
     blocks: StratumBlocks | None = None,
+    tx: Transaction | None = None,
 ) -> ObservationMechanismFluctuation:
     assert nuisance.missingness is not None
     a = np.asarray(data.treatment, dtype=float)
@@ -3377,7 +3483,26 @@ def _solve_missing_observation_mechanism(
     z = np.asarray(reduced.e, dtype=float) / (g_a * g_m)
     fits: list[MechanismFluctuation] = []
     upper = float(np.nextafter(1.0, 0.0))
+    updated = g_m.copy()
     for j, arm in enumerate(reduced.arms):
+        if tx is not None:
+            assert tx.missing is not None
+            fit = tx.missing.single(
+                tx,
+                delta,
+                g_m[:, j],
+                _blocked_columns(blocks, z[:, [j]]),
+                weights * (a == arm),
+                (float(missingness_bound), upper),
+                tol,
+                arm,
+            )
+            updated[:, j] = fit.propensity
+            tx.missing.check(
+                tx, "arm", g_a[:, 1] if len(reduced.arms) == 2 else g_a, updated, arm=arm
+            )
+            fits.append(fit)
+            continue
         fits.append(
             solve_bounded_mechanism(
                 delta,
@@ -3657,15 +3782,16 @@ def _close_at_frozen_reductions(
                     bounds=bounds,
                     tol=spec.tol,
                     carry=() if companion is None else companion.mechanism_carry(bounds),
+                    tx=tx,
                     blocks=blocks,
                 )
             else:
                 solved = tx.dispatch.solve(
                     response, targeted_g, reduced, spec.tol, None, companion, tx.step
                 )
-                tx.mechanism(solved)
-                if tx.evaluation_failure is not None:
-                    companion = None
+            tx.mechanism(solved)
+            if tx.evaluation_failure is not None:
+                companion = None
             targeted_g = solved.propensity
             if companion is not None:
                 companion.take_mechanism(solved.carried)
@@ -3680,7 +3806,7 @@ def _close_at_frozen_reductions(
             )
             mechanism = replace(solved, score=settled, score_scale=scale)
             tx.scores(mechanism)
-            if tx.dispatch is not None:
+            if tx.dispatch is not None or tx.missing is not None:
                 # The frozen regressions stay put, but (8) and bivariate (10)
                 # read the moving denominator. Refresh the diagnostic copies
                 # only. The closing decision below still reads (9) alone.
@@ -3761,7 +3887,7 @@ def _close_at_frozen_reductions(
     # both rulers there.
     capped = "Q" in guard and mechanism is not None and mechanism.relative_score > spec.tol
 
-    if tx.dispatch is not None:
+    if tx.dispatch is not None or (tx.missing is not None and "Q" in guard):
         assert mechanism is not None
         value = endpoint_likelihood(response, targeted_g, weights, arms)
         if (
