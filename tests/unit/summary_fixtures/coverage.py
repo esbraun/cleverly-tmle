@@ -49,15 +49,18 @@ def warned_every_category() -> Any:
 
 @functools.cache
 def one_sided_learned_rule() -> Any:
-    """A learned rule's value that carries the condition on a one-sided rule."""
-    from cleverly._support import with_rule_selection
+    """A learned rule's value that carries both conditions on a one-sided rule."""
+    from cleverly._support import RULE_CONDITIONS, with_rule_condition
 
     from . import sensitivity
 
     fit = sensitivity._learned_rule()
     name = "ey_learned_rule[learned rule]"
     value = fit.estimates[name]
-    marked = dataclasses.replace(value, support=with_rule_selection(value.support))
+    record = value.support
+    for text in RULE_CONDITIONS:
+        record = with_rule_condition(record, text)
+    marked = dataclasses.replace(value, support=record)
     return dataclasses.replace(fit, estimates={**fit.estimates, name: marked})
 
 

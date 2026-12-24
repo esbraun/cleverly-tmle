@@ -583,8 +583,9 @@ def _learned_fit(kind: str) -> Any:
 @pytest.mark.parametrize("kind", ["plain", "weights", "three_arms", "strata", "optimal", "repeats"])
 def test_a_learned_rules_value_counts_its_followers_as_a_known_rule_does(kind: str) -> None:
     """The count of a cross-fitted learned rule's value is the hand count of ``w / (g pi)`` over
-    every row that follows the rule, and equals the label count that ``regime_counts`` gives the
-    same rule declared as a known regime. The smaller arm's count differs on every case."""
+    every row that follows the rule, with ``w`` the weight of the reported estimate. At equal
+    fold masses it equals the label count that ``regime_counts`` gives the same rule declared as
+    a known regime. The smaller arm's count differs on every case."""
     from cleverly.estimators import _arm_leverage
     from cleverly.inference.influence import arm_variance_share
 
@@ -601,19 +602,132 @@ def test_a_learned_rules_value_counts_its_followers_as_a_known_rule_does(kind: s
         follows = np.asarray(nuisance.regimes.values, dtype=float)[index, a, 0] == 1.0
         columns = np.array([nuisance.propensity.column_for(float(c)) for c in data.arm_codes])
         g = _arm_leverage._base_mechanism(nuisance, config, None)[index, columns[a]]
-        h = np.asarray(data.weights, dtype=float) / g
+        # The report averages the folds equally, so a row's weight divides by its fold's mass, and
+        # on a stratified fit by the mass of its fold in its stratum, times the stratum's share.
+        w = np.asarray(data.weights, dtype=float)
+        cells = np.zeros(data.n) if data.strata is None else np.asarray(data.strata)
+        reported = w.copy()
+        for _, test in nuisance.folds:
+            for cell in set(cells[test].tolist()):
+                inside = test[cells[test] == cell]
+                reported[inside] *= w[cells == cell].sum() / w[inside].sum()
+        h = reported / g
         block = rows
+        if kind in ("weights", "strata"):
+            assert call["value"] != pytest.approx(arm_variance_share((w / g)[block]), rel=1e-6)
         assert not np.any(rows & ~follows)
         assert call["value"] == pytest.approx(arm_variance_share(h[block]), rel=1e-10)
         by_arm = min(arm_variance_share(h[block & (a == c)]) for c in set(a[block].tolist()))
         assert by_arm < 0.9 * call["value"]
-        if rows.sum() == follows.sum():
+        if rows.sum() == follows.sum() and kind not in ("weights", "strata"):
             known = _arm_leverage.regime_counts(nuisance, data, config)
             assert known is not None
             label = nuisance.regimes.labels[0.0]
             count = known[0][f"ey_regime[{label}]"].label_count
             assert call["value"] == pytest.approx(count, rel=1e-10)
     assert SPARSE_ARM_STATUS not in {e.inference for e in result.estimates.values()}
+
+
+def _block_count(monkeypatch: pytest.MonkeyPatch, g: Any, **data: Any) -> float:
+    """The one-block count over every row at the propensities ``g`` of a constant arm 0."""
+    from types import SimpleNamespace
+
+    from cleverly.estimators import _arm_leverage
+
+    n = len(g)
+    monkeypatch.setattr(_arm_leverage, "_base_mechanism", lambda *args: np.asarray(g)[:, None])
+    nuisance = SimpleNamespace(
+        riesz=None,
+        propensity=SimpleNamespace(arms=(0.0,), column_for=lambda arm: 0),
+        bounded_missingness=lambda bound: None,
+    )
+    weights = data.pop("weights", None)
+    frame = SimpleNamespace(
+        n=n, arm_codes=(0.0,), treatment=np.zeros(n), weights=np.ones(n), cluster=None
+    )
+    for name, value in data.items():
+        setattr(frame, name, value)
+    config = SimpleNamespace(missingness_bound=0.0)
+    return _arm_leverage.composition_count(
+        nuisance,  # type: ignore[arg-type]
+        frame,  # type: ignore[arg-type]
+        config,
+        one_block=True,
+        weights=weights,
+    )
+
+
+def test_a_small_fold_of_a_stratum_carries_its_weight(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Followers 2, 10, 10, 10, 10 of a stratum whose folds hold 4, 20, 20, 20, 20 rows. The two
+    in the small fold weigh five times the others, so the 42 followers count for 8100 / 1290,
+    under the floor. The observation weights alone read 42."""
+    from cleverly.estimators._strata import fold_evaluated_stratum_weights
+    from cleverly.inference.influence import arm_variance_share
+
+    folds = np.repeat(np.arange(5), [4, 20, 20, 20, 20])
+    data: Any = type("Data", (), {})()
+    data.n, data.n_strata, data.strata = 84, 1, np.zeros(84, dtype=int)
+    data.weights = np.ones(84)
+    with pytest.MonkeyPatch.context() as patch:
+        module = sys.modules[fold_evaluated_stratum_weights.__module__]
+        patch.setattr(module, "stratum_probabilities", lambda data: np.array([1.0]))
+        weights = fold_evaluated_stratum_weights(
+            data, [np.flatnonzero(folds == v) for v in range(5)]
+        )
+    follows = np.arange(84) % 2 == 0
+    count = _block_count(monkeypatch, np.full(42, 0.5), weights=weights[follows])
+    assert count == pytest.approx(8100 / 1290)
+    assert _block_count(monkeypatch, np.full(42, 0.5)) == pytest.approx(42.0)
+    assert arm_variance_share(weights[follows]) == pytest.approx(count)
+
+
+def test_a_clustered_block_counts_its_clusters(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ten followers of one cluster weigh ten times the 990 others, five in each of 198 clusters.
+    The rows count for 39.2 and the clusters for under 4. The same weights spread over clusters
+    pass the floor."""
+    g = np.repeat([0.05, 0.5], [10, 990])
+    together = np.concatenate([np.zeros(10), 1 + np.repeat(np.arange(198), 5)])
+    assert _block_count(monkeypatch, g) == pytest.approx(39.21, abs=0.01)
+    assert _block_count(monkeypatch, g, cluster=together) < 4.0
+    apart = np.concatenate([np.arange(10), 10 + np.repeat(np.arange(198), 5)])
+    assert _block_count(monkeypatch, g, cluster=apart) > 20.0
+
+
+@pytest.mark.parametrize("densities", [(0.5, 0.01), (0.01, 0.5)])
+def test_each_draw_divides_by_its_own_intermediate_density(
+    monkeypatch: pytest.MonkeyPatch, densities: tuple[float, float]
+) -> None:
+    """The draw with the small density labels the report whichever comes first."""
+    from types import SimpleNamespace
+
+    seen: list[float] = []
+
+    def count(*args: Any, divisor: Any, **kwargs: Any) -> float:
+        seen.append(float(divisor.min()))
+        return 1000.0 * seen[-1]
+
+    monkeypatch.setattr(TMLE_MODULE, "composition_count", count)
+    monkeypatch.setattr(TMLE_MODULE, "_regime_rows", lambda nuisance, data, regime: None)
+    draws = [
+        SimpleNamespace(
+            treatment_observation=None,
+            regimes=None,
+            intermediate_density=lambda value, lower, q=q: np.full((4, 2), q),
+        )
+        for q in densities
+    ]
+    labelled = TMLE._composition_labelled(
+        TMLE(**FAST_KWARGS),
+        {"ey1": _plain_estimate()},
+        SimpleNamespace(strata=None, n=4, intermediate=np.ones(4)),  # type: ignore[arg-type]
+        SimpleNamespace(cross_fit=True, missingness_bound=0.0),  # type: ignore[arg-type]
+        draws,  # type: ignore[arg-type]
+        [None, None],
+        None,
+        1.0,
+    )
+    assert seen == list(densities)
+    assert labelled["ey1"].inference == SPARSE_ARM_STATUS
 
 
 def _level_frame(n: int = 800) -> pd.DataFrame:

@@ -2917,7 +2917,9 @@ correction recovered about a third of their gap. This item has five parts.
 
   On a cross-fitted fit the value of a deterministic rule counts all its followers as one weight.
   An arm mean at an intermediate level still counts the smaller of both arms, which labels more fits
-  than its own arm would. What stays open is a derived count of the
+  than its own arm would. The arm and known-regime counts of a fold-evaluated report omit the fold
+  masses that a learned rule's count reads, and the floor of 20 is not calibrated for clusters. What
+  stays open is a derived count of the
   weight each other labelled curve reads, a count that also reads the residual variances, and a
   measurement of coverage at small counts.
 - (f) `DRTMLE`. It cannot take the calibrated variance of `TMLE`, because its mechanism correction

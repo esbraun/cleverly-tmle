@@ -311,7 +311,8 @@ rows the estimate is labelled `experimental` (`sparse_arm_plugin`), and the note
 says so. An estimate whose weight is not one treatment group's, such as a learned rule, a
 stochastic policy, a marginal structural model, or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is
 not widened, but it takes the same label below the floor. For the value of a learned rule on a
-cross-fitted fit, the rows counted are all those whose treatment agrees with the rule. A fit with
+cross-fitted fit, the rows counted are all those whose treatment agrees with the rule. When such a rule gives one
+treatment to very few rows, the summary warns that its value may be too high. A fit with
 no count of those rows, such as one that estimates the weights directly (`DirectRiesz`), takes the
 label too, and its note says that the count is missing.
 

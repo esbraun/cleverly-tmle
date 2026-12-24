@@ -445,16 +445,26 @@ CLUSTER_POPULATION: Final = (
     "however many rows each cluster has."
 )
 RULE_SELECTION: Final = (
-    "The learned rule gives one treatment to very few rows of this sample. When the same sample "
-    "learns such a rule and values it, the value can be off by more than the interval allows. In "
-    "one simulation, 95% intervals covered 87% on such samples, and nearly all misses were values "
-    "that were too high."
+    "The learned rule gives one treatment to very few of the rows it is scored on. When the same "
+    "sample learns such a rule and values it, the value can be off by more than the interval "
+    "allows. In one simulation, 95% intervals covered 87% on such samples, and nearly all misses "
+    "were values that were too high."
 )
+RULE_ONE_TREATMENT: Final = (
+    "The learned rule gives the same treatment to every row it is scored on. In simulations, 95% "
+    "intervals covered 95% on such samples where one treatment was better for nearly everyone, and "
+    "67% (46 samples) where the best treatment differed between people and the sample missed it."
+)
+#: The conditions on the value of a one-sided learned rule, by the note code that prints each.
+RULE_CONDITIONS: Final[Mapping[str, str]] = {
+    RULE_SELECTION: "one_sided_rule",
+    RULE_ONE_TREATMENT: "one_treatment_rule",
+}
 #: The tiers of ``SupportKey.dependence`` whose intervals read a sample of clusters. A
 #: replicate design is none of them: its design, not a cluster sample, defines its population.
 _CLUSTERED_TIERS: Final[frozenset[str]] = frozenset({"clustered", "t", "below_floor"})
 #: The conditions that never set a label, so a caveat always states them apart.
-_APART_CONDITIONS: Final = (CLUSTER_POPULATION, RULE_SELECTION)
+_APART_CONDITIONS: Final = (CLUSTER_POPULATION, *RULE_CONDITIONS)
 _OUTCOME_CONDITIONS: Final = {
     ("gaussian", "unbounded"): UNDECLARED_BOUNDS,
     ("binomial",): BINARY_ASSUMPTION,
@@ -544,13 +554,13 @@ def with_cluster_condition(support: Support) -> Support:
 
 
 @under_width
-def with_rule_selection(support: Support) -> Support:
-    """``support`` with the condition on a one-sided learned rule stated once.
+def with_rule_condition(support: Support, text: str) -> Support:
+    """``support`` with ``text``, one of :data:`RULE_CONDITIONS`, stated once.
 
     It qualifies the value and never sets the label: the coverage a study measured is an average
     over samples, those with a one-sided rule included.
     """
-    return _with_condition(support, RULE_SELECTION)
+    return _with_condition(support, text)
 
 
 def _with_condition(support: Support, text: str) -> Support:
@@ -804,8 +814,12 @@ def _combine(records: tuple[Support, ...]) -> Support:
     ):
         # One record but for its reason: a point-only estimate's reason lacks the interval's
         # rate sentence (RATE_CONDITION_SENTENCE) and cluster condition (CLUSTER_POPULATION),
-        # and only a learned rule's own value carries RULE_SELECTION.
-        return max(records, key=lambda record: len(record.reason))
+        # and only a learned rule's own value carries RULE_CONDITIONS.
+        longest = max(records, key=lambda record: len(record.reason))
+        for text in RULE_CONDITIONS:
+            if any(text in record.reason for record in records):
+                longest = _with_condition(longest, text)
+        return longest
     experimental = [record for record in records if record.label == "experimental"]
     if experimental:
         return Support(

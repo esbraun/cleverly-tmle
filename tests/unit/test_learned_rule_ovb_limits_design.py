@@ -238,19 +238,31 @@ def test_a_draw_whose_rule_treats_few_rows_carries_the_caution() -> None:
     """The value of a one-sided learned rule reads ``supported`` and says that the sample which
     learned it can misstate it (X329). A draw whose rule treats many rows carries no caution, and a
     combination of the two records keeps the label and the caution."""
-    from cleverly._support import RULE_SELECTION, combine_support
+    from cleverly._support import RULE_ONE_TREATMENT, RULE_SELECTION, combine_support
 
     keys = [k for k in properties._payloads(study.STUDY, None) if k[0][1] == "S5"]
     name = law.parameter("S5", "z1").name
-    results = [law.fit("S5", properties._draw(keys[i]), keys[i][0][6])[1.0] for i in (0, 1)]
-    usual, one_sided = (result[name].support for result in results)
+    # Replicate 1 treats few rows; the last one treats none.
+    draws = (0, 1, 629)
+    results = [law.fit("S5", properties._draw(keys[i]), keys[i][0][6])[1.0] for i in draws]
+    usual, one_sided, none = (result[name].support for result in results)
+    treated = np.asarray(results[2].nuisance.regimes.values)[:, 1, 0]
+    at_level = np.asarray(results[2].data.intermediate) == 1.0
+    follows = treated.astype(bool) & (np.asarray(results[2].data.treatment) == 1.0) & at_level
+    assert not follows.any() and none.label == "supported"
+    assert RULE_ONE_TREATMENT in none.reason and RULE_SELECTION not in none.reason
+    assert "one_treatment_rule" in results[2].summary().note_codes
     assert usual.label == one_sided.label == "supported"
     assert RULE_SELECTION not in usual.reason and one_sided.reason.count(RULE_SELECTION) == 1
     assert replace(one_sided, reason=usual.reason) == usual
     codes = [result.summary().note_codes for result in results]
-    assert "one_sided_rule" not in codes[0] and codes[1].count("one_sided_rule") == 1
+    assert "one_sided_rule" not in codes[0]
+    assert codes[1].count("one_sided_rule") == 1 and "one_sided_rule" not in codes[2]
     for pair in ([usual, one_sided], [one_sided, usual]):
         assert combine_support(pair) == one_sided
+    both = combine_support([one_sided, none])
+    assert both.label == "supported"
+    assert RULE_ONE_TREATMENT in both.reason and RULE_SELECTION in both.reason
 
 
 def test_the_support_check_stops_a_cell_whose_label_moved(

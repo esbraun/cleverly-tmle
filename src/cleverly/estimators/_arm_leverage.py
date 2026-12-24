@@ -597,6 +597,7 @@ def composition_count(
     rows: BoolArray | None = None,
     arms: Sequence[float] | None = None,
     one_block: bool = False,
+    weights: FloatArray | None = None,
 ) -> float:
     """The smallest arm row count of a composition whose clever covariate divides by the arms.
 
@@ -610,7 +611,8 @@ def composition_count(
     The value of one deterministic regime, a learned rule's included, has the single clever
     covariate ``1{A = d(W)} w / (g pi d)``. With ``one_block`` the count is the share of that one
     weight over every row in ``rows``, as :func:`regime_counts` reads a known regime's followers.
-    An arm the rule assigns to few rows then counts by the variance its rows carry.
+    An arm the rule assigns to few rows then counts by the variance its rows carry. On a
+    clustered fit the count is the smaller of the one over rows and the one over clusters.
 
     Parameters
     ----------
@@ -631,6 +633,10 @@ def composition_count(
     one_block : bool, default=False
         Whether the arms' rows carry one clever covariate, so their weights are one block. The
         default takes each arm's rows as a block and returns the smallest count.
+    weights : ndarray or None, default=None
+        ``(n,)`` weights ``w`` of the reported estimate; ``None`` reads the observation weights.
+        A fold-evaluated estimate averages its folds equally, so a row's weight in it also
+        divides by the weight mass of its fold (and stratum).
 
     Returns
     -------
@@ -648,11 +654,12 @@ def composition_count(
     mechanism = _base_mechanism(nuisance, config, variance)
     missing = nuisance.bounded_missingness(config.missingness_bound)
     treatment = np.asarray(data.treatment, dtype=float)
-    weights = np.asarray(data.weights, dtype=float)
+    weights = np.asarray(data.weights if weights is None else weights, dtype=float)
     observed = np.ones(data.n, dtype=bool) if missing is None else np.asarray(data.observed, bool)
     scope = observed if rows is None else observed & np.asarray(rows, dtype=bool)
     extra = None if divisor is None else np.asarray(divisor, dtype=float)
     blocks: list[FloatArray] = []
+    masks: list[BoolArray] = []
     for arm in codes:
         j = prop.column_for(arm)
         mask = scope & (treatment == arm)
@@ -664,8 +671,13 @@ def composition_count(
         if extra is not None:
             denominator = denominator * (extra[mask] if extra.ndim == 1 else extra[mask, j])
         blocks.append(weights[mask] / denominator)
+        masks.append(mask)
     if one_block and blocks:
-        return _share(np.concatenate(blocks))
+        block = np.concatenate(blocks)
+        if data.cluster is None:
+            return _share(block)
+        cluster = np.asarray(data.cluster)
+        return min(_share(block), _share(block, np.concatenate([cluster[m] for m in masks])))
     return min((_share(block) for block in blocks), default=math.inf)
 
 

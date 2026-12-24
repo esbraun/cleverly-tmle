@@ -389,8 +389,18 @@ The cause is selection. The sample that makes the rule treat few rows also makes
 look high. On the same 80 draws the value of treating nobody, which reads no treated row, covers 0.81.
 When the same rules are fixed and refitted on fresh samples, the fits with 1 to 20 treated followers
 cover 0.959 (896 fits). A 95% interval holds on average over samples, not within the samples that led
-to one kind of rule, and no count of rows measures this. These draws read `supported`: if a learned
-rule sends almost everyone to one arm, read its value as possibly too favorable.
+to one kind of rule. These draws read `supported`, because the study validates that average, and the
+summary prints a warning beside the value.
+
+The larger draws of [the study of the default level](ovb-limit-default-level.md) agree. At $z = 1$ its
+476 draws with a small arm count cover 0.876 (99% interval 0.832 to 0.912), against 0.947 on 1,500
+other draws. Of the 476, 461 report a limit: the one-sided 95% lower limit covers 0.79 and the upper
+one 0.996.
+
+A rule can also treat no one at that level. The value then covers 0.67 on 46 such draws of the two
+studies, and the summary prints a note. Such a rule is not a sign of trouble in itself: in the stratum
+of S4 where one treatment is better for nearly everyone, 885 draws whose rule gives that treatment to
+all cover 0.951.
 
 ### Exact endpoints and the fold-norm gap
 
