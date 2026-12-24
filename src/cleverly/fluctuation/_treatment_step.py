@@ -100,7 +100,7 @@ class TreatmentBlock:
         self.design = TreatmentDesign(self.h)
         self.certificate = TreatmentCertificate(self.h, self.design.c, self.a, self.w, n, tol)
         self.updates = 0
-        self.diagnostics: dict[str, object] = {
+        self._base: dict[str, object] = {
             "rank": self.design.rank,
             "pivots": self.design.pivots,
             "scales": self.design.scales,
@@ -109,7 +109,10 @@ class TreatmentBlock:
             "threshold": self.threshold,
         }
 
+        self.diagnostics = self._base.copy()
+
     def _miss(self, s: FloatArray) -> str | None:
+        self.diagnostics = self._base.copy()
         with np.errstate(over="ignore", invalid="ignore"):
             gradient = ((self.w * (self.a - s))[:, None] * self.h).sum(axis=0)
         self.diagnostics.update(gradient=tuple(map(float, gradient)), updates=self.updates)
@@ -128,6 +131,7 @@ class TreatmentBlock:
 
     def qualifies(self, epsilon: FloatArray, bounds: _Bounds) -> bool:
         """Test a solver proposal without applying any consumer veto."""
+        self.diagnostics = self._base.copy()
         try:
             mapped = self.design.project(epsilon)
             return self._miss(predict(self.p, self.h, mapped, bounds)) is None
@@ -185,19 +189,20 @@ class TreatmentBlock:
 
     def finish(self, epsilon: FloatArray, bounds: _Bounds) -> TreatmentResult:
         """Recheck the selected endpoint once. A veto ends this transaction."""
+        self.diagnostics = self._base.copy()
         # Free Newton already maps theta with a single rounding. Projecting
         # again could perturb a general exact dependency after that rounding.
         mapped = self.design.project(epsilon) if bounds is not None else epsilon.copy()
         change = _increment(self.h, mapped)
         raw = _tilt(self.p, change)
         s = raw if bounds is None else np.clip(raw, *bounds)
+        miss = self._miss(s)
         clipped = raw != s
         self.diagnostics.update(
             max_increment=float(np.max(np.abs(change))),
             max_clipped_increment=float(np.max(np.abs(change[clipped]), initial=0.0)),
             clipped=int(clipped.sum()),
         )
-        miss = self._miss(s)
         if miss is not None:
             raise ValueError(miss)
         check_probability(s)
