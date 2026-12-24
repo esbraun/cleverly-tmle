@@ -1,7 +1,10 @@
 """Independent deterministic witnesses for X314 predictive sizing, revision 2."""
 
+import hashlib
 import itertools
+import json
 import math
+import sys
 
 import numpy as np
 import pytest
@@ -466,3 +469,83 @@ def test_no_common_pass_preserves_ceiling_and_both_limits(monkeypatch):
         assert result["limits"][limit]["target"]["limit"] == limit
     assert result["quadrature_loss"][modes[50 % 3]]["changes_pass"]
     assert result["reviewed_shortfalls"] == []
+
+
+def test_cli_pins_raw_summary_uses_fresh_blocks_and_protects_output(tmp_path, monkeypatch, capsys):
+    pilots = _pilots()
+    for seed, row in enumerate(pilots.values(), start=1):
+        n = row["draws"]
+        row.update(
+            bootstrap_seed=seed,
+            exits={"limit": 4, "tolerance": n - 4},
+            warned=_rate(0, n),
+            warnings={},
+        )
+
+    def descriptive(phase, n):
+        return {
+            law: {
+                "setting": law,
+                "phase": phase,
+                "draws": n,
+                "numerical_failures": 0,
+                "bootstrap_seed": n + i,
+            }
+            for i, law in enumerate(("D", "W"))
+        }
+
+    fresh = {law: pilots[law] for law in ("D", "W")}
+    flags = {
+        f"{law}/{target}/{group}": [f"flag-{law}-{target}-{group}"]
+        for law in fresh
+        for target in ("EY1", "ATE")
+        for group in ("all", "final_unlabelled")
+    }
+    summary = {
+        "original": {**pilots, **descriptive("pilot", 400)},
+        "fresh": fresh,
+        "pooled": descriptive("pooled", 6800),
+        "diagnostics": {k: {"flags": v} for k, v in flags.items()},
+        "run": "synthetic",
+        "draws_sha256": "a" * 64,
+    }
+    path = tmp_path / "summary.json"
+    output = tmp_path / "projection.json"
+    raw = json.dumps(summary, indent=3).encode() + b"\r\n"
+    path.write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    calls = []
+
+    def search(selected):
+        assert selected == pilots
+        calls.append(True)
+        return {"candidate": 8000}
+
+    monkeypatch.setattr(pred, "search", search)
+
+    def invoke(pin):
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["predictive", "--summary", str(path), "--sha256", pin, "--output", str(output)],
+        )
+        pred.main()
+
+    with pytest.raises(SystemExit) as refusal:
+        invoke("0" * 64)
+    assert refusal.value.code == 2 and "SHA-256 mismatch" in capsys.readouterr().err
+    assert not calls and not output.exists()
+
+    invoke(digest)
+    result = json.loads(output.read_bytes())
+    assert calls == [True] and result["candidate"] == 8000
+    assert result["summary_sha256"] == digest
+    assert result["inputs"]["draws_sha256"] == summary["draws_sha256"]
+    assert result["extension_flags"] == flags
+    for law, row in fresh.items():
+        assert result["inputs"]["settings"][law]["bootstrap_seed"] == row["bootstrap_seed"]
+
+    output.write_bytes(b"prior result")
+    with pytest.raises(FileExistsError):
+        invoke(digest)
+    assert output.read_bytes() == b"prior result"
