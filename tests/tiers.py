@@ -129,6 +129,8 @@ ONCE: frozenset[str] = frozenset(
         "drtmle_one_wrong_design",
         "drtmle_sparse_design",
         "drtmle_sparse_driver",
+        "drtmle_sparse_primary",
+        "drtmle_sparse_properties",
         "econml_dynamic_dml_runner",
         "eliminated_competing_events_design",
         "eliminated_competing_reference",
