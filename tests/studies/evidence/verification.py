@@ -139,6 +139,10 @@ VERIFICATION_BUDGETS: Mapping[str, VerificationBudget] = {
     # 10 cells and reaches each of the 8 scenarios, 3 parameters, 2 bounds and 3 cell kinds.
     # The failure accounting of every cell took 8 minutes of a CI shard.
     "omitted-variable-bound-plugin-se": VerificationBudget(stride=7),
+    # 139 independent cells, 3.4 million rows, none red and no floor.  One summary takes about
+    # four minutes and the mutation controls eight, near the budget of one CI unit.  One cell in
+    # three is kept, 47 in all, and they reach each of the eight families.
+    "in-sample-design-width-longitudinal": VerificationBudget(stride=3),
 }
 
 

@@ -543,13 +543,21 @@ continuous outcome then needs `q_bounds`.
 
 A linear or logistic regression is simple enough only while it is narrow. In a fit without
 cross-fitting, an outcome model with more than one column for every 50 rows also reads
-`experimental`, because its interval can be too narrow. Columns count the treatment, dummy
-variables, product terms and spline terms, also those a penalty shrinks to zero. Clusters and small
-treatment groups lower the number allowed
+`experimental`, because its interval can be too narrow. A model of a yes-or-no outcome also needs at
+least 12.5 events for every column, or non-events if they are rarer: 200 events allow at most 16
+columns, even with many thousands of rows. When the outcome is almost settled for most people and
+uncertain for a few, cross-fit even inside both limits.
+
+Columns count the treatment, dummy variables, product terms and spline
+terms, also those a penalty shrinks to zero. Clusters and small treatment groups lower the number allowed
 ([in-sample width](../technical-reference/inference.md#width-of-an-in-sample-outcome-model)).
-Cross-fit instead, or choose fewer covariates before you look at the outcomes. A class of your own
+For a treatment decided more than once, both limits apply at each time point to the rows that still
+follow the plan and are still observed ([how to count them](longitudinal-plans.md#count-the-rows-behind-each-plan)).
+
+Past the limit, cross-fit, or choose fewer covariates before you look at the outcomes. A class of your own
 that builds its own terms should state how many: define `cleverly_design_columns(self, inputs)`,
-which returns the number of fitted columns for a given number of input columns.
+which returns the number of fitted columns for a given number of input columns. `cleverly` also asks it
+about the inputs without the treatment columns, so it must answer for smaller numbers too.
 
 Before you report, check your learners on your data with these tools:
 
