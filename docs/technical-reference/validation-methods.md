@@ -1368,7 +1368,7 @@ one-sided limit uses the estimate's [interval rule](inference.md#small-sample-sc
 and the [standard error of that end](#standard-error-of-the-omitted-variable-bound).
 For a fold-evaluated estimate, zero strength and `level=0.975` recover the endpoints
 of its two-sided 95% interval to rounding. The default `level=0.95` puts 5% in each
-tail. The [stopping rule for repeated fits](#the-bound-after-repeated-cross-fitting)
+tail. The stopping rule in *The bound after repeated cross-fitting*
 can leave only the point bounds and point robustness value.
 
 The estimate of $\nu^2$ reads the fitted treatment mechanism, so it needs a consistent assignment
@@ -2203,8 +2203,8 @@ for the curve-dependent degrees of freedom and skew. The reference applies the e
 interval rule to the bound and its standard error, including the cluster $t$, range logit
 for a bounded mean, skew-widened $t$ or the bounded difference's side-specific MOVER
 multiples where applicable. At zero strength on one draw the two available limits at
-level $1-\alpha/2$ recover the estimate's `ci`. The [median rule](#the-bound-after-repeated-cross-fitting)
-combines repeated draws separately.
+level $1-\alpha/2$ recover the estimate's `ci`. The median rule in
+*The bound after repeated cross-fitting* combines repeated draws separately.
 
 The interval shape is a finite-sample choice. Under Theorem 4's conditions, when the
 critical values converge to the normal quantile, it leaves asymptotic one-sided coverage
