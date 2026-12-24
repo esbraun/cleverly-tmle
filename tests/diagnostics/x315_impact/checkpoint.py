@@ -11,10 +11,14 @@ import os
 import tempfile
 from pathlib import Path
 
+import numpy as np
+
 _FLOAT = "__x315_nonfinite__"
 
 
 def _encode(value):
+    if isinstance(value, np.generic):
+        value = value.item()
     if isinstance(value, dict):
         if _FLOAT in value or not all(isinstance(k, str) for k in value):
             raise ValueError("invalid projection dictionary key")
@@ -54,17 +58,16 @@ def digest(value) -> str:
 
 
 def _publish(path: Path, data: bytes):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, prefix=".writing-") as f:
-        temporary = Path(f.name)
-        try:
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".writing-")
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-            f.close()
-            os.link(temporary, path)
-        finally:
-            f.close()
-            temporary.unlink()
+        os.link(temporary, path)
+    finally:
+        temporary.unlink()
 
 
 class Journal:

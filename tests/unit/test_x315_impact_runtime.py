@@ -97,6 +97,7 @@ def test_never_resume_a_blocked_key(adapter, tmp_path):
     result = adapter.run(tmp_path / "j")
     assert result["status"] == "blocked"
     assert result["incomplete"]["stage"] == "archive"
+    assert (result["attempted"], result["paired"]) == (1, 0)
     assert adapter.calls == ["preflight", ("x", 20, False)]
     new = Synthetic()
     assert new.run(tmp_path / "j") == result
@@ -111,6 +112,7 @@ def test_promotion_blocks_before_next_key(adapter, tmp_path):
     result = adapter.run(tmp_path / "j")
     assert result["status"] == "blocked" and "promotion" in result["error"]
     assert result["incomplete"]["stage"] == "check"
+    assert (result["attempted"], result["paired"]) == (1, 1)
     assert "summary" not in result
 
 
@@ -134,6 +136,7 @@ def test_interrupted_partner(adapter, tmp_path, drift):
 
 
 def test_journal_integrity(tmp_path):
+    assert decode(encode([np.bool_(True), np.int64(7), np.float64(1.5)])) == [True, 7, 1.5]
     path = tmp_path / "j"
     Journal(path, {}).append({"loss": math.nan})
     assert math.isnan(Journal(path, {}).events[-1]["loss"])

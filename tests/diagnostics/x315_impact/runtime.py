@@ -132,7 +132,8 @@ class Replay:
             raise TimeoutError("CPU cap exhausted")
         self.journal.append({"step": name, "started": time.time(), "cpu": self.elapsed()})
         self.cursor += 1
-        value = compute()
+        # Apply the same JSON boundary on a fresh run as on a restored one.
+        value = decode(encode(compute()))
         self.journal.append({"step": name, "value": value, "cpu": self.elapsed()})
         self.cursor += 1
         return value
@@ -172,6 +173,8 @@ def project(adapter: Adapter, archive, journal: Journal, *, clock=cpu):
         "verified": verified,
         "mechanism_calls": mechanism_calls,
         "completed_pairs": 0,
+        "attempted": 0,
+        "paired": 0,
     }
     try:
         anchors = adapter.anchors()
@@ -199,6 +202,7 @@ def project(adapter: Adapter, archive, journal: Journal, *, clock=cpu):
                 break
             for key in group:
                 pos = str(len(pairs))
+                report["attempted"] += 1
                 first = key.route not in verified
                 report["incomplete"] = {"key": asdict(key), "stage": "before"}
                 before = replay.step(
@@ -217,6 +221,7 @@ def project(adapter: Adapter, archive, journal: Journal, *, clock=cpu):
                     f"{pos}/head",
                     lambda k=key: evaluate(adapter, k, force=False, trace=False, native=True),
                 )
+                report["paired"] += 1
                 mechanism_calls.update(_transitions(before, head))
                 pair = Pair(key, before["result"], head["result"])
                 report["incomplete"]["stage"] = "check"
