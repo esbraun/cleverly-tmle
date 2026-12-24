@@ -140,6 +140,13 @@ def _ordinary(slug: str) -> list[Check]:
 def _thin() -> list[Check]:
     checks = []
     assert thin.TARGETS == ("first", "second", "modifier", "contrast")
+    assert tuple(thin.ESTIMATES[label] for label in thin.TARGETS) == (
+        "blip[A1:1:intercept]",
+        "blip[A2:1:intercept]",
+        "blip[A2:1:A1]",
+        "ate_regimen[a vs n]",
+    )
+    assert thin.ESTIMATES["level_a"] == "ey_regimen[a]"
     for scenario in ("spread0", "spread1", "packed", "sizes", "dense", "dense40"):
         cell = thin.CELLS[scenario]
         # Unequal clusters and the 40-cluster switch check fall outside this row.
@@ -188,15 +195,14 @@ def _check_records(
     cells = [c.cell for c in checks if c.cell]
     assert len(set(primaries)) == len(primaries)
     assert len(set(cells)) == len(cells)
+    primary = primary[primary["implementation"].str.startswith("cleverly")]
+    summary = summary[summary["implementation"].str.startswith("cleverly")]
     for table in (primary, summary):
-        table = table[table["implementation"].str.startswith("cleverly")]
         assert sorted(zip(table["scenario"], table["estimand"], strict=True)) == sorted(
             primaries
         ), slug
-        if "passed" in table:
-            assert table["passed"].eq(True).all(), (slug, "primary failed")
-        else:
-            truths = table.set_index(["scenario", "estimand"])["truth"]
+    assert primary["passed"].eq(True).all(), (slug, "primary failed")
+    truths = summary.set_index(["scenario", "estimand"])["truth"]
     props = artifact(slug, "properties.csv")
     props = props[
         props["property"].isin(("interval_calibration", thin.FAMILY)) & props["role"].eq("positive")
@@ -207,11 +213,14 @@ def _check_records(
     calibrated = props.set_index(names)["truth"]
     for check in checks:
         # level_a has no primary. Its truth comes straight from the thin study.
-        if check.cell:
-            truth = calibrated.at[check.cell]
-        else:
-            truth = truths.at[(check.scenario, check.estimand)]
+        truth = (
+            check.truth
+            if check.estimand == "ey_regimen[a]"
+            else truths.at[(check.scenario, check.estimand)]
+        )
         assert math.isclose(truth, check.truth, abs_tol=1e-8), (slug, check)
+        if check.cell:
+            assert math.isclose(calibrated.at[check.cell], truth, abs_tol=1e-8), (slug, check)
 
 
 def scored(
