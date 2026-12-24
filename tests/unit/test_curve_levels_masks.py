@@ -43,11 +43,11 @@ def _read(logs, role):
 
 def _wide(visits, arms, *, evolving=False):
     # Each history has an event at each possible time and extra survivors.
-    # Different numbers of survivors distinguish the arms' at-risk rows.
+    # Arm zero is largest so a static arm cannot mimic the policy minimum.
     rows = []
     for a, w, x in product(range(arms), range(2), range(4)):
         for history in product((0, 1), repeat=visits - 1 if evolving else 0):
-            for event in range(1, visits + 4 + a + w):
+            for event in range(1, visits + 4 + (arms - 1 - a) + w):
                 row = {"A" if arms != 6 else "D": a, "W1": w, "W2": x}
                 for t in range(1, visits + 1):
                     if evolving and t > 1:
@@ -139,8 +139,11 @@ def test_single_policy_block(logs, label, arms, width):
 @pytest.mark.parametrize("owner", [hazard, curve])
 def test_shared_competing_risk_rows_exclude_earlier_cause(logs, owner):
     frame = _long(4, 2)
+    # Death is absent at the last visit. There is no fitted regression to log.
+    frame.loc[(frame.time == 4) & (frame.event == 2), "event"] = 0
     owner.fit_label("competing_t4", frame)
     log = _read(logs, "hazard")
+    assert {r.cause for r in log.ratios if r.visit == 4} == {"relapse"}
     selected = log.read(["arm0"], ["death"], 3)
     assert {(r.cause, r.visit) for r in selected} == set(product(("relapse", "death"), range(1, 4)))
     for r in selected:
