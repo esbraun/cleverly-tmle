@@ -48,7 +48,14 @@ from .._inference_status import (
     precedent_status,
     supplies_inference,
 )
-from .._support import UNCLASSIFIED, Classification, Support, support_conditions, support_for
+from .._support import (
+    UNCLASSIFIED,
+    Classification,
+    Support,
+    support_conditions,
+    support_for,
+    under_width,
+)
 from .._typing import BoolArray, FloatArray
 from ..data.causal_data import CausalData
 from ..fluctuation.iterative import InitialFit
@@ -1178,6 +1185,7 @@ def with_sparse_note(
     return replace(estimate, inference=status, support=support)
 
 
+@under_width
 def _noted(support: Support, note: str, counted: bool) -> Support:
     """``support`` made experimental by ``note``, and its record before the target check too."""
     record = STATUS_RECORDS[SPARSE_ARM_STATUS]

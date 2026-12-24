@@ -410,6 +410,10 @@ class FinalOutcome(BaseEstimator):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """``[A_tau - c_tau, L_tau, W1]``, and the lag after node 1."""
+        return 3 if columns == 3 else 4
+
     def __init__(self, revenue: bool = False) -> None:
         self.revenue = revenue
 
@@ -480,6 +484,10 @@ class SplinePseudo(BaseEstimator):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """Four per spline, ``L_t``, ``L_{t-1}``, their products with a spline, and the lag."""
+        return {3: 13, 5: 22}.get(columns, 23)
+
     def _basis(self, X: Any, fit: bool) -> np.ndarray:
         x = np.asarray(X, dtype=float)
         t = _node_of_outcome_design(x.shape[1])
@@ -515,6 +523,11 @@ class WrongOutcome(BaseEstimator):
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """``[A_t, W1]``."""
+        del columns
+        return 2
 
     def _design(self, X: Any) -> np.ndarray:
         x = np.asarray(X, dtype=float)

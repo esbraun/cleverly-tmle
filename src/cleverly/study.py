@@ -4429,7 +4429,12 @@ def _narrow_bands(
         )
     # No study measures a band over a narrowed family, so the band is experimental whatever its
     # row licenses for the engine's own band.
-    return replace(narrowed, support=combine_support([bands.support, _NARROWED_BAND]))
+    return replace(
+        narrowed,
+        support=combine_support(
+            [bands.support, _NARROWED_BAND], interval="wald", width_kind="band"
+        ),
+    )
 
 
 #: The support of a band narrowed to the parameters an effect reports.
@@ -4483,7 +4488,12 @@ def _narrow_bootstrap_band(result: Any, retained: Mapping[str, Any]) -> Any:
         {name: estimate.plugin_std_error for name, estimate in family.items()},
         alpha=band.alpha,
     )
-    return replace(narrowed, support=combine_support([band.support, _NARROWED_BAND]))
+    return replace(
+        narrowed,
+        support=combine_support(
+            [band.support, _NARROWED_BAND], interval="wald", width_kind="bootstrap_band"
+        ),
+    )
 
 
 @dataclass(frozen=True)
