@@ -631,7 +631,7 @@ def test_round_two_draws_tmle_alone_on_its_own_seeds(
     with pytest.raises(SystemExit, match="another round"):
         run.plan(second())
     reading.write_text(json.dumps({**found, "round": 2}))
-    assert run.plan(second()) == [("tmle:ad", 5_000, 20_000, (10, 5))]
+    assert run.plan(second()) == [("tmle:ad", 5_000, 40_000, (10, 5))]
     with pytest.raises(SystemExit, match="another round"):
         run.plan(second(round=1))
     # Both the data and the partition of every fit are new.
@@ -708,6 +708,15 @@ def test_a_reading_of_round_two_from_files(tmp_path: Any, monkeypatch: pytest.Mo
     assert {name: line["two_folds"] for name, line in found["outcomes"].items()} == {
         "tmle": "no_k_defect"
     }
+    # The adaptive cell goes on to the last look of round 2, and to no other.
+    monkeypatch.setitem(study.LAST_LOOK_TWO, "tmle:ad", 9_000)
+    more = _fabricated("tmle:ad", 9_000, 0.04)
+    found = read(control, write("gated", [cells[0], more], round=2))
+    assert found["cells"]["tmle:ad"]["draws"] == {"10": 9_000, "5": 9_000, "2": 9_000}
+    with pytest.raises(SystemExit, match="every fit of draws"):
+        read(control, write("gated", [cells[0], more[more["draw"] < 6_000]], round=2))
+    with pytest.raises(SystemExit, match="past the declared 6000"):
+        read(write("gated", [cells[0], more]))
     held = read(gated)
     assert len(held["controls_missing"]) == 7
     assert held["outcomes"] == {}

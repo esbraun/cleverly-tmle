@@ -58,7 +58,9 @@ propensity).  A paired refit of the first round's draws reproduced every estimat
 moved the two-fold ``excess`` of ``tmle:cs`` from a pass to a defect, so the first round's outcome
 does not describe the shipped interval.  Round 2 is declared after that refit was read.  It draws
 ``tmle:cs`` and ``tmle:ad``, and the controls on them, on seeds of its own, with every fit, gate,
-margin, look, level and outcome line as above.  It is read alone, whatever the first round read, and
+margin, level and outcome line as above.  One size differs, and was set before any draw of the round:
+the last look of ``tmle:ad`` is 40,000 draws (:data:`LAST_LOOK_TWO`), because the refit puts its
+five-fold ``excess`` near 0.024, where 20,000 draws leave too little chance of a verdict.  It is read alone, whatever the first round read, and
 no reading pools the two.  The first round's outcomes stay published as they were declared.  Round 2
 has no conditional stage and no reported cell: the repeated fit of ``TMLE`` keeps its first reading.
 
@@ -176,6 +178,8 @@ LOOKS: dict[str, tuple[int, int]] = {
 }
 #: The cells of round 2, which read the standard error that ``TMLE`` has now.
 ROUND_TWO: tuple[str, ...] = ("tmle:cs", "tmle:ad")
+#: The last look of round 2 where it differs from :data:`LOOKS`.
+LAST_LOOK_TWO = {"tmle:ad": 40_000}
 #: The draws of each reported cell: the present-law stress cells and the known-mechanism cells.
 REPORTED = {name: 12_000 for name in laws.CELLS if name not in LOOKS}
 
@@ -183,6 +187,13 @@ REPORTED = {name: 12_000 for name in laws.CELLS if name not in LOOKS}
 PUBLICATION_POLICY = "reporting"
 #: The largest share of fits that may fail: a failed fit counts as withheld.
 FAILURE_BOUND = WITHHELD_SHARE
+
+
+def looks_of(cell: str, number: int = 1) -> tuple[int, int]:
+    """The first and the last look of ``cell`` in round ``number``."""
+    first, last = LOOKS[cell]
+    return first, last if number == 1 else LAST_LOOK_TWO.get(cell, last)
+
 
 Verdict = Literal["pass", "defect", "undetermined"]
 Clause = Literal["covers", "under_covers", "undetermined"]

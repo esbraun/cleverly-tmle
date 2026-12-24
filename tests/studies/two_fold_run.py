@@ -225,7 +225,7 @@ def plan(args: argparse.Namespace) -> list[tuple[str, int, int, tuple[int, ...]]
     if args.stream == "reported":
         return [(name, 0, study.REPORTED[name], every) for name in cells]
     if args.stream == "gated" and args.look == 1:
-        return [(name, 0, study.LOOKS[name][0], every) for name in cells]
+        return [(name, 0, study.looks_of(name, args.round)[0], every) for name in cells]
     if args.reading is None:
         raise SystemExit("refused: this stage needs --reading")
     reading = json.loads(Path(args.reading).read_text())
@@ -247,7 +247,7 @@ def plan(args: argparse.Namespace) -> list[tuple[str, int, int, tuple[int, ...]]
         if found is None:
             raise SystemExit(f"refused: {args.reading} holds no first look of {name}")
         if found["next_folds"]:
-            out.append((name, *study.LOOKS[name], tuple(found["next_folds"])))
+            out.append((name, *study.looks_of(name, args.round), tuple(found["next_folds"])))
     return out
 
 
@@ -399,7 +399,7 @@ def _oracle(rows: pd.DataFrame, names: Sequence[str]) -> np.ndarray:
     return np.asarray(table[list(names)].to_numpy())
 
 
-def read_cell(name: str, rows: pd.DataFrame, *, stopped: bool) -> dict[str, Any]:
+def read_cell(name: str, rows: pd.DataFrame, *, stopped: bool, number: int = 1) -> dict[str, Any]:
     """One deciding cell: both looks so far, its state, and the fold counts it still needs.
 
     ``stopped`` says that the estimator was on ``k_defect`` from its ``cs`` cell, so that two folds
@@ -407,7 +407,7 @@ def read_cell(name: str, rows: pd.DataFrame, *, stopped: bool) -> dict[str, Any]
     """
     names = list(laws.truths(laws.CELLS[name]))
     seeds = [study.READING_SEED, list(laws.CELLS).index(name)]
-    first, last = study.LOOKS[name]
+    first, last = study.looks_of(name, number)
     opening = study.from_rows(_complete(rows, 0, first, name, study.FITS), names)
     looks = [study.read_look(opening, study.LEVELS[0], [*seeds, 1])]
     needed = (5,) if stopped else (2, 5)
@@ -593,16 +593,16 @@ def read(args: argparse.Namespace) -> None:
     report(record)
 
 
-def _last_draw(stream: str, cell: str) -> int:
-    """The declared number of draws of one cell in one stream."""
+def _last_draw(stream: str, cell: str, number: int = 1) -> int:
+    """The declared number of draws of one cell in one stream of round ``number``."""
     if stream == "control":
         return max(c.draws for c in study.CONTROLS.values() if c.cell == cell)
     if stream == "reported":
         return study.REPORTED[cell]
-    return study.LOOKS[cell][0 if stream == "conditional" else 1]
+    return study.looks_of(cell, number)[0 if stream == "conditional" else 1]
 
 
-def refuse_undeclared(stream: str, rows: pd.DataFrame) -> None:
+def refuse_undeclared(stream: str, rows: pd.DataFrame, number: int = 1) -> None:
     """Refuse a draw past the declared last one, and a fit with another number of repeats.
 
     The driver writes neither.  The packaging command reads the rows again later, and an extra draw
@@ -613,7 +613,7 @@ def refuse_undeclared(stream: str, rows: pd.DataFrame) -> None:
         raise SystemExit(f"refused: a fit of the {stream} stream has another count than "
                          f"{repeats} repeat(s)")  # fmt: skip
     for cell, draws in rows.groupby("cell")["draw"]:
-        last = _last_draw(stream, str(cell))
+        last = _last_draw(stream, str(cell), number)
         if draws.max() >= last:
             raise SystemExit(f"refused: {cell} holds a {stream} draw past the declared {last}")
 
@@ -624,7 +624,7 @@ def record_of(
     """The reading of every row drawn so far: the content of ``reading.json``."""
     streams = {name: rows[rows["stream"] == name] for name in STREAMS}
     for name in ("gated", "control", "reported", "conditional"):
-        refuse_undeclared(name, streams[name])
+        refuse_undeclared(name, streams[name], round_of(key))
     controls = read_controls(streams["control"]) if len(streams["control"]) else {}
     cells: dict[str, Any] = {}
     outcomes: dict[str, Any] = {}
@@ -638,7 +638,7 @@ def record_of(
                 continue
             if arm == "ad" and not cells.get(f"{estimator}:cs", {}).get("done"):
                 raise SystemExit(f"refused: read {estimator}:cs to its end before {name}")
-            cells[name] = read_cell(name, part, stopped=stopped)
+            cells[name] = read_cell(name, part, stopped=stopped, number=round_of(key))
             if arm == "cs" and cells[name]["done"]:
                 found = study.outcome([cell_state(cells[name])])
                 stopped = found.two_folds == "k_defect"
