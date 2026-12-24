@@ -470,8 +470,10 @@ was computed from the same fitted propensity and could not detect this.
 by default. A method or estimand that section lists as reading the fitted mechanism
 can still give a short interval when few treated rows inform a large low-propensity region.
 
-The clustered ATT stays experimental on every estimand. No registered study measures it where the
-treatment varies within clusters (X151-F4), and the correction does not change that label.
+The clustered ATT stays experimental on every estimand, and the correction does not change that
+label. [`clustered-arm-reference`](method-evidence/clustered-arm-reference.md) measures it with the
+treatment assigned by cluster and by row, and finds two gaps
+([F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor), part (d)).
 
 The registered studies regenerated for release 0.2.11 measured the first-order correction as
 conservative in two places. At few clusters the cluster count's factor widened a variance that the
@@ -482,10 +484,11 @@ of excess, an SE ratio up to 1.2 on the case-control design and in the learner-a
 Release 0.2.12 replaced the two conservative bounds with the derived factor, its residual
 shares and the weighted count, and removed the clustered term. The reruns ran at commit `4940e26b`,
 before the version number changed from 0.2.11. In them fewer cells are red, and the
-learner-assessment study passes. The exact leverage factor still makes a few-cluster interval wider
-than it needs to be. Read an interval there as valid but conservative.
+learner-assessment study passes. The exact leverage factor of independent rows, read on clusters,
+still made a few-cluster interval wider than it needs to be. The rule of
+[Clustered arm estimates](#clustered-arm-estimates) replaced it for clustered fits.
 
-The few-cluster cells that are still too wide stay published under the `X313-few-cluster-width`
+The few-cluster cells whose committed run read the wider interval stay published under the `X313-few-cluster-width`
 owner of the [red-cell ledger](method-evidence/red-cells.md). The committed run of
 `few-cluster-point-estimands` predates the change. The
 [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
@@ -630,6 +633,11 @@ the estimate takes the largest multiplier and the smallest degrees of freedom ov
 on the median. `tests/unit/test_cluster_form.py` and `tests/unit/test_clustered_leverage.py` check
 the rule against a dense calculation for each estimand, with weights, strata and fold evaluation.
 
+[`clustered-arm-reference`](method-evidence/clustered-arm-reference.md) measures the rule on eight laws
+where few clusters hold an arm. The root-mean-square SE ratio is 0.974 to 1.032 on every law. The rule
+of 0.2.12 reads 1.118 to 1.227 on the same fits of its three laws with the treatment assigned by
+cluster.
+
 Limits of the rule:
 
 - The working covariance is of independent rows. Under strong within-cluster correlation and
@@ -637,7 +645,10 @@ Limits of the rule:
   not repair its standard error.
 - Where one cluster holds nearly all of an ATT's reference arm (a cluster count under about 1.3),
   that cluster's own residual total is close to 0 by construction. No factor recovers it, and the
-  interval can be short. The estimate is labelled there.
+  interval can be short: it covers 0.911 in the study at 24 clusters. The estimate is labelled there.
+- Where the treatment is assigned by cluster, an ATT at a cluster count of 3 or more covers 0.929 and
+  0.935 on two of the study's laws, while its average over all counts is close to 0.95. A clustered ATT
+  is experimental at every count.
 - One row in each cluster is not the unclustered rule. The base variance is the same up to
   rounding, but the factor of independent rows carries the allowance $1 + b$ for the variance
   estimate's correlation with the error, which the clustered rule leaves to the degrees of freedom.
@@ -1364,8 +1375,8 @@ every subject, so no follow indicator restricts the clusters they read.
 Three limits measured beside this rule belong to other items. The clustered ATT is experimental
 and can cover far below nominal (X151-F4). An arm whose inverse-propensity mass sits on a few
 dozen rows gives a short SE with or without clusters (X151-F5). Under cluster-level treatment at
-about 40 clusters the SE is 7% to 17% too large (X151-F6; 1.17 at 12 treated clusters of 40),
-while its coverage does not rise with it.
+about 40 clusters the SE of 0.2.12 was 7% to 17% too large (X151-F6; 1.17 at 12 treated clusters of
+40), and [Clustered arm estimates](#clustered-arm-estimates) replaced the factor behind it.
 
 | path | variance at unequal sizes |
 | --- | --- |

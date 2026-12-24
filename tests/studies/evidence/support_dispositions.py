@@ -117,6 +117,7 @@ T_REFERENCE_SLUGS = frozenset(
         "few-cluster-cross-fitted-ltmle",
         "replicate-weight-tmle",
         "replicate-weight-ltmle",
+        "clustered-arm-reference",
     }
 )
 #: The positive Wald calibration cells, by study, that read a t reference in a study whose other
@@ -149,6 +150,7 @@ _WALD_CALIBRATION_FAMILIES = frozenset(
         "clustered_calibration",
         "replicate_variance",
         "clustered_thin_calibration",
+        "clustered_arm_calibration",
     }
 )
 
@@ -1587,6 +1589,22 @@ _X238: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] 
     )
 )
 
+#: The one red cell of ``clustered-arm-reference`` (X313): the ATT of cross-fitted fits at 24 clusters
+#: treated as wholes. No row licenses the ATT of a clustered fit, so it is experimental already, and
+#: the row named is the one that licenses the arm means and the ATE of the same fits.
+_X313: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
+    (
+        "clustered-arm-reference",
+        "property",
+        "clustered_arm_calibration/site24__att__shipped",
+        "T11.stacked",
+        ("wald_t",),
+        EXPERIMENTAL,
+        "",
+        "",
+    ),
+)
+
 #: The committed decisions, one per positive red row.
 DISPOSITIONS: Mapping[RedKey, Disposition] = {
     RedKey(slug, kind, key): Disposition(row, kinds, disposition, limit, flag)
@@ -1600,6 +1618,7 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_X94_STACK,
         *_X151_F5,
         *_X238,
+        *_X313,
     )
 }
 
@@ -1658,6 +1677,12 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
         if key.slug == "point-shift-learned-density"
     },
     **{
+        key: "the cell is the ATT of a clustered fit, an estimand outside the configuration of the "
+        "row: the row holds the arm means and their contrasts, and a clustered ATT matches no row"
+        for key in DISPOSITIONS
+        if key.slug == "clustered-arm-reference"
+    },
+    **{
         key: "the cell measures a hypothesis test, and the label has no test kind; the row's "
         "coverage cells carry its interval limit"
         for key, entry in DISPOSITIONS.items()
@@ -1667,6 +1692,7 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
 
 #: The studies that name the rows where the red row's own study is exempt from the support rows.
 ROW_STUDY: Mapping[str, tuple[str, ...]] = {
+    "clustered-arm-reference": ("clustered-few-cluster-tmle",),
     "clustered-site-composition": ("clustered-few-cluster-tmle",),
     "learned-rule-cvtmle-boundary": ("learned-rule-cvtmle",),
 }

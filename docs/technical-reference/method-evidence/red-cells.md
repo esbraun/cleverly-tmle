@@ -160,11 +160,12 @@ The test fails on four states.
 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) | 4 | continuous-time survival refutation verdict rules |
 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) | 1 | Targeting curves (TOC, cumulative gain, AUTOC, Qini) |
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
+| [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) | 1 | clustered arm interval at few effective clusters |
 | [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) | 5 | clustered TMLE when few sites respond to treatment |
 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 12 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The augmented two-phase TMLE, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
 | [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) | 109 | clustered point-treatment CV-TMLE at unequal cluster sizes, clustered TMLE intervals on a t reference at few clusters, the centred fold cluster variance at few clusters per fold, the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floors of the other point estimates |
-| total | 726 | 52 studies |
+| total | 727 | 53 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -792,6 +793,7 @@ same text as the "measured" column of its study page.
 | [sequential g-computation and IPW](sequential-baselines.md) | property | `misspecification_control/hajek_x_contrast__main_terms` | control | its own rule | bias 0.1306 to 0.1344, margin 0.0175, coverage 0.5072 to 0.5348, SE ratio 0.9970 | [`X41-negative-control`](../../roadmap.md#red-cell-owners) |
 | [sequential g-computation and IPW](sequential-baselines.md) | property | `misspecification_control/ht_x_contrast__main_terms` | control | its own rule | bias 0.1637 to 0.1682, margin 0.0208, coverage 0.4709 to 0.4984, SE ratio 0.9988 | [`X41-negative-control`](../../roadmap.md#red-cell-owners) |
 | [sequential g-computation and IPW](sequential-baselines.md) | property | `misspecification_control/ice_x_contrast__main_terms` | control | its own rule | bias 0.1075 to 0.1111, margin 0.0162, coverage 0.5952 to 0.6221, SE ratio 1.0002 | [`X41-negative-control`](../../roadmap.md#red-cell-owners) |
+| [clustered arm interval at few effective clusters](clustered-arm-reference.md) | property | `clustered_arm_calibration/site24__att__shipped` | positive | its own rule | coverage 0.9560 to 0.9596, mean-SE ratio 0.9558 | [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) |
 | [parametric g-formula](parametric-gformula.md) | property | `interval_calibration/nice_g1_treat_all__correctly_specified` | positive | its own rule | coverage 0.9305 to 0.9552, SE ratio 0.9259 to 1.0000 | [`X45-finite-sample`](../../roadmap.md#red-cell-owners) |
 | [outcome-adaptive per-arm C-TMLE](outcome-adaptive-per-arm-c-tmle.md) | truth | `cleverly-ctmle-oat-per-arm/binary_active/ate` | cleverly-ctmle-oat-per-arm | its truth gate | bias -0.0021 to 0.0031, coverage 0.9087, SE ratio 0.8500 | [`F19`](../../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference) |
 | [outcome-adaptive per-arm C-TMLE](outcome-adaptive-per-arm-c-tmle.md) | truth | `cleverly-ctmle-oat-per-arm/binary_active/ey0` | cleverly-ctmle-oat-per-arm | its truth gate | bias -0.0024 to 0.0013, coverage 0.9038, SE ratio 0.8526 | [`F19`](../../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference) |

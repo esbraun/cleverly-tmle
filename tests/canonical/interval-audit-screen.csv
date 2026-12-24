@@ -38,6 +38,7 @@ case-control-known-prevalence,neutral,9,6,0.005833,,,0,
 case-control-known-prevalence-small,neutral,0,0,0.0,,,0,
 categorical-incremental,neutral,3,3,0.004167,,,0,
 cde-tmle,neutral,12,8,0.015,,cde_robustness/z1__all_correct;cde_robustness/z1__outcome_correct,0,
+clustered-arm-reference,declared,32,32,0.054,site24/ey1;siteu/ey1;clustered_arm_calibration/fold15__ey0__shipped;clustered_arm_calibration/fold15__ey1__shipped;clustered_arm_calibration/insample14__ey0__shipped;clustered_arm_calibration/insample14__ey1__shipped;clustered_arm_calibration/site24__ey0__shipped;clustered_arm_calibration/site24__ey1__shipped;clustered_arm_calibration/site__ey0__shipped;clustered_arm_calibration/site__ey1__shipped;clustered_arm_calibration/siteu__ey0__shipped;clustered_arm_calibration/siteu__ey1__shipped;clustered_arm_calibration/weights__ey0__shipped;clustered_arm_calibration/weights__ey1__shipped;clustered_arm_calibration/within14__ey0__shipped;clustered_arm_calibration/within14__ey1__shipped,clustered_arm_calibration/siteu__ey0__shipped;clustered_arm_calibration/siteu__ey1__shipped,0,"the flagged rows are arm means (ey0, ey1, bounded means) of clustered fits: every fit of the study is clustered (id=), and a clustered mean keeps the identity interval on its t reference; the range-logit scale applies to an unclustered mean only (ParameterEstimate.interval_scale)"
 clustered-cross-fitted-ltmle,neutral,6,6,0.009375,,,1,
 clustered-few-cluster-tmle,neutral,2,2,0.01,,,0,
 clustered-in-sample-tmle,neutral,20,20,0.01175,,,0,

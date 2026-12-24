@@ -446,6 +446,7 @@ cde-tmle,targeting_necessity,bias equivalent,bias
 cde-tmle,targeting_necessity,least displacement over labels,control_concentrated
 cde-tmle,type_i_error,coverage floor,coverage/0.5
 cde-tmle,type_i_error,rejection ceiling,rejection/0.1
+clustered-arm-reference,clustered_arm_calibration,the declared gates of clustered-arm-reference on the cell,none
 clustered-cross-fitted-ltmle,clustered_inference,control se ratio under its ceiling,se_high
 clustered-cross-fitted-ltmle,clustered_inference,coverage gain,coverage/0.94
 clustered-cross-fitted-ltmle,clustered_inference,coverage in calibration band,shift/0.7

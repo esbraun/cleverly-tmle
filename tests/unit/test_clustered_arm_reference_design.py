@@ -22,7 +22,7 @@ from cleverly.estimators import _arm_leverage
 from cleverly.exceptions import DataError
 from tests.studies import clustered_arm_reference as study
 from tests.studies import clustered_arm_reference_properties as properties
-from tests.studies.evidence.manifest import RECORD_CONFIGURATION_KEYS
+from tests.studies.evidence.manifest import RECORD_CONFIGURATION_KEYS, read_rows
 from tests.unit.test_study_provenance import _required_from
 
 pytestmark = pytest.mark.xdist_group("clustered_arm_reference_design")
@@ -600,3 +600,49 @@ def test_the_tables_cover_every_cell(synthetic: pd.DataFrame) -> None:
     site = counts.query("cell == 'site24' and estimate == 'att' and reading == 'shipped'")
     assert list(site["fits"]) == [0, SIZE // 2, SIZE // 2, SIZE // 2, 0, 0, 0]
     assert set(counts.query("reading == 'plain'")["cell"]) == set(SITES)
+
+
+# ---- the committed run ---------------------------------------------------------------------------
+
+
+def _committed(columns: tuple[str, ...]) -> pd.DataFrame:
+    return read_rows(study.STUDY.artifact("property-replicates.parquet"), columns=list(columns))
+
+
+def test_every_committed_truth_is_the_laws_own() -> None:
+    rows = _committed(("cell", "truth"))
+    published = rows.groupby("cell")["truth"].agg(["min", "max"])
+    assert set(published.index) == set(study.PROPERTY_CELLS[study.FAMILY])
+    for name, row in published.iterrows():
+        cell, estimate, _ = study.split_name(str(name))
+        assert row["min"] == row["max"] == study.truths(cell.name)[estimate], name
+
+
+def test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute() -> None:
+    columns = ("cell", "replicate", "estimate", "std_error", "covered", *properties.SIDE_COLUMNS)
+    rows = _committed(columns)
+    counts = rows.groupby("cell")["replicate"].agg(["size", "nunique"])
+    for name, row in counts.iterrows():
+        assert row["size"] == row["nunique"] == study.split_name(str(name))[0].kept, name
+    for table, file in (
+        (study.attempt_table(rows), study.ATTEMPTS_FILE),
+        (study.count_table(rows), study.COUNTS_FILE),
+        (study.reference_table(rows), study.REFERENCES_FILE),
+    ):
+        committed = pd.read_csv(study.STUDY.artifact(file))
+        pd.testing.assert_frame_equal(table, committed, check_dtype=False)
+
+
+def test_the_one_red_gate_is_the_declared_one() -> None:
+    """The declared diagnosis of the red: the shortfall sits where one cluster holds nearly the whole
+    reference arm, and the ATE and the arm means pass on the same fits."""
+    gates = pd.read_csv(study.STUDY.artifact(study.GATES_FILE))
+    red = gates.loc[~gates["passed"]]
+    assert list(zip(red["gate"], red["cell"], strict=True)) == [("below", "site24__att__shipped")]
+    counts = pd.read_csv(study.STUDY.artifact(study.COUNTS_FILE))
+    att = counts.loc[
+        (counts["cell"] == "site24")
+        & (counts["estimate"] == "att")
+        & (counts["reading"] == "shipped")
+    ].set_index(["count_low", "count_high"])
+    assert att.loc[(0.0, 1.3), "ci_upper"] < study.COVERAGE_LOW <= att.loc[(1.3, 2.0), "ci_lower"]

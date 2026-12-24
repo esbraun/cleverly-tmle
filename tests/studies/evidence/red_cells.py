@@ -1321,6 +1321,13 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "property",
         "interval_calibration/kappa_cubic__ey0__corrected",
     ),
+    # Declared before its run: where one cluster holds nearly the whole reference arm (a count under
+    # 1.3) no degrees of freedom of the other clusters stand in for it.
+    "X313-one-cluster-arm": _keys(
+        "clustered-arm-reference",
+        "property",
+        "clustered_arm_calibration/site24__att__shipped",
+    ),
     # The exact leverage factor, read on clusters, widens a few-cluster interval.  The 0.2.12
     # factor lowers the count of these rows without closing them; X313 carries the width.
     "X313-few-cluster-width": (

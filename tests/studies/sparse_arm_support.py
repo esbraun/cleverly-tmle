@@ -467,9 +467,7 @@ A3_ATT: Final[tuple[str, ...]] = ("att[1.0 vs 0.0]", "att[2.0 vs 0.0]")
 EY1_ATE: Final[tuple[str, ...]] = ("ate", "ey1")
 #: What the registered run still waits on, each with its reason: ``run`` refuses a registered
 #: run while any is pending.
-PENDING: Final[dict[str, str]] = {
-    "ct_label": "whether the two label gates may replace the 0.99 bar on ct_equal100",
-}
+PENDING: Final[dict[str, str]] = {}
 
 
 def _cells() -> tuple[Cell, ...]:
