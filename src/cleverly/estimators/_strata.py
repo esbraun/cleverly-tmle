@@ -21,6 +21,7 @@ from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData, arm_share
 from ..exceptions import CapabilityError, DataError
 from ..inference.influence import ParameterEstimate
+from ..inference.regret import mean_regret
 from ..learners._fitting import infer_task
 
 __all__ = [
@@ -945,5 +946,6 @@ def stratum_mixture(
         # The marginal curve is the probability-weighted sum of the stratum curves, so its
         # mean is the weighted sum of their residuals.
         rule_widened=any(part.rule_widened for part in parts),
+        regret=mean_regret([part.regret for part in parts], probabilities.tolist()),
     )
     return estimate, folds

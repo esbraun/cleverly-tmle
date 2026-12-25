@@ -289,6 +289,7 @@ from ..inference.multiplier import (
     out_of_range,
     simultaneous_bands,
 )
+from ..inference.regret import mean_regret
 from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
 from ..inference.replicate import (
     CROSS_FIT_REFIT_REFUSAL,
@@ -8517,6 +8518,11 @@ class TMLE:
             outcome_by_arm=self.outcome_by_arm,
             fit_outcome=fit_outcome,
             fold_plug_in_rules=self._reads_fold_plug_in_rules(),
+            fold_effect_spread=(
+                self._reads_fold_plug_in_rules()
+                and self._allows_for_regret(data)
+                and not folds.is_single
+            ),
         )
         if tuned is not None:
             assert estimates.policies is not None
@@ -8579,6 +8585,8 @@ class TMLE:
             effect_modification=contrast,
             fold_plug_in_rules=None,
             fold_plug_in_rules_by_level={},
+            fold_effect_spread=None,
+            fold_effect_spread_by_level={},
         )
 
     def _tuned_policies(self, data: CausalData, folds: Folds) -> PointTunedPolicies | None:
@@ -8620,6 +8628,14 @@ class TMLE:
         return (
             rule is not None and rule.loss == "plug_in" and not isinstance(rule, FrozenLearnedRule)
         )
+
+    def _allows_for_regret(self, data: CausalData) -> bool:
+        """Whether the fit's intervals allow for the regret of its learned rules (X331).
+
+        A fit of the value of the optimal rule on two arms.  With more arms the regret has no
+        estimate, and the value of the learned rules has no regret to allow for.
+        """
+        return optimal_rule_requested(self) and data.n_arms == 2
 
     def _msm(self, data: CausalData) -> MSMSet | None:
         """The declared working model evaluated on ``data``, or ``None`` if none was."""
@@ -8667,7 +8683,7 @@ class TMLE:
                     "a learned-rule fit with a rule learner reached its rule without a draw "
                     "seed. This is a defect in cleverly: every draw of TMLE carries one."
                 )
-            treat, margin, fold_rules = learned_rule_treat(
+            treat, margin, fold_rules, spread = learned_rule_treat(
                 data,
                 estimates,
                 self.learned_rule,
@@ -8690,6 +8706,7 @@ class TMLE:
                 known=known,
                 reference=self._reference_learned(),
                 n_arms=data.n_arms,
+                spread=spread if self._allows_for_regret(data) else None,
             )
         if not self.interventions:
             return None
@@ -11077,6 +11094,7 @@ class TMLE:
                 else str(natural.name)
             ),
             natural_course_flip=self._natural_course_flip(),
+            fold_spread=getattr(regimes, "spread", None),
         )
         # One context per fluctuation, shared by every target in the group: the
         # mean-group estimands are different functionals of the same targeted
@@ -11329,6 +11347,7 @@ class TMLE:
                     # The embedding keeps the curve's mean, so the mean it carries by
                     # construction is the stratum's own.
                     score_offset=estimate.score_offset,
+                    regret=estimate.regret,
                 )
 
             for estimate in estimates.values():
@@ -12267,6 +12286,7 @@ def _average_over_folds(
             # The aggregate curve's mean is the folds' equal average of their means, so the
             # mean each fold's curve carries by construction averages the same way.
             score_offset=float(np.mean([part.score_offset for part in parts])),
+            regret=mean_regret([part.regret for part in parts]),
         )
 
     if dropped:

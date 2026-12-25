@@ -54,6 +54,7 @@ from ..inference.influence import (
     regime_means,
     unscale,
 )
+from ..inference.regret import FoldSpread, RegretAllowance
 from ..utils.bounds import OutcomeScaler
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -587,6 +588,10 @@ class TargetContext:
     #: each fold's score unsolved by itself, so the fitted curve's fold means are part of the
     #: canonical curve, and the calibrated curve is shifted to them fold by fold.
     align_groups: tuple[IntArray, ...] | None = None
+    #: The spread between the folds of the effect the learned rules read, on the rows of this
+    #: context and the outcome's own scale, or ``None``.  A fit of the value of the optimal rule
+    #: with two arms and two or more folds carries it (X331).
+    fold_spread: FoldSpread | None = None
 
     @cached_property
     def observed_mean(self) -> ArmMean:
@@ -762,11 +767,13 @@ class TargetContext:
         *,
         log_psi: float | None = None,
         reads: Iterable[float] | None = None,
+        regret: RegretAllowance | None = None,
     ) -> ParameterEstimate:
         """Map back to the outcome's own units and attach inference.
 
         ``reads`` names the codes of :attr:`means` the estimate is a function of, and
-        :attr:`reads` records them under ``name``. ``None`` records nothing.
+        :attr:`reads` records them under ``name``. ``None`` records nothing. ``regret`` is what
+        the interval adds for the regret of learned rules, already on the outcome's own scale.
 
         ``psi`` and ``ic`` are on the *scaled* outcome scale -- which is the outcome's
         own scale for a binary outcome, and ``[0, 1]`` for a bounded continuous one
@@ -798,6 +805,7 @@ class TargetContext:
             log_psi=log_psi,
             covariance_rule=self.covariance_rule,
             rule_widened=self.rule_widened,
+            regret=regret,
         )
 
     def _record_reads(self, name: str, reads: Iterable[float] | None) -> None:

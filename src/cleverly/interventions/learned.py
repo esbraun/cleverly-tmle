@@ -46,7 +46,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -59,6 +59,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..data.causal_data import CausalData
     from ..estimators._nuisance import NuisanceEstimates
     from ..inference.influence import ParameterEstimate
+    from ..inference.regret import FoldSpread
     from ..learners.crossfit import Folds
 
 __all__ = [
@@ -998,7 +999,7 @@ def learned_rule_treat(
     g_bounds: tuple[float, float],
     seed: int,
     alpha: float | None = None,
-) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None]:
+) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None, FoldSpread | None]:
     """Return the rule of every row of a learned-rule fit, its margin, and every fold's rule.
 
     A frozen rule returns its values.  The plug-in rule reads the out-of-fold predictions of
@@ -1046,6 +1047,13 @@ def learned_rule_treat(
     fold_rules : numpy.ndarray or None
         ``(n, V)`` ``int8`` arm codes: column ``v`` is fold ``v``'s rule at every row.
         ``None`` for a frozen rule, which holds one realized rule per row and no fold rule.
+    spread : FoldSpread or None
+        The spread between the folds of the effect their rules read, on the outcome's own
+        scale: the outcome regression's for the plug-in rule, when the nuisance fit kept it
+        (:attr:`~cleverly.estimators._nuisance.NuisanceEstimates.fold_effect_spread`), the
+        regression of the pseudo-outcome for ``loss="blip"`` and the EP curve for
+        ``loss="ep"``.  ``None`` for a frozen rule, one fold and a classifier, whose score is
+        no effect.
 
     Raises
     ------
@@ -1071,13 +1079,13 @@ def learned_rule_treat(
                 "would name other arms"
             )
         if rule.fold_rules is not None:
-            return _frozen_fold_rules(data, nuisance, rule)
+            return (*_frozen_fold_rules(data, nuisance, rule), None)
         if int(np.max(rule.treat, initial=0)) >= data.n_arms:
             raise DataError(
                 f"the frozen learned rule assigns an arm code above {data.n_arms - 1}, the "
                 f"last code of the refit's {data.n_arms} arms"
             )
-        return rule.treat, None, None
+        return rule.treat, None, None, None
     if rule.loss == "plug_in":
         if nuisance.fold_plug_in_rules is None:
             raise RuntimeError(
@@ -1085,7 +1093,14 @@ def learned_rule_treat(
                 "every row. This is a defect in cleverly: TMLE asks the nuisance fit for them."
             )
         realized, _ = _plug_in_rule(nuisance)
-        return realized, None, np.asarray(nuisance.fold_plug_in_rules, dtype=np.int8)
+        spread = nuisance.fold_effect_spread
+        return (
+            realized,
+            None,
+            np.asarray(nuisance.fold_plug_in_rules, dtype=np.int8),
+            # The regression predicts the outcome scaled to [0, 1].
+            None if spread is None else spread.scaled(nuisance.scaler.range),
+        )
     return rule_learner_treat(
         data,
         nuisance.folds,
@@ -1688,8 +1703,8 @@ def mean_over_splits(
     Returns
     -------
     dict
-        The mean estimate of each name, with the averaged curve and its variance. Every
-        other field is the first split's.
+        The mean estimate of each name, with the averaged curve and its variance, and the
+        average of the splits' allowances for regret. Every other field is the first split's.
 
     Raises
     ------
@@ -1699,6 +1714,7 @@ def mean_over_splits(
         partition (a clustered split).  No declaration or data reaches it.
     """
     from ..inference.influence import restamp_parameter_statuses
+    from ..inference.regret import mean_regret
 
     per_repeat = restamp_parameter_statuses(per_repeat)
     names = list(per_repeat[0])
@@ -1740,6 +1756,8 @@ def mean_over_splits(
             psi=float(np.mean([part.psi for part in parts])),
             influence_curve=curve,
             variance=float(variance(curve)),
+            # The gap of the mean is the mean gap of the splits.
+            regret=mean_regret([part.regret for part in parts]),
         )
     return out
 
@@ -1815,10 +1833,21 @@ class _LearnedRuleRegimes(RegimeSet):
         ``None`` for a frozen rule.  Row ``i``'s entry at its own fold is its realized rule,
         the arm of the 1 in ``values[i, :, 0]``.  The omitted-variable bound reads every
         column (:func:`fold_rules`).
+    spread : FoldSpread or None
+        The spread between the folds of the effect each row's rules read, on the outcome's own
+        scale, for the value of the optimal rule of a cross-fitted two-arm fit, or ``None``.
+        The allowance for regret reads it (:mod:`cleverly.inference.regret`).
     """
 
     margin: np.ndarray | None = None
     fold_rules: np.ndarray | None = None
+    spread: FoldSpread | None = None
+
+    def subset(self, index: Any) -> RegimeSet:
+        """The set on a row subset, with the spread of those rows."""
+        out = cast("_LearnedRuleRegimes", super().subset(index))
+        idx = np.asarray(index)
+        return out if self.spread is None else replace(out, spread=self.spread.subset(idx))
 
 
 def fold_rules(nuisance: NuisanceEstimates) -> np.ndarray | None:
@@ -1921,6 +1950,7 @@ def _learned_rule_regimes(
     reference: float = 0.0,
     *,
     n_arms: int = 2,
+    spread: FoldSpread | None = None,
 ) -> RegimeSet:
     """The fold-local rule of every row, then any known regimes, as a :class:`RegimeSet`.
 
@@ -1951,6 +1981,8 @@ def _learned_rule_regimes(
         reads as "the learned rule minus each known regime".
     n_arms : int
         The number of arms of the treatment.
+    spread : FoldSpread or None
+        The spread of the folds' effects at every row, or ``None``.
 
     Returns
     -------
@@ -1972,6 +2004,7 @@ def _learned_rule_regimes(
         float(reference),
         None if margin is None else np.asarray(margin, dtype=float),
         None if fold_rules is None else np.asarray(fold_rules, dtype=np.int8),
+        spread,
     )
 
 

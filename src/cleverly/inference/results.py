@@ -87,6 +87,7 @@ from .influence import (
     with_leverage,
     with_precedent_status,
 )
+from .regret import combined_regret
 from .replicate import replicate_covariance
 from .switched import SWITCHED_REFUSAL
 
@@ -1048,6 +1049,7 @@ def smooth_contrast(
         and transform is None
         and all(estimates[key].skew_interval for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
+        regret=combined_regret([item.regret for item in inputs], [float(s) for s in slopes]),
     )
     estimate = with_leverage(
         replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters(inputs)),
@@ -1270,6 +1272,8 @@ def transform_estimate(
         predictable_variance=None
         if estimate.switched is None
         else slope**2 * estimate.switched.predictable_variance,
+        # On the reported scale, which the transform leaves alone.
+        regret=estimate.regret,
     )
     return replace(
         with_leverage(mapped, estimate.leverage),
@@ -1901,6 +1905,10 @@ def ratio_contrast(
             f"the {'risk' if kind == 'rr' else 'odds'} ratio needs both inputs {domain}; got "
             f"{view}{numerator}={psi_a:.6g} and {view}{denominator}={psi_b:.6g}"
         ) from None
+    # The log-ratio's gradient in each input's reported value, which the arms' shares read.
+    sign = -1.0 if complement else 1.0
+    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
+    slopes[1] = -slopes[1]
     carried: dict[str, Any] = {}
     if stacked:
         curve, carried = _split_stack(curve, policy, node, jackknife, refit, n_terms)
@@ -1937,11 +1945,11 @@ def ratio_contrast(
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
+        # The gradient of the ratio itself, which is the log-ratio's times the ratio.
+        regret=combined_regret(
+            [top.regret, bottom.regret], [float(np.exp(log_psi)) * slope for slope in slopes]
+        ),
     )
-    # The log-ratio's gradient in each input's reported value, which the arms' shares read.
-    sign = -1.0 if complement else 1.0
-    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
-    slopes[1] = -slopes[1]
     return with_leverage(
         replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters([top, bottom])),
         shared_leverage(

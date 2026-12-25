@@ -38,6 +38,7 @@ from ..data.weighting import effective_sample_size
 from ..exceptions import CapabilityError, DataError, RefusalReason
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.node_arms import NodeArms
+from ..inference.regret import FoldSpread, fold_spread
 from ..interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet
 from ..interventions.policy import (
     JointComponent,
@@ -945,6 +946,13 @@ class NuisanceEstimates:
     #: intermediate or without ``fold_plug_in_rules=True``.  A plug-in learned-rule fit moves
     #: each level's matrix into that level's regime set and clears it here.
     fold_plug_in_rules_by_level: dict[float, np.ndarray] = field(default_factory=dict)
+    #: The spread between the folds of the effect :math:`\bar Q_v(1, W_i) - \bar Q_v(0, W_i)`
+    #: at every row, on the scaled outcome, or ``None`` for every fit that did not ask for it
+    #: (``fold_effect_spread=True``, two arms and two or more folds).  A learned-rule fit moves
+    #: it into its regime set with the fold rules and clears it here.
+    fold_effect_spread: FoldSpread | None = None
+    #: :attr:`fold_effect_spread` at every level of the intermediate, or empty.
+    fold_effect_spread_by_level: dict[float, FoldSpread] = field(default_factory=dict)
     #: The regime set of each level of the intermediate, when the regimes depend on the
     #: level: a learned rule beside an intermediate learns its fold rules from the outcome
     #: regression at that level (X11 (j)), so each level has its own.  Empty on every
@@ -1143,6 +1151,8 @@ class NuisanceEstimates:
             changes["regimes"] = self.regimes_by_level[level]
         if self.fold_plug_in_rules_by_level:
             changes["fold_plug_in_rules"] = self.fold_plug_in_rules_by_level[level]
+        if self.fold_effect_spread_by_level:
+            changes["fold_effect_spread"] = self.fold_effect_spread_by_level[level]
         return replace(self, **changes)
 
     def bounded_propensity(self, bounds: tuple[float, float]) -> FloatArray:
@@ -2462,6 +2472,7 @@ def _fit_outcome_by_arm(
     only: Sequence[int] | None = None,
     companion_rows: IntArray | None = None,
     fold_plug_in_rules: bool = False,
+    fold_effect_spread: bool = False,
     constant_folds: list[int] | None = None,
 ) -> tuple[dict[str, FloatArray], dict[str, np.ndarray], list[SuperLearnerDiagnostics]]:
     """Out-of-fold outcome regressions with one learner per treatment arm.
@@ -2581,6 +2592,7 @@ def _fit_outcome_by_arm(
     per_arm_companion: dict[float, dict[str, FloatArray]] = {}
     diagnostics: list[SuperLearnerDiagnostics] = []
     signs: dict[str, np.ndarray] | None = None
+    effects: dict[str, np.ndarray] = {}
     best_slab: dict[str, np.ndarray] | None = None
     best_index: dict[str, np.ndarray] | None = None
     for position, arm in enumerate(arms):
@@ -2597,6 +2609,7 @@ def _fit_outcome_by_arm(
                     index=best_index,
                     position=position,
                     last=position == len(arms) - 1,
+                    effect=fold_effect_spread,
                 )
         with kept_as(arm=float(arm)):
             predictions, at_companion, arm_diagnostics = cross_fit_companion(
@@ -2630,6 +2643,8 @@ def _fit_outcome_by_arm(
             best_index = {key: at_companion[f"index|{key}"] for key in keys}
         else:
             signs = {key: at_companion[f"{_RULE_ARM}|{key}"] for key in keys}
+            if fold_effect_spread:
+                effects = {key: at_companion[f"{_RULE_EFFECT}|{key}"] for key in keys}
     del best_slab, best_index
 
     out = {
@@ -2642,6 +2657,8 @@ def _fit_outcome_by_arm(
     if signs is not None:
         for level in rule_levels:
             at_companion_out[_rule_arm_key(level)] = signs[_rule_design_key(level)]
+            if effects:
+                at_companion_out[_rule_effect_key(level)] = effects[_rule_design_key(level)]
     elif companion_designs:
         where = data if companion is None else companion
         for name, query in companion_queries.items():
@@ -2668,6 +2685,9 @@ def _rule_key(arm: float, level: float | None = None) -> str:
 #: indices.
 _RULE_ARM = "rule_arm"
 
+#: The companion name of every fold's effect at every row, ``(K, n)`` ``float32``.
+_RULE_EFFECT = "rule_effect"
+
 
 def _rule_arm_key(level: float | None) -> str:
     """The companion name of every fold's plug-in rule at intermediate ``level``.
@@ -2675,6 +2695,11 @@ def _rule_arm_key(level: float | None) -> str:
     :data:`_RULE_ARM` itself without an intermediate.
     """
     return _RULE_ARM if level is None else f"{_RULE_ARM}|z@{level}"
+
+
+def _rule_effect_key(level: float | None) -> str:
+    """The companion name of every fold's effect at intermediate ``level``."""
+    return _RULE_EFFECT if level is None else f"{_RULE_EFFECT}|z@{level}"
 
 
 def _rule_design_key(level: float | None) -> str:
@@ -2709,17 +2734,23 @@ def _pooled_rule_arm(
     *,
     arms: Sequence[float],
     levels: Sequence[float | None] = (None,),
+    effect: bool = False,
 ) -> dict[str, np.ndarray]:
     """Reduce one fold's pooled model at every arm of every row to its plug-in rule.
 
     Runs inside the fold worker (:data:`CompanionReduce`), so the worker hands back ``n``
     one-byte indices in place of ``Kn`` floats.  A tie assigns the lowest arm code
     (:func:`plug_in_arm`).  With an intermediate the rule is taken at each of ``levels``,
-    from the model at :math:`(a, z)` (X11 (j)).
+    from the model at :math:`(a, z)` (X11 (j)).  With ``effect`` it also hands back the
+    difference of the two arms in single precision, for the spread between the folds.
     """
     out = dict(values)
     for level in levels:
-        out[_rule_arm_key(level)] = plug_in_arm([out.pop(_rule_key(arm, level)) for arm in arms])
+        predictions = [out.pop(_rule_key(arm, level)) for arm in arms]
+        out[_rule_arm_key(level)] = plug_in_arm(predictions)
+        if effect:
+            low, high = predictions
+            out[_rule_effect_key(level)] = np.asarray(high - low, dtype=np.float32)
     return out
 
 
@@ -2731,6 +2762,7 @@ def _by_arm_rule_step(
     index: Mapping[str, np.ndarray] | None,
     position: int,
     last: bool,
+    effect: bool = False,
 ) -> dict[str, np.ndarray]:
     """Compare one fold's model of arm ``position`` at every row with the fold's running best.
 
@@ -2740,7 +2772,8 @@ def _by_arm_rule_step(
     the arms before it, and ``index`` the index of that arm (``None`` after the first arm,
     whose index is 0).  The new arm replaces the best only where it is strictly larger, so
     a tie keeps the lower arm code, as :func:`plug_in_arm` does.  The last arm hands back
-    the indices only.
+    the indices only.  With ``effect``, on two arms, it adds the second arm's prediction minus
+    the first's in single precision.
     """
     out: dict[str, np.ndarray] = {}
     for key, predictions in values.items():
@@ -2750,6 +2783,10 @@ def _by_arm_rule_step(
         chosen = np.where(better, np.int8(position), previous).astype(np.int8)
         if last:
             out[f"{_RULE_ARM}|{key}"] = chosen
+            if effect:
+                out[f"{_RULE_EFFECT}|{key}"] = np.asarray(
+                    current - best[key][fold], dtype=np.float32
+                )
         else:
             out[f"best|{key}"] = np.where(better, current, best[key][fold])
             out[f"index|{key}"] = chosen
@@ -3018,6 +3055,7 @@ def fit_nuisances(
     outcome_by_arm: bool = False,
     fit_outcome: bool = True,
     fold_plug_in_rules: bool = False,
+    fold_effect_spread: bool = False,
     dose_nodes: Sequence[float] | None = None,
 ) -> NuisanceEstimates:
     """Fit every nuisance model this estimator needs.
@@ -3131,7 +3169,17 @@ def fit_nuisances(
     one ``(n, V)`` matrix per level on
     :attr:`NuisanceEstimates.fold_plug_in_rules_by_level`, and
     :attr:`NuisanceEstimates.fold_plug_in_rules` holds the primary level's (X11 (j)).
+
+    ``fold_effect_spread=True`` beside it, on two arms and two or more folds, keeps the spread
+    between the folds of the second arm's prediction minus the first's at every row, on
+    :attr:`NuisanceEstimates.fold_effect_spread` and its ``_by_level`` twin.  Each fold worker
+    hands back one single-precision ``(n,)`` effect per level, and the parent reduces the
+    ``(V, n)`` slab to two moments per row and drops it.
     """
+    if fold_effect_spread and (not fold_plug_in_rules or data.n_arms != 2 or folds.is_single):
+        raise ValueError(
+            "fold_effect_spread=True needs fold_plug_in_rules=True, two arms and two or more folds"
+        )
     if fold_plug_in_rules and (
         not fit_outcome or data.treatment_kind != "discrete" or companion is not None
     ):
@@ -3550,6 +3598,8 @@ def fit_nuisances(
     companion_estimates: CompanionEstimates | None = None
     fold_rules: np.ndarray | None = None
     fold_rules_by_level: dict[float, np.ndarray] = {}
+    effect_spread: FoldSpread | None = None
+    effect_spread_by_level: dict[float, FoldSpread] = {}
     node_predictions: NodePredictions | None = None
     outcome_constant: list[int] | None = None
     if not fit_outcome:
@@ -3628,7 +3678,10 @@ def fit_nuisances(
                     # chunk of rows at a time: no fit holds an arm's whole design (X161-F1).
                     companion_designs[_rule_key(arm, level)] = designs[_design_key(arm, level)]
             pooled_reduce = functools.partial(
-                _pooled_rule_arm, arms=tuple(arms), levels=tuple(levels)
+                _pooled_rule_arm,
+                arms=tuple(arms),
+                levels=tuple(levels),
+                effect=fold_effect_spread,
             )
         outcome_fit_mask = data.observed if train is None else data.observed & train
         # A binary outcome whose training rows hold one value predicts that value there, as
@@ -3682,6 +3735,7 @@ def fit_nuisances(
                     companion_queries=by_arm_companion,
                     n_jobs=n_jobs,
                     fold_plug_in_rules=fold_plug_in_rules,
+                    fold_effect_spread=fold_effect_spread,
                     constant_folds=outcome_constant,
                 )
         else:
@@ -3757,6 +3811,14 @@ def fit_nuisances(
             fold_rules = rules_by_level[levels[0]]
             if data.has_intermediate:
                 fold_rules_by_level = rules_by_level
+        if fold_effect_spread:
+            spreads = {
+                level: fold_spread(outcome_companion.pop(_rule_effect_key(level)))
+                for level in levels
+            }
+            effect_spread = spreads[levels[0]]
+            if data.has_intermediate:
+                effect_spread_by_level = spreads
 
         companion_estimates = None
         if companion is not None:
@@ -3809,6 +3871,8 @@ def fit_nuisances(
         ),
         fold_plug_in_rules=fold_rules,
         fold_plug_in_rules_by_level=fold_rules_by_level,
+        fold_effect_spread=effect_spread,
+        fold_effect_spread_by_level=effect_spread_by_level,
         outcome_constant_folds=tuple(sorted({fold for fold in outcome_constant or () if fold})),
         node_predictions=node_predictions,
     )

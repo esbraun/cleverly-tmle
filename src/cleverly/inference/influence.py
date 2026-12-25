@@ -135,6 +135,7 @@ from .delta import (
 )
 from .node_variance import NodeLoadings, NodeVariance
 from .policy import PolicyCovariance, PolicyVariance, VarianceSource
+from .regret import RegretAllowance
 from .replicate import (
     POLICY_WEIGHTED_REFUSAL,
     SECOND_MOMENT_REFUSAL,
@@ -633,6 +634,13 @@ class WaldTest:
         the level ``1 - alpha`` interval, and the statistic is ``Phi^-1(1 - p/2)`` with the
         sign of the estimate minus the null. The p-value's floor of ``1e-15`` caps that
         statistic at about 8.03, so far from the null read the p-value, not the statistic.
+
+    Notes
+    -----
+    An estimate with an allowance for regret (:attr:`ParameterEstimate.regret`) is tested at
+    the null value moved toward the estimate by the allowance, so that the test inverts its
+    interval. ``null`` and ``null_inference_value`` keep the caller's value. The statistic is
+    the one at the moved value, and 0 with p-value 1 when the allowance reaches the estimate.
     """
 
     name: str
@@ -2160,6 +2168,14 @@ class ParameterEstimate:
         coefficients, whose curve reads the initial residual while the fluctuation solved its
         score at the targeted one (:func:`msm_coefficients`). The ``"centered"`` rule, the only
         one those coefficients use, takes the mean off the variance either way.
+    regret : RegretAllowance or None
+        On an estimate that reads the value of the optimal rule, what :attr:`ci`,
+        :attr:`plugin_interval` and a simultaneous band add at each end, on the reported scale,
+        for the estimated regret of the learned rules
+        (:class:`~cleverly.inference.RegretAllowance`). The ends move on the reported scale and
+        stay inside :attr:`bounds`, and :attr:`pvalue` inverts the moved interval.
+        :attr:`psi` and :attr:`std_error` do not read it. ``None`` on every other estimate, and
+        on a fit that gives no estimate of the regret.
 
     Attributes
     ----------
@@ -2281,6 +2297,7 @@ class ParameterEstimate:
     centring: FloatArray | None = field(default=None, compare=False, repr=False)
     cluster_terms: ClusterTerms | None = field(default=None, compare=False, repr=False)
     score_offset: float = 0.0
+    regret: RegretAllowance | None = None
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
@@ -2809,7 +2826,42 @@ class ParameterEstimate:
 
         ``margin`` is added to each side's half-width on the inference scale, as the
         remaining score is. :func:`interval_reference` reads it at other levels and margins.
+        The allowance of :attr:`regret` is added last, on the reported scale.
         """
+        return self._with_allowance(*self._rule_limits(alpha, margin))
+
+    def _with_allowance(self, low: float, high: float) -> tuple[float, float]:
+        """The ends moved out by the allowance of :attr:`regret`, inside the parameter's range.
+
+        With no allowance, or one of 0, the ends come back unchanged. A ratio stays
+        nonnegative, and a transformed estimate stays in the closure of its transform's domain.
+        """
+        if self.regret is None or not self.regret.total > 0.0:
+            return low, high
+        if not (np.isfinite(low) and np.isfinite(high)):
+            return low, high
+        floor, ceiling = self._reported_range(low, high)
+        return (max(low - self.regret.below, floor), min(high + self.regret.above, ceiling))
+
+    def _reported_range(self, low: float, high: float) -> tuple[float, float]:
+        """The range an interval ``(low, high)`` stays in when the allowance moves its ends."""
+        if self.transform is not None:
+            try:
+                with np.errstate(all="ignore"):
+                    ends = sorted(float(self.transform.inverse(end)) for end in (-np.inf, np.inf))
+            except (ValueError, ArithmeticError):
+                return (-np.inf, np.inf)
+            # A map whose inverse has no limits there tells nothing about its domain.
+            holds = ends[0] <= low and high <= ends[1]
+            return (ends[0], ends[1]) if holds else (-np.inf, np.inf)
+        if self.scale == "ratio":
+            return (0.0, np.inf)
+        if self.bounds is not None and not outside_bounds(self.psi, self.bounds):
+            return self.bounds
+        return (-np.inf, np.inf)
+
+    def _rule_limits(self, alpha: float, margin: float) -> tuple[float, float]:
+        """The interval at level ``1 - alpha`` without the allowance of :attr:`regret`."""
         if self.inference in UNREPORTED_INTERVAL_STATUSES:
             return (float("nan"), float("nan"))
         center = self.inference_value
@@ -2916,9 +2968,58 @@ class ParameterEstimate:
         (:attr:`interval_scale` ``"mover"`` and ``"skew_t"``) the p-value inverts the interval
         itself, so it is at most ``alpha`` exactly when the null lies outside the level
         ``1 - alpha`` interval. An estimate with :attr:`curve_t_reference` reads the same t as
-        its interval, so the test inverts that interval too.
+        its interval, so the test inverts that interval too. An allowance for regret moves the
+        null toward the estimate (:meth:`_allowed_test`).
         """
         reported, mapped = self._null_inference_value(null)
+        if self.regret is not None and self.regret.total > 0.0:
+            statistic, pvalue = self._allowed_test(reported)
+        else:
+            statistic, pvalue = self._test_value(mapped)
+        return WaldTest(
+            name=self.name,
+            null=reported,
+            null_inference_value=mapped,
+            statistic=statistic,
+            pvalue=pvalue,
+            scale=self.scale,
+            reference_df=self._test_df(),
+            transform=None if self.transform is None else self.transform.name,
+            interval_scale=self.interval_scale,
+        )
+
+    def _allowed_test(self, null: float) -> tuple[float, float]:
+        """The statistic and p-value that invert the interval with its allowance for regret.
+
+        The null lies in the moved interval exactly when some value from ``null - above`` to
+        ``null + below`` lies in the interval without the allowance, so the p-value is the
+        largest over that range: the one at the value nearest the estimate, and 1 when the range
+        holds the estimate. The nearest value lies between the null and the estimate, hence
+        inside the domain of the estimate's scale. A null outside :attr:`bounds` has p-value 0,
+        because the moved interval ends there. An estimate with a standard error of 0 has no
+        test without the allowance; with it, the p-value is 1 inside the interval and 0 outside.
+        """
+        assert self.regret is not None
+        nan = float("nan")
+        low, high = self._rule_limits(self.alpha, self.residual_margin)
+        if np.isnan(null) or not (np.isfinite(low) and np.isfinite(high)):
+            return nan, nan
+        away = float("inf") if self.psi >= null else float("-inf")
+        if (
+            self.bounds is not None
+            and not outside_bounds(self.psi, self.bounds)
+            and not self.bounds[0] <= null <= self.bounds[1]
+        ):
+            return away, 0.0
+        nearest = min(max(self.psi, null - self.regret.above), null + self.regret.below)
+        if nearest == self.psi:
+            return 0.0, 1.0
+        if self._plugin_std_error() == 0.0:
+            return (0.0, 1.0) if low <= nearest <= high else (away, 0.0)
+        return self._test_value(self._null_inference_value(nearest)[1])
+
+    def _test_value(self, mapped: float) -> tuple[float, float]:
+        """The statistic and p-value at a null on the test's scale, without any allowance."""
         scale = self._test_scale()
         if self.inference in UNREPORTED_INTERVAL_STATUSES:
             statistic, pvalue = float("nan"), float("nan")
@@ -2951,17 +3052,7 @@ class ParameterEstimate:
                 df=self._test_df(),
                 margin=self.residual_margin,
             )
-        return WaldTest(
-            name=self.name,
-            null=reported,
-            null_inference_value=mapped,
-            statistic=statistic,
-            pvalue=pvalue,
-            scale=self.scale,
-            reference_df=self._test_df(),
-            transform=None if self.transform is None else self.transform.name,
-            interval_scale=self.interval_scale,
-        )
+        return statistic, pvalue
 
     def _test_df(self) -> float | None:
         """The df of the symmetric t reference: :attr:`reference_df`, else the curve's.
@@ -3230,7 +3321,9 @@ class ParameterEstimate:
         a refit failed), and ``jackknife_failed_refits``, the count of failed refits. An estimate
         with a replicate record adds ``variance_source`` (``"replicate"``), ``replicate_route``,
         ``replicate_df`` and ``influence_curve_std_err``, the cluster-robust standard error of
-        the curve over the PSU groups.
+        the curve over the PSU groups. An estimate with an allowance for regret
+        (:attr:`regret`) adds ``regret_below`` and ``regret_above``, what its interval adds at
+        each end, and ``unsettled_share``.
 
         Returns
         -------
@@ -3297,6 +3390,10 @@ class ParameterEstimate:
             row["influence_curve_std_err"] = _root(self.switched.influence_variance)
             row["predictable_variation_std_err"] = _root(self.switched.predictable_variance)
             row["variance_rel_sd"] = self.switched.relative_sd
+        if self.regret is not None:
+            row["regret_below"] = self.regret.below
+            row["regret_above"] = self.regret.above
+            row["unsettled_share"] = self.regret.unsettled
         row["scale"] = self.scale
         row["interval_scale"] = self.interval_scale
         if self.log_psi is not None:
@@ -3994,11 +4091,13 @@ def interval_reference(
     elif transported:
         # The end point has no means to read: keep each side's multiple of the standard
         # error that the estimate's own MOVER interval spans at this level.
-        base_low, base_high = estimate._interval_limits(alpha, 0.0)
+        base_low, base_high = estimate._rule_limits(alpha, 0.0)
         base = estimate._plugin_std_error()
         if base > 0.0 and np.isfinite(base):
             low = point - (estimate.psi - base_low) / base * spread - margin
             high = point + (base_high - estimate.psi) / base * spread + margin
+            # The allowance for regret is an amount and not a multiple of the standard error.
+            low, high = endpoint._with_allowance(low, high)
         else:
             low, high = nan, nan
     else:
@@ -4093,6 +4192,7 @@ def make_estimate(
     centring: FloatArray | None = None,
     cluster_terms: ClusterTerms | None = None,
     score_offset: float = 0.0,
+    regret: RegretAllowance | None = None,
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
 
@@ -4219,6 +4319,9 @@ def make_estimate(
         given beside them.
     score_offset : float, default=0.0
         The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
+    regret : RegretAllowance or None, default=None
+        What the interval adds for the regret of learned rules
+        (:attr:`ParameterEstimate.regret`), on the reported scale.
 
     Returns
     -------
@@ -4409,6 +4512,7 @@ def make_estimate(
         centring=None if cluster is None or centring is None else np.asarray(centring, dtype=float),
         cluster_terms=cluster_terms,
         score_offset=float(score_offset),
+        regret=regret,
     )
 
 
@@ -4655,7 +4759,7 @@ def median_estimates(
     ------
     ValueError
         When the draws of one name declare different covariance rules, inference statuses
-        or transforms.
+        or transforms, or a draw carries an allowance for regret.
     """
     if not per_repeat:
         raise ValueError("median_estimates needs at least one repeat")
@@ -4683,6 +4787,11 @@ def median_estimates(
     out: dict[str, ParameterEstimate] = {}
     for name in shared:
         parts = [report[name] for report in per_repeat]
+        if any(part.regret is not None for part in parts):
+            raise ValueError(
+                f"{name} carries an allowance for regret, which the median over draws does "
+                "not combine; a learned-rule fit reports the mean over its splits"
+            )
         rules = {part.covariance_rule for part in parts}
         if len(rules) != 1:
             raise ValueError(

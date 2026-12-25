@@ -3971,6 +3971,11 @@ def _limit(
     where the two population scales are equal and a vanishing one where the limit scale is
     larger.  It is conservative, not exact, at that boundary.
     :attr:`SensitivityBounds.limit_clamped` records which limits it moved.
+
+    An estimate with an allowance for regret
+    (:attr:`~cleverly.inference.ParameterEstimate.regret`) then moves each limit outward by the
+    allowance of its side, at every strength.  Like the bound, the moved limit is not cut at the
+    range of the estimate, where :attr:`~cleverly.inference.ParameterEstimate.ci` is.
     """
     return _clamped_limit(draws, result, strength, side, estimate, level)[0]
 
@@ -3985,6 +3990,13 @@ def _clamped_limit(
 ) -> tuple[float, bool]:
     """The limit of :func:`_limit`, and whether the clamp at the point end moved it."""
     signed_strength = side * strength
+    # The allowance for regret is an amount on the reported scale, so it goes on the finished
+    # limit once. The rule below is read without it: it is read at several points, and the
+    # half-width of a bounded mean carries what it reads by a ratio of standard errors.
+    allowance = 0.0
+    if estimate.regret is not None:
+        allowance = side * (estimate.regret.below if side < 0 else estimate.regret.above)
+        estimate = replace(estimate, regret=None)
     # The estimate's arm leverage correction (X151-F5) multiplies its variance, so the limits
     # take the same multiplier: at zero strength they are the estimate's own interval.
     leverage = estimate.leverage
@@ -4055,8 +4067,8 @@ def _clamped_limit(
     if any(_reads_limit_scale(draw.elements, side) for draw in draws):
         point_end = _edge(draws, signed_strength)
         if side * (point_end - limit) > 0.0:
-            return point_end, True
-    return limit, False
+            return point_end + allowance, True
+    return limit + allowance, False
 
 
 def _robustness_values(
