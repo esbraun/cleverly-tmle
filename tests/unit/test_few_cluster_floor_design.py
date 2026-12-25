@@ -1275,7 +1275,7 @@ def test_the_arm_mean_floor_holds_every_red_below_it():
         positive: ("X54-estimand-floor", floor.FINITE_SAMPLE_READING),
         control: ("X54-estimand-floor", floor.CONTROL_READING),
     }
-    assert floor.red_owners("s", [route], {}, superseded={}) == route.owners
+    assert floor.red_owners([route], {}) == route.owners
     below_anchor = dataclasses.replace(
         route,
         owners={
@@ -1284,7 +1284,7 @@ def test_the_arm_mean_floor_holds_every_red_below_it():
         },
     )
     with pytest.raises(ValueError, match="unowned reds"):
-        floor.red_owners("s", [below_anchor], {}, superseded={})
+        floor.red_owners([below_anchor], {})
 
 
 def test_a_clause_one_red_on_an_ate_law_is_unpowered_at_every_count():
@@ -1415,13 +1415,13 @@ def test_a_transfer_key_never_lowers_its_shipped_floor(red, shipped, expected, r
 def test_the_boundary_sizing_matches_the_declared_plan_figures(monkeypatch):
     """X54 (l) 5.0, ``sizing_rev5.txt``: at R = 8,000 the largest S-l1 key (1,800 cells) reaches
     the per-key target over 740 keys, which 6,000 does not. The plan read its boundary SDs, 0.22
-    and 0.84, off the arm-mean record of its day. The 0.2.12 rerun of that record reads 0.19 and
-    1.08, and the same two decisions."""
+    and 0.84, off the arm-mean record of its day. The latest rerun of that record reads 0.23 and
+    0.84, and the same two decisions."""
     from tests.studies.few_cluster_arm_means import STUDY
 
     rows = pd.read_csv(STUDY.artifacts / "properties.csv")
     ratio_sd, se_sd = floor.boundary_sds(rows)
-    assert (round(ratio_sd, 2), round(se_sd, 2)) == (0.19, 1.08)
+    assert (round(ratio_sd, 2), round(se_sd, 2)) == (0.23, 0.84)
     target = floor.key_target(740)
     assert target == pytest.approx(0.99932, abs=1e-5)
     for ratio, se in ((floor.BOUNDARY_RATIO_SD, floor.BOUNDARY_SE_RATIO_SD), (ratio_sd, se_sd)):
@@ -1814,17 +1814,18 @@ def committed_outcomes():
     return declared_outcome(summary_a, rows_a, summary_b, rows_b)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "X313-few-cluster-width: the leverage factor read on few clusters widens (A). In the 0.2.12 rerun the "
-        "in-sample, fold-evaluated and LTMLE floors read as shipped, but the 5.8 rule still reads "
-        "the DR-TMLE floor at the anchor of 10, on IID controls of positives whose SE-ratio upper "
-        "end is 1.21 to 1.27 against 1.2, and the stacked (C) as refused against an "
-        "(A) that covers above nominal. "
-        "test_every_departure_from_the_shipped_floors_is_over_width pins it"
-    ),
-)
+#: The floor each family's route reads off the committed records, before the point-estimand
+#: study's larger ATE readings (:func:`_after_point_estimands`).
+READ_FLOORS = {
+    "tmle_in_sample": 5,
+    "tmle_stacked": 5,
+    "tmle_fold_evaluated": 7,
+    "drtmle_known": 8,
+    "ltmle_in_sample": 6,
+    "ltmle_cross_fitted": 5,
+}
+
+
 def test_the_committed_runs_reproduce_the_shipped_floors(committed_outcomes):
     """M1: once both runs are committed, the floors, the decisions and the outcome read off
     their committed summaries and rows are the shipped ``CLUSTER_INTERVAL_FLOORS`` and (C)
@@ -1832,197 +1833,21 @@ def test_the_committed_runs_reproduce_the_shipped_floors(committed_outcomes):
     outcomes = committed_outcomes
     if outcomes is None:
         return
+    assert {family: outcome.floor for family, outcome in outcomes.items()} == READ_FLOORS
+    # The five-covariate stacked configurations are reported beside the family, and read higher.
+    assert _routes_a(_summary_of(study_a))[-1].floor == 7
     for family, outcome in outcomes.items():
-        # A redeclared family's shipped floor is its redeclaring study's outcome.
-        if not outcome.route.startswith(floor.REDECLARED):
-            assert CLUSTER_INTERVAL_FLOORS[outcome.family] == _after_point_estimands(
-                outcome.family, "ate", outcome.floor
-            )
+        assert outcome.route == floor.LOWERED, family
+        assert CLUSTER_INTERVAL_FLOORS[outcome.family] == _after_point_estimands(
+            outcome.family, "ate", outcome.floor
+        )
         assert shipped_status(family, outcome.jackknife) == floor.SHIPPED_JACKKNIFE.get(
             family, "not compared"
         )
     # P2: the stacked deferral ended with few-cluster-floor-stacked's registration, so no
-    # departure is named; P3: stacked's part (c) result stands.
+    # departure is named.
     assert floor.JACKKNIFE_DEPARTURES == {}
-    assert outcomes["tmle_stacked"].jackknife == "option"
-    assert outcomes["tmle_stacked"].route == (f"{floor.REDECLARED}: {floor.STACKED_REDECLARATION}")
-    assert [o.family for o in outcomes.values() if o.route.startswith(floor.REDECLARED)] == [
-        "tmle_stacked"
-    ]
     assert not any(outcome.wang_adopted for outcome in outcomes.values())
-
-
-#: The floor families whose declared outcome departs from what ships in the 0.2.12 rerun, and in
-#: what (X313-few-cluster-width, module docstring of the pin below).
-OVER_WIDTH_DEPARTURES = {
-    "drtmle_known": "floor",
-    "tmle_stacked": "jackknife",
-}
-
-
-def _refused_cells(reason: str) -> set[str]:
-    """The candidate and pooled rows a (C) refusal names (:func:`floor.admissibility`)."""
-    out = set()
-    for clause in reason.removeprefix("refused: ").split("; "):
-        if clause.startswith("clause (i) fails at "):
-            for item in clause.removeprefix("clause (i) fails at ").split(", "):
-                configuration, law, count = item.split("/")
-                out.add(
-                    f"{floor.CANDIDATE_FAMILY}/{configuration}__{law}__j{count[1:]}__"
-                    f"{floor.JACKKNIFE_ARM}"
-                )
-        elif clause.startswith("clause (ii) fails in "):
-            for configuration in clause.removeprefix("clause (ii) fails in ").split(", "):
-                out.add(
-                    f"{floor.POOLED_FAMILY}/{floor.pooled_name(configuration, floor.JACKKNIFE_ARM)}"
-                )
-        else:
-            raise ValueError(f"unread refusal clause: {clause}")
-    return out
-
-
-def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcomes):
-    """The pin of the strict xfail above (X313-few-cluster-width).
-
-    The leverage factor widens (A) at few clusters. Its IID controls then fail clause 2 on positives
-    whose SE-ratio interval lies wholly above 1, and (C) falls short of an (A) that covers above
-    nominal. Read by the 5.8 rule, the DR-TMLE floor rises to the anchor and stacked (C) reads refused
-    (:data:`OVER_WIDTH_DEPARTURES`, pinned so the over-width cannot spread silently). Every
-    ``few_cluster_reference`` red of S-a at or above its family's shipped floor is
-    :func:`over_width` (:func:`over_width_owners`), and so is every row a departing (C) refusal
-    names. Read with the over-wide controls passing, every floor family's route lowers to at
-    most its shipped floor, so the widening alone moves the floors. Mutations: a positive red, a
-    control whose positive's SE-ratio interval reaches 1 (which :func:`over_width_owners` then
-    refuses), a candidate whose copy of (A) does not cover above nominal, and a pooled row whose
-    candidate under-covers, far below nominal or a little beside a near-nominal (A), are not
-    over-width; a committed positive turned red makes
-    :func:`over_width_owners` refuse the routes' reds.
-    """
-    outcomes = committed_outcomes
-    if outcomes is None:
-        return
-    departures = {}
-    for family, outcome in outcomes.items():
-        shipped = CLUSTER_INTERVAL_FLOORS[outcome.family]
-        declared = _after_point_estimands(outcome.family, "ate", outcome.floor)
-        if not outcome.route.startswith(floor.REDECLARED) and declared != shipped:
-            assert declared > shipped, family
-            departures[family] = "floor"
-        if shipped_status(family, outcome.jackknife) != floor.SHIPPED_JACKKNIFE.get(
-            family, "not compared"
-        ):
-            assert family not in departures, family
-            departures[family] = "jackknife"
-    assert departures == OVER_WIDTH_DEPARTURES
-    # What the xfail no longer reaches: (B) is adopted nowhere, stacked alone is redeclared and
-    # by few-cluster-floor-stacked, and no (C) departure is named.
-    assert not any(outcome.wang_adopted for outcome in outcomes.values())
-    assert outcomes["tmle_stacked"].route == f"{floor.REDECLARED}: {floor.STACKED_REDECLARATION}"
-    assert [o.family for o in outcomes.values() if o.route.startswith(floor.REDECLARED)] == [
-        "tmle_stacked"
-    ]
-    assert floor.JACKKNIFE_DEPARTURES == {}
-
-    summary = _summary_of(study_a)
-    routes = _routes_a(summary)
-    names = {name for route in routes for name in route.owners} | set(
-        floor.candidate_owners(summary)
-    )
-    held = over_width_owners(summary, names)
-    held_families = {study_a.FITS[name.split("/", 1)[1].split("__")[0]] for name in held}
-    assert set(departures) <= held_families
-    rows = summary.set_index(["property", "cell"]).sort_index()
-    for family, how in departures.items():
-        if how == "jackknife":
-            refused = _refused_cells(outcomes[family].jackknife)
-            assert refused, family
-            assert all(over_width(name, rows) for name in refused), family
-
-    neutral = summary.copy()
-    controls = neutral["property"].eq(floor.FAMILY) & neutral["cell"].isin(
-        {name.split("/", 1)[1] for name in held if name.startswith(f"{floor.FAMILY}/")}
-    )
-    assert controls.any()
-    neutral.loc[controls, "paired_positive_se_ratio_ci_upper"] = floor.CLAUSE_TWO_CEILING
-    neutral.loc[controls, "passed"] = True
-    for family, route in properties_a.routes(neutral, _lost_a()).items():
-        assert route.route == floor.LOWERED, family
-        assert route.floor <= CLUSTER_INTERVAL_FLOORS[floor.PACKAGE_FAMILIES[family]], family
-
-    control = min(name for name in held if name.endswith("__iid_t_control"))
-    positive = control.replace("__iid_t_control", f"__{floor.REFERENCE_ARM}")
-    assert not over_width(positive, rows)
-    reached = rows.copy()
-    reached.loc[tuple(positive.split("/", 1)), "se_ratio_ci_lower"] = 0.99
-    assert not over_width(control, reached)
-    with pytest.raises(ValueError, match="not over-width"):
-        over_width_owners(reached.reset_index(), names)
-    # The stacked refusal rests on pooled rows alone, so the red pair is the in-sample family's.
-    candidate = min(
-        name
-        for name in _refused_cells(outcomes["tmle_in_sample"].jackknife)
-        if name.startswith(f"{floor.CANDIDATE_FAMILY}/")
-    )
-    assert over_width(candidate, rows)
-    copy = candidate.replace(
-        f"__{floor.JACKKNIFE_ARM}", f"__{floor.reference_for(floor.JACKKNIFE_ARM)}"
-    )
-    nominal = rows.copy()
-    nominal.loc[tuple(copy.split("/", 1)), "coverage_ci_lower"] = NOMINAL
-    assert not over_width(candidate, nominal)
-
-    # A pooled row whose candidate under-covers is not over-width, however (A)'s copies cover.
-    pooled = min(
-        name
-        for family, outcome in outcomes.items()
-        if departures.get(family) == "jackknife"
-        for name in _refused_cells(outcome.jackknife)
-        if name.startswith(f"{floor.POOLED_FAMILY}/")
-    )
-    configuration, arm = pooled.split("/", 1)[1].split("__")
-    start = float(rows.loc[tuple(pooled.split("/", 1)), "pooled_start"])
-    under = rows.copy()
-    for other in rows.loc[floor.CANDIDATE_FAMILY].index:
-        if (
-            other.startswith(f"{configuration}__")
-            and other.endswith(f"__{arm}")
-            and floor.parse(other)[2] >= start
-        ):
-            under.loc[(floor.CANDIDATE_FAMILY, other), ["coverage", "coverage_ci_upper"]] = 0.70
-    assert over_width(pooled, rows)
-    assert not over_width(pooled, under)
-    # Nor is one whose (A) copies sit near nominal while the candidate under-covers a little in
-    # every pair, each pair inside the per-pair bounds.
-    near = rows.copy()
-    copy_arm = floor.reference_for(arm)
-    for other in rows.loc[floor.CANDIDATE_FAMILY].index:
-        if other.startswith(f"{configuration}__") and floor.parse(other)[2] >= start:
-            columns = ["coverage", "all_draw_coverage", "coverage_ci_lower", "coverage_ci_upper"]
-            if other.endswith(f"__{copy_arm}"):
-                near.loc[(floor.CANDIDATE_FAMILY, other), columns] = [0.952, 0.952, 0.939, 0.963]
-            elif other.endswith(f"__{arm}"):
-                near.loc[(floor.CANDIDATE_FAMILY, other), [*columns, "coverage_gain_ci_lower"]] = [
-                    0.935,
-                    0.935,
-                    0.920,
-                    0.9465,
-                    -0.029,
-                ]
-    assert not over_width(pooled, near)
-
-    # A committed positive at or above its shipped floor turned red is not over-width, and the
-    # owner map read through the routes then refuses it.
-    red = summary.copy()
-    red.loc[
-        red["property"].eq(floor.FAMILY) & red["cell"].eq(positive.split("/", 1)[1]), "passed"
-    ] = False
-    red_routes = _routes_a(red)
-    red_names = {name for route in red_routes for name in route.owners} | set(
-        floor.candidate_owners(red)
-    )
-    assert positive in red_names
-    with pytest.raises(ValueError, match="not over-width"):
-        over_width_owners(red, red_names)
 
 
 def shipped_status(family: str, declared: str) -> str:
@@ -2047,9 +1872,8 @@ def test_a_departure_is_the_only_way_a_shipped_status_differs(monkeypatch):
 
 
 def test_every_committed_red_has_an_owner_and_the_ledger_claims_it():
-    """P1: every red of the committed summaries is held, the one unowned red under the
-    superseded reading (X54 plan rev 2.4, 5.5), and ``red_cells.CLAIMS`` lists exactly that
-    map."""
+    """P1: every red of the committed summaries is held, and ``red_cells.CLAIMS`` lists exactly
+    that map."""
     summaries = {
         study.STUDY.slug: pd.read_csv(
             study.STUDY.artifacts / "properties.csv", keep_default_na=False, na_values=[""]
@@ -2072,17 +1896,6 @@ def test_every_committed_red_has_an_owner_and_the_ledger_claims_it():
     assert claimed == {
         (slug, name): owner for slug, rows in owners.items() for name, (owner, _) in rows.items()
     }
-    superseded = {
-        name: owner
-        for rows in owners.values()
-        for name, owner in rows.items()
-        if owner[1] == floor.SUPERSEDED_READING
-    }
-    assert superseded == dict.fromkeys(
-        floor.SUPERSEDED_REDS[study_a.STUDY.slug], (floor.RED_OWNER, floor.SUPERSEDED_READING)
-    )
-    assert set(floor.SUPERSEDED_REDS) == {study_a.STUDY.slug}
-    assert set(floor.SUPERSEDED_REDS[study_a.STUDY.slug].values()) == {floor.STACKED_REDECLARATION}
     assert not floor.NO_DEFECT_DIAGNOSES
 
 
@@ -2176,179 +1989,30 @@ def test_a_primary_red_at_or_above_its_estimand_floor_stays_unowned(estimand, cl
             }
 
 
-#: The owner of the over-wide reds at few clusters.
-OVER_WIDTH_OWNER = "X313-few-cluster-width"
-#: The reading of an S-a red at or above its family's shipped floor that the widening explains.
-OVER_WIDTH_READING = "over-width (X313-few-cluster-width)"
-#: The coverage a candidate's copy of (A) must exceed, and the candidate must reach within its
-#: interval (the ledger's ``test_the_over_width_owner_holds_no_undercovering_row`` bound), for a
-#: red candidate row to read as (A) over-covering rather than the candidate under-covering.
-NOMINAL = 0.95
-NOMINAL_REACH = 0.945
-
-
-def shipped_floor_of(fit: str) -> int:
-    """The ATE floor the package ships for an S-a fit's family (a d5 fit reads stacked TMLE)."""
-    return int(CLUSTER_INTERVAL_FLOORS[floor.PACKAGE_FAMILIES[study_a.FITS[fit]]])
-
-
-def over_width(name: str, rows: pd.DataFrame, lost=frozenset()) -> bool:
-    """Whether an S-a red reads over-width: the leverage factor's widening of (A), not a miss.
-
-    ``rows`` is the summary indexed by ``(property, cell)``, ``lost`` the cells whose failure
-    accounting failed (:func:`floor.accounting_failures`). A red IID control shows two draws
-    and holds clause 1, its positive passes with its SE-ratio interval wholly above 1, and it
-    fails clause 2 alone, and its failure accounting passed. A red ``few_cluster_candidate`` pair
-    has (A)'s copy covering above :data:`NOMINAL` at its 99% lower end while the candidate
-    reaches :data:`NOMINAL_REACH`. A red pooled row reads, at or above its start, only pairs
-    whose candidate reaches :data:`NOMINAL_REACH` and whose copy of (A) covers above
-    :data:`NOMINAL`, and each pair short of :data:`floor.PER_CELL_MARGIN` reads as a red
-    candidate pair does; pooled over those pairs, the copy's exact 99% lower end lies above
-    :data:`NOMINAL` and the candidate's upper end reaches :data:`NOMINAL_REACH`. A positive red
-    is never over-width.
-    """
-    family, cell = name.split("/", 1)
-    if family == floor.POOLED_FAMILY:
-        configuration, candidate = cell.split("__")
-        pairs = rows.loc[floor.CANDIDATE_FAMILY]
-        start = float(rows.loc[(family, cell), "pooled_start"])
-        suffix = f"__{floor.reference_for(candidate)}"
-        copies = [
-            other
-            for other in pairs.index
-            if other.startswith(f"{configuration}__")
-            and other.endswith(suffix)
-            and floor.parse(other)[2] >= start
-        ]
-        # Every pair's candidate reaches nominal and its copy of (A) covers above it; a pair
-        # short of the per-cell margin reads as the candidate branch does. At 39 clusters the
-        # copy's 99% lower end falls to 0.9445 on the known stacked fits, and those pairs clear
-        # the per-cell margin.
-        for copy in copies:
-            pair = rows.loc[(floor.CANDIDATE_FAMILY, copy)]
-            positive = rows.loc[
-                (floor.CANDIDATE_FAMILY, copy.removesuffix(suffix) + f"__{candidate}")
-            ]
-            if float(positive["coverage_ci_upper"]) < NOMINAL_REACH:
-                return False
-            if not float(pair["coverage"]) > NOMINAL:
-                return False
-            short = float(positive["coverage_gain_ci_lower"]) < floor.PER_CELL_MARGIN
-            if short and not over_width(f"{floor.CANDIDATE_FAMILY}/{copy}", rows):
-                return False
-        if not copies:
-            return False
-        # Pooled over those pairs, (A)'s copy covers above nominal at its exact 99% lower end and
-        # the candidate reaches nominal at its upper end: a near-nominal (A) beside a
-        # candidate that under-covers in every pair is not over-width.
-        pooled = {}
-        for arm in (floor.reference_for(candidate), candidate):
-            names = [copy.removesuffix(suffix) + f"__{arm}" for copy in copies]
-            draws = [int(rows.loc[(floor.CANDIDATE_FAMILY, n), "requested_draws"]) for n in names]
-            hits = sum(
-                round(float(rows.loc[(floor.CANDIDATE_FAMILY, n), "coverage"]) * d)
-                for n, d in zip(names, draws, strict=True)
-            )
-            pooled[arm] = clopper_pearson(hits, sum(draws), confidence_level=0.99)
-        return (
-            pooled[floor.reference_for(candidate)].low > NOMINAL
-            and pooled[candidate].high >= NOMINAL_REACH
-        )
-    stem, arm = cell.rsplit("__", 1)
-    if family == floor.CANDIDATE_FAMILY:
-        candidate = arm.removeprefix("reference_for_")
-        copy = rows.loc[(family, f"{stem}__{floor.reference_for(candidate)}")]
-        positive = rows.loc[(family, f"{stem}__{candidate}")]
-        return (
-            float(copy["coverage_ci_lower"]) > NOMINAL
-            and float(positive["coverage_ci_upper"]) >= NOMINAL_REACH
-        )
-    if arm != "iid_t_control":
-        return False
-    control = rows.loc[(family, cell)]
-    reference = rows.loc[(family, f"{stem}__{floor.REFERENCE_ARM}")]
-    shown, one, two = floor.control_clauses({"cell": cell, **control.to_dict()})
-    return (
-        shown
-        and one
-        and not two
-        and bool(reference["passed"])
-        and float(reference["se_ratio_ci_lower"]) > 1.0
-        and cell not in lost
-    )
-
-
-def over_width_owners(summary: pd.DataFrame, names) -> dict[str, tuple[str, str]]:
-    """The S-a ``few_cluster_reference`` reds among ``names`` at or above their family's
-    shipped floor, each held by :data:`OVER_WIDTH_OWNER`.
-
-    The d5 study-defect red (:data:`floor.SUPERSEDED_REDS`) keeps its reading, and the part (c)
-    rows keep theirs (``candidate not non-inferior``, :func:`floor.candidate_owners`).
-
-    Raises
-    ------
-    ValueError
-        When such a red is not :func:`over_width`: the widening does not explain it.
-    """
-    rows = summary.set_index(["property", "cell"]).sort_index()
-    lost = floor.accounting_failures(study_a.STUDY.artifacts)
-    superseded = set(floor.SUPERSEDED_REDS.get(study_a.STUDY.slug, {}))
-    out = {}
-    for name in sorted(names):
-        family, cell = name.split("/", 1)
-        if family != floor.FAMILY or name in superseded:
-            continue
-        fit, _, count, _ = floor.parse(cell)
-        if count < shipped_floor_of(fit):
-            continue
-        if not over_width(name, rows, lost):
-            raise ValueError(f"{name}: red at or above its shipped floor and not over-width")
-        out[name] = (OVER_WIDTH_OWNER, OVER_WIDTH_READING)
-    return out
-
-
 def committed_owners(summaries):
-    """Each committed study's red rows and owners, through :func:`floor.red_owners`.
-
-    S-a's reds at or above their family's shipped floor are over-width and held by :data:`OVER_WIDTH_OWNER` (:func:`over_width_owners`); the floors
-    stay as shipped (``test_every_departure_from_the_shipped_floors_is_over_width``)."""
+    """Each committed study's red rows and owners, through :func:`floor.red_owners`, which raises
+    on a red no declared reading holds."""
     out = {}
     if study_a.STUDY.slug in summaries:
         summary = summaries[study_a.STUDY.slug]
-        routes = _routes_a(summary)
-        candidates = floor.candidate_owners(summary)
-        names = {name for route in routes for name in route.owners} | set(candidates)
-        held = over_width_owners(summary, names)
-        routes = [
-            dataclasses.replace(
-                route, owners={name: held.get(name, owner) for name, owner in route.owners.items()}
-            )
-            for route in routes
-        ]
-        candidates = {name: held.get(name, owner) for name, owner in candidates.items()}
-        out[study_a.STUDY.slug] = floor.red_owners(study_a.STUDY.slug, routes, candidates)
+        out[study_a.STUDY.slug] = floor.red_owners(
+            _routes_a(summary), floor.candidate_owners(summary)
+        )
     if study_b.STUDY.slug in summaries:
         summary = summaries[study_b.STUDY.slug]
         out[study_b.STUDY.slug] = floor.red_owners(
-            study_b.STUDY.slug, [properties_b.route(summary)], floor.candidate_owners(summary)
+            [properties_b.route(summary)], floor.candidate_owners(summary)
         )
     return out
 
 
-def test_any_other_unowned_red_fails_the_owner_map():
-    """P1 mutation: an unowned red outside ``SUPERSEDED_REDS`` raises, and so does a named red
-    that a route holds."""
+def test_an_unowned_red_fails_the_owner_map():
+    """P1 mutation: a red that no route holds raises, for every study."""
     held = floor.Route("f", 6, floor.LOWERED, {"a": (floor.RED_OWNER, floor.CONTROL_READING)})
     loose = floor.Route("g", 10, f"{floor.REDECLARATION}: 10", {"b": None})
+    assert floor.red_owners([held], {}) == held.owners
     with pytest.raises(ValueError, match="unowned reds"):
-        floor.red_owners("s", [held, loose], {}, superseded={})
-    with pytest.raises(ValueError, match="not unowned"):
-        floor.red_owners("s", [held], {}, superseded={"s": {"a": "t"}})
-    owners = floor.red_owners("s", [held, loose], {}, superseded={"s": {"b": "t"}})
-    assert owners["b"] == (floor.RED_OWNER, floor.SUPERSEDED_READING)
-    # The shipped map names exactly the one S-a cell: any other study's unowned red raises.
-    with pytest.raises(ValueError, match="unowned reds"):
-        floor.red_owners("few-cluster-floor-stacked", [loose], {})
+        floor.red_owners([held, loose], {})
 
 
 def test_a_d5_redeclaration_sends_the_stacked_family_to_a_redeclaration(monkeypatch):
@@ -2421,9 +2085,8 @@ def committed_redeclared_owners():
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X313-few-cluster-width: the regenerated S-j record's route reads a stacked ATE floor of 10 against "
-        "the shipped 9, and the arm-mean record's reads 6 for in-sample LTMLE against 12; the "
-        "package keeps its floors, and the moved stacked cells are owned by X313-few-cluster-width"
+        "the arm-mean record's routes read lower than the shipped floors "
+        "(ARM_MEAN_LOWER_READINGS), and the package keeps its floors"
     ),
 )
 def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
@@ -2457,16 +2120,40 @@ def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
     }
 
 
+def test_the_stacked_rerun_reads_below_the_shipped_floor_and_holds_every_red():
+    """The stacked part of the strict xfail above holds: the rerun under the clustered arm rule
+    reads a floor of 6, the shipped 9 is the point-estimand study's, and the below-floor owner
+    holds exactly the red cells, all at 4 and 5 clusters."""
+    slug = "few-cluster-floor-stacked"
+    owners, floors = committed_redeclared_owners()
+    assert floors[slug] == {"tmle_stacked": 6}
+    assert CLUSTER_INTERVAL_FLOORS["tmle_stacked"] == _after_point_estimands(
+        "tmle_stacked", "ate", 6
+    )
+    reds = set(_summary_of(_STUDY_OF[slug]).query("not passed")["cell"])
+    assert {name.split("/", 1)[-1] for name in owners[slug]} == reds
+    assert {floor.parse(name)[2] for name in reds} == {4, 5}
+    assert {owner for owner, _ in owners[slug].values()} == {floor.RED_OWNER}
+    claimed = {
+        key.key for owner, keys in red_cells.CLAIMS.items() for key in keys if key.slug == slug
+    }
+    assert claimed == set(owners[slug])
+
+
 #: The arm-mean routes that read lower than the shipped floor, as ``(read, shipped)``. Part (l)
-#: raised the in-sample ``TMLE`` entry to 15 on its own laws; the ``LTMLE`` entry is the pre-X151
+#: raised the in-sample and stacked ``TMLE`` entries to 15 on its own laws; the ``LTMLE`` entry is the pre-X151
 #: record's.
-ARM_MEAN_LOWER_READINGS = {"tmle_in_sample": (10, 15), "ltmle_in_sample": (6, 12)}
+ARM_MEAN_LOWER_READINGS = {
+    "tmle_in_sample": (6, 15),
+    "tmle_stacked": (7, 15),
+    "ltmle_in_sample": (6, 12),
+}
 
 
 def test_the_arm_mean_reruns_hold_every_red_below_a_shipped_floor():
-    """The part of the strict xfail above that holds after the 0.2.12 rerun of the arm-mean
+    """The part of the strict xfail above that holds after the reruns of the arm-mean
     studies: ``red_cells.CLAIMS`` lists exactly the map their declared routes give, and no route
-    reads a floor above the package's. Two routes read lower (:data:`ARM_MEAN_LOWER_READINGS`),
+    reads a floor above the package's. Three routes read lower (:data:`ARM_MEAN_LOWER_READINGS`),
     and the package keeps its higher floors, so they err on the side of the label. A key under any other owner,
     or a route that rises past its shipped floor, fails here."""
     owners, floors = committed_redeclared_owners()

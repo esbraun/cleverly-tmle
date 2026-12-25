@@ -231,7 +231,9 @@ A cluster is a group of rows that are not independent of each other, such as pat
 declared when you describe the data ([data and study design](data-design.md)). With clusters, the
 independent unit is the cluster, not the row. A cluster counts when at least one of its rows has a
 nonzero weight. Below 40 such clusters, the interval uses a t distribution with the cluster count
-minus 2 degrees of freedom, and the summary prints a `df` column. When the clusters differ in
+minus 2 degrees of freedom, and the summary prints a `df` column. An estimate that weights
+treatment groups by the propensity model can take fewer, at any number of clusters: the count then
+reflects how evenly the clusters share each group's weight. When the clusters differ in
 size or weight, these rules read the effective number of clusters instead, a smaller count when a
 few clusters hold most of the weight or most of one treatment group, and the summary prints both
 counts ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)).
@@ -335,15 +337,25 @@ correction terms already do that work.
 `calibrate_propensity=False` switches the adjustment off, and the fit then reads `experimental`.
 
 The widening and its floors were chosen on development simulations. A separate simulation study then
-checked them, and **its verdict is a fail**. The study's rule for when an estimate is labelled was
-incomplete. On the corrected rule, the ATE and the effect on the treated are still labelled more
-often than the study allows. This happens where the treatment is assigned by cluster and one cluster
-carries most of a group's weight. The interval is then labelled and 7 to 11 times wider than the
-uncorrected one, so it says little.
+checked them, and an earlier version of it failed. That version asked that very few intervals carry
+the label, also where the treatment is assigned by cluster. There about 3% of the ATE intervals and
+6% of the intervals for the effect on the treated still carry it. The current version checks those
+intervals directly, and passes.
 
-Read an interval close to the floor with care. With six or fewer clusters some
-intervals are still wider than they need to be, and the interval for the effect on the treated with
-three treatment groups is slightly narrow: its standard error is about 2% to 3% too small.
+Where the treatment is assigned by cluster, one cluster can
+carry most of a group's weight. The interval is then labelled and wider, because few clusters
+inform it: in the study, typically 1.7 to 3.3 times the uncorrected one. If one
+cluster holds nearly the whole comparison group, the interval for the effect on the treated can still
+be too short: in [another study](../technical-reference/method-evidence/clustered-arm-reference.md)
+it held the truth 91% of the time.
+
+Read an interval close to the floor with care. From the floor to
+ten clusters, a 95% interval without the experimental label held the truth about 91% to 96% of the
+time in the studies, depending on the fit. Below the floor it can hold the truth much less often, or
+be withheld.
+The interval for the effect
+on the treated with three treatment groups is slightly narrow: its standard error is about 2% to 3%
+too small.
 [Arm leverage correction](../technical-reference/inference.md#arm-leverage-correction) gives the
 factor, the floors and the limits of the study, and [Calibrated variance
 propensity](../technical-reference/inference.md#calibrated-variance-propensity) gives the adjustment
