@@ -636,6 +636,8 @@ class TestOncePerInput:
         changed[3] = np.nextafter(changed[3], 9.0)
         assert [ask(changed, 1), ask(values, 2), ask(values.reshape(2, 3), 1)] == [2, 3, 4]
         assert ask(values, 1) == 1
+        with pytest.raises(TypeError, match="object array"):
+            ask(values.astype(object), 1)
 
     def test_every_input_of_each_remembered_interval_is_in_its_key(
         self, monkeypatch: pytest.MonkeyPatch

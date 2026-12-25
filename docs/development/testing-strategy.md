@@ -153,11 +153,11 @@ test modules are loaded.
 A shard keeps each `xdist_group` whole, so the slowest group sets the floor of its shard's time.
 `tests/ci-budget.json` caps the seconds one group or ungrouped test may take on CI, and the `tests`
 check fails when a unit passes the cap. Make the unit faster or split its group. Most of a slow
-group's time is bootstrap intervals. Reduce the blocks of `bootstrap_draw_blocks` one column at a
-time, and pass an interval that several checks recompute through `once_per_input`
-(`tests/studies/evidence/inference.py`), with every input in its key. The budget lists a
-unit allowed past the cap only with an owner, and that unit fails when it passes 1.5 times its
-recorded seconds. Remove the entry once the unit is under the cap.
+group's time is bootstrap intervals. Draw them in the blocks of `bootstrap_draw_blocks`, reduce
+each block along its rows (`axis=1`), and pass an interval that several checks recompute through
+`once_per_input` (`tests/studies/evidence/inference.py`), with every input in its key. The budget
+lists a unit allowed past the cap only with an owner, and that unit fails when it passes 1.5 times
+its recorded seconds. Remove the entry once the unit is under the cap.
 
 Each shard uploads the seconds of its units as a `timings-*` artifact. To rebalance the shards,
 download the artifacts of a `full` run on `main` and merge them into the committed table:

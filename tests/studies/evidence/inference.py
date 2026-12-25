@@ -154,7 +154,8 @@ def se_ratio_for_coverage(coverage: float, *, alpha: float) -> float:
     return float(norm.ppf(0.5 + coverage / 2.0) / norm.ppf(1.0 - alpha / 2.0))
 
 
-#: Gathered elements one bootstrap block may materialize at once, about 1 MB of floats. A block
+#: Elements one bootstrap block gathers at once, about 1 MB of floats: over every column in
+#: ``bootstrap_draw_blocks``, and in each column in :func:`bootstrap`. A block
 #: that stays in a core's own cache is drawn 1.5 to 2 times faster than one of 32 MB, and it does not
 #: compete for memory bandwidth with the other workers of a CI runner. The block size moves no
 #: number: ``rng.integers`` fills its output in C order, so blocks of any size read one stream.
@@ -193,7 +194,14 @@ def once_per_input(
     -------
     Any
         What ``compute()`` returns.
+
+    Raises
+    ------
+    TypeError
+        When an array holds Python objects, whose bytes are pointers and not values.
     """
+    if any(array.dtype.hasobject for array in arrays):
+        raise TypeError(f"{name}: an object array has no bytes to key a result by")
     read = tuple(
         (array.dtype.str, array.shape, hashlib.sha256(np.ascontiguousarray(array).data).digest())
         for array in arrays
