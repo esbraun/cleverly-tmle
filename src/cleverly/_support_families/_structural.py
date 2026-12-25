@@ -342,8 +342,8 @@ def _structural_rows() -> list[SupportRow]:
             extra=(
                 "An estimate that few rows decide reads a Student t, and fewer than 24 deciding "
                 "rows make it experimental (40 in an in-sample fit). On a two-node law with "
-                "lognormal weights of log SD 0.5 and 34 decisive rows, two such estimates covered 0.958 and "
-                "0.960, and with log SD 1 and 12 rows 0.976 and 0.977 (snmm-few-rows), given a fit "
+                "lognormal weights of log SD 0.5 and 34 decisive rows, two such estimates covered "
+                "0.958 and 0.960, and with log SD 1 and 12 rows 0.976 and 0.977 (snmm-few-rows), given a fit "
                 "that shows them.",
             ),
         ),
