@@ -291,6 +291,7 @@ ONCE: frozenset[str] = frozenset(
         "option_stopping_ltmle_design",
         "option_stopping_point_design",
         "option_treatment_adjustment_design",
+        "outcome_floor_targeting_design",
         "ovb_limit_default_level_design",
         "ovb_limit_default_level_registry",
         "ovb_limit_plain_design",
