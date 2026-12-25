@@ -38,6 +38,10 @@ A text column with more than 50 categories is refused: if it holds numbers store
 it to a numeric dtype; if it is a true category, group its rare values first. A generated name that
 equals another column's name is refused, so rename one of the two.
 
+A role that is read as numbers, such as an outcome, a weight, a follow-up time, an event code or an
+external score, takes no text or categories, not even text such as `"2"`. The error names the
+column. Convert it first, for example with `pandas.to_numeric`.
+
 A column with one value, numeric or not, is dropped with a warning, as is an exact copy of another
 column. The fit never uses a dropped copy, so a request that names it, as a modifier, in a
 [benchmark](sensitivity.md) or as a measurement-error variable, is refused and names the column

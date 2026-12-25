@@ -286,8 +286,9 @@ An `experimental` bootstrap can still show an interval beside a `supported` usua
 If the table says `percentile range (diagnostic)`, use the range to describe how much the
 refits vary. It gives no confidence limits for the effect.
 
-A `supported` label does not check your models for the outcome and the treatment. You choose them,
-and the interval assumes their predictions get close to the truth fast enough as the sample grows.
+You choose and [validate the models](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners)
+for the outcome and treatment. A `supported` label does not certify them. The interval assumes
+their predictions get close to the truth fast enough as the sample grows.
 The reason of a `supported` interval from most methods says so and points to `result.assess()`,
 whose checks include how well those models predict rows they were not fitted on. A model that
 predicts poorly can make a `supported` interval wrong. [Choosing and checking
@@ -352,11 +353,15 @@ close cases.
 - When a fit reports no interval, the label describes the estimate itself, which can still read
   `supported`.
 
-The reason in `estimate.support.reason` lists what the study measured. One method does not
-follow these rules yet: for [structural nested mean models](../technical-reference/structural-dynamic-effects.md),
-the label still describes the setup alone. The [technical
-reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers) gives
-what each study measured.
+For [structural nested mean models](../technical-reference/structural-dynamic-effects.md#support-label),
+the study must have checked each requested plan mean or difference for it to read `supported`.
+For example, with three yes/no decisions, the gain from always treating versus never treating
+can read `supported` while the mean under always treating reads `experimental`. For the
+individual effect coefficients and the reference mean (`ey_reference`, the mean under never
+treating), the label still describes the fit setup alone.
+
+Read `estimate.support.reason` for the alternatives the study checked or look up
+[what each study measured](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers).
 
 The same comparison applies to some fits of a one-time treatment with a yes/no outcome and no
 cross-fitting. These include `TMLE` or `DRTMLE` when both the treatment and the outcome are [missing

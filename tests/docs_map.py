@@ -930,7 +930,9 @@ AREAS: tuple[Area, ...] = (
         (
             ".github/workflows/cancel-closed-pr-runs.yml",
             ".github/workflows/docs-impact.yml",
+            ".github/workflows/row-hold.yml",
             ".github/pull_request_template.md",
+            "scripts/check_row_hold.py",
             "tests/docs_impact.py",
         ),
         (DEV + "pull-requests.md",),

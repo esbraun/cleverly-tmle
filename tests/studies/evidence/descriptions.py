@@ -15980,6 +15980,110 @@ def _lr_ovb_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 STUDY_CELLS.update(_lr_ovb_cells())
 
 
+# --------------------------------------------- omitted-variable limits at the default level
+#: ``ovb-limit-default-level``: the one-sided limits of ``ovb-limit-coverage`` and of the gated
+#: cells of ``learned-rule-ovb-limits``, at the level the package reports by default, at the
+#: default strengths and at the strengths of those two studies. Mirrored from
+#: ``tests.studies.ovb_limit_default_level``, which this module cannot import.
+_DL_SLUG = "ovb-limit-default-level"
+_DL_STRENGTHS = {
+    "default": "at the default strengths, cf_y 0.03, cf_d 0.03, rho 1",
+    "measured": _LR_OVB_STRENGTH,
+}
+_DL_DIAGNOSTIC = "cde_z1"
+#: Each bound end, ``<cell>_<parameter>_<end>``, to its words without a strength.
+_DL_ENDS = {
+    **{
+        f"{cell}_{row}": words.removesuffix(f", {_SG_STRENGTH}")
+        for row, (cell, words) in _SG_OVB_ROWS.items()
+    },
+    **{
+        f"{cell}_{label}_{end}": _lr_ovb_end(label, end)
+        for cell, labels in _LR_OVB_CELLS.items()
+        if cell not in _LR_OVB_REPORTING
+        for label in labels
+        for end in ("lower", "upper")
+    },
+}
+_DL_NO_VERDICT = (
+    "reported with no verdict: the package marks this estimate's interval experimental on almost "
+    "every draw"
+)
+IMPLEMENTATIONS["cleverly-ovb-limit-default-level"] = (
+    "`cleverly` omitted-variable bound limits at the default strengths"
+)
+STUDY_SCENARIOS.update(
+    {(_DL_SLUG, cell): STUDY_SCENARIOS[_SG_OVB, cell] for cell in ("O1", "O2", "O3", "O4", "O5")}
+    | {
+        (_DL_SLUG, cell): words
+        for cell, words in _LR_OVB_SCENARIOS.items()
+        if cell in _LR_OVB_CELLS and cell not in _LR_OVB_REPORTING and cell != "S5"
+    }
+)
+STUDY_ESTIMANDS.update(
+    {
+        (_DL_SLUG, end.split("_", 1)[1]): f"{words}, {_DL_STRENGTHS['default']}"
+        for end, words in _DL_ENDS.items()
+        if not end.startswith("S5_") and _DL_DIAGNOSTIC not in end
+    }
+)
+PROPERTIES.update(
+    {
+        "default_level_coverage": (
+            "the one-sided 95% limits, the level the package reports by default, cover their target"
+        ),
+        "upper_level_coverage": "the one-sided 97.5% limits cover their target",
+        "level_control": "the coverage gates fail a limit whose level is too low",
+        "wide_level_control": "the coverage band fails a limit whose level is too high",
+    }
+)
+
+
+def _dl_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Every property cell of ``ovb-limit-default-level``, keyed as ``STUDY_CELLS`` is."""
+    positive = {
+        "default_level_coverage": (
+            "the reported 95% limit",
+            "one-sided coverage interval inside 0.92 to 0.98, the refusal rate's upper end below "
+            "0.12 in S5 and 0.015 elsewhere, at least 0.90 of the draws in the scope of the "
+            "registry row, and a 97.5% limit that covers more often on the same draws",
+        ),
+        "upper_level_coverage": (
+            "the reported 97.5% limit",
+            "one-sided coverage interval with its lower end at or above 0.955",
+        ),
+    }
+    control = {
+        "level_control": (
+            "the limit read at the level 0.85",
+            "one-sided coverage interval must fall below 0.92",
+        ),
+        "wide_level_control": (
+            "the limit read at the level 0.995",
+            "one-sided coverage interval must fall above 0.98",
+        ),
+    }
+    table = {}
+    for end, words in _DL_ENDS.items():
+        diagnostic = _DL_DIAGNOSTIC in end
+        for family, (read, rule) in positive.items():
+            for strength, at in _DL_STRENGTHS.items():
+                table[(_DL_SLUG, family, f"{end}__{strength}")] = (
+                    f"{words}, {at}: {read}",
+                    _DL_NO_VERDICT if diagnostic else rule,
+                )
+        for family, (read, rule) in control.items():
+            if not diagnostic:
+                table[(_DL_SLUG, family, f"{end}__measured")] = (
+                    f"{words}, {_DL_STRENGTHS['measured']}: {read}",
+                    rule,
+                )
+    return table
+
+
+STUDY_CELLS.update(_dl_cells())
+
+
 # ------------------------------------------------------------------ R1: riesz_tmle studies
 #: ``riesz-point``, ``riesz-regimen`` and ``riesz-weak-overlap`` (R1 plan 5.2, 5.4, 5.5).
 #: Mirrored from the study modules' ``ARMS``, ladders and estimands, which this module cannot

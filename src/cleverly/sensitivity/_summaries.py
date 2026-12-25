@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from .._inference_status import status_record, supplies_inference
@@ -45,7 +46,7 @@ from ..inference.influence import spread_name
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._inference_status import InferenceStatus
-    from ..validation._interpretation import TiltWidth
+    from ..validation._interpretation import LimitCauses, WidthFault
     from ._mechanism_stack import MechanismRefusal
     from ._objects import MissingnessTilt, RobustnessValue, SensitivityContour
     from .evalue import EValue
@@ -263,6 +264,8 @@ def _limits_withheld(refusal: MechanismRefusal | None) -> Note:
         key = "limits_withheld_jackknife"
     elif refusal.key == "replicate_refit":
         key = "limits_withheld_replicate_refit"
+    elif refusal.key == "fold_median_stopping":
+        key = "limits_withheld_fold_median_stopping"
     elif refusal.key == "fold_norm":
         key = "limits_withheld_fold_norm"
     elif refusal.key == "fold_norm_mechanism":
@@ -283,6 +286,74 @@ def _limits_withheld(refusal: MechanismRefusal | None) -> Note:
 
 def _descriptive(what: str) -> Note:
     return note("limits_descriptive", TEXTS["limits_descriptive"].format(what=what))
+
+
+def _limit_notes(
+    what: str,
+    causes: LimitCauses | None,
+    instrument: str,
+    level: float,
+    *,
+    beside: LimitCauses | None = None,
+) -> list[Note]:
+    """One note per reason why the limits named by ``what`` are descriptive.
+
+    A reading with no named cause, or of a kind of fit that no study covers, gets the generic
+    note. ``beside`` holds the causes that another limit of the same report already printed,
+    which are left out here. A marginal bound names its gammas itself, so its strength prints no
+    note here.
+    """
+    from ..validation._interpretation import (
+        LIMIT_NARROW,
+        WIDTH_CLAUSES,
+        level_texts,
+        limit_kind_text,
+    )
+
+    notes = []
+    if causes is None or causes.configuration:
+        if beside is None or not beside.configuration:
+            notes.append(_descriptive(what))
+        if causes is None:
+            return notes
+    if causes.levels is not None and (beside is None or beside.levels is None):
+        notes.append(
+            note(
+                "limits_descriptive_level",
+                TEXTS["limits_descriptive_level"].format(
+                    what=what,
+                    level=level_texts([level], beside=causes.levels),
+                    measured=limit_kind_text(instrument, causes.levels, beside=[level]),
+                ),
+            )
+        )
+    if (
+        causes.strength is not None
+        and instrument == "ovb_limit"
+        and (beside is None or beside.strength is None)
+    ):
+        notes.append(
+            note(
+                "limits_descriptive_strength",
+                TEXTS["limits_descriptive_strength"].format(
+                    what=what, measured=f"{causes.strength:.4g}"
+                ),
+            )
+        )
+    if causes.width is not None and (beside is None or beside.width is None):
+        notes.append(
+            note(
+                "limits_descriptive_width",
+                TEXTS["limits_descriptive_width"].format(
+                    what=what, cause=WIDTH_CLAUSES[causes.width].format(narrow=LIMIT_NARROW)
+                ),
+            )
+        )
+    if causes.estimate and (beside is None or not beside.estimate):
+        notes.append(
+            note("limits_descriptive", TEXTS["limits_descriptive_estimate"].format(what=what))
+        )
+    return notes
 
 
 def _definitions_bounds() -> SummarySection:
@@ -434,12 +505,21 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
         )
     if not derived:
         notes.append(_limits_withheld(bounds.limit_refusal))
-    elif bounds.limit_descriptive:
-        notes.append(_descriptive("one-sided limits"))
-    elif bounds.rva_descriptive:
-        # The limits are licensed at the bound's strength, but the robustness value of the
-        # limits reads them at its own, larger strength (X11 (n2)).
-        notes.append(_descriptive(f"robustness value of the {level} limit"))
+    else:
+        shown = None
+        if bounds.limit_reading is not None and bounds.limit_descriptive:
+            shown = bounds.limit_reading.causes
+            notes += _limit_notes("one-sided limits", shown, "ovb_limit", bounds.level)
+        if bounds.rva_reading is not None and bounds.rva_descriptive:
+            # The robustness value of the limits reads them at its own strength, which is often
+            # larger than the bound's (X11 (n2)), so it can add a cause.
+            notes += _limit_notes(
+                f"robustness value of the {level} limit",
+                bounds.rva_reading.causes,
+                "ovb_limit",
+                bounds.level,
+                beside=shown,
+            )
     joint = _joint_note(bounds.features)
     if joint is not None:
         notes.append(joint)
@@ -574,7 +654,7 @@ def robustness_summary(value: RobustnessValue, detail: Detail) -> Summary:
     if not derived:
         notes.append(_limits_withheld(value.refusal))
     elif value.get("limit_licensed") is False:
-        notes.append(_descriptive("limit robustness value"))
+        notes += _limit_notes("limit robustness value", value.causes, "ovb_limit", value.level)
     learned = _learned_rule_note(
         ("learned_rule",) if value.get("learned_rule") else (),
         value.get("side") is not None,
@@ -1018,8 +1098,10 @@ def evalue_summary(value: EValue, detail: Detail) -> Summary:
             notes.append(note("outcome_assumption", " ".join(conditions)))
         if CLUSTER_POPULATION in value.support.reason:
             notes.append(note("cluster_population", CLUSTER_POPULATION))
-    if value.limit_descriptive:
-        notes.append(_descriptive("E-value of the limit"))
+    if value.limit_reading is not None and value.limit_descriptive:
+        notes += _limit_notes(
+            "E-value of the limit", value.limit_reading.causes, "evalue_limit", value.level
+        )
     sections: list[SummarySection] = []
     if detail == "full":
         settings = [
@@ -1203,6 +1285,23 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
     if licensed_any:
         assumption += " " + TEXTS["marginal_interval"].format(level=level)
     notes = [note("sensitivity_assumption", assumption)]
+    readings = {row.gamma: row.limit_reading for row in bounds.rows if not row.limit_licensed}
+    causes = {gamma: reading.causes for gamma, reading in readings.items() if reading is not None}
+    # Every row shares the fit and the level, so the first row's level cause is all of them.
+    common = next((item for item in causes.values() if item is not None), None)
+    if common is not None and common.levels is not None:
+        notes += _limit_notes(
+            "interval for the range",
+            replace(common, strength=None),
+            "msm_bound_limit",
+            bounds.level,
+        )
+        # A gamma above the measured one is a fault of its own, at any level.
+        descriptive = tuple(
+            gamma
+            for gamma, item in causes.items()
+            if item is not None and item.strength is not None
+        )
     if descriptive and (licensed_any or bounds.studied_gamma is not None):
         # The fit is one the study covers, but some grid values lie above the gamma it measured.
         limit = bounds.studied_gamma
@@ -1317,7 +1416,7 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
     that is not supported each get their own, and every cause that holds prints. Estimands with
     the same cause and gammas share a note.
     """
-    from ..validation._interpretation import TILT_WIDTH_CLAUSES, level_texts
+    from ..validation._interpretation import TILT_NARROW, WIDTH_CLAUSES, level_texts
 
     gammas: dict[str, list[float]] = {}
     for name, gamma in tilt.descriptive:
@@ -1331,7 +1430,7 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
 
     # Each cause's key holds what its note prints apart from the estimands' names.
     levels: dict[tuple[float, ...], list[str]] = {}
-    widths: dict[TiltWidth, list[str]] = {}
+    widths: dict[WidthFault, list[str]] = {}
     outside: dict[tuple[tuple[float, ...], tuple[float, ...]], list[str]] = {}
     between: dict[tuple[tuple[float, ...], tuple[float, ...]], list[str]] = {}
     for name, values in gammas.items():
@@ -1354,7 +1453,7 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
                 TEXTS["limits_descriptive_level"].format(
                     what=f"interval off a gamma of zero for {_names(names)}",
                     level=level_texts([tilt.level], beside=measured_levels),
-                    measured=level_texts(measured_levels, beside=[tilt.level]),
+                    measured=f"{level_texts(measured_levels, beside=[tilt.level])} intervals",
                 ),
             )
         )
@@ -1363,7 +1462,7 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
             note(
                 "tilt_descriptive_width",
                 TEXTS["tilt_descriptive_width"].format(
-                    names=_names(names), cause=TILT_WIDTH_CLAUSES[width]
+                    names=_names(names), cause=WIDTH_CLAUSES[width].format(narrow=TILT_NARROW)
                 ),
             )
         )

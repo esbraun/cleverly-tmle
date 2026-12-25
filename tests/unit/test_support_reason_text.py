@@ -465,20 +465,29 @@ class TestStructuralLearners:
     @staticmethod
     @functools.cache
     def _fit(wrapped: bool) -> Any:
-        from tests.unit.test_structural_support import fit
+        from tests.unit.test_structural_support import WITH_LATE, fit
 
         if not wrapped:
-            return fit()
+            return fit(regimens=WITH_LATE)
         return fit(
+            regimens=WITH_LATE,
             outcome_learner=SuperLearner([LinearRegression()], n_folds=2),
             treatment_learner=SuperLearner([LogisticRegression()], n_folds=2),
         )
 
     @pytest.mark.parametrize("wrapped", [False, True])
     def test_the_advice_matches_what_the_fit_holds(self, wrapped: bool) -> None:
+        from tests.unit.test_structural_support import LATE
+
         result = self._fit(wrapped)
-        for estimate in result.estimates.values():
-            assert estimate.support.label == "supported"
+        assert LATE in result.estimates
+        for name, estimate in result.estimates.items():
+            if name == LATE:
+                assert estimate.support.label == "experimental"
+                assert estimate.support.reason.startswith("Row G42.two_nodes measured only ")
+                assert estimate.support.row_record == result.estimates["ey_reference"].support
+            else:
+                assert estimate.support.label == "supported"
             assert estimate.support.reason.endswith(STRUCTURAL_RATE_CONDITION_SENTENCE)
             assert "result.assess()" not in estimate.support.reason
         report = result.assess().validation["nuisance_models"]

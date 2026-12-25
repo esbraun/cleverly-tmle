@@ -251,12 +251,19 @@ mean model with the declared blip features. Every row of the summary and of `to_
 that label. A blip that depends on an undeclared earlier treatment or covariate makes the
 coefficients answer a different question.
 
-The summary's `support` column reads `supported` when your fit matches a
+The summary's `support` column describes each estimate separately. For the blip coefficients
+and `ey_reference`, `supported` means your fit matches a
 [support row](../technical-reference/structural-dynamic-effects.md#support-label).
-Other fits, including fits in sample, read `experimental`. Check whether people with similar
-histories received different treatments in your data. You also choose and
+For a plan mean or a built-in difference, the study must also have checked that mean or
+difference for those plans. For example, with three binary decisions the gain from always
+treating versus never treating can read `supported` while the mean under always treating reads
+`experimental`. The mean under never treating is `ey_reference` itself, so the two share a label.
+Fits outside the rows, including fits in sample, read `experimental`.
+
+Check whether people with similar histories received different treatments in your data.
+You also choose and
 [validate the learners](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners).
-The label cannot answer either question for you.
+The label certifies neither treatment overlap nor your learners.
 
 A small group can decide an answer. Suppose almost everyone who was treated at the first visit was
 treated at the second, and 7 people were not. The effect of the first treatment then rests on
@@ -294,8 +301,8 @@ missed the truth too often. Pass
 `n_folds=5` or more, `repeats=11` or more, or `n_folds=1` to fit in sample
 ([refusals](../technical-reference/structural-dynamic-effects.md#refusals)).
 
-`repeats=R` draws R independent splits into folds and fits the whole estimator on each, at its own
-seed. Each estimate is the median of the R draws, and its variance adds each draw's distance from
+`repeats=R` requests R splits into folds. The method fits the whole estimator on each split
+with its own seed. Each estimate is the median of the R draws, and its variance adds each draw's distance from
 that median to the draw's own variance, as `LTMLE` does. A regimen contrast and a `contrast()` are
 computed in every draw and then combined, so the reported contrast is the median of the draws'
 contrasts, not the difference of the median levels. `result.repeats[r]` holds draw r's folds, seed
@@ -319,10 +326,13 @@ repeated = StructuralNestedMean(
 print(repeated.repeat_spread())
 ```
 
-For a repeated fit to read `supported`, the fit must draw an odd number of at least 11
-two-fold splits on at least 500 independent, unweighted rows. The rest of the fit must
-also match a [support row](../technical-reference/structural-dynamic-effects.md#support-label).
-For example, a matching fit with 13 splits on 600 rows reads `supported` by theory.
+Two splits give the same partition if they hold out the same groups of rows, even when the
+fold numbers differ. When the fit combines more than one partition, `supported` requires an
+odd number of at least 11 drawn two-fold splits on at least 500 independent, unweighted rows.
+The fit and estimate must also match a
+[support row](../technical-reference/structural-dynamic-effects.md#support-label).
+For example, theory extends support for a measured difference to 13 splits on 600 rows
+when the other conditions hold.
 
 The [repeated two-fold study](../technical-reference/method-evidence/structural-nested-mean-repeated.md)
 used 11 splits and `GLM` models. It tested all five scenarios at 2,000 rows and three of them
@@ -335,22 +345,26 @@ splits at n = 500 and 2,000 on discrete-node laws. There the intervals covered a
 folds with a GLM, and more often with a spline learner, so the spline intervals are conservative
 ([repeated splits](../technical-reference/structural-dynamic-effects.md#repeated-splits)).
 
-Each split counts once. When two drawn splits put the same rows together, whatever the fold
-numbers, the fit draws one of them again, so the 11 splits are 11 different partitions. With
-clustered data a split moves whole clusters, so few clusters allow few partitions: two folds
-need at least seven clusters, and a fit with fewer is refused with a message that gives the
-count.
+At two to four folds each split needs a different partition. The fit redraws duplicates.
+With clustered data a split moves whole clusters, so 11 distinct two-fold splits require
+at least seven clusters. The refusal message gives the cluster count.
 
-A repeated fit with 12 splits, three folds or splits supplied through
-`refit(frozen_folds=...)` reads `experimental`. The reason names what differs from the
-nearest [support row](../technical-reference/structural-dynamic-effects.md#support-label).
+With multiple partitions, 12 splits, three folds or folds supplied through
+`refit(frozen_folds=...)` each make the estimates `experimental`. The reason names what
+differs from the nearest [support row](../technical-reference/structural-dynamic-effects.md#support-label).
+
+At five folds or more, one split can stand alone. If you supply 11 copies of one valid
+five-fold split, the method checks each estimate against the single-split support row.
+A learner that uses randomness can still make different predictions across copies. With
+two binary decisions, always versus never can read `supported` while treating only at the
+second decision versus never reads `experimental`.
 
 When a fold's training rows cannot identify a blip, or a model fitted inside the estimate (such
 as a logistic regression at separation) fails on a fold's training rows, the fit draws that split
 again with a new seed, at most three draws per requested split in all.
 `result.repeats[r].fold_redraws` and `result.repeats[r].learner_redraws` record how many it
-replaced of each kind. A fit with `repeats` above 1 has no single split, so `result.folds` and
-`result.fitted_learners` refuse; read them from `result.repeats[r]`. `check_model()` reads the R
+replaced of each kind. A fit with `repeats` above 1 stores each draw separately, so
+`result.folds` and `result.fitted_learners` refuse. Instead, read them from `result.repeats[r]`. `check_model()` reads the R
 recorded splits and refits no structural estimator.
 
 Check the model against `LTMLE`.

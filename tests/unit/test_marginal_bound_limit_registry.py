@@ -20,6 +20,7 @@ from functools import cache
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 
 from cleverly.sensitivity.marginal import MSM_BOUND_INSTRUMENT
 from cleverly.validation._interpretation import (
@@ -31,6 +32,9 @@ from cleverly.validation._interpretation import (
 from tests.studies import marginal_bound_coverage as study
 from tests.studies.evidence import descriptions
 from tests.unit import _verdict_record_support as record
+
+#: The two-sided level of each row's interval, from the study's own multiplier.
+LEVEL = 2.0 * float(norm.cdf(study.TWO_SIDED)) - 1.0
 
 
 def _rows() -> list[VerdictEvidence]:
@@ -58,6 +62,7 @@ def _configurations() -> dict[str, FitConfiguration]:
             arms=int(row.arms),
             # The cells read each end at the study's declared Gamma (cells.csv records none).
             strength=study.GAMMA,
+            level=LEVEL,
             **record.new_axes(
                 record.recorded(study.STUDY.slug, str(row.scenario)),
                 weighted=str(row.weighted) == "True",
@@ -67,7 +72,7 @@ def _configurations() -> dict[str, FitConfiguration]:
 
 
 def _cells(row: VerdictEvidence) -> set[str]:
-    return {cell.split("/", 1)[1].split("_", 1)[0] for cell in row.study[1:]}
+    return {cell.split("/", 1)[1].split("_", 1)[0] for cell in row.cells}
 
 
 def test_the_study_registers_one_row_per_rule() -> None:
@@ -75,7 +80,7 @@ def test_the_study_registers_one_row_per_rule() -> None:
         study.RULES[cell]: {cell} for cell in study.RULES
     }
     assert all(row.rung == "L2" and not row.exact for row in _rows())
-    assert all(row.study[0] == study.STUDY.slug for row in _rows())
+    assert all(row.study_ids[0] == study.STUDY.slug for row in _rows())
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: row.rule)
@@ -86,10 +91,10 @@ def test_each_row_names_both_passing_ends(row: VerdictEvidence) -> None:
         for record in properties.itertuples()
     }
     (cell,) = _cells(row)
-    assert set(row.study[1:]) == {
+    assert set(row.cells) == {
         f"interval_calibration/{cell}_ate_{end}__correctly_specified" for end in study.ENDS
     }
-    for name in row.study[1:]:
+    for name in row.cells:
         assert passed[name], name
 
 

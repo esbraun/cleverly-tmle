@@ -25,7 +25,7 @@ each fit is correctly specified.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -39,6 +39,7 @@ from cleverly.inference.cluster import influence_variance
 from cleverly.interventions import Shift, Static, Stochastic
 from cleverly.msm import MSM
 from cleverly.sensitivity import omitted_variable as omitted_variable_module
+from cleverly.sensitivity._limits import moved_mean_half_width
 from cleverly.validation._interpretation import fit_configuration
 from tests import discrete_law_shift as shift_law
 from tests.parallel import STUDY_JOBS
@@ -322,12 +323,62 @@ def parameter_result(cell: str, fitted: Any, label: str) -> tuple[Any, str]:
 LIMIT_TOLERANCE = 1e-12
 
 
+def end_interval(
+    estimate: Any,
+    *,
+    level: float,
+    end: float,
+    center: float,
+    bias: float,
+    bias_curve: Any,
+    variance: Callable[[Any], float],
+) -> tuple[float, float]:
+    """Both one-sided limits about one end of a bound, rebuilt from curves.
+
+    ``end`` is ``-1`` for the lower end and ``1`` for the upper, ``bias`` the distance the end
+    lies from the estimate, and ``bias_curve`` its curve. ``variance`` gives the variance the
+    limits read of a curve. A bounded mean and its bias term each move on their own scale
+    (:func:`~cleverly.sensitivity._limits.moved_mean_half_width`); every other estimate reads
+    its interval rule about the end (:func:`~cleverly.inference.interval_reference`).
+    """
+    own = np.asarray(estimate.influence_curve, dtype=float)
+    moved = np.asarray(bias_curve, dtype=float)
+    curve = own + end * moved
+    std_error = float(np.sqrt(variance(curve)))
+    if estimate.interval_scale != "range_logit":
+        read = interval_reference(
+            estimate,
+            level=level,
+            sided="one",
+            psi=center,
+            std_error=std_error,
+            influence_curve=curve,
+        )
+        return float(read.lower), float(read.upper)
+    lower, upper = (
+        center
+        + side
+        * moved_mean_half_width(
+            estimate,
+            level=level,
+            std_error=float(np.sqrt(variance(own))),
+            bias=bias,
+            bias_std_error=float(np.sqrt(variance(moved))),
+            end_std_error=std_error,
+            end=end,
+            side=side,
+        )
+        for side in (-1.0, 1.0)
+    )
+    return lower, upper
+
+
 def end_standard_errors(result: Any, name: str, bounds: Any) -> dict[str, float]:
     """The standard error of each end of one bound: the influence SE of the end's own curve.
 
     Each end's curve is the estimate's curve plus the signed strength times the curve of the
-    maximal bias.  The limit reads the estimate's interval rule about the end at this standard
-    error (:func:`~cleverly.inference.interval_reference`), which is not always the normal
+    maximal bias.  The limit reads the estimate's interval rule at this standard error
+    (:func:`end_interval`), which is not always the normal
     rule, so a standard error read back off the limit with a normal quantile is not the end's.
     The read after any arm leverage correction must reproduce the reported limit. That ties the
     standard error to the package's own and fails if the end's curve or rule moves.
@@ -350,15 +401,16 @@ def end_standard_errors(result: Any, name: str, bounds: Any) -> dict[str, float]
     ):
         end_curve = curve + sign * bias
         se = float(np.sqrt(influence_variance(end_curve, result.data.cluster)))
-        read = interval_reference(
+        lower, upper = end_interval(
             estimate,
             level=bounds.level,
-            sided="one",
-            psi=point,
-            std_error=se * np.sqrt(factor),
-            influence_curve=end_curve,
+            end=sign,
+            center=float(point),
+            bias=bounds.confounding_strength * elements.max_bias,
+            bias_curve=bias,
+            variance=lambda c: factor * float(influence_variance(c, result.data.cluster)),
         )
-        limit = read.lower if sign < 0 else read.upper
+        limit = lower if sign < 0 else upper
         if not abs(limit - reported) <= LIMIT_TOLERANCE * max(1.0, abs(reported)):
             raise RuntimeError(
                 f"{name}: the {end} limit read at the rebuilt standard error is {limit!r}, "

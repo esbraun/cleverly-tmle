@@ -3899,7 +3899,7 @@ def interval_reference(
     Raises
     ------
     ValueError
-        When ``level`` lies outside ``(0, 1)`` (``[0.5, 1)`` one-sided), ``margin`` is
+        When ``level`` lies outside ``(0, 1)`` (``(0.5, 1)`` one-sided), ``margin`` is
         negative, ``influence_curve`` comes without ``std_error``, or ``components`` do not
         make the end point a MOVER difference.
 
@@ -3935,8 +3935,8 @@ def interval_reference(
             raise ValueError(f"level must lie in (0, 1); got {level!r}")
         alpha = 1.0 - level
     elif sided == "one":
-        if not 0.5 <= level < 1.0:
-            raise ValueError(f"a one-sided level must lie in [0.5, 1); got {level!r}")
+        if not 0.5 < level < 1.0:
+            raise ValueError(f"a one-sided level must lie in (0.5, 1); got {level!r}")
         alpha = 2.0 * (1.0 - level)
     else:
         raise ValueError(f"sided must be 'two' or 'one'; got {sided!r}")

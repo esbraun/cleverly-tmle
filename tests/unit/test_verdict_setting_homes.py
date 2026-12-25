@@ -235,10 +235,10 @@ class Home:
     Parameters
     ----------
     kind : str
-        ``"axis"``, ``"learner"``, ``"status"``, ``"refused"``, ``"none"``, ``"computing"`` or
-        ``"data"``.
+        ``"axis"``, ``"reading"``, ``"learner"``, ``"status"``, ``"refused"``, ``"none"``,
+        ``"computing"`` or ``"data"``.
     reason : str
-        The scope field of an axis. Otherwise why the setting needs none.
+        The scope field of an axis, or of a value that the reading passes. Otherwise why the setting needs none.
     witness : Witness or None
         The fit that shows it.
     tolerance : float
@@ -343,11 +343,11 @@ CLUSTERS = refused(
 )
 
 LEVEL = "the level of the intervals, and no reading of the class is of an interval"
-#: An ``evalue_limit`` row reads the end of the fit's interval and does not restrict its level,
-#: though its cells ran 95% only (X321). ``ovb_limit`` and ``msm_bound_limit`` rows have the same
-#: gap for the ``level=`` of the call, which is no setting of the fit.
-#: ``test_the_level_gap_is_open`` fails once it closes.
-LEVEL_GAP = Home("gap", "the E-value rows do not restrict the level (X321)")
+#: An ``evalue_limit`` row reads the end of the fit's interval, so the reading passes the fit's
+#: level and the ``levels`` axis restricts it. ``ovb_limit`` and ``msm_bound_limit`` read the
+#: ``level=`` of the call, which is no setting of the fit.
+#: ``tests/unit/test_sensitivity_limit_causes.py`` holds the witnesses.
+LIMIT_LEVEL = Home("reading", "levels")
 
 POINT: Final[dict[str, Home]] = SHARED | {
     "outcome_learner": LEARNER,
@@ -409,7 +409,7 @@ POINT: Final[dict[str, Home]] = SHARED | {
         W("PJ1", density_bins=5),
     ),
     "ratio": axis("ratio_routes"),
-    "alpha_sig": LEVEL_GAP,
+    "alpha_sig": LIMIT_LEVEL,
     "cluster_variance": CLUSTERS,
     "replicate_variance": refused(
         "it needs replicate weights, whose groups are clusters, and no row of the class covers "
@@ -551,7 +551,7 @@ LONGITUDINAL: Final[dict[str, Home]] = SHARED | {
         "it needs replicate weights, and every longitudinal row is unweighted",
         W("L1", replicate_variance="refit"),
     ),
-    "alpha_sig": LEVEL_GAP,
+    "alpha_sig": LIMIT_LEVEL,
 }
 
 LONGITUDINAL_FIT: Final[dict[str, Home]] = {
@@ -847,13 +847,10 @@ RECORDED_ELSEWHERE: Final = {
 }
 
 
-def test_the_level_gap_is_open() -> None:
-    open_rows = {
-        row.instrument
-        for row in VERDICT_EVIDENCE
-        if row.instrument.endswith(("_limit", "_interval")) and row.scope.levels is None
-    }
-    assert open_rows == {"evalue_limit", "ovb_limit", "msm_bound_limit"}
+def test_every_limit_row_restricts_its_level() -> None:
+    rows = [row for row in VERDICT_EVIDENCE if row.instrument.endswith(("_limit", "_interval"))]
+    assert {row.instrument for row in rows} >= {"evalue_limit", "ovb_limit", "msm_bound_limit"}
+    assert not [(row.instrument, row.rule) for row in rows if row.scope.levels is None]
 
 
 def test_every_entry_is_an_axis_or_says_why_not() -> None:
@@ -866,8 +863,8 @@ def test_every_entry_is_an_axis_or_says_why_not() -> None:
             # the named module.
             if home.reason == "procedures" and home.witness is None:
                 assert name in RECORDED_ELSEWHERE, label
-        elif home.kind == "gap":
-            assert home is LEVEL_GAP and name == "alpha_sig", label
+        elif home.kind == "reading":
+            assert home.reason in fields_ and home is LIMIT_LEVEL and name == "alpha_sig", label
         elif home.kind == "computing":
             assert name in COMPUTING, label
         elif home.kind in ("status", "refused", "none"):
