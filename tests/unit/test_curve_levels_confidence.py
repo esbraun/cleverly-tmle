@@ -157,11 +157,16 @@ def test_tolerance_cannot_hide_crossing():
 
 
 def test_ledger_counts_only_census(monkeypatch):
-    monkeypatch.setattr(c, "R", 2)
+    fixtures = [
+        _fixture(index=0),  # ID 44 pattern, rejection lost
+        _fixture(0, 1, 3, (0, 0), [-2, 2], (0, 0), index=1),  # unchanged
+        _fixture(3, 1, 5, (0, 1), [1, 5], (1, 1), index=2),  # coverage gained
+    ]
+    monkeypatch.setattr(c, "R", len(fixtures))
     records = []
-    for phase in ("smoke", "shard"):
-        for i in range(2):
-            side = c.check(*_fixture(index=i))
+    for phase, cases in (("smoke", fixtures[:2]), ("shard", fixtures)):
+        for i, case in enumerate(cases):
+            side = c.check(*case)
             records.append(
                 {
                     "phase": phase,
@@ -173,9 +178,17 @@ def test_ledger_counts_only_census(monkeypatch):
                 }
             )
     census = c.ledger(records)["census"]
-    assert census["review_ids"] == [0, 1]
-    assert census["joint_covered_rejected"]["11"]["10"] == 2
-    assert census["transitions_old_new"]["rejected"] == {"00": 0, "10": 2, "01": 0, "11": 0}
+    assert census["review_ids"] == [0, 2]
+    assert census["transitions_old_new"] == {
+        "covered": {"00": 1, "01": 1, "10": 0, "11": 1},
+        "rejected": {"00": 1, "01": 0, "10": 1, "11": 1},
+    }
+    assert census["joint_covered_rejected"] == {
+        "00": {"00": 1, "01": 0, "10": 0, "11": 0},
+        "01": {"00": 0, "01": 0, "10": 0, "11": 1},
+        "10": {"00": 0, "01": 0, "10": 0, "11": 0},
+        "11": {"00": 0, "01": 0, "10": 1, "11": 0},
+    }
     with pytest.raises(ValueError, match="order"):
         c.ledger(records[1:])
     records[-1]["head"]["current"]["covered"] = 0
