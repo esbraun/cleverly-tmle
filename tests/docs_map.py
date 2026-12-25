@@ -844,8 +844,10 @@ AREAS: tuple[Area, ...] = (
     _area(
         "longitudinal survival study design widths",
         (
+            "tests/studies/curve_levels_confidence.py",
             "tests/studies/curve_levels_recount.py",
             "tests/studies/curve_levels_replay.py",
+            "tests/studies/curve_levels_resume.py",
             "tests/studies/canonical_point_survival_crossfit.py",
             "tests/studies/point_survival_common.py",
             "tests/studies/point_survival_curve_properties.py",
@@ -859,8 +861,10 @@ AREAS: tuple[Area, ...] = (
         guards=(
             "tests/unit/test_curve_levels_columns.py",
             "tests/unit/test_curve_levels_masks.py",
+            "tests/unit/test_curve_levels_confidence.py",
             "tests/unit/test_curve_levels_recount.py",
             "tests/unit/test_curve_levels_replay.py",
+            "tests/unit/test_curve_levels_resume.py",
             "tests/unit/test_design_width_studies.py",
         ),
     ),
