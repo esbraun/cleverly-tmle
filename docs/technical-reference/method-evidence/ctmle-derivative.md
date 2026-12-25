@@ -39,7 +39,9 @@ ordinary TMLE on the same initial fit sits next to every result as a descriptive
 | cross-fitting | disabled for the comparison | not applicable |
 | variance | `std_error`, the standard error of the TMLE status | `var.psi`, which divides by $n - 1$ |
 
-Omitting `submodel_alpha` selects `"auto"` and makes a logistic derivative fit experimental.
+The comparison with R covers `submodel_alpha=0.995` only. The property cells fit the default
+`"auto"`, and the support rows cite those cells. A logistic derivative fit that sets a number is
+experimental.
 The [sequence fits](c-tmle-candidate-sequences.md) used 0.9995 in Python,
 even though their R comparator and fixed replay used 0.995.
 
@@ -91,8 +93,7 @@ The X151 regeneration re-ran
 the study under the effective-cluster and arm-leverage interval changes. The `cleverly` row now
 covers 743 of 800 fits at an SE ratio of 0.9365 and passes.
 
-The support row `C10.in_sample` retains Wald support at the studied bound.
-Its stated limit records the earlier bias interval, coverage of 0.9263 and SE ratio of 0.9318.
+The stated limit of the support row `C10.in_sample` records the earlier bias interval, coverage of 0.9263 and SE ratio of 0.9318.
 The accuracy table reports the current run.
 
 ## Agreement with the canonical implementation

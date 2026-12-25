@@ -92,7 +92,8 @@ RESAMPLING_SEED = 2026300101
 IMPLEMENTATION = "cleverly-ctmle-derivative"
 REFERENCE = "r-ctmle"
 STRATIFY_FOLDS = "none"
-#: The targeting shrink of both sides: R ``ctmle``'s ``alpha`` default.
+#: The targeting shrink of the primary fits, on both sides: R ``ctmle``'s ``alpha`` default.  The
+#: property cells fit the package's ``"auto"``, so the comparison with R says nothing of it.
 ALPHA = 0.995
 #: The folds of the internal penalty cross-validation, and of ``cv.glmnet``.
 LEARNER_FOLDS = 10
@@ -252,6 +253,7 @@ def estimator(
     three_arm: bool = False,
     missingness: Any = None,
     random_state: int = 0,
+    alpha: float | str = "auto",
 ) -> CTMLE:
     """The study's subject with every declared setting.
 
@@ -269,6 +271,8 @@ def estimator(
         The response learner of a fit with missing outcomes.
     random_state : int, optional
         The estimator's seed.
+    alpha : float or str, optional
+        The outcome's targeting floor.  The primary fits pass :data:`ALPHA`, R's number.
 
     Returns
     -------
@@ -288,7 +292,7 @@ def estimator(
         reference=0.0 if three_arm else None,
         simultaneous=False,
         g_bounds=laws.G_BOUNDS,
-        alpha=ALPHA,
+        alpha=alpha,
         stratify_folds=STRATIFY_FOLDS,
         max_iter=100,
         tol=1e-10,
@@ -315,7 +319,7 @@ def fit_cleverly(frame: pd.DataFrame, scenario: str) -> Any:
     lambdas = None if scenario == "binary_pipeline" else declared_pair()
     outcome = DummyRegressor() if scenario == "binary_constant_q" else None
     return (
-        estimator(lambdas=lambdas, outcome=outcome)
+        estimator(lambdas=lambdas, outcome=outcome, alpha=ALPHA)
         .fit(frame, outcome="Y", treatment="A", covariates=list(laws.COVARIATES))
         .single()
     )
@@ -532,7 +536,7 @@ def _penalty_draw(draw: int) -> dict[str, Any]:
     seed = PENALTY_SEED + draw
     frame = laws.PRIMARY.sample(PRIMARY_N, seed)
     result = (
-        estimator(lambdas=None, random_state=draw)
+        estimator(lambdas=None, random_state=draw, alpha=ALPHA)
         .fit(frame, outcome="Y", treatment="A", covariates=list(laws.COVARIATES))
         .single()
     )

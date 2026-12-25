@@ -44,6 +44,13 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
 }
 
 
+#: The primary cells of ``mtp-pricing`` set ``PRIMARY_ALPHA``, the bound of R ``lmtp``.
+_PRICE_NUMBER: Final = (
+    "The price_down cells of mtp-pricing used submodel_alpha=0.99999, the number of R lmtp. The "
+    "calibration cells, of price_up, used the default"
+)
+
+
 MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
     "G10.categorical": (
         (
@@ -58,6 +65,7 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
     "G40.tau3": (
         "mtp-pricing-learned-density: coverage 0.9383 to 0.9635, SE ratio 1.0000 to 1.0867",
     ),
+    **{f"G39.ltmle.tau{nodes}": (_PRICE_NUMBER,) for nodes in (2, 3, 5)},
 }
 
 
@@ -80,10 +88,11 @@ POLICY_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
 
 POLICY_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
     "G39.ltmle.tau5": (
-        "variance='policy_weighted' (mtp-policy-variance): conservative, SE ratio 1.113 to "
-        "1.117 (99% intervals 1.086 to 1.144), coverage 0.980 to 0.981; "
-        f"{_POLICY_CONDITION}. With a learned classifier ratio it reads coverage 0.970 to "
-        "0.972 and SE ratio 1.063 to 1.071 (reported, not gated)",
+        "variance='policy_weighted' (mtp-policy-variance, at submodel_alpha=0.99999): "
+        "conservative, SE ratio 1.113 to 1.117 (99% intervals 1.086 to 1.144), "
+        f"coverage 0.980 to 0.981; {_POLICY_CONDITION}. "
+        "With a learned classifier ratio it reads coverage 0.970 to 0.972 and "
+        "SE ratio 1.063 to 1.071 (reported, not gated)",
     ),
     "G39.sdr.tau5": (
         "variance='policy_weighted' (mtp-policy-variance): conservative, SE ratio 1.143 to "
@@ -92,8 +101,8 @@ POLICY_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
         "0.981 and SE ratio 1.092 to 1.098 (reported, not gated)",
     ),
     "G39.ltmle.tau2": (
-        "variance='policy_weighted' (mtp-policy-variance): calibrated, SE ratio 1.001 to "
-        f"1.019, coverage 0.952 to 0.954; {_POLICY_CONDITION}",
+        "variance='policy_weighted' (mtp-policy-variance, at submodel_alpha=0.99999): "
+        f"calibrated, SE ratio 1.001 to 1.019, coverage 0.952 to 0.954; {_POLICY_CONDITION}",
     ),
     "G39.sdr.tau2": (
         "variance='policy_weighted' (mtp-policy-variance): calibrated, SE ratio 0.992 to "

@@ -235,17 +235,20 @@ def _c_rows() -> tuple[SupportRow, ...]:
     derivative = _ctmle("derivative")
     study = "ctmle-derivative"
     rows += [
-        # The R ctmle type-3 comparison covers this row's fit: binary, two-arm, complete-outcome,
-        # in-sample ATE.  Its two GLM scenarios are equivalent to R.
+        # The rows cite the property cells, which fit the default submodel_alpha.  The R ctmle
+        # type-3 comparison fits 0.995, R's number, so no row cites its scenarios.
         point_row(
             "C10.in_sample",
             [study],
             derivative_target="binary",
-            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
+            limits=(
+                "Only the binary ATE and its corrected 95% pointwise interval were checked.",
+                "The comparison with R ctmle used submodel_alpha=0.995, so it does not cover the "
+                "default.",
+            ),
             families=("P1",),
             engine=derivative,
-            options={"submodel_alpha": 0.995},
-            cells=["in_sample", "binary_declared_pair", "binary_pipeline"],
+            cells=["in_sample"],
         ),
         point_row(
             "C10.stacked",
@@ -254,7 +257,6 @@ def _c_rows() -> tuple[SupportRow, ...]:
             limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
-            options={"submodel_alpha": 0.995},
             splitting=("stacked",),
             cells=["cross_fitted"],
         ),
@@ -268,7 +270,6 @@ def _c_rows() -> tuple[SupportRow, ...]:
             ),
             families=("P1", "P2"),
             engine=derivative,
-            options={"submodel_alpha": 0.995},
             treatment=("arms3",),
             cells=["multi_arm"],
         ),
@@ -279,7 +280,6 @@ def _c_rows() -> tuple[SupportRow, ...]:
             limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
-            options={"submodel_alpha": 0.995},
             missing=("outcome",),
             cells=["missing_outcome"],
         ),
@@ -290,7 +290,6 @@ def _c_rows() -> tuple[SupportRow, ...]:
             limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
-            options={"submodel_alpha": 0.995},
             splitting=("stacked",),
             dependence="clustered",
             cells=["cluster_robust"],
@@ -555,7 +554,8 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
     ),
     "C02.greedy": ("RM18-boundary: bias 0.0010, coverage 0.8965 to 0.9627, SE ratio 0.9892",),
     "C10.in_sample": (
-        "ctmle-derivative-coverage-draws: bias -0.0030 to 0.0013, coverage 0.9263, SE ratio 0.9318",
+        "ctmle-derivative-coverage-draws: bias -0.0030 to 0.0013, coverage 0.9263, SE ratio 0.9318"
+        " at submodel_alpha=0.995",
     ),
 }
 

@@ -60,6 +60,7 @@ from cleverly.utils.parallel import map_parallel
 from tests.parallel import STUDY_JOBS
 from tests.studies import ctmle_derivative_laws as laws
 from tests.studies.canonical_ctmle_derivative import (
+    ALPHA,
     ARTIFACTS,
     PRIMARY_N,
     STUDY,
@@ -122,7 +123,7 @@ def _limit(payload: tuple[float, int]) -> dict[str, float]:
     curvature, seed = payload
     frame = law_for(curvature).sample(LIMIT_N, seed)
     result = (
-        estimator(lambdas=declared_pair(), outcome=DummyRegressor())
+        estimator(lambdas=declared_pair(), outcome=DummyRegressor(), alpha=ALPHA)
         .fit(frame, outcome="Y", treatment="A", covariates=list(laws.COVARIATES))
         .single()
     )
@@ -159,7 +160,7 @@ def _pilot_fit(payload: tuple[float, str, int], *, pre_leverage: bool = False) -
     frame = law.sample(PRIMARY_N, pilot_seed(curvature, cell, replicate))
     outcome = DummyRegressor() if cell == "both_wrong" else None
     result = (
-        estimator(lambdas=None, outcome=outcome)
+        estimator(lambdas=None, outcome=outcome, alpha=ALPHA)
         .fit(frame, outcome="Y", treatment="A", covariates=list(laws.COVARIATES))
         .single()
     )

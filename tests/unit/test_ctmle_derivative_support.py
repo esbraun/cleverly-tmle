@@ -65,7 +65,6 @@ def _fit(design: str, names: tuple[str, ...], *, frame: Any = None, **options: A
         "reference": 0.0,
         "simultaneous": False,
         "g_bounds": laws.G_BOUNDS,
-        "alpha": study.ALPHA,
         "stratify_folds": "none",
         "max_iter": 100,
         "tol": 1e-10,
@@ -134,9 +133,7 @@ def test_public_request(design: str, stem: str) -> None:
         cross_fitting=CrossFitting(
             enabled=design in ("stacked", "clustered"), n_folds=5, learner_folds=10
         ),
-        targeting=Targeting(
-            g_bounds=laws.G_BOUNDS, submodel_alpha=study.ALPHA, max_iter=100, tol=1e-10
-        ),
+        targeting=Targeting(g_bounds=laws.G_BOUNDS, max_iter=100, tol=1e-10),
         inference=Inference(simultaneous=False),
     )
     fit = data.identify(request).estimate(method=method, random_state=0)
@@ -184,9 +181,10 @@ def test_mixed_and_separate_requests(design: str) -> None:
         for name in ("ey0", "ey1"):
             _check(aliases[name], design)
         assert aliases["ate"].support == alone["ate"].support
-        mismatch = _fit(design, ALL, alpha=0.9995)
-        _unmatched(mismatch["ate"])
-        assert "submodel_alpha" in mismatch["ate"].support.reason
+        for number in (0.9995, study.ALPHA):
+            mismatch = _fit(design, ALL, alpha=number)
+            _unmatched(mismatch["ate"])
+            assert "submodel_alpha" in mismatch["ate"].support.reason
         tight = _fit(design, ALL, g_bounds=(0.1, 0.9))
         assert tight["ate"].support.label == "experimental"
         assert "narrower" in tight["ate"].support.reason.lower()

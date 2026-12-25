@@ -76,6 +76,11 @@ cells above were added.  The necessity control's constant plug-in could not fail
 necessity cells now fit the GLM without ``W2``.  The pilot also changed its selection rule
 (see :mod:`tests.studies.ctmle_derivative_dr_pilot`).  No margin moved.
 
+**The fourth declaration.**  Every cell now fits ``alpha="auto"``, the package's setting.  The
+first three declarations fitted ``alpha = 0.995``, R's number, whose clip reads the outcome's
+declared range.  The primary fits keep it, because they are compared with R.  No law, seed, size
+or margin moved.
+
 A replicate that raises is not redrawn.  The exception stops the run, as the plan's failure
 rule requires.
 """

@@ -975,7 +975,7 @@ def test_public_derivative_submodel_alpha(fluctuation: Any) -> None:
     study = CausalStudy(
         frame(500), design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
     ).identify(ATE(reference=0))
-    bounds = (0.995, 0.9995) if fluctuation == "logistic" else (0.995, 0.65)
+    bounds = ("auto", 0.995, 0.9995) if fluctuation == "logistic" else ("auto", 0.995, 0.65)
     for alpha in bounds:
         result = study.estimate(
             method=CollaborativeTMLEMethod(
@@ -990,11 +990,11 @@ def test_public_derivative_submodel_alpha(fluctuation: Any) -> None:
             random_state=0,
         )
         record = result["ate"].support
-        mismatch = fluctuation == "logistic" and alpha != 0.995
+        mismatch = fluctuation == "logistic" and alpha != "auto"
         if fluctuation == "linear":
             assert record.label == "experimental" and record.row is None and not record.evidence
             assert "fluctuation" in record.reason and "submodel_alpha" not in record.reason
-        elif alpha == 0.995:
+        elif alpha == "auto":
             assert record.label == "supported" and record.row == "C10.in_sample"
             assert "ctmle-derivative" in record.evidence
         else:

@@ -1943,13 +1943,16 @@ def _long_cases() -> tuple[RowCase, ...]:
         "smart_q_correct",
         400,
     )
-    seeded(
+    # The property fit: the primary fit passes the bound of R ``ltmle``, which no row covers.
+    observed(
         "G27",
         "longitudinal-repeated-outcome",
-        "censored_repeated_outcome",
-        "canonical_ltmle_repeated.py:460",
-        "censored_repeated_outcome",
-        400,
+        "interval_calibration",
+        "ltmle_repeated_properties.py:618",
+        lambda module: _study("canonical_ltmle_repeated").draw_from_seed(
+            "censored_repeated_outcome", 400, 0
+        )[0],
+        lambda module, frame: module.fit(frame),
     )
 
     # The repeated-outcome ``IPSI`` study: the property cells that license a configuration.
@@ -3554,12 +3557,34 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 lambda module, frame, label=label: module.calibration_fit(label, frame),
             )
         )
-    # Fix-5: the option fits of ``mtp-policy-variance`` that license ``wald_policy``.
+    # Fix-5: the option fits of ``mtp-policy-variance`` that license ``wald_policy``.  Its LTMLE
+    # price fits pass the bound of ``lmtp``, which no row covers, so these two cases fit the same
+    # model at ``"auto"``, as ``outcome-floor-targeting`` does.
+    for row, label, tau in (
+        ("G39.ltmle.tau5", "pricing_ltmle_tau5", 5),
+        ("G39.ltmle.tau2", "pricing_ltmle_tau2", 2),
+    ):
+        cases.append(
+            _observed(
+                row,
+                "mtp-policy-variance",
+                f"{label}__option",
+                "canonical_mtp_policy_variance.py:304",
+                "canonical_mtp_policy_variance",
+                lambda module, tau=tau: _study("mtp_pricing_common").sample(400, 0, tau),
+                lambda module, frame, tau=tau: module.pricing_fit(
+                    frame,
+                    tau,
+                    _study("mtp_pricing_common").LABELS,
+                    "ltmle",
+                    variance=module.OPTION,
+                    alpha="auto",
+                ),
+            )
+        )
     policy = "mtp_policy_variance_properties"
     for row, family, label in (
-        ("G39.ltmle.tau5", "policy_variance", "pricing_ltmle_tau5"),
         ("G39.sdr.tau5", "policy_variance", "pricing_sdr_tau5"),
-        ("G39.ltmle.tau2", "policy_variance", "pricing_ltmle_tau2"),
         ("G39.sdr.tau2", "policy_variance", "pricing_sdr_tau2"),
         ("G10.continuous", "policy_calibration", "p4_ltmle"),
         ("G24.mtp.in_sample", "policy_calibration", "p4_sdr"),
