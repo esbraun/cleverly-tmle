@@ -1,9 +1,10 @@
 # The clustered interval floor of point TMLE and in-sample LTMLE
 
 **Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
-walk's score scale (X137), which move numbers by rounding. Its fits have fewer than 4,096 rows,
-where the new `GLM` solves the same equations on one block, so a logistic fit is bit-identical and a
-linear one moves by rounding. The [recorded-before
+walk's score scale (X137), which move numbers by rounding. A run of ten replicates of its property
+phase stops on both versions with the same separation refusal. Every `GLM` fit of the study is
+logistic, on at most 433 rows, and so on one block, where the two versions are bit-identical. So the
+result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

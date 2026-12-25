@@ -194,10 +194,10 @@ The band is counted unless the fit can build none: with one estimate, or where t
 a learner other than a `GLM`. A model whose target takes one value fits no learner, so a retention
 model at a node where nobody leaves keeps the band.
 
-The constants were fitted to 200 runs, all but six of them with `GLM` learners, and checked on 221 runs of other
+The constants were fitted to 206 runs, all but six of them with `GLM` learners, and checked on 233 runs of other
 fits (`tests/diagnostics/x137_baseline_memory/`, records in `records.jsonl`). Each run is a fresh
 process that records the traced allocations of each phase, or the resident set with its workers. The
-prediction reads 1.00 to 1.75 times the resident peaks of the fitted runs and 1.02 to 1.75 times
+prediction reads 1.05 to 1.75 times the resident peaks of the fitted runs and 1.05 to 1.79 times
 those of the checked ones. `tests/unit/test_baseline_memory_guard.py` recomputes the constants and
 the bounds from the records.
 

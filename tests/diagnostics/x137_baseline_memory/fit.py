@@ -8,7 +8,8 @@ Only the :data:`.cases.FIT` cells set a number:
 
 - ``CONSTANTS``: for each estimator and phase, the linear program of
   :func:`tests.diagnostics.x141_p3_memory.structural_fit.fit_phase` over the phase's own traced
-  peaks. A cell's largest phase also covers its resident peak over the margin, which holds the
+  peaks. A cell's largest phase also covers its resident peak, raised by ``RUN_NOISE``, over the
+  margin, which holds the
   memory that LAPACK allocates outside the trace. A term that carries less than 1% of every cell's prediction is dropped and the program
   run again. Each kept term prints with the cell that sets it: the active constraint to which it
   contributes most.
@@ -41,6 +42,10 @@ from .cases import CHECK, ESTIMATORS, FIT
 #: The least resident peak that the upper limit applies to: below it allocator noise sets the ratio.
 GATE = 64 * 2**20
 
+#: How far over a resident peak its constraint lies: the peaks of one fit in two processes, or with
+#: another layout of the same arrays, differ by up to 5%.
+RUN_NOISE = 1.05
+
 #: The least share of some fit cell's prediction that a kept term carries.
 IDLE = 0.01
 
@@ -71,12 +76,15 @@ def readings(
     """Each peak of one estimator's phase: the cell, the phase's terms, the bytes.
 
     The bytes are the traced peak, or on the cell's largest phase the resident peak over
-    :data:`~cleverly.longitudinal._baseline_memory.BASELINE_MARGIN` where that is more, less the
+    :data:`~cleverly.longitudinal._baseline_memory.BASELINE_MARGIN` and times :data:`RUN_NOISE`
+    where that is more, less the
     terms that take no constant (:data:`~cleverly.longitudinal._baseline_memory.COUNTED`).
     """
     rows = list(rows)
     resident = {
-        r["cell"]: r["whole"] / guard.BASELINE_MARGIN for r in rows if r["mode"] == "resident"
+        r["cell"]: RUN_NOISE * r["whole"] / guard.BASELINE_MARGIN
+        for r in rows
+        if r["mode"] == "resident"
     }
     out = []
     for record in rows:

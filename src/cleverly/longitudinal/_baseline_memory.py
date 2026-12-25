@@ -20,9 +20,9 @@ largest phase. At ``n_jobs > 1`` the bootstrap runs in loky processes
 :data:`WORKER_SHARE` times a replicate's largest phase and :data:`BUSY_WORKER_BYTES`.
 
 The constants were fitted by ``tests/diagnostics/x137_baseline_memory/fit.py`` from the records in
-``tests/diagnostics/x137_baseline_memory/records.jsonl``, fitted with GLM learners. Another
-learner's own working memory, beyond the design it is handed and its predictions, is not counted;
-neither are the learners ``keep_learners=True`` keeps.
+``tests/diagnostics/x137_baseline_memory/records.jsonl``, nearly all fitted with GLM learners.
+Another learner's own working memory, beyond the design it is handed and its predictions, is not
+counted; neither are the learners ``keep_learners=True`` keeps.
 """
 
 from __future__ import annotations
@@ -526,28 +526,28 @@ PHASES: dict[str, tuple[str, ...]] = {
 CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
     "gcomp": {
         "models": {
-            "fixed": 1477407.28,
-            "panel": 1.82,
-            "rows": 4.83,
-            "mechanism": 1.12,
-            "policies": 2.19,
-            "design": 0.21,
-            "buffers": 4.08,
+            "fixed": 1384496.58,
+            "panel": 1.06,
+            "rows": 12.28,
+            "mechanism": 1.05,
+            "policies": 1.91,
+            "design": 0.92,
+            "buffers": 4.32,
         },
         "cells": {
-            "panel": 3.57,
-            "policies": 9.31,
-            "models": 2.44,
-            "buffers": 3.53,
-            "steps": 2.22,
-            "arms": 0.18,
+            "panel": 3.53,
+            "policies": 10.14,
+            "models": 2.46,
+            "buffers": 3.74,
+            "steps": 2.2,
+            "arms": 0.04,
         },
         "band": {
-            "fixed": 1062605.17,
-            "panel": 0.25,
+            "fixed": 999777.18,
+            "panel": 0.42,
             "mechanism": 1.8,
-            "policies": 3.22,
-            "design": 0.94,
+            "policies": 3.26,
+            "design": 0.77,
             "steps": 4.72,
             "arms": 0.8,
             "band": 0.84,
@@ -555,13 +555,12 @@ CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
     },
     "ipw": {
         "models": {
-            "fixed": 1379162.71,
-            "panel": 1.84,
-            "rows": 5.7,
-            "mechanism": 1.1,
-            "policies": 2.19,
-            "design": 0.17,
-            "buffers": 4.18,
+            "fixed": 1058079.7,
+            "panel": 1.97,
+            "rows": 8.56,
+            "mechanism": 1.06,
+            "policies": 2.2,
+            "buffers": 4.44,
         },
         "cells": {
             "fixed": 5171367.47,
@@ -572,12 +571,12 @@ CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
             "steps": 7.42,
         },
         "band": {
-            "fixed": 1817115.75,
-            "panel": 1.19,
-            "mechanism": 1.67,
-            "policies": 1.85,
-            "steps": 5.49,
-            "band": 0.87,
+            "fixed": 493000.86,
+            "panel": 1.14,
+            "mechanism": 2.19,
+            "policies": 2.56,
+            "steps": 4.71,
+            "band": 0.86,
         },
     },
     "parametric_gformula": {
@@ -606,12 +605,13 @@ CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
             "copies": 3.19,
         },
         "band": {
-            "fixed": 1918642.64,
-            "panel": 1.13,
-            "mechanism": 1.73,
-            "policies": 1.68,
-            "steps": 6.15,
-            "band": 0.85,
+            "fixed": 1607442.97,
+            "panel": 1.2,
+            "rows": 11.36,
+            "mechanism": 1.4,
+            "policies": 1.88,
+            "steps": 6.2,
+            "band": 0.86,
         },
     },
 }
@@ -917,9 +917,9 @@ def _tail(counts: BaselineCounts) -> str:
         "prediction is an extrapolation."
     )
     return (
-        "The prediction counts the arrays the estimator holds, calibrated with GLM learners; a "
-        "learner's own working memory beyond its design and predictions is not counted, nor "
-        "are the learners keep_learners=True keeps. Over the calibration fits of at least "
+        "The prediction counts the arrays the estimator holds, calibrated mostly with GLM "
+        "learners; a learner's own working memory beyond its design and predictions is not "
+        "counted, nor are the learners keep_learners=True keeps. Over the calibration fits of at least "
         f"64 MiB it exceeded the measured peak by up to {BASELINE_FACTOR:g} times.{extrapolated}"
     )
 
