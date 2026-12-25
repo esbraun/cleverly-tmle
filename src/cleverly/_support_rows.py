@@ -10218,12 +10218,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "few-cluster-floor-tmle": (
         "It measures the clustered interval of point TMLE, DR-TMLE and in-sample LTMLE below the "
         "old floors to set CLUSTER_INTERVAL_FLOORS for the measured contrast, which the t-tier "
-        "rows read. Its red rows, held by X54-cluster-floor, are cells below a family's floor, "
-        "jackknife comparisons, and the five-covariate stacked control at 10 clusters, "
-        "superseded as a study defect (exact-propensity bounds on a fitted mechanism) and "
-        "re-measured by few-cluster-floor-stacked. Seven more, held by "
-        "X313-few-cluster-width, are controls at 9 and 10 clusters whose paired "
-        "interval is slightly too wide. No support row was declared before the run, so the "
+        "rows read. Its red rows, held by X54-cluster-floor, are cells below a family's floor "
+        "and comparisons with other intervals. No support row was declared before the run, so the "
         "study licenses none and moves no label."
     ),
     "few-cluster-floor-cross-fitted-ltmle": (

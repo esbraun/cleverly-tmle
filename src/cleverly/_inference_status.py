@@ -313,10 +313,10 @@ FLOOR_FAMILY_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 #: TMLE, X54 part (j)) and ``few-cluster-point-estimands``' (X54 part (l)), which measured the ATE
 #: again on its unequal-share, unequal-arm and heavy-tailed laws: there the in-sample and stacked
 #: ATE first passes at 9 clusters (shipped at 6), and cross-fitted DR-TMLE with a declared
-#: mechanism at 9 (shipped at 8). Those are the pre-X151 records' readings (``fda49c30``, and
-#: ``few-cluster-floor-tmle``'s run at ``a28732b7``). The 0.2.12 rerun of the latter reads each of
-#: its floors again except 10 for declared-mechanism DR-TMLE, and the X151 regeneration of the
-#: former reads higher ones, all from over-wide intervals alone, which X313-few-cluster-width
+#: mechanism at 9 (shipped at 8). The reruns under the clustered arm rule read 5, 6, 7 and 8 for the
+#: four point families, each below its floor here, and 6 again for in-sample ``LTMLE``. The X151
+#: regeneration of ``few-cluster-point-estimands`` reads higher floors, all from over-wide
+#: intervals alone, which X313-few-cluster-width
 #: owns; these floors are kept. A floor certifies the contrast alone; every
 #: other estimate of the fit reads its own kind's floor (:data:`POINT_ESTIMAND_FLOORS`,
 #: :data:`LONGITUDINAL_ESTIMAND_FLOORS`, :func:`estimand_interval_floor`). Stacked TMLE's floor

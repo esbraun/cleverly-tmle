@@ -726,6 +726,9 @@ Limits of the rule:
   0.935 on two of the study's laws, while its average over all counts is close to 0.95. A clustered ATT
   is experimental at every count. At counts of 8 or more the arm means cover 0.936 to 0.940 on those
   laws, 0.5 to 0.9 points less than under the rule of 0.2.12, and no label warns of it.
+- At few clusters the interval is a little short. The ATE intervals of the floor studies cover 0.927 to
+  0.956 of all draws from each family's floor to 10 clusters, and the arm means 0.915 to 0.954 from
+  theirs. The bound the studies declare is 0.90.
 - $d_1$ matches the moments of the form before the bound $\max_a m_a V_0$ applies, and it reads the
   arms as independent. Two arms of a contrast that share rows, such as an ATT and an ATE, are not.
 - The covariance $C_a$ is exact for a linear fluctuation of independent rows at one residual variance.
@@ -737,9 +740,10 @@ Limits of the rule:
 
 The rule replaced a factor $(c + 1)/(c - 1)$ on the whole variance, at the cluster count, with one
 degree of freedom below a count of 2. That form priced the shortfall again after the centring had
-repaired most of it. The registered runs that read clustered arm intervals and predate the new rule are of that form
-until their studies rerun. `clustered-arm-reference`, `clustered-unequal-cvtmle`,
-`few-cluster-fold-variance` and the clustered cells of `sparse-arm-support` ran under the new rule.
+repaired most of it. The studies whose verdicts that form decided ran again under the new rule, except
+`few-cluster-point-estimands`, whose rerun is pending. The
+[ledger of moved results](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+lists the studies that the rule only moves.
 
 ## Width of an in-sample outcome model
 
@@ -1752,13 +1756,18 @@ and for the point families also in
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
 the measured contrast alone.
 
-These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and
-`few-cluster-point-estimands`. The 0.2.12 rerun of [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md)
-reads each of its shipped floors again, except 10 for `DRTMLE` against 9. The X151 regeneration of
-[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors too. These departures come from over-wide intervals alone, which `X313-few-cluster-width` owns,
-and the floors are kept. The rerun of `few-cluster-floor-stacked` with the variance of
-[clustered arm estimates](#clustered-arm-estimates) reads 6 for stacked `TMLE`, as its first run did,
-and the floor of 9 rests on `few-cluster-point-estimands`.
+Each floor of a point family is the larger of two readings. The rerun of
+[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) with the variance of
+[clustered arm estimates](#clustered-arm-estimates) reads 5 for in-sample `TMLE`, 7 for
+fold-evaluated `TMLE` and 8 for `DRTMLE`, that of `few-cluster-floor-stacked` reads 6 for stacked
+`TMLE`, and the first run of `few-cluster-point-estimands` reads 9, 8, 9 and 9. The in-sample
+`LTMLE` floor of 6 is the reading of `few-cluster-floor-tmle`.
+
+The X151 regeneration of
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors,
+from over-wide intervals alone, which `X313-few-cluster-width` owns, and the floors are kept.
+A floor certifies coverage of 0.90 and not 0.95. From its floor to 10 clusters an ATE interval covers
+0.927 to 0.956 in that rerun, and an in-sample `LTMLE` contrast 0.922 to 0.953.
 **Rerun pending** for the few-cluster floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
@@ -1940,7 +1949,7 @@ al.'s inflated variance (B), $\frac{J}{J-p}\hat\sigma^2$ on $t_{J-p}$, on the sa
 
 | fit family | jackknife | as shipped |
 | --- | --- | --- |
-| in-sample `TMLE` | not admissible: the paired coverage gain over (A) has lower end -0.034 to -0.039 at the family's floor of 9 clusters, and -0.11 at `equal10`, 6 clusters, against the margin -0.03 | refused before any learner, code `inference_gap`, roadmap F28 |
+| in-sample `TMLE` | not admissible from 5 clusters: at `equal10` the paired coverage gain over (A) has lower ends near -0.17 at 5 clusters and -0.08 at 6, against the margin -0.03. Each single count from 7 passes | refused before any learner, code `inference_gap`, roadmap F28 |
 | stacked cross-fitted `TMLE` | admissible from 10 clusters, at `g_bounds="auto"`, where it covers 0.939 to 0.957 ([`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md)) | an option from 10 positive-mass clusters (`STACKED_JACKKNIFE_CLUSTERS`) under the experimental label. Below 10 it is refused before any learner, code `inference_gap`, roadmap F28 |
 | in-sample `LTMLE` | admissible from 6 clusters | an option under the experimental label |
 | cross-fitted `LTMLE` | admissible from 10 clusters | an option under the experimental label |
@@ -1957,7 +1966,7 @@ mutation for each.
 
 `replicate_variance="refit"` on a replicate design ships for an in-sample `TMLE` where this
 jackknife is refused. Its JK1 deletions are these refits, and the refusal rests on the floor
-measurement at 6 to 10 clusters. The refit route therefore requires a design df of at least
+measurement at 5 and 6 clusters. The refit route therefore requires a design df of at least
 `REPLICATE_DF_FLOOR` (15, which study `replicate-weight-tmle` kept) on the design and on each
 declared baseline stratum, and refuses below it ([Replicate weights](#replicate-weights)).
 

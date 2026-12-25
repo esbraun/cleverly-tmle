@@ -608,7 +608,7 @@ means share that floor of 8
 
 The ATT and the ATC share that floor of 8 too
 ([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
-the pre-X151 readings. The 0.2.12 rerun of `few-cluster-floor-tmle` reads 8 for the ATE again. The
+the pre-X151 readings. The latest rerun of `few-cluster-floor-tmle` reads 7 for the ATE. The
 X151 regeneration of `few-cluster-point-estimands` reads 15 for the ATT and the ATC, which
 `X313-few-cluster-width` owns.
 

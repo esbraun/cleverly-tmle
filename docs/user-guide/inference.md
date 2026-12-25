@@ -341,9 +341,10 @@ cluster holds nearly the whole comparison group, the interval for the effect on 
 be too short: in [another study](../technical-reference/method-evidence/clustered-arm-reference.md)
 it held the truth 91% of the time.
 
-Read an interval close to the floor with care. With six or fewer clusters some
-intervals are still wider than they need to be, and the interval for the effect on the treated with
-three treatment groups is slightly narrow: its standard error is about 2% to 3% too small.
+Read an interval close to the floor with care. With ten or fewer clusters a 95% interval held the
+truth about 92% to 96% of the time in the studies, depending on the fit. The interval for the effect
+on the treated with three treatment groups is slightly narrow: its standard error is about 2% to 3%
+too small.
 [Arm leverage correction](../technical-reference/inference.md#arm-leverage-correction) gives the
 factor, the floors and the limits of the study, and [Calibrated variance
 propensity](../technical-reference/inference.md#calibrated-variance-propensity) gives the adjustment

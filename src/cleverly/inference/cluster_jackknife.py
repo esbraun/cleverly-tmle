@@ -154,19 +154,21 @@ JACKKNIFE_FOLD_REFUSAL: Final[str] = (
 #: (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS` keys): the measured reason and the
 #: roadmap item that reopens it. ``few-cluster-floor-tmle`` compares the jackknife interval with
 #: the influence-curve interval on the same draws (X54 part (c)). For in-sample ``TMLE`` the
-#: jackknife is not non-inferior at the family's floor of 9 clusters, so the option is refused
-#: (plan rule 5). Stacked ``TMLE`` takes the option from :data:`STACKED_JACKKNIFE_CLUSTERS`
+#: jackknife is not non-inferior from the count of 5 clusters its record reads, so the option is
+#: refused (plan rule 5), although each single count from 7 passes. Stacked ``TMLE``
+#: takes the option from :data:`STACKED_JACKKNIFE_CLUSTERS`
 #: (:func:`jackknife_count_refusal`).
 JACKKNIFE_FAMILY_REFUSALS: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
     {
         "tmle_in_sample": (
             "cluster_variance='jackknife' is refused for an in-sample TMLE. The registered "
             "few-cluster-floor-tmle study finds it not non-inferior to the influence-curve "
-            "interval. At the family's floor of 9 clusters the 99% lower end of the paired "
-            "all-draw coverage difference is -0.034 to -0.039, below the declared margin of "
-            "-0.03, with the treatment mechanism estimated and declared known. At 6 clusters "
-            "of 10 rows, a leave-one-cluster-out refit withholds the interval on about one "
-            "draw in ten, and that lower end is -0.11.",
+            "interval over the counts its declared rule compares, from 5 clusters. With clusters "
+            "of 10 rows, the 99% lower end of the paired all-draw coverage difference is -0.164 to "
+            "-0.170 at 5 clusters and -0.076 to -0.078 at 6, below the declared margin of -0.03, "
+            "with the treatment mechanism declared known and estimated. There a "
+            "leave-one-cluster-out refit withholds the interval on one draw in five and one "
+            "in ten.",
             "F28",
         ),
     }

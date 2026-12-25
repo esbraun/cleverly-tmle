@@ -1259,17 +1259,12 @@ CANDIDATE_READING: Final[str] = "candidate not non-inferior"
 #: reading of the arm-mean studies' owner (``X54-estimand-floor``), not of :data:`READINGS`: the
 #: floor studies gate clause 1 on every law, so their routes never return it.
 UNPOWERED_READING: Final[str] = "control unpowered by law"
-#: The one floor-study red a later study re-measures (:data:`SUPERSEDED_REDS`): the cell
-#: measured the exact-propensity bounds on a fitted mechanism, a study defect (X54 plan rev 2.4,
-#: 1.1 and 5.5).
-SUPERSEDED_READING: Final[str] = "superseded (study defect)"
 READINGS: Final[tuple[str, ...]] = (
     AVAILABILITY_READING,
     FINITE_SAMPLE_READING,
     CONTROL_READING,
     CHANCE_READING,
     CANDIDATE_READING,
-    SUPERSEDED_READING,
 )
 #: The withheld-and-lost share above which a red reads as availability.
 AVAILABILITY_SHARE: Final[float] = 0.03
@@ -1726,58 +1721,31 @@ STACKED_REDECLARATION: Final[str] = "few-cluster-floor-stacked"
 #: The route a family takes when a later study re-measures it: ``"redeclared: {slug}"``. Its
 #: shipped floor is compared with that study's outcome.
 REDECLARED: Final[str] = "redeclared"
-#: The reds no declared reading holds that a later study supersedes, by study slug, each with
-#: the superseding study: exactly the d5 estimated IID control at 10 clusters of
-#: ``few-cluster-floor-tmle``, whose positive's shown-only SE-ratio upper end (1.390) exceeds
-#: clause 2's 1.20 through the tail of the exact-propensity bounds on a fitted mechanism (X54
-#: plan rev 2.4, 1.1). It stays red as a standing record, held by :data:`RED_OWNER` under
-#: :data:`SUPERSEDED_READING` (5.5). ``declared_route`` keeps returning no owner for it, and
-#: :data:`NO_DEFECT_DIAGNOSES` stays empty. Any other red with no owner fails :func:`red_owners`.
-SUPERSEDED_REDS: Final[dict[str, dict[str, str]]] = {
-    "few-cluster-floor-tmle": {
-        f"{FAMILY}/tmle_stacked_d5_estimated__unequal_informative__j10__iid_t_control": (
-            STACKED_REDECLARATION
-        )
-    },
-}
 
 
 def red_owners(
-    slug: str,
-    routes: Sequence[Route],
-    candidates: Mapping[str, tuple[str, str]],
-    *,
-    superseded: Mapping[str, Mapping[str, str]] | None = None,
+    routes: Sequence[Route], candidates: Mapping[str, tuple[str, str]]
 ) -> dict[str, tuple[str, str]]:
     """Every red row of one study and its ``(owner, reading)`` (post-run ruling P1).
 
     ``routes`` are the study's :func:`declared_route` results and ``candidates`` its
-    :func:`candidate_owners`. A red no route holds is held by :data:`RED_OWNER` under
-    :data:`SUPERSEDED_READING` only when ``superseded`` (default :data:`SUPERSEDED_REDS`) names
-    it for ``slug``.
+    :func:`candidate_owners`.
 
     Raises
     ------
     ValueError
-        When a red no route holds is not named in ``superseded``, or a named red is not an
-        unowned red.
+        When a route names a red that no declared reading holds.
     """
-    superseded = SUPERSEDED_REDS if superseded is None else superseded
-    named = set(superseded.get(slug, {}))
     out: dict[str, tuple[str, str]] = dict(candidates)
-    unowned = set()
+    unowned = []
     for route in routes:
         for name, owner in route.owners.items():
             if owner is None:
-                unowned.add(name)
+                unowned.append(name)
             else:
                 out[name] = owner
-    if unowned != named:
-        raise ValueError(
-            f"{slug}: unowned reds {sorted(unowned - named)}; named reds that are not "
-            f"unowned {sorted(named - unowned)}"
-        )
-    out.update(dict.fromkeys(sorted(unowned), (RED_OWNER, SUPERSEDED_READING)))
+    if unowned:
+        raise ValueError(f"unowned reds {sorted(unowned)}")
     return out
 
 
