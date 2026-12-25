@@ -420,7 +420,7 @@ def assert_floor_holds_for_the_contrast(result: Any) -> None:
         estimate = result[name]
         assert estimate.inference == FEW_CLUSTER_ESTIMAND_STATUS
         assert estimate.support.label == "experimental"
-        assert "X54" in estimate.support.evidence
+        assert "F28" in estimate.support.evidence
         assert estimate.reference_df == IN_SAMPLE_FLOOR - 2
         low, high = estimate.ci
         assert low < high

@@ -567,7 +567,7 @@ class TestFewClusterReasons:
             estimate = result.estimates[name]
             assert estimate.inference == "unmeasured_estimand_plugin"
             assert estimate.support.label == "experimental"
-            assert estimate.support.evidence == ("X54",)
+            assert estimate.support.evidence == ("F28",)
             assert result.estimand_floor_reasons[name] in UNMEASURED_REASONS
             assert estimate.std_error == pytest.approx(STORED[path][name], rel=1e-6)
             reason = estimate.support.reason

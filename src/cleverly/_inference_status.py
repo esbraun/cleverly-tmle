@@ -1757,7 +1757,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "few clusters"
             ),
             diagnostic_noun="unmeasured-estimate few-cluster interval",
-            reopened_by="X54",
+            reopened_by="F28",
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
@@ -1788,7 +1788,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "(few-cluster-point-estimands, few-cluster-longitudinal-designs, "
                 "few-cluster-longitudinal-msm and the two few-cluster-arm-means studies). A fit "
                 "outside "
-                f"every floor family takes the default floor of its kind ({floor_table()}). X54 "
+                f"every floor family takes the default floor of its kind ({floor_table()}). F28 "
                 "in docs/roadmap.md records the floors."
             ),
             assessment_note=(
@@ -1801,7 +1801,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "few clusters"
             ),
             diagnostic_noun="estimate-floor few-cluster interval",
-            reopened_by="X54",
+            reopened_by="F28",
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
