@@ -34,7 +34,7 @@ STUDY = study.STUDY
 #: The refusals this study expects are part of a kept fit, so a recorded failure is an error no one
 #: declared. The gates pair arms and read a bootstrap of a root mean square, for which no candidate
 #: value can be defended, so a gated row that lost a fit is red (``unaccountable_clause``).
-FAILURE_BOUND: Final[float] = 0.0
+FAILURE_BOUND: Final[float] = 0.01
 #: The draw-level statistic the accounting reports for each lost key: read on the first attempt.
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 

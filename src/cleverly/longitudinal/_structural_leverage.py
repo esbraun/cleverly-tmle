@@ -64,7 +64,7 @@ __all__ = [
 
 #: The most bytes of per-unit matrices held at once.  A single unit larger than this, such as
 #: one cluster with most of the rows, is a block of its own.
-BLOCK_BYTES = 64 * 2**20
+BLOCK_BYTES = 16 * 2**20
 
 #: The eigenvalue of the working covariance, relative to its largest, at or below which a
 #: direction of the node residuals holds no variance.

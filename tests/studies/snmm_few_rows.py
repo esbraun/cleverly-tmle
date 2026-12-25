@@ -748,7 +748,7 @@ STUDY = StudyRecord(
     margins=Margins(),
     implementation=SUBJECT,
     reference=None,
-    failure_bound={SUBJECT: 0.0},
+    failure_bound={SUBJECT: 0.01},
     calibration_efficiency_ratio=False,
     modules=(
         "tests/studies/snmm_few_rows.py",

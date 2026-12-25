@@ -337,7 +337,9 @@ keeps `reference_df=None` on every estimate, and no stratum count below 3 reache
 `cluster_reference_df`. A fit at `"few_cluster_plugin"` shows its interval, so each estimate
 takes the degrees of freedom of its own rows. A clustered `StructuralNestedMean` fit passes a record
 of the clusters that decide each estimate, and the stamp takes the smaller degrees of freedom or
-withholds that estimate (`ClusterReference.deciding_df`).
+withholds that estimate (`ClusterReference.deciding_df`). An unclustered fit stamps `deciding_df` from the
+same record, which also holds what withholds an estimate of a rare outcome. A derived estimate reads that
+record at its own gradient, never the statuses of its inputs.
 
 A coefficient of a projection or a
 working model carries the record itself (`ParameterEstimate.deciding`), on an unclustered fit too,

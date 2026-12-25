@@ -213,65 +213,74 @@ laws and the mutation controls that keep a nonzero witness for each.
 
 ### The leverage correction
 
-The [correction of projection coefficients](inference.md#leverage-of-a-projection-coefficient) extends this one
-to unequal weights and to a working covariance that differs over rows. At equal weights the two are
-the same root.
+This is the correction of [projection coefficients](inference.md#leverage-of-a-projection-coefficient)
+for a stack of node equations. Both are exact at any weights, under one working covariance.
 
 The equations are linear in $\psi$, so each unit pulls the fit toward itself and its fitted
 residual is too small by its own leverage. Where a coefficient rests on $K$ exchangeable rows, the
-sandwich is low by the factor $(K - 1)/K$, whatever $n$ is. Let $A_i$ stack $\bar w_i \tilde Z_{t,t}$ in
-row $t$, and let row $t$ of $D_i$ hold $\tilde Z_{j,t}$ in each block $j \ge t$, so that
-$G = E_n[A_i^\top D_i]$. The share of unit $i$ in the Jacobian, and the corrected curve, are
+sandwich is low by the factor $(K - 1)/K$, whatever $n$ is. Let $B_{t,i}$ be row $i$ of $\bar w_i \tilde Z_{t,t}$ and
+$r_i = (r_{1,i}, \ldots, r_{T,i})^\top$ the node residuals. The score of row $i$ at node $t$ is
+$B_{t,i}^\top r_{t,i}$.
+
+**The working model.** With the nuisances held fixed, $r_i$ has mean zero and one covariance $\Sigma$
+over the rows, and rows are independent. $\Sigma$ is any $T \times T$ matrix, so the residuals of two nodes
+may correlate. Write $L_i$ for the $T \times P$ matrix that stacks the node rows of the design with a
+column block for every node, so that the fitted residual is
+$\hat r_i = r_i - L_i (\hat\psi - \psi)$. Then
 
 $$
-M_i = \tfrac1n G^{-1} A_i^\top D_i, \qquad \sum_i M_i = I, \qquad
-\mathrm{IC}^*_{\psi,i} = (I - M_i)^{-1/2}\, \mathrm{IC}_{\psi,i} .
+\hat r_i = r_i - \tfrac1n L_i G^{-1} \sum_k A_k^\top r_k, \qquad
+\Omega_i = \mathrm{Var}(\hat r_i)
 $$
 
-**Derivation.** With the nuisances held fixed, $\hat\psi - \psi = n^{-1}\sum_k \mathrm{IC}_k$ holds
-exactly for the curves $\mathrm{IC}_k$ at the true residuals, and the fitted curve is
-$\widehat{\mathrm{IC}}_i = \mathrm{IC}_i - M_i \sum_k \mathrm{IC}_k$. If the units are independent with
-$\mathrm{Var}(\mathrm{IC}_i) = V_i$ and $V = \sum_i V_i$, then
+with $A_k$ the matrix whose row $t$ holds $B_{t,k}$ in block $t$. $\Omega_i$ is a known function of the
+design, the weights and $\Sigma$. The corrected score replaces $\hat r_i$ by $R_i \hat r_i$, where
 
 $$
-E[\widehat{\mathrm{IC}}_i \widehat{\mathrm{IC}}_i^\top] = V_i - V_i M_i^\top - M_i V_i + M_i V M_i^\top .
+R_i = (\Sigma\, \Omega_i^{-1})^{1/2} \quad\text{is the principal root, so that}\quad
+R_i \Omega_i R_i^\top = \Sigma .
 $$
 
-When $V_i = M_i V$ the right side is $(I - M_i)V_i$ with $M_i V = V M_i^\top$, and the correction makes the sum of
-squares exactly unbiased. That holds for one node with equal weights and homoskedastic residuals.
-With one binary treatment it is the HC2 variance of the slope. Every $M_i$ is $O(1/n)$ under average
-positivity, so the first-order limit theory is unchanged.
+**What is exact.** The expected square of the corrected score of row $i$ equals the variance of its true
+score, so the expected sum of squares of the corrected curve is the variance of $\hat\psi$. This holds
+under the working model for any weights, any number of nodes and any correlation between them. With one
+node and equal weights $R_i = (1 - h_i)^{-1/2}$ with the leverage $h_i$ of the row, and with one binary treatment the result
+is the HC2 variance of the slope. The code puts the pooled $\hat\Sigma$ of the fitted residuals in place of
+$\Sigma$. A scale of $\hat\Sigma$ cancels in $R_i$. Every $R_i - I$ is $O(1/n)$ under average positivity,
+so the first-order limit theory is unchanged.
 
 | case | what the correction does |
 | --- | --- |
-| several nodes | approximate. On the two-node designs with a thin later cell of the tests, the expected variance over the truth is within 0.01 of 1 for the estimates that rest on the thin cell, against 0.90 or less without it |
-| unequal weights | partial. A row's variance grows as the square of its weight and its information as the weight. On a thin cell of six rows with weights from 0.5 to 2, the ratio rises from 0.72 to 0.95, and the interval stays short. With lognormal weights in the [near-floor study](method-evidence/snmm-near-floor.md), the standard errors matched the spread and the intervals still covered 0.94 |
+| residuals whose covariance differs over rows, such as a binary outcome | approximate. $\Sigma$ is the pooled covariance |
 | levels and `ey_reference` | approximate. Their own terms, beside the curve of $\psi$, also read the fitted blips and are not corrected |
 | a data-adaptive learner | none for the learner's own error, which can lower coverage further on a thin cell |
 | repeated splits | each split's curve is corrected before the median rule |
 
-**Clusters.** The unit is the cluster: $M_g = \sum_{i \in g} M_i$, and every row of the cluster takes
-its matrix. The [clustered variance](inference.md#few-clusters) already divides the total of
+**Clusters.** The unit is the cluster. Its summed score $S_g$ has the working variance $V_g$ at the true
+residuals and $F_g$ at the fitted ones, both $P \times P$ matrices under the same $\Sigma$ with independent
+rows. Every row of the cluster takes the matrix $(V_g F_g^{-1})^{1/2}$, which makes the clustered sum of squares
+exact under that model. The root is taken in the space of the scores, so its size does not grow with the
+cluster. The [clustered variance](inference.md#few-clusters) already divides the total of
 cluster $g$ by one minus its share $s_g$ of the centring mass, so the corrected curve also takes the
 factor $(1 - s_g)\sqrt{J/(J-1)}$, which cancels that divisor. The mass is the weights on a weighted
 fit and the rows otherwise, and $J$ counts the clusters with positive mass. The re-centring of the clustered variance stays, and on unequal
 clusters it leaves a small upward term.
 
-Exactness by cluster needs $V_g = M_g V$, which correlation within clusters breaks. The error can then
+Correlation within clusters breaks that model. The error can then
 go either way: small when the thin rows are spread over clusters, and large when one cluster holds
 most of them. `result.structural_diagnostics.largest_share` near 1 marks that case.
 
-**The reference.** The correction repairs the variance and not the reference distribution. A
-continuous outcome already reads the [skew-widened $t$](inference.md) at the curve's degrees of
-freedom, and a clustered fit the reference of [Clusters](#clusters). An independent binary outcome
-reads a Student $t$ at the same degrees of freedom, floored at 5 (`curve_t_reference`). In a probe
-of 4,000 fits with six or more rows at the rare level, two coefficients that rest on those rows
-covered 0.90 with the first-order curve, 0.91 with the corrected curve and the normal reference, and
-0.93 with the $t$. So near the floor these intervals still cover too rarely. No study measures a
-binary outcome, and such a fit reads `experimental`.
+**The reference.** The correction repairs the variance and not the reference distribution. Where few rows
+decide an estimate, its variance has few degrees of freedom, and the estimate reads a Student $t$ sized by
+[those rows](#deciding-rows-and-clusters). A continuous outcome also reads the
+[skew-widened $t$](inference.md#small-sample-scale), at the smaller of the two degrees of freedom.
 
-The simultaneous band keeps a normal reference by default, for either outcome. Near the floor it can be
-narrower than the pointwise intervals. `band_reference="t"` gives each estimate its own $t$ there.
+**Rounding.** The curve of a blip intercept with a binary modifier is 0 by algebra on part of the rows, and
+rounding leaves values near $10^{-16}$ of the largest there. The degrees of freedom count the rows that
+carry a curve, so such values would make them depend on the order of the rows. The solve uses
+orthonormal columns within each node, and sets an entry to 0 when it is below $10^{-9}$ of the sum of the
+absolute terms that form it. Everywhere in the package a row counts only when its curve exceeds
+$10^{-12}$ of the largest ([small-sample scale](inference.md#small-sample-scale)).
 
 **One unit alone.** At an eigenvalue of 1 a single row or cluster identifies a direction of a blip,
 its residual there is 0 whatever the outcome, and the correction does not exist. The fit
@@ -279,30 +288,31 @@ its residual there is 0 whatever the outcome, and the correction does not exist.
 eigenvalue at each node. A status that withholds the interval keeps the first-order curve as its
 diagnostic, and the refusal does not apply to it.
 
-### Clusters
+### Deciding rows and clusters
 
-With `id=`, a fit can hold hundreds of clusters while a blip coefficient rests on the few that
-contain a rare treatment level. The variance of that coefficient then has few degrees of freedom,
-whatever the number of clusters in the fit. So each estimate counts the clusters that decide it.
+A fit can hold thousands of rows while a blip coefficient rests on the few that contain a rare treatment
+level, and with `id=` it can hold hundreds of clusters while a coefficient rests on a few of them. The variance of
+that coefficient then has few degrees of freedom, whatever the size of the fit. So each estimate counts the
+units that decide it. The unit is the cluster, and the row on data without clusters.
 
 Hold the nuisances fixed. The first-order curve of an estimate in row $i$ is $H_i^\top x_i$, where
 $x_i$ stacks the node residuals and the estimate's own term, and $H_i$ holds its weights on them.
-Let $\hat\Sigma$ be the pooled weighted second moment of $x_i$. Cluster $g$ then holds the share
+Let $\hat\Sigma$ be the pooled weighted second moment of $x_i$. Unit $g$ then holds the share
 
 $$
 p_g = \frac{\sum_{i \in g} H_i^\top \hat\Sigma H_i}{\sum_i H_i^\top \hat\Sigma H_i}
 $$
 
 of a working variance with independent rows. The degrees of freedom are those of the scaled $\chi^2$
-whose first two moments match the leverage-corrected cluster variance (Bell and McCaffrey, 2002):
+whose first two moments match the leverage-corrected variance (Bell and McCaffrey, 2002):
 
 $$
 d = \Bigl(\sum_g p_g^2 + \sum_{g \ne h} c_g c_h\Bigr)^{-1}, \qquad c_g = \frac{p_g^2}{1 - p_g}.
 $$
 
-$K_e = d + 1$ is the number of clusters that decide the estimate. $K$ equal shares give $K_e = K$.
+$K_e = d + 1$ is the number of units that decide the estimate. $K$ equal shares give $K_e = K$.
 The working variance sets the degrees of freedom only. The reported variance stays the
-cluster-robust one. The outcome enters through the pooled $\hat\Sigma$ alone, so one cluster's own
+robust one. The outcome enters through the pooled $\hat\Sigma$ alone, so one unit's own
 residual cannot move the count much.
 
 | $K_e$ | what the estimate reports |
@@ -311,13 +321,14 @@ residual cannot move the count much.
 | 3 or more, and rounding below 40 | a Student $t$ at $d$ degrees of freedom, or at the [degrees of freedom of the whole fit](inference.md#few-clusters) when those are fewer |
 | rounding to 40 or more | the reference of the whole fit |
 
-`ParameterEstimate.reference_df` holds the result. `result.contrast()` counts the clusters of the
-contrast itself, so the difference of two levels equals the regimen contrast in every number. A
-repeated fit takes the smallest degrees of freedom of its splits. A fit whose clusters all hold one
-row keeps the reference of the unclustered fit. The default simultaneous band is left out when any
-estimate in it reads a $t$ ([few clusters](inference.md#few-clusters)).
+`ParameterEstimate.reference_df` holds the result on a clustered fit and `deciding_df` on an unclustered one.
+`result.contrast()` counts the units of the contrast itself, so the difference of two levels equals the
+regimen contrast in every number. A repeated fit takes the smallest degrees of freedom of its splits. A fit
+whose clusters all hold one row is a fit without clusters. The default simultaneous band is left out when any
+estimate in it reads a $t$ ([few clusters](inference.md#few-clusters)), and `band_reference="t"` gives
+each estimate its own $t$.
 
-The [study of few deciding clusters](method-evidence/snmm-clustered-thin.md) gates this rule.
+The [study of few deciding clusters](method-evidence/snmm-clustered-thin.md) gates this rule on clusters.
 Estimates that about four to six of 150 to 250 clusters decide covered 0.951 to 0.955. At the
 reference of the whole fit the same estimates covered 0.851 to 0.899. Its gate is an exact 99%
 interval inside $[0.94, 0.97]$. The rule has four limits:
@@ -337,6 +348,52 @@ interval inside $[0.94, 0.97]$. The rule has four limits:
   `tests/unit/test_structural_deciding_clusters.py` it is within 3% with 6 thin rows of 400, and 5%
   high with 6 of 120.
 
+### Rare events and constant cells
+
+Take a binary outcome and a cell of 12 rows with no event. The blip fits the mean of the cell, the
+residuals there nearly vanish, and the variance leaves the cell out. The estimate is near the truth less
+often than its interval says: in simulations with a true risk of 0.05 to 0.14 in the cell, such intervals almost
+never covered. No correction of the variance can repair this, because the data hold no sign of the size of the
+error. So the estimate is withheld under two rules, and takes a label under a third. Let $v_i$ be the
+share of row $i$ in the estimate's working variance above, with $\sum_i v_i = 1$.
+
+| rule | statistic | consequence |
+| --- | --- | --- |
+| too few events | $e = \min_y \sum_{Y_i \ne y} v_i \big/ \sum_i v_i^2$, below 1/2 | no interval: `few_deciding_units_plugin` |
+| constant cells | the share $s$ of the working variance in *silent* rows, above 0.10 | the same |
+| constant cells | $s$ above 0.01 and at most 0.10 | `sparse_arm_plugin`: the interval is shown and experimental |
+
+$1 / \sum_i v_i^2$ is the number of equal rows that would carry the same variance. One row of another outcome
+value among $K$ equal deciding rows therefore gives $e = 1$ at every $K$. Under unequal weights several events
+can give $e < 1/2$, when a few heavy rows of one value carry the variance. On a continuous outcome $e$ falls below
+1/2 only where fewer than 3 rows decide the estimate.
+
+A row is silent at node $t$ when its design row, the features and their products with the coding, reads a
+direction that only rows of its outcome value read. A missing share $s$ shortens the standard error by $\sqrt{1 - s}$, so
+a nominal 95% interval covers 0.944 at $s = 0.05$ and 0.937 at $s = 0.10$. A lower cut would hide many average
+effects of rare outcomes that cover well.
+
+**The cost.** With several binary modifiers and a rare outcome an average effect over all rows can lose its
+interval. In 2,000 rows that happened to 17% of the fits with three modifiers and a risk of 0.02, and to 35% with two
+modifiers and a risk of 0.01. With weights of log SD 1 and 20 to 30 rows at the rare level, 9% to 40% of the
+estimates that rest on those rows were withheld. Fewer features or merged levels help.
+
+The intervals that remain cover too often on such laws, because the withheld fits are the ones far from the
+truth. Three inputs are known to pass both rules although their interval is too short, and
+`tests/unit/test_structural_few_rows.py` pins each:
+
+- **A continuous dose with few high doses and no event among them**, when events are common at the low
+  doses. The low doses add enough events for $e$ to pass. With 12 high doses near 1, the others 0 to 0.1, and a risk
+  that falls from 0.3 to 0.1, the shown intervals covered 0.89.
+- **A direction that a cell with no event and a cell of events alone read together**, neither one alone.
+- **An earlier node where the outcome varies but not after the later blips are removed**, such as $Y = A_2$ wherever
+  $A_1 = 1$. The later blip is withheld or labelled, and the earlier one can be shown.
+
+**The label for few rows.** With a binary outcome or unequal weights an estimate also takes `sparse_arm_plugin` when
+fewer than 24 rows decide it, or 40 in an in-sample fit. These are the floors of the
+[projection coefficients](inference.md#leverage-of-a-projection-coefficient). A continuous outcome with equal weights is exempt, because the studies measure
+it down to 6 rows.
+
 ## Status
 
 | fit | status | what the result reports |
@@ -346,8 +403,9 @@ interval inside $[0.94, 0.97]$. The rule has four limits:
 | `n_folds=1` and another learner | `adaptive_baseline_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
 | `weights_estimated=True` | `estimated_weight_plugin` | the plug-in interval with the weights held fixed, under the experimental label |
 | 3 to 19 clusters | `few_cluster_plugin` | the plug-in interval on a Student t reference with $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal cluster masses), under the experimental label, as for `LTMLE` |
+| few rows decide one estimate of a binary or weighted fit, or 1% to 10% of its variance lies in cells whose outcome never varies | `sparse_arm_plugin`, on that estimate | the same interval, under the experimental label |
 | fewer than 3 clusters | `no_cluster_variance_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
-| fewer than 3 clusters decide one estimate | `few_deciding_units_plugin`, on that estimate | its point estimate, and a diagnostic curve under `plugin_std_error`. The other estimates keep their intervals |
+| fewer than 3 clusters or rows decide one estimate, or their outcomes cannot show its variance ([rare events](#rare-events-and-constant-cells)) | `few_deciding_units_plugin`, on that estimate | its point estimate, and a diagnostic curve under `plugin_std_error`. The other estimates keep their intervals |
 
 The `influence_curve` status for a cross-fitted fit rests on Lewis and Syrgkanis (2021),
 supplement Theorem 8. It asks that each nuisance converge faster than $n^{-1/4}$ and that average
@@ -580,6 +638,10 @@ covariance is the mean cross-split covariance of the curves plus the between-spl
 divided by `n_splits` (Chernozhukov et al. 2018, Section 3.4). On a clustered fit the first part is the
 leveraged cluster matrix at the row weights ([unequal cluster sizes](inference.md#unequal-cluster-sizes)).
 
+An in-sample check with many contrasts rejects slightly too often in small samples: with seven contrasts of
+a binary outcome it rejected 0.062 to 0.068 at `n=1,000` and 0.055 at `n=4,000`, where the cross-fitted check rejected
+0.033 at `n=1,000`. An estimate whose interval is withheld cannot enter the check.
+
 One split leaves split noise out of
 the covariance. At two folds and `n=1,000` that check rejected a correct model in 18% of 1,000
 draws. With five splits it rejected in 2.2% of 500 draws. `tests/unit/test_structural_model_check.py`
@@ -785,7 +847,7 @@ The fit runs two phases one after the other, and its peak is the larger:
   and per column of the treatment means over the pairs $t \le j$), the widest history design a
   learner is handed, one row block of a GLM's design with its information matrix, the per-fold
   state of a cross-fit, one block of the leverage correction's per-unit matrices (at
-  most 64 MiB, or the largest cluster), and the record each earlier draw keeps;
+  most 16 MiB, or the largest cluster), and the record each earlier draw keeps;
 - **the band**: the multiplier draws of the simultaneous band, and the influence curves it
   covers (one per regimen mean, contrast and blip coefficient), beside the record of every draw. The
   draws run over the rows, or over the clusters of a clustered fit.
@@ -917,8 +979,9 @@ clusters do, and the tests below give the exact-law evidence.
 | W12 | with multiple partitions the key adds `split_source`, `outer_folds`, `repeats` and `units`. On `G42.repeated` the measured targets in drawn two-fold fits with 11 or 13 splits at n = 500 read `supported`. The difference of `01` from never, which no study scored, stays `experimental`. The row excludes 12 splits, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit with one partition keys a single split | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
 | W12 | at two to four folds each split needs a distinct partition. Swapping fold labels keeps the same partition. Seven clusters allow 11 distinct two-fold splits after redraws counted in `fold_redraws`. The tests cover two and four clusters, a spent pool, frozen copies, swapped labels, distinct seeds giving one partition and learner redraws. Repeated frozen seeds alone fail even at five folds | the distinct-split tests of `tests/unit/test_structural_repeats.py` |
 | W12 | eleven frozen copies of one five-fold partition keep its `G42.two_nodes` key. In this deterministic `GLM` test, the copies reproduce each estimate, standard error and label. In particular, the difference of `01` from never stays `experimental` | `test_frozen_copies_of_one_five_fold_split_are_that_split` in `tests/unit/test_structural_support.py` |
-| W13 | the leverage correction equals its definition with an independent matrix root. Over exact expectations, the corrected sum of squares is unbiased on a thin cell, by row and by cluster, and equals HC2 for one binary node. A weighted, unequally clustered fit equals a closed form that reads the weight shares. The controls drop the later node's leverage, transpose the share, use the row's share for the cluster's, keep the centring divisor, or read row shares on the weighted fit, and each fails | `tests/unit/test_structural_leverage.py` |
+| W13 | the leverage correction equals its definition with an independent matrix root. In the working model the expected variance equals the true one to rounding, at unequal weights, for one to three nodes with correlated residuals, by row and by cluster, and equals HC2 for one binary node. The algebraic zeros of a curve stay 0 with a calendar year as a feature. The controls drop the later node, the weights or the covariance between nodes, and each fails | `tests/unit/test_structural_leverage.py` |
 | W14 | the closed form of $d$ equals the two moments of the quadratic form, from explicit matrices. The count of every estimate equals a loop over the rows. The controls drop the cross-node covariance, the own term, the weights or the clusters, and each moves the count. A thin and a dense estimate of one fit read a $t$ and the unchanged normal interval, and `contrast()` equals the regimen contrast | `tests/unit/test_structural_deciding_clusters.py` |
+| W15 | the statuses of few rows and rare events: silent cells at the reference, the treated, one of three levels and dose 0, the events of heavy rows, the shares that show, label and withhold, derived estimates, repeated splits, loaded results and the three known misses. Controls that drop either rule or the features from the design fail | `tests/unit/test_structural_few_rows.py` |
 | M1 | dropping the adjustment for later blips fails W1 on S3 | `test_m1_dropping_the_later_blip_adjustment_misses_the_truth_by_its_limit` |
 | M2 | residualizing on the period state fails W5 | `test_m2_a_period_state_treatment_nuisance_misses_by_the_limit` |
 | M3 | a wrong reference level fails W1 on law K | `test_m3_the_wrong_reference_moves_the_level_blips_and_the_reference_mean` |

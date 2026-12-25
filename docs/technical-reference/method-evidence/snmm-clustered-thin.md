@@ -9,7 +9,7 @@ identifies the recorded run.
 This study checks the 95% intervals of {class}`~cleverly.longitudinal.StructuralNestedMean` with
 `id=` where a few clusters decide an estimate. A fit can hold 250 clusters while a blip coefficient
 rests on six of them. Each estimate reads a Student $t$ sized by
-[the clusters that decide it](../structural-dynamic-effects.md#clusters),
+[the clusters that decide it](../structural-dynamic-effects.md#deciding-rows-and-clusters),
 where fewer than 40 do. The study gates coverage tightly enough that the reference of all the fit's
 clusters fails on the same fits.
 
