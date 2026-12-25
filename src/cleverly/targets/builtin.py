@@ -220,7 +220,8 @@ _LEARNED_RULE_ID = Identification(
 )
 
 #: The value of the optimal rule (X11 (f)).  A fixed parameter, estimated by the TMLE of
-#: the learned-rule value with the same setting, so the point and interval are that fit's.
+#: the learned-rule value with the same setting, so the point and standard error are that fit's,
+#: and the interval adds the allowance for regret (:mod:`cleverly.inference.regret`).
 #: The source is van der Laan and Luedtke (2015), Section 7.2, last paragraph, with known g.
 #: Estimated g is the package's step from the decomposition of the error into the shipped
 #: learned-rule claim and the regret.  The compositions of X11 (f3) (weights, strata, an

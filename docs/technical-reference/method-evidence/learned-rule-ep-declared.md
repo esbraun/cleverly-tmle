@@ -4,8 +4,9 @@
 [allowance for the regret](../point-treatment-tmle.md#learned-rules) to the interval of the optimal
 value. On 100 new draws of each optimal cell at n = 2,000 the allowance averages 0.31 to 0.32
 standard errors ([paired
-readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)),
-which adds about 0.02 to a coverage of 0.947. It never lowers a coverage, and the gated cell stays
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
+By the normal approximation that adds about 0.02 to the recorded coverage of 0.947, which is at
+n = 16,000. It never lowers a coverage, and the gated cell stays
 below its ceiling of 0.98, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.

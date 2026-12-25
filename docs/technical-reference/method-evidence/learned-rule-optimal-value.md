@@ -142,9 +142,13 @@ The support row was declared before the run: one P12 row under the fold-evaluate
 qualifier `known_mechanism`. It needed the primary bias leg, coverage floor and SE sanity, every
 `interval_calibration` verdict and the `optimal_target_control` verdict to pass. They did, and the
 row `T46` was registered. It was later withdrawn, and every fit of the value of the optimal rule
-now reads experimental. The coverage above needs the fold rules to converge to the optimal rule.
-No diagnostic of the package can tell whether they do, and the target control below shows
-the interval failing when they do not.
+now reads experimental.
+
+Where effects are small the interval can miss more often than its level
+allows, and no number of the fit shows whether it does ([the
+label](../point-treatment-tmle.md#learned-rules)). The law above has clear effects. The coverage
+also needs the fold rules to converge to the optimal rule, and the target control below shows the
+interval failing when they do not.
 
 ### The regret
 

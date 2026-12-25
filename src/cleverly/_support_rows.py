@@ -1902,21 +1902,19 @@ def _t_rows() -> tuple[SupportRow, ...]:
     )
     # P1 (c): the learned-rule value when the EP curve sets each fold's rule
     # (``LearnedRule(loss="ep", modifiers=...)``), keyed ``rule_learner_ep``. The plan named these
-    # rows T49; the conditional-projection rows took T49 and T50 first. Two rows, for the
+    # rows T49; the conditional-projection rows took T49 and T50 first. One row, for the
     # fold-evaluated report on rows, because every declared verdict of ``learned-rule-ep``
     # passed: the primary bias leg, coverage floor and SE sanity at both laws, every
     # ``interval_calibration`` positive at n = 16,000, the shrunken-SE and noise controls, and the
-    # fold-locality control. The sizing reading admitted the rows (``T49_ADMITTED`` of
-    # ``tests/studies/learned_rule_ep_properties.py``), and every row carries its ``T49_LIMITS``
+    # fold-locality control. The sizing reading admitted the row (``T49_ADMITTED`` of
+    # ``tests/studies/learned_rule_ep_properties.py``), and the row carries its ``T49_LIMITS``
     # sentence. The support key holds neither the sieve nor the final learner. The registered
     # ``learned-rule-ep-declared`` study measured a declared fixed-size sieve and a declared
-    # final learner (P1 PR 1 part (v)): every gated cell passed, so both rows cite it, and any
-    # declared sieve or final learner reads supported (plan 8.5). Its optimal-value cell with
-    # the learner states no verdict, so ``ep_rule_condition`` of
-    # ``cleverly.interventions.learned`` labels that one fit experimental. Weights, clusters,
-    # fold targeting, repeats above 1, known regimes, a continuous outcome and an estimated g
-    # for the optimal value key other axes or qualifiers, and three or more arms, an
-    # intermediate and strata refuse. The numbers are the committed results
+    # final learner (P1 PR 1 part (v)): every gated cell passed, so the row cites it, and any
+    # declared sieve or final learner reads supported (plan 8.5). The optimal value has no row
+    # (X331). Weights, clusters, fold targeting, repeats above 1, known regimes and a continuous
+    # outcome key other axes or qualifiers, and three or more arms, an intermediate and strata
+    # refuse. The numbers are the committed results
     # (``tests/canonical/learned_rule_ep`` and ``tests/canonical/learned_rule_ep_declared``).
     ep_limits = [
         "The study measures LearnedRule(loss='ep', modifiers=Modifiers(['W1', 'W2'], ...)) with "

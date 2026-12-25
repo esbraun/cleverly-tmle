@@ -224,11 +224,11 @@ holding for every rule. Its range reaches further above the estimate than below 
 causes could also make another rule the best one. Its one-sided confidence limits add to each
 end of the range the sampling uncertainty of the estimate and of that shift.
 
-A [simulation study](../technical-reference/method-evidence/ovb-limit-default-level.md) covers them
-at the default `level=0.95` and at 0.975, when the treatment probabilities are known, as in a
-randomized trial, and the fit matches the one it measured. The upper limit held a little less often
-than it says there: in 93.4% of samples at 95%. In any other case the output labels the limits
-descriptive. The bound runs with every setting the fit takes, including a comparison with a fixed
+A [simulation study](../technical-reference/method-evidence/ovb-limit-default-level.md) measured
+them at the default `level=0.95` and at 0.975 with known treatment probabilities, before the
+interval had its added amount. The upper limit held a little less often than it says: in 93.4% of
+samples at 95%. The limits of this value always print as descriptive, because the value itself is
+experimental. The bound runs with every setting the fit takes, including a comparison with a fixed
 policy.
 
 When the treatment probabilities are estimated, `benchmark()` runs on this fit too. It reports the

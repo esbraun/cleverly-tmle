@@ -33,16 +33,19 @@ import numpy as np
 import pytest
 from scipy import integrate, stats
 from scipy.special import expit
+from sklearn.base import clone
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
 import cleverly
 from cleverly._summary._estimates import estimates_table
+from cleverly._support import OPTIMAL_RULE_REASON
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.inference import (
     RegretAllowance,
     Transform,
+    interval_reference,
     make_estimate,
     simultaneous_bands,
 )
@@ -241,10 +244,11 @@ class TestTheEstimateAgainstTheRegret:
         assert estimate == pytest.approx(truth, rel=0.15)
         _rejected(lambda: _assert_close(0.0, truth))
 
-    def test_a_learner_that_selects_is_far_too_low(self) -> None:
+    @pytest.mark.parametrize(("effect", "share"), [(0.05, 0.024), (0.1, 0.054), (0.2, 0.204)])
+    def test_a_learner_that_selects_is_far_too_low(self, effect: float, share: float) -> None:
         """The stated limit: BIC keeps a constant effect or drops it, and the folds agree."""
         rng = np.random.default_rng(332)
-        effect, n, folds = 0.1, 1000, 10
+        n, folds = 1000, 10
         fold = np.arange(n) % folds
         truth, estimate = [], []
         for _ in range(400):
@@ -257,7 +261,7 @@ class TestTheEstimateAgainstTheRegret:
                 fitted[v] = gap if gap**2 * kept.sum() / 4.0 > np.log(kept.sum()) else 0.0
             truth.append(effect * np.mean(fitted[:, 0] <= 0.0))
             estimate.append(regret_estimate(fold_spread(fitted), np.ones(n))[0])
-        assert 0.0 < np.mean(estimate) < 0.2 * np.mean(truth)
+        assert np.mean(estimate) / np.mean(truth) == pytest.approx(share, rel=0.5)
 
     @pytest.mark.parametrize(
         ("effect", "expected"),
@@ -701,6 +705,28 @@ class TestPropagation:
             restored.data, restored.nuisance, estimands=(TARGET,)
         )
         assert estimates[VALUE].regret == result[VALUE].regret
+        assert estimates[VALUE].support.label == "experimental"
+        assert estimates[VALUE].support.reason == OPTIMAL_RULE_REASON
+
+    def test_a_model_for_each_arm(self) -> None:
+        """``outcome_by_arm=True`` reads the effect of two models, refitted here by hand."""
+        result = _fit(outcome_by_arm=True)
+        data = result.data
+        design = np.asarray(data.covariates, dtype=float)
+        outcome, treated = np.asarray(data.outcome, dtype=float), np.asarray(data.treatment)
+        effects = []
+        for train, _ in result.nuisance.folds:
+            means = []
+            for arm in (0, 1):
+                rows = train[treated[train] == arm]
+                learner = clone(result.estimator.outcome_learner).fit(design[rows], outcome[rows])
+                means.append(learner.predict_proba(design)[:, 1])
+            effects.append(means[1] - means[0])
+        spread = _spread_of(result)
+        want = fold_spread(np.array(effects))
+        assert spread.mean == pytest.approx(want.mean, abs=1e-5)
+        assert spread.squares == pytest.approx(want.squares, abs=1e-5)
+        assert np.ptp(want.mean) > 0.05
 
     def test_weights_enter_the_average(self) -> None:
         frame = support.law_frame(400, 1).assign(w=lambda f: 1.0 + 3.0 * (f["W1"] > 0))
@@ -832,6 +858,22 @@ class TestTheBandAndTheLimits:
                 low, high = ours.bands[name]
                 assert low == today.bands[name][0]
                 assert high == pytest.approx(today.bands[name][1] + estimate.regret.above)
+
+    def test_the_band_stays_in_the_range(self) -> None:
+        level = _mean(0.93, RegretAllowance(0.0, 0.45, 0.3))
+        band = simultaneous_bands({VALUE: level}, n_replicates=200, random_state=0)
+        assert band.bands[VALUE][1] == 1.0
+
+    def test_a_moved_mover_contrast_keeps_the_allowance(self) -> None:
+        """An end moved off a MOVER contrast adds the amount once, whatever its standard error."""
+        ours, bare = _mover(), replace(_mover(), regret=None)
+        moved = {"level": 0.9, "sided": "one", "psi": 0.02, "std_error": 2.0 * ours.std_error}
+        with_it, without = (interval_reference(item, **moved) for item in (ours, bare))
+        assert ours.interval_scale == "mover" and ours.regret.above > 0.0
+        assert with_it.lower_half_width == pytest.approx(without.lower_half_width)
+        assert with_it.upper_half_width - without.upper_half_width == pytest.approx(
+            ours.regret.above
+        )
 
     @pytest.mark.parametrize("fit", ["contrast", "reversed"])
     @pytest.mark.parametrize("strength", [0.0, 0.05])

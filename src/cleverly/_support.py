@@ -2460,6 +2460,12 @@ OPTIMAL_RULE_REASON: Final = (
 )
 
 
+#: The names of the values beside the optimal rule in one fit, whose rules are fixed: they have no
+#: regret, so :data:`OPTIMAL_RULE_REASON` is not theirs.  The label is ``experimental`` all the
+#: same, because no registered row covers a fit of the family.
+_FIXED_RULE_VALUES: Final = ("ey_known_regime", "ey_natural_course")
+
+
 def stochastic_comparators(regimes: Sequence[Any]) -> bool:
     """Whether a known regime beside a learned rule is not a ``Static`` level or a known ``Rule``.
 
@@ -4507,7 +4513,11 @@ def _configuration_support(
     row = classification.row
     reasons: list[str] = []
     evidence: list[str] = []
-    if row is None and OPTIMAL_RULE_FAMILY in classification.key.family:
+    if (
+        row is None
+        and OPTIMAL_RULE_FAMILY in classification.key.family
+        and not (estimand or "").startswith(_FIXED_RULE_VALUES)
+    ):
         reasons.append(OPTIMAL_RULE_REASON)
     elif row is None:
         text = "No registered study covers this configuration."

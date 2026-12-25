@@ -177,7 +177,8 @@ TARGET_KIND: dict[str, str] = {
 
 #: The target that names the value of the optimal rule (X11 (f)).  A learned-rule fit reports
 #: it in place of ``ey_learned_rule`` when ``estimands=`` names it, and then reports nothing
-#: else.  The arithmetic is the learned-rule fit's, so the point and interval are equal.
+#: else.  The arithmetic is the learned-rule fit's, so the point and standard error are equal;
+#: the interval adds the allowance for regret (:mod:`cleverly.inference.regret`).
 OPTIMAL_RULE_TARGET = "ey_optimal_rule"
 
 #: What the reported value is when the fit targets the value of the optimal rule.  It is

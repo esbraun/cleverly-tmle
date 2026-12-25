@@ -2806,8 +2806,9 @@ share of rows on which a fold's rule could go either way
   normal around it, the mean of $\hat R$ is close to the mean regret
   (`tests/unit/test_optimal_rule_regret.py`, 1,600 simulated fits). At a row whose true effect is
   0 the regret is 0 and $\hat R$ has mean $.117 s$. A learner that selects variables gives folds
-  that agree with one another, so its $\hat R$ can be far too low: between 3% and 17% of the mean
-  regret in the same file, for a learner that keeps a constant effect only when BIC prefers it.
+  that agree with one another, so its $\hat R$ can be far too low. In the same file, a learner that
+  keeps a constant effect only when BIC prefers it gives about 2% of the mean regret at an effect of
+  .05 outcome standard deviations and 1,000 rows, 5% at .1 and 20% at .2.
   With 2 or 3 folds the spread is read from too few fits to be reliable, and it can run high or low.
 - *A rule that never uses the treatment.* Where every fold gives an effect of exactly 0, the row adds
   nothing to $\hat R$ and counts in $U$ as unsettled. A contrast with the comparator that every
@@ -2820,7 +2821,10 @@ share of rows on which a fold's rule could go either way
   the nulls from the tested null minus the upper allowance to the null plus the lower one, so it is
   1 when that range holds the estimate. A null outside the parameter's range has p-value 0.
 - *Functions of estimates.* A contrast, a ratio or a transform takes the allowance by its gradient
-  on the reported scale, and a negative slope swaps the ends. Strata, folds and splits average it
+  on the reported scale, and a negative slope swaps the ends. This is a first-order step. Odds bend
+  upward, so an odds ratio with the optimal value on top gains less than the full move of that value
+  would give: .50 for .63 at a value of .90, a comparator of .80 and an allowance of .02. Two inputs
+  that share one regret both add it, even where it would cancel. Strata, folds and splits average it
   with the weights of the estimate. A simultaneous band and the
   [omitted-variable limits](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
   add it once at the finished end.

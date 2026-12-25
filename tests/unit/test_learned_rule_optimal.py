@@ -49,7 +49,7 @@ from cleverly._support import OPTIMAL_RULE_REASON
 from cleverly._support_rows import point_row
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
-from cleverly.interventions import LearnedRule, Static
+from cleverly.interventions import LearnedRule, NaturalCourse, Static
 from cleverly.interventions.learned import (
     OPTIMAL_REPLAY_TARGET_KIND,
     OPTIMAL_RULE_TARGET,
@@ -645,6 +645,17 @@ class TestTheSupportKey:
             # A clustered fit adds a sentence on how few clusters it has.
             reason = optimal.estimates[OPTIMAL].support.reason
             assert reason.startswith(OPTIMAL_RULE_REASON), name
+
+    @pytest.mark.parametrize("beside", [Static(1), NaturalCourse()])
+    def test_the_value_beside_the_rule_does_not_take_its_reason(self, beside: Any) -> None:
+        """A fixed rule and the natural course have no regret, so the reason is not theirs."""
+        result = support.fit(estimands=[OPTIMAL_RULE_TARGET], interventions=[beside])
+        for name, estimate in result.estimates.items():
+            assert estimate.support.label == "experimental"
+            optimal = name.startswith(("ey_optimal_rule", "ate_optimal_rule"))
+            assert estimate.support.reason.startswith(OPTIMAL_RULE_REASON) == optimal, name
+        fixed = [e for name, e in result.estimates.items() if "optimal_rule" not in name]
+        assert len(fixed) == 1 and fixed[0].support.reason.startswith("No registered study")
 
     def test_a_row_for_the_family_would_change_the_label(
         self, monkeypatch: pytest.MonkeyPatch
