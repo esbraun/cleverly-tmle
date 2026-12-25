@@ -32,7 +32,7 @@ and it adds no column; :func:`scale_coverage_rows` reports the refusals in a dia
 and :func:`joint_coverage_rows` records them the same way for a fit on the default band.
 
 The package leaves an estimate out of its band when the cumulative bound leaves too much out of
-the estimate (status :data:`TRUNCATED`).  The rows then read the band over the whole declared
+the estimate (status :data:`TRUNCATED`).  Every row builder of this module then reads the band over the whole declared
 family from the same plug-in curves (:func:`plugin_family`), so a cell keeps one family over all
 its draws, as its rows of a single estimate keep ``plugin_interval``.
 
@@ -442,6 +442,11 @@ def plugin_family(result: Any, names: Sequence[str]) -> Any:
         ``result`` itself when no estimate of ``names`` has the status :data:`TRUNCATED`.  Else a
         copy whose estimates carry the plug-in status in its place, in every draw of the split,
         and whose band the fit's own estimator builds over them.
+
+    Notes
+    -----
+    The status has several causes (the bound ratio, a withheld level, a few dominant weights),
+    and each of them is read past.  A reader finds such a draw by the estimates' own status.
     """
     if not any(getattr(result[name], "inference", None) == TRUNCATED for name in names):
         return result
@@ -706,6 +711,7 @@ def scale_coverage_rows(
     order = [name for name in result if name in set(names)]
     if sorted(order) != sorted(names):
         raise AssertionError(f"the {label} fit reports {sorted(order)}, not {sorted(names)}")
+    result = plugin_family(result, order)
     estimates = {name: result[name] for name in order}
     refused = bool(out_of_range(estimates, options.band_scale))
     bands = result.simultaneous
@@ -1057,6 +1063,7 @@ def t_band_rows(
     """
     from scipy.stats import norm
 
+    result = plugin_family(result, names)
     estimates = {name: result[name] for name in names}
     fitted = result.simultaneous
     refused = refused_scale(result, estimates)
