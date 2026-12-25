@@ -20,9 +20,9 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 import numpy as np
 
@@ -106,6 +106,8 @@ WidthUnit = Literal[
 #: ``"continuation"``: the later hazards given an earlier node's history. ``"covariate"`` and
 #: ``"treatment"``: the other models of a parametric g-formula.
 Role = Literal["outcome", "hazard", "continuation", "covariate", "treatment"]
+#: A nuisance model of a point fit that reads covariates (:func:`uncounted_models`).
+ModelName = Literal["outcome", "treatment", "response", "intermediate"]
 
 _UNIT_WORDS: Final[dict[str, tuple[str, str]]] = {
     "rows": ("effective rows", "row"),
@@ -453,6 +455,50 @@ def design_columns(
     return _fitted(learner, design, treatment_columns, indicators)
 
 
+class _FittedModel(NamedTuple):
+    """One covariate model of a point fit: its name, its learner, and the design it reads."""
+
+    name: ModelName
+    learner: Any
+    columns: int
+    treatment: int
+    indicators: bool
+
+
+def _fitted_models(estimator: Any, data: Any, known_mechanism: bool) -> Iterator[_FittedModel]:
+    """The outcome, treatment, response and intermediate models that a point fit runs.
+
+    The last two fall back to the treatment learner. A declared treatment mechanism runs no
+    treatment model.
+    """
+    columns, treatment = _input_columns(
+        data, by_arm=bool(getattr(estimator, "outcome_by_arm", False))
+    )
+    indicators = bool(data.has_arms)
+    chosen = getattr(estimator, "outcome_learner", None)
+    yield _FittedModel("outcome", chosen, columns, treatment, indicators)
+    # Only the outcome model reads the intermediate variable.
+    covariates = columns - treatment - bool(data.has_intermediate)
+    if not known_mechanism:
+        # The treatment model alone reads the covariates that the design declares for it.
+        chosen = getattr(estimator, "treatment_learner", None)
+        yield _FittedModel("treatment", chosen, _mechanism_columns(data), 0, False)
+    # The models of a seen outcome and of the intermediate read the treatment beside the
+    # covariates; the model of a recorded treatment reads the covariates alone.
+    block = _input_columns(data, by_arm=False)[1]
+    others: tuple[tuple[ModelName, str, bool, int], ...] = (
+        ("response", "missingness_learner", data.has_missing_outcome, block),
+        ("response", "missingness_learner", data.has_missing_treatment, 0),
+        ("intermediate", "intermediate_learner", data.has_intermediate, block),
+    )
+    for name, attribute, runs, held in others:
+        if runs:
+            chosen = getattr(estimator, attribute, None)
+            if chosen is None:
+                chosen = getattr(estimator, "treatment_learner", None)
+            yield _FittedModel(name, chosen, covariates + held, held, indicators)
+
+
 def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) -> float | None:
     """The most covariate columns that a nuisance model of a point fit builds.
 
@@ -482,39 +528,46 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
         candidate. Infinite where the columns cannot be read, as behind a ``ColumnTransformer``
         or inside a class that ``cleverly`` does not know.
     """
-    columns, treatment = _input_columns(
-        data, by_arm=bool(getattr(estimator, "outcome_by_arm", False))
-    )
-    indicators = bool(data.has_arms)
     counts = [
-        _countable(
-            getattr(estimator, "outcome_learner", None), columns, treatment, indicators=indicators
-        )
+        _countable(model.learner, model.columns, model.treatment, indicators=model.indicators)
+        for model in _fitted_models(estimator, data, known_mechanism)
     ]
-    # Only the outcome model reads the intermediate variable.
-    covariates = columns - treatment - bool(data.has_intermediate)
-    if not known_mechanism:
-        # The treatment model alone reads the covariates that the design declares for it.
-        chosen = getattr(estimator, "treatment_learner", None)
-        counts.append(_countable(chosen, _mechanism_columns(data), 0))
-    # The models of a seen outcome and of the intermediate read the treatment beside the
-    # covariates; the model of a recorded treatment reads the covariates alone.
-    block = _input_columns(data, by_arm=False)[1]
-    for name, runs, held in (
-        ("missingness_learner", data.has_missing_outcome, block),
-        ("missingness_learner", data.has_missing_treatment, 0),
-        ("intermediate_learner", data.has_intermediate, block),
-    ):
-        if runs:
-            chosen = getattr(estimator, name, None)
-            if chosen is None:
-                chosen = getattr(estimator, "treatment_learner", None)
-            counts.append(_countable(chosen, covariates + held, held, indicators=indicators))
     return max((count for count in counts if count is not None), default=None)
 
 
-def arm_model_columns(estimator: Any, data: Any) -> float | None:
-    """:func:`fitted_columns` of a fit whose treatment has arms, and ``None`` for any other fit.
+def uncounted_models(
+    estimator: Any, data: Any, *, known_mechanism: bool = False
+) -> frozenset[ModelName]:
+    """The nuisance models of a point fit that hold a part with no column count.
+
+    Such a part is a tree, a forest, boosting, neighbors, a neural network or the default
+    library. A Super Learner has one when any of its candidates does. A search has one when every
+    setting that it tries does. A model whose columns cannot be read is not in the set:
+    :func:`fitted_columns` is infinite there.
+
+    Parameters
+    ----------
+    estimator : object
+        The point-treatment estimator. It is read and never modified.
+    data : CausalData
+        The prepared data.
+    known_mechanism : bool, default False
+        Whether the treatment mechanism is declared, so that no treatment model runs.
+
+    Returns
+    -------
+    frozenset of {"outcome", "treatment", "response", "intermediate"}
+        The names of those models.
+    """
+    return frozenset(
+        model.name
+        for model in _fitted_models(estimator, data, known_mechanism)
+        if _reading(model.learner, model.columns, model.treatment, indicators=model.indicators)[1]
+    )
+
+
+def arm_model_columns(estimator: Any, data: Any) -> tuple[float | None, frozenset[ModelName]]:
+    """:func:`fitted_columns` and :func:`uncounted_models` of a fit whose treatment has arms.
 
     Parameters
     ----------
@@ -525,18 +578,25 @@ def arm_model_columns(estimator: Any, data: Any) -> float | None:
 
     Returns
     -------
-    float or None
-        The count, which is defined for arms only. Infinite where it cannot be read.
+    columns : float or None
+        The count, which is defined for arms only and ``None`` for any other fit. Infinite where
+        it cannot be read.
+    uncounted : frozenset of {"outcome", "treatment", "response", "intermediate"}
+        The models with no count, empty for any other fit and beside a count that cannot be read.
     """
     from .data.known_mechanism import divides_by_declaration
 
     if not data.has_arms:
-        return None
+        return None, frozenset()
     try:
-        return fitted_columns(estimator, data, known_mechanism=divides_by_declaration(data))
+        known = divides_by_declaration(data)
+        return (
+            fitted_columns(estimator, data, known_mechanism=known),
+            uncounted_models(estimator, data, known_mechanism=known),
+        )
     except Exception:
         # A learner that cannot be read must not stop the fit, and is past every cap.
-        return math.inf
+        return math.inf, frozenset()
 
 
 #: The module of the neural networks of scikit-learn.
@@ -553,6 +613,13 @@ def _countable(
     model has its count where every step in front of it can be read. Everything else is infinite,
     so a class or a wrapper that this function does not know never passes for a narrow one.
     """
+    return _reading(learner, columns, treatment, indicators=indicators)[0]
+
+
+def _reading(
+    learner: Any, columns: int, treatment: int, *, indicators: bool = False
+) -> tuple[float | None, bool]:
+    """:func:`_countable` of ``learner``, and whether a part of it is known to have no count."""
     from sklearn.linear_model import LinearRegression
 
     from ._support import donsker
@@ -561,11 +628,11 @@ def _countable(
     steps, last = _unpiped(learner)
     if last is None or _without_columns(last):
         # The default library holds a lasso, which would fit whatever the steps build.
-        return math.inf if last is None and steps else None
+        return (math.inf if last is None and steps else None), True
     if type(last) is SuperLearner:
         candidates = (None,) if last.library is None else last.library
-        counts = [
-            _countable(
+        read = [
+            _reading(
                 _piped(steps, item[1] if isinstance(item, tuple) and len(item) == 2 else item),
                 columns,
                 treatment,
@@ -573,35 +640,39 @@ def _countable(
             )
             for item in candidates
         ]
-        return max((count for count in counts if count is not None), default=None)
+        return (
+            max((count for count, _ in read if count is not None), default=None),
+            any(uncounted for _, uncounted in read),
+        )
     if type(last).__module__.startswith(("sklearn.model_selection.", "sklearn.calibration")):
         # A search can set the steps of a pipeline, the order of a ``GLM`` or the activation of a
         # network, so only a scikit-learn linear model, whose settings add no column, is counted.
         inner = getattr(last, "estimator", None)
         if inner is None or (steps and type(inner).__module__.startswith(_NETWORKS)):
-            return math.inf
+            return math.inf, False
         count = _countable(_piped(steps, inner), columns, treatment, indicators=indicators)
         if count is None:
-            return None if _stays_without_columns(last, steps, columns, treatment) else math.inf
+            stays = _stays_without_columns(last, steps, columns, treatment)
+            return (None, True) if stays else (math.inf, False)
         fixed = type(inner).__module__.startswith("sklearn.linear_model.")
-        return count if fixed else math.inf
+        return (count if fixed else math.inf), False
     if not donsker(last):
         if not type(last).__module__.startswith("sklearn.linear_model.") or hasattr(
             last, "estimator"
         ):
-            return math.inf
+            return math.inf, False
         # Another linear model, such as one fitted by stochastic gradients, fits its input columns.
         last = LinearRegression()
     try:
         design = design_columns(_piped(steps, last), columns, treatment, indicators=indicators)
     except Exception:
         # A width that cannot be read is past every cap, as in :func:`design_width`.
-        return math.inf
+        return math.inf, False
     if design.lower_bound:
-        return math.inf
+        return math.inf, False
     # An expansion may drop the treatment's own column and keep its products, which then all
     # count. The columns that vary within a group are never fewer than the covariates' own.
-    return float(max(design.total - treatment, design.within_arm))
+    return float(max(design.total - treatment, design.within_arm)), False
 
 
 def _stays_without_columns(search: Any, steps: list[Any], columns: int, treatment: int) -> bool:
@@ -755,6 +826,8 @@ def _fitted(
                 if type(step) is StandardScaler:
                     scaled = True
                     continue
+                if _returns_its_input(step):
+                    continue
                 if transformed or (scaled and type(step) is PolynomialFeatures):
                     step = _spanning(step, transformed)
                 design, treatment = _expanded(step, design, treatment, indicators, transformed)
@@ -814,6 +887,13 @@ def _full_polynomial(design: DesignColumns, treatment: int, order: int) -> Desig
         design.treatment_products or _crosses(design, treatment, order),
         design.lower_bound,
     )
+
+
+def _returns_its_input(step: Any) -> bool:
+    """Whether a step is a ``PolynomialFeatures`` of degree one with no constant column."""
+    from sklearn.preprocessing import PolynomialFeatures
+
+    return type(step) is PolynomialFeatures and not step.include_bias and step.degree in (1, (1, 1))
 
 
 def _spanning(step: Any, transformed: bool) -> Any:

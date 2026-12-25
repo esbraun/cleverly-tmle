@@ -5217,11 +5217,12 @@ class TMLE:
                     ),
                 ),
             }
+        columns, uncounted = arm_model_columns(self, data)
         result = TMLEResult(
             estimates=estimates,
             repeats=tuple(repeats),
             data=data,
-            config=replace(config, fitted_columns=arm_model_columns(self, data)),
+            config=replace(config, fitted_columns=columns, uncounted_models=uncounted),
             estimator=self,
             fitted_method=self._assessment_method,
             solved_corrections=self._uses_corrections(),

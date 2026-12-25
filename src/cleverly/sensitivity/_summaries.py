@@ -304,6 +304,7 @@ def _limit_notes(
     note here.
     """
     from ..validation._interpretation import (
+        CROWDING_CLAUSES,
         LIMIT_NARROW,
         WIDTH_CLAUSES,
         level_texts,
@@ -346,6 +347,15 @@ def _limit_notes(
                 "limits_descriptive_width",
                 TEXTS["limits_descriptive_width"].format(
                     what=what, cause=WIDTH_CLAUSES[causes.width].format(narrow=LIMIT_NARROW)
+                ),
+            )
+        )
+    if causes.crowding is not None and (beside is None or beside.crowding is None):
+        notes.append(
+            note(
+                "limits_descriptive_crowding",
+                TEXTS["limits_descriptive_crowding"].format(
+                    what=what, cause=CROWDING_CLAUSES[causes.crowding]
                 ),
             )
         )

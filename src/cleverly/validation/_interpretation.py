@@ -236,6 +236,11 @@ class FitConfiguration:
         when the fit ran. Infinite where they cannot be read. ``None`` where every learner is
         known to build none, such as a tree, and on a fit other than a point treatment with arms.
         A record of the fit until a row caps it.
+    uncounted_models : frozenset of str
+        The nuisance models that hold a part with no column count, such as a tree or the default
+        library (:func:`cleverly._design_width.uncounted_models`), as read when the fit ran. Of
+        ``"outcome"``, ``"treatment"``, ``"response"`` and ``"intermediate"``. Empty on a fit
+        other than a point treatment with arms.
     min_event_count : int or None
         The smallest count of events, or of non-events, in any arm. ``None`` for a
         continuous outcome.
@@ -380,6 +385,7 @@ class FitConfiguration:
     observed_share: float | None = None
     ratio_route: str | None = None
     fitted_columns: float | None = None
+    uncounted_models: frozenset[str] = frozenset()
 
 
 def event_count(data: Any) -> int | None:
@@ -521,8 +527,11 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         intermediate_learner = learner_fingerprint(chosen, n)
     scheme = getattr(estimator, "targeting_scheme", None)
     # The fit's own record. A learner changed since then changes no prediction of the fit.
-    recorded = getattr(getattr(result, "config", None), "fitted_columns", "unread")
-    columns = arm_model_columns(estimator, data) if isinstance(recorded, str) else recorded
+    config = getattr(result, "config", None)
+    columns = getattr(config, "fitted_columns", "unread")
+    uncounted = getattr(config, "uncounted_models", "unread")
+    if isinstance(columns, str) or isinstance(uncounted, str):
+        columns, uncounted = arm_model_columns(estimator, data)
     return FitConfiguration(
         method=method_axis(estimator),
         estimand_kind=str(getattr(estimate, "name", estimand)),
@@ -549,6 +558,7 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         procedure=", ".join(point_settings(result)) or None,
         target=declared_target(result, estimand),
         fitted_columns=columns,
+        uncounted_models=frozenset(uncounted),
     )
 
 
@@ -1182,6 +1192,22 @@ def _columns_squared_per_row(fit: FitConfiguration) -> float:
     return (fit.fitted_columns or 0.0) ** 2 / max(1, fit.n)
 
 
+def _in_order(models: Iterable[str]) -> list[str]:
+    """Nuisance models in the order in which their cause is named."""
+    order = ("treatment", "intermediate", "outcome", "response")
+    return sorted(models, key=order.index)
+
+
+def _named_uncounted(scope: CalibrationScope, fit: FitConfiguration) -> list[str]:
+    """The models of ``fit`` with no column count for which ``scope`` asks for one."""
+    return _in_order((scope.counted_models or frozenset()) & fit.uncounted_models)
+
+
+def _models(names: list[str]) -> str:
+    """Such as ``"treatment model"`` or ``"treatment and intermediate models"``."""
+    return f"{_joined(names)} model{'s' if len(names) > 1 else ''}"
+
+
 def _joined(parts: list[str]) -> str:
     if len(parts) <= 1:
         return "".join(parts)
@@ -1295,8 +1321,13 @@ class CalibrationScope:
     columns_squared_per_row_max : float or None
         The largest covered square of the columns that a nuisance model builds
         (:attr:`FitConfiguration.fitted_columns`) over ``n``. The same bias follows these
-        columns, so ten covariates with all their products are as wide as 65 covariates. A fit
-        with no such count answers to the covariate caps alone.
+        columns, so ten covariates with all their products are as wide as 65 covariates. A model
+        with no such count passes this cap, so ``counted_models`` names those that need one.
+    counted_models : frozenset of str or None
+        The nuisance models that must have a column count (:attr:`FitConfiguration.uncounted_models`
+        names those without one). They are the models whose error the interval carries beyond a
+        product of two errors, in a direction that can lose coverage. For any other model a
+        learner with no count is covered. ``None`` where the row caps no columns.
     min_event_count_min : int or None
         The smallest covered event count, for a binary or event outcome.
     clusters_min : int or None
@@ -1367,6 +1398,7 @@ class CalibrationScope:
     covariates_per_row_max: float | None = None
     covariates_squared_per_row_max: float | None = None
     columns_squared_per_row_max: float | None = None
+    counted_models: frozenset[str] | None = None
     min_event_count_min: int | None = None
     clusters_min: int | None = None
     placebo_draws: frozenset[str] | None = None
@@ -1409,6 +1441,7 @@ class CalibrationScope:
             "targeting_schemes",
             "tilts",
             "levels",
+            "counted_models",
         ):
             object.__setattr__(self, name, _frozen(getattr(self, name)))
         if self.levels is not None and not self.levels:
@@ -1489,6 +1522,9 @@ class CalibrationScope:
             _columns_squared_per_row(fit), self.columns_squared_per_row_max
         ):
             found.append(f"squared fitted columns per row {_columns_squared_per_row(fit):.4g}")
+        flexible = _named_uncounted(self, fit)
+        if flexible:
+            found.append(f"no column count for the {_models(flexible)}")
         if self.min_event_count_min is not None and (
             fit.min_event_count is None or fit.min_event_count < self.min_event_count_min
         ):
@@ -1623,6 +1659,8 @@ class CalibrationScope:
             parts.append(
                 f"squared fitted columns per row <= {self.columns_squared_per_row_max:.4g}"
             )
+        if self.counted_models:
+            parts.append(f"a column count for the {_models(_in_order(self.counted_models))}")
         if self.causes is not None:
             parts.append(f"causes {sorted(self.causes)}")
         for label, bounds in (
@@ -3084,6 +3122,26 @@ _SG_COLUMNS: Final[dict[str, float | None]] = {
 }
 
 
+def _bound_models(*, held: bool = False) -> frozenset[str]:
+    """The models that an omitted-variable bound needs a column count for.
+
+    With cross-fitting ``nu**2`` is low by the squared error of the representer, which pulls both
+    ends toward the estimate. The representer holds the treatment model, and the model of the
+    intermediate where one is ``held``. The squared error of the outcome model raises
+    ``sigma**2`` and pushes the ends out.
+    """
+    return frozenset({"treatment", "intermediate"} if held else {"treatment"})
+
+
+def _uncounted_clause(models: Iterable[str]) -> str:
+    """The sentence of a row that leaves out a learner with no column count."""
+    names = " or ".join(_in_order(models))
+    return (
+        f"{'An' if names[0] in 'aeiou' else 'A'} {names} model with no column count, such as a "
+        "tree, a forest, boosting, a network or the default library, is not covered."
+    )
+
+
 def _sg_scope(**axes: Any) -> CalibrationScope:
     return CalibrationScope(
         weighted=frozenset({False}),
@@ -3122,6 +3180,9 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                     # reads an estimate over its standard error, and that ratio has no such drift.
                     covariates_squared_per_row_max=2**2 / 2000,
                     columns_squared_per_row_max=_SG_COLUMNS[cell],
+                    counted_models=(
+                        None if _SG_COLUMNS[cell] is None else _bound_models(held=cell == "O2")
+                    ),
                     strength_max=_OVB_STRENGTH,
                     levels=frozenset(_OVB_LOWEST[rule]),
                 ),
@@ -3437,6 +3498,13 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
     rows: list[VerdictEvidence] = []
     for rule, (kinds, family, _outcome, folds, known, events, fit, cells) in _LR_OVB_CELLS.items():
         covariates = 3 if family == "gaussian" else 2
+        # The regret of the learned rule against the optimal one is of the order of the squared
+        # error of the outcome model, and the study declares the treatment mechanism.
+        counted = (
+            frozenset({"outcome"})
+            if "optimal" in rule
+            else _bound_models(held="intermediate" in rule)
+        )
         rows.append(
             VerdictEvidence(
                 instrument="ovb_limit",
@@ -3465,6 +3533,7 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                     )
                     ** 2
                     / 2000,
+                    counted_models=counted,
                     min_event_count_min=events,
                     # Each cell ran the plug-in rule, unweighted, under pooled targeting.
                     rule_learners=frozenset({"plug_in"}),
@@ -3479,8 +3548,10 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                     f"{_ovb_coverage(rule)} on {fit}, with logistic nuisances on a binary "
                     "treatment at n = 2,000, at cf_y 0.03, cf_d 0.03 and at cf_y 0.3, cf_d 0.2. "
                     "Another confounder no stronger than the second is licensed on the pointwise "
-                    "theory and was not measured. Another nuisance learner is covered under the "
-                    "rate condition, which no cell measured."
+                    "theory and was not measured. Another "
+                    + ("linear or logistic" if "optimal" in rule else "outcome")
+                    + " model is covered under the rate condition, which no cell measured. "
+                    + _uncounted_clause(counted)
                     + (
                         " The value of the optimal rule also needs the rule to converge under a "
                         "margin condition."
@@ -3622,6 +3693,7 @@ def _plain_rows() -> tuple[VerdictEvidence, ...]:
                     n_min=2000,
                     covariates_squared_per_row_max=_PLAIN_WIDTH,
                     columns_squared_per_row_max=_PLAIN_WIDTH,
+                    counted_models=_bound_models(),
                     min_event_count_min=events,
                     procedures=frozenset({None}),
                     targets=frozenset({None}),
@@ -3640,9 +3712,9 @@ def _plain_rows() -> tuple[VerdictEvidence, ...]:
                     "the pointwise theory and was not measured; another level or a stronger "
                     "confounder is not covered. "
                     + (
-                        "A penalized model within the column cap, and a learner that is not "
-                        "linear, such as a tree, are covered under the rate condition, which no "
-                        "cell measured"
+                        "A penalized model within the column cap, and an outcome model that is "
+                        "not linear, such as a tree, are covered under the rate condition, which "
+                        f"no cell measured. {_uncounted_clause(_bound_models())[:-1]}"
                         if crossed
                         else "Another learner in the Donsker classes is covered under the rate "
                         "condition, which no cell measured"
@@ -3700,6 +3772,7 @@ def _plugin_rows() -> tuple[VerdictEvidence, ...]:
                 covariates_per_row_max=0.004,
                 covariates_squared_per_row_max=0.016,
                 columns_squared_per_row_max=0.016,
+                counted_models=_bound_models(),
                 procedures=frozenset({None}),
                 targets=frozenset({None}),
                 weighted=frozenset({False}),
@@ -3717,7 +3790,8 @@ def _plugin_rows() -> tuple[VerdictEvidence, ...]:
                 "LogisticRegression treatment model, with and without a ridge penalty, in 5 "
                 "folds with 4 covariates at n = 1,000, at cf_y 0.5, cf_d 0.5. A weaker "
                 "confounder is licensed on the pointwise theory and was not measured; another "
-                "level or a stronger confounder is not covered, and another law is not covered."
+                "level or a stronger confounder is not covered, and another law is not covered. "
+                + _uncounted_clause(_bound_models())
                 + _FIXED_STRENGTHS
             ),
             studies=(
@@ -3892,6 +3966,9 @@ def _tilt_rows() -> tuple[VerdictEvidence, ...]:
                 covariates_per_row_max=2 / 1000,
                 covariates_squared_per_row_max=2**2 / 1000,
                 columns_squared_per_row_max=5**2 / 1000,
+                # The remainder squares the error of the outcome model alone. The other two
+                # models enter it through products.
+                counted_models=frozenset({"outcome"}),
                 tilts=frozenset(map(float, _TILT_GAMMAS)),
                 levels=frozenset({_TILT_LEVEL}),
             ),
@@ -3902,10 +3979,14 @@ def _tilt_rows() -> tuple[VerdictEvidence, ...]:
                 "nuisances. The values between them rest on the pointwise theory, were not "
                 "measured, and are covered only when the estimate itself is supported. A gamma "
                 "below -1 or above 2, or another confidence level, is not covered. Another "
-                "learner"
-                + (" in the Donsker classes" if folds[rule] == "off" else "")
-                + " is covered under the rate condition, which no cell "
-                "measured. Another law or composition is not covered, and the tilted parameter "
+                + (
+                    "learner in the Donsker classes is covered under the rate condition, which no "
+                    "cell measured."
+                    if folds[rule] == "off"
+                    else "treatment or response model is covered under the rate condition, which "
+                    f"no cell measured. {_uncounted_clause({'outcome'})}"
+                )
+                + " Another law or composition is not covered, and the tilted parameter "
                 f"is not doubly robust in the outcome regression. {_crowding(2, 1000)}"
             ),
             studies=(
@@ -4305,18 +4386,33 @@ LIMIT_NARROW: Final = (
 
 
 #: How a fit is too crowded for the study of its tilt: more covariates for its rows, or a model with
-#: more columns for them, than the study ran, or a model whose columns cannot be counted.
-Crowding = Literal["covariates", "columns", "uncounted"]
+#: more columns for them, than the study ran, or a model whose columns cannot be read. The
+#: ``flexible_*`` kinds are a model that has no column count where the row asks for one.
+Crowding = Literal[
+    "covariates",
+    "flexible_treatment",
+    "flexible_intermediate",
+    "flexible_outcome",
+    "columns",
+    "uncounted",
+]
+_FLEXIBLE: Final = (
+    "the {model} model has no column count to check, as with a tree, a forest, boosting or the "
+    "default library"
+)
+_FLEXIBLE_KINDS: Final[Mapping[str, Crowding]] = {
+    "treatment": "flexible_treatment",
+    "intermediate": "flexible_intermediate",
+    "outcome": "flexible_outcome",
+}
 #: The same, as the clause that a summary note and an assessment row print.
 CROWDING_CLAUSES: Final[Mapping[Crowding, str]] = {
     "covariates": "the fit has more covariates for its rows than the study ran",
-    "columns": (
-        "the outcome, treatment or response model builds more columns for its rows than the "
-        "study ran"
-    ),
+    **{kind: _FLEXIBLE.format(model=model) for model, kind in _FLEXIBLE_KINDS.items()},
+    "columns": "a nuisance model builds more columns for its rows than the study ran",
     "uncounted": (
-        "the columns that the outcome, treatment or response model builds could not be counted, "
-        "and the study ran few for its rows"
+        "the columns that a nuisance model builds could not be counted, and the study ran few "
+        "for its rows"
     ),
 }
 
@@ -4375,7 +4471,9 @@ def without_columns(fit: FitConfiguration, width: WidthFault | None) -> FitConfi
     FitConfiguration
         The configuration to ask the registry about.
     """
-    return fit if width is None else replace(fit, fitted_columns=None)
+    if width is None:
+        return fit
+    return replace(fit, fitted_columns=None, uncounted_models=frozenset())
 
 
 def tilt_width(support: Any) -> WidthFault | None:
@@ -4458,7 +4556,7 @@ class TiltCauses:
     width : {"wide", "unread"} or None
         Why the fit's outcome model withdraws every interval: ``"wide"`` for one past the
         width limit and ``"unread"`` for one that could not be checked.
-    crowding : {"covariates", "columns", "uncounted"} or None
+    crowding : str or None
         Why the fit is too crowded for its rows (:data:`CROWDING_CLAUSES`), which withdraws every
         interval. ``None`` beside a ``width``, which already says that a model has too many
         columns, unless the covariates themselves are too many.
@@ -4486,7 +4584,7 @@ class StudiedTilts:
     width : {"wide", "unread"} or None
         How the estimate's support label states an in-sample outcome model that is past the
         width limit or could not be checked, or ``None`` when it states neither.
-    crowding : {"covariates", "columns", "uncounted"} or None
+    crowding : str or None
         How the fit is more crowded than the study's cells, or ``None`` when it is not.
     """
 
@@ -4560,12 +4658,15 @@ class StudiedTilts:
 
 
 def _crowding_fault(scope: CalibrationScope, fit: FitConfiguration) -> Crowding | None:
-    """How ``fit`` passes the caps of ``scope`` on its covariates and its models' columns."""
+    """How ``fit`` passes the limits of ``scope`` on its covariates and its models' columns."""
     ratio, squared = scope.covariates_per_row_max, scope.covariates_squared_per_row_max
     if (ratio is not None and fit.covariates_per_row > ratio) or (
         squared is not None and exceeds_studied(_covariates_squared_per_row(fit), squared)
     ):
         return "covariates"
+    flexible = _named_uncounted(scope, fit)
+    if flexible:
+        return _FLEXIBLE_KINDS[flexible[0]]
     columns = scope.columns_squared_per_row_max
     if columns is None or not exceeds_studied(_columns_squared_per_row(fit), columns):
         return None
@@ -4604,6 +4705,7 @@ def studied_tilts(
             level=fit.level if levels is None else min(levels),
             covariates_per_row=0.0,
             fitted_columns=None,
+            uncounted_models=frozenset(),
         )
         if row.scope.covers(covered):
             return StudiedTilts(
@@ -4653,6 +4755,9 @@ class LimitCauses:
         beside a ``width``, which is why that estimate is not supported.
     configuration : bool
         Whether no study covers this kind of fit, whatever its level and strength.
+    crowding : str or None
+        How an omitted-variable bound is too crowded for its row (:data:`CROWDING_CLAUSES`).
+        ``None`` beside a ``width``, unless the covariates themselves are too many.
     """
 
     levels: tuple[float, ...] | None = None
@@ -4660,6 +4765,7 @@ class LimitCauses:
     width: WidthFault | None = None
     estimate: bool = False
     configuration: bool = False
+    crowding: Crowding | None = None
 
 
 def limit_kind_text(instrument: str, levels: Iterable[float], beside: Iterable[float] = ()) -> str:
@@ -4718,6 +4824,8 @@ def limit_cause_clauses(causes: LimitCauses, instrument: str, level: float) -> l
             )
     if causes.width is not None:
         clauses.append(WIDTH_CLAUSES[causes.width].format(narrow=LIMIT_NARROW))
+    if causes.crowding is not None:
+        clauses.append(CROWDING_CLAUSES[causes.crowding])
     if causes.estimate:
         clauses.append(
             "the estimate that these limits adjust is experimental, and a limit cannot read "
@@ -4736,9 +4844,10 @@ def limit_causes(
 ) -> LimitCauses:
     """Every reason why the limits of ``fit`` are not licensed.
 
-    The level and the strength are judged against the row that covers the fit on every other
-    axis. At most one row of a rule does: the rows of one rule are disjoint on a categorical
-    axis (``tests/unit/test_sensitivity_limit_causes.py`` holds that).
+    The level, the strength and, for an omitted-variable bound, the crowding are judged against
+    the row that covers the fit on every other axis. At most one row of a rule does: the rows of
+    one rule are disjoint on a categorical axis (``tests/unit/test_sensitivity_limit_causes.py``
+    holds that).
 
     Parameters
     ----------
@@ -4761,7 +4870,7 @@ def limit_causes(
         if row.instrument != instrument or row.rule != rule or row.rung not in ("L2", "L3"):
             continue
         levels, strongest = row.scope.levels, row.scope.strength_max
-        covered = fit
+        covered, crowding = fit, None
         if fit is not None:
             covered = replace(
                 fit,
@@ -4769,6 +4878,15 @@ def limit_causes(
                 strength=fit.strength if strongest is None else strongest,
             )
             covered = without_columns(covered, width)
+            # The other instruments carry no such bias, so a crowded fit is another kind of fit.
+            if instrument == "ovb_limit":
+                crowding = _crowding_fault(row.scope, covered)
+                covered = replace(
+                    covered,
+                    covariates_per_row=0.0,
+                    fitted_columns=None,
+                    uncounted_models=frozenset(),
+                )
         if not row.scope.covers(covered):
             continue
         return LimitCauses(
@@ -4790,6 +4908,7 @@ def limit_causes(
             estimate=(
                 not supported and width is None and not _CAPPED_FEATURES.isdisjoint(rule.split("+"))
             ),
+            crowding=crowding,
         )
     return LimitCauses(width=width, configuration=True)
 
@@ -5015,6 +5134,9 @@ def plain_scope(scope: CalibrationScope) -> str:
         parts.append(f"{scope.n_min:,} rows or more")
     if scope.n_max is not None:
         parts.append(f"{scope.n_max:,} rows or fewer")
+    if scope.counted_models:
+        counted = _models(_in_order(scope.counted_models))
+        parts.append(f"a column count for the {counted}")
     if scope.tilts is not None:
         texts = distinct_texts(scope.tilts)
         parts.append(f"a gamma from {texts[min(scope.tilts)]} to {texts[max(scope.tilts)]}")
@@ -5149,6 +5271,9 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
             if fit.fitted_columns == float("inf")
             else "a model with more columns for this number of rows than studied"
         )
+    flexible = _named_uncounted(scope, fit)
+    if flexible:
+        found.append(f"no column count for the {_models(flexible)}, as with a tree")
     if scope.min_event_count_min is not None and (
         fit.min_event_count is None or fit.min_event_count < scope.min_event_count_min
     ):

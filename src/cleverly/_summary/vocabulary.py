@@ -4623,6 +4623,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "limits_descriptive_gamma": "warning",
         "limits_descriptive_level": "warning",
         "limits_descriptive_width": "warning",
+        "limits_descriptive_crowding": "warning",
         "limits_descriptive_strength": "warning",
         "tilt_descriptive_gamma": "warning",
         "tilt_descriptive_between": "warning",
@@ -5023,6 +5024,10 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive_width": (
             "No validation study licenses the {what}: {cause}, so read it as descriptive."
         ),
+        "limits_descriptive_crowding": (
+            "No validation study licenses the {what}: {cause}. This can make these limits too "
+            "short, so read them as descriptive."
+        ),
         "limits_descriptive_strength": (
             "No validation study licenses the {what}: the study of this kind of fit measured "
             "no bias multiplier, which combines rho, cf_y and cf_d, above {measured}, so read "
@@ -5050,7 +5055,8 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "tilt_descriptive_crowding": (
             "No validation study licenses the interval off a gamma of zero for {names}: {cause}. "
-            "The bias of a tilted interval grows with them, so read those rows as descriptive."
+            "This can add a bias that a tilted interval leaves out, so read those rows as "
+            "descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "
