@@ -410,12 +410,12 @@ def test_a_fold_evaluated_known_score_effect_weighs_folds_by_the_arm() -> None:
     on the declared propensity's mass. Fold weights read off that mass miss the totals."""
     rng = np.random.default_rng(12)
     g = np.repeat(np.arange(24), 20)
-    a = np.concatenate(
-        [rng.permutation(np.r_[np.ones(8, int), np.zeros(12, int)]) for _ in range(24)]
-    )
-    x = rng.normal(size=g.size) + 0.8 * rng.normal(size=24)[g]
-    y = rng.binomial(1, special.expit(-0.2 + 0.5 * a + 0.6 * x))
+    # Every cluster holds the same covariate values, so its declared mass is the same, as a
+    # fold-evaluated fit needs. The treated rows still differ by cluster and by fold.
+    x = np.concatenate([rng.permutation(np.linspace(-1.9, 1.9, 20)) for _ in range(24)])
     one = special.expit(-0.4 + 0.5 * x)
+    a = rng.binomial(1, one)
+    y = rng.binomial(1, special.expit(-0.2 + 0.5 * a + 0.6 * x + 0.5 * rng.normal(size=24)[g]))
     frame = pd.DataFrame({"y": y, "a": a, "x": x, "g": g, "p1": one, "p0": 1.0 - one})
     fit = (
         TMLE(
