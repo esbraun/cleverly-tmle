@@ -5,8 +5,7 @@ The study is reporting and licenses no support row or label, so the result stand
 [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-
-The run also predates X151's F5 and F18, the smaller sparse-arm leverage correction and the calibrated
+It also predates X151's F5 and F18, the smaller sparse-arm leverage correction and the calibrated
 variance propensity: a reporting study that licenses no support row or label (X129).
 
 This study measures the clustered interval on $t_{J-2}$ ([few clusters](../inference.md#few-clusters))

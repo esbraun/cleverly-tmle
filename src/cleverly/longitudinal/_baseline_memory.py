@@ -920,7 +920,8 @@ def _tail(counts: BaselineCounts) -> str:
         "The prediction counts the arrays the estimator holds, calibrated mostly with GLM "
         "learners; a learner's own working memory beyond its design and predictions is not "
         "counted, nor are the learners keep_learners=True keeps. Over the calibration fits of at "
-        f"least 64 MiB it exceeded the measured peak by up to {BASELINE_FACTOR:g} times.{extrapolated}"
+        f"least 64 MiB it exceeded the measured peak by up to "
+        f"{BASELINE_FACTOR:g} times.{extrapolated}"
     )
 
 

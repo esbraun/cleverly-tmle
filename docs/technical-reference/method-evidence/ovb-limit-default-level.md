@@ -10,8 +10,7 @@ readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x
 give each cell with its gains, losses and gate. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-
-The run also predates X329, which counts all rows that follow a learned
+It also predates X329, which counts all rows that follow a learned
 rule as one weight ([arm leverage correction](../inference.md#arm-leverage-correction)). The committed
 run read 27 draws of `S4_s2`, 20 of S5 at $Z = 0$ and 476 at $Z = 1$ as out of scope for a count by
 arm. Refitted, all of them read `supported` with the same estimates and standard errors. The share of

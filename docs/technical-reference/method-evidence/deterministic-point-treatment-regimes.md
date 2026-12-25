@@ -8,8 +8,7 @@ asymptotically the Wald interval, and the skew-t interval uses a t quantile and 
 order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-
-The run also predates X151's F5 and F18, the smaller sparse-arm leverage correction and the calibrated
+It also predates X151's F5 and F18, the smaller sparse-arm leverage correction and the calibrated
 variance propensity: a paired probe of one draw of both versions moves the standard errors by
 factors of 0.994 to 1.002, and no passing verdict turns red when the committed rows are rescaled
 by them.
