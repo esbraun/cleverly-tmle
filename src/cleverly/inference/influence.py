@@ -1071,6 +1071,30 @@ def deciding_reference(
     return None, float(_df_value(own))
 
 
+def replicate_reference(
+    parts: Sequence[DecidingCombination], df: float
+) -> tuple[InferenceStatus | None, float | None]:
+    """:func:`deciding_reference` on a replicate-weight design with ``df`` degrees of freedom.
+
+    Parameters
+    ----------
+    parts : sequence of DecidingCombination
+        What decides the estimate, one record a split.
+    df : float
+        The degrees of freedom of the design.
+
+    Returns
+    -------
+    tuple of (str or None, float or None)
+        The status that withholds the interval, or ``None``, and the smaller of ``df`` and the
+        degrees of freedom of the units that decide it.
+    """
+    withheld, own = deciding_reference(parts)
+    if withheld is not None:
+        return withheld, None
+    return None, float(_df_value(df if own is None else min(df, own)))
+
+
 def _with_deciding_rows(estimate: ParameterEstimate) -> ParameterEstimate:
     """An unclustered estimate with the status and df that the rows deciding it give.
 
@@ -1110,6 +1134,7 @@ class DerivedDeciding(NamedTuple):
     note: str | None
     reference_df: float | None
     fields: dict[str, Any]
+    parts: tuple[DecidingCombination, ...]
 
 
 def derived_deciding(
@@ -1132,9 +1157,9 @@ def derived_deciding(
     -------
     DerivedDeciding or None
         The status that withholds it, why its rows are too few for the support label or
-        ``None``, its ``reference_df``, and the other fields of its record. ``None`` when an
-        input it reads has no deciding record: the estimate then keeps the smallest degrees of
-        freedom of its inputs.
+        ``None``, its ``reference_df``, the other fields of its record, and the records that
+        gave them. ``None`` when an input it reads has no deciding record: the estimate then
+        keeps the smallest degrees of freedom of its inputs.
         Inputs from different designs, such as two nodes, keep the smallest count of the inputs.
     """
     read = [
@@ -1168,6 +1193,7 @@ def derived_deciding(
             "deciding_df": None if clustered or withheld is not None else df,
             "design_df": design,
         },
+        own,
     )
 
 
@@ -4784,6 +4810,7 @@ def make_estimate(
     centring: FloatArray | None = None,
     cluster_terms: ClusterTerms | None = None,
     score_offset: float = 0.0,
+    deciding: Sequence[DecidingCombination] = (),
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
 
@@ -4910,6 +4937,11 @@ def make_estimate(
         given beside them.
     score_offset : float, default=0.0
         The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
+    deciding : sequence of DecidingCombination, default=()
+        What decides the estimate (:attr:`ParameterEstimate.deciding`), read with ``replicates``
+        alone: ``reference_df`` is then the smaller of the design's own degrees of freedom and
+        those of the units that decide it (:func:`replicate_reference`), and a status that
+        withholds the interval stands.
 
     Returns
     -------
@@ -5038,8 +5070,15 @@ def make_estimate(
     if replicates is not None:
         node_part = 0.0 if supplement is None else supplement.node_variance
         if refit is None:
-            df = estimate_df(replicates, ic)
-            reference_df = int(df) if df.is_integer() else df
+            # The rows where the curve of a projection coefficient is nonzero do not count its
+            # design: the units that decide it are counted through the variance's own form.
+            df = estimate_df(replicates, None if deciding else ic)
+            if deciding:
+                withheld, reference_df = replicate_reference(deciding, df)
+                if withheld is not None and supplies_inference(inference):
+                    inference = withheld
+            else:
+                reference_df = int(df) if df.is_integer() else df
             replicate_record = ReplicateVariance(
                 design=replicates,
                 route="linearized",
@@ -6692,7 +6731,10 @@ def _corrected_coefficients(
         fixed=fixed,
         unread=unread,
         cross_fitted=leverage.cross_fitted,
+        replicates=leverage.replicates,
     )
+    if leverage.keeps_curve:
+        corrected = corrected.keeping(first_order, leverage.replicates)
     added = corrected.curve.mean(axis=0) - first_order.mean(axis=0)
     unit = np.eye(beta.size)
     return {

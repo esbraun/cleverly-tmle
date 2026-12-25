@@ -51,18 +51,18 @@ import numpy as np
 from .._inference_status import (
     DEFAULT_POINT_INTERVAL_CLUSTERS,
     ESTIMAND_FLOOR_STATUSES,
-    OUT_OF_RANGE_STATUS,
+    FEW_DECIDING_UNITS_STATUS,
     PARAMETER_STATUSES,
     REPLICATE_DF_FLOOR,
     REPLICATE_REFIT_FLOOR_STATUS,
     REPLICATE_REFIT_STATUS,
-    SPARSE_ARM_STATUS,
     precedent_status,
     supplies_inference,
 )
 from .._refusal import Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray
 from ..data.replicates import ReplicateWeights, replicate_df
+from .cluster_jackknife import refit_withheld
 
 __all__ = [
     "BOOTSTRAP_REFUSAL",
@@ -565,8 +565,9 @@ def replicate_centring_warning(result: Any) -> str | None:
         else:
             continue
         # The group's own estimates, and every other estimate its curves span.
+        # What the leverage correction adds to a curve's mean is no score that the fit left.
         curves = {
-            name: estimate.influence_curve
+            name: np.asarray(estimate.influence_curve) - estimate.score_offset
             for name, estimate in result.estimates.items()
             if name in gradients or _column_weights(result, name) is None
         }
@@ -786,6 +787,19 @@ def concentrated_psus(
     return effective_clusters(groups, weights=w, rows=rows).rounded < floor
 
 
+def _linearized(estimate: Any, rw: ReplicateWeights) -> float:
+    """The linearized variance of an estimate, on the corrected curve of a projection coefficient.
+
+    A refit fit's coefficients keep the first-order curve, and their record holds the covariance of
+    the corrected ones.
+    """
+    records = [(part.coefficients, part.design.linearized) for part in estimate.deciding]
+    if len(records) == 1 and records[0][1] is not None:
+        combination, covariance = records[0]
+        return float(combination @ covariance @ combination)
+    return replicate_variance(estimate.influence_curve, rw)
+
+
 def with_linearized(
     estimate: Any,
     rw: ReplicateWeights,
@@ -824,19 +838,24 @@ def with_linearized(
         :func:`~cleverly.inference.influence.apply_leverage`) takes it again on the linearized
         variance: its degrees-of-freedom cap, without the multiplier.
     """
-    from .influence import apply_leverage
+    from .influence import apply_leverage, replicate_reference
 
     curve = np.asarray(estimate.influence_curve, dtype=float)
+    if estimate.deciding and estimate.inference == FEW_DECIDING_UNITS_STATUS:
+        # Read again below, against the status the estimate had before it.
+        estimate = replace(estimate, inference=estimate.design_status or "influence_curve")
     # A curve with no non-zero row (a contrast of two arms that coincide by construction,
     # such as a separable arm and its parent before the first event) has variance zero under
     # every design. It reads no group, so its df is the design's, not a fit status.
-    df = estimate_df(rw, curve) if np.any(curve != 0.0) else estimate_df(rw)
+    # So is a projection coefficient's: the units that decide it are counted through the form.
+    own_rows = not estimate.deciding and bool(np.any(curve != 0.0))
+    df = estimate_df(rw, curve if own_rows else None)
     status = _own_status(estimate)
     if supplies_inference(status) and df < 1.0:
         status = _NO_DF_STATUS
     elif supplies_inference(status) and concentrated_psus(curve, rw, weights, psu_floor):
         status = precedent_status((status, CONCENTRATED_PSU_STATUS))
-    variance = replicate_variance(curve, rw)
+    variance = _linearized(estimate, rw)
     if estimate.node is not None:
         variance += estimate.node.node_variance
     record = ReplicateVariance(
@@ -846,6 +865,13 @@ def with_linearized(
         df=df,
     )
     reference = _reference(df) if supplies_inference(status) else None
+    decided: dict[str, Any] = {}
+    if estimate.deciding:
+        decided = {"design_df": reference, "design_status": None, "deciding_df": None}
+        if reference is not None:
+            withheld, reference = replicate_reference(estimate.deciding, df)
+            if withheld is not None:
+                decided["design_status"], status = status, withheld
     linearized = replace(
         estimate,
         replicate=record,
@@ -863,6 +889,7 @@ def with_linearized(
         if support_of is None
         else support_of(estimate.name, status, reference),
         leverage=None,
+        **decided,
     )
     if estimate.leverage is None:
         return linearized
@@ -939,34 +966,6 @@ def replicate_estimates(
     return out
 
 
-def refit_withheld(status: str) -> bool:
-    """Whether a refit's estimate under ``status`` leaves the refit variance undefined.
-
-    The jackknife's rule (:func:`~cleverly.inference.cluster_jackknife.refit_withheld`): a
-    parameter status other than ``"out_of_range_plugin"`` and the estimand-floor statuses
-    ``"few_cluster_estimand_plugin"`` and ``"unmeasured_estimand_plugin"``, which a refit on
-    the PSU groups takes from their count and which only label a shown interval, and
-    ``"sparse_arm_plugin"``, which a refit on fewer rows takes from its arm counts and which
-    also only labels a shown interval.
-
-    Parameters
-    ----------
-    status : str
-        The refit estimate's status.
-
-    Returns
-    -------
-    bool
-        ``True`` when the refit's value does not count.
-    """
-    return (
-        status in PARAMETER_STATUSES
-        and status != OUT_OF_RANGE_STATUS
-        and status not in ESTIMAND_FLOOR_STATUSES
-        and status != SPARSE_ARM_STATUS
-    )
-
-
 def refit_estimates(
     estimates: Mapping[str, Any],
     refits: Sequence[tuple[int, Mapping[str, Any] | None, str]],
@@ -1025,12 +1024,7 @@ def refit_estimates(
         for column, name in enumerate(names):
             item = refit.get(name)
             value = None if item is None else float(item.inference_value)
-            if (
-                item is None
-                or refit_withheld(item.inference)
-                or value is None
-                or not np.isfinite(value)
-            ):
+            if item is None or refit_withheld(item) or value is None or not np.isfinite(value):
                 failed[name].append(int(code))
                 continue
             values[row, column] = value

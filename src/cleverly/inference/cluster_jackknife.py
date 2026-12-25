@@ -53,6 +53,7 @@ import numpy as np
 
 from .._inference_status import (
     ESTIMAND_FLOOR_STATUSES,
+    FEW_DECIDING_UNITS_STATUS,
     JACKKNIFE_REFIT_STATUS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
@@ -621,8 +622,8 @@ class JackknifeVariance:
         return tuple((code, recorded.get(code, "withheld its interval")) for code in sorted(failed))
 
 
-def refit_withheld(status: str) -> bool:
-    """Whether a refit's estimate under ``status`` leaves the jackknife undefined.
+def refit_withheld(estimate: Any) -> bool:
+    """Whether a refit's ``estimate`` leaves the variance over the refits undefined.
 
     A parameter status (a constant arm cell, a constant node, a failed stack) says the point
     value of the refit is not the estimator's, so the jackknife of that estimate is undefined.
@@ -633,18 +634,30 @@ def refit_withheld(status: str) -> bool:
     shown interval, or ``"sparse_arm_plugin"``, which a refit on fewer rows takes from its arm
     counts and which only labels a shown interval too.
 
+    ``"few_deciding_units_plugin"`` says that the refit's own variance cannot be read, and the
+    variance over the refits never reads it.  Such an estimate counts unless its point value is an
+    extrapolation, because it reads a direction that no informative row of the refit sets
+    (:attr:`~cleverly.inference._projection_leverage.DecidingCombination.extrapolates`), or the
+    status it had before (:attr:`~cleverly.inference.ParameterEstimate.design_status`) does not
+    count.
+
     Parameters
     ----------
-    status : str
-        The refit estimate's inference status.
+    estimate : ParameterEstimate
+        The refit's estimate.
 
     Returns
     -------
     bool
         ``True`` for a parameter status other than ``"out_of_range_plugin"``,
         ``"few_cluster_estimand_plugin"``, ``"unmeasured_estimand_plugin"`` and
-        ``"sparse_arm_plugin"``.
+        ``"sparse_arm_plugin"``, and for a ``"few_deciding_units_plugin"`` as above.
     """
+    status = str(estimate.inference)
+    if status == FEW_DECIDING_UNITS_STATUS and estimate.deciding:
+        if any(part.extrapolates for part in estimate.deciding):
+            return True
+        status = str(estimate.design_status or "influence_curve")
     return (
         status in PARAMETER_STATUSES
         and status != OUT_OF_RANGE_STATUS
@@ -696,7 +709,7 @@ def jackknife_estimates(
             value = None if estimate is None else float(estimate.inference_value)
             if (
                 estimate is None
-                or refit_withheld(estimate.inference)
+                or refit_withheld(estimate)
                 or value is None
                 or not np.isfinite(value)
             ):

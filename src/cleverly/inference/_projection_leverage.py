@@ -33,6 +33,10 @@ equivariant, so recoding the basis moves the corrected curve as it moves the coe
 The working covariance sets the correction and the degrees of freedom only.  The reported
 variance stays the robust one.
 
+A replicate-weight design reads the same curve through a form of its own, and a form that
+subtracts stratum means prices part of the leverage already.  :class:`ReplicateForm` matches the
+correction and the degrees of freedom to that form (X336).
+
 ``docs/technical-reference/inference.md``, "Leverage of a projection coefficient", states the
 rule, its limits and the study that measured it.
 """
@@ -51,6 +55,7 @@ from scipy.sparse import csr_array, eye_array, hstack
 
 from .._inference_status import ATT_ARM_FLOOR, FEW_CLUSTER_THRESHOLD, SPARSE_ROWS_REASON
 from .._typing import BoolArray, FloatArray, IntArray
+from ..data.replicates import ReplicateWeights
 from ..fluctuation import node_arms
 from ..utils.memos import without_memos
 from ..utils.text import distinct_texts
@@ -65,6 +70,7 @@ __all__ = [
     "EventCovariance",
     "PointLeverage",
     "PooledCovariance",
+    "ReplicateForm",
     "ScorePiece",
     "UnitVariances",
     "Unread",
@@ -104,6 +110,19 @@ _SLOPE_ERROR = 1e-8
 #: The largest error of a solve that excuses a loading.  A design that is worse conditioned cannot
 #: show that an estimate reads no direction without data, so the estimate is withheld.
 _ROUNDING_CAP = 1e-4
+
+#: The share of its working variance below which a design gives a combination no variance.  Units
+#: that no replicate deletes have weight 0 in the form.  Replicate weights rounded to 2 decimals
+#: leave them about ``1e-5`` under ``mse=True``.
+_NO_DESIGN_VARIANCE = 1e-4
+
+#: The eigenvalue, relative to the largest, below which a design gives a direction no variance.  It
+#: is read after each coefficient is scaled to a working variance of 1.
+_OFF_RANGE = 1e-12
+
+#: The share of a direction's variance under the form below which the fitted scores show none of it,
+#: as when one unit of the design alone sets the direction.
+_UNSEEN = 1e-6
 
 #: An array over the rows, or a function that builds it for a block of row numbers.
 RowArray = FloatArray | Callable[[IntArray], FloatArray]
@@ -392,14 +411,17 @@ class UnitVariances:
         products = a[:, first] * a[:, second] * np.where(first == second, 1.0, 2.0)
         return np.asarray(np.clip(self._packed @ products.T, 0.0, None), dtype=float)
 
-    def total(self) -> FloatArray:
-        """The ``(p, p)`` sum of the matrices of every unit."""
+    def total(self, weights: FloatArray | None = None) -> FloatArray:
+        """The ``(p, p)`` sum of the matrices of every unit, each times its weight if given."""
         if self._factors is not None:
-            flat = self._factors.reshape(-1, self.size)
+            factors = self._factors
+            if weights is not None:
+                factors = factors * np.sqrt(weights)[:, None, None]
+            flat = factors.reshape(-1, self.size)
             return np.asarray(flat.T @ flat, dtype=float)
         assert self._packed is not None
         out = np.empty((self.size, self.size))
-        summed = self._packed.sum(axis=0)
+        summed = self._packed.sum(axis=0) if weights is None else weights @ self._packed
         out[self._upper] = summed
         out[self._upper[1], self._upper[0]] = summed
         return out
@@ -452,6 +474,218 @@ def _rounding(size: int, condition: float) -> float:
     return 2.0 * size * float(np.finfo(float).eps) * condition
 
 
+class FormBlock(NamedTuple):
+    r"""The working law of the unit totals that one set of solved equations gives.
+
+    With true scores :math:`u_g \sim N(0, V_g)` in the block's own basis, the corrected total of
+    unit :math:`g` is :math:`X_g (u_g - P_g \sum_h u_h)`.
+
+    Parameters
+    ----------
+    units : ndarray
+        The ``(m,)`` codes of the units.
+    maps, variance, pull : ndarray
+        The ``(m, p, r)`` maps :math:`X_g` and the ``(m, r, r)`` matrices :math:`V_g` and
+        :math:`P_g`.
+    """
+
+    units: IntArray
+    maps: FloatArray
+    variance: FloatArray
+    pull: FloatArray
+
+
+class ReplicateForm:
+    r"""The leverage correction and the degrees of freedom of a replicate variance (X336).
+
+    With :math:`m_{gr}` the multiplier of sampling unit :math:`g` in replicate :math:`r` and
+    :math:`L_{gr} = \sqrt{\text{scale}\cdot\text{rscale}_r}(m_{gr} - c_g)`, the linearized
+    replicate variance of a curve with unit totals :math:`T_g` is
+    :math:`n^{-2}\sum_{gh} A_{gh} T_g T_h`, where :math:`A = LL^\top`.  On independent true
+    scores it has the expectation :math:`V_A = \sum_g A_{gg} V_g`, which is what the design reports
+    without a fit.  On the corrected totals it has the expectation :math:`E_1`, and
+
+    .. math::
+
+        C = V_A^{1/2} (V_A^{-1/2} E_1 V_A^{-1/2})^{-1/2} V_A^{-1/2}
+        \quad\text{gives}\quad C E_1 C^\top = V_A .
+
+    The variance of a combination :math:`c` of the curve times :math:`C` is
+    :math:`\operatorname{tr} S_c` with :math:`S_c = L^\top \Sigma_c L`, and
+    :math:`\Sigma_c` the covariance of the units' totals.  Its degrees of freedom are
+    :math:`(\operatorname{tr} S_c)^2 / \operatorname{tr} S_c^2`.
+
+    Parameters
+    ----------
+    columns : ndarray
+        The ``(G, R)`` matrix :math:`L`, or another with the same :math:`LL^\top`.
+    blocks : sequence of FormBlock
+        The law of the units' totals, a block for each piece and fold.  Two blocks are independent.
+    working : UnitVariances
+        The working variances of the units' true scores.
+    """
+
+    def __init__(
+        self, columns: FloatArray, blocks: Sequence[FormBlock], working: UnitVariances
+    ) -> None:
+        self.columns = columns
+        self.weight = np.asarray(np.sum(columns**2, axis=1), dtype=float)
+        # Unit working variances, so that no rank decision reads the units of a coefficient.
+        spread = np.sqrt(np.clip(np.diag(working.total()), 0.0, None))
+        scale = np.where(spread > 0.0, spread, 1.0)
+        scaled = [block._replace(maps=block.maps / scale[:, None]) for block in blocks]
+        target = _symmetric(working.total(self.weight) / np.outer(scale, scale))
+        values, vectors = np.linalg.eigh(target)
+        kept = values > _OFF_RANGE * max(float(values[-1]), 0.0)
+        half, white = (_power(values, vectors, kept, power) for power in (0.5, -0.5))
+        shares, turned = np.linalg.eigh(_symmetric(white @ self._expected(scaled) @ white))
+        seen = shares > _UNSEEN
+        lift = _power(shares, turned, seen, -0.5) @ white
+        change = half @ lift
+        # A coefficient that shares no unit with another takes nothing from its curve.
+        change[np.abs(change) < 1e-13] = 0.0
+        #: The ``(p, p)`` matrix that the vector curve is multiplied by.
+        self.change = np.asarray(change * scale[:, None] / scale, dtype=float)
+        #: The ``(p, p)`` map of a combination to the basis where :math:`V_A` is the identity.
+        self.whole = np.asarray(scale[:, None] * half, dtype=float)
+        gone = self.whole @ (turned * ~seen)
+        #: The part of :math:`V_A` in directions that the corrected totals do not show.
+        self.unseen = np.asarray(gone @ gone.T, dtype=float)
+        #: The blocks, with the maps of the corrected totals to that basis.
+        self.blocks = tuple(block._replace(maps=lift @ block.maps) for block in scaled)
+
+    @staticmethod
+    def factor(replicates: ReplicateWeights, codes: IntArray) -> FloatArray:
+        r"""The matrix :math:`L` of a design, with as few columns as :math:`LL^\top` needs.
+
+        A unit whose rows have different multipliers, as calibrated replicate weights give, takes
+        their mean.
+
+        Parameters
+        ----------
+        replicates : ReplicateWeights
+            The design.
+        codes : ndarray
+            The ``(n,)`` contiguous codes of the sampling units.
+        """
+        count = int(codes.max()) + 1
+        rows = np.flatnonzero(replicates.positive)
+        rows = rows[np.argsort(codes[rows], kind="stable")]
+        held, first, sizes = np.unique(codes[rows], return_index=True, return_counts=True)
+        sums = np.add.reduceat(replicates.multipliers[rows], first, axis=0)
+        mean = sums / sizes[:, None]
+        live = replicates.rscales > 0.0
+        centre = 1.0 if replicates.mse else mean[:, live].mean(axis=1, keepdims=True)
+        out = np.zeros((count, mean.shape[1]))
+        out[held] = (mean - centre) * np.sqrt(replicates.scale * replicates.rscales)
+        if out.shape[1] > count:
+            out = np.linalg.qr(out.T, mode="r").T
+        return np.asarray(out, dtype=float)
+
+    def _expected(self, blocks: Sequence[FormBlock]) -> FloatArray:
+        """The expectation :math:`E_1` of the form on the corrected totals."""
+        size = blocks[0].maps.shape[1] if blocks else 0
+        out = np.zeros((size, size))
+        for units, maps, variance, pull in blocks:
+            columns = self.columns[units]
+            spread = maps @ variance
+            own = np.einsum("g,gpr,gqr->pq", self.weight[units], spread, maps, optimize=True)
+            pulled = np.tensordot(columns, maps @ pull, axes=(0, 0))
+            along = np.tensordot(columns, spread, axes=(0, 0))
+            cross = np.tensordot(pulled, along, axes=([0, 2], [0, 2]))
+            shared = np.tensordot(pulled @ variance.sum(axis=0), pulled, axes=([0, 2], [0, 2]))
+            out += own - cross - cross.T + shared
+        return out
+
+    def _moments(self, combination: FloatArray) -> FloatArray:
+        """The ``(R, R)`` matrix :math:`S_c` of a combination in the basis of :attr:`whole`."""
+        width = self.columns.shape[1]
+        out = np.zeros((width, width))
+        for units, maps, variance, pull in self.blocks:
+            columns = self.columns[units]
+            read = np.einsum("p,gpr->gr", combination, maps)
+            spread = np.einsum("grs,gs->gr", variance, read)
+            along = columns.T @ spread
+            pulled = columns.T @ np.einsum("gsr,gs->gr", pull, read)
+            cross = pulled @ along.T
+            own = np.sum(read * spread, axis=1)
+            out += (columns * own[:, None]).T @ columns - cross - cross.T
+            out += pulled @ variance.sum(axis=0) @ pulled.T
+        return out
+
+    def dfs(self, coefficients: FloatArray, working: UnitVariances) -> FloatArray:
+        """The degrees of freedom of each combination.
+
+        They are 0 where the design gives the combination no variance
+        (:data:`_NO_DESIGN_VARIANCE`), and ``inf`` where it has no working variance either.
+
+        Parameters
+        ----------
+        coefficients : ndarray
+            ``(m, p)``: a combination of the coefficients in each row.
+        working : UnitVariances
+            The working variances of the units' true scores.
+
+        Returns
+        -------
+        ndarray
+            ``(m,)`` degrees of freedom.
+        """
+        a = np.atleast_2d(np.asarray(coefficients, dtype=float))
+        out = np.full(a.shape[0], math.inf)
+        whole, shown = np.zeros(a.shape[0]), np.zeros(a.shape[0])
+        for at in _tiles(a.shape[0], working.count):
+            # Each unit's own variance is read before the sum.  A matrix summed first leaves a
+            # rounding error in a combination whose large terms cancel.
+            held = working.quadratic(a[at])
+            whole[at], shown[at] = held.sum(axis=0), self.weight @ held
+        none = shown <= _NO_DESIGN_VARIANCE * float(self.weight.max(initial=0.0)) * whole
+        out[none & (whole > 0.0)] = 0.0
+        read = np.flatnonzero(~none)
+        if not read.size:
+            return out
+        turned = a[read] @ self.whole
+        turned /= np.linalg.norm(turned, axis=1, keepdims=True)
+        size, width = a.shape[1], self.columns.shape[1]
+        pairs = size * (size + 1) // 2
+        if read.size <= pairs or 8 * pairs * width**2 > node_arms.TILE_BYTES:
+            found = [self._moments(row) for row in turned]
+            out[read] = [float(np.trace(s)) ** 2 / float(np.sum(s**2)) for s in found]
+            return out
+        # The matrix is quadratic in the combination, so many combinations share those of the pairs.
+        unit = np.eye(size)
+        own = [self._moments(row) for row in unit]
+        first, second = np.triu_indices(size)
+        table = np.stack(
+            [
+                own[i] if i == j else self._moments(unit[i] + unit[j]) - own[i] - own[j]
+                for i, j in zip(first.tolist(), second.tolist(), strict=True)
+            ]
+        )
+        traces = np.trace(table, axis1=1, axis2=2)
+        flat = table.reshape(pairs, -1)
+        gram = flat @ flat.T
+        products = turned[:, first] * turned[:, second]
+        out[read] = (products @ traces) ** 2 / np.sum((products @ gram) * products, axis=1)
+        return out
+
+    def unseen_shares(self, coefficients: FloatArray, working: UnitVariances) -> FloatArray:
+        """The share of each combination's variance under the design that :attr:`unseen` holds."""
+        a = np.atleast_2d(np.asarray(coefficients, dtype=float))
+        total = np.concatenate(
+            [self.weight @ working.quadratic(a[at]) for at in _tiles(a.shape[0], working.count)]
+        )
+        held = np.einsum("mp,pq,mq->m", a, self.unseen, a)
+        return np.asarray(np.divide(held, total, out=np.zeros_like(held), where=total > 0.0))
+
+
+def _tiles(rows: int, width: int) -> Iterator[slice]:
+    """Slices of ``rows`` rows whose arrays of ``width`` columns fit in a tile."""
+    step = max(1, node_arms.TILE_BYTES // (8 * max(width, 1)))
+    for start in range(0, rows, step):
+        yield slice(start, start + step)
+
+
 @dataclass(frozen=True)
 class DecidingDesign:
     """What sizes the reference of each coefficient of one split, and of their combinations.
@@ -472,6 +706,12 @@ class DecidingDesign:
         equal.
     cross_fitted : bool, default True
         Whether the outcome regression is out of fold, which sets the floor of the row count.
+    form : ReplicateForm or None, default None
+        On a replicate-weight design, the law of its variance, which then gives the degrees of
+        freedom.
+    linearized : ndarray or None, default None
+        On a fit whose estimates keep the first-order curve because it refits every replicate, the
+        ``(p, p)`` linearized replicate covariance of the corrected curves.
     """
 
     units: UnitVariances = field(repr=False)
@@ -479,6 +719,8 @@ class DecidingDesign:
     lost: tuple[FloatArray, ...] = field(default=(), repr=False)
     unread: tuple[Unread, ...] = field(default=(), repr=False)
     cross_fitted: bool = True
+    form: ReplicateForm | None = field(default=None, repr=False, compare=False)
+    linearized: FloatArray | None = field(default=None, repr=False, compare=False)
 
     @property
     def row_floor(self) -> float:
@@ -502,7 +744,10 @@ class DecidingDesign:
         return np.asarray((rounded >= 0) & (rounded < self.row_floor), dtype=bool)
 
     def deciding_dfs(self, coefficients: FloatArray) -> FloatArray:
-        """:func:`~cleverly.inference.cluster.deciding_clusters_df` of each combination.
+        """The degrees of freedom of the units that decide each combination.
+
+        They are :func:`~cleverly.inference.cluster.deciding_clusters_df`, or
+        :meth:`ReplicateForm.dfs` on a replicate-weight design.
 
         Parameters
         ----------
@@ -514,6 +759,8 @@ class DecidingDesign:
         ndarray
             ``(m,)`` degrees of freedom.
         """
+        if self.form is not None:
+            return self.form.dfs(coefficients, self.units)
         return _dfs(self.units, coefficients)
 
     def row_counts(self, coefficients: FloatArray) -> FloatArray:
@@ -524,9 +771,10 @@ class DecidingDesign:
         """The share of each combination's variance that its data cannot show.
 
         It is the working variance in directions that one unit alone sets, whose fitted score is 0
-        there whatever its outcome is.  It is 1 for a combination that reads a direction which no
-        informative row sets (:attr:`unread`): the error there is a bias of unknown size, and a
-        share of the variance does not bound it.
+        there whatever its outcome is.  Under a replicate-weight design it is also the design's
+        variance in directions that the form does not show.  It is 1 for a combination that reads
+        a direction which no informative row sets (:attr:`unread`): the error there is a bias of
+        unknown size, and a share of the variance does not bound it.
         """
         a = np.atleast_2d(np.asarray(coefficients, dtype=float))
         out = np.zeros(a.shape[0])
@@ -535,6 +783,8 @@ class DecidingDesign:
             safe = np.where(total > 0.0, total, 1.0)
             for form in self.lost:
                 out = np.maximum(out, np.einsum("mp,pq,mq->m", a, form, a) / safe)
+        if self.form is not None:
+            out = np.maximum(out, self.form.unseen_shares(a, self.units))
         for entry in self.unread:
             out = np.where(entry.loads(a), 1.0, out)
         return np.asarray(out, dtype=float)
@@ -572,6 +822,16 @@ class DecidingCombination:
         if float(self.design.unestimable_shares(self.coefficients)[0]) > UNESTIMABLE_SHARE:
             return 0.0
         return float(self.design.deciding_dfs(self.coefficients)[0])
+
+    @cached_property
+    def extrapolates(self) -> bool:
+        """Whether it reads a direction that no informative row sets.
+
+        That is an entry of :attr:`DecidingDesign.unread`.  Its value there is the model's and
+        not the data's.
+        """
+        a = self.coefficients[None, :]
+        return any(bool(entry.loads(a)[0]) for entry in self.design.unread)
 
     @cached_property
     def row_count(self) -> float:
@@ -626,11 +886,10 @@ def sparse_rows_note(parts: Sequence[DecidingCombination]) -> str | None:
 
 def _dfs(units: UnitVariances, coefficients: FloatArray) -> FloatArray:
     a = np.atleast_2d(np.asarray(coefficients, dtype=float))
-    step = max(1, node_arms.TILE_BYTES // (8 * max(units.count, 1)))
     out = [
         deciding_clusters_df(column)
-        for start in range(0, a.shape[0], step)
-        for column in units.quadratic(a[start : start + step]).T
+        for at in _tiles(a.shape[0], units.count)
+        for column in units.quadratic(a[at]).T
     ]
     return np.asarray(out, dtype=float)
 
@@ -687,6 +946,11 @@ class PointLeverage:
         The ``(n,)`` codes of the strata alone, in which :func:`empty_cells` looks.
     cross_fitted : bool, default True
         Whether the outcome regression is out of fold (:attr:`DecidingDesign.cross_fitted`).
+    replicates : ReplicateWeights or None, default None
+        The replicate-weight design, whose variance form the correction is matched to.
+    keeps_curve : bool, default False
+        Whether the variance reads refitted estimates, which hold the leverage already.  The
+        estimates then keep the first-order curve and take only what decides them.
     """
 
     binary: bool
@@ -697,6 +961,8 @@ class PointLeverage:
     block: IntArray | None = None
     stratum: IntArray | None = None
     cross_fitted: bool = True
+    replicates: ReplicateWeights | None = None
+    keeps_curve: bool = False
 
     def subset(self, rows: IntArray) -> PointLeverage:
         """This record on the rows of one stratum, which solved its own equations."""
@@ -710,6 +976,7 @@ class PointLeverage:
             centring=None if self.centring is None else self.centring[rows],
             block=block,
             stratum=None,
+            replicates=None if self.replicates is None else self.replicates.subset(rows),
         )
 
     def fluctuation(
@@ -850,6 +1117,7 @@ def correct_working_model(
         fixed=fixed,
         unread=unread,
         cross_fitted=cross_fitted,
+        replicates=data.replicates,
     )
 
 
@@ -867,6 +1135,27 @@ class Corrected:
 
     curve: FloatArray
     design: DecidingDesign
+
+    def keeping(self, first_order: FloatArray, replicates: ReplicateWeights | None) -> Corrected:
+        """The record of a fit whose variance reads refitted estimates.
+
+        A refit holds the leverage, so the estimates keep the first-order curve and take only what
+        decides them.  Under a replicate-weight design the record also holds the linearized
+        covariance of the corrected curves (:attr:`DecidingDesign.linearized`).
+
+        Parameters
+        ----------
+        first_order : ndarray
+            The ``(n, p)`` curve without the correction.
+        replicates : ReplicateWeights or None
+            The design.
+        """
+        design = self.design
+        if replicates is not None:
+            from .replicate import replicate_covariance
+
+            design = replace(design, linearized=replicate_covariance(self.curve, replicates))
+        return Corrected(first_order, design)
 
     def coefficient(self, column: int, first_order: FloatArray) -> dict[str, Any]:
         """What the estimate of one coefficient records beside its corrected curve.
@@ -1153,6 +1442,7 @@ def correct(
     fixed: FloatArray | None = None,
     unread: tuple[Unread, ...] = (),
     cross_fitted: bool = True,
+    replicates: ReplicateWeights | None = None,
 ) -> Corrected:
     """The corrected influence curve of a coefficient vector, and its deciding units.
 
@@ -1175,6 +1465,9 @@ def correct(
         Entries of :attr:`DecidingDesign.unread` that the pieces cannot show.
     cross_fitted : bool, default True
         Whether the outcome regression is out of fold (:attr:`DecidingDesign.cross_fitted`).
+    replicates : ReplicateWeights or None, default None
+        The replicate-weight design whose variance reads the curve (:class:`ReplicateForm`), with
+        its sampling units in ``cluster``.
 
     Returns
     -------
@@ -1193,6 +1486,16 @@ def correct(
     free = np.zeros((n, size))
     own_lost, taken_lost = np.zeros((size, size)), np.zeros((size, size))
     missed = list(unread)
+    if replicates is not None and codes is None:
+        raise ValueError("a replicate-weight design needs its sampling units in cluster=")
+    laws: list[FormBlock] = []
+
+    def record_free(units: IntArray, square: FloatArray) -> None:
+        # A total that no equation pulled is its own basis.
+        if replicates is not None:
+            maps = np.broadcast_to(np.eye(size), square.shape)
+            laws.append(FormBlock(units, maps, square, np.zeros_like(square)))
+
     for piece in pieces:
         count, residuals, terms = _shape(piece)
         loading = inverse @ np.asarray(piece.loading, dtype=float)
@@ -1219,6 +1522,7 @@ def correct(
         first = by_row.next_piece(residuals)
         scalar = codes is None and residuals == 1 and piece.pull is not None
         step = _block_rows(residuals, terms, size)
+        solved_laws: list[list[FormBlock]] = [[] for _ in range(blocks)]
         for rows, starts, units in _unit_blocks(count, parts, step):
             if parts is not None:
                 units = units // blocks
@@ -1228,9 +1532,9 @@ def correct(
             if not piece.solves:
                 free[place[rows]] += score @ loading.T
                 if own_codes is not None:
-                    by_unit.add(
-                        units, np.add.reduceat(np.swapaxes(factors, 1, 2) @ factors, starts, axis=0)
-                    )
+                    held = np.add.reduceat(np.swapaxes(factors, 1, 2) @ factors, starts, axis=0)
+                    by_unit.add(units, held)
+                    record_free(units, held)
                 continue
             fold = np.zeros(starts.size, dtype=np.int64)
             if piece.fold is not None:
@@ -1276,12 +1580,14 @@ def correct(
                 if not one.white.size:
                     # No row of the block is scored, so its scores are 0.
                     continue
-                matrices, own, taken = _unit_roots(
+                law = (
                     _symmetric(one.white @ spread_g[at] @ one.white.T),
                     _symmetric(one.white @ pull_g[at] @ one.white.T),
-                    one.total,
                 )
+                matrices, own, taken = _unit_roots(*law, one.total)
                 back = loading @ one.back
+                if replicates is not None:
+                    solved_laws[code].append(FormBlock(units[at], back @ matrices, *law))
                 own_lost += back @ own @ back.T
                 taken_lost += back @ taken @ back.T
                 maps = back @ matrices @ one.white
@@ -1291,7 +1597,12 @@ def correct(
                 curve[place[rows[inside]]] += np.einsum(
                     "ipq,iq->ip", maps[position[member[inside]]], score[inside]
                 )
-    if codes is not None:
+        laws.extend(
+            FormBlock(*(np.concatenate(part) for part in zip(*held, strict=True)))
+            for held in solved_laws
+            if held
+        )
+    if codes is not None and replicates is None:
         curve *= _centring_factor(codes, centring)[:, None]
     curve += free
     if fixed is not None:
@@ -1302,9 +1613,18 @@ def correct(
         if codes is not None:
             sums = np.zeros((by_unit.count, size))
             np.add.at(sums, codes, kept)
-            by_unit.add(np.arange(by_unit.count), sums[:, :, None] * sums[:, None, :])
+            squares = sums[:, :, None] * sums[:, None, :]
+            by_unit.add(np.arange(by_unit.count), squares)
+            record_free(np.arange(by_unit.count), squares)
     lost = tuple(form for form in (own_lost, taken_lost) if np.any(form))
-    return Corrected(curve, DecidingDesign(by_unit, by_row, lost, tuple(missed), cross_fitted))
+    form = None
+    if replicates is not None:
+        assert codes is not None
+        form = ReplicateForm(ReplicateForm.factor(replicates, codes), laws, by_unit)
+        curve = curve @ form.change.T
+    return Corrected(
+        curve, DecidingDesign(by_unit, by_row, lost, tuple(missed), cross_fitted, form)
+    )
 
 
 #: Rows per block of the pattern scan: a block's signature copy stays a few MiB.

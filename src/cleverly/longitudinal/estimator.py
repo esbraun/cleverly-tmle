@@ -6709,7 +6709,7 @@ def _longitudinal_centring_warning(result: LongitudinalResult) -> str | None:
             for name, estimate in result.estimates.items()
             if estimate.influence_curve is not None
             and np.all(np.isfinite(estimate.influence_curve))
-            and abs(float(np.mean(estimate.influence_curve)))
+            and abs(float(np.mean(estimate.influence_curve)) - estimate.score_offset)
             > _EXACT_CENTRING * max(float(np.max(np.abs(estimate.influence_curve))), 1e-300)
         ]
         return centring_message(flagged)
@@ -6933,10 +6933,12 @@ def _msm_estimates(
         ``msm_<link>`` when the working model has the measured term count on ``design``
         (:data:`~cleverly._inference_status.KIND_RANGES`), and no kind otherwise.
     corrected : bool, default True
-        Whether the coefficients take the leverage correction
-        (:mod:`cleverly.inference._projection_leverage`).  ``False`` under a cluster jackknife,
-        which prices leverage itself.  A replicate design and a status that withholds inference
-        switch it off too.
+        Whether the coefficients take the curve with the leverage correction
+        (:mod:`cleverly.inference._projection_leverage`).  ``False`` under a cluster jackknife and
+        a replicate refit, whose variance holds the leverage already.  Their coefficients keep the
+        first-order curve and take what decides them, as every other fit's do.  A cluster count
+        that withholds inference switches both off, except on a replicate design, whose variance
+        does not read it.
 
     Returns
     -------
@@ -6949,13 +6951,21 @@ def _msm_estimates(
     reference_df = _reference_df(data, inference)
     fit_status = inference
     floor_records: dict[str, tuple[int | None, str | None]] = {}
-    corrected = corrected and data.replicates is None and supplies_inference(fit_status)
+    decides = data.replicates is not None or supplies_inference(fit_status)
     for msm_fit in msm_fits:
         terms = len(msm_fit.model.terms)
         measured_terms = KIND_RANGES[
             "end_msm_terms" if design is None or design.outcome == "end" else "curve_msm_terms"
         ]
         kind = f"msm_{msm_fit.model.link}" if terms == measured_terms else None
+        record = msm_fit.corrected if decides else None
+        if record is not None and not corrected:
+            # The record spans the coefficients of every cause, and this cause's are read.
+            own = np.array(record.curve)
+            own[:, msm_fit.corrected_from : msm_fit.corrected_from + terms] = (
+                msm_fit.influence_curves
+            )
+            record = record.keeping(own, data.replicates)
         floor, below, why = estimand_interval_floor(
             family,
             kind,
@@ -6980,7 +6990,6 @@ def _msm_estimates(
             # coefficient is a statement about one regimen or one horizon alone.
             contributors[name] = tuple(msm_fit.fits)
             first_order = msm_fit.influence_curves[:, column]
-            record = msm_fit.corrected if corrected else None
             position = msm_fit.corrected_from + column
             estimate = make_estimate(
                 name,
@@ -10600,7 +10609,8 @@ class _SequentialEstimator:
                     classification=classification,
                     design=design,
                     family=floor_family,
-                    corrected=self.cluster_variance != "jackknife",
+                    corrected=self.cluster_variance != "jackknife"
+                    and self.replicate_variance != "refit",
                 )
             )
             # The band is built at the unprojected levels, and each curve's limits are then

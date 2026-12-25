@@ -17,6 +17,10 @@ uniform on the unit sphere of the tested terms
 
     p = E\big[ P\{\chi^2_q > T^2 / (w^\top S^{-1} w)\} \big].
 
+Under replicate weights the design's form gives :math:`S` from the corrected totals (X336).
+:math:`\Gamma` is then what that form expects of the true scores, which a finite-population
+correction makes smaller than the sum over the units.
+
 ``docs/technical-reference/inference.md``, "Joint test of projection coefficients", states the
 rule and its limits.
 """
@@ -24,14 +28,15 @@ rule and its limits.
 from __future__ import annotations
 
 import math
+from abc import ABC, abstractmethod
 from typing import NamedTuple
 
 import numpy as np
 from scipy.stats import chi2
 
-from .._typing import BoolArray, FloatArray
+from .._typing import BoolArray, FloatArray, IntArray
 from ..fluctuation import node_arms
-from ._projection_leverage import DecidingDesign
+from ._projection_leverage import DecidingDesign, ReplicateForm
 
 __all__ = ["JointPValue", "joint_p_value"]
 
@@ -83,8 +88,45 @@ def _semidefinite_root(matrix: FloatArray) -> FloatArray:
     return np.asarray((vectors * np.sqrt(np.clip(values, 0.0, None))) @ vectors.T, dtype=float)
 
 
-class _CovarianceLaw:
+class _CovarianceLaw(ABC):
     """Draws of ``w' S^-1 w`` for the units of one split.
+
+    Parameters
+    ----------
+    size : int
+        The number of tested terms.
+    held : int
+        The doubles that one drawn matrix needs.
+    """
+
+    def __init__(self, size: int, held: int) -> None:
+        self._size = size
+        self._generator = np.random.default_rng(_SEED)
+        held += 2 * size**2 + DIRECTIONS * size
+        self._block = min(BLOCK_DRAWS, max(1, node_arms.TILE_BYTES // (8 * held)))
+
+    @abstractmethod
+    def _covariances(self, count: int) -> FloatArray:
+        """``(count, q, q)`` new matrices ``S``."""
+
+    def averages(self, statistic: float, draws: int) -> FloatArray:
+        """For each of ``draws`` new matrices, the mean chi-square tail over its directions."""
+        size = self._size
+        out = []
+        for start in range(0, draws, self._block):
+            count = min(self._block, draws - start)
+            values, vectors = np.linalg.eigh(self._covariances(count))
+            # A singular matrix puts the statistic anywhere, so its tail probability is near 1.
+            values = np.maximum(values, np.finfo(float).eps * np.maximum(values[:, -1:], 1.0))
+            w = self._generator.normal(size=(count, DIRECTIONS, size))
+            w /= np.linalg.norm(w, axis=2, keepdims=True)
+            inflation = np.sum((w @ vectors) ** 2 / values[:, None, :], axis=2)
+            out.append(chi2.sf(statistic / inflation, size).mean(axis=1))
+        return np.concatenate(out)
+
+
+class _UnitLaw(_CovarianceLaw):
+    """The covariance of independent rows or of clusters.
 
     Parameters
     ----------
@@ -97,6 +139,7 @@ class _CovarianceLaw:
     """
 
     def __init__(self, large: FloatArray, rest: FloatArray, tested: FloatArray) -> None:
+        super().__init__(tested.shape[0], 4 * large.shape[0] * rest.shape[0])
         values, vectors = np.linalg.eigh(large)
         values = np.clip(values, 0.0, 1.0)
         turned = np.swapaxes(vectors, 1, 2)
@@ -104,36 +147,90 @@ class _CovarianceLaw:
         # A direction that a unit alone sets has a fitted total of 0, and no factor revives it.
         lift = np.where(left > _ALONE, 1.0 / np.sqrt(np.maximum(left, _ALONE)), 0.0)
         self._large = large
-        self._tested = tested
         self._rest = tested @ rest @ tested.T
         self._root = (vectors * np.sqrt(values)[:, None, :]) @ turned
         self._lift = (vectors * lift[:, None, :]) @ turned @ tested.T
         # Every term can rest on the drawn units, so this root is semidefinite only.
         self._rest_root = _semidefinite_root(rest)
-        self._generator = np.random.default_rng(_SEED)
-        count, size = large.shape[0], rest.shape[0]
-        held = 4 * count * size + 2 * size**2 + DIRECTIONS * size
-        self._block = min(BLOCK_DRAWS, max(1, node_arms.TILE_BYTES // (8 * held)))
 
-    def averages(self, statistic: float, draws: int) -> FloatArray:
-        """For each of ``draws`` new matrices, the mean chi-square tail over its directions."""
-        size, width = self._tested.shape
-        out = []
-        for start in range(0, draws, self._block):
-            count = min(self._block, draws - start)
-            normal = self._generator.normal
-            totals = normal(size=(self._large.shape[0], count, width)) @ self._root
-            whole = totals.sum(axis=0) + normal(size=(count, width)) @ self._rest_root
-            lifted = (totals - whole @ self._large) @ self._lift
-            covariance = self._rest + lifted.transpose(1, 2, 0) @ lifted.transpose(1, 0, 2)
-            values, vectors = np.linalg.eigh(covariance)
-            # A singular matrix puts the statistic anywhere, so its tail probability is near 1.
-            values = np.maximum(values, np.finfo(float).eps * np.maximum(values[:, -1:], 1.0))
-            w = normal(size=(count, DIRECTIONS, size))
-            w /= np.linalg.norm(w, axis=2, keepdims=True)
-            inflation = np.sum((w @ vectors) ** 2 / values[:, None, :], axis=2)
-            out.append(chi2.sf(statistic / inflation, size).mean(axis=1))
-        return np.concatenate(out)
+    def _covariances(self, count: int) -> FloatArray:
+        normal = self._generator.normal
+        width = self._rest_root.shape[0]
+        totals = normal(size=(self._large.shape[0], count, width)) @ self._root
+        whole = totals.sum(axis=0) + normal(size=(count, width)) @ self._rest_root
+        lifted = (totals - whole @ self._large) @ self._lift
+        return np.asarray(
+            self._rest + lifted.transpose(1, 2, 0) @ lifted.transpose(1, 0, 2), dtype=float
+        )
+
+
+class _ReplicateLaw(_CovarianceLaw):
+    r"""The replicate covariance of a design.
+
+    ``S`` is the sum over the replicates of :math:`F_r F_r^\top` with
+    :math:`F_r = \sum_g L_{gr} t_g` and :math:`t_g` the corrected totals of the units.  A unit
+    that is not drawn enters by the expectation of its part given the sum of such units.
+
+    Parameters
+    ----------
+    form : ReplicateForm
+        The design's form and the law of the units' totals.
+    terms : ndarray
+        The ``(q, p)`` map from the basis of :attr:`ReplicateForm.whole` to the tested terms.
+    drawn : ndarray
+        Whether each unit is drawn.
+    """
+
+    def __init__(self, form: ReplicateForm, terms: FloatArray, drawn: BoolArray) -> None:
+        size, width = terms.shape[0], form.columns.shape[1]
+        self._columns = form.columns[drawn]
+        self._rest = np.zeros((size, size))
+        self._units: list[tuple[IntArray, FloatArray, FloatArray]] = []
+        sums, small_sums = [], []
+        place = np.cumsum(drawn) - 1
+        for units, maps, variance, pull in form.blocks:
+            read = terms @ maps
+            columns = form.columns[units]
+            large = drawn[units]
+            small = ~large
+            roots = np.stack([_semidefinite_root(v) for v in variance[large]] or [variance[:0]])
+            self._units.append(
+                (place[units[large]], roots.reshape(-1, *variance.shape[1:]), read[large])
+            )
+            pulled = np.tensordot(columns, read @ pull, axes=(0, 0))
+            spread = read[small] @ variance[small]
+            along = np.tensordot(columns[small], spread, axes=(0, 0))
+            left = variance[small].sum(axis=0)
+            given = along @ np.linalg.pinv(left, rcond=_SINGULAR, hermitian=True)
+            own = np.einsum(
+                "g,gpk,gqk->pq", form.weight[units[small]], spread, read[small], optimize=True
+            )
+            self._rest += own - np.tensordot(given, along, axes=([0, 2], [0, 2]))
+            sums.append(pulled)
+            small_sums.append((given - pulled) @ _semidefinite_root(left))
+        self._pull = np.concatenate(sums, axis=2).reshape(width * size, -1)
+        self._small = np.concatenate(small_sums, axis=2).reshape(width * size, -1)
+        normals = sum(roots.shape[0] * roots.shape[1] for _, roots, _ in self._units)
+        super().__init__(
+            size, 2 * normals + (self._columns.shape[0] + 3 * width) * size + self._pull.shape[1]
+        )
+
+    def _covariances(self, count: int) -> FloatArray:
+        size, width = self._size, self._columns.shape[1]
+        totals = np.zeros((self._columns.shape[0], count, size))
+        sums = []
+        for place, roots, read in self._units:
+            scores = self._generator.normal(size=(place.size, count, roots.shape[2])) @ roots
+            sums.append(scores.sum(axis=0))
+            # A unit is in a block once.
+            totals[place] += scores @ read.transpose(0, 2, 1)
+        shift = self._generator.normal(size=(count, self._small.shape[1])) @ self._small.T
+        shift -= np.concatenate(sums, axis=1) @ self._pull.T
+        columns = np.tensordot(self._columns, totals, axes=(0, 0))
+        columns += shift.reshape(count, width, size).transpose(1, 0, 2)
+        return np.asarray(
+            self._rest + columns.transpose(1, 2, 0) @ columns.transpose(1, 0, 2), dtype=float
+        )
 
 
 def _resolved(averages: FloatArray) -> bool:
@@ -177,7 +274,8 @@ def _whitened(
     tuple of ndarray
         The ``(r, p)`` map from the coefficients of the fit to ``r`` terms whose working variance is
         ``I``, the ``(q, r)`` orthonormal rows that give the tested terms from them, and whether
-        each unit has a trace above :data:`SMALL_UNIT` in the tested terms.
+        each unit has a trace above :data:`SMALL_UNIT` in the tested terms.  Under replicate
+        weights the working variance is the one that the design expects.
 
     Raises
     ------
@@ -185,7 +283,8 @@ def _whitened(
         When the working variance of the tested terms is singular.
     """
     units = design.units
-    total = units.total()
+    weight = None if design.form is None else design.form.weight
+    total = units.total(weight)
     spreads = np.sqrt(np.clip(np.diag(total), 0.0, None))
     scale = np.where(spreads > 0.0, spreads, 1.0)
     values, vectors = np.linalg.eigh(total / np.outer(scale, scale))
@@ -206,6 +305,8 @@ def _whitened(
         raise np.linalg.LinAlgError("the tested terms repeat one another")
     tested = np.linalg.solve(np.linalg.cholesky(shared), back)
     sizes = units.quadratic(tested @ white).sum(axis=1)
+    if weight is not None:
+        sizes = weight * sizes
     return white, np.asarray(tested, dtype=float), np.asarray(sizes > SMALL_UNIT, dtype=bool)
 
 
@@ -239,9 +340,13 @@ def joint_p_value(
     white, tested, drawn = _whitened(design, coefficients)
     if math.isnan(statistic) or not drawn.any():
         return JointPValue(plain, False)
-    large = white @ design.units.matrices(np.flatnonzero(drawn)) @ white.T
-    law = _CovarianceLaw(large, np.eye(white.shape[0]) - large.sum(axis=0), tested)
-    draws = DRAWS_FEW_UNITS if large.shape[0] <= FEW_UNITS else DRAWS_MANY_UNITS
+    law: _CovarianceLaw
+    if design.form is not None:
+        law = _ReplicateLaw(design.form, tested @ white @ design.form.whole, drawn)
+    else:
+        large = white @ design.units.matrices(np.flatnonzero(drawn)) @ white.T
+        law = _UnitLaw(large, np.eye(white.shape[0]) - large.sum(axis=0), tested)
+    draws = DRAWS_FEW_UNITS if np.count_nonzero(drawn) <= FEW_UNITS else DRAWS_MANY_UNITS
     averages = law.averages(statistic, draws)
     for _ in range(DOUBLINGS):
         if _resolved(averages) or _upper_bound(averages) < SMALL_BOUND:

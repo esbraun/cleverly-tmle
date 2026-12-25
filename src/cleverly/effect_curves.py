@@ -292,7 +292,7 @@ def heterogeneity_test(
             operation += f", which reads the withheld {', '.join(thin)},"
         refuse_inference(estimates[name].inference, operation=operation)
     replicate = any(estimates[name].replicate is not None for name in selected)
-    recorded = not replicate and all(estimates[name].deciding for name in selected)
+    recorded = all(estimates[name].deciding for name in selected)
     # The df of the design: max(Kdf - 2, 1) below the few-cluster threshold, or a replicate
     # design's.  A coefficient that few units decide has a smaller reference_df of its own, which
     # the joint law reads through the units' variances and not as a df.
@@ -356,7 +356,7 @@ def heterogeneity_test(
         units = 1.0 + min(
             part.deciding_df for name in selected for part in estimates[name].deciding
         )
-    if df == 1 and not replicate:
+    if df == 1 and (recorded or not replicate):
         reference, p_value = "coefficient", estimates[selected[0]].pvalue
     else:
         reference, p_value = "chi-square", float(chi2.sf(read, df))

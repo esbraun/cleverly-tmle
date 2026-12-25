@@ -50,6 +50,7 @@ from .._support import (
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
+from ._projection_leverage import DecidingCombination
 from .bootstrap import BootstrapInterval, BootstrapResult, bca_acceleration
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
@@ -912,8 +913,8 @@ def _decided(
     slopes: Sequence[float],
     status: InferenceStatus,
     support: Support,
-) -> tuple[InferenceStatus, float | None, dict[str, Any], Support]:
-    """The status, ``reference_df``, deciding fields and support of a function of ``inputs``.
+) -> tuple[InferenceStatus, float | None, dict[str, Any], Support, tuple[DecidingCombination, ...]]:
+    """The status, ``reference_df``, deciding fields, support and records of a function.
 
     Projection coefficients give the function the units that decide *it*
     (:func:`~cleverly.inference.influence.derived_deciding`).  Any other inputs give it the
@@ -923,13 +924,13 @@ def _decided(
     fields: dict[str, Any] = {"deciding_df": min(lowered)} if lowered else {}
     own = derived_deciding(inputs, slopes) if supplies_inference(status) else None
     if own is None:
-        return status, minimum_reference_df(inputs), fields, support
+        return status, minimum_reference_df(inputs), fields, support, ()
     if own.withheld is not None:
-        return own.withheld, None, {**own.fields, "design_status": status}, support
+        return own.withheld, None, {**own.fields, "design_status": status}, support, own.parts
     if own.note is not None:
         status = precedent_status((status, SPARSE_ARM_STATUS))
         support = experimental_for(support, own.note)
-    return status, own.reference_df, own.fields, support
+    return status, own.reference_df, own.fields, support, own.parts
 
 
 def _status_before_deciding(
@@ -1075,7 +1076,7 @@ def smooth_contrast(
     support = point_contrast_gap(support, parents, custom=True)
     inputs = [estimates[key] for key in chosen]
     slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
-    status, reference_df, decided, support = _decided(
+    status, reference_df, decided, support, deciding = _decided(
         inputs, [float(slope) for slope in slopes], status, support
     )
     # What a curve's mean holds by construction maps as the curve does, so the derived score is
@@ -1114,6 +1115,7 @@ def smooth_contrast(
         and transform is None
         and all(estimates[key].skew_interval for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
+        deciding=deciding,
     )
     estimate = with_leverage(
         replace(
@@ -1343,6 +1345,7 @@ def transform_estimate(
         outcome_family=estimate.outcome_family,
         curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
+        deciding=estimate.deciding,
         # The delta method carries the predictable variation by the same slope as the curve.
         predictable_variance=None
         if estimate.switched is None
@@ -2027,7 +2030,9 @@ def ratio_contrast(
     sign = -1.0 if complement else 1.0
     slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
     slopes[1] = -slopes[1]
-    status, reference_df, decided, support = _decided([top, bottom], slopes, status, support)
+    status, reference_df, decided, support, deciding = _decided(
+        [top, bottom], slopes, status, support
+    )
     estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
@@ -2048,6 +2053,7 @@ def ratio_contrast(
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
+        deciding=deciding,
     )
     return with_leverage(
         replace(
