@@ -6,6 +6,7 @@ the recovery context, cumulative receipts, decision ledger and disposition.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import importlib.util
 import json
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
@@ -384,3 +386,215 @@ class Recovery:
                 path.mkdir()
                 self.p._write(path / "part.json", self.header(name, ids))
         self.checkpoint()
+
+    def worker(self, owner: Any, side: str, j: int) -> None:
+        p = self.p
+        ids = p._ids("shard", j, K)
+        name = p._part("shard", side, j)
+        directory = self.parts / name
+        with locked(directory, exclusive=True, wait=False):
+            with locked(self.parts, exclusive=True):
+                files, stamps = self.inventory()
+                _, _, saved = self.chain(files)
+                require(
+                    saved
+                    and all(
+                        k in saved
+                        for k in files
+                        if k.startswith(name + "/") or k.endswith("part.json")
+                    ),
+                    "receipt required before resuming shard",
+                )
+                present = p._inventory(directory, ids, complete=False)
+            self.scan(files, stamps)
+            for i in ids[len(present) :]:
+                dest = directory / f"{i:04d}.json.gz"
+                identity = {"part": stamps[name], "index": i, "seed": p.seed(i)}
+                with locked(self.parts, exclusive=False):
+                    require(not dest.exists() and not dest.is_symlink(), "duplicate draw")
+                    with p._checkpoint(dest, identity) as log:
+                        log.update(p._capture(owner, i, side, log))
+                    rel = f"{name}/{dest.name}"
+                    files[rel] = digest(read(dest))
+                    value, _ = self.block(name, i, stamps[name], files)
+                    if side == "head":
+                        other = p._part("shard", "base", j)
+                        base, _ = self.block(other, i, stamps[other], files)
+                        p._pair(base, value)
+                    if i < 2:
+                        smoke = p._part("smoke", side, 1)
+                        serial, _ = self.block(smoke, i, stamps[smoke], files)
+                        require(value == serial, "serial smoke drift")
+                print(name, i, flush=True)
+
+    def complete(self, observe: Any = None) -> tuple[Record, list[Record], list[Record], str]:
+        files, stamps = self.inventory(final=True)
+        _, prior, saved = self.chain(files, final=True)
+        require(files == saved and prior is not None, "final receipt required")
+        merged, output, decisions = self.scan(files, stamps, final=True, observe=observe)
+        return merged, output, decisions, prior
+
+    def finish(self, c: Any, tables: Record, *, verify: bool) -> list[str]:
+        """Read twice as in C.main. Existing products can only form an exact prefix."""
+        paths = (
+            self.parts / "merge.json",
+            self.meta / "ledger.json",
+            self.meta / "report.json",
+            self.meta / "final.json",
+        )
+        found = [path.exists() or path.is_symlink() for path in paths]
+        require(found == sorted(found, reverse=True) and (not verify or all(found)), "output gap")
+        merged, rows, decisions, prior = self.complete()
+        if not found[0]:
+            self.p._write(paths[0], merged)
+        require(self.p._load(paths[0]) == merged, "merge drift")
+        ledger = encode(self.confidence.ledger(decisions))
+        publish(paths[1], ledger, verify=verify)
+        report = c.audit(rows)
+        views = []
+
+        def observe(i: int, pair: Record) -> None:
+            require(i == len(views), "view order")
+            views.append(
+                c._compare_views(pair, report["proposal"]["additions"], report["ledger"][i])
+            )
+
+        second = self.complete(observe)
+        require(
+            second == (merged, rows, decisions, prior) and len(views) == c.N,
+            "verified census changed",
+        )
+        for row, diff in zip(report["ledger"], views, strict=True):
+            row["views"] = diff
+        data = c._json({**report, "tables_sha256": tables})
+        publish(paths[2], data, verify=verify)
+        final = {
+            "context_sha256": self.anchor,
+            "receipt_sha256": prior,
+            "merge_sha256": digest(read(paths[0])),
+            "ledger_sha256": digest(ledger),
+            "report_sha256": digest(data),
+            "blockers": report["blockers"],
+        }
+        publish(paths[3], encode(final), verify=verify)
+        return report["blockers"]
+
+
+@contextmanager
+def locked(directory: Path, *, exclusive: bool, wait: bool = True) -> Iterator[None]:
+    """Directory locks on the launcher VM leave no files inside the exact inventory."""
+    import fcntl
+
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        flags = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+        fcntl.flock(fd, flags if wait else flags | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def table_hashes(c: Any) -> Record:
+    hashes = {}
+    for path in (c.counts.CELLS, c.counts.DESIGNS):
+        data = git(Path.cwd(), "show", f"{BASE}:tests/studies/{path.name}")
+        require(read(path) == data, "historical table drift")
+        hashes[path.name] = digest(data)
+    return hashes
+
+
+def execute(args: Any) -> list[str]:
+    work = args.action == "work"
+    require(
+        work == (args.side is not None and args.index is not None)
+        and (work or (args.side is None and args.index is None)),
+        "worker arguments",
+    )
+    selected = args.base if args.side == "base" else args.head
+    roots = {args.base, args.head, SCRIPT.parents[2]}
+    require(
+        len(roots) == 3
+        and Path.cwd() == selected
+        and sys.flags.isolated
+        and Path("/run/study-ready").is_file()
+        and not any(args.root.is_relative_to(x) for x in (*roots, args.plans)),
+        "isolated external launch",
+    )
+    driver = args.head / STUDIES / "curve_levels_replay.py"
+    require(digest(read(driver)) == P_SHA and digest(read(SCRIPT)) == args.sha256, "driver bytes")
+    p = load(driver)
+    require(all(os.environ.get(key) == "1" for key in p.THREADS), "thread caps")
+    sources = sources_at(args, p)
+    confidence = load(SCRIPT.with_name("curve_levels_confidence.py"))
+    declaration = p._declaration(HEAD, K)
+    historical, raw = inherited(args.plans)
+    context = {
+        "schema": 2,
+        "sources": {**sources, **historical},
+        "environment": environment(p),
+        "declaration": declaration,
+        "inherited": {k: digest(v) for k, v in raw.items()},
+    }
+    originals = p._evidence(args.head)
+    require(originals == p._evidence(args.base), "original records")
+    recovery = Recovery(args.root, p, confidence, context, originals)
+    sys.path[:0] = [str(selected), str(selected / "src")]
+    from tests.studies import point_survival_properties as owner
+
+    require(
+        owner.ESTIMAND[p.LABEL] == p.TARGET
+        and owner.THREE_ARMS == p.ARMS
+        and [list(key[0]) for key in owner._payloads(None) if key[0][:2] == (p.FAMILY, p.LABEL)]
+        == declaration["keys"]
+        and [owner._seed(p.FAMILY, p.LABEL, i) for i in range(p.R)] == declaration["seeds"],
+        "owner declaration",
+    )
+    origins()
+    blockers = []
+    try:
+        if args.action == "init":
+            recovery.initialize(raw)
+        elif args.action == "receipt":
+            with locked(recovery.parts, exclusive=True):
+                recovery.checkpoint()
+        elif args.action == "prepare":
+            with locked(recovery.parts, exclusive=True):
+                recovery.prepare()
+        elif work:
+            recovery.worker(owner, args.side, args.index)
+        else:
+            from tests.studies import curve_levels_recount as c
+
+            origins()
+            with locked(recovery.parts, exclusive=True):
+                blockers = recovery.finish(c, table_hashes(c), verify=args.action == "verify")
+    finally:
+        origins()
+        require(
+            sources == sources_at(args, p)
+            and environment(p) == context["environment"]
+            and historical == inherited(args.plans)[0],
+            "pin drift",
+        )
+    return blockers
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "action", choices=("init", "receipt", "prepare", "work", "finish", "verify")
+    )
+    for flag in ("root", "plans", "base", "head"):
+        parser.add_argument("--" + flag, required=True, type=lambda s: Path(s).resolve())
+    parser.add_argument("--verifier", required=True)
+    parser.add_argument("--sha256", required=True)
+    parser.add_argument("--side", choices=("base", "head"))
+    parser.add_argument("--index", type=int, choices=range(1, K + 1))
+    blockers = execute(parser.parse_args())
+    if blockers:
+        print(f"Stop registration and adaptive work: {blockers}", flush=True)
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()
