@@ -2662,7 +2662,8 @@ class BlipProjectionResult:
         dataframe
             Columns ``level``, ``feature``, ``name``, ``estimate``, ``std_error``,
             ``ci_lower`` and ``ci_upper``, in the backend the data came from.  On a curve
-            outcome, ``cause`` and ``horizon`` come first.
+            outcome, ``cause`` and ``horizon`` come first.  A coefficient without inference has
+            ``nan`` in the last three.
         """
         declared = self.config.nodes[self._node(node)]
         curve = bool(declared.horizons)
@@ -2683,7 +2684,8 @@ class BlipProjectionResult:
                 for feature in declared.features:
                     name = blip_name(declared, other, feature, slot)
                     estimate = self.estimates[name]
-                    low, high = estimate.ci
+                    shown = estimate.supplies_inference
+                    low, high = estimate.ci if shown else (np.nan, np.nan)
                     if curve:
                         rows["cause"].append(slot[0])
                         rows["horizon"].append(slot[1])
@@ -2691,7 +2693,7 @@ class BlipProjectionResult:
                     rows["feature"].append(feature)
                     rows["name"].append(name)
                     rows["estimate"].append(float(estimate.psi))
-                    rows["std_error"].append(float(estimate.std_error))
+                    rows["std_error"].append(float(estimate.std_error) if shown else np.nan)
                     rows["ci_lower"].append(float(low))
                     rows["ci_upper"].append(float(high))
         return self.data.frame_like(rows)

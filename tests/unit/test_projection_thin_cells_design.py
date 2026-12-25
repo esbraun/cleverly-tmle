@@ -23,6 +23,7 @@ from scipy.optimize import root
 
 from cleverly.exceptions import CleverlyError
 from cleverly.inference import _projection_leverage as leverage
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import property_differential
 from tests.canonical.projection_thin_cells import regenerate
 from tests.studies import projection_thin_cells as study
@@ -208,8 +209,8 @@ def _predicted_miss(name: str, covered: int, size: int) -> float:
     """The chance that ``size`` new fits fail the coverage gate, under a flat prior and the pilot."""
     counts = np.arange(size + 1)
     low, high = study.coverage_band(study.CELLS[name])
-    lower = stats.beta.ppf(0.005, counts, size - counts + 1)
-    upper = stats.beta.ppf(0.995, counts + 1, size - counts)
+    lower = beta_quantile(0.005, counts, size - counts + 1)
+    upper = beta_quantile(0.995, counts + 1, size - counts)
     passes = counts[(lower >= low) & (upper <= high)]
     law = stats.betabinom(size, covered + 1, 20_000 - covered + 1)
     return float(1.0 - (law.cdf(passes[-1]) - law.cdf(passes[0] - 1)))

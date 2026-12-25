@@ -524,3 +524,28 @@ def test_zero_cells_of_a_count_are_separated_under_a_log_link(limits: tuple[floa
     found = constant_cells(design, np.ones((5, 1)), np.ones((5, 1), bool), values, limits)
     held = [j for part, _ in found for j in np.flatnonzero(np.diag(part) > 1e-12)]
     assert held == ([1] if limits else [])
+
+
+def test_the_table_of_a_blip_shows_a_withheld_coefficient_without_an_interval() -> None:
+    frame, columns = _panel("end", silent=False)
+    frame.loc[(frame["V"] == 1.0) & (frame["A2"] == 1.0) & frame["Y"].notna(), "Y"] = 0.0
+    result = _fit(BlipProjection, frame, columns, nodes=[2], features={2: ["V"]})
+    table = result.blip(2).set_index("feature")
+    shown = table[["std_error", "ci_lower", "ci_upper"]].notna().all(axis=1)
+    assert shown.to_dict() == {"intercept": True, "V": False}
+    assert table["estimate"].notna().all()
+
+
+@pytest.mark.parametrize("name", ["mean", "sdr"])
+@pytest.mark.parametrize("rows", [600, 100])
+def test_the_truncation_curve_replays_what_few_rows_decide(name: str, rows: int) -> None:
+    """The fitted bound repeats the fit's labels, or the curve refuses a mismatch."""
+    frame, columns = _panel("end", silent=rows == 600)
+    estimator, link = (LTMLE, "logit") if name == "mean" else (SDR, "identity")
+    result = _fit(estimator, frame.iloc[:rows], columns, regimens=REGIMENS, msm=_model(link))
+    status = WITHHELD if rows == 600 else "sparse_arm_plugin"
+    assert status in {estimate.inference for estimate in result.estimates.values()}
+    curve = result.diagnostics.truncation_curve([result.config.g_bounds])
+    replayed = curve.to_frame().set_index("estimand")
+    for key, estimate in result.estimates.items():
+        assert replayed.loc[key, "psi"] == estimate.psi

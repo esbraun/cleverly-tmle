@@ -96,6 +96,7 @@ from .._inference_status import (
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     KIND_RANGES,
     PARAMETER_STATUSES,
+    SPARSE_ARM_STATUS,
     TRIMMED_RATIO_STATUS,
     TRUNCATED_CUMULATIVE_STATUS,
     InferenceStatus,
@@ -178,6 +179,8 @@ from ..data.known_mechanism import (
 from ..estimators import _arm_leverage
 from ..estimators._arm_leverage import (
     label_sparse_arms,
+    label_sparse_rows,
+    sparse_rows_note,
     uncorrected_arm_note,
     with_sparse_note,
 )
@@ -14975,8 +14978,8 @@ def _replayed_history_labels(
 ) -> dict[str, ParameterEstimate]:
     """:func:`sparse_history_labels` of a replay, from the row counts of the replayed fits.
 
-    The label of a curve point is its own bound's: a bound that moves a history's count across
-    the floor adds or removes the label.
+    The label of a curve point is its own bound's: a bound that moves a history's count, or the
+    rows that decide a coefficient, across the floor adds or removes the label.
     """
     out = dict(estimates)
     if engine not in _SPARSE_HISTORY_ENGINES:
@@ -14985,9 +14988,22 @@ def _replayed_history_labels(
         count = _history_count(fit for draw in contributors for fit in draw.get(name, ()))
         if count is None:
             continue
-        note = uncorrected_arm_note(count, _arm_leverage.ARM_SUPPORT_FLOOR, _HISTORY_ROWS)
-        if note is not None:
-            out[name] = with_sparse_note(estimate, note, counted=not math.isnan(count))
+        note = uncorrected_arm_note(
+            count,
+            _arm_leverage.ARM_SUPPORT_FLOOR,
+            _HISTORY_ROWS,
+            corrected=bool(estimate.deciding),
+        )
+        if not supplies_inference(estimate.inference):
+            if estimate.design_status is not None and note is not None:
+                before = precedent_status([estimate.design_status, SPARSE_ARM_STATUS])
+                out[name] = replace(estimate, design_status=before)
+        elif note is not None:
+            rows = sparse_rows_note(estimate.deciding)
+            joined = " ".join(filter(None, (note, rows)))
+            out[name] = with_sparse_note(estimate, joined, counted=not math.isnan(count))
+        else:
+            out[name] = label_sparse_rows({name: estimate})[name]
     return out
 
 

@@ -36,6 +36,7 @@ import pytest
 from cleverly import _inference_status
 from cleverly._inference_status import (
     FEW_CLUSTER_ESTIMAND_STATUS,
+    FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
     UNMEASURED_ESTIMAND_STATUS,
 )
@@ -81,6 +82,8 @@ MEASURED: dict[str, frozenset[str]] = {
     ),
 }
 POINT_MEASURED = frozenset({"ate", "ey0", "ey1"})
+#: The coefficients whose own deciding units can withhold them.
+PROJECTED = ("cate_projection[", "msm_regimen[", "msm[")
 
 #: The tables as PR 1 shipped them: the arm-mean entries of part (k), the contrast floors of the
 #: shipped studies, and no magnitude bounds. The cross-fitted ``LTMLE`` floors the X151-F1
@@ -270,6 +273,11 @@ def _check(
         old = before[name]
         where = (configuration, clusters, name, old, status)
         if status == old or explained_move(old, status, readings.get(name)):
+            continue
+        if name.startswith(PROJECTED) and status == FEW_DECIDING_UNITS_STATUS:
+            # Fewer than three of these few clusters decide the coefficient (X319), which
+            # withholds the interval whatever the floor says.
+            assert clusters <= max(snapshot.LTMLE_COUNTS), where
             continue
         arm_mean = point and name in POINT_MEASURED
         assert not arm_mean and name not in measured, where

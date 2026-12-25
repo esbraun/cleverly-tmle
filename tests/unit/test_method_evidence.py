@@ -1905,20 +1905,34 @@ class TestPublishedVerdicts:
                 f"rule below checks; give it its own per-row rule"
             )
             declared = study.runner()
-            # The columns the gates read: the 9.6 million rows are 28 columns wide.
-            read = ["cell", "replicate", "covered", "rejected", "estimate", "std_error", "width"]
+            # The columns the gates read, on the cells the budget verifies: the standard-error gates
+            # of every cell take six minutes of bootstrap draws.
+            read = [
+                "property",
+                "cell",
+                "replicate",
+                "covered",
+                "rejected",
+                "estimate",
+                "std_error",
+                "width",
+            ]
             read += ["fit_attempts", "lost_withheld", "lost_unclassified"]
-            rows = read_rows(study.artifact("property-replicates.parquet"), columns=read)
-            table = declared.gate_table(rows)
+            cells = _verified(study)
+            assert cells is not None
+            path = study.artifact("property-replicates.parquet")
+            table = declared.gate_table(verification.read_cells(path, cells, read))
             recomputed = table.set_index(["gate", "cell"])["passed"]
-            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            every = pd.read_csv(study.artifact(declared.GATES_FILE))
+            chosen = every["cell"].isin({name for _, name in cells})
+            committed = every.loc[chosen].reset_index(drop=True)
             verdicts = committed.set_index(["gate", "cell"])["passed"]
             assert recomputed.to_dict() == verdicts.to_dict(), (
                 "gates.csv is not the gate table its committed rows render"
             )
             values = ["gate", "cell", "value", "ci_lower", "ci_upper"]
             pd.testing.assert_frame_equal(table[values], committed[values], rtol=1e-6)
-            decided = committed.groupby("cell")["passed"].all()
+            decided = every.groupby("cell")["passed"].all()
             gated = published.loc[thin_projection & (published["role"] != "diagnostic")]
             assert set(gated["cell"]) == set(decided.index)
             for row in gated.itertuples():

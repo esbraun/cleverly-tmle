@@ -29,6 +29,10 @@ from cleverly.datasets import make_longitudinal
 from cleverly.longitudinal import LTMLE
 from cleverly.msm import MSM
 
+# The module compares a model's curve with the regimens' curves, which the leverage correction of
+# the coefficients does not touch.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: How long each regimen treats for -- the summary the working model is a dose-response
 #: in. A table rather than anything parsed out of the label, which is what ``MSM.linear``
 #: is refused for.
