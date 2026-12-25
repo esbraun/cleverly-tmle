@@ -5,11 +5,12 @@ symmetric Wald intervals, while the estimator now forms them on the scale that f
 Recomputing the committed bounded level intervals on the range-logit scale turns no passing
 coverage-gated verdict red. A MOVER contrast interval is built from those level intervals and is
 asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
-order 1/n, so the result stands. The [recorded-before
+order 1/n. The study ran no separate primary checks for these later scales.
+The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
-This study validates `SurvivalDRTMLE` in `cleverly.longitudinal`, the hazard TMLE of a risk
+This study evaluates `SurvivalDRTMLE` in `cleverly.longitudinal`, the hazard TMLE of a risk
 curve with the drift correction of Díaz (2019), Section 5, under the corrected eq. (9). The
 parameter is the risk $F_a(5)$ of each arm of a binary baseline treatment at $t = 5$, and their
 difference, under right censoring on five time points. The
@@ -24,7 +25,7 @@ every primary replicate as a reference, and `paired-difference.csv` records the 
 
 | scenario | law, nuisances and estimands | folds |
 | --- | --- | --- |
-| `both_1k`, `both_4k`, `both_16k` | law L-S with the observational treatment, $P(A = 1 \mid W) = \operatorname{expit}(0.6 W_1 + 0.3 W_2)$. Per-node logistic models for the event hazard ($W_1, W_2, A$), the censoring hazard at nodes 2 to 5 ($W_1, W_2, A$) and the treatment ($W_1, W_2$), all correct; the risk of each arm at $t = 5$ and the risk difference, at n = 1,000, 4,000 and 16,000 | ten |
+| `both_1k`, `both_4k`, `both_16k` | law L-S with the observational treatment, $P(A = 1 \mid W) = \operatorname{expit}(0.6 W_1 + 0.3 W_2)$. Per-node logistic models for the event hazard ($W_1, W_2, A$), the censoring hazard at nodes 2 to 5 ($W_1, W_2, A$) and the treatment ($W_1, W_2$), all correctly specified before bounding; the risk of each arm at $t = 5$ and the risk difference, at n = 1,000, 4,000 and 16,000 | ten |
 | `known_1k`, `known_4k`, `known_16k` | law L-S with $A \sim \operatorname{Bern}(0.5)$. The treatment and retention probabilities are declared and held, and the hazard model omits $W_2$, so it is wrong; the same estimands and sizes | ten |
 
 Law L-S draws $W_1, W_2$ independent standard normal. The event fires at $t = 1, \dots, 5$ with
@@ -35,14 +36,31 @@ $F_0(5) = 0.552638$, come from a Gauss-Hermite rule on the one index $-W_1 + 2 W
 reads. The efficient spreads come from a product rule over the exact efficient influence curve.
 `tests/unit/test_survival_dr_tmle_design.py` checks both against Monte Carlo on the law.
 
-The `known_*` scenarios measure coverage with a wrong hazard model. The untargeted plug-in is
-about 3.6 efficient standard errors off each arm's risk at n = 200,000. That error nearly
-cancels in the risk difference (+0.03 standard errors). With all mechanisms declared the
-drift correction subtracts nothing and both fits target the same hazard score, with different
-stopping rules. The paired differences in `paired-difference.csv` are below
-$2 \times 10^{-6}$ pooled standard deviations. The 0.01 floor binds in the population, so
-[exact cancellation of the remainder](../dr-tmle/theorem.md#time-to-event-outcomes) does
-not follow from declaring the probabilities.
+The `known_*` scenarios test targeting most directly through the two arm risks. In one draw
+of 200,000 people from the randomized law, the untargeted plug-in underestimated the risks
+by about 3.7 and 3.6 standard deviations **on the n = 16,000 scale**. The errors nearly
+canceled in the difference (+0.03 standard deviations on that scale). The difference checks
+inference but gives little information about whether targeting corrected the arm risks.
+
+Only the drift-corrected fit faced the primary checks. With assignment and all retention
+probabilities declared, the correction subtracts nothing. Both guards target the same bounded
+hazard score with different stopping rules. For each of the nine `known_*` rows in
+`paired-difference.csv`, the absolute value of the **cell mean** paired difference was below
+$2 \times 10^{-6}$ pooled standard deviations. This gives no bound on individual differences
+or changes in coverage. For a matching fully declared fit, `guard=()` shares `G51.declared`
+as evidence from a similar setup. Hazard `LTMLE` had no separate coverage gate here.
+With any mechanism estimated, `guard=()` uses the ordinary hazard `LTMLE` evidence.
+
+The 0.01 floor binds on part of the randomized population. Even with declared probabilities,
+a wrong hazard there can leave persistent drift. In the observational scenarios the logistic
+models are correctly specified before bounding. Fixed bounds can still introduce first-order
+error, including through changes to the auxiliary regressions. The study establishes no bound showing
+that this error is negligible for inference with the estimated fits. See the
+[conditions for cancellation](../dr-tmle/theorem.md#time-to-event-outcomes).
+
+The primary checks cover visit five only. Reversing the contrast uses the same evidence.
+A support label can apply to a similar setup but gives no coverage guarantee on your data.
+You are responsible for [choosing and checking your nuisance learners](../../user-guide/methods-learners.md#choosing-and-checking-learners).
 
 ## Accuracy against known truth
 
@@ -196,7 +214,7 @@ from the committed results and checked at the precision printed.
 
 | limit | what it means for use |
 | --- | --- |
-| GLM learners on one two-covariate law | the evidence covers per-node logistic models on law L-S only; Díaz's Section 6 simulation is not reproduced |
+| Primary fits on one two-covariate law | the primary checks cover per-node logistic models on law L-S only; Díaz's Section 6 simulation is not reproduced |
 | the drift identity under a wrong model | the first-order drift term under a misspecified index rests on the exact-law check 5(b) of `tests/unit/test_survival_drtmle.py` alone; the robustness cells measure two wrong models on one law |
 | slowly converging nuisances | the slow cells are descriptive at $c = 4$; the page claims neither validity nor failure |
 | in-sample flexible mechanisms | `insample_4k` shows a large bias; cross-fit a flexible mechanism |
