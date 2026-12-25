@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -212,3 +213,69 @@ def test_resume_adverse_report_and_verify_all_bytes(start):
         with pytest.raises(ValueError):
             r.finish(reducer, {}, verify=True)
         path.write_bytes(data)
+
+
+def test_admission_distinguishes_waiting_and_active_peer(start, monkeypatch):
+    """Model contention at snapshot entry, without threads, workers or real locks."""
+    r = start
+    a, b = (p._part("shard", "base", j) for j in (1, 2))
+    ids_a, ids_b = (p._ids("shard", j, v.K) for j in (1, 2))
+    held = set()
+    at_snapshot = False
+    exits = []
+    waiting = True
+
+    class WouldWait(Exception):
+        pass
+
+    @contextmanager
+    def shard(path, *, exclusive, wait):
+        assert exclusive and not wait and at_snapshot
+        if path.name in held:
+            raise BlockingIOError
+        held.add(path.name)
+        try:
+            yield
+        finally:
+            held.remove(path.name)
+
+    @contextmanager
+    def snapshot(parts, *, exclusive):
+        nonlocal at_snapshot, waiting
+        assert exclusive and parts == r.parts
+        if at_snapshot:
+            raise WouldWait
+        at_snapshot = True
+        try:
+            if waiting:
+                waiting = False
+                # A owns the snapshot. B reaches admission while A is
+                # checking B's recovered suffix and cannot yet take B's lock.
+                with pytest.raises(WouldWait), r.admission(b, ids_b):
+                    pytest.fail("peer entered an occupied snapshot")
+                assert not held
+            yield
+        finally:
+            exits.append(held.copy())
+            at_snapshot = False
+
+    monkeypatch.setattr(v, "locked", shard)
+    monkeypatch.setattr(v, "snapshot_lock", snapshot)
+    _write(r, "shard", "base", 1)
+    with pytest.raises(ValueError, match="recovered suffix"), r.admission(a, ids_a):
+        pytest.fail("A accepted an unreceipted inactive peer")
+    with pytest.raises(ValueError, match="resuming shard"), r.admission(b, ids_b):
+        pytest.fail("B accepted its own unreceipted suffix")
+    assert exits == [set(), set()]
+
+    r.checkpoint()
+    with r.admission(b, ids_b):
+        assert held == {b}
+        _write(r, "shard", "base", 3)
+        with r.admission(a, ids_a) as (_, _, present):
+            assert held == {a, b}
+            assert present == [0]
+        assert held == {b}
+    assert not held
+    with pytest.raises(ValueError, match="recovered suffix"), r.admission(a, ids_a):
+        pytest.fail("peer is no longer active")

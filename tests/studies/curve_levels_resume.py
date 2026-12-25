@@ -403,33 +403,45 @@ class Recovery:
                 self.p._write(path / "part.json", self.header(name, ids))
         self.checkpoint()
 
+    @contextmanager
+    def admission(self, name: str, ids: range) -> Iterator[tuple[Record, Record, list[int]]]:
+        """A visible peer lock must belong to an already verified writer.
+
+        Enter the snapshot first. On failure unwind the provisional lock
+        before leaving the snapshot. Only successful admission transfers
+        the lock to the writer for its full remaining lifetime.
+        """
+        directory = self.parts / name
+        with snapshot_lock(self.parts, exclusive=True), ExitStack() as provisional:
+            provisional.enter_context(locked(directory, exclusive=True, wait=False))
+            files, stamps = self.inventory()
+            _, _, saved = self.chain(files)
+            require(
+                saved
+                and all(
+                    k in saved for k in files if k.startswith(name + "/") or k.endswith("part.json")
+                ),
+                "receipt required before resuming shard",
+            )
+            # Only currently active peer shards may have unpublished suffixes.
+            for peer in {key.split("/")[0] for key in files.keys() - saved.keys()}:
+                try:
+                    with locked(self.parts / peer, exclusive=True, wait=False):
+                        raise ValueError("receipt required for recovered suffix")
+                except BlockingIOError:
+                    pass
+            present = self.p._inventory(directory, ids, complete=False)
+            self.scan(files, stamps)
+            lease = provisional.pop_all()
+        with lease:
+            yield files, stamps, present
+
     def worker(self, owner: Any, side: str, j: int) -> None:
         p = self.p
         ids = p._ids("shard", j, K)
         name = p._part("shard", side, j)
         directory = self.parts / name
-        with locked(directory, exclusive=True, wait=False):
-            with snapshot_lock(self.parts, exclusive=True):
-                files, stamps = self.inventory()
-                _, _, saved = self.chain(files)
-                require(
-                    saved
-                    and all(
-                        k in saved
-                        for k in files
-                        if k.startswith(name + "/") or k.endswith("part.json")
-                    ),
-                    "receipt required before resuming shard",
-                )
-                # Only currently active peer shards may have unpublished suffixes.
-                for peer in {key.split("/")[0] for key in files.keys() - saved.keys()}:
-                    try:
-                        with locked(self.parts / peer, exclusive=True, wait=False):
-                            raise ValueError("receipt required for recovered suffix")
-                    except BlockingIOError:
-                        pass
-                present = p._inventory(directory, ids, complete=False)
-            self.scan(files, stamps)
+        with self.admission(name, ids) as (files, stamps, present):
             for i in ids[len(present) :]:
                 dest = directory / f"{i:04d}.json.gz"
                 identity = {"part": stamps[name], "index": i, "seed": p.seed(i)}
