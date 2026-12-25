@@ -350,6 +350,12 @@ the average does. `calibration[(intercept)]` and `calibration[risk_score]` are t
 score to the effect; an intercept of 0 and a slope of 1 mean the score is calibrated. Both carry
 intervals.
 
+A number has no interval when the data cannot support one. That happens when a value of the score has
+only treated or only untreated rows, or when everyone in one arm there had the same yes-or-no outcome,
+and the number depends enough on that group. The check covers scores with at most 10 values. For a
+continuous score, compare the number of rows in each arm across its range yourself
+([the rule](../technical-reference/conditional-effects.md#external-scores)).
+
 To choose between two scores, pass the second as `compare=`:
 
 ```python

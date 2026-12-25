@@ -765,6 +765,19 @@ def count_table(rows: pd.DataFrame) -> pd.DataFrame:
 PRIMARY_REPLICATES: Final[int] = 2_000
 PRIMARY_N: Final[int] = 2_000
 GATES_FILE: Final[str] = "gates.csv"
+#: The columns of the property rows that :func:`gate_table` reads.
+GATE_READS: Final[tuple[str, ...]] = (
+    "cell",
+    "replicate",
+    "estimate",
+    "std_error",
+    "covered",
+    "rejected",
+    "width",
+    "fit_attempts",
+    "lost_withheld",
+    "lost_unclassified",
+)
 ATTEMPTS_FILE: Final[str] = "attempts.csv"
 COUNTS_FILE: Final[str] = "counts.csv"
 

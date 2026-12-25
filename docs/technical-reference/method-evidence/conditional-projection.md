@@ -1,10 +1,11 @@
 # Conditional-contrast projection
 
 **Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
-of the projection coefficients (X319). A paired probe of the committed draws at both versions
+of the projection coefficients (X319) and of the risk row of a score assessment (X336). A paired probe of the committed draws at both versions
 (9,872 intervals) moves the median standard error of a cell by at most 0.6 percent, moves no point
 estimate and changes whether 3 intervals cover. Rescaling the committed standard error ratios by
-that shift leaves every verdict as it is, so the result stands. The [recorded-before
+that shift leaves every verdict as it is. For the risk row, 100 paired draws move the median standard
+error by 0.1 percent and the coverage of no interval, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

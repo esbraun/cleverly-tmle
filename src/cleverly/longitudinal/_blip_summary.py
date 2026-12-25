@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from .._inference_status import (
     DECIDING_ROWS_NOTE,
+    NO_REPLICATE_T_BANDS,
     NO_SIMULTANEOUS_BANDS,
     NO_T_REFERENCE_BANDS,
     T_REFERENCE_NOTE,
@@ -32,6 +33,7 @@ from .._summary._learners import is_parametric, learner_name
 from ..estimators._point_summary import _bands, _decimals_of, _warning_notes
 from ..inference.cluster import clusters_text
 from ..inference.influence import has_t_reference
+from ..inference.replicate import replicate_reference_note
 from ._summary import (
     _covariates,
     _time_points,
@@ -223,8 +225,13 @@ def _settings(result: BlipProjectionResult) -> SummarySection:
     ):
         lines.append(NO_SIMULTANEOUS_BANDS)
     elif result.simultaneous is None and len(estimates) > 1 and t_reference:
-        lines.append(NO_T_REFERENCE_BANDS)
-    if t_reference and data.cluster is not None:
+        replicated = any(value.replicate is not None for value in estimates.values())
+        lines.append(NO_REPLICATE_T_BANDS if replicated else NO_T_REFERENCE_BANDS)
+    replicate_note = replicate_reference_note(dict(estimates)) if t_reference else None
+    if replicate_note is not None:
+        # A replicate fit's reference is its design df, which no cluster count sets (X2).
+        lines.append(replicate_note)
+    elif t_reference and data.cluster is not None:
         lines.append(
             T_REFERENCE_NOTE.format(
                 clusters=clusters_text(

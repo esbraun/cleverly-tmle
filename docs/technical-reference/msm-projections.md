@@ -499,7 +499,8 @@ rows or clusters decide it, the coefficient keeps its value and has no interval
 empty cell are withheld, and the sum that describes the filled cell keeps its interval through
 `result.contrast()`. `working_model_means` reads each level's own rows. For a rare level, merge it
 with another, drop its term, or use cross-fitting. [Leverage of a projection
-coefficient](inference.md#leverage-of-a-projection-coefficient) gives the correction for each estimator and its limits.
+coefficient](inference.md#leverage-of-a-projection-coefficient) gives the correction for each estimator and each variance, replicate
+weights and the jackknife included, and its limits.
 
 A contrast of two coefficients is read on the rows that decide the contrast, which can be more or
 fewer than for either coefficient.

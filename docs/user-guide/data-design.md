@@ -702,7 +702,10 @@ study = CausalStudy(
   it falls. `degf=` declares the design's degrees of freedom from the agency's documentation, and
   caps the count the package makes.
 
-Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`
+Intervals use a t distribution on the design's degrees of freedom. A coefficient or curve point that
+rests on few sampling units, such as the effect in a group that only a few hold, gets fewer degrees of
+freedom and a wider interval. With fewer than three such units it has no interval
+([how they are counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). `Inference(replicate_variance=)`
 chooses how the columns are read ([settings](settings.md)). The default applies each column to
 every row's contribution to the estimate, which costs no refit. `"refit"` fits the whole estimator
 again under each column. Its theory needs regression-model nuisances (a fixed number of

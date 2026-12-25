@@ -1307,7 +1307,8 @@ def test_t11b_the_score_assessment_and_the_tilt_read_the_replicate_variance(
         assert estimate.variance == pytest.approx(
             replicate_variance(curve, brr_point.data.replicates), rel=1e-12
         )
-        assert estimate.reference_df == 16
+        # The units that decide a row can hold fewer degrees of freedom than the design (X336).
+        assert estimate.design_df == 16 and 10 < estimate.reference_df <= 16
     from cleverly.sensitivity import _tilt_targeting
     from tests.unit._capability_sweep_support import fit_replicate_jkn_missing
 
@@ -1714,7 +1715,9 @@ def test_t11_the_effect_curve_band_reads_the_replicate_covariance_and_t() -> Non
     expected = _t_quantile(gaussian, smallest)
     assert curve.band.critical_value == pytest.approx(expected, abs=0.04)
     assert curve.band.critical_value > gaussian > stats.norm.ppf(0.975)
-    mutated = replace(model, replicate=False).band(grid, n_replicates=20_000, random_state=0)
+    mutated = replace(model, replicate=False, deciding=()).band(
+        grid, n_replicates=20_000, random_state=0
+    )
     assert abs(mutated.critical_value - expected) > 0.08
 
 

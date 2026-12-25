@@ -1224,6 +1224,28 @@ class TestPublishedVerdicts:
         )
 
     @pytest.mark.verification
+    def test_a_budgeted_gate_table_is_recomputed_whole(self, study: StudyRecord) -> None:
+        """Every value, limit and verdict of ``gates.csv``, where the fast tier reads a subset.
+
+        ``GATE_READS`` names the columns the study's gates read, so that the rows are never held
+        whole.
+        """
+        columns = getattr(study.runner(), "GATE_READS", None)
+        if verification.budget_of(study) is not None or columns is None:
+            pytest.skip("only the every-cell run reads the whole gate table")
+        committed = pd.read_csv(study.artifact(study.runner().GATES_FILE))
+        table = study.runner().gate_table(_property_columns(study, columns))
+
+        def compare(published: pd.DataFrame) -> None:
+            pd.testing.assert_frame_equal(table, published, check_dtype=False, rtol=1e-6)
+
+        compare(committed)
+        moved = committed.copy()
+        moved.loc[moved.index[-1], "value"] += 1e-3
+        with pytest.raises(AssertionError):
+            compare(moved)
+
+    @pytest.mark.verification
     def test_paper_property_verdicts_are_recomputed_from_the_replication_rows(
         self, study: StudyRecord
     ) -> None:

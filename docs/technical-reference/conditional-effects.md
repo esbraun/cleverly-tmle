@@ -439,6 +439,37 @@ With `compare=` the span grows from $\{1, s_1\}$ to $\{1, s_1, s_2\}$, so the fi
 rows differ in finite samples from a call without it. Both are valid TMLEs with the same
 influence curve and remainder.
 
+**Few rows and cells without information.** The risk rows and the calibration carry one joint
+[leverage correction](inference.md#leverage-of-a-projection-coefficient), with a Student $t$ when fewer
+than 40 rows or clusters decide a row. A cell is one arm at one value of a score. It is empty when no
+row received the arm there, and constant when a yes/no outcome takes one value there. In both cases no
+residual shows how far the arm's prediction is from the truth. A set of values is read only when it has
+at most 10 (`SCORE_CELL_LIMIT`).
+
+A calibration coefficient of a score with two values is withheld when it reads such a cell. With more
+values the line pools the cells and keeps its interval. A risk row reads a cell in proportion to the
+cell's share of the rows, so it is withheld only when the cell could matter. Let $\omega_a$ be the
+derivative of the row in the prediction of arm $a$, which is $\mp2(s-\mathrm{ATE})$ for one score on the
+difference scale. Let $r_a$ be the largest move of a row's own prediction that stays within the
+outcome's range. The bound is
+
+$$
+B = \sum_{\text{cells}} P_n\left[w\,1\{\text{cell}\}\,|\omega_a|\,r_a\right] + D .
+$$
+
+$D$ is the largest gap between the risk of the best constant and its tangent over the arm means that the
+cells allow. The paired row has $D = 0$, because the constant cancels, and it reads the values of
+each score and of the two together. A row with $B$ above 0.25 of its standard error has no interval. A bias
+of that size takes a 95% interval to 94.3%. For an outcome without bounds $r_a$ is its standard
+deviation, which is a scale and not a bound.
+
+An empty cell gives `few_deciding_units_plugin` and a constant one `constant_arm_cell_plugin`. An arm
+whose outcomes are all equal withholds every row. A score with more than 10 values, such as a continuous
+one, is not checked: its risk row does not see that a group has no untreated rows. A cell with a few
+rows is not empty, and the interval can then cover far below its level
+([limits](inference.md#leverage-of-a-projection-coefficient)). `tests/unit/test_score_silent_cells.py`
+checks the bound against moved cells on both scales.
+
 **Conditions.** The remainder is the product of nuisance errors of
 [Remainders](#remainders), with $c_a$ in place of $s(a)\varphi$, so the intervals need both
 nuisances to converge at the product rate, strong positivity, a bounded outcome and bounded
@@ -648,10 +679,10 @@ covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 follows the library's few-cluster rule: with fewer than 40 effective clusters the interval takes a
 $t$ reference on $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal masses), from 3 to 9
 effective clusters it is labelled
-`few_cluster_plugin`, and below 3 only the point estimate is reported. The calibration
-coefficients also carry the [leverage correction](inference.md#leverage-of-a-projection-coefficient)
-and its count of deciding rows or clusters. When a two-valued score has no row of one arm at one
-of its values, a coefficient that reads that value has no interval. The clustered score
+`few_cluster_plugin`, and below 3 only the point estimate is reported. Every row
+also carries the [leverage correction](inference.md#leverage-of-a-projection-coefficient) and its count of
+deciding rows or clusters, and the rule for [cells without information](#external-scores). The
+clustered score
 assessment was measured on 800 equal clusters of 5, so from 40 clusters the clustered
 composition lifts only on equal clusters: an assessment whose largest cluster is more than 1.00
 times the mean cluster size, by rows or by weight (two decimals), reads `experimental` and names
@@ -998,6 +1029,7 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | `assess_score` with `compare=` a sequence of two or more columns | a joint interval over every pair of three or more scores is not built | `implementation_gap`, roadmap X98 |
 | `assess_score` with `repeats` above 1 | a median over splits of jointly targeted risks has no reviewed joint covariance | `inference_gap` |
 | `assess_score` with `n_bootstrap` above 0 | the refit bootstrap is not built; the influence-curve intervals are reported | `inference_gap` |
+| `assess_score` on a fit with `cluster_variance="jackknife"` or `replicate_variance="refit"` | the assessment is one fluctuation of the parent fit, and its rows are not refitted. A linearized replicate variance is supported | `inference_gap` |
 | `assess_score` with `target_weights=True`, a declared stopping rule, a non-pooled targeting scheme or `cv_evaluation=True` | every row loads several score columns, which the weighted submodel cannot carry; the fluctuation is one pooled solve under the relative stopping test | `implementation_gap`, roadmap X98 |
 | `targeting_curve` without `score_kind="external"`, with `computed_from` outside the adjustment set, or on an in-sample curve, for the score or the `compare=` column | as `assess_score` | `invalid_declaration` |
 | `curve.diagnostics.targeting_curve(split=...)` with a split that is not a fraction in $(0, 1)$ | a fold average of fold-specific curves is a property of the learning algorithm; its only source (Imai and Li 2023, Section 4) covers difference-in-means scores in a randomized experiment | `invalid_declaration` |

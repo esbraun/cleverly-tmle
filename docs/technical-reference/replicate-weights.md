@@ -58,6 +58,17 @@ already reads the leverage. The linearized variance reads a Student $t$ at the d
 freedom, and in the replicate-weight study it was calibrated without the factor, which widened its
 intervals by 12% to 29%.
 
+A coefficient of a projection or a working model differs from an arm mean. Its linearized curve
+carries a [correction matched to the replicate design](inference.md#leverage-of-a-projection-coefficient).
+The correction restores the variance the design would report without the fit, and is close to 1 where
+many sampling units hold the feature. Under both variances the interval of a coefficient, contrast or
+curve point reads the smaller of the design's degrees of freedom and those of the units that decide it.
+Fewer than 3 such units withhold that estimate alone.
+
+A refit counts as failed for a coefficient when it
+has an empty cell that the coefficient reads, because its value is then an extrapolation. A refit whose
+own variance alone cannot be read still counts, because the refit variance reads only its value.
+
 ### When to choose the refit
 
 When every nuisance is consistent, the stack's curve and the efficient curve agree in their

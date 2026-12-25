@@ -3463,7 +3463,7 @@ The variance is the replicate design's, never the cluster rule above.
 | --- | --- |
 | linearized (default) | each draw's estimates are stamped with the replicate variance of their stored curves before the median over repeats; contrasts, ratios, restricted means, working-model coefficients and competing-risk totals read the same records |
 | refit | in-sample `LTMLE` with parametric roles refits the first draw once per replicate column, on the full fit's split and seed; a refit whose node has no follower under the column's weights, or that raises, withholds the interval of each estimate that reads it (`"replicate_refit_plugin"`) |
-| reference and bands | a Student $t$ reference on the design df, whatever the PSU count, so no default band |
+| reference and bands | a Student $t$ reference on the design df, whatever the PSU count, so no default band. A working-model coefficient reads the units that decide it when their degrees of freedom are fewer, and its linearized curve is corrected ([replicate weights and the correction](inference.md#leverage-of-a-projection-coefficient)) |
 | centring | a linearized fit warns when an estimate's curve mean exceeds the bound its targeting's stopping rule implies |
 | folds | whole PSUs, dealt within each stratum under `strata=`; a stratified type (BRR, Fay, JKn) without `strata=`, or a declared split that misses the balance, reads experimental ([cross-fitting by whole PSUs](replicate-weights.md#cross-fitting-by-whole-psus)) |
 
