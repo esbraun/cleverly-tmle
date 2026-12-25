@@ -10,7 +10,10 @@ them with the committed rows and reads two things:
   A row counts as covered when it was, or when the longer interval reaches its truth on the
   identity scale.
 
-``forecast.csv`` holds one row per cell. A control whose standard error is built from the
+``forecast.csv`` holds one row per cell. Each cell has 40 refitted draws, except 600 at the S5 laws
+of ``learned_rule_ovb_limits``, and 16 a primary and 8 a property cell of the two EP studies. A cell
+with ``refitted`` 0 takes the draws of its family: the noise and shrunken controls, and the ``L``
+property cells of ``learned_rule_ep_declared``, which take about 15 minutes a fit. A control whose standard error is built from the
 others (``correlation_one_control``, ``|se_L - se_K|``) can move either way.
 
 Run::
@@ -72,6 +75,8 @@ def probe(slug: str, draws: int, folder: Path, *, jobs: int = 4) -> None:
     taken = []
     for key in keys:
         cells = tuple(properties._cells_of(key))
+        if declared and cells[0].endswith("__L"):
+            continue
         if seen[cells] < draws:
             seen[cells] += 1
             taken.append(key)

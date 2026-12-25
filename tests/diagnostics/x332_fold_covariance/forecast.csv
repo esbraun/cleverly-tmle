@@ -237,6 +237,31 @@ learned_rule_cvtmle_boundary,primary,exceptional,ey_learned_rule[learned rule],4
 learned_rule_cvtmle_boundary,primary,weak_blip,ey_learned_rule[learned rule],40,9.65594e-12,0.420082,0.831393,0.981354,0.894833,0.94,False,True
 learned_rule_ep,primary,misspecified_limit,ey_learned_rule[learned rule],16,1.77096e-11,0.212156,0.982697,1.07673,0.944,0.958,True,True
 learned_rule_ep,primary,non_exceptional,ey_learned_rule[learned rule],16,1.46627e-12,0.117877,0.99384,1.04831,0.9505,0.957,True,True
+learned_rule_ep,properties,exceptional_law_report,exceptional__n2000,8,1.0299e-11,0.657756,0.833468,1.07222,0.90125,0.957083,True,True
+learned_rule_ep,properties,interval_calibration,misspecified_limit__declared,8,1.40377e-12,0.0630863,1.00788,1.03851,0.953889,0.96125,True,True
+learned_rule_ep,properties,interval_calibration,misspecified_limit__noise_control,0,,,0.710163,0.720749,0.832639,0.838889,True,True
+learned_rule_ep,properties,interval_calibration,misspecified_limit__shrunken_se_control,0,,,0.705513,0.716333,0.82875,0.835556,True,True
+learned_rule_ep,properties,interval_calibration,non_exceptional__declared,8,2.22045e-16,0.0279199,0.998717,1.0125,0.950556,0.954444,True,True
+learned_rule_ep,properties,interval_calibration,non_exceptional__noise_control,0,,,0.707933,0.718646,0.836389,0.842917,True,True
+learned_rule_ep,properties,interval_calibration,non_exceptional__shrunken_se_control,0,,,0.699102,0.709589,0.82625,0.833611,True,True
+learned_rule_ep,properties,interval_calibration,non_exceptional__validation_rule_control,8,4.96714e-13,9.08573e-12,1.07608,1.07608,0.008,0.008,True,True
+learned_rule_ep,properties,interval_calibration,optimal_known_g__declared,8,6.09401e-13,0.0328598,0.985249,1.00115,0.946806,0.951528,True,True
+learned_rule_ep,properties,interval_calibration,optimal_known_g__noise_control,0,,,0.706674,0.717276,0.829028,0.835278,True,True
+learned_rule_ep,properties,interval_calibration,optimal_known_g__shrunken_se_control,0,,,0.689674,0.699933,0.819306,0.825556,True,True
+learned_rule_ep,properties,small_sample_diagnostic,misspecified_limit__n1000,8,2.61773e-11,0.293258,0.911053,1.03694,0.918,0.9525,True,True
+learned_rule_ep,properties,small_sample_diagnostic,non_exceptional__n1000,8,1.10689e-13,0.113319,0.987201,1.04267,0.948,0.957,True,True
+learned_rule_ep_declared,primary,L_misspec_2k,ey_learned_rule[learned rule],16,0,0.141276,0.954425,1.02011,0.9375,0.951,True,True
+learned_rule_ep_declared,primary,L_nonexc_2k,ey_learned_rule[learned rule],16,0,0.174742,1.00955,1.09261,0.954,0.9625,True,True
+learned_rule_ep_declared,primary,S_misspec_2k,ey_learned_rule[learned rule],16,0,0.206993,0.952179,1.041,0.9415,0.961,True,True
+learned_rule_ep_declared,primary,S_nonexc_2k,ey_learned_rule[learned rule],16,0,0.159493,0.928869,0.997205,0.9305,0.948,True,True
+learned_rule_ep_declared,properties,interval_calibration,misspec__L,0,,,0.995573,1.00293,0.950083,0.952167,True,True
+learned_rule_ep_declared,properties,interval_calibration,misspec__S,8,0,0.0162615,0.991854,0.99994,0.947833,0.94975,True,True
+learned_rule_ep_declared,properties,interval_calibration,nonexc_L__validation_rule_control,8,0,0,1.00104,1.00104,0.02,0.02,True,True
+learned_rule_ep_declared,properties,interval_calibration,nonexc_S__shrunken_se_control,8,0,0.019588,0.697529,0.704245,0.829667,0.835,True,True
+learned_rule_ep_declared,properties,interval_calibration,nonexc__L,0,,,0.998041,1.00527,0.949083,0.950583,True,True
+learned_rule_ep_declared,properties,interval_calibration,nonexc__S,8,0,0.019588,0.99647,1.00619,0.948083,0.95025,True,True
+learned_rule_ep_declared,properties,interval_calibration,optimal__L,0,,,0.984364,0.99167,0.949167,0.95,True,True
+learned_rule_ep_declared,properties,interval_calibration,optimal__S,8,0,0.0183164,0.996723,1.00593,0.946917,0.949417,True,True
 learned_rule_intermediate,primary,cde_z0,ey_learned_rule[learned rule],40,0,0.0696116,1.00217,1.03388,0.945833,0.954167,True,True
 learned_rule_intermediate,primary,cde_z1,ey_learned_rule[learned rule],40,0,0.0735893,0.976919,1.01167,0.930833,0.94,True,True
 learned_rule_intermediate,properties,interval_calibration,known_z0__declared,40,0,0,1.00698,1.00698,0.9518,0.9518,True,True

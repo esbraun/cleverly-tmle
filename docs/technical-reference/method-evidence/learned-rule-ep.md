@@ -9,6 +9,16 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+It also predates X332, which adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
+rule's value. A refit of the first 16 committed draws of each primary cell and 8 of each property
+cell moves no estimate and adds 12% to 21% to the variance of the primary cells, and 3% to 6% at
+16,000 rows. Judging every committed row again with a standard error that much longer turns no
+passing verdict red, so the result stands. At the exceptional law it takes coverage from 0.901 to
+about 0.957, so that reading describes the interval without the term. The [refitted
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
+give each cell.
+
 This study validates the interval of `LearnedRuleValue` when the EP curve sets each fold's rule.
 The estimator is `TMLE(learned_rule=LearnedRule(loss="ep", modifiers=Modifiers(["W1", "W2"],
 domains={"W1": (-1, 1)}, levels={"W2": (0, 1)})), n_folds=10, cv_evaluation=True,
