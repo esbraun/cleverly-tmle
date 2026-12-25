@@ -1103,10 +1103,14 @@ def test_submodel_alpha_follows_the_exact_row_and_all_its_kinds() -> None:
 
 def test_submodel_alpha_is_visible_across_engines_and_ties() -> None:
     ordinary = next(row for row in POINT_ROWS if row.id == "T01.binary")
-    derivative = next(row for row in POINT_ROWS if row.id == "C10.in_sample")
+    default = next(row for row in POINT_ROWS if row.id == "C10.in_sample")
+    # A row measured at a number, as no registered row of this engine is.
+    numbered = tuple(sorted((*default.key.options, ("submodel_alpha", 0.995))))
+    derivative = replace(default, key=replace(default.key, options=numbered))
     omitted = replace(ordinary.key, engine=derivative.key.engine, family=frozenset({"P1"}))
-    for rows in ([ordinary, derivative], [derivative, ordinary]):
-        result = classify_key(omitted, {}, rows=rows)
+    explicit = replace(omitted, options=numbered)
+    for rows in ([ordinary, default], [default, ordinary]):
+        result = classify_key(explicit, {}, rows=rows)
         assert result.nearest == ("C10.in_sample", ("options",))
         assert "submodel_alpha" in support_for(result, "influence_curve").reason
     # With a linear update, the row-only bound neither breaks a tie nor warrants a
