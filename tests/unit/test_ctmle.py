@@ -681,7 +681,7 @@ class TestSelection:
         path = selector.build_path(train=None, tag="full")
         _RecordingRegressor.fits.clear()
         _RecordingRegressor.predictions.clear()
-        selector.cross_validate(path)
+        selector.cross_validate(len(path))
 
         assert len(_RecordingRegressor.fits) == 3 * (2 + 1)
         assert _RecordingRegressor.predictions
@@ -718,7 +718,7 @@ class TestSelection:
         path = selector.build_path(train=None, tag="full")
         _RecordingClassifier.fits.clear()
         _RecordingClassifier.predictions.clear()
-        selector.cross_validate(path)
+        selector.cross_validate(len(path))
 
         assert _RecordingClassifier.predictions
         for fitted, predicted in _RecordingClassifier.predictions:
