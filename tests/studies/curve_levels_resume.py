@@ -209,7 +209,8 @@ class Recovery:
         require(digest(read(path)) == files[rel], "capture bytes")
         block = self.p._load(path)
         require(
-            (block["part"], block["index"], block["seed"]) == (stamp, i, self.p.seed(i)),
+            self.p._json((block["part"], block["index"], block["seed"]))
+            == self.p._json((stamp, i, self.p.seed(i))),
             "checkpoint key",
         )
         capture = block["capture"]
@@ -261,7 +262,7 @@ class Recovery:
                 require(not present, "head already started")
             header = self.header(name, ids)
             path = directory / "part.json"
-            require(self.p._load(path) == header, "header provenance")
+            require(self.p._json(self.p._load(path)) == self.p._json(header), "header provenance")
             stamps[name] = digest(self.p._json(header))
             files[f"{name}/part.json"] = digest(read(path))
             for i in present:
@@ -292,7 +293,7 @@ class Recovery:
                     if phase == "smoke":
                         smoke[side, i] = value
                     elif i < 2:
-                        require(value == smoke[side, i], "serial smoke drift")
+                        require(p._json(value) == p._json(smoke[side, i]), "serial smoke drift")
                     pair[side] = value
                     result[side] = checked
                     result[f"{side}_sha256"] = files[rel]
@@ -446,7 +447,7 @@ class Recovery:
                     if i < 2:
                         smoke = p._part("smoke", side, 1)
                         serial, _ = self.block(smoke, i, stamps[smoke], files)
-                        require(value == serial, "serial smoke drift")
+                        require(p._json(value) == p._json(serial), "serial smoke drift")
                 print(name, i, flush=True)
 
     def complete(self, observe: Any = None) -> tuple[Record, list[Record], list[Record], str]:
@@ -469,7 +470,7 @@ class Recovery:
         merged, rows, decisions, prior = self.complete()
         if not found[0]:
             self.p._write(paths[0], merged)
-        require(self.p._load(paths[0]) == merged, "merge drift")
+        require(self.p._json(self.p._load(paths[0])) == self.p._json(merged), "merge drift")
         ledger = encode(self.confidence.ledger(decisions))
         publish(paths[1], ledger, verify=verify)
         report = c.audit(rows)
@@ -483,7 +484,7 @@ class Recovery:
 
         second = self.complete(observe)
         require(
-            second == (merged, rows, decisions, prior) and len(views) == c.N,
+            encode(second) == encode((merged, rows, decisions, prior)) and len(views) == c.N,
             "verified census changed",
         )
         for row, diff in zip(report["ledger"], views, strict=True):
@@ -567,7 +568,7 @@ def execute(args: Any) -> list[str]:
         "inherited": {k: digest(v) for k, v in raw.items()},
     }
     originals = p._evidence(args.head)
-    require(originals == p._evidence(args.base), "original records")
+    require(encode(originals) == encode(p._evidence(args.base)), "original records")
     recovery = Recovery(args.root, p, confidence, context, originals)
     sys.path[:0] = [str(selected), str(selected / "src")]
     from tests.studies import point_survival_properties as owner
@@ -575,9 +576,12 @@ def execute(args: Any) -> list[str]:
     require(
         owner.ESTIMAND[p.LABEL] == p.TARGET
         and owner.THREE_ARMS == p.ARMS
-        and [list(key[0]) for key in owner._payloads(None) if key[0][:2] == (p.FAMILY, p.LABEL)]
-        == declaration["keys"]
-        and [owner._seed(p.FAMILY, p.LABEL, i) for i in range(p.R)] == declaration["seeds"],
+        and encode(
+            [list(key[0]) for key in owner._payloads(None) if key[0][:2] == (p.FAMILY, p.LABEL)]
+        )
+        == encode(declaration["keys"])
+        and encode([owner._seed(p.FAMILY, p.LABEL, i) for i in range(p.R)])
+        == encode(declaration["seeds"]),
         "owner declaration",
     )
     origins()

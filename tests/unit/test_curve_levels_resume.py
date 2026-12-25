@@ -140,6 +140,32 @@ def test_reject_swapped_side(start):
         r.checkpoint()
 
 
+def _retype_schema(path):
+    value = p._load(path)
+    assert type(value["declaration"]["schema"]) is int
+    value["declaration"]["schema"] = 1.0
+    path.unlink()
+    p._write(path, value)
+    assert type(p._load(path)["declaration"]["schema"]) is float
+
+
+def test_interrupted_prepare_rejects_reenveloped_header(start):
+    r = start
+    for i in (1, 2, 3):
+        _write(r, "shard", "base", i)
+    r.checkpoint()
+    name = p._part("shard", "head", 1)
+    directory = r.parts / name
+    directory.mkdir()
+    path = directory / "part.json"
+    p._write(path, r.header(name, p._ids("shard", 1, v.K)))
+    _retype_schema(path)
+    with pytest.raises(ValueError, match="header provenance"):
+        r.prepare()
+    assert not (r.meta / "000002.json").exists()
+    assert not (r.parts / "shard-head-0002").exists()
+
+
 def test_resume_adverse_report_and_verify_all_bytes(start):
     r = start
     for i in (1, 2, 3):
@@ -172,6 +198,12 @@ def test_resume_adverse_report_and_verify_all_bytes(start):
     }
     for path in reversed(list(expected)[1:]):
         path.unlink()
+    merge = r.parts / "merge.json"
+    _retype_schema(merge)
+    with pytest.raises(ValueError, match="merge drift"):
+        r.finish(reducer, {}, verify=False)
+    assert all(not path.exists() for path in expected if path != merge)
+    merge.write_bytes(expected[merge])
     assert r.finish(reducer, {}, verify=False) == ["adverse"]
     assert r.finish(reducer, {}, verify=True) == ["adverse"]
     for path, data in expected.items():
