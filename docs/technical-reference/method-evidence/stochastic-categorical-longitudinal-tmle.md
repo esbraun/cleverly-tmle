@@ -8,6 +8,11 @@ that shift leaves every verdict as it is, so the result stands. The [recorded-be
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 0.0027 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study validates ordinary longitudinal TMLE under known stochastic categorical policies. The
 law has two nodes and three treatment levels. A policy node draws each unit's arm from a density
 that is fixed before the fit. The

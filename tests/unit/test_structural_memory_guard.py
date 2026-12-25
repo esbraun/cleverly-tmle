@@ -230,7 +230,8 @@ def test_every_reading_is_covered_and_the_factor_holds() -> None:
 
 @pytest.mark.parametrize(
     ("phase", "term"),
-    [("draw", "width"), ("draw", "stored"), ("band", "band"), ("band", "kept")],
+    # The panel grows with the history columns, so the program gives it the weight of ``width`` too.
+    [("draw", "panel"), ("draw", "stored"), ("band", "band"), ("band", "kept")],
 )
 def test_a_dropped_term_breaks_the_bound(phase: str, term: str) -> None:
     rows = structural_fit.records(RECORDS)

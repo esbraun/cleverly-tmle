@@ -230,9 +230,10 @@ def test_w2_applying_the_transposition_to_cleverly_reproduces_the_econml_covaria
         "_jacobian",
         [
             (
-                "block = (own * w[:, None]).T @ z_res[(t, j)] / n",
-                "block = ((own * w[:, None]).T @ z_res[(t, j)] / n)"
-                ".T if j > t else (own * w[:, None]).T @ z_res[(t, j)] / n",
+                "block = (own * w[:, None]).T @ later / n",
+                "raw = (z_res[(t, t)] * w[:, None]).T @ z_res[(t, j)] / n\n"
+                "            raw = raw.T if j > t else raw\n"
+                "            block = raw if bases is None else bases[t - 1].T @ raw @ bases[j - 1]",
             )
         ],
     )

@@ -190,7 +190,7 @@ def root_bytes(counts: StructuralCounts) -> float:
     """
     c = counts
     if not c.clusters:
-        return float(min(BLOCK_BYTES, c.n * row_bytes(c.n_times, c.pairs)))
+        return float(min(BLOCK_BYTES, c.n * row_bytes(c.n_times, c.pairs, c.blips)))
     every = c.clusters * cluster_bytes(0, c.blips, c.n_times) + c.n * (
         cluster_bytes(1, c.blips, c.n_times) - cluster_bytes(0, c.blips, c.n_times)
     )
@@ -198,17 +198,18 @@ def root_bytes(counts: StructuralCounts) -> float:
     return float(min(max(BLOCK_BYTES, largest), every))
 
 
-def _kept_columns(counts: StructuralCounts) -> int:
+def _kept_columns(counts: StructuralCounts) -> float:
     """The ``n``-vectors one draw's record keeps.
 
     The first-order and the corrected curve of each coefficient and of each contrast, the
     corrected curves of the reference mean and of each level, and the class probabilities. A
-    clustered draw also keeps what sizes its Student t references: the residual design, the node
-    residuals, the weights, the cluster codes and the own term of the reference mean and of each
-    level.
+    draw also keeps what sizes the reference of each estimate: the residual design, the node
+    residuals, the weights, the own term of the reference mean and of each level, the outcome
+    codes (four bytes a row), one flag a node (one byte a row) and, on a clustered fit, the
+    cluster codes.
     """
     c = counts
-    reference = c.blips + c.n_times + c.regimens + 3 if c.clusters else 0
+    reference = c.blips + c.n_times * 1.125 + c.regimens + 2.5 + (1 if c.clusters else 0)
     return 2 * c.blips + c.codings + 3 * c.regimens + 1 + reference
 
 
@@ -265,27 +266,27 @@ def band_terms(counts: StructuralCounts) -> dict[str, float]:
 #: The draw phase's constants, one per :func:`draw_terms` term, fitted by
 #: ``tests/diagnostics/x141_p3_memory/structural_fit.py`` on ``structural.jsonl``.
 DRAW: dict[str, float] = {
-    "fixed": 3866914.61,
-    "panel": 0.41,
-    "rows": 0.0,
-    "width": 1.88,
-    "stored": 2.54,
+    "fixed": 6342820.99,
+    "panel": 2.49,
+    "rows": 0.42,
+    "width": 0.0,
+    "stored": 3.03,
     "blips": 0.0,
-    "folds": 0.0,
-    "regimens": 3.73,
-    "buffers": 3.45,
-    "root": 0.28,
+    "folds": 0.15,
+    "regimens": 7.15,
+    "buffers": 4.03,
+    "root": 0.05,
     "kept": 1.01,
 }
 
 #: The band phase's constants, one per :func:`band_terms` term, fitted as :data:`DRAW` is.
 BAND: dict[str, float] = {
-    "fixed": 2920335.61,
-    "panel": 0.97,
+    "fixed": 3353544.2,
+    "panel": 0.98,
     "rows": 0.0,
-    "band": 0.84,
-    "curves": 1.23,
-    "kept": 1.42,
+    "band": 0.81,
+    "curves": 1.41,
+    "kept": 1.24,
 }
 
 #: The bounds the constants were measured over (86 records: 59 traced, 16 resident-set, 11 with
@@ -307,16 +308,16 @@ STRUCTURAL_RANGE: dict[str, tuple[int, int]] = {
 #: baseline of every started process: the least multiple of 0.05 that covers every ``--tree``
 #: record's workers. A worker holds its fold's design, the copies its learner makes and its
 #: predictions.
-WORKER_SHARE = 3.15
+WORKER_SHARE = 3.2
 
 #: The margin over the larger phase: the least multiple of 0.05, at least the longitudinal
 #: guards' 1.35, that lifts every resident-set peak of the records to its prediction. The
-#: records' largest resident peak over its unmargined prediction is 1.47.
-STRUCTURAL_MARGIN = 1.5
+#: records' largest resident peak over its unmargined prediction is 1.50.
+STRUCTURAL_MARGIN = 1.55
 
 #: How far the margined prediction may exceed a measured peak over the records (the largest
-#: reading, 2.22, rounded up to a quarter).
-STRUCTURAL_FACTOR = 2.25
+#: reading, 2.34, rounded up to a quarter).
+STRUCTURAL_FACTOR = 2.5
 
 
 @dataclass(frozen=True)

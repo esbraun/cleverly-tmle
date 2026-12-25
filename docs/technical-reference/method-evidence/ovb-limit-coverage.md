@@ -14,6 +14,11 @@ median standard error of a cell by at most 0.3 percent, moves no point estimate 
 whether 2 intervals cover. Rescaling the committed standard error ratios by that shift leaves
 every verdict as it is, so the result stands.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 8e-5 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study measures the coverage of the one-sided confidence limits that X82 part G added to
 `omitted_variable_bounds`. Each part G configuration resolves its limit through the evidence
 registry with the instrument `ovb_limit` and one rule. A passing cell adds one registry row for the

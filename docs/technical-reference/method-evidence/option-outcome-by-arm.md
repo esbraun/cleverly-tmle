@@ -7,6 +7,11 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 3.5e-4 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study checks ATE intervals for point `TMLE` with `outcome_by_arm=True` and both arm
 mean intervals for the in-sample binary fit. The option fits one outcome
 regression per treatment arm on that arm's rows and the covariates alone. The estimand and the

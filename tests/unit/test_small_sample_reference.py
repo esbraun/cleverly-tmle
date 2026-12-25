@@ -161,7 +161,7 @@ def test_dropping_the_mask_fails_the_light_stratum(monkeypatch: pytest.MonkeyPat
         influence_module,
         influence_module.ParameterEstimate,
         "_carrying_curve",
-        [("rows = curve != 0.0", "rows = None")],
+        [("rows = carrying_rows(curve)", "rows = None")],
     )
     with pytest.raises(AssertionError):
         test_the_estimate_reads_only_the_rows_that_carry_its_curve()

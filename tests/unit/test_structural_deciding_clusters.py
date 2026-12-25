@@ -89,7 +89,9 @@ def _fit(frame: pd.DataFrame, **settings: Any) -> StructuralNestedMeanResult:
         "simultaneous": False,
         **settings,
     }
-    columns = {"id": "id", "weights": options.pop("weights", None)}
+    columns = {"weights": options.pop("weights", None)}
+    if options.pop("clustered", True):
+        columns["id"] = "id"
     regimens = options.pop("regimens", {"always": [1, 1], "never": [0, 0]})
     options.setdefault("reference", "never")
     with warnings.catch_warnings():
@@ -132,6 +134,26 @@ def test_the_closed_form_is_the_two_moment_match(count: int) -> None:
     for power in (0.5, 1.0, 3.0):
         shares = rng.uniform(size=count) ** power
         assert deciding_clusters_df(shares) == pytest.approx(_moments_df(shares), rel=1e-10)
+
+
+def test_the_match_is_close_and_not_exact_under_unequal_weights() -> None:
+    """A row pulls a weighted mean by its weight and holds the variance of its squared weight."""
+
+    def exact(weights: np.ndarray) -> float:
+        pull, share = weights / weights.sum(), weights**2 / np.sum(weights**2)
+        fitted = np.eye(weights.size) - pull[:, None] - pull + np.sum(pull**2)
+        scaled = np.sqrt(share / np.diag(fitted))
+        return float(1.0 / np.sum((scaled[:, None] * fitted * scaled) ** 2))
+
+    few = np.array([1.0, 1.0, 1.0, 2.0])
+    assert deciding_clusters_df(few**2) == pytest.approx(2.0)
+    assert exact(few) == pytest.approx(1.96552, abs=1e-5)
+    assert (
+        exact(np.ones(6)) == pytest.approx(deciding_clusters_df(np.ones(6))) == pytest.approx(5.0)
+    )
+    for seed in range(20):
+        weights = np.random.default_rng(seed).lognormal(0.0, 1.0, 12)
+        assert deciding_clusters_df(weights**2) == pytest.approx(exact(weights), rel=0.15)
 
 
 def test_equal_shares_give_one_less_than_the_clusters_at_any_scale() -> None:
@@ -426,7 +448,8 @@ def _quadratic(
 
 
 def _count(stage: Any, solution: Any, gradient: np.ndarray, cluster: np.ndarray) -> float:
-    record = module._reference_design(stage, solution, cluster, {}, {}, {})
+    ones = [np.ones((cluster.size, 1)) for _ in stage.z]
+    record = module._reference_design(stage, solution, cluster, {}, {}, {}, ones)
     record.loadings["e"] = np.concatenate([gradient, np.zeros(record.own.shape[1])])
     return float(record.deciding_df({"e": 1.0}))
 
@@ -536,9 +559,14 @@ def test_clusters_of_one_row_keep_the_reference_of_the_unclustered_fit() -> None
     frame = _panel((1,) * 1_000, 8, shared=0.0)
     result = _fit(frame)
     (cell,) = [w.message for w in result.fit_warnings if "worth of information" in w.message]
-    assert "small-sample correction" in cell and "sized by the clusters" not in cell
-    assert result.repeats[0].reference_design is None
+    assert "small-sample correction" in cell and "sized by the rows that decide them" in cell
+    assert result.repeats[0].reference_design.cluster is None
     assert all(estimate.reference_df is None for estimate in result.values())
+    plain = _fit(frame, clustered=False)
+    assert {name: e.deciding_df for name, e in result.items()} == {
+        name: e.deciding_df for name, e in plain.items()
+    }
+    assert result[MODIFIER].deciding_df == pytest.approx(7.0, abs=1.5)
 
 
 def test_a_fit_of_few_clusters_takes_the_smaller_count() -> None:

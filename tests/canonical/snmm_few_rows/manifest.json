@@ -1,0 +1,484 @@
+{
+  "schema_version": 2,
+  "study": "structural nested mean model with few deciding rows",
+  "slug": "snmm-few-rows",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-snmm-few-rows",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "de96b5af6be148ae81308321bb338dda470a9a60",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 2000,
+    "seed": 2026122531,
+    "resampling_seed": 2026122532,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-snmm-few-rows": 0.01
+    },
+    "scenarios": {
+      "rare0": [
+        "blip[A1:1:intercept]",
+        "blip[A2:1:A1]"
+      ],
+      "rare1": [
+        "blip[A2:1:A1]",
+        "ate_regimen[a vs n]"
+      ],
+      "r04b": [
+        "blip[A1:1:intercept]",
+        "blip[A2:1:A1]"
+      ],
+      "binary0": [
+        "blip[A1:1:intercept]",
+        "blip[A2:1:A1]"
+      ],
+      "binary1": [
+        "blip[A2:1:A1]",
+        "ate_regimen[a vs n]"
+      ],
+      "weighted34": [
+        "blip[A1:1:intercept]",
+        "blip[A2:1:A1]"
+      ]
+    },
+    "fit": "StructuralNestedMean, n_folds=5, one split, simultaneous=False",
+    "learners": "GLM outcome, treatment and sequential regressions",
+    "kept_fit": "the first attempt of the replicate's stream that shows every estimate it reads",
+    "cells": {
+      "rare0": {
+        "law": {
+          "thin": 0,
+          "level": 0,
+          "outcome": "near",
+          "base": 0.0,
+          "scale": 0.0,
+          "log_weight_sd": 0.0
+        },
+        "kept": 30000,
+        "estimates": [
+          "first",
+          "modifier"
+        ],
+        "coverage_band": [
+          0.94,
+          0.97
+        ],
+        "decided": [],
+        "controls": {
+          "uncorrected": [
+            "first",
+            "modifier"
+          ]
+        }
+      },
+      "rare1": {
+        "law": {
+          "thin": 0,
+          "level": 1,
+          "outcome": "near",
+          "base": 0.0,
+          "scale": 0.0,
+          "log_weight_sd": 0.0
+        },
+        "kept": 30000,
+        "estimates": [
+          "modifier",
+          "contrast"
+        ],
+        "coverage_band": [
+          0.94,
+          0.97
+        ],
+        "decided": [],
+        "controls": {
+          "uncorrected": [
+            "modifier",
+            "contrast"
+          ]
+        }
+      },
+      "r04b": {
+        "law": {
+          "thin": 0,
+          "level": 0,
+          "outcome": "near",
+          "base": 0.0,
+          "scale": 0.0,
+          "log_weight_sd": 0.0
+        },
+        "kept": 30000,
+        "estimates": [
+          "first",
+          "modifier"
+        ],
+        "coverage_band": [
+          0.94,
+          0.97
+        ],
+        "decided": [],
+        "controls": {
+          "uncorrected": [
+            "first",
+            "modifier"
+          ]
+        }
+      },
+      "binary0": {
+        "law": {
+          "thin": 22,
+          "level": 0,
+          "outcome": "binary",
+          "base": 0.3,
+          "scale": 1.0,
+          "log_weight_sd": 0.0
+        },
+        "kept": 60000,
+        "estimates": [
+          "first",
+          "modifier"
+        ],
+        "coverage_band": [
+          0.94,
+          0.97
+        ],
+        "decided": [],
+        "controls": {}
+      },
+      "binary1": {
+        "law": {
+          "thin": 22,
+          "level": 1,
+          "outcome": "binary",
+          "base": 0.3,
+          "scale": 1.0,
+          "log_weight_sd": 0.0
+        },
+        "kept": 60000,
+        "estimates": [
+          "modifier",
+          "contrast"
+        ],
+        "coverage_band": [
+          0.94,
+          0.97
+        ],
+        "decided": [],
+        "controls": {}
+      },
+      "weighted34": {
+        "law": {
+          "thin": 34,
+          "level": 0,
+          "outcome": "normal",
+          "base": 0.0,
+          "scale": 0.0,
+          "log_weight_sd": 0.5
+        },
+        "kept": 30000,
+        "estimates": [
+          "first",
+          "modifier"
+        ],
+        "coverage_band": [
+          0.94,
+          0.97
+        ],
+        "decided": [],
+        "controls": {}
+      },
+      "weighted12": {
+        "law": {
+          "thin": 12,
+          "level": 0,
+          "outcome": "normal",
+          "base": 0.0,
+          "scale": 0.0,
+          "log_weight_sd": 1.0
+        },
+        "kept": 20000,
+        "estimates": [
+          "first",
+          "modifier"
+        ],
+        "coverage_band": [
+          0.94,
+          1.0
+        ],
+        "decided": [],
+        "controls": {
+          "former": [
+            "first"
+          ]
+        }
+      },
+      "silent0": {
+        "law": {
+          "thin": 12,
+          "level": 0,
+          "outcome": "binary",
+          "base": 0.05,
+          "scale": 0.2,
+          "log_weight_sd": 0.0
+        },
+        "kept": 10000,
+        "estimates": [
+          "first",
+          "modifier"
+        ],
+        "coverage_band": [
+          0.94,
+          1.0
+        ],
+        "decided": [
+          "first",
+          "modifier"
+        ],
+        "controls": {
+          "former": [
+            "first",
+            "modifier"
+          ]
+        }
+      },
+      "silent1": {
+        "law": {
+          "thin": 12,
+          "level": 1,
+          "outcome": "binary",
+          "base": 0.05,
+          "scale": 0.2,
+          "log_weight_sd": 0.0
+        },
+        "kept": 10000,
+        "estimates": [
+          "modifier",
+          "contrast"
+        ],
+        "coverage_band": [
+          0.94,
+          1.0
+        ],
+        "decided": [
+          "modifier",
+          "contrast"
+        ],
+        "controls": {
+          "former": [
+            "modifier",
+            "contrast"
+          ]
+        }
+      },
+      "silent40": {
+        "law": {
+          "thin": 40,
+          "level": 1,
+          "outcome": "binary",
+          "base": 0.02,
+          "scale": 0.1,
+          "log_weight_sd": 0.0
+        },
+        "kept": 10000,
+        "estimates": [
+          "modifier",
+          "contrast"
+        ],
+        "coverage_band": [
+          0.94,
+          1.0
+        ],
+        "decided": [
+          "modifier",
+          "contrast"
+        ],
+        "controls": {
+          "former": [
+            "modifier",
+            "contrast"
+          ]
+        }
+      },
+      "silent_continuous": {
+        "law": {
+          "thin": 12,
+          "level": 1,
+          "outcome": "cost",
+          "base": 0.0,
+          "scale": 0.0,
+          "log_weight_sd": 0.0
+        },
+        "kept": 10000,
+        "estimates": [
+          "modifier",
+          "feature"
+        ],
+        "coverage_band": null,
+        "decided": [
+          "modifier"
+        ],
+        "controls": {}
+      },
+      "silent_dose": {
+        "law": {
+          "thin": 12,
+          "level": 1,
+          "outcome": "dose",
+          "base": 0.05,
+          "scale": 0.05,
+          "log_weight_sd": 0.0
+        },
+        "kept": 10000,
+        "estimates": [
+          "dose"
+        ],
+        "coverage_band": [
+          0.94,
+          1.0
+        ],
+        "decided": [
+          "dose"
+        ],
+        "controls": {
+          "former": [
+            "dose"
+          ]
+        }
+      },
+      "saturated": {
+        "law": {
+          "thin": 0,
+          "level": 1,
+          "outcome": "saturated",
+          "base": 0.02,
+          "scale": 0.5,
+          "log_weight_sd": 0.0
+        },
+        "kept": 10000,
+        "estimates": [
+          "contrast"
+        ],
+        "coverage_band": null,
+        "decided": [],
+        "controls": {}
+      },
+      "weighted_binary": {
+        "law": {
+          "thin": 30,
+          "level": 0,
+          "outcome": "binary",
+          "base": 0.3,
+          "scale": 1.0,
+          "log_weight_sd": 1.0
+        },
+        "kept": 10000,
+        "estimates": [
+          "first",
+          "modifier"
+        ],
+        "coverage_band": null,
+        "decided": [],
+        "controls": {}
+      },
+      "weighted_events": {
+        "law": {
+          "thin": 20,
+          "level": 1,
+          "outcome": "binary",
+          "base": 0.1,
+          "scale": 0.3,
+          "log_weight_sd": 1.0
+        },
+        "kept": 10000,
+        "estimates": [
+          "modifier",
+          "contrast"
+        ],
+        "coverage_band": null,
+        "decided": [],
+        "controls": {}
+      },
+      "skewed": {
+        "law": {
+          "thin": 12,
+          "level": 0,
+          "outcome": "exponential",
+          "base": 0.0,
+          "scale": 0.0,
+          "log_weight_sd": 0.0
+        },
+        "kept": 10000,
+        "estimates": [
+          "first",
+          "modifier"
+        ],
+        "coverage_band": null,
+        "decided": [],
+        "controls": {}
+      }
+    },
+    "se_ratio_band": [
+      0.93,
+      1.07
+    ],
+    "unclassified_limit": 0.01,
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/snmm_few_rows.py": "d0936a1659e69ecddd42469bad8581b073043a0b428a7afc61bbc08c1241ad34",
+    "tests/studies/snmm_few_rows_properties.py": "65c60c125fc8609503bdbccfc56423b37ed9ff333a2cf130f947b239ff5f756a",
+    "tests/studies/snmm_near_floor.py": "02455aa7c68f18d03a58d192cda224f785c78dbe83e478e7fdf9bbe8256ae454",
+    "tests/studies/snmm_cell_floor.py": "b7d91f9ef70d9805aee6867d46bf8045fbc941b8b06c5de32074c130649522e0",
+    "tests/studies/known_sample_weights_law.py": "4dedb9f45adb685646572b82eb58403c37034fd807bd1cd6b2cd7ed7642650be",
+    "tests/studies/known_sample_weights_pilot.py": "3c520a9f7dcc6861daf1ca30579108f4192a59df998522e2707e21377db432b8",
+    "tests/studies/repeated_sizing.py": "7589bdf14fb2137839f55293105a05256cfcaa0aa9af1600bcc19a8bbb44e8e5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "bf174c3d03011069a4cff8bede4f7012c28551f2a939d311e5724796b84fc862",
+    "summary.csv": "3e00d1d9ec8286c38952b73dc461dc73aa19b7acb2421c534b454bd6718e3ecb",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "7d53dae5a8f4ffefb41478b8a0e354970bd049b531440ea661999454f6f95483",
+    "property-replicates.parquet": "79e102351c119df3c1f064c5c76301fb33bd046bb608a6230df3ee00e5a5ea4d",
+    "properties.csv": "f9fcf60e910897fac4fe8c9a77a534f7fa7cfd893a92a764201b2049905e16c1",
+    "gates.csv": "f2fcfcd3f556497171611d4a8071c2729141724fd1a69008c471d5f336e30fb8",
+    "attempts.csv": "9ab76c9ab6fb599c38d17673fe689ef2d95f78693e987bf3bb9ebee0a1ad5d73",
+    "decisions.csv": "ee20027a8478713f9580b197b5c8cbade8e70d2081f021afbe8040cbc7723b49"
+  }
+}

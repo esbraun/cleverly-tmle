@@ -19,11 +19,13 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 from .._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
+    CONSTANT_OUTCOME_REASON,
     COUNTED_RULE_ROWS,
     DECIDING_ROWS_NOTE,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     SPARSE_ARM_STATUS,
+    SPARSE_ROWS_REASON,
     is_labelled,
     status_record,
 )
@@ -181,8 +183,9 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
 
     They are the ``plain_reason`` of the status's record, except that a ``sparse_arm_plugin``
     estimate says which case it is: its variance carries the leverage correction, it keeps a
-    jackknife or replicate-weight variance, few rows decide the coefficient, its estimand has no
-    derived correction, or its fit has no count of the arm's rows.
+    jackknife or replicate-weight variance, few rows decide the coefficient, a
+    part of its variance comes from cells whose outcome never varies, its estimand has no derived
+    correction, or its fit has no count of the arm's rows.
 
     Parameters
     ----------
@@ -197,9 +200,14 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     if estimate.inference == SPARSE_ARM_STATUS:
         if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
             return vocabulary.SPARSE_ARM_UNCOUNTED
+        if CONSTANT_OUTCOME_REASON in estimate.support.reason:
+            few = SPARSE_ROWS_REASON in estimate.support.reason
+            return " ".join([vocabulary.SPARSE_ROWS] * few + [vocabulary.CONSTANT_OUTCOME])
         if estimate.deciding:
             sparse = any(part.sparse for part in estimate.deciding)
             return vocabulary.SPARSE_ROWS if sparse else vocabulary.SPARSE_ARM_PROJECTION
+        if SPARSE_ROWS_REASON in estimate.support.reason:
+            return vocabulary.SPARSE_ROWS
         if estimate.jackknife is not None or estimate.replicate is not None:
             return vocabulary.SPARSE_ARM_OWN_VARIANCE
         if estimate.leverage is not None:

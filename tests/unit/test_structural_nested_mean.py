@@ -179,7 +179,8 @@ def test_w1_exact_law_returns_the_truth(name: str) -> None:
         if label != first:
             name_ = f"ate_regimen[{label} vs {first}]"
             assert abs(result.psi(name_) - (value - truth[first])) < EXACT, name_
-    assert result.inference_status == "influence_curve"
+    # The rows of a law are its cells with unequal masses, and few of them decide an estimate.
+    assert result.inference_status in ("influence_curve", "sparse_arm_plugin")
 
 
 def test_w1_levels_are_named_by_the_users_labels() -> None:
@@ -318,7 +319,7 @@ def _functionals(
             )
             for label in regimens
         }
-        for label, (value, curve, _) in levels.items():
+        for label, (value, curve, _, _) in levels.items():
             values[f"level[{label}]"] = value
             curves[f"level[{label}]"] = curve
             if label != reference:
@@ -529,9 +530,10 @@ def test_m4_transposed_jacobian_blocks_fail_the_curve_check_on_a_vector_node(
         "_jacobian",
         [
             (
-                "block = (own * w[:, None]).T @ z_res[(t, j)] / n",
-                "block = ((own * w[:, None]).T @ z_res[(t, j)] / n)"
-                ".T if j > t else (own * w[:, None]).T @ z_res[(t, j)] / n",
+                "block = (own * w[:, None]).T @ later / n",
+                "raw = (z_res[(t, t)] * w[:, None]).T @ z_res[(t, j)] / n\n"
+                "            raw = raw.T if j > t else raw\n"
+                "            block = raw if bases is None else bases[t - 1].T @ raw @ bases[j - 1]",
             )
         ],
     )
@@ -548,9 +550,10 @@ def test_m4_a_scalar_law_cannot_see_the_transpose(monkeypatch: pytest.MonkeyPatc
         "_jacobian",
         [
             (
-                "block = (own * w[:, None]).T @ z_res[(t, j)] / n",
-                "block = ((own * w[:, None]).T @ z_res[(t, j)] / n)"
-                ".T if j > t else (own * w[:, None]).T @ z_res[(t, j)] / n",
+                "block = (own * w[:, None]).T @ later / n",
+                "raw = (z_res[(t, t)] * w[:, None]).T @ z_res[(t, j)] / n\n"
+                "            raw = raw.T if j > t else raw\n"
+                "            block = raw if bases is None else bases[t - 1].T @ raw @ bases[j - 1]",
             )
         ],
     )
@@ -567,7 +570,7 @@ def test_m5_dropping_the_feature_mean_term_fails_the_contrast_curve(
         module,
         module,
         "_level_curve",
-        [("curve = curve + (w[:, None] * (phi - mean_phi)) @ (blip @ coding)", "pass")],
+        [("curve = curve + term", "pass")],
     )
     gaps = _curve_gaps(laws.law_h(), TRUTH["H"]["features"], W3_CASES["H"])
     assert gaps["contrast[r11]"] > 1e-3
@@ -584,7 +587,7 @@ def test_m6_dropping_the_mean_of_z_derivative_fails_the_level_curve_only(
         module,
         module,
         "_reference_curve",
-        [("curve = w * (adjusted - mu0) - psi_curve @ mean_z", "curve = w * (adjusted - mu0)")],
+        [("own - psi_curve @ mean_z", "own")],
     )
     gaps = _curve_gaps(laws.law_h(), TRUTH["H"]["features"], W3_CASES["H"])
     assert gaps["mu0"] > 1e-3

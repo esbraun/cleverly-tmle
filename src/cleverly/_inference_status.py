@@ -43,6 +43,7 @@ __all__ = [
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
     "CONSTANT_NODE_STATUS",
+    "CONSTANT_OUTCOME_REASON",
     "COUNTED_RULE_ROWS",
     "CROSS_FITTED_LTMLE_DESIGN",
     "DECIDING_ROWS_NOTE",
@@ -1613,7 +1614,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "clusters) decide this estimate, although the fit holds more, or one of them "
                 "alone sets a coefficient that it reads, or no row of one treatment group holds a "
                 "feature that it reads, or every outcome of such a group is the same, as with no "
-                "event. The variance of the estimate cannot be "
+                "event, or nearly all of its variance rests on rows with one outcome value. "
+                "The variance of the estimate cannot be "
                 "read from so few, so no interval is reported. "
                 "Dropping the feature that rests on them, or merging its levels with others, can "
                 "give an estimate that more of the data decide."
@@ -1636,6 +1638,13 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "no outcome shows how far the fitted mean there is from the truth. A coefficient "
                 "of a longitudinal working model that only cells of one outcome value set, such as "
                 "cells with no event, is withheld for the same reason: the residuals there are 0. "
+                "An estimate of a structural nested mean model is withheld in two more cases. "
+                "The first is that the rows whose outcome differs from the most common one "
+                "carry less variance than half of an average deciding row. The deciding rows "
+                "then have one outcome value, or a few heavy rows of one value carry the "
+                "variance. The second is that more than a tenth of the working variance lies "
+                "where "
+                "only rows of one outcome value read a direction of the model. "
                 "The point "
                 "estimate "
                 "stands, and so do the intervals of the fit's other estimates. The plug-in "
@@ -1869,8 +1878,15 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "estimator that exposes no fitted treatment mechanism to the count takes the "
                 "label on every such estimate, without a correction, because the count is not "
                 "available. The sparse-arm-support study registered for X151-F5 pins all three "
-                "floors. The estimate stays in the simultaneous band, which takes the label with "
-                "it. F44 in docs/roadmap.md holds the measurements below the floor."
+                "floors. A structural nested mean model reads two counts of its own in place of "
+                "the arm's. With a binary outcome or unequal weights it takes the label when "
+                "fewer rows decide an estimate than ATT_ARM_FLOOR (FEW_CLUSTER_THRESHOLD in "
+                "sample). "
+                "With any outcome it takes the label when cells whose outcome never varies hold "
+                "from a hundredth to a tenth of the estimate's working variance. The estimate "
+                "stays in "
+                "the simultaneous band, which takes the label with it. F44 in docs/roadmap.md "
+                "holds the measurements below the floor."
             ),
             assessment_note=(
                 "the reported interval is experimental: the inverse-propensity weights of an "
@@ -2310,8 +2326,18 @@ ARM_COUNT_UNAVAILABLE_REASON: Final[str] = (
 #: ``support.reason`` recognizes the case by this text.
 SPARSE_ROWS_REASON: Final[str] = (
     "Few rows decide this estimate. Its interval carries the leverage correction of those rows "
-    "and reads a t distribution on their number, and no registered study supports it there. F44 "
-    "in docs/roadmap.md holds the open question."
+    "and reads a t distribution on their number. Registered studies checked it on a few "
+    "laws at most. F44 in docs/roadmap.md holds the open question."
+)
+
+#: What the experimental label of :data:`SPARSE_ARM_STATUS` says when a part of the variance of a
+#: structural nested mean estimate comes from cells whose outcome never varies. Such an estimate
+#: can rest on thousands of rows. A reader of ``support.reason`` recognizes the case by this text.
+CONSTANT_OUTCOME_REASON: Final[str] = (
+    "Up to a tenth of the variance of this estimate comes from cells of the data whose "
+    "outcome never varies, such as cells with no event. The data cannot show the variance there, "
+    "so the interval can be slightly too short, and no registered study supports it. F44 in "
+    "docs/roadmap.md holds the open question."
 )
 
 #: What the count of a :data:`SPARSE_ARM_STATUS` estimate counts when it is the value of one

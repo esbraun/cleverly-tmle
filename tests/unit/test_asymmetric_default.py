@@ -647,6 +647,16 @@ def test_an_effect_curve_row_reads_the_skew_widened_t(curve_fit: Any) -> None:
         assert (frame["ci_lower"][i], frame["ci_upper"][i]) == pytest.approx((low, high), rel=1e-12)
 
 
+def test_an_effect_curve_row_does_not_read_rounding_noise(curve_fit: Any) -> None:
+    """A curve that is 0 on half the rows gives one interval, whatever rounding leaves there."""
+    model = curve_fit.effect_curve(random_state=0).model
+    half = np.arange(len(model.influence)) % 2 == 0
+    exact = np.where(half[:, None], model.influence, 0.0)
+    noise = np.where(half[:, None], model.influence, 1e-17 * np.abs(model.influence))
+    limits = [replace(model, influence=held).interval(ROWS) for held in (exact, noise)]
+    np.testing.assert_allclose(limits[1], limits[0], rtol=1e-12)
+
+
 @pytest.mark.parametrize(
     "edit",
     [

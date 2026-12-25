@@ -180,8 +180,10 @@ def _structural_rows() -> list[SupportRow]:
         "Every cell of the study laws holds many rows. A fit whose least informed cell holds "
         "fewer than 10 rows' worth of information raises a PositivityWarning that names the "
         "estimates resting on it. On independent, equally weighted rows with a Gaussian outcome "
-        "and GLM learners, such estimates covered 0.947 to 0.957 on nine two-node laws "
-        "(snmm-near-floor), given a fit that returned.",
+        "and GLM learners, such estimates covered 0.957 to 0.960 on three two-node laws where six "
+        "or more rows decide them (snmm-few-rows), given a fit that returned. With centred "
+        "exponential noise and 12 rows they covered 0.934 and 0.935, and with a cost that is 0 "
+        "for nine rows in ten 0.906, both reported and not gated.",
         "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
         "S3, K, C and M only. The Markov comparisons are descriptive.",
     )
@@ -339,8 +341,11 @@ def _structural_rows() -> list[SupportRow]:
             targets=always,
             weighting="fixed",
             extra=(
-                "With lognormal weights, two estimates that rest on about six rows covered 0.940 "
-                "and 0.941 (snmm-near-floor, reported), slightly below 0.95.",
+                "An estimate that few rows decide reads a Student t, and fewer than 24 deciding "
+                "rows make it experimental (40 in an in-sample fit). On a two-node law with "
+                "lognormal weights of log SD 0.5 and 34 decisive rows, two such estimates covered "
+                "0.958 and 0.960, and with log SD 1 and 12 rows 0.976 and 0.977 (snmm-few-rows), "
+                "given a fit that shows them.",
             ),
         ),
         row(

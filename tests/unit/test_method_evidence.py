@@ -1904,6 +1904,30 @@ class TestPublishedVerdicts:
             reported = published.loc[clustered_thin & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
 
+        # ``snmm-few-rows`` (X327): the same rule on its own family.
+        few_rows = published["property"] == "few_rows_calibration"
+        if few_rows.any():
+            assert study.slug == "snmm-few-rows", (
+                f"{study.slug} reuses the few_rows_calibration family name, which only X327's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            # The columns the gates read: the rows are wider.
+            read = ["cell", "replicate", "covered", "estimate", "std_error", "returned"]
+            read += ["constant", "mismatched", "fit_attempts", "lost_unclassified"]
+            rows = read_rows(study.artifact("property-replicates.parquet"), columns=read)
+            table = declared.gate_table(rows)
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            # Values, interval ends and limits as well as verdicts: the bootstrap is seeded.
+            pd.testing.assert_frame_equal(table, committed, check_dtype=False, rtol=1e-6)
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[few_rows & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[few_rows & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
         # ``clustered-arm-reference`` (X313): the same rule on its own family.
         clustered_arm = published["property"] == "clustered_arm_calibration"
         if clustered_arm.any():
@@ -3323,6 +3347,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "near_floor_calibration",
         # ``snmm-clustered-thin`` (X318): the same rule on its own family. Checked above.
         "clustered_thin_calibration",
+        # ``snmm-few-rows`` (X327): the same rule on its own family. Checked above.
+        "few_rows_calibration",
         # ``clustered-arm-reference`` (X313): the same rule on its own family. Checked above.
         "clustered_arm_calibration",
         # ``projection-thin-cells`` (X319): the same rule on its own family. Checked above.
@@ -4384,6 +4410,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "of the outcome formula; tests/unit/test_snmm_clustered_thin_design.py::"
         "test_every_committed_truth_is_the_laws_own binds every committed row"
     ),
+    "snmm-few-rows": (
+        "a declared cell names a fit set, an estimate and a reading, and its truth is exact for the "
+        "law; tests/unit/test_snmm_few_rows_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
     "snmm-near-floor": (
         "a declared cell names a fit set and an estimate, and its truth is a coefficient of the "
         "outcome formula; tests/unit/test_snmm_near_floor_design.py::"
@@ -4638,6 +4669,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     ),
     "snmm-clustered-thin": (
         "tests/unit/test_snmm_clustered_thin_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "snmm-few-rows": (
+        "tests/unit/test_snmm_few_rows_design.py::"
         "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
     ),
     "snmm-near-floor": (
@@ -6830,6 +6865,9 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # snmm-clustered-thin (X318): the gates pair two references of one fit and bootstrap a root
         # mean square, so a lost fit has no candidate value to defend.
         ("clustered_thin_calibration", "the declared gates of snmm-clustered-thin on the cell"),
+        # snmm-few-rows (X327): the gates read the withholding of every returned attempt, two rules
+        # on one fit and a bootstrapped root mean square, so a lost fit has no value to defend.
+        ("few_rows_calibration", "the declared gates of snmm-few-rows on the cell"),
         # clustered-arm-reference (X313): the gates read several rules on one fit, a bootstrapped
         # root mean square and a paired width, so a lost fit has no candidate value to defend.
         (

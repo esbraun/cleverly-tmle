@@ -1,6 +1,6 @@
 # Structural nested mean model
 
-**Recorded before** four changes, listed in the [recorded-before
+**Recorded before** five changes, listed in the [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) that
 identifies the recorded run. The result stands under each:
 
@@ -19,6 +19,11 @@ identifies the recorded run. The result stands under each:
   move by up to 4e-6 relative, because the count of rows behind the Student $t$ degrees of freedom
   reads rounding noise in both versions. The result stands. The property phase stops on both
   versions at the refusal of a one-split two-fold fit.
+- **The exact leverage correction and the [deciding
+  rows](../structural-dynamic-effects.md#deciding-rows-and-clusters) (X327).** A paired probe of 8 committed
+  draws of each calibration, ladder, control and positivity set up to n = 8,000 moves a standard error by at
+  most 4.2e-4 relative, and no point estimate and no coverage flag. No estimate of these laws has fewer than
+  40 deciding rows.
 
 This study validates `StructuralNestedMean`, the linear structural nested mean model of Lewis and
 Syrgkanis (2021). The estimator fits the blip coefficients by g-estimation with cross-fitted

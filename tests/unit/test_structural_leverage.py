@@ -6,8 +6,10 @@ independent unit-variance rows the expectation of any quadratic form of the curv
 over the unit outcomes ``e_1, ..., e_n``.  :func:`_expected` runs the shipped solve once for
 each of them.  The truth is the variance of the coefficients under the same outcomes.
 
-The per-unit shares are recomputed in :func:`_shares` from their definition and rooted with
-:func:`scipy.linalg.sqrtm`, which shares no code with the shipped recurrence.
+The correction of X327 is exact at any weights and between nodes under one working covariance of
+the node residuals.  :func:`_working_ratios` checks that on the shipped scores, and
+:func:`_defined_curves` recomputes the root from its definition on dense matrices with
+:func:`scipy.linalg.sqrtm`, which shares no code with the shipped one.
 """
 
 from __future__ import annotations
@@ -103,8 +105,43 @@ def _shares(stage: Any, weights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return np.linalg.solve(gram, products) / n, gram
 
 
-def _inverse_root(share: np.ndarray) -> np.ndarray:
-    return np.asarray(np.real(np.linalg.inv(linalg.sqrtm(np.eye(len(share)) - share))))
+def _defined_curves(
+    stage: Any, weights: np.ndarray, residuals: list[np.ndarray], labels: np.ndarray
+) -> np.ndarray:
+    """Each unit's corrected curve, summed over its rows, from the definition of the root.
+
+    The summed score of a unit has the working covariance ``Vg``, and the fitted one
+    ``F = Vg - P Vg - Vg P' + P V P'`` with the pull ``P``.  The root is ``(Vg F^+)^(1/2)``.
+    """
+    n, times, offsets = len(weights), len(stage.y_res), stage.offsets
+    w = weights / weights.mean()
+    u = np.zeros((n, times, offsets[-1]))
+    d = np.zeros_like(u)
+    for t in range(1, times + 1):
+        u[:, t - 1, offsets[t - 1] : offsets[t]] = w[:, None] * stage.z_res[(t, t)]
+        for j in range(t, times + 1):
+            d[:, t - 1, offsets[j - 1] : offsets[j]] = stage.z_res[(t, j)]
+    inverse = np.linalg.inv(np.einsum("itp,itq->pq", u, d) / n)
+    r = np.column_stack(residuals)
+    sigma = (w[:, None] * r).T @ r / w.sum()
+    total = np.einsum("itp,ts,isq->pq", u, sigma, u)
+    out = []
+    for label in np.unique(labels):
+        rows = labels == label
+        if rows.sum() == 1:
+            # The root of the T residuals, whose scores have rank T.
+            stacked, pulled = u[rows][0], d[rows][0] @ inverse / n
+            own, cross = sigma, pulled @ stacked.T @ sigma
+            fitted = own - cross - cross.T + pulled @ total @ pulled.T
+            root = np.real(linalg.sqrtm(own @ np.linalg.inv(fitted)))
+            out.append(inverse @ stacked.T @ root @ r[rows][0])
+            continue
+        own = np.einsum("itp,ts,isq->pq", u[rows], sigma, u[rows])
+        pull = np.einsum("itp,itq->pq", u[rows], d[rows]) @ inverse / n
+        fitted = own - pull @ own - own @ pull.T + pull @ total @ pull.T
+        root = np.real(linalg.sqrtm(own @ np.linalg.inv(fitted)))
+        out.append(inverse @ root @ np.einsum("itp,it->p", u[rows], r[rows]))
+    return np.array(out)
 
 
 CLUSTERS = np.random.default_rng(5).integers(0, 9, size=60)
@@ -133,24 +170,70 @@ def test_the_shares_sum_to_the_identity_and_their_eigenvalues_lie_between_0_and_
 
 
 @pytest.mark.parametrize("clustered", [False, True], ids=["rows", "clusters"])
-def test_the_corrected_curve_is_the_inverse_root_of_the_share_times_the_curve(
-    clustered: bool,
-) -> None:
-    """The definition, with ``scipy``'s matrix root in place of the shipped recurrence."""
+def test_the_corrected_curve_is_the_defined_root_of_the_scores(clustered: bool) -> None:
+    """The definition on dense matrices, with ``scipy``'s matrix root."""
     stage = _stage()
     cluster = CLUSTERS if clustered else None
     solution = module._solve(stage, WEIGHTS, correct=True, cluster=cluster, centring=WEIGHTS)
-    shares, _ = _shares(stage, WEIGHTS)
     labels = CLUSTERS if clustered else np.arange(60)
-    mass = np.bincount(CLUSTERS, weights=WEIGHTS) / WEIGHTS.sum()
-    for label in np.unique(labels):
-        rows = labels == label
-        expected = solution.psi_curve[rows] @ _inverse_root(shares[rows].sum(axis=0)).T
-        if clustered:
-            expected = expected * (1.0 - mass[label]) * np.sqrt(9 / 8)
-        assert np.allclose(solution.reported_curve[rows], expected, rtol=1e-9, atol=1e-10)
+    expected = _defined_curves(stage, WEIGHTS, solution.residuals, labels)
+    reported = solution.reported_curve
+    if clustered:
+        mass = np.bincount(CLUSTERS, weights=WEIGHTS) / WEIGHTS.sum()
+        expected = expected * ((1.0 - mass) * np.sqrt(9 / 8))[:, None]
+        reported = np.stack([reported[labels == g].sum(axis=0) for g in range(9)])
+    assert np.allclose(reported, expected, rtol=1e-9, atol=1e-10)
     gap = np.abs(solution.reported_curve - solution.psi_curve).max()
     assert gap > 0.05, "a correction that vanishes would pass for any implementation"
+
+
+def test_the_row_form_equals_the_cluster_form_with_one_row_a_cluster() -> None:
+    stage = _stage()
+    solution = module._solve(stage, WEIGHTS)
+    r = np.column_stack(solution.residuals)
+    sigma = (solution.weights[:, None] * r).T @ r / 60
+    rows, clusters = (
+        leverage_module.corrected_scores(
+            module._leverage(stage, WEIGHTS, cluster), solution.residuals, sigma
+        )
+        for cluster in (None, np.random.default_rng(0).permutation(60))
+    )
+    assert np.allclose(rows, clusters, rtol=1e-10, atol=1e-10)
+
+
+def test_one_node_with_equal_weights_reads_the_classical_factor() -> None:
+    rng = np.random.default_rng(2)
+    design, y = rng.normal(size=(30, 3)), rng.normal(size=30)
+    solution = module._solve(_one_node(design, y), np.ones(30), correct=True)
+    share = np.einsum("ip,pq,iq->i", design, np.linalg.inv(design.T @ design), design)
+    expected = solution.psi_curve / np.sqrt(1.0 - share)[:, None]
+    assert np.allclose(solution.reported_curve, expected, rtol=1e-10, atol=1e-12)
+    assert share.max() > 0.2
+
+
+def _calendar_stage(n: int = 400) -> tuple[Any, np.ndarray]:
+    """One node with a modifier M and a calendar year: the intercept is 0 by algebra at M = 1."""
+    rng = np.random.default_rng(7)
+    m = rng.integers(0, 2, n).astype(float)
+    year = 2020.0 + rng.normal(size=n)
+    a = rng.normal(size=n)
+    design = a[:, None] * np.column_stack([np.ones(n), m, year, m * year])
+    return _one_node(design, rng.normal(size=n)), m == 1.0
+
+
+def test_a_zero_by_algebra_is_an_exact_zero_whatever_the_scale_of_the_features() -> None:
+    stage, idle = _calendar_stage()
+    solution = module._solve(stage, np.ones(len(idle)), correct=True)
+    for curve in (solution.psi_curve, solution.reported_curve):
+        for column in (0, 2):
+            assert np.array_equal(curve[:, column] == 0.0, idle)
+
+
+def test_without_the_clearing_the_zeros_are_rounding_noise(monkeypatch: pytest.MonkeyPatch) -> None:
+    stage, idle = _calendar_stage()
+    monkeypatch.setattr(module, "cleared_sum", lambda total, size: total)
+    curve = module._solve(stage, np.ones(len(idle))).psi_curve[:, 0]
+    assert np.count_nonzero(curve[idle]) > 0
 
 
 def test_without_the_correction_the_reported_curves_are_the_first_order_curves() -> None:
@@ -187,7 +270,12 @@ def test_a_zero_score_stays_an_exact_zero_of_the_corrected_curve() -> None:
         solution = module._solve(stage, np.ones(50), correct=True, cluster=cluster)
         plain, reported = solution.psi_curve[:, 1], solution.reported_curve[:, 1]
         assert np.count_nonzero(plain) == 12
-        assert np.array_equal(plain == 0.0, reported == 0.0)
+        if cluster is None:
+            assert np.array_equal(plain == 0.0, reported == 0.0)
+        else:
+            # A cluster spreads its corrected score over its rows, and the count reads clusters.
+            held = np.bincount(cluster, weights=plain != 0.0) > 0
+            assert np.array_equal(np.bincount(cluster, weights=reported != 0.0) > 0, held)
     rows = module._solve(stage, np.ones(50), correct=True).reported_curve[:, 1]
     assert satterthwaite_df(rows, rows=rows != 0.0) < 12
 
@@ -297,13 +385,13 @@ def test_dropping_the_later_nodes_leverage_fails_on_the_first_blip(
     mutate(
         monkeypatch,
         leverage_module,
-        leverage_module,
-        "_root_solve",
+        module,
+        "corrected_scores",
         [
             (
-                "sigma = [np.sqrt(block) for block in diagonal]",
-                "sigma = [np.sqrt(b) if t == 0 else np.ones_like(b)"
-                " for t, b in enumerate(diagonal)]",
+                "solved = (_row_roots(unit, fitted) @ scaled[:, :, None])[:, :, 0]",
+                "solved = np.column_stack([(_row_roots(unit, fitted) @ scaled[:, :, None])[:, 0, 0],"
+                " scaled[:, 1:]])",
             )
         ],
     )
@@ -319,7 +407,7 @@ def test_dropping_the_later_nodes_leverage_fails_on_the_first_blip(
             "_whitened",
             ("inverse = np.linalg.inv(leverage.gram)", "inverse = np.linalg.inv(leverage.gram.T)"),
         ),
-        ("_root_solve", ("block = upper[(s, t)]", "block = 0.0 * upper[(s, t)]")),
+        ("_whitened", ("cross[(s, t)] = total", "cross[(s, t)] = 0.0 * total")),
     ],
     ids=["transposed", "no cross-node blocks"],
 )
@@ -328,17 +416,117 @@ def test_a_wrong_share_fails_the_definition(
 ) -> None:
     mutate(monkeypatch, leverage_module, leverage_module, function, [edit])
     with pytest.raises(AssertionError):
-        test_the_corrected_curve_is_the_inverse_root_of_the_share_times_the_curve(False)
+        test_the_corrected_curve_is_the_defined_root_of_the_scores(False)
     with pytest.raises(AssertionError):
-        test_the_corrected_curve_is_the_inverse_root_of_the_share_times_the_curve(True)
+        test_the_corrected_curve_is_the_defined_root_of_the_scores(True)
 
 
-def test_unequal_weights_leave_a_stated_shortfall() -> None:
-    """With unequal weights a row's variance grows as the square of its weight.
+#: A working covariance of three nodes whose neighbours correlate at .6 and more.
+SIGMA = np.array([[1.0, 1.2, 0.5], [1.2, 4.0, 1.5], [0.5, 1.5, 2.0]])
 
-    The correction then moves the expected variance toward the truth and not onto it.  The two
-    ratios are pinned, so the limit the documentation states stays visible.
+
+def _working_ratios(
+    stage: Any, weights: np.ndarray, sigma: np.ndarray, cluster: np.ndarray | None
+) -> np.ndarray:
+    """The expected variance of each coefficient over the truth under the working model.
+
+    The node residuals of a row have the covariance ``sigma``, and rows are unrelated.  The
+    fitted residuals are a linear map of the true ones, so the expectation is a sum over unit
+    outcomes: node ``t`` of row ``i`` reads ``L[t, k]`` with ``sigma = L L'``.
     """
+    n, times = len(weights), len(stage.y_res)
+    w = weights / weights.mean()
+    leverage = module._leverage(stage, weights, cluster)
+    back = linalg.block_diag(*leverage.bases) @ np.linalg.inv(leverage.gram)
+    lower = np.linalg.cholesky(sigma)
+    codes = np.arange(n) if cluster is None else cluster
+    corrected, truth = np.zeros((2, stage.offsets[-1]))
+    for row in range(n):
+        for k in range(times):
+            y_res = [np.zeros(n) for _ in range(times)]
+            for t in range(times):
+                y_res[t][row] = lower[t, k]
+            drawn = module._Stage(y=stage.y, z=stage.z, y_res=y_res, z_res=stage.z_res)
+            psi = module._g_estimation(drawn.y_res, drawn.z_res, w)
+            scores = leverage_module.corrected_scores(
+                leverage, module._residuals(drawn, psi), sigma
+            )
+            curve = scores @ back.T
+            totals = np.stack([np.bincount(codes, weights=column) for column in curve.T])
+            corrected += np.sum(totals**2, axis=1) / n**2
+            truth += np.concatenate(psi) ** 2
+    return corrected / truth
+
+
+def _small_stage(times: int, n: int = 24) -> Any:
+    stage = _stage(n, seed=3)
+    keep = {(t, j): v for (t, j), v in stage.z_res.items() if j <= times}
+    return module._Stage(y=stage.y, z=stage.z[:times], y_res=stage.y_res[:times], z_res=keep)
+
+
+@pytest.mark.parametrize("clustered", [False, True], ids=["rows", "clusters"])
+@pytest.mark.parametrize("times", [2, 3])
+def test_the_expected_variance_is_exact_at_unequal_weights(times: int, clustered: bool) -> None:
+    """Weights of log SD .75, two and three nodes whose residuals correlate."""
+    weights = np.random.default_rng(1).lognormal(0.0, 0.75, 24)
+    # Uneven clusters: every one leaves enough rows for the largest node.
+    cluster = np.repeat(np.arange(8), 3) if clustered else None
+    ratios = _working_ratios(_small_stage(times), weights, SIGMA[:times, :times], cluster)
+    assert np.allclose(ratios, 1.0, rtol=1e-10)
+
+
+@pytest.mark.parametrize(
+    ("function", "edit"),
+    [
+        # The root before X327: exact at one node with equal weights only.
+        (
+            "corrected_scores",
+            (
+                "+ pulled @ total @ np.swapaxes(pulled, 1, 2)",
+                "+ crossed",
+            ),
+        ),
+        ("corrected_scores", ("crossed = share @ unit", "crossed = share * np.diag(unit)")),
+    ],
+    ids=["the pull of a row as its own share", "no covariance between nodes"],
+)
+def test_a_root_that_drops_a_term_misses_the_variance(
+    function: str, edit: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mutate(monkeypatch, leverage_module, leverage_module, function, [edit])
+    weights = np.random.default_rng(1).lognormal(0.0, 0.75, 24)
+    ratios = _working_ratios(_small_stage(2), weights, SIGMA[:2, :2], None)
+    assert np.max(np.abs(ratios - 1.0)) > 0.01, ratios
+
+
+@pytest.mark.parametrize("clustered", [False, True], ids=["rows", "clusters"])
+def test_the_correction_does_not_read_the_units_of_a_node(clustered: bool) -> None:
+    """Residuals 1e5 times as large at the first node as at the second."""
+    weights = np.random.default_rng(1).lognormal(0.0, 0.75, 24)
+    cluster = np.repeat(np.arange(8), 3) if clustered else None
+    units = np.array([1e5, 1.0])
+    sigma = np.array([[1.0, 0.6], [0.6, 1.0]]) * np.outer(units, units)
+    ratios = _working_ratios(_small_stage(2), weights, sigma, cluster)
+    assert np.allclose(ratios, 1.0, rtol=1e-8)
+
+
+def test_a_cluster_with_no_variation_at_a_node_keeps_exact_zeros_there() -> None:
+    """Its root mixes the nodes, so rounding could fill the scores that are 0 by algebra."""
+    weights = np.random.default_rng(1).lognormal(0.0, 0.75, 24)
+    cluster = np.repeat(np.arange(8), 3)
+    for seed in range(8):
+        stage = _stage(24, seed=seed)
+        idle = cluster == 0
+        for t in (1, 2):
+            stage.z_res[(t, 2)][idle] = 0.0
+        leverage = module._leverage(stage, weights, cluster)
+        scores = leverage_module.corrected_scores(leverage, stage.y_res, SIGMA)
+        assert np.all(scores[idle][:, leverage.block(2)] == 0.0)
+        assert np.all(scores[idle][:, leverage.block(1)] != 0.0)
+
+
+def test_unequal_weights_are_corrected_in_full() -> None:
+    """With unequal weights a row's variance grows as the square of its weight."""
     design = _saturated()
     n = len(design)
     weights = np.ones(n)
@@ -350,12 +538,8 @@ def test_unequal_weights_leave_a_stated_shortfall() -> None:
     truth = _truth(solve, n)[0, 0]
     plain = _expected(n, solve, lambda s: _plain_sum(s.psi_curve))[0, 0] / truth
     corrected = _expected(n, solve, lambda s: _plain_sum(s.reported_curve))[0, 0] / truth
-    assert plain == pytest.approx(PLAIN_WEIGHTED, rel=1e-9)
-    assert corrected == pytest.approx(CORRECTED_WEIGHTED, rel=1e-9)
-
-
-PLAIN_WEIGHTED = 0.7176870748299324
-CORRECTED_WEIGHTED = 0.9470085470085473
+    assert plain == pytest.approx(0.7176870748299324, rel=1e-9)
+    assert corrected == pytest.approx(1.0, rel=1e-12)
 
 
 # ----------------------------------------------------------------------------- clusters
@@ -528,8 +712,8 @@ def _weighted_clusters() -> pd.DataFrame:
 def _weighted_cluster_gaps(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
     """Each blip's reported variance over its closed form, minus 1, through a whole fit.
 
-    The closed form reads the weights of the frame and roots each cluster's share with
-    ``scipy``.  It takes only the residual stage from the fit.
+    The closed form reads the weights of the frame and takes each cluster's root from its
+    definition with ``scipy``.  It takes only the residual stage from the fit.
     """
     frame = _weighted_clusters()
     caught: list[Any] = []
@@ -545,14 +729,7 @@ def _weighted_cluster_gaps(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
     (stage,) = caught
     weights, labels = frame["w"].to_numpy(), frame["id"].to_numpy()
     n, count = len(frame), 45
-    shares, _ = _shares(stage, weights)
-    corrected = np.stack(
-        [
-            _inverse_root(shares[labels == g].sum(axis=0))
-            @ result.psi_curve[labels == g].sum(axis=0)
-            for g in range(count)
-        ]
-    )
+    corrected = _defined_curves(stage, weights, real(stage, weights).residuals, labels)
     mass = (np.bincount(labels, weights=weights) / weights.sum())[:, None]
     factor = (1.0 - mass) * np.sqrt(count / (count - 1))
     recentred = corrected - mass * np.sum(corrected * factor, axis=0) / factor
@@ -992,8 +1169,35 @@ def test_the_model_check_reads_the_first_order_curves(monkeypatch: pytest.Monkey
     check = result.check_model()
     with monkeypatch.context() as patch:
         patch.setattr(
-            module, "corrected_scores", lambda leverage, residuals: np.full((400, 3), np.nan)
+            module, "corrected_scores", lambda leverage, residuals, sigma: np.full((400, 3), np.nan)
         )
         stage_free = _fit(_frame(None, n=400), n_folds=1).check_model()
     assert np.array_equal(check.covariance, stage_free.covariance)
     assert check.reason == stage_free.reason
+
+
+@pytest.mark.parametrize("rows", [1, 4], ids=["clusters of one row", "clusters of four"])
+@pytest.mark.parametrize("scale", [1e-4, 1e-6, 1e-9])
+def test_a_node_with_a_far_smaller_residual_keeps_its_variance(rows: int, scale: float) -> None:
+    """The correction of a node does not depend on the size of another node's residual."""
+    rng = np.random.default_rng(1)
+    n = 400
+    first, second = (np.tile([-0.5, 0.5], n // 2), np.tile([-0.5, -0.5, 0.5, 0.5], n // 4))
+    noise = rng.normal(size=(n, 2))
+    z_res = {(1, 1): first[:, None], (1, 2): second[:, None], (2, 2): second[:, None]}
+
+    def solve(size: float) -> np.ndarray:
+        stage = module._Stage(
+            y=noise[:, 0],
+            z=[first[:, None], second[:, None]],
+            y_res=[noise[:, 0], size * noise[:, 1]],
+            z_res=z_res,
+        )
+        cluster = np.arange(n) // rows
+        solution = module._solve(stage, np.ones(n), correct=True, cluster=cluster)
+        curve: np.ndarray = solution.reported_curve
+        return curve[:, 1] / size
+
+    # The first node's residual changes by the fitted second blip, which is of the small size.
+    far, near = solve(scale), solve(1.0)
+    assert np.std(far) == pytest.approx(np.std(near), rel=1e-3)
