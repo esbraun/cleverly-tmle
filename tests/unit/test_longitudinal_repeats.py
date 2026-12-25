@@ -33,6 +33,7 @@ import pytest
 
 import cleverly.longitudinal.estimator as estimator_module
 from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast
+from cleverly._inference_status import LONGITUDINAL_ESTIMAND_FLOORS
 from cleverly._summary import vocabulary
 from cleverly._support import UNCLASSIFIED, combine_support, registered_rows
 from cleverly.assessment import ASSESSMENT_CAPABILITIES, SENSITIVITY_ROUTES
@@ -50,6 +51,7 @@ from cleverly.inference.results import (
 )
 from cleverly.learners.crossfit import CrossFitPlan, check_integrity, random_partition
 from cleverly.longitudinal import IPSI, LTMLE, SDR, LongitudinalData, LongitudinalResult
+from cleverly.longitudinal._estimand_kinds import panel_design
 from cleverly.provenance import fold_fingerprint
 from cleverly.study import LongPanel
 from tests.conftest import ConstantProbability
@@ -914,13 +916,14 @@ def test_status_is_the_precedent_of_the_draws(monkeypatch: pytest.MonkeyPatch) -
 def test_a_repeated_fit_reads_no_estimand_floor() -> None:
     """A repeated fit is outside every floor family, so no estimate carries a floor.
 
-    At 20 clusters a plan other than always and never would read 40 on a single draw of the
-    cross-fitted family; the repeated fit keeps the default floor of its kind instead.
+    A single draw of the cross-fitted family reads each plan's own entry; the repeated fit keeps
+    the default floor of its kind instead.
     """
     rows = _rows("ltmle").copy()
     rows["cluster"] = np.arange(len(rows)) % 20
     single = _quiet(support.ltmle_clustered, rows)
-    assert single.estimand_floors["ey_regimen[treat_if_l2]"] == 40
+    entry = ("ltmle_cross_fitted", panel_design(single.data), "rule_mean")
+    assert single.estimand_floors["ey_regimen[treat_if_l2]"] == LONGITUDINAL_ESTIMAND_FLOORS[entry]
     result = _quiet(support.ltmle_clustered, rows, repeats=3)
     assert result.estimand_floors == {} and result.estimand_floor_reasons == {}
     for draw in result.repeats:

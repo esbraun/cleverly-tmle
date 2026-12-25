@@ -239,7 +239,8 @@ guarded fit, or the runner dies with no log. `tests/memory_budget.py` keeps the 
 - A test may raise its worker's memory by at most 1.5 GiB over its start. The `tests` job records
   every test's memory and fails when an unlisted test goes over, naming it. Read the rows in
   blocks or load fewer columns. A test that cannot do so goes in `HEAVY` with its measured rise,
-  and the `HEAVY` tests on one machine take turns.
+  and the `HEAVY` tests on one machine take turns. A test whose fit a memory guard refuses
+  beside a `HEAVY` test goes in `GUARDED` and takes the same turns.
 - A module whose module-scoped fixture holds more than a few hundred MB is one `xdist_group`, so
   one worker builds it once.
 

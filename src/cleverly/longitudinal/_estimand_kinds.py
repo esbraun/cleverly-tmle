@@ -4,24 +4,43 @@ X54 (l): an ``LTMLE`` estimate's floor is the entry of
 :data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS` at its fit's family, its panel
 design (:func:`panel_design`) and its kind, which the regimen or the pair of regimens it reads
 decides (:func:`regimen_kind`, :func:`contrast_kind`). Neither reads a learner.
+:class:`FloorScope` holds what the fit itself decides: its family, its design, its policy-ratio
+route, whether the study of its design fitted its recursion, and whether a study ran its bound.
 """
 
 from __future__ import annotations
 
-from typing import Any, Final, Literal
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Final, Literal, cast
 
 import numpy as np
 
-from .._inference_status import MEASURED_DESIGNS, PanelDesign
+from .. import _inference_status
+from .._inference_status import KIND_RANGES, MEASURED_DESIGNS, PanelDesign
+from ..data.known_mechanism import divided_censoring_at, divided_treatment_at
+from ..data.weighting import MIN_EFFECTIVE_SAMPLE_SIZE
 from ..inference.cluster import follow_share
+from ..utils.bounds import resolve_cumulative_g_bounds
 from .regimen import DynamicRegimen, Regimen
 
-__all__ = ["contrast_kind", "level_kind", "panel_design", "regimen_kind"]
+__all__ = [
+    "FloorScope",
+    "contrast_kind",
+    "level_kind",
+    "measured_cumulative_bounds",
+    "panel_design",
+    "policy_magnitude",
+    "regimen_kind",
+]
 
 RegimenClass = Literal["always", "never", "static", "rule", "stochastic", "policy"]
 OUTSIDE: Final[str] = "outside the measured magnitudes"
 NO_STUDY: Final[str] = "no floor study"
 DESIGNS: Final[str] = "outside the measured designs"
+
+#: The largest assigned probability a stochastic kind admits, past rounding.
+_PROBABILITY_CAP: Final[float] = cast(float, KIND_RANGES["stochastic_probability"]) + 1e-9
 
 #: The kind of a level, by its regimen class.
 _LEVEL_KINDS: Final[dict[str, str]] = {
@@ -42,7 +61,9 @@ def panel_design(data: Any) -> PanelDesign | None:
     value observes exactly :math:`\\{0, \\dots, L-1\\}`. A node observed at one value is a
     constant node, which the fit already labels, and sets no level. ``levels`` is
     ``"continuous"`` for one uncensored continuous node or two censored ones. ``censoring`` is
-    ``"censored"`` when the panel holds a realized censoring event (``has_censoring``).
+    ``"censored"`` when the panel holds a realized censoring event (``has_censoring``). A fit with
+    ``eliminate=`` has no design: its panel holds the prevented causes' events as censoring, and its
+    weights carry a factor for them that no floor study fitted.
 
     Parameters
     ----------
@@ -55,7 +76,7 @@ def panel_design(data: Any) -> PanelDesign | None:
         A member of :data:`~cleverly._inference_status.MEASURED_DESIGNS`, or ``None``.
     """
     nodes = int(data.n_times)
-    if nodes > 3 or data.treatment_held or data.is_repeated:
+    if nodes > 3 or data.treatment_held or data.is_repeated or data.eliminated:
         return None
     censoring: Literal["none", "censored"] = "censored" if data.has_censoring else "none"
     outcome: Literal["end", "survival", "competing"] = (
@@ -83,6 +104,144 @@ def panel_design(data: Any) -> PanelDesign | None:
     return design if design in MEASURED_DESIGNS else None
 
 
+@dataclass(frozen=True)
+class FloorScope:
+    """What a fit decides about its estimates' floors, before any one of them is named.
+
+    Parameters
+    ----------
+    family : str or None, default None
+        The fit's floor family (:func:`~cleverly._inference_status.longitudinal_floor_family`).
+    design : PanelDesign or None, default None
+        The fit's panel design (:func:`panel_design`), ``None`` outside the measured designs.
+    policy_route : str or None, default None
+        The route of the fit's policy ratios (``LTMLE.ratio_route``), ``None`` when no node
+        holds a dose.
+    measured_curve : bool, default True
+        Whether a curve outcome was fitted by the recursion the floor studies fitted: one
+        iterated-mean recursion per horizon, with no projection onto a monotone curve. A hazard
+        fit and an isotonic one are other estimators, so their curves read ``"no floor study"``.
+    measured_bounds : bool, default True
+        Whether the fit's cumulative bound lies where the floor studies ran
+        (:func:`measured_cumulative_bounds`).
+    """
+
+    family: str | None = None
+    design: PanelDesign | None = None
+    policy_route: str | None = None
+    measured_curve: bool = True
+    measured_bounds: bool = True
+
+    def read(
+        self, kind: str | None, reason: str | None, data: Any, *regimens: Any
+    ) -> tuple[str | None, str | None]:
+        """The kind and reason of an estimate of ``regimens`` on this fit.
+
+        No kind keeps its name on a fit whose cumulative bound no study ran.
+        A policy kind keeps its name only on the measured ratio route and within its key's shift
+        bound (:data:`~cleverly._inference_status.MEASURED_SHIFT_BOUNDS`). A policy key without a
+        bound is outside the measured magnitudes.
+
+        Parameters
+        ----------
+        kind : str or None
+            The kind :func:`level_kind` or :func:`contrast_kind` read.
+        reason : str or None
+            Its reason when it is ``None``.
+        data : LongitudinalData
+            The fit's prepared panel.
+        *regimens : Regimen or DynamicRegimen
+            The regimens the estimate reads.
+
+        Returns
+        -------
+        tuple of (str or None, str or None)
+            The kind and the reason, unchanged inside the measured scope.
+        """
+        if kind is None or self.design is None:
+            return kind, reason
+        if self.design.outcome != "end" and not self.measured_curve:
+            return None, NO_STUDY
+        if not self.measured_bounds:
+            return None, OUTSIDE
+        if kind in ("policy_mean", "policy_contrast"):
+            if self.policy_route != KIND_RANGES["policy_route"]:
+                return None, OUTSIDE
+            bound = _inference_status.MEASURED_SHIFT_BOUNDS.get((self.family, self.design, kind))
+            if bound is None or not policy_magnitude(regimens, data) <= bound:
+                return None, OUTSIDE
+        return kind, reason
+
+
+def measured_cumulative_bounds(data: Any, g_bounds: tuple[float, float]) -> bool:
+    """Whether the floor studies cover a fit's lower bound on the cumulative probability.
+
+    The studies estimated every mechanism under ``g_bounds="auto"``. A smaller fixed bound admits
+    weights they never met, and on an estimated mechanism one cluster with a fitted probability
+    near zero can then carry the whole standard error. A larger bound clips more rows, which
+    :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS` reads. They also ran the true
+    mechanism without truncation, so a fit whose every node factor is declared known is covered
+    at any bound.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fit's prepared panel.
+    g_bounds : tuple of float
+        The ``(lower, upper)`` pair the fit or the replay ran, resolved. A refit can hold the pair
+        its parent resolved on a larger panel, which is smaller than its own default.
+
+    Returns
+    -------
+    bool
+        ``True`` for a lower bound of at least the one ``"auto"`` resolves to on this panel, and
+        for a panel whose every treatment and censoring factor the fit divides by is declared. A
+        ``mechanism_law="sample"`` declaration beside weights has an estimated tilt and does not
+        count, and neither does a retention declared beside an estimated treatment. ``False`` on
+        a panel too small for ``"auto"``, declared or not.
+    """
+    size = data.effective_n
+    if size < MIN_EFFECTIVE_SAMPLE_SIZE:
+        return False
+    known = data.known_mechanisms
+    if known is not None:
+        # An undeclared mechanism is ``()``, and a held treatment has one entry. The retention of
+        # a panel that lost no row is one, whatever was declared.
+        factors = [[divided_treatment_at(data, k + 1) for k in range(len(known.treatment))]]
+        if data.has_censoring:
+            factors.append([divided_censoring_at(data, k + 1) for k in range(len(known.censoring))])
+        if all(nodes and all(values is not None for values in nodes) for nodes in factors):
+            return True
+    return g_bounds[0] >= resolve_cumulative_g_bounds("auto", size)[0]
+
+
+def policy_magnitude(regimens: tuple[Any, ...], data: Any) -> float:
+    r"""The largest :math:`|\delta_k| / \mathrm{sd}(A_k)` over the nodes and shift regimens.
+
+    The standard deviation is over the rows that reach node :math:`k`, unweighted.
+
+    Parameters
+    ----------
+    regimens : tuple of DynamicRegimen
+        Regimens whose every node is a ``Shift``.
+    data : LongitudinalData
+        The fit's prepared panel.
+
+    Returns
+    -------
+    float
+        The magnitude the policy kinds are measured over.
+    """
+    treatment = np.asarray(data.treatment, dtype=float)
+    reached, _ = _reached(data)
+    spread = [np.std(treatment[reached[:, k], k], ddof=1) for k in range(treatment.shape[1])]
+    return max(
+        abs(float(node.delta)) / float(sd)
+        for regimen in regimens
+        for node, sd in zip(regimen.plan, spread, strict=True)
+    )
+
+
 def _code(data: Any, time: int, value: object) -> int | None:
     try:
         return list(data.treatment_levels[time - 1]).index(value)
@@ -96,8 +255,12 @@ def _static_class(regimen: Any, design: PanelDesign | None, data: Any) -> Regime
         # A panel outside the measured designs, a mixed node included, reads no level set.
         return "static"
     values = regimen.values if isinstance(regimen, Regimen) else regimen.plan
-    codes = [_code(data, time, value) for time, value in enumerate(values, start=1)]
-    if None in codes:
+    return _codes_class([_code(data, time, value) for time, value in enumerate(values, 1)], design)
+
+
+def _codes_class(codes: Sequence[int | None], design: PanelDesign | None) -> RegimenClass:
+    """The class of the plan that sets one level code per node (a dose has no code)."""
+    if design is None or design.levels == "continuous" or None in codes:
         return "static"
     top = int(design.levels) - 1
     if all(code == top for code in codes):
@@ -144,10 +307,48 @@ def _follow(fit: Any, data: Any) -> float:
     return follow_share(q, weights=weights, counted=counted)
 
 
+def _largest_probability(fit: Any, data: Any) -> float:
+    """The largest probability a stochastic plan assigns at a node, over the rows that reach it.
+
+    A node the fit ran without a density has a level assigned with probability one.
+    """
+    if any(density is None for density in fit.policy):
+        return 1.0
+    reached, _ = _reached(data)
+    return max(
+        float(np.max(np.asarray(density, dtype=float)[reached[:, k]], initial=0.0))
+        for k, density in enumerate(fit.policy)
+    )
+
+
+def _constant_plan(fit: Any, data: Any) -> tuple[int, ...] | None:
+    """The one level code per node that a fit assigned every row it reaches, or ``None``.
+
+    On a dose node the entry is the truncated dose, which :func:`_codes_class` does not read.
+    A constant rule and a point-mass density are then the static plan of those codes: the fit
+    collapsed the density (``Plan.collapsed``), so its estimate and interval are the static plan's.
+    """
+    if fit is None or any(density is not None for density in fit.policy or ()):
+        return None
+    assignment = np.asarray(fit.assignment, dtype=float)
+    reached, _ = _reached(data)
+    codes = [np.unique(assignment[reached[:, k], k]) for k in range(assignment.shape[1])]
+    if any(node.size != 1 or not np.isfinite(node[0]) for node in codes):
+        return None
+    return tuple(int(node[0]) for node in codes)
+
+
 def regimen_kind(
     regimen: Any, design: PanelDesign | None, data: Any, fit: Any = None
 ) -> tuple[RegimenClass | None, str | None, float | None]:
     """The class of one regimen, the reason it has none, and its follow share.
+
+    With ``fit`` the class is the one of the plan the fit ran, so a plan reads one class however
+    it was written. A rule or density that gives every row it reaches the same level is the static
+    plan of those levels, and a density with only zeros and ones is a rule. A density keeps the
+    class ``"stochastic"`` only while no probability it assigns exceeds the measured density's
+    largest (``KIND_RANGES["stochastic_probability"]``): the variance of the weights grows towards
+    a deterministic plan, which the follow share does not show.
 
     Parameters
     ----------
@@ -193,15 +394,24 @@ def regimen_kind(
         if fit is not None and getattr(fit, "ratio_trim", None) is not None:
             return None, OUTSIDE, None
         return "policy", None, None
-    stochastic = [isinstance(node, Stochastic) for node in plan]
-    follow = None if fit is None else _follow(fit, data)
-    if any(stochastic):
-        if any(isinstance(node, Stochastic) and node.density_kind != "known" for node in plan):
-            return None, NO_STUDY, None
-        return "stochastic", None, follow
-    if regimen.rule_kind != "known":
+    densities = [node for node in plan if isinstance(node, Stochastic)]
+    if any(node.density_kind != "known" for node in densities):
         return None, NO_STUDY, None
-    return "rule", None, follow
+    if any(callable(node) and not isinstance(node, Stochastic) for node in plan) and (
+        regimen.rule_kind != "known"
+    ):
+        return None, NO_STUDY, None
+    constant = _constant_plan(fit, data)
+    if constant is not None:
+        return _codes_class(constant, design), None, None
+    follow = None if fit is None else _follow(fit, data)
+    # The fit runs a one-hot density as the rule it equals, so only a kept density is stochastic.
+    kept = fit is None or any(density is not None for density in fit.policy or ())
+    if not (densities and kept):
+        return "rule", None, follow
+    if fit is not None and not _largest_probability(fit, data) <= _PROBABILITY_CAP:
+        return None, OUTSIDE, None
+    return "stochastic", None, follow
 
 
 def level_kind(
