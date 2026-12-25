@@ -58,8 +58,8 @@ LABEL = "label_supported"
 REPLICATES = 28_000
 #: The replications of the wide control, whose ceiling lies far from its pilot reading.
 CONTROL_REPLICATES = 8_000
-#: What the upper end of the wide control's SE-ratio interval must fall below.
-NARROW_CEILING = 0.95
+#: What the upper end of the wide control's SE-ratio interval must fall below, by cell.
+NARROW_CEILING = {"j68_wide": 0.95}
 #: The factor of the shrunken-SE control of each ATE.
 SHRUNKEN_SE_FACTOR = 0.70
 CRITICAL = float(norm.ppf(1.0 - STUDY.margins.alpha / 2.0))
@@ -101,8 +101,8 @@ class DeclaredLaw:
         self.name = f"in_sample_design_width_clusters__{name}"
 
     def truth(self) -> dict[str, float]:
-        """The truth of each target."""
-        return dict(law.TRUTH)
+        """The truth of each target on the scale of its rows: the log scale of a ratio."""
+        return {target: law.scaled_truth(target) for target in law.TARGETS}
 
 
 def sample_seed(name: str, replicate: int) -> int:
@@ -229,9 +229,25 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     for cell in sorted(groups):
         ratio = ratio_columns(summary, groups[cell], STUDY, NARROW, cell, None)
         mask = (summary["property"] == NARROW) & (summary["cell"] == cell)
-        summary.loc[mask, "passed"] = bool(ratio.high < NARROW_CEILING)
+        summary.loc[mask, "passed"] = bool(ratio.high < NARROW_CEILING[cell])
     reported_verdicts(summary, families=(LABEL,))
     return finish(summary, rates)
+
+
+def design_verdicts(summary: pd.DataFrame) -> dict[str, bool]:
+    """Whether every gated cell of each design passed, as ``studied_clusters`` reads it."""
+    passed = {
+        (str(row["property"]), str(row["cell"])): bool(row["passed"])
+        for _, row in summary.iterrows()
+    }
+    return {
+        name: all(
+            passed[family, cell]
+            for family, cell, role, _ in members(name)
+            if role != DIAGNOSTIC_ROLE
+        )
+        for name in law.DESIGNS
+    }
 
 
 def _calibration_rule() -> property_failures.FamilyRule:
@@ -255,7 +271,8 @@ def _narrow_rule() -> property_failures.FamilyRule:
     """The upper end of the wide control's SE-ratio interval below its ceiling."""
 
     def judge(ctx: Any, row: pd.Series, iv: Any) -> property_failures.Judged:
-        return property_failures.Judged(NARROW_CEILING - iv.high, bool(iv.high < NARROW_CEILING))
+        ceiling = NARROW_CEILING[str(row["cell"])]
+        return property_failures.Judged(ceiling - iv.high, bool(iv.high < ceiling))
 
     return property_failures.FamilyRule(
         families=frozenset({NARROW}),
@@ -295,6 +312,7 @@ __all__ = [
     "PROPERTY_WITNESS",
     "REPLICATES",
     "declared_cells",
+    "design_verdicts",
     "generate_property_rows",
     "summarize_properties",
 ]

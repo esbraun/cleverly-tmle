@@ -84,6 +84,19 @@ class TestTheDeclaration:
             rows = properties._fit_replication(key, properties._draw(key))
             assert [f"{row['property']}/{row['cell']}" for row in rows] == properties._cells_of(key)
 
+    def test_each_row_records_the_declared_truth(self) -> None:
+        declared = {(cell.property, cell.cell): cell for cell in properties.declared_cells()}
+        for name in law.DESIGNS:
+            key = (name, 0, 8)
+            for row in properties._fit_replication(key, properties._draw(key)):
+                cell = declared[row["property"], row["cell"]]
+                assert row["truth"] == pytest.approx(cell.dgp.truth()[cell.estimand], abs=1e-15)
+        assert properties.DeclaredLaw("j50").truth()["rr"] == pytest.approx(math.log(1.25))
+
+    def test_every_narrow_cell_has_a_ceiling(self) -> None:
+        assert properties.NARROW_CEILING == {"j68_wide": 0.95}
+        assert set(properties.NARROW_CEILING) == set(study.PROPERTY_CELLS["narrow_past_limit"])
+
 
 class TestTheLaws:
     @pytest.mark.parametrize("name", list(law.EDGE))
@@ -274,13 +287,14 @@ def misses(summary: pd.DataFrame, replicates: int) -> dict[str, float]:
             summary.loc[(name, "ate")],
             properties.CONTROL_REPLICATES,
             0.0,
-            properties.NARROW_CEILING,
+            properties.NARROW_CEILING[name],
         )
     primary = study.PRIMARY_REPLICATES
     for target in law.TARGETS:
         row = summary.loc[(study.PRIMARY_SCENARIO, target)]
         floor = sizing.coverage_floor_pass_probability(MARGINS, primary, 0.93)
-        out[f"primary/{target}"] = 1.0 - floor + bias_miss(row, primary)
+        sanity = ratio_miss(row, primary, *MARGINS.se_ratio_sanity)
+        out[f"primary/{target}"] = 1.0 - floor + bias_miss(row, primary) + sanity
     return out
 
 
@@ -355,16 +369,23 @@ def synthetic_rows(ratio: dict[str, float], bias: dict[str, float]) -> pd.DataFr
     return pd.concat(frames, ignore_index=True).loc[:, list(REPLICATE_COLUMNS)]
 
 
-def red(rows: pd.DataFrame) -> set[str]:
-    """The cells whose verdict is red."""
+def judged(rows: pd.DataFrame) -> pd.DataFrame:
+    """The verdict of every declared cell."""
     table = properties.summarize_properties(rows)
     assert len(table) == sum(len(cells) for cells in study.PROPERTY_CELLS.values())
+    return table
+
+
+def red(table: pd.DataFrame) -> set[str]:
+    """The cells whose verdict is red."""
     return set(table.loc[~table["passed"].astype(bool), "cell"])
 
 
 class TestTheVerdicts:
     def test_a_study_that_behaves_passes(self) -> None:
-        assert red(synthetic_rows({}, {})) == set()
+        table = judged(synthetic_rows({}, {}))
+        assert red(table) == set()
+        assert study.studied_clusters(properties.design_verdicts(table)) == 40
 
     def test_each_mutation_is_red_in_its_own_cell(self) -> None:
         ratio = {
@@ -374,7 +395,18 @@ class TestTheVerdicts:
             "j68_wide": 0.96,
         }
         bias = {"j110__or__correctly_specified": 0.3}
-        assert red(synthetic_rows(ratio, bias)) == {*ratio, *bias}
+        table = judged(synthetic_rows(ratio, bias))
+        assert red(table) == {*ratio, *bias}
+        verdicts = properties.design_verdicts(table)
+        assert {name for name, passed in verdicts.items() if passed} == {"j80"}
+
+    def test_one_red_target_or_control_moves_the_pair(self) -> None:
+        for cell, value in (
+            ("j50__or__correctly_specified", 0.9),
+            ("j50__ate__shrunken_se_control", 1.0),
+        ):
+            table = judged(synthetic_rows({cell: value}, {}))
+            assert study.studied_clusters(properties.design_verdicts(table)) == 68
 
     def test_a_declared_rule_reads_every_gated_family(self) -> None:
         for family in ("interval_calibration", "narrow_past_limit"):

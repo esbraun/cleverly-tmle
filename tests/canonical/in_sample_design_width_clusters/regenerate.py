@@ -7,7 +7,8 @@ The study has no comparator.  The laws, designs, cells and sizes are fixed befor
 pilot (``tests/studies/in_sample_design_width_clusters_pilot.csv``).
 
 Red-cell reading (declared before any run).  No red is predicted.  The code form is
-``canonical_in_sample_design_width_clusters.studied_clusters``.
+``canonical_in_sample_design_width_clusters.studied_clusters`` on
+``in_sample_design_width_clusters_properties.design_verdicts``.
 
 * A design passes when all of its gated cells pass: its five targets and its shrunken-SE control.
 * Green: ``T12`` keeps its pair, 3 columns on 40 clusters, and cites this study.

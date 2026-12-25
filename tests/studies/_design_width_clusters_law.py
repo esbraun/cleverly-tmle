@@ -99,7 +99,9 @@ EDGE: Mapping[str, ClusterDesign] = {
     "j80": ClusterDesign("whole", 80, 20, ("fixed", 40)),
     "j110": ClusterDesign("whole", 110, 20, ("fixed", 41)),
 }
-#: The clusters of ``j68`` with 21 columns.  Every draw counts, so nothing is conditioned.
+#: The clusters of ``j68`` with 21 columns.  It also differs in the constant propensity and in
+#: drawing once.  Neither is the cause of its low SE ratio: with 3 columns the same clusters read
+#: .96 to .98 under both, in 1,500 to 4,500 draws of the design review.
 WIDE: Mapping[str, ClusterDesign] = {
     "j68_wide": ClusterDesign(
         "by_row", 68, 20, ("beta", 0.25, 0.25), covariates=20, mechanism="prior"
@@ -195,11 +197,15 @@ def fit(design: ClusterDesign, frame: pd.DataFrame) -> Any:
         )
 
 
+def scaled_truth(target: str) -> float:
+    """The truth of a target on the scale of its standard error: the log scale of a ratio."""
+    return float(np.log(TRUTH[target])) if target in RATIOS else TRUTH[target]
+
+
 def reading(estimate: Any, target: str) -> tuple[float, float]:
     """The estimate and the truth on the scale of its standard error."""
-    if target in RATIOS:
-        return float(estimate.log_psi), float(np.log(TRUTH[target]))
-    return float(estimate.psi), TRUTH[target]
+    value = estimate.log_psi if target in RATIOS else estimate.psi
+    return float(value), scaled_truth(target)
 
 
 def is_supported(result: Any) -> bool:

@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import beta, binom
 
 from tests import discrete_law_longitudinal_multivalue as static_law
 from tests import discrete_law_longitudinal_policy as policy
@@ -157,7 +158,12 @@ def test_the_whole_study_passes() -> None:
     )
     primary = primary_miss(0.93, study.PRIMARY_REPLICATES)
     assert primary <= 0.02
-    assert (1.0 - band) + primary <= 1.0 - STUDY_PASS
+    # The pointwise control passes below .95 at the upper end of its interval, near .65 here.
+    # The primary's SE-ratio screen, .80 to 1.20, is over 10 standard errors away.
+    counts = np.arange(study.REPLICATES)
+    upper = beta.ppf(0.995, counts + 1, study.REPLICATES - counts)
+    control = float(binom.sf(counts[upper < 0.95].max(), study.REPLICATES, 0.70))
+    assert (1.0 - band) + control + primary <= 1.0 - STUDY_PASS
     # Control: at 1,000 replicates the primary alone would miss too often.
     assert primary_miss(0.94, 1_000) > 1.0 - STUDY_PASS
 
