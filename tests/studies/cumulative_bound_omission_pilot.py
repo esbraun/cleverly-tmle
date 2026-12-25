@@ -67,8 +67,10 @@ def _code() -> str:
     """A digest of the library's source and the study's modules."""
     root = Path(cleverly.__file__).parent
     study_files = sorted(Path(__file__).parent.glob("*cumulative_bound_*.py"))
+    # The cell-mean learners of most cells live beside another law.
+    learners = Path(__file__).parents[1] / "discrete_law_hazard_time_varying.py"
     digest = hashlib.sha256()
-    for path in [*sorted(root.rglob("*.py")), *study_files]:
+    for path in [*sorted(root.rglob("*.py")), *study_files, learners]:
         digest.update(path.name.encode() + path.read_bytes())
     return digest.hexdigest()
 
@@ -138,10 +140,14 @@ SHARE_GATES: Final = frozenset({"withheld", "old_line", "kept", "selection", "de
 
 def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.DataFrame:
     """What the declared rules say of each cell: ``declare``, or every reason not to."""
-    gates = study.gate_table(rows)
+    gates = study.gate_table(rows) if len(rows) else pd.DataFrame()
     failed = {} if failures is None else failures["cell"].value_counts().to_dict()
-    out = []
-    for name in (name for name in study.CELLS if name in set(rows["cell"])):
+    out: list[dict[str, Any]] = []
+    fitted = set(rows["cell"]) if len(rows) else set()
+    for name in failed.keys() - fitted:
+        lost = {"draws": 0, "failures": failed[name], "decision": "design review"}
+        out.append({"cell": name, "role": study.CELLS[name].role, **lost})
+    for name in (name for name in study.CELLS if name in fitted):
         role, frame = study.CELLS[name].role, study.pairs(rows, name)
         shown = frame.loc[frame["withheld"] == 0]
         own = gates.loc[gates["cell"] == name] if len(gates) else gates
@@ -178,7 +184,10 @@ def main(argv: Sequence[str]) -> int:
     given = parser.parse_args(list(argv))
     rows, failures = fit(given.output, given.cells, given.jobs, given.stream)
     print(f"stream {given.stream}, code {_code()[:12]}, {len(failures)} failures")
-    rows.to_parquet(given.output / "rows.parquet")
+    rows.assign(stream=given.stream, code=_code()[:12]).to_parquet(given.output / "rows.parquet")
+    if rows.empty:
+        print(decisions(rows, failures).to_string(index=False))
+        return 1
     for name, table in (
         ("gates", study.gate_table(rows)),
         ("readings", study.reading_table(rows)),

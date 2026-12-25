@@ -249,7 +249,8 @@ def test_the_study_passes_with_probability_at_least_nine_tenths_when_its_claim_h
     """Every coverage, control and share gate at once, at the coverages above.
 
     The withheld shares of the clipped, automatic and derived cells were 1 on every draw tried.
-    The paired limits of the controls lie far beyond their line, a loss of .03.
+    The paired limits of the controls lie far beyond their line, a loss of .03.  The discordant
+    share of the shown pairs is .02, the larger value of the probes of ``e1`` and ``e2``.
     """
     probability = 1.0
     for name, open_covers in OPEN.items():
@@ -260,7 +261,7 @@ def test_the_study_passes_with_probability_at_least_nine_tenths_when_its_claim_h
     for name, (share, covered, loss) in SHOWN.items():
         cell = study.CELLS[name]
         draws = round(share * cell.replicates)
-        probability *= _covers(draws, covered) * _loses_little(draws, loss, 0.014)
+        probability *= _covers(draws, covered) * _loses_little(draws, loss, 0.02)
         if cell.role == "kept":
             need = math.ceil(study.KEPT_FLOOR * cell.replicates)
             probability *= float(binom.sf(need - 1, cell.replicates, share))
@@ -307,3 +308,5 @@ def test_a_draw_whose_fit_raises_is_recorded_and_sends_its_cell_back(
     rows = pd.read_parquet(path)
     assert set(rows["replicate"]) == {1} and failures["error"].tolist() == ["ValueError: no fit"]
     assert pilot.decisions(rows, failures)["decision"].tolist() == ["design review"]
+    # Also when no draw is left.
+    assert pilot.decisions(pd.DataFrame(), failures)["decision"].tolist() == ["design review"]
