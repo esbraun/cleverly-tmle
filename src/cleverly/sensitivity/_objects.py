@@ -444,9 +444,9 @@ class MissingnessTilt(_Rows):
         reading of it, as ``(estimand, gamma, Resolution)`` triples in row order.
     studied : tuple of tuple
         For each estimand of a fit that a registered study covers, the gammas and levels the
-        study measured, whether the estimate is supported and whether its outcome model is past
-        the width limit, as ``(estimand, StudiedTilts)`` pairs. An estimand outside every study
-        has no entry.
+        study measured, whether the estimate is supported, whether its outcome model is past the
+        width limit and whether the fit has more covariates or columns than the study ran, as
+        ``(estimand, StudiedTilts)`` pairs. An estimand outside every study has no entry.
 
     Attributes
     ----------

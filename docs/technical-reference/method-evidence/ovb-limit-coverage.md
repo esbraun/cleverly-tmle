@@ -158,7 +158,9 @@ configuration only, as the table below states.
 
 Every row also requires in-sample TMLE, the saturated logistic learner above for every nuisance,
 influence-curve inference, no declared mechanism, no repeats, unweighted rows, targeting no looser
-than the default, $n \ge 2000$, at most 0.001 adjustment columns per row, a smallest event count of
+than the default, $n \ge 2000$, at most 0.001 adjustment columns per row, a square of those columns
+over $n$ of at most 0.002, a square of the columns of any nuisance model over $n$ of at most 0.0125
+(0.0405 for O2, and not counted for O5), a smallest event count of
 250 (O1, O2) or 325 (O3, O4), and a bias multiplier $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ of at most the
 cells' 0.274.
 
