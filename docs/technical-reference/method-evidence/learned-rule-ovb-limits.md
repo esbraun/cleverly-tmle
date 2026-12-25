@@ -11,6 +11,18 @@ give each cell with its gains, losses and gate. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+It also predates X332, which adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
+rule's value. A refit of the first 40 committed draws of each primary and property cell (600 of S5)
+moves no estimate and adds 0% to 6% to the variance of the primary cells. Judging every committed
+row again with a standard error that much longer turns no passing verdict red except one pair. The
+99% upper ends of the SE ratio of `S5_z1_lower` and `S5_z1_upper` reach 1.07 to 1.08, against a
+ceiling of 1.07, which errs toward longer limits. [The default-level
+study](ovb-limit-default-level.md) reads the same two ends at 0.992 on 19,943 draws, which the term
+takes to about 1.02, so the result stands. The [refitted
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
+give each cell.
+
 The study measures the one-sided confidence limits of the omitted-variable bound of a learned-rule
 value, of its strata, levels and contrasts, and of the value of the optimal rule.
 [The bound of a learned-rule value](../validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)

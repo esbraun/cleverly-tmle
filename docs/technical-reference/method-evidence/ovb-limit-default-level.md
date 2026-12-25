@@ -11,6 +11,15 @@ give each cell with its gains, losses and gate. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+It also predates X332, which adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of a learned
+rule's value. The estimates do not move. On committed draws of [the same
+laws](learned-rule-ovb-limits.md), it adds 5% to 6% to the variance in S5 and at most 2.5% in S4.
+The SE ratios here are 0.990 to 1.009 in those cells, so the added variance leaves each below 1.04
+and the result stands. The [refitted
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
+give each cell.
+
 The run also predates X329, which counts all rows that follow a learned
 rule as one weight ([arm leverage correction](../inference.md#arm-leverage-correction)). The committed
 run read 27 draws of `S4_s2`, 20 of S5 at $Z = 0$ and 476 at $Z = 1$ as out of scope for a count by

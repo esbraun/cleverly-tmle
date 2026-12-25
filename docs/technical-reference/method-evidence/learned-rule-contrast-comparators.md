@@ -1,5 +1,16 @@
 # Learned-rule contrasts with stochastic regimes and the natural course
 
+**Recorded before** X332, which adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
+rule's value. A refit of the first 40 committed draws of each primary and property cell moves no
+estimate and adds 0% to 7% to the variance of the primary cells. Judging every committed row again
+with a standard error that much longer turns no passing verdict red, so the result stands. The
+[refitted
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
+give each cell. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the intervals of a learned-rule fit that compares the rule with a known
 stochastic regime or with the natural course. The estimator is
 `TMLE(learned_rule=LearnedRule(), interventions=[...], n_folds=10, targeting_scheme="pooled",

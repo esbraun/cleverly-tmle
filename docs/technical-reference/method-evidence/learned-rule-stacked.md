@@ -1,5 +1,16 @@
 # Stacked report of the learned-rule value
 
+**Recorded before** X332, which adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
+rule's value. A refit of the first 40 committed draws of each primary and property cell moves no
+estimate and adds 3% to 8% to the variance of the primary cells. Judging every committed row again
+with a standard error that much longer turns no passing verdict red, so the result stands. The
+[refitted
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
+give each cell. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of the stacked report of the learned-rule value. The estimator
 is `TMLE(learned_rule=LearnedRule(), n_folds=10, cv_evaluation=False, targeting_scheme="pooled",
 g_bounds="auto")` with `repeats=1`. Each fold learns the plug-in rule $d_v$ of its outcome

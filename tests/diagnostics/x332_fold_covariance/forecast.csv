@@ -1,0 +1,594 @@
+study,phase,group,cell,refitted,estimate_moved,added,se_ratio,se_ratio_forecast,coverage,coverage_forecast,passed,passed_forecast
+learned_rule_arms,primary,three_arms,ey_learned_rule[learned rule],40,0,0.0336665,0.99741,1.01417,0.9475,0.955,True,True
+learned_rule_arms,properties,conservative_coverage,missing_quadratic__declared,40,0,0.0219196,0.995953,1.00587,0.9375,0.944167,False,True
+learned_rule_arms,properties,conservative_coverage,missing_quadratic__shrunken_coverage_control,40,0,0.0219196,0.597572,0.604124,0.764167,0.773333,True,True
+learned_rule_arms,properties,interval_calibration,three_arms__declared,40,0,0.0347308,0.986019,1.00315,0.941875,0.95,True,True
+learned_rule_arms,properties,interval_calibration,three_arms__noise_control,0,,,0.718854,0.731057,0.842812,0.853437,True,True
+learned_rule_arms,properties,interval_calibration,three_arms__shrunken_se_control,0,,,0.788815,0.802291,0.87875,0.886563,True,True
+learned_rule_arms,properties,rule_margin_diagnostic,missing_quadratic__rule_margin,40,0,0.0219196,0.995953,1.00755,0.9375,0.945,True,True
+learned_rule_arms,properties,rule_margin_diagnostic,three_arms__rule_margin,40,0,0.0347308,0.986019,1.00234,0.941875,0.950937,True,True
+learned_rule_arms,properties,targeting_necessity,drop_w1__targeted,40,0,0.805258,0.947527,1.16219,0.934167,0.945833,True,True
+learned_rule_arms,properties,targeting_necessity,drop_w1__untargeted,40,0,0.805258,0.657323,0.813875,0.00166667,0.0266667,True,True
+learned_rule_compositions,primary,clustered,ey_learned_rule[learned rule],40,1.55047e-11,0.0254623,0.992556,1.00509,0.9465,0.94875,True,True
+learned_rule_compositions,primary,fold_targeted,ey_learned_rule[learned rule],40,1.00989e-11,0.0546897,0.974609,0.999352,0.94275,0.948,True,True
+learned_rule_compositions,primary,weighted,ey_learned_rule[learned rule],40,8.68461e-12,0.0507088,0.991645,1.01649,0.95375,0.9595,True,True
+learned_rule_compositions,properties,interval_calibration,clustered__declared,40,6.65112e-12,0.0295889,0.991451,1.00578,0.946071,0.947976,True,True
+learned_rule_compositions,properties,interval_calibration,clustered__noise_control,0,,,0.712735,0.723081,0.837381,0.844048,True,True
+learned_rule_compositions,properties,interval_calibration,clustered__row_variance_control,40,6.65112e-12,-1.86384e-13,0.656534,0.656534,0.80369,0.80369,True,True
+learned_rule_compositions,properties,interval_calibration,clustered__shrunken_se_control,0,,,0.694016,0.703756,0.827143,0.832024,True,True
+learned_rule_compositions,properties,interval_calibration,clustered_few__declared,40,5.17275e-11,0.0295985,0.988552,1.00257,0.946667,0.946786,True,True
+learned_rule_compositions,properties,interval_calibration,clustered_few__noise_control,0,,,0.704467,0.714716,0.852262,0.852857,True,True
+learned_rule_compositions,properties,interval_calibration,clustered_few__shrunken_se_control,0,,,0.691986,0.701947,0.841667,0.842262,True,True
+learned_rule_compositions,properties,interval_calibration,fold_targeted__declared,40,7.37321e-11,0.0262284,0.992298,1.00505,0.949048,0.951429,True,True
+learned_rule_compositions,properties,interval_calibration,fold_targeted__noise_control,0,,,0.706683,0.716889,0.83381,0.839167,True,True
+learned_rule_compositions,properties,interval_calibration,fold_targeted__shrunken_se_control,0,,,0.694609,0.704586,0.82619,0.83131,True,True
+learned_rule_compositions,properties,interval_calibration,weighted__declared,40,1.786e-11,0.0610423,0.968991,0.997773,0.94119,0.947976,True,True
+learned_rule_compositions,properties,interval_calibration,weighted__noise_control,0,,,0.701255,0.711354,0.832976,0.838095,True,True
+learned_rule_compositions,properties,interval_calibration,weighted__shrunken_se_control,0,,,0.678294,0.68803,0.813333,0.82,True,True
+learned_rule_compositions,properties,targeting_necessity,fold_targeted__targeted,40,7.03843e-11,0.255304,0.897735,0.992789,0.918644,0.932957,True,True
+learned_rule_compositions,properties,targeting_necessity,fold_targeted__untargeted,40,6.67904e-10,0.255304,1.13461,1.26287,0.770245,0.815443,True,True
+learned_rule_contrast,primary,non_exceptional,ate_learned_rule[learned rule vs always 0],40,0,0.0353504,0.969629,0.986419,0.936667,0.939167,True,True
+learned_rule_contrast,primary,non_exceptional,ate_learned_rule[learned rule vs always 1],40,0,0.0413525,1.00929,1.02964,0.945,0.9525,True,True
+learned_rule_contrast,primary,non_exceptional,ey_known_regime[always 0],40,0,0,1.01325,1.01325,0.9475,0.9475,True,True
+learned_rule_contrast,primary,non_exceptional,ey_known_regime[always 1],40,0,0,0.974684,0.974684,0.944167,0.944167,True,True
+learned_rule_contrast,primary,non_exceptional,ey_learned_rule[learned rule],40,0,0.0397994,0.991353,1.01024,0.944167,0.95,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_0__declared,40,0,0.0331122,0.991262,1.00715,0.942187,0.945625,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_0__shrunken_coverage_control,40,0,0.0331122,0.594757,0.604912,0.74625,0.754062,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_1__declared,40,0,0.0339108,0.99559,1.0118,0.947187,0.949063,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_1__shrunken_coverage_control,40,0,0.0339108,0.597354,0.607034,0.752812,0.76125,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_fold_evaluated_known_0__declared,40,0,0,1.00285,1.00285,0.950937,0.950937,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_fold_evaluated_known_0__shrunken_coverage_control,40,0,0,0.601708,0.601708,0.754375,0.754375,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_fold_evaluated_known_1__declared,40,0,0,1.00397,1.00397,0.950625,0.950625,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_fold_evaluated_known_1__shrunken_coverage_control,40,0,0,0.602382,0.602382,0.76625,0.76625,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_fold_evaluated_value__declared,40,0,0.0351471,0.996787,1.01384,0.95,0.953438,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_fold_evaluated_value__shrunken_coverage_control,40,0,0.0351471,0.598072,0.607869,0.7575,0.763125,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_stacked_contrast_0__declared,40,0,0.0331218,0.991088,1.00685,0.942187,0.94625,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_stacked_contrast_0__shrunken_coverage_control,40,0,0.0331218,0.594653,0.604133,0.74625,0.753125,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_stacked_contrast_1__declared,40,0,0.0339271,0.995422,1.01239,0.947187,0.949375,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_stacked_contrast_1__shrunken_coverage_control,40,0,0.0339271,0.597253,0.607512,0.752812,0.757812,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_stacked_known_0__declared,40,0,0,1.00262,1.00262,0.950937,0.950937,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_stacked_known_0__shrunken_coverage_control,40,0,0,0.601571,0.601571,0.754375,0.754375,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_stacked_known_1__declared,40,0,0,1.00386,1.00386,0.950937,0.950937,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_stacked_known_1__shrunken_coverage_control,40,0,0,0.602313,0.602313,0.765938,0.765938,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_stacked_value__declared,40,0,0.0351518,0.996699,1.01359,0.95,0.95375,True,True
+learned_rule_contrast,properties,conservative_coverage,misspecified_limit_stacked_value__shrunken_coverage_control,40,0,0.0351518,0.598019,0.608158,0.7575,0.767813,True,True
+learned_rule_contrast,properties,contrast_covariance,misspecified_limit_fold_evaluated_contrast_0__correlation_one_control,40,0,24.3805,0.0306316,0.0478001,0.0440625,0.0653125,True,True
+learned_rule_contrast,properties,contrast_covariance,misspecified_limit_fold_evaluated_contrast_1__correlation_one_control,40,0,-0.276077,0.0580912,0.046507,0.09,0.09,True,True
+learned_rule_contrast,properties,contrast_covariance,misspecified_limit_stacked_contrast_0__correlation_one_control,40,0,33.2006,0.0304951,0.0544614,0.0440625,0.0678125,True,True
+learned_rule_contrast,properties,contrast_covariance,misspecified_limit_stacked_contrast_1__correlation_one_control,40,0,-0.27527,0.0580596,0.0462798,0.0896875,0.0896875,True,True
+learned_rule_contrast,properties,contrast_covariance,non_exceptional_fold_evaluated_contrast_0__correlation_one_control,40,0,7.06664,0.0335931,0.0503222,0.0521429,0.0846429,True,True
+learned_rule_contrast,properties,contrast_covariance,non_exceptional_fold_evaluated_contrast_1__correlation_one_control,40,0,-0.331356,0.0515466,0.0389227,0.0823214,0.0823214,True,True
+learned_rule_contrast,properties,contrast_covariance,non_exceptional_stacked_contrast_0__correlation_one_control,40,0,7.13533,0.0334351,0.0508556,0.0519643,0.0885714,True,True
+learned_rule_contrast,properties,contrast_covariance,non_exceptional_stacked_contrast_1__correlation_one_control,40,0,-0.330866,0.0515544,0.0385053,0.0825,0.0825,True,True
+learned_rule_contrast,properties,independent_se_diagnostic,misspecified_limit_fold_evaluated_contrast_0__independent_se,40,0,0.0170075,1.40805,1.41982,0.9925,0.994062,True,True
+learned_rule_contrast,properties,independent_se_diagnostic,misspecified_limit_fold_evaluated_contrast_1__independent_se,40,0,0.0164716,1.38997,1.40115,0.9925,0.9925,True,True
+learned_rule_contrast,properties,independent_se_diagnostic,misspecified_limit_stacked_contrast_0__independent_se,40,0,0.0170141,1.40782,1.4192,0.9925,0.994062,True,True
+learned_rule_contrast,properties,independent_se_diagnostic,misspecified_limit_stacked_contrast_1__independent_se,40,0,0.0164775,1.38983,1.40124,0.9925,0.9925,True,True
+learned_rule_contrast,properties,independent_se_diagnostic,non_exceptional_fold_evaluated_contrast_0__independent_se,40,0,0.018497,1.3405,1.35252,0.991786,0.992143,True,True
+learned_rule_contrast,properties,independent_se_diagnostic,non_exceptional_fold_evaluated_contrast_1__independent_se,40,0,0.017896,1.47964,1.49238,0.996071,0.996429,True,True
+learned_rule_contrast,properties,independent_se_diagnostic,non_exceptional_stacked_contrast_0__independent_se,40,0,0.0184991,1.34029,1.35272,0.991786,0.992679,True,True
+learned_rule_contrast,properties,independent_se_diagnostic,non_exceptional_stacked_contrast_1__independent_se,40,0,0.0178969,1.47955,1.49292,0.996071,0.996071,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_0__declared,40,0,0.0328258,0.993425,1.0093,0.952857,0.955179,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_0__noise_control,0,,,0.707205,0.715378,0.831071,0.836071,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_0__shrunken_se_control,0,,,0.79474,0.80312,0.8775,0.881071,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_1__declared,40,0,0.0420927,0.995744,1.01583,0.948393,0.952679,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_1__noise_control,0,,,0.691139,0.698931,0.818036,0.8225,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_1__shrunken_se_control,0,,,0.796595,0.805311,0.876071,0.88,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_known_0__declared,40,0,0,1.00435,1.00435,0.955893,0.955893,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_known_0__noise_control,0,,,0.713212,0.721179,0.846964,0.85125,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_known_0__shrunken_se_control,0,,,0.803483,0.812232,0.882857,0.88625,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_known_1__declared,40,0,0,0.998938,0.998938,0.950357,0.950357,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_known_1__noise_control,0,,,0.705736,0.713623,0.831429,0.835714,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_known_1__shrunken_se_control,0,,,0.799151,0.808152,0.876964,0.881429,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_value__declared,40,0,0.0378171,0.97543,0.993433,0.945714,0.95,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_value__noise_control,0,,,0.702328,0.709918,0.832679,0.83625,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_fold_evaluated_value__shrunken_se_control,0,,,0.780344,0.789288,0.874286,0.878036,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_contrast_0__declared,40,0,0.032832,0.993255,1.00908,0.952857,0.955714,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_contrast_0__noise_control,0,,,0.709021,0.717022,0.834107,0.839464,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_contrast_0__shrunken_se_control,0,,,0.794604,0.803232,0.8775,0.881964,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_contrast_1__declared,40,0,0.0421053,0.995579,1.01587,0.948393,0.953036,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_contrast_1__noise_control,0,,,0.709294,0.716844,0.831964,0.836071,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_contrast_1__shrunken_se_control,0,,,0.796463,0.805752,0.875893,0.880179,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_known_0__declared,40,0,0,1.00412,1.00412,0.955893,0.955893,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_known_0__noise_control,0,,,0.713016,0.721042,0.839643,0.843393,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_known_0__shrunken_se_control,0,,,0.803294,0.812099,0.882857,0.886964,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_known_1__declared,40,0,0,0.998886,0.998886,0.950357,0.950357,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_known_1__noise_control,0,,,0.705979,0.713774,0.8275,0.830714,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_known_1__shrunken_se_control,0,,,0.799109,0.807886,0.876964,0.880714,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_value__declared,40,0,0.0378156,0.97537,0.993627,0.945893,0.95,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_value__noise_control,0,,,0.688382,0.696128,0.826607,0.831071,True,True
+learned_rule_contrast,properties,interval_calibration,non_exceptional_stacked_value__shrunken_se_control,0,,,0.780296,0.788657,0.874286,0.877679,True,True
+learned_rule_contrast,properties,targeting_necessity,drop_w1_contrast_0__targeted,40,6.93889e-18,0.256715,0.956416,1.0609,0.925833,0.948333,True,True
+learned_rule_contrast,properties,targeting_necessity,drop_w1_contrast_0__untargeted,40,0,0.256715,1.13597,1.26656,0.8125,0.860833,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,ate_learned_rule[learned rule vs always 0],40,0,0.0231772,1.01317,1.0247,0.955,0.958125,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,ate_learned_rule[learned rule vs coin],40,0,0.0524407,1.03485,1.06015,0.953125,0.96125,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,ate_learned_rule[learned rule vs natural course],40,0,0.0558921,1.03056,1.05888,0.951875,0.956875,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,ate_learned_rule[learned rule vs offer],40,0,0.067041,0.987439,1.0175,0.95125,0.95875,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,ey_known_regime[always 0],40,0,0,0.973818,0.973818,0.93875,0.93875,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,ey_known_regime[coin],40,0,0,0.999884,0.999884,0.94375,0.94375,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,ey_known_regime[offer],40,0,0,0.986749,0.986749,0.945,0.945,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,ey_learned_rule[learned rule],40,0,0.0269064,1.01683,1.02969,0.9475,0.95125,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,ey_natural_course[natural course],40,0,0,0.992976,0.992976,0.945,0.945,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,natural course alone: ate_learned_rule[learned rule vs natural course],40,0,0.0559404,1.03149,1.05853,0.9525,0.9575,True,True
+learned_rule_contrast_comparators,primary,non_exceptional,natural course alone: ey_learned_rule[learned rule],40,0,0.0269004,1.01765,1.03106,0.94875,0.955,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_fold_evaluated_alone_contrast_natural__declared,40,0,0.127615,0.98298,1.03926,0.9465,0.955,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_fold_evaluated_alone_contrast_natural__shrunken_coverage_control,40,0,0.127615,0.589788,0.622739,0.753,0.77525,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_0__declared,40,0,0.0609008,1.00659,1.03576,0.94875,0.95375,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_0__shrunken_coverage_control,40,0,0.0609008,0.603951,0.621006,0.7645,0.77625,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_coin__declared,40,0,0.113593,0.98703,1.0387,0.94325,0.95175,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_coin__shrunken_coverage_control,40,0,0.113593,0.592218,0.624635,0.7565,0.77675,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_natural__declared,40,0,0.127475,0.982896,1.03976,0.94675,0.9575,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_natural__shrunken_coverage_control,40,0,0.127475,0.589737,0.624099,0.753,0.775,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_offer__declared,40,0,0.182408,0.979364,1.05637,0.94775,0.9625,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_fold_evaluated_contrast_offer__shrunken_coverage_control,40,0,0.182408,0.587618,0.636206,0.76025,0.79325,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_stacked_alone_contrast_natural__declared,40,0,0.128624,0.98005,1.03569,0.9455,0.954,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_stacked_alone_contrast_natural__shrunken_coverage_control,40,0,0.128624,0.58803,0.623083,0.7515,0.77475,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_stacked_contrast_0__declared,40,0,0.0609079,1.00648,1.03493,0.94875,0.95475,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_stacked_contrast_0__shrunken_coverage_control,40,0,0.0609079,0.603888,0.621675,0.76425,0.777,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_stacked_contrast_coin__declared,40,0,0.113614,0.986909,1.03743,0.94375,0.957,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_stacked_contrast_coin__shrunken_coverage_control,40,0,0.113614,0.592145,0.622084,0.75625,0.7755,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_stacked_contrast_natural__declared,40,0,0.128473,0.979985,1.03517,0.946,0.95525,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_stacked_contrast_natural__shrunken_coverage_control,40,0,0.128473,0.587991,0.620364,0.752,0.774,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_stacked_contrast_offer__declared,40,0,0.182394,0.979381,1.05727,0.94825,0.96025,True,True
+learned_rule_contrast_comparators,properties,conservative_coverage,misspecified_limit_stacked_contrast_offer__shrunken_coverage_control,40,0,0.182394,0.587628,0.635041,0.76025,0.792,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,misspecified_limit_fold_evaluated_alone_contrast_natural__correlation_one_control,40,0,0.26402,0.36864,0.407524,0.52925,0.57225,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,misspecified_limit_fold_evaluated_contrast_0__correlation_one_control,40,0,24.5707,0.0314856,0.0736288,0.04675,0.10175,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,misspecified_limit_fold_evaluated_contrast_coin__correlation_one_control,40,0,0.271266,0.340074,0.377391,0.497,0.53775,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,misspecified_limit_fold_evaluated_contrast_natural__correlation_one_control,40,0,0.264625,0.367987,0.408421,0.52725,0.57625,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,misspecified_limit_fold_evaluated_contrast_offer__correlation_one_control,40,0,0.661955,0.205264,0.253058,0.32825,0.389,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,misspecified_limit_stacked_alone_contrast_natural__correlation_one_control,40,0,0.266246,0.365871,0.407416,0.52725,0.5725,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,misspecified_limit_stacked_contrast_0__correlation_one_control,40,0,26.9537,0.0313562,0.075175,0.0465,0.105,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,misspecified_limit_stacked_contrast_coin__correlation_one_control,40,0,0.271323,0.340102,0.379225,0.4965,0.53875,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,misspecified_limit_stacked_contrast_natural__correlation_one_control,40,0,0.26683,0.365227,0.405169,0.52375,0.573,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,misspecified_limit_stacked_contrast_offer__correlation_one_control,40,0,0.662045,0.20535,0.252084,0.32825,0.39325,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,non_exceptional_fold_evaluated_alone_contrast_natural__correlation_one_control,40,0,0.140232,0.364459,0.388459,0.5238,0.5517,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,non_exceptional_fold_evaluated_contrast_0__correlation_one_control,40,0,5.48367,0.0339531,0.0410501,0.0536,0.0739,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,non_exceptional_fold_evaluated_contrast_coin__correlation_one_control,40,0,0.142214,0.343514,0.366368,0.4958,0.5238,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,non_exceptional_fold_evaluated_contrast_natural__correlation_one_control,40,0,0.140326,0.363946,0.387338,0.523,0.5492,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,non_exceptional_fold_evaluated_contrast_offer__correlation_one_control,40,0,0.332607,0.186473,0.213098,0.2868,0.3238,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,non_exceptional_stacked_alone_contrast_natural__correlation_one_control,40,0,0.141289,0.36165,0.385525,0.5206,0.5462,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,non_exceptional_stacked_contrast_0__correlation_one_control,40,0,8.23805,0.0338164,0.0445362,0.0535,0.0778,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,non_exceptional_stacked_contrast_coin__correlation_one_control,40,0,0.142253,0.343495,0.366591,0.4954,0.5234,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,non_exceptional_stacked_contrast_natural__correlation_one_control,40,0,0.141378,0.361142,0.385129,0.5196,0.5469,True,True
+learned_rule_contrast_comparators,properties,contrast_covariance,non_exceptional_stacked_contrast_offer__correlation_one_control,40,0,0.332431,0.186557,0.213188,0.2867,0.3253,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,misspecified_limit_fold_evaluated_alone_contrast_natural__independent_se,40,0,0.0385374,1.79292,1.82656,1,1,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,misspecified_limit_fold_evaluated_contrast_0__independent_se,40,0,0.0291985,1.42874,1.44885,0.99275,0.99375,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,misspecified_limit_fold_evaluated_contrast_coin__independent_se,40,0,0.0383614,1.69525,1.72725,0.99975,0.99975,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,misspecified_limit_fold_evaluated_contrast_natural__independent_se,40,0,0.0385559,1.79158,1.824,1,1,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,misspecified_limit_fold_evaluated_contrast_offer__independent_se,40,0,0.0337716,2.25204,2.28852,0.99975,1,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,misspecified_limit_stacked_alone_contrast_natural__independent_se,40,0,0.0384842,1.79445,1.82665,1,1,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,misspecified_limit_stacked_contrast_0__independent_se,40,0,0.0292071,1.42855,1.44772,0.99275,0.99375,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,misspecified_limit_stacked_contrast_coin__independent_se,40,0,0.0383739,1.69512,1.7276,0.99975,0.99975,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,misspecified_limit_stacked_contrast_natural__independent_se,40,0,0.0385019,1.79311,1.8276,1,1,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,misspecified_limit_stacked_contrast_offer__independent_se,40,0,0.0337828,2.25184,2.29045,0.99975,0.99975,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,non_exceptional_fold_evaluated_alone_contrast_natural__independent_se,40,0,0.0212177,1.79533,1.81424,0.9997,0.9998,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,non_exceptional_fold_evaluated_contrast_0__independent_se,40,0,0.0159205,1.34283,1.35344,0.9903,0.9907,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,non_exceptional_fold_evaluated_contrast_coin__independent_se,40,0,0.0211594,1.70816,1.72572,0.9993,0.9993,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,non_exceptional_fold_evaluated_contrast_natural__independent_se,40,0,0.0212214,1.79395,1.81256,0.9998,0.9998,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,non_exceptional_fold_evaluated_contrast_offer__independent_se,40,0,0.0186034,2.08631,2.10499,0.9998,0.9998,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,non_exceptional_stacked_alone_contrast_natural__independent_se,40,0,0.0211918,1.79686,1.81566,0.9997,0.9998,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,non_exceptional_stacked_contrast_0__independent_se,40,0,0.0159282,1.34264,1.35308,0.9903,0.9909,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,non_exceptional_stacked_contrast_coin__independent_se,40,0,0.0211672,1.70804,1.72573,0.9993,0.9995,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,non_exceptional_stacked_contrast_natural__independent_se,40,0,0.0211953,1.79549,1.81437,0.9998,0.9998,True,True
+learned_rule_contrast_comparators,properties,independent_se_diagnostic,non_exceptional_stacked_contrast_offer__independent_se,40,0,0.0186108,2.0861,2.10538,0.9998,0.9998,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_alone_contrast_natural__declared,40,0,0.0702513,0.989065,1.02247,0.9475,0.9548,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_alone_contrast_natural__noise_control,0,,,0.710749,0.723734,0.8393,0.8463,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_alone_contrast_natural__shrunken_se_control,0,,,0.791252,0.806289,0.8791,0.8858,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_coin__declared,40,0,0,1.00962,1.00962,0.9535,0.9535,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_coin__noise_control,0,,,0.701202,0.714326,0.8284,0.8377,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_coin__shrunken_se_control,0,,,0.8077,0.822841,0.8882,0.8946,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_0__declared,40,0,0.029403,0.994466,1.00865,0.9474,0.9501,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_0__noise_control,0,,,0.706987,0.720848,0.8294,0.8372,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_0__shrunken_se_control,0,,,0.795573,0.810635,0.8809,0.8879,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_coin__declared,40,0,0.0629523,0.987408,1.01703,0.9478,0.9557,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_coin__noise_control,0,,,0.707389,0.721555,0.8349,0.8444,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_coin__shrunken_se_control,0,,,0.789926,0.805156,0.8771,0.8824,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_natural__declared,40,0,0.0702034,0.988986,1.02169,0.9471,0.9538,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_natural__noise_control,0,,,0.704711,0.717978,0.832,0.8394,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_natural__shrunken_se_control,0,,,0.791189,0.806688,0.8784,0.8853,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_offer__declared,40,0,0.0865994,0.977295,1.01743,0.9473,0.9549,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_offer__noise_control,0,,,0.70657,0.720075,0.8309,0.8369,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_contrast_offer__shrunken_se_control,0,,,0.781836,0.796937,0.882,0.888,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_natural__declared,40,0,0,1.00767,1.00767,0.9524,0.9524,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_natural__noise_control,0,,,0.714837,0.728599,0.838,0.8448,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_natural__shrunken_se_control,0,,,0.806136,0.821541,0.8841,0.8912,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_offer__declared,40,0,0,1.01233,1.01233,0.9548,0.9549,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_offer__noise_control,0,,,0.70934,0.722729,0.8317,0.8403,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_fold_evaluated_offer__shrunken_se_control,0,,,0.809864,0.825386,0.887,0.8931,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_alone_contrast_natural__declared,40,0,0.0705817,0.986158,1.01947,0.9471,0.9537,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_alone_contrast_natural__noise_control,0,,,0.709864,0.723579,0.8361,0.8434,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_alone_contrast_natural__shrunken_se_control,0,,,0.788926,0.804128,0.8784,0.8851,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_coin__declared,40,0,0,1.00955,1.00955,0.9534,0.9534,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_coin__noise_control,0,,,0.712236,0.726008,0.834,0.8406,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_coin__shrunken_se_control,0,,,0.807639,0.822892,0.8882,0.8946,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_0__declared,40,0,0.029413,0.99432,1.00871,0.9477,0.9499,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_0__noise_control,0,,,0.700828,0.714828,0.8307,0.8397,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_0__shrunken_se_control,0,,,0.795456,0.810757,0.8809,0.8875,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_coin__declared,40,0,0.0629761,0.987283,1.0171,0.9482,0.9546,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_coin__noise_control,0,,,0.703159,0.716516,0.8356,0.8435,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_coin__shrunken_se_control,0,,,0.789827,0.80485,0.877,0.8834,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_natural__declared,40,0,0.070531,0.986092,1.01987,0.9467,0.9536,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_natural__noise_control,0,,,0.704546,0.718075,0.8348,0.8418,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_natural__shrunken_se_control,0,,,0.788873,0.804124,0.8773,0.8833,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_offer__declared,40,0,0.0866145,0.97724,1.01742,0.9473,0.9551,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_offer__noise_control,0,,,0.707161,0.7209,0.8307,0.8388,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_contrast_offer__shrunken_se_control,0,,,0.781792,0.796887,0.8821,0.8883,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_natural__declared,40,0,0,1.01021,1.01021,0.9524,0.9524,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_natural__noise_control,0,,,0.71251,0.726712,0.8389,0.8469,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_natural__shrunken_se_control,0,,,0.808166,0.823827,0.887,0.894,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_offer__declared,40,0,0,1.01219,1.01219,0.9548,0.9549,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_offer__noise_control,0,,,0.711192,0.725025,0.8363,0.8446,True,True
+learned_rule_contrast_comparators,properties,interval_calibration,non_exceptional_stacked_offer__shrunken_se_control,0,,,0.80975,0.825394,0.887,0.8947,True,True
+learned_rule_contrast_comparators,properties,targeting_necessity,drop_w1_contrast_offer__targeted,40,0,0.316685,0.919034,1.03476,0.915,0.931667,True,True
+learned_rule_contrast_comparators,properties,targeting_necessity,drop_w1_contrast_offer__untargeted,40,0,0.316685,1.26551,1.41498,0.116667,0.2225,True,True
+learned_rule_cvtmle,primary,misspecified_limit,ey_learned_rule[learned rule],40,7.64899e-12,0.0583211,0.980976,1.00828,0.941333,0.947167,True,True
+learned_rule_cvtmle,primary,non_exceptional,ey_learned_rule[learned rule],40,9.39937e-12,0.0362566,0.99716,1.01524,0.9465,0.949833,True,True
+learned_rule_cvtmle,properties,fold_locality,non_exceptional__fold_local,40,2.22045e-16,0.394215,0.854186,1.003,0.911488,0.948776,True,True
+learned_rule_cvtmle,properties,fold_locality,non_exceptional__validation_rows,40,2.22045e-16,2.22045e-17,1.05439,1.05439,0,0,True,True
+learned_rule_cvtmle,properties,interval_calibration,non_exceptional__correctly_specified,40,7.11867e-11,0.0320763,0.998789,1.01456,0.948353,0.951176,True,True
+learned_rule_cvtmle,properties,interval_calibration,non_exceptional__noise_control,0,,,0.709322,0.720412,0.838412,0.844588,True,True
+learned_rule_cvtmle,properties,interval_calibration,non_exceptional__shrunken_se_control,0,,,0.699153,0.710134,0.832765,0.838647,True,True
+learned_rule_cvtmle,properties,root_n_and_efficiency,n_2000,40,7.14593e-11,0.022501,0.995619,1.00643,0.9525,0.954833,True,True
+learned_rule_cvtmle,properties,root_n_and_efficiency,n_500,40,1.83489e-11,0.139444,0.957291,1.01815,0.939,0.95,True,True
+learned_rule_cvtmle,properties,root_n_and_efficiency,n_8000,40,7.9094e-11,0.0135694,0.984179,0.990731,0.945667,0.948,True,True
+learned_rule_cvtmle,properties,targeting_necessity,non_exceptional__targeted,40,8.57926e-11,0.360046,0.90542,1.04065,0.917514,0.943503,True,True
+learned_rule_cvtmle,properties,targeting_necessity,non_exceptional__untargeted,40,7.61911e-10,0.360046,1.14133,1.30865,0.779284,0.845951,True,True
+learned_rule_cvtmle_boundary,primary,exceptional,ey_learned_rule[learned rule],40,8.56559e-12,0.59788,0.821107,1.02373,0.893833,0.9425,False,True
+learned_rule_cvtmle_boundary,primary,weak_blip,ey_learned_rule[learned rule],40,9.65594e-12,0.420082,0.831393,0.981354,0.894833,0.94,False,True
+learned_rule_ep,primary,misspecified_limit,ey_learned_rule[learned rule],16,1.77096e-11,0.212156,0.982697,1.07673,0.944,0.958,True,True
+learned_rule_ep,primary,non_exceptional,ey_learned_rule[learned rule],16,1.46627e-12,0.117877,0.99384,1.04831,0.9505,0.957,True,True
+learned_rule_intermediate,primary,cde_z0,ey_learned_rule[learned rule],40,0,0.0696116,1.00217,1.03388,0.945833,0.954167,True,True
+learned_rule_intermediate,primary,cde_z1,ey_learned_rule[learned rule],40,0,0.0735893,0.976919,1.01167,0.930833,0.94,True,True
+learned_rule_intermediate,properties,interval_calibration,known_z0__declared,40,0,0,1.00698,1.00698,0.9518,0.9518,True,True
+learned_rule_intermediate,properties,interval_calibration,known_z0__noise_control,0,,,0.702764,0.707855,0.8315,0.8343,True,True
+learned_rule_intermediate,properties,interval_calibration,known_z0__shrunken_se_control,0,,,0.805588,0.811327,0.8853,0.8871,True,True
+learned_rule_intermediate,properties,interval_calibration,known_z0__term_dropped_control,40,0,0,0.606648,0.606648,0.762,0.762,True,True
+learned_rule_intermediate,properties,interval_calibration,known_z1__declared,40,0,0,0.997492,0.997492,0.9485,0.9485,True,True
+learned_rule_intermediate,properties,interval_calibration,known_z1__noise_control,0,,,0.707147,0.712325,0.8334,0.8359,True,True
+learned_rule_intermediate,properties,interval_calibration,known_z1__shrunken_se_control,0,,,0.797994,0.803872,0.8811,0.8831,True,True
+learned_rule_intermediate,properties,interval_calibration,known_z1__term_dropped_control,40,0,0,0.770353,0.770353,0.8688,0.8688,True,True
+learned_rule_intermediate,properties,interval_calibration,learned_z0__declared,40,0,0.073431,0.997541,1.03193,0.94865,0.95525,True,True
+learned_rule_intermediate,properties,interval_calibration,learned_z0__noise_control,0,,,0.718506,0.723824,0.8396,0.8425,True,True
+learned_rule_intermediate,properties,interval_calibration,learned_z0__shrunken_se_control,0,,,0.798033,0.80369,0.8808,0.883,True,True
+learned_rule_intermediate,properties,interval_calibration,learned_z0__term_dropped_control,40,0,0,0.590682,0.590682,0.75155,0.75155,True,True
+learned_rule_intermediate,properties,interval_calibration,learned_z1__declared,40,0,0.0477805,0.983347,1.00627,0.94585,0.95085,True,True
+learned_rule_intermediate,properties,interval_calibration,learned_z1__noise_control,0,,,0.705165,0.710226,0.83345,0.8367,True,True
+learned_rule_intermediate,properties,interval_calibration,learned_z1__shrunken_se_control,0,,,0.786677,0.792276,0.87715,0.8794,True,True
+learned_rule_intermediate,properties,interval_calibration,learned_z1__term_dropped_control,40,0,0,0.730577,0.730577,0.8494,0.8494,True,True
+learned_rule_intermediate,properties,targeting_necessity,drop_w1_z0__targeted,40,0,0.123865,0.985609,1.03562,0.936667,0.941667,True,True
+learned_rule_intermediate,properties,targeting_necessity,drop_w1_z0__untargeted,40,0,0.123865,1.21351,1.28414,0.0625,0.0925,True,True
+learned_rule_intermediate,properties,targeting_necessity,drop_w1_z1__targeted,40,0,0.0458747,1.00242,1.01982,0.950833,0.953333,True,True
+learned_rule_intermediate,properties,targeting_necessity,drop_w1_z1__untargeted,40,0,0.0458747,1.07717,1.09546,0.818333,0.824167,True,True
+learned_rule_learners,primary,blip,ey_learned_rule[learned rule],40,0,0.166293,0.964437,1.0358,0.9375,0.9535,True,True
+learned_rule_learners,primary,weighted_classification,ey_learned_rule[learned rule],40,0,0.136517,0.952468,1.01111,0.938,0.9525,True,True
+learned_rule_learners,properties,interval_calibration,blip__declared,40,0,0.0739076,1.00796,1.04405,0.950139,0.955972,True,True
+learned_rule_learners,properties,interval_calibration,blip__noise_control,0,,,0.71265,0.722633,0.835556,0.840417,True,True
+learned_rule_learners,properties,interval_calibration,blip__shrunken_se_control,0,,,0.705572,0.715366,0.832083,0.83625,True,True
+learned_rule_learners,properties,interval_calibration,blip__validation_rule_control,40,0,0,1.05104,1.05104,0.246944,0.246944,True,True
+learned_rule_learners,properties,interval_calibration,weighted_classification__declared,40,0,0.0423041,0.988637,1.00863,0.945556,0.95,True,True
+learned_rule_learners,properties,interval_calibration,weighted_classification__noise_control,0,,,0.702165,0.712237,0.835694,0.840694,True,True
+learned_rule_learners,properties,interval_calibration,weighted_classification__shrunken_se_control,0,,,0.692046,0.701867,0.82625,0.831111,True,True
+learned_rule_learners,properties,interval_calibration,weighted_classification__validation_rule_control,40,0,0,1.02432,1.02432,0.2675,0.2675,True,True
+learned_rule_learners,properties,small_sample_diagnostic,blip__n1000,40,0,0.247632,0.961477,1.0669,0.941,0.9605,True,True
+learned_rule_learners,properties,small_sample_diagnostic,weighted_classification__n1000,40,0,0.136325,0.95574,1.0187,0.9325,0.9455,True,True
+learned_rule_optimal_compositions,primary,in_sample,ey_optimal_rule[learned rule],40,4.16822e-12,-1.31978e-13,0.999586,0.999586,0.947045,0.9475,True,True
+learned_rule_optimal_compositions,primary,intermediate,ey_optimal_rule[learned rule][Z=0],40,2.39305e-10,0.0531524,0.975753,0.999985,0.944091,0.95,True,True
+learned_rule_optimal_compositions,primary,intermediate,ey_optimal_rule[learned rule][Z=1],40,1.44824e-10,0.047473,1.0068,1.03054,0.951136,0.955455,True,True
+learned_rule_optimal_compositions,primary,known_regimes,ate_optimal_rule[learned rule vs always 0],40,2.26759e-11,0.0265506,0.981693,0.994689,0.942955,0.946591,True,True
+learned_rule_optimal_compositions,primary,known_regimes,ate_optimal_rule[learned rule vs always 1],40,1.207e-11,0.0346517,0.980364,0.996534,0.937045,0.941364,True,True
+learned_rule_optimal_compositions,primary,strata,ey_optimal_rule[learned rule],40,7.11964e-12,0.0337531,0.979871,0.995202,0.941364,0.945455,True,True
+learned_rule_optimal_compositions,primary,strata,ey_optimal_rule[learned rule][W2=0.0],40,1.08035e-11,0.0360567,0.986776,1.00443,0.942273,0.949545,True,True
+learned_rule_optimal_compositions,primary,strata,ey_optimal_rule[learned rule][W2=1.0],40,3.50164e-12,0.0322521,0.972461,0.987815,0.938409,0.942727,True,True
+learned_rule_optimal_compositions,primary,weighted,ey_optimal_rule[learned rule],40,1.18291e-11,0.0684802,0.983863,1.01616,0.943864,0.952045,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,contrast_0__declared,40,2.83439e-11,0.028386,0.987596,1.00105,0.9406,0.9437,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,contrast_0__noise_control,0,,,0.700243,0.709858,0.8284,0.8335,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,contrast_0__shrunken_se_control,0,,,0.790077,0.801009,0.8748,0.8795,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,contrast_1__declared,40,8.84838e-12,0.029545,0.97732,0.991435,0.9373,0.9417,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,contrast_1__noise_control,0,,,0.698461,0.708231,0.8281,0.8339,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,contrast_1__shrunken_se_control,0,,,0.781856,0.792225,0.8688,0.8737,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,in_sample__declared,40,1.43285e-11,3.79485e-13,1.00011,1.00011,0.9496,0.9505,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,in_sample__noise_control,0,,,0.707875,0.718033,0.8334,0.8391,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,in_sample__shrunken_se_control,0,,,0.800086,0.810962,0.8813,0.886,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,intermediate_z0__declared,40,1.448e-11,0.0465281,0.98414,1.00647,0.9424,0.9469,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,intermediate_z0__noise_control,0,,,0.711629,0.721561,0.8358,0.8405,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,intermediate_z0__shrunken_se_control,0,,,0.787312,0.798033,0.8732,0.8786,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,intermediate_z1__declared,40,1.82105e-11,0.0550628,1.00179,1.02884,0.9458,0.9527,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,intermediate_z1__noise_control,0,,,0.714215,0.723923,0.835,0.8404,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,intermediate_z1__shrunken_se_control,0,,,0.801435,0.812775,0.8813,0.8857,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_all__declared,40,6.38978e-12,0.0327792,0.9891,1.00502,0.9457,0.9494,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_all__noise_control,0,,,0.690104,0.699531,0.8264,0.8317,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_all__shrunken_se_control,0,,,0.79128,0.802381,0.8762,0.8814,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_s0__declared,40,8.47089e-12,0.0281802,0.996279,1.00978,0.9476,0.9513,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_s0__noise_control,0,,,0.706773,0.716847,0.8337,0.8406,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_s0__shrunken_se_control,0,,,0.797023,0.808384,0.8815,0.887,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_s0__unnormalised_curve_control,40,8.47089e-12,2.09942e-12,0.496616,0.496616,0.6726,0.6726,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_s1__declared,40,1.43351e-11,0.0360478,0.992787,1.01022,0.9483,0.9519,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_s1__noise_control,0,,,0.705293,0.715024,0.8294,0.8354,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_s1__shrunken_se_control,0,,,0.794229,0.80539,0.878,0.8837,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,strata_s1__unnormalised_curve_control,40,1.43351e-11,1.01062e-12,0.495426,0.495426,0.6691,0.6691,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,weighted__declared,40,4.56286e-11,0.0597671,0.972325,1.00081,0.9397,0.9498,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,weighted__noise_control,0,,,0.699011,0.70852,0.827,0.8324,True,True
+learned_rule_optimal_compositions,properties,interval_calibration,weighted__shrunken_se_control,0,,,0.77786,0.788868,0.8676,0.8735,True,True
+learned_rule_optimal_compositions,properties,weighted_target_control,weighted__target_gap_control,40,2.48941e-11,0.0726694,0.979706,1.01375,0,0,True,True
+learned_rule_optimal_compositions,properties,weighted_target_control,weighted__unweighted_rule_control,40,2.48941e-11,0.0726694,0.979706,1.0139,0.503333,0.54,True,True
+learned_rule_optimal_value,primary,non_exceptional,ey_optimal_rule[learned rule],40,0,0.0323459,0.988053,1.00296,0.944375,0.94875,True,True
+learned_rule_optimal_value,properties,estimated_g_report,non_exceptional_estimated_g__estimated_g,40,0,0.0421088,0.974905,0.994347,0.948333,0.951667,True,True
+learned_rule_optimal_value,properties,exceptional_law_report,partially_exceptional_known_g__exceptional,40,0,0.292634,0.887846,1.00048,0.911667,0.945,True,True
+learned_rule_optimal_value,properties,interval_calibration,non_exceptional_known_g__declared,40,0,0.0337843,0.996957,1.01348,0.949015,0.952803,True,True
+learned_rule_optimal_value,properties,interval_calibration,non_exceptional_known_g__noise_control,0,,,0.712256,0.724167,0.836515,0.843636,True,True
+learned_rule_optimal_value,properties,interval_calibration,non_exceptional_known_g__shrunken_se_control,0,,,0.797566,0.81069,0.88197,0.888561,True,True
+learned_rule_optimal_value,properties,optimal_target_control,wrong_limit_known_g__target_gap_control,40,0,0.0210854,1.0221,1.0295,0.09,0.0933333,True,True
+learned_rule_ovb_limits,primary,S1,value_lower,40,0,0.0407616,0.994188,1.01407,0.9505,0.95375,True,True
+learned_rule_ovb_limits,primary,S1,value_upper,40,0,0.0443341,0.999167,1.02052,0.952,0.95675,True,True
+learned_rule_ovb_limits,primary,S2,value_lower,40,0,0.0327779,0.99569,1.01122,0.949,0.95425,True,True
+learned_rule_ovb_limits,primary,S2,value_upper,40,0,0.0355621,0.995339,1.0124,0.947,0.95375,True,True
+learned_rule_ovb_limits,primary,S3,value_lower,40,0,0.0270514,1.00407,1.01732,0.94825,0.95075,True,True
+learned_rule_ovb_limits,primary,S3,value_upper,40,0,0.0295249,1.00408,1.01894,0.95225,0.958,True,True
+learned_rule_ovb_limits,primary,S4,all_lower,40,0,0.0038104,1.00064,1.00257,0.953,0.9535,True,True
+learned_rule_ovb_limits,primary,S4,all_upper,40,0,0.00399173,0.999848,1.00182,0.95225,0.9525,True,True
+learned_rule_ovb_limits,primary,S4,s0_lower,40,0,0,1.0126,1.0126,0.9555,0.9555,True,True
+learned_rule_ovb_limits,primary,S4,s0_upper,40,0,0,1.01096,1.01096,0.9595,0.9595,True,True
+learned_rule_ovb_limits,primary,S4,s1_lower,40,0,0.0158184,0.988193,0.996171,0.94725,0.94825,True,True
+learned_rule_ovb_limits,primary,S4,s1_upper,40,0,0.0156357,0.996459,1.00394,0.95,0.9505,True,True
+learned_rule_ovb_limits,primary,S4,s2_lower,40,0,0.000229257,1.01437,1.01449,0.9595,0.9595,True,True
+learned_rule_ovb_limits,primary,S4,s2_upper,40,0,0.000278805,1.01831,1.01845,0.95975,0.95975,True,True
+learned_rule_ovb_limits,primary,S6,natural_lower,40,0,0.061349,0.996241,1.02471,0.94925,0.95525,True,True
+learned_rule_ovb_limits,primary,S6,natural_upper,40,0,0.0597611,0.985917,1.01494,0.94775,0.9535,True,True
+learned_rule_ovb_limits,primary,S6,static0_lower,40,0,0.026642,1.00264,1.01577,0.949,0.95175,True,True
+learned_rule_ovb_limits,primary,S6,static0_upper,40,0,0.0272849,0.997514,1.01076,0.94725,0.94975,True,True
+learned_rule_ovb_limits,primary,S6,value_lower,40,0,0.0288989,0.999148,1.01342,0.9525,0.95525,True,True
+learned_rule_ovb_limits,primary,S6,value_upper,40,0,0.0317246,1.00074,1.01588,0.95175,0.9565,True,True
+learned_rule_ovb_limits,primary,S7,optimal_lower,40,0,0.0363592,0.983609,1.00047,0.9455,0.94925,True,True
+learned_rule_ovb_limits,primary,S7,optimal_upper,40,0,0.0411792,0.975119,0.994558,0.94575,0.9535,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S10_optimal_lower__exact,40,0,0,1.01124,1.01124,0.96375,0.9655,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S10_optimal_upper__exact,40,0,0,1.0058,1.0058,1,1,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S1_value_lower__exact,40,0,0.038019,0.975967,0.994539,0.9815,0.983,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S1_value_upper__exact,40,0,0.041227,1.02182,1.04173,0.98125,0.98625,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S2_value_lower__exact,40,0,0.0377795,0.972018,0.989388,0.98,0.98325,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S2_value_upper__exact,40,0,0.040739,1.00234,1.02339,0.98125,0.9845,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S3_value_lower__exact,40,0,0.0392008,0.986521,1.00466,0.9815,0.98425,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S3_value_upper__exact,40,0,0.0423611,1.01813,1.03887,0.98575,0.989,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S4_all_lower__exact,40,0,0.00560546,1.00725,1.00991,0.979,0.979,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S4_all_upper__exact,40,0,0.00579645,0.996534,0.999209,0.978,0.978,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S4_s0_lower__exact,40,0,0,1.02353,1.02353,0.9795,0.9795,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S4_s0_upper__exact,40,0,0,1.01929,1.01929,0.97775,0.97775,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S4_s1_lower__exact,40,0,0.024756,0.991567,1.00306,0.9805,0.98125,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S4_s1_upper__exact,40,0,0.0240496,0.995156,1.00718,0.979,0.9795,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S4_s2_lower__exact,40,0,0,0.977751,0.977751,0.973,0.973,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S4_s2_upper__exact,40,0,0,0.987485,0.987485,0.9745,0.9745,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S5_z0_lower__exact,600,0,0.0543538,0.986704,1.01196,0.977315,0.981535,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S5_z0_upper__exact,600,0,0.0580685,0.994946,1.02312,0.974149,0.983645,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S5_z1_lower__exact,600,0,0.0550655,1.00211,1.02724,0.981212,0.984218,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S5_z1_upper__exact,600,0,0.062712,1.02479,1.05631,0.983968,0.989479,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S6_natural_lower__exact,40,0,0.0707697,0.940229,0.972878,0.9845,0.987,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S6_natural_upper__exact,40,0,0.0686968,1.03902,1.07311,0.9895,0.99125,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S6_static0_lower__exact,40,0,0.0301623,0.99853,1.01335,0.982,0.983,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S6_static0_upper__exact,40,0,0.0309293,1.03423,1.05014,0.98475,0.9865,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S6_value_lower__exact,40,0,0.0332914,0.98711,1.00355,0.981,0.98275,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S6_value_upper__exact,40,0,0.0361089,1.0207,1.0389,0.98325,0.98625,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S7_optimal_lower__exact,40,0,0.0306582,0.96725,0.98157,0.98025,0.9825,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S7_optimal_upper__exact,40,0,0.0342457,0.978252,0.993981,0.96125,0.96875,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S8_value_lower__exact,40,0,0.0210896,0.996099,1.00621,0.977,0.97725,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S8_value_upper__exact,40,0,0.0269695,1.00594,1.01925,0.97775,0.9875,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S9_optimal_lower__exact,40,0,0.0381748,0.963541,0.981253,0.97725,0.98075,True,True
+learned_rule_ovb_limits,properties,exact_endpoint_coverage,S9_optimal_upper__exact,40,0,0.0428594,0.975458,0.996012,0.99975,1,True,True
+learned_rule_ovb_limits,properties,fold_norm_gap,exceptional_value_lower__exact,40,0,0.487057,0.601165,0.724863,0.97,0.981,True,True
+learned_rule_ovb_limits,properties,fold_norm_gap,exceptional_value_lower__fold_norm,40,0,0.487057,0.819363,0.991534,0.943,0.973,True,True
+learned_rule_ovb_limits,properties,fold_norm_gap,exceptional_value_upper__exact,40,0,0.492603,1.10239,1.32015,0.999,1,True,True
+learned_rule_ovb_limits,properties,fold_norm_gap,exceptional_value_upper__fold_norm,40,0,0.492603,0.812686,0.977032,0.936,0.962,True,True
+learned_rule_ovb_limits,properties,fold_norm_gap,weak_blip_value_lower__exact,40,0,0.413384,0.668838,0.786919,0.973,0.99,True,True
+learned_rule_ovb_limits,properties,fold_norm_gap,weak_blip_value_lower__fold_norm,40,0,0.413384,0.879335,1.03777,0.955,0.975,True,True
+learned_rule_ovb_limits,properties,fold_norm_gap,weak_blip_value_upper__exact,40,0,0.420134,1.10964,1.30136,1,1,True,True
+learned_rule_ovb_limits,properties,fold_norm_gap,weak_blip_value_upper__fold_norm,40,0,0.420134,0.879771,1.02669,0.953,0.972,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S10_optimal_lower__declared,40,0,0,1.01124,1.01124,0.95075,0.9525,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S10_optimal_lower__inflated_se_control,40,0,0,1.51686,1.51686,0.9965,0.99675,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S10_optimal_upper__declared,40,0,0,1.0058,1.0058,0.95425,0.958,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S10_optimal_upper__inflated_se_control,40,0,0,1.50871,1.50871,0.998,0.99875,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S1_value_lower__declared,40,0,0.038019,0.993076,1.01085,0.9495,0.9525,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S1_value_lower__inflated_se_control,40,0,0.038019,1.48961,1.51815,0.99625,0.99725,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S1_value_upper__declared,40,0,0.041227,1.00566,1.02619,0.952,0.95875,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S1_value_upper__inflated_se_control,40,0,0.041227,1.5085,1.53823,0.99575,0.9975,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S2_value_lower__declared,40,0,0.0377795,0.989901,1.00891,0.94675,0.95175,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S2_value_lower__inflated_se_control,40,0,0.0377795,1.48485,1.51215,0.99625,0.99725,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S2_value_upper__declared,40,0,0.040739,0.985703,1.0052,0.94425,0.95125,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S2_value_upper__inflated_se_control,40,0,0.040739,1.47855,1.50788,0.997,0.998,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S3_value_lower__declared,40,0,0.0392008,1.00283,1.02191,0.9505,0.9525,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S3_value_lower__inflated_se_control,40,0,0.0392008,1.50424,1.53276,0.99675,0.9975,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S3_value_upper__declared,40,0,0.0423611,1.00276,1.02295,0.9525,0.96075,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S3_value_upper__inflated_se_control,40,0,0.0423611,1.50413,1.53523,0.99675,0.998,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_all_lower__declared,40,0,0.00560546,1.00795,1.01075,0.95225,0.9525,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_all_lower__inflated_se_control,40,0,0.00560546,1.51192,1.516,0.9975,0.9975,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_all_upper__declared,40,0,0.00579645,0.996223,0.999003,0.95175,0.9525,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_all_upper__inflated_se_control,40,0,0.00579645,1.49433,1.4985,0.99675,0.99675,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s0_lower__declared,40,0,0,1.02353,1.02353,0.95325,0.95325,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s0_lower__inflated_se_control,40,0,0,1.5353,1.5353,0.9965,0.9965,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s0_upper__declared,40,0,0,1.01929,1.01929,0.95775,0.95775,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s0_upper__inflated_se_control,40,0,0,1.52893,1.52893,0.99725,0.99725,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s1_lower__declared,40,0,0.024756,0.99422,1.00588,0.95075,0.953,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s1_lower__inflated_se_control,40,0,0.024756,1.49133,1.50951,0.99725,0.99725,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s1_upper__declared,40,0,0.0240496,0.993287,1.00485,0.94875,0.95,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s1_upper__inflated_se_control,40,0,0.0240496,1.48993,1.50674,0.99825,0.9985,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s2_lower__declared,40,0,0,0.97777,0.97777,0.94775,0.94775,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s2_lower__inflated_se_control,40,0,0,1.46666,1.46666,0.996,0.996,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s2_upper__declared,40,0,0,0.987456,0.987456,0.951,0.951,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S4_s2_upper__inflated_se_control,40,0,0,1.48118,1.48118,0.99525,0.99525,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S5_z0_lower__declared,600,0,0.0543538,0.994899,1.01942,0.944078,0.950409,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S5_z0_lower__inflated_se_control,600,0,0.0543538,1.49235,1.53003,0.997626,0.998154,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S5_z0_upper__declared,600,0,0.0580685,0.991152,1.01915,0.944869,0.954366,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S5_z0_upper__inflated_se_control,600,0,0.0580685,1.48673,1.52851,0.996307,0.998154,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S5_z1_lower__declared,600,0,0.0550655,1.01466,1.04237,0.951403,0.956663,True,False
+learned_rule_ovb_limits,properties,interval_calibration,S5_z1_lower__inflated_se_control,600,0,0.0550655,1.52199,1.56186,0.997244,0.998497,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S5_z1_upper__declared,600,0,0.062712,1.01835,1.04782,0.954659,0.963427,True,False
+learned_rule_ovb_limits,properties,interval_calibration,S5_z1_upper__inflated_se_control,600,0,0.062712,1.52752,1.57323,0.997745,0.998497,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_natural_lower__declared,40,0,0.0707697,0.990837,1.02388,0.9445,0.95275,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_natural_lower__inflated_se_control,40,0,0.0707697,1.48626,1.53763,0.9965,0.99725,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_natural_upper__declared,40,0,0.0686968,0.993635,1.02637,0.94975,0.956,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_natural_upper__inflated_se_control,40,0,0.0686968,1.49045,1.54056,0.99525,0.99575,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_static0_lower__declared,40,0,0.0301623,1.01746,1.03235,0.951,0.95425,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_static0_lower__inflated_se_control,40,0,0.0301623,1.52619,1.54911,0.9975,0.99775,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_static0_upper__declared,40,0,0.0309293,1.01659,1.03182,0.954,0.95525,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_static0_upper__inflated_se_control,40,0,0.0309293,1.52489,1.54742,0.997,0.9975,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_value_lower__declared,40,0,0.0332914,1.00417,1.02102,0.95275,0.95525,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_value_lower__inflated_se_control,40,0,0.0332914,1.50625,1.53193,0.995,0.99575,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_value_upper__declared,40,0,0.0361089,1.00491,1.02224,0.9545,0.959,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S6_value_upper__inflated_se_control,40,0,0.0361089,1.50737,1.53405,0.997,0.9975,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S7_optimal_lower__declared,40,0,0.0306582,0.984698,0.999633,0.94975,0.952,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S7_optimal_lower__inflated_se_control,40,0,0.0306582,1.47705,1.49839,0.9965,0.9965,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S7_optimal_upper__declared,40,0,0.0342457,0.978252,0.994749,0.94075,0.94975,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S7_optimal_upper__inflated_se_control,40,0,0.0342457,1.46738,1.49207,0.99425,0.99725,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S8_value_lower__declared,40,0,0.0210896,0.999791,1.00976,0.9495,0.95325,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S8_value_lower__inflated_se_control,40,0,0.0210896,1.49969,1.51477,0.99575,0.99625,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S8_value_upper__declared,40,0,0.0269695,1.00315,1.01662,0.957,0.96825,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S8_value_upper__inflated_se_control,40,0,0.0269695,1.50473,1.52431,0.99725,0.999,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S9_optimal_lower__declared,40,0,0.0381748,0.981666,0.99887,0.9465,0.95125,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S9_optimal_lower__inflated_se_control,40,0,0.0381748,1.4725,1.49979,0.99575,0.996,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S9_optimal_upper__declared,40,0,0.0428594,0.975458,0.995519,0.94375,0.95325,True,True
+learned_rule_ovb_limits,properties,interval_calibration,S9_optimal_upper__inflated_se_control,40,0,0.0428594,1.46319,1.49292,0.99625,0.997,True,True
+learned_rule_ovb_limits,properties,reporting_necessity,S9_optimal_upper_upper_scale__control,40,0,0.0436996,0.92777,0.947834,0,0,True,True
+learned_rule_ovb_limits,properties,reporting_necessity,S9_optimal_upper_upper_scale__declared,40,0,0.0436996,0.978324,0.999353,0.944,0.94825,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s0_lower_stratum_share__control,40,0,0,1.07838,1.07838,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s0_lower_stratum_share__declared,40,0,0,1.02629,1.02629,0.95825,0.95825,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s0_upper_stratum_share__control,40,0,0,1.12071,1.12071,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s0_upper_stratum_share__declared,40,0,0,1.01701,1.01701,0.96275,0.96275,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s1_lower_stratum_share__control,40,0,0.0204206,1.07274,1.08315,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s1_lower_stratum_share__declared,40,0,0.0204206,0.993987,1.00391,0.9505,0.9515,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s1_upper_stratum_share__control,40,0,0.0192164,1.07498,1.08513,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s1_upper_stratum_share__declared,40,0,0.0192164,0.992062,1.00171,0.94425,0.94575,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s2_lower_stratum_share__control,40,0,0,1.08598,1.08598,0.00025,0.00025,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s2_lower_stratum_share__declared,40,0,0,0.976435,0.976435,0.9465,0.9465,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s2_upper_stratum_share__control,40,0,0,1.04674,1.04674,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S4_s2_upper_stratum_share__declared,40,0,0,0.997673,0.997673,0.95125,0.95125,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S5_z0_lower_level_mask__control,600,0,0.0429229,0.971756,0.992814,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S5_z0_lower_level_mask__declared,600,0,0.0429229,1.00179,1.02283,0.93722,0.971511,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S5_z0_upper_level_mask__control,600,0,0.0494771,1.02185,1.04619,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S5_z0_upper_level_mask__declared,600,0,0.0494771,0.99424,1.01892,0.940121,0.949354,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S5_z1_lower_level_mask__control,600,0,0.0430821,0.922769,0.942884,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S5_z1_lower_level_mask__declared,600,0,0.0430821,1.01014,1.03091,0.953156,0.977455,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S5_z1_upper_level_mask__control,600,0,0.0571005,1.03153,1.06031,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S5_z1_upper_level_mask__declared,600,0,0.0571005,1.01727,1.04465,0.951653,0.955912,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S6_natural_lower_difference_natural_course__control,40,0,0.0491885,1.03702,1.06189,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S6_natural_lower_difference_natural_course__declared,40,0,0.0491885,0.995579,1.01917,0.94625,0.95025,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S6_natural_upper_difference_natural_course__control,40,0,0.0466737,1.11759,1.14284,0,0,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S6_natural_upper_difference_natural_course__declared,40,0,0.0466737,1.0003,1.02344,0.94775,0.954,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S6_static0_lower_difference_known__control,40,0,0.0264385,0.515568,0.522352,0.422,0.426,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S6_static0_lower_difference_known__declared,40,0,0.0264385,1.01535,1.02849,0.9505,0.95375,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S6_static0_upper_difference_known__control,40,0,0.0280336,0.968378,0.981802,0.383,0.39125,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S6_static0_upper_difference_known__declared,40,0,0.0280336,1.01308,1.02708,0.9525,0.95525,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S7_optimal_upper_upper_scale__control,40,0,0.0355632,0.906218,0.92207,0.22275,0.233,True,True
+learned_rule_ovb_limits,properties,rule_bound_necessity,S7_optimal_upper_upper_scale__declared,40,0,0.0355632,0.979099,0.996075,0.94375,0.948,True,True
+learned_rule_split_mean,primary,misspecified_limit,ey_learned_rule[learned rule],40,0,0.0478263,0.975295,0.997311,0.944,0.949,True,True
+learned_rule_split_mean,primary,non_exceptional,ey_learned_rule[learned rule],40,0,0.0272385,1.00501,1.01849,0.95,0.9515,True,True
+learned_rule_split_mean,properties,interval_calibration,misspecified_limit__declared,40,0,0.0393571,0.975482,0.994401,0.942656,0.948438,True,True
+learned_rule_split_mean,properties,interval_calibration,misspecified_limit__independent_splits_control,40,0,0.0519082,0.443139,0.454349,0.615469,0.627656,True,True
+learned_rule_split_mean,properties,interval_calibration,misspecified_limit__noise_control,0,,,0.69329,0.705928,0.824219,0.831875,True,True
+learned_rule_split_mean,properties,interval_calibration,misspecified_limit__shrunken_se_control,0,,,0.682837,0.695348,0.824219,0.830937,True,True
+learned_rule_split_mean,properties,interval_calibration,non_exceptional__declared,40,0,0.0241898,0.993194,1.00487,0.949531,0.952031,True,True
+learned_rule_split_mean,properties,interval_calibration,non_exceptional__independent_splits_control,40,0,0.0337659,0.449713,0.457278,0.618594,0.627031,True,True
+learned_rule_split_mean,properties,interval_calibration,non_exceptional__noise_control,0,,,0.694056,0.706712,0.826875,0.833438,True,True
+learned_rule_split_mean,properties,interval_calibration,non_exceptional__shrunken_se_control,0,,,0.695236,0.707978,0.822812,0.829219,True,True
+learned_rule_stacked,primary,clustered,ey_learned_rule[learned rule],40,0,0.0314264,1.0093,1.0255,0.9565,0.9605,True,True
+learned_rule_stacked,primary,rows,ey_learned_rule[learned rule],40,0,0.0272825,1.0153,1.02897,0.952,0.955,True,True
+learned_rule_stacked,primary,weighted,ey_learned_rule[learned rule],40,0,0.0795478,1.01356,1.05105,0.9525,0.9575,True,True
+learned_rule_stacked,properties,fold_evaluated_reporting,clustered__fold_evaluated,40,0,0.0282239,0.991225,1.00475,0.94625,0.949318,True,True
+learned_rule_stacked,properties,interval_calibration,clustered__declared,40,0,0.0276379,0.987498,1.00085,0.943295,0.946705,True,True
+learned_rule_stacked,properties,interval_calibration,clustered__noise_control,0,,,0.706965,0.71784,0.829773,0.836932,True,True
+learned_rule_stacked,properties,interval_calibration,clustered__row_variance_control,40,0,0,0.762094,0.762094,0.863182,0.863182,True,True
+learned_rule_stacked,properties,interval_calibration,clustered__shrunken_se_control,0,,,0.789998,0.802097,0.874773,0.880682,True,True
+learned_rule_stacked,properties,interval_calibration,rows__declared,40,0,0.0302037,0.992951,1.00741,0.946477,0.950341,True,True
+learned_rule_stacked,properties,interval_calibration,rows__noise_control,0,,,0.710882,0.721752,0.836705,0.842727,True,True
+learned_rule_stacked,properties,interval_calibration,rows__shrunken_se_control,0,,,0.79436,0.806347,0.878977,0.883864,True,True
+learned_rule_stacked,properties,interval_calibration,weighted__declared,40,0,0.0713781,0.98547,1.01909,0.94875,0.955227,True,True
+learned_rule_stacked,properties,interval_calibration,weighted__noise_control,0,,,0.702032,0.713038,0.825114,0.8325,True,True
+learned_rule_stacked,properties,interval_calibration,weighted__shrunken_se_control,0,,,0.788376,0.800409,0.876818,0.880341,True,True
+learned_rule_strata,primary,binary_steep,ey_learned_rule[learned rule],40,0,0.0290375,1.0036,1.01775,0.949,0.9525,True,True
+learned_rule_strata,primary,binary_steep,ey_learned_rule[learned rule][S=0],40,0,0,1.01535,1.01535,0.949,0.949,True,True
+learned_rule_strata,primary,binary_steep,ey_learned_rule[learned rule][S=1],40,0,0,0.996888,0.996888,0.943,0.943,True,True
+learned_rule_strata,primary,binary_steep,ey_learned_rule[learned rule][S=2],40,0,0.0719781,0.983132,1.01525,0.9485,0.9545,True,True
+learned_rule_strata,primary,binary_steep_weighted,ey_learned_rule[learned rule],40,0,0.0498436,0.994793,1.01895,0.9445,0.95,True,True
+learned_rule_strata,primary,binary_steep_weighted,ey_learned_rule[learned rule][S=0],40,0,0,1.00036,1.00036,0.939,0.939,True,True
+learned_rule_strata,primary,binary_steep_weighted,ey_learned_rule[learned rule][S=1],40,0,0.00506465,1.01287,1.01564,0.9475,0.9485,True,True
+learned_rule_strata,primary,binary_steep_weighted,ey_learned_rule[learned rule][S=2],40,0,0.108555,0.963484,1.01619,0.9365,0.9485,True,True
+learned_rule_strata,primary,unweighted,ey_learned_rule[learned rule],40,2.22045e-16,0.00716626,0.99833,1.00178,0.947,0.948,True,True
+learned_rule_strata,primary,unweighted,ey_learned_rule[learned rule][S=0],40,1.11022e-16,5.55112e-17,1.01254,1.01254,0.9495,0.9495,True,True
+learned_rule_strata,primary,unweighted,ey_learned_rule[learned rule][S=1],40,2.22045e-16,0.0316502,1.00517,1.0206,0.9525,0.956,True,True
+learned_rule_strata,primary,unweighted,ey_learned_rule[learned rule][S=2],40,2.22045e-16,-3.33067e-17,1.02396,1.02396,0.9505,0.9505,True,True
+learned_rule_strata,primary,weighted,ey_learned_rule[learned rule],40,1.11022e-16,0.00811242,0.982627,0.986997,0.945,0.945,True,True
+learned_rule_strata,primary,weighted,ey_learned_rule[learned rule][S=0],40,1.11022e-16,6.66134e-17,0.986695,0.986695,0.9435,0.9435,True,True
+learned_rule_strata,primary,weighted,ey_learned_rule[learned rule][S=1],40,1.11022e-16,0.0353005,0.967672,0.984523,0.9385,0.9425,True,True
+learned_rule_strata,primary,weighted,ey_learned_rule[learned rule][S=2],40,2.22045e-16,0.000692822,0.992829,0.993193,0.946,0.946,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_all__declared,40,0,0.0413723,0.993983,1.01373,0.946824,0.950608,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_all__noise_control,0,,,0.710355,0.714724,0.835946,0.837838,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_all__shrunken_se_control,0,,,0.695788,0.700286,0.82723,0.83,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s0__declared,40,0,0,1.00417,1.00417,0.948243,0.948243,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s0__noise_control,0,,,0.710885,0.71539,0.834189,0.836892,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s0__shrunken_se_control,0,,,0.702917,0.707706,0.831892,0.834324,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s0__unnormalised_curve_control,40,0,0,0.198785,0.198785,0.302703,0.302703,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s1__declared,40,0,0.00141853,1.0012,1.00192,0.948986,0.949122,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s1__noise_control,0,,,0.708595,0.71314,0.832635,0.834865,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s1__shrunken_se_control,0,,,0.700842,0.705466,0.826419,0.829324,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s1__unnormalised_curve_control,40,0,0,0.34875,0.34875,0.504797,0.504797,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s2__declared,40,0,0.0970581,0.987304,1.03085,0.943851,0.952027,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s2__noise_control,0,,,0.709175,0.71408,0.835,0.837703,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s2__shrunken_se_control,0,,,0.691112,0.695513,0.82527,0.827905,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_s2__unnormalised_curve_control,40,0,0,0.443092,0.443092,0.61723,0.61723,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_all__declared,40,0,0.0514339,0.999285,1.02384,0.950338,0.954459,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_all__noise_control,0,,,0.711752,0.71626,0.838176,0.840743,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_all__shrunken_se_control,0,,,0.6995,0.703922,0.825878,0.828243,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s0__declared,40,0,0,1.0094,1.0094,0.948581,0.948581,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s0__noise_control,0,,,0.724129,0.728862,0.84223,0.845,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s0__shrunken_se_control,0,,,0.706581,0.710995,0.831014,0.832905,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s0__unnormalised_curve_control,40,0,0,0.199886,0.199886,0.306081,0.306081,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s1__declared,40,0,0.00439703,1.00417,1.00637,0.947703,0.948378,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s1__noise_control,0,,,0.712899,0.717528,0.838514,0.840811,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s1__shrunken_se_control,0,,,0.702917,0.707331,0.830338,0.832703,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s1__unnormalised_curve_control,40,0,0,0.349737,0.349737,0.507635,0.507635,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s2__declared,40,0,0.114958,0.982706,1.03524,0.941014,0.951757,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s2__noise_control,0,,,0.705947,0.710647,0.830203,0.833514,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s2__shrunken_se_control,0,,,0.687894,0.69215,0.820946,0.823514,True,True
+learned_rule_strata,properties,interval_calibration,binary_steep_weighted_s2__unnormalised_curve_control,40,0,0,0.441263,0.441263,0.61,0.61,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_all__declared,40,1.11022e-16,0.00836262,1.00382,1.00802,0.9525,0.953378,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_all__noise_control,0,,,0.715524,0.720255,0.839932,0.842568,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_all__share_dropped_control,40,1.11022e-16,1.66533e-17,0.784318,0.784318,0.874595,0.874595,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_all__shrunken_se_control,0,,,0.702671,0.707101,0.829797,0.8325,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s0__declared,40,1.11022e-16,-2.77556e-17,1.00684,1.00684,0.950473,0.950473,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s0__noise_control,0,,,0.714404,0.718918,0.838851,0.841081,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s0__shrunken_se_control,0,,,0.704785,0.709279,0.831486,0.833716,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s0__unnormalised_curve_control,40,1.11022e-16,-2.22045e-17,0.199449,0.199449,0.301689,0.301689,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s1__declared,40,1.11022e-16,0.0319354,1.00526,1.0206,0.949932,0.953041,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s1__noise_control,0,,,0.715455,0.720044,0.840068,0.841824,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s1__shrunken_se_control,0,,,0.703681,0.708191,0.835203,0.837568,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s1__unnormalised_curve_control,40,1.11022e-16,7.21645e-17,0.350191,0.350191,0.510608,0.510608,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s2__declared,40,2.22045e-16,9.67217e-05,1.00361,1.00366,0.949595,0.949662,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s2__noise_control,0,,,0.709141,0.713812,0.834459,0.836622,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s2__shrunken_se_control,0,,,0.702524,0.707279,0.830878,0.833243,True,True
+learned_rule_strata,properties,interval_calibration,unweighted_s2__unnormalised_curve_control,40,2.22045e-16,-1.11022e-17,0.450402,0.450402,0.626554,0.626554,True,True
+learned_rule_strata,properties,interval_calibration,weighted_all__declared,40,1.11022e-16,0.0114275,1.00198,1.00757,0.95,0.951014,True,True
+learned_rule_strata,properties,interval_calibration,weighted_all__noise_control,0,,,0.712898,0.71744,0.837297,0.839865,True,True
+learned_rule_strata,properties,interval_calibration,weighted_all__share_dropped_control,40,1.11022e-16,5.55112e-17,0.777,0.777,0.871284,0.871284,True,True
+learned_rule_strata,properties,interval_calibration,weighted_all__shrunken_se_control,0,,,0.701384,0.705936,0.831149,0.833176,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s0__declared,40,1.11022e-16,3.88578e-17,1.00522,1.00522,0.949459,0.949459,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s0__noise_control,0,,,0.71329,0.718015,0.834324,0.837162,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s0__shrunken_se_control,0,,,0.703652,0.708052,0.828851,0.831351,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s0__unnormalised_curve_control,40,1.11022e-16,4.996e-17,0.199028,0.199028,0.302432,0.302432,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s1__declared,40,1.11022e-16,0.0420093,0.990292,1.01009,0.944865,0.949797,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s1__noise_control,0,,,0.706579,0.711098,0.831081,0.833514,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s1__shrunken_se_control,0,,,0.693205,0.697728,0.826824,0.828649,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s1__unnormalised_curve_control,40,1.11022e-16,6.66134e-17,0.345007,0.345007,0.496081,0.496081,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s2__declared,40,2.22045e-16,0.00677424,1.01769,1.02095,0.95223,0.952905,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s2__noise_control,0,,,0.712115,0.7165,0.837905,0.83973,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s2__shrunken_se_control,0,,,0.712381,0.716903,0.836216,0.838243,True,True
+learned_rule_strata,properties,interval_calibration,weighted_s2__unnormalised_curve_control,40,2.22045e-16,-2.22045e-17,0.456861,0.456861,0.624122,0.624122,True,True
+learned_rule_strata,properties,targeting_necessity,unweighted_s0__targeted,40,8.32667e-17,1.37877,1.02673,1.38752,0.947778,0.959167,True,True
+learned_rule_strata,properties,targeting_necessity,unweighted_s0__untargeted,40,1.11022e-16,1.37877,0.486738,0.644805,0,0,True,True
+learned_rule_strata,properties,targeting_necessity,unweighted_s1__targeted,40,1.11022e-16,0.165317,1.03632,1.10693,0.955278,0.961667,True,True
+learned_rule_strata,properties,targeting_necessity,unweighted_s1__untargeted,40,2.22045e-16,0.165317,0.857479,0.911906,0,0,True,True
+learned_rule_strata,properties,targeting_necessity,unweighted_s2__targeted,40,1.11022e-16,2.75532,1.07943,1.72488,0.9675,0.975278,True,True
+learned_rule_strata,properties,targeting_necessity,unweighted_s2__untargeted,40,2.22045e-16,2.75532,0.626626,1.01332,0,0,True,True
+learned_rule_strata,properties,weak_margin_diagnostic,binary_moderate_all__diagnostic,40,0,0.0674068,0.998161,1.02968,0.9485,0.95375,True,True
+learned_rule_strata,properties,weak_margin_diagnostic,binary_moderate_s0__diagnostic,40,0,0,1.00676,1.00676,0.947,0.947,True,True
+learned_rule_strata,properties,weak_margin_diagnostic,binary_moderate_s1__diagnostic,40,0,0.0109951,1.00651,1.01134,0.94625,0.94775,True,True
+learned_rule_strata,properties,weak_margin_diagnostic,binary_moderate_s2__diagnostic,40,0,0.167404,0.967543,1.04412,0.9395,0.95425,True,True
+learned_rule_strata,properties,weak_margin_diagnostic,binary_weak_all__diagnostic,40,0,0.394184,0.901708,1.05385,0.92425,0.95225,True,True
+learned_rule_strata,properties,weak_margin_diagnostic,binary_weak_s0__diagnostic,40,0,0.145977,0.966002,1.02955,0.9325,0.94275,True,True
+learned_rule_strata,properties,weak_margin_diagnostic,binary_weak_s1__diagnostic,40,0,0.312532,0.9581,1.0834,0.9385,0.9625,True,True
+learned_rule_strata,properties,weak_margin_diagnostic,binary_weak_s2__diagnostic,40,0,0.33218,0.889922,1.01228,0.91525,0.93825,True,True
