@@ -21,6 +21,7 @@ from tests.studies import learned_rule_fold_covariance as study
 from tests.studies import learned_rule_fold_covariance_pilot as pilot
 from tests.studies import learned_rule_fold_covariance_properties as properties
 from tests.studies.evidence.inference import clopper_pearson
+from tests.studies.evidence.manifest import RECORD_CONFIGURATION_KEYS
 from tests.studies.evidence.registry import registered
 from tests.studies.evidence.seeds import stream_seed
 
@@ -275,6 +276,11 @@ def test_a_contrast_wholly_below_the_floor_is_listed() -> None:
         }
     )
     assert properties.losing_contrasts(summary) == ("weights__none",)
+
+
+def test_the_manifest_takes_the_declared_configuration() -> None:
+    """``write_manifest`` raises at the end of a run when the study names a key of the record."""
+    assert not RECORD_CONFIGURATION_KEYS & set(study.CONFIGURATION)
 
 
 def test_the_gated_cells_pass_together_at_the_declared_draws() -> None:
