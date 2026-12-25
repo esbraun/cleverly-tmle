@@ -179,22 +179,23 @@ A fit runs its phases one after another, so its peak is the largest of them.
 | --- | --- |
 | the model fits | the widest history design, one row block of a `GLM`'s design, and its square information matrix |
 | the simulated histories (`ParametricGFormula` only) | one chunk of simulated histories, its derivatives by cause, horizon and class of the simulated variable, the reference regimen's copies (units by derivative draws by causes by horizons), and the curves of the regimens before it |
-| the regimens' cells | one regimen, cause and horizon at a time: its regressions, its curve, and the node records of the cells before it; g-computation keeps its predictions at each level of a policy node |
+| the regimens' cells | one regimen, cause and horizon at a time: its regressions, its curve, and the node records of the cells before it; at a policy node g-computation keeps its predictions at each level, and builds one level's design at a time beside the observed one |
 | the simultaneous band | the multiplier buffer, with every cell's records |
 | the bootstrap | a replicate's largest phase, with every cell's records |
 
 Each phase is a sum of array sizes times fitted constants, and the prediction is 1.35 times the
 largest phase. A bootstrap with `n_jobs` above 1 adds every started worker process and one replicate
-per busy worker. `src/cleverly/longitudinal/_baseline_memory.py` holds the terms and the constants.
+per busy worker, and the import of the dataframe libraries in each busy worker of a policy fit.
+`src/cleverly/longitudinal/_baseline_memory.py` holds the terms and the constants.
 
 The band is counted unless the fit can build none: with one estimate, or where the estimate reads
 a learner other than a `GLM`. A model whose target takes one value fits no learner, so a retention
 model at a node where nobody leaves keeps the band.
 
-The constants were fitted to 140 runs of fits with `GLM` learners and checked on 139 runs of other
+The constants were fitted to 179 runs of fits with `GLM` learners and checked on 187 runs of other
 fits (`tests/diagnostics/x137_baseline_memory/`, records in `records.jsonl`). Each run is a fresh
 process that records the traced allocations of each phase, or the resident set with its workers. The
-prediction reads 1.02 to 1.66 times the resident peaks of the fitted runs and 1.07 to 1.71 times
+prediction reads 1.00 to 1.71 times the resident peaks of the fitted runs and 1.02 to 1.70 times
 those of the checked ones. `tests/unit/test_baseline_memory_guard.py` recomputes the constants and
 the bounds from the records.
 
@@ -206,7 +207,8 @@ covariate that `ParametricGFormula` models counts one history column per class b
 
 No run had a continuous treatment. The guard counts the density ratio of such a node at the size
 the density itself predicts, and says that it was not measured. It does not count the density of a
-node whose treatment is a vector with a dose. Nor does it count a learner's own working memory
+node whose treatment is a vector with a dose. The first fit of a policy in a process imports each
+installed dataframe library, about 20 MB, which the guard leaves to the process. Nor does it count a learner's own working memory
 beyond its design and predictions, or the learners that `keep_learners=True` keeps.
 
 ## Diagnostics

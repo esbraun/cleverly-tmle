@@ -17,7 +17,8 @@ measured constant (:data:`CONSTANTS`). The prediction is :data:`BASELINE_MARGIN`
 largest phase. At ``n_jobs > 1`` the bootstrap runs in loky processes
 (:func:`worker_bytes`): every started one an idle baseline
 (:data:`~cleverly.estimators._memory.WORKER_BYTES`, with ``HELPER_BYTES`` once), and each busy one
-:data:`WORKER_SHARE` times a replicate's largest phase.
+:data:`WORKER_SHARE` times a replicate's largest phase, with :data:`POLICY_WORKER_BYTES` more
+where a regimen has a policy.
 
 The constants were fitted by ``tests/diagnostics/x137_baseline_memory/fit.py`` from the records in
 ``tests/diagnostics/x137_baseline_memory/records.jsonl``, fitted with GLM learners. Another
@@ -45,6 +46,7 @@ __all__ = [
     "BASELINE_MARGIN",
     "BASELINE_RANGE",
     "CONSTANTS",
+    "POLICY_WORKER_BYTES",
     "WORKER_SHARE",
     "BaselineCounts",
     "BaselinePrediction",
@@ -468,7 +470,9 @@ def phase_terms(counts: BaselineCounts, phase: str) -> dict[str, float]:
     ``design`` is the widest history design; ``buffers`` one row block of the largest GLM's design
     and its information; ``models`` one vector per fitted model; ``density`` a continuous node's
     density ratio fit, and in the later phases what it keeps; ``band`` the multiplier buffer
-    (:func:`cleverly.estimators._memory.band_bytes`) over the rows or the clusters; the rest as
+    (:func:`cleverly.estimators._memory.band_bytes`) over the rows or the clusters;
+    ``arm_design`` and ``arm_buffers`` a second design and its blocks, which a g-computation
+    policy node predicts at, one level at a time, beside the observed one; the rest as
     :func:`_resident_terms`, :func:`_record_terms` and :func:`_simulation_terms`.
 
     Parameters
@@ -494,6 +498,8 @@ def phase_terms(counts: BaselineCounts, phase: str) -> dict[str, float]:
         return {**terms, **design, "buffers": _buffer_bytes(c), **_simulation_terms(c)}
     if phase == "cells":
         terms.update({**design, "buffers": _buffer_bytes(c), **_record_terms(c)})
+        if c.arms:
+            terms["arm_design"], terms["arm_buffers"] = design["design"], _buffer_bytes(c)
         return {**terms, "copies": _copies(c)} if c.n_draws else terms
     if phase == "band":
         rows = c.clusters or c.n
@@ -516,54 +522,51 @@ PHASES: dict[str, tuple[str, ...]] = {
 CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
     "gcomp": {
         "models": {
-            "fixed": 3615893.18,
-            "mechanism": 0.91,
-            "policies": 3.06,
-            "design": 2.09,
-            "buffers": 4.21,
+            "fixed": 1446054.55,
+            "panel": 1.92,
+            "rows": 4.39,
+            "mechanism": 1.14,
+            "policies": 2.22,
+            "design": 0.09,
+            "buffers": 4.08,
         },
-        "cells": {
-            "panel": 2.42,
-            "mechanism": 2.14,
-            "policies": 6.39,
-            "buffers": 2.35,
-            "steps": 3.08,
-            "arms": 1.07,
-        },
+        "cells": {"panel": 3.51, "policies": 11.12, "models": 2.42, "buffers": 3.53, "steps": 2.47},
         "band": {
-            "fixed": 3061193.66,
-            "mechanism": 1.35,
-            "policies": 2.89,
-            "design": 1.33,
-            "steps": 4.97,
-            "arms": 1.33,
+            "fixed": 1062605.17,
+            "panel": 0.25,
+            "mechanism": 1.8,
+            "policies": 3.22,
+            "design": 0.94,
+            "steps": 4.72,
+            "arms": 0.8,
             "band": 0.84,
         },
     },
     "ipw": {
         "models": {
-            "fixed": 3572796.99,
-            "mechanism": 0.93,
-            "policies": 3.06,
-            "design": 2.08,
-            "buffers": 4.22,
+            "fixed": 1352914.26,
+            "panel": 1.94,
+            "rows": 5.27,
+            "mechanism": 1.12,
+            "policies": 2.22,
+            "design": 0.07,
+            "buffers": 4.18,
         },
         "cells": {
-            "fixed": 4445574.03,
-            "panel": 1.46,
-            "mechanism": 2.15,
-            "policies": 3.43,
-            "design": 0.72,
-            "buffers": 2.05,
-            "steps": 4.11,
+            "fixed": 475298.01,
+            "panel": 2.08,
+            "mechanism": 2.7,
+            "policies": 2.25,
+            "buffers": 2.02,
+            "steps": 3.92,
         },
         "band": {
-            "fixed": 1906592.38,
-            "mechanism": 1.61,
-            "policies": 3.08,
-            "design": 1.25,
-            "steps": 5.81,
-            "band": 0.84,
+            "fixed": 1817115.75,
+            "panel": 1.19,
+            "mechanism": 1.67,
+            "policies": 1.85,
+            "steps": 5.49,
+            "band": 0.87,
         },
     },
     "parametric_gformula": {
@@ -571,35 +574,33 @@ CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
             "panel": 2.64,
             "rows": 65.82,
             "mechanism": 1.51,
-            "policies": 4.22,
+            "policies": 2.59,
             "buffers": 3.87,
         },
         "simulation": {
             "panel": 2.22,
             "buffers": 1.05,
             "chunk_table": 3.46,
-            "chunk_policies": 1.41,
+            "chunk_policies": 0.67,
             "chunk_cells": 1.15,
             "copies": 3.85,
             "curves": 13.68,
         },
         "cells": {
-            "panel": 1.61,
-            "mechanism": 2.97,
-            "policies": 3.12,
-            "design": 0.03,
-            "buffers": 1.67,
-            "steps": 3.3,
-            "copies": 3.21,
+            "panel": 1.82,
+            "mechanism": 2.75,
+            "policies": 1.73,
+            "buffers": 1.75,
+            "steps": 3.35,
+            "copies": 3.19,
         },
         "band": {
-            "fixed": 3747923.61,
-            "panel": 1.17,
-            "mechanism": 1.15,
-            "policies": 3.85,
-            "design": 0.15,
-            "steps": 6.67,
-            "band": 0.84,
+            "fixed": 1918642.64,
+            "panel": 1.13,
+            "mechanism": 1.73,
+            "policies": 1.68,
+            "steps": 6.15,
+            "band": 0.85,
         },
     },
 }
@@ -653,10 +654,15 @@ BASELINE_RANGE: dict[str, dict[str, tuple[int, int]]] = {
 
 #: The share of a replicate's largest phase that a bootstrap in this process adds to the records
 #: the fit keeps.
-BOOTSTRAP_SHARE = 0.9
+BOOTSTRAP_SHARE = 0.95
 
 #: The share of a replicate's largest phase that a busy bootstrap worker holds.
-WORKER_SHARE = 1.25
+WORKER_SHARE = 0.95
+
+#: What a busy worker's first policy adds: the import of the installed dataframe libraries that the
+#: policy's history frame checks for (20 MiB resident for polars, measured in a fresh process, and
+#: rounded up). This process pays it before the guard reads the memory available.
+POLICY_WORKER_BYTES = 25165824
 
 #: The margin on the largest phase, the longitudinal guards' own.
 BASELINE_MARGIN = 1.35
@@ -748,7 +754,8 @@ def started_workers(counts: BaselineCounts) -> int:
 
 def worker_bytes(counts: BaselineCounts) -> float:
     """The bootstrap workers' bytes: every started process's idle baseline and the helpers, and
-    :data:`WORKER_SHARE` times a replicate for each busy one.
+    :data:`WORKER_SHARE` times a replicate for each busy one, with :data:`POLICY_WORKER_BYTES`
+    where a regimen has a policy.
 
     Parameters
     ----------
@@ -764,7 +771,8 @@ def worker_bytes(counts: BaselineCounts) -> float:
     if started <= 1:
         return 0.0
     busy = min(started, counts.bootstrap)
-    return started * WORKER_BYTES + HELPER_BYTES + busy * WORKER_SHARE * replicate_bytes(counts)
+    each = WORKER_SHARE * replicate_bytes(counts) + (POLICY_WORKER_BYTES if counts.policies else 0)
+    return started * WORKER_BYTES + HELPER_BYTES + busy * each
 
 
 def baseline_prediction(counts: BaselineCounts) -> BaselinePrediction:

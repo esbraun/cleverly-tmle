@@ -15,7 +15,7 @@ Only the :data:`.cases.FIT` cells set a number:
 - ``BOOTSTRAP_SHARE``: the least multiple of 0.05 of a replicate's largest phase that, beside the
   kept records, covers the traced peak of the bootstrap in this process.
 - ``WORKER_SHARE``: the least multiple of 0.05 of a replicate's largest phase that a busy worker
-  holds, beside the idle baselines, on the records with workers.
+  holds, beside the idle baselines and ``POLICY_WORKER_BYTES``, on the records with workers.
 
 ``FACTOR`` is the largest prediction over a resident peak of at least :data:`GATE` bytes, over
 every cell, rounded up to a quarter.
@@ -145,7 +145,9 @@ def worker_share(rows: Iterable[dict[str, Any]]) -> float:
         started = guard.started_workers(c)
         if record["children"] and started > 1:
             above = record["children"] - started * WORKER_BYTES - HELPER_BYTES
-            share = max(share, above / (min(started, c.bootstrap) * guard.replicate_bytes(c)))
+            each = above / min(started, c.bootstrap)
+            each -= guard.POLICY_WORKER_BYTES if c.policies else 0
+            share = max(share, each / guard.replicate_bytes(c))
     return _up(share)
 
 

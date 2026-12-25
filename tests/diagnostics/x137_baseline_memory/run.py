@@ -27,6 +27,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 
+from cleverly.utils.frames import available_backends
 from tests.diagnostics.x141_p3_memory.structural_run import _Meter, _status, _Tree
 
 from .cases import CELLS, estimator, frame
@@ -92,6 +93,9 @@ def main() -> None:
     parser.add_argument("--resident", action="store_true")
     args = parser.parse_args()
     cell = CELLS[args.cell]
+    # The first policy frame imports every dataframe backend. That is the process's memory and not
+    # the fit's: the guard reads the memory available after it.
+    available_backends()
     data, keywords = frame(cell)
     model = estimator(cell)
     meter = _Meter(traced=not args.resident)

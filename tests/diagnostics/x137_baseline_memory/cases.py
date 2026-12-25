@@ -121,6 +121,13 @@ _FIT: dict[str, dict[str, Any]] = {
         "clusters": 200,
     },
     "n12i2w20": {"n": 12_000, "width": 20, "interactions": 2},
+    "n12p2i2": {"n": 12_000, "width": 20, "policy": True, "interactions": 2},
+    "n5p2": {"n": 5_000, "width": 20, "policy": True},
+    "n5p4m0": {"n": 5_000, "width": 20, "levels": 4, "policy": True, "n_multiplier": 0},
+    "n10p4": {"n": 10_000, "width": 20, "levels": 4, "policy": True},
+    "n60p2T2": {"n": 60_000, "nodes": 2, "policy": True},
+    "n60p2T2m0": {"n": 60_000, "nodes": 2, "policy": True, "n_multiplier": 0},
+    "n5p2b4j2": {"n": 5_000, "width": 20, "policy": True, "bootstrap": 4, "jobs": 2},
     "p4h3b4j2": {
         "width": 20,
         "levels": 4,
@@ -155,6 +162,21 @@ _CHECK: dict[str, dict[str, Any]] = {
         "jobs": 2,
     },
     "n15i2w20": {"n": 15_000, "width": 20, "interactions": 2},
+    "n12p2r4i2g100": {
+        "n": 12_000,
+        "width": 20,
+        "regimens": 4,
+        "policy": True,
+        "interactions": 2,
+        "clusters": 100,
+    },
+    "n7p5": {"n": 7_000, "width": 20, "levels": 5, "policy": True},
+    "n5p3r4": {"n": 5_000, "width": 20, "levels": 3, "policy": True, "regimens": 4},
+    "n10p2m0": {"n": 10_000, "width": 20, "policy": True, "n_multiplier": 0},
+    "n30p4T3": {"n": 30_000, "nodes": 3, "levels": 4, "policy": True},
+    "sk-n60T3": {"n": 60_000, "nodes": 3, "learner": "sklearn"},
+    "sk-n30p2T2": {"n": 30_000, "nodes": 2, "policy": True, "learner": "sklearn"},
+    "sk-n60p2T2": {"n": 60_000, "nodes": 2, "policy": True, "learner": "sklearn"},
     "m5k": {"width": 20, "n_multiplier": 5_000},
     "sk-n20w100": {"learner": "sklearn"},
     "sk-n60w100": {"n": 60_000, "learner": "sklearn"},
@@ -192,6 +214,7 @@ _FIT_SMALL: dict[str, dict[str, Any]] = {
 }
 _CHECK_SMALL: dict[str, dict[str, Any]] = {
     "n9i2w20": {"n": 9_000, "width": 20, "interactions": 2},
+    "n5p6": {"n": 5_000, "width": 20, "levels": 6, "policy": True},
 }
 
 #: The g-formula's own settings; the other two have neither.

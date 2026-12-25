@@ -247,6 +247,31 @@ def test_a_model_with_one_class_keeps_the_band(kind: str) -> None:
         assert model.fit(_frame(), **COLUMNS).simultaneous is None
 
 
+@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("kind", ENGINES)
+def test_the_band_count_matches_the_fit_on_random_settings(kind: str, seed: int) -> None:
+    """Random learners, regimens and one-class targets: every band the fit builds is counted, and
+    only a constant outcome, whose estimates have no standard error, counts one that it skips."""
+    rng = np.random.default_rng([seed, list(ENGINES).index(kind)])
+    frame = _frame()
+    if rng.random() < 0.3:  # nobody leaves
+        frame = frame[frame["C1"].eq(1) & frame["C2"].eq(1)].reset_index(drop=True)
+    one_class = kind != "ipw" and rng.random() < 0.3
+    if one_class:
+        frame["Y"] = np.where(frame["Y"].isna(), np.nan, 1.0)
+    names = ["treatment_learner", "censoring_learner"]
+    names += [] if kind == "ipw" else ["outcome_learner"]
+    settings: dict[str, Any] = {name: LogisticRegression() for name in names if rng.random() < 0.35}
+    if kind == "gcomp" and "outcome_learner" in settings:
+        settings["pseudo_learner"] = GLM() if rng.random() < 0.5 else LinearRegression()
+    model = _estimator(kind, simultaneous=bool(rng.random() < 0.8), **settings)
+    if rng.random() < 0.2:
+        model.regimens = {"always": 1}
+    counted = _counts(model, frame, **COLUMNS).simultaneous
+    built = model.fit(frame, **COLUMNS).simultaneous is not None
+    assert counted == built or (one_class and counted)
+
+
 def test_a_declared_factor_leaves_the_other_ones_learner_read() -> None:
     frame = _frame()
     frame["half"] = 0.5
@@ -372,6 +397,14 @@ def test_the_workers_count_every_process_and_a_replicate_for_each_busy_one() -> 
     # loky starts every process; at most one is busy per replicate.
     assert guard.worker_bytes(dataclasses.replace(four, bootstrap=2)) == (
         4 * WORKER_BYTES + HELPER_BYTES + 2 * share
+    )
+    # A policy's history frame imports the dataframe libraries in each busy worker.
+    policy = dataclasses.replace(four, policies=four.regimens * four.n_times)
+    assert guard.worker_bytes(policy) == pytest.approx(
+        4 * WORKER_BYTES
+        + HELPER_BYTES
+        + 4 * guard.POLICY_WORKER_BYTES
+        + 4 * guard.WORKER_SHARE * guard.replicate_bytes(policy)
     )
     # Without a bootstrap nothing runs in a worker.
     assert guard.worker_bytes(dataclasses.replace(four, bootstrap=0)) == 0.0
