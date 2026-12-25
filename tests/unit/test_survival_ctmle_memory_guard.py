@@ -81,6 +81,40 @@ RECORDS: tuple[tuple[int, int, int, int, int, int, bool, int, int, str], ...] = 
     (2_000, 20, 7, 2, 10, 1, False, 22_209, 149_300_000, "traced"),  # horizons=[1..10]
 )
 
+#: The peaks of the same fits, in the order of :data:`RECORDS`, since the search scores its
+#: trials without building each one's whole fit (X140).  ``SELECTION`` was not refitted to
+#: them: it still covers each one, and ``SELECTION_FACTOR`` is read from them.
+PEAKS_NOW: tuple[int, ...] = (
+    145_500_000,
+    200_800_000,
+    556_300_000,
+    160_300_000,
+    43_700_000,
+    37_800_000,
+    32_700_000,
+    73_700_000,
+    33_400_000,
+    73_700_000,
+    62_400_000,
+    43_700_000,
+    274_100_000,
+    159_700_000,
+    51_200_000,
+    22_700_000,
+    30_800_000,
+    155_600_000,
+    77_900_000,
+    80_500_000,
+    80_200_000,
+    167_100_000,
+    32_000_000,
+    38_400_000,
+    141_100_000,
+)
+CURRENT = tuple(
+    (*record[:8], peak, record[9]) for record, peak in zip(RECORDS, PEAKS_NOW, strict=True)
+)
+
 
 class _Touched(Exception):
     pass
@@ -160,7 +194,7 @@ def _fit_quietly(estimator: SurvivalCTMLE, data: LongitudinalData) -> Any:
 
 
 @pytest.mark.parametrize(
-    "record", RECORDS, ids=lambda r: f"n{r[0]}-T{r[1]}-w{r[2]}-a{r[3]}-h{r[4]}-{r[9]}"
+    "record", RECORDS + CURRENT, ids=lambda r: f"n{r[0]}-T{r[1]}-w{r[2]}-a{r[3]}-h{r[4]}-{r[9]}"
 )
 def test_each_record_is_covered_within_the_factor(
     record: tuple[int, int, int, int, int, int, bool, int, int, str],

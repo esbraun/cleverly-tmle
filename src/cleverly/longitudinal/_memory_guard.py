@@ -2994,10 +2994,10 @@ SELECTION_RANGE: dict[str, tuple[int, int]] = {
 }
 
 #: How far the margined selection prediction may exceed a measured peak over its cells, which
-#: the refusal states.  The widest reading (1.90) is the 40-node, 20-column cell: the width term
-#: is per ``n T`` cell, which the traced 20-node cells need, and it overstates the resident set
-#: at 40 nodes.
-SELECTION_FACTOR = 1.9
+#: the refusal states.  The widest reading (2.05) is the 8,000-unit, 20-node, 20-column cell:
+#: the constants were fitted before X140 lowered the search's peaks, and were kept because they
+#: still cover every cell.
+SELECTION_FACTOR = 2.1
 
 
 @dataclass(frozen=True)
