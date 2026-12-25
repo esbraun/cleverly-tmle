@@ -73,6 +73,9 @@ HEAVY: dict[str, int] = {
     "[few-cluster-floor-tmle]": 5827,
     "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows"
     "[few-cluster-arm-means-cross-fitted-ltmle]": 1699,
+    # The clustered arm study's property rows, on the CI runner.
+    "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows"
+    "[clustered-arm-reference]": 2095,
     # The arm-mean study's property rows: the screen's columns of every verified cell, then the
     # judged groups' rows, read whole. Measured on a 4-core cloud machine.
     "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows"
