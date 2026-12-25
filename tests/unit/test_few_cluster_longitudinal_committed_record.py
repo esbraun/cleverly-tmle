@@ -12,7 +12,7 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import beta, binom
+from scipy.stats import binom
 
 from cleverly import _inference_status as status
 from tests.studies import clustered_panel_laws as law
@@ -24,6 +24,7 @@ from tests.studies import few_cluster_longitudinal_record as record
 from tests.studies import few_cluster_moments as fm
 from tests.studies import few_cluster_sequential as seq
 from tests.studies.evidence import red_cells
+from tests.studies.evidence.inference import clopper_pearson
 
 
 @pytest.mark.parametrize("spec", [designs.S_L2, msm.S_L3], ids=["s-l2", "s-l3"])
@@ -89,7 +90,11 @@ def test_the_pages_operating_figures_are_exact() -> None:
     }
     assert list(allowed.values()) == [64, 149, 237, 418, 730]
     assert failing == {3_000: 356, 5_000: 572}
-    fixed = max(m for m in range(last // 5) if beta.ppf(0.995, m + 1, last - m) <= 0.1)
+    fixed = max(
+        m
+        for m in range(last // 5)
+        if clopper_pearson(last - m, last, confidence_level=0.99).low >= seq.COVERAGE_FLOOR
+    )
     assert fixed == 731
 
     def looked(coverage: float) -> float:
