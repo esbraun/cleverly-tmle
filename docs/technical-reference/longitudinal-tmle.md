@@ -2368,7 +2368,7 @@ A rule that assigns one level to everyone at visit 1 was scored there as that st
 `G48.in_sample` and `G48.cross_fitted` a rule that reads the data at visit 1 is experimental at that
 visit.
 
-The declarations are in `src/cleverly/_support_rows.py`.
+The declarations are in the family modules of `src/cleverly/_support_families/`.
 `tests/unit/test_measured_target_inventory.py` reads the primary scenarios and every calibration
 cell of each study's committed artifacts. It requires that the two agree in both directions, and that
 a row states the shortfall of each red cell it rests on.
