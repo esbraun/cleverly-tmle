@@ -20,6 +20,7 @@ import numpy as np
 
 from .._design_width import longitudinal_advice, states_unread_width, states_wide_design
 from .._inference_status import (
+    DECIDING_ROWS_NOTE,
     NO_CONSTANT_ARM_BANDS,
     NO_JACKKNIFE_BANDS,
     NO_LOGIT_RANGE_BANDS,
@@ -55,6 +56,7 @@ from ..estimators._point_summary import (
 )
 from ..inference.cluster import clusters_text, positive_mass_clause
 from ..inference.cluster_jackknife import jackknife_summary_line
+from ..inference.influence import has_t_reference
 from ..inference.multiplier import band_member, constant_arm_members, out_of_range
 from ..inference.replicate import replicate_reference_note, replicate_summary_line
 from .estimator import HORIZON_INFIX
@@ -1227,7 +1229,7 @@ def _settings(result: LongitudinalResult) -> SummarySection:
     if result.simulation is not None:
         lines.extend(simulation_lines(result.simulation))
     estimates = result.estimates
-    t_reference = any(estimate.reference_df is not None for estimate in estimates.values())
+    t_reference = has_t_reference(estimates)
     if result.simultaneous is None and len(estimates) > 1:
         if result.n_repeats > 1 and config.isotonic:
             lines.append(NO_ISOTONIC_REPEAT_BANDS)
@@ -1261,6 +1263,8 @@ def _settings(result: LongitudinalResult) -> SummarySection:
                 stratum="",
             )
         )
+    elif t_reference:
+        lines.append(DECIDING_ROWS_NOTE)
     if result.n_repeats > 1:
         spreads = result.repeat_spread()
         listed = ", ".join(

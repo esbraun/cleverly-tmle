@@ -1,5 +1,13 @@
 # Conditional-contrast projection
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the projection coefficients (X319). A paired probe of the committed draws at both versions
+(9,872 intervals) moves the median standard error of a cell by at most 0.6 percent, moves no point
+estimate and changes whether 3 intervals cover. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the projection TMLE of a conditional contrast,
 `ConditionalContrast(Modifiers(["W1", "W3"]), model=Linear(["W1", "W3"]))`. The target is the
 coefficient vector $\beta_0$ of the least-squares projection of the CATE on the fixed basis

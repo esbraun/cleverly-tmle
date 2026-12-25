@@ -1486,8 +1486,19 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
-    if family in ("near_floor_calibration", "clustered_thin_calibration"):
-        # X231, X318: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
+    if family == "thin_projection_calibration" and str(row.cell).split("__")[1] == "joint":
+        # X319: a joint test has no interval, so its row prints the rate it is gated on.
+        return (
+            f"rejection rate {_interval(row.rejection_ci_lower, row.rejection_ci_upper)} "
+            f"at {render(float(row.nominal_size))}"
+        )
+    if family in (
+        "near_floor_calibration",
+        "clustered_thin_calibration",
+        "clustered_arm_calibration",
+        "thin_projection_calibration",
+    ):
+        # X231, X318, X313, X319: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
         # the coverage it gates and the mean-SE ratio every study publishes.
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "

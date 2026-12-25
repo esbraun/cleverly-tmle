@@ -1,5 +1,11 @@
 # The clustered interval floor of cross-fitted LTMLE
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study sets the clustered interval floor of cross-fitted `LTMLE`: the smallest positive-mass
 cluster count from which its interval on $t_{J-2}$ carries no experimental label
 ([few clusters](../inference.md#few-clusters)). It measures every count from 4 to 20 clusters,
@@ -395,8 +401,7 @@ summary and checks it against the shipped floor. In the first registered run eve
 of clusters: at 4 clusters of `unequal40`, 377 of 4,000 draws fall below 3 effective clusters and
 withhold their interval, so all-draw coverage drops from 0.944 to 0.879 while the shown draws cover
 0.982. Every count from 5 passes, and the floor is 5. The design test reads this floor again in
-the test that covers both floor studies. That test is an expected failure, because another family's
-intervals are too wide (`X313-few-cluster-width`).
+the test that covers both floor studies.
 
 The floor certifies `ate_regimen[always vs never]`, the one contrast the cells read. The arm means
 were measured only on this study's primary at 10 clusters and on the committed

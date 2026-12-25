@@ -80,11 +80,11 @@ from ..exceptions import (
     RefusalReason,
     refuse_after_repeats,
 )
+from ..inference._projection_leverage import combination_df
 from ..inference.cluster import (
     _centring_shares,
     cluster_inference_status,
     cluster_sums,
-    deciding_clusters_df,
     influence_covariance,
 )
 from ..inference.delta import Transform
@@ -999,8 +999,7 @@ class _ReferenceDesign:
         """
         h, x = self._curve_parts(coefficients)
         sigma = (self.weights[:, None] * x).T @ x / self.weights.sum()
-        variance = np.einsum("ia,ab,ib->i", h, sigma, h)
-        return deciding_clusters_df(np.bincount(self.cluster, weights=variance))
+        return combination_df(h, sigma, self.cluster)
 
 
 def _reference_design(

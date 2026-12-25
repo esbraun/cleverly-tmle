@@ -50,7 +50,7 @@ PRECEDENCE = (
     "truncated_cumulative_plugin",
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
-    "few_deciding_clusters_plugin",
+    "few_deciding_units_plugin",
     "few_cluster_plugin",
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",

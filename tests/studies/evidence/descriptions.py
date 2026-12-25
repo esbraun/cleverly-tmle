@@ -19824,3 +19824,326 @@ STUDY_CELLS.update(
 STUDY_ESTIMANDS[_SCT_SLUG, "ate_regimen[a vs n]"] = (
     "difference in counterfactual means, treat at both nodes against treat at neither"
 )
+
+
+#: ``clustered-arm-reference`` (X313): the clustered intervals of the inverse-propensity arms of a
+#: ``TMLE``. The laws, cells and gates are those of ``tests/studies/clustered_arm_reference.py``,
+#: restated here; ``tests/unit/test_method_evidence.py`` checks that every published cell has a
+#: description.
+_CAR_SLUG = "clustered-arm-reference"
+PROPERTIES["clustered_arm_calibration"] = (
+    "the clustered interval of a `TMLE` arm mean, difference or ATT stays calibrated where few clusters "
+    "hold the weight of an arm: coverage and SE-ratio bands, coverage on both sides of the count floor, "
+    "and the rules it replaced or could have been as controls on the same fits"
+)
+IMPLEMENTATIONS["cleverly-clustered-arm-reference"] = (
+    "`cleverly` `TMLE` with `id=`, `GLM` learners and one five-fold split, unless the law says otherwise"
+)
+_CAR_LAWS = {
+    "site": "80 clusters of 25 treated by cluster, steep propensity, n = 2,000",
+    "siteu": "80 clusters of unequal size treated by cluster, steep propensity, a strong shared "
+    "outcome term, mean n = 2,000",
+    "site24": "24 clusters of 30 treated by cluster, n = 720",
+    "within14": "14 clusters of 10 to 50 treated by row",
+    "insample14": "14 clusters of 10 to 50 treated by row, fitted in sample",
+    "fold15": "15 clusters of 30 treated by row, fold-evaluated, n = 450",
+    "thin": "150 clusters of 12 treated by row, treatment probability 0.7 in 40 clusters and 0.03 in "
+    "the others, n = 1,800",
+    "weights": "60 clusters of 20 treated by row, one lognormal weight a cluster, n = 1,200",
+    "drtmle14": "14 clusters of 10 to 50 treated by row, `DRTMLE` with declared treatment "
+    "probabilities",
+}
+STUDY_SCENARIOS.update(
+    {(_CAR_SLUG, law): words for law, words in _CAR_LAWS.items() if law != "drtmle14"}
+)
+_CAR_ESTIMATES = {
+    "ate": "the ATE",
+    "att": "the ATT",
+    "ey1": "the treated mean",
+    "ey0": "the control mean",
+}
+_CAR_SITES = ("site", "siteu", "site24")
+#: What each reading is, and the gate a control must fail.
+_CAR_READINGS = {
+    "shipped": ("the reported interval", ""),
+    "former": (
+        "the rule the reported one replaced",
+        "the SE ratio is too high, and the width jumps at the count floor",
+    ),
+    "plain": (
+        "no factor, at the cluster reference and the row count",
+        "the SE ratio and the coverage are too low",
+    ),
+    "reference": ("the factor, at the cluster reference and the row count", "coverage is too low"),
+    "matched": (
+        "the factor, without the degrees of freedom of the deciding clusters",
+        "coverage is too low",
+    ),
+    "arms": ("the smallest degrees of freedom over the arms", "coverage is too high"),
+    "half": ("half the reported degrees of freedom", "coverage is too high"),
+    "whole": ("the factor on the whole variance", ""),
+}
+#: The readings beside the reported one, by law and estimate: ``True`` for a control.
+_CAR_BESIDE: dict[tuple[str, str], dict[str, bool]] = {
+    **{
+        (law, name): {"former": True, "plain": law != "site24"}
+        for law in _CAR_SITES
+        for name in _CAR_ESTIMATES
+    },
+}
+_CAR_BESIDE["site", "ate"] |= {"arms": True}
+_CAR_BESIDE["site", "att"] |= {"reference": True, "arms": False}
+_CAR_BESIDE["siteu", "ate"] |= {"arms": True, "half": True}
+_CAR_BESIDE["siteu", "att"] |= {"reference": True, "matched": True, "arms": True}
+_CAR_BESIDE["siteu", "ey1"] |= {"reference": True}
+_CAR_BESIDE["site24", "ate"] |= {"arms": True, "half": True}
+_CAR_BESIDE["site24", "att"] |= {"arms": True}
+_CAR_BESIDE["site24", "ey1"] |= {"whole": False}
+_CAR_BESIDE["site24", "ey0"] |= {"whole": False}
+_CAR_GATED = (
+    "coverage at least 0.935 over the attempts and at most 0.98 over the kept fits; the 99% interval of "
+    "the root-mean-square SE ratio inside 0.93 to 1.07; the label exact in every fit; at most 1.5% of "
+    "the attempts lost"
+)
+_CAR_FLOOR = "coverage at least 0.935 at cluster counts under 2 and in 2 to 3, and a width that does not jump at 2"
+
+
+def _car_required(law: str, reading: str, control: bool) -> str:
+    if reading != "shipped":
+        return f"control: {_CAR_READINGS[reading][1]}" if control else _DIAGNOSTIC_REQUIRED
+    if law == "drtmle14":
+        return _DIAGNOSTIC_REQUIRED
+    return f"{_CAR_GATED}; {_CAR_FLOOR}" if law in _CAR_SITES else _CAR_GATED
+
+
+#: ``projection-thin-cells`` (X319): projection intervals that a few rows or clusters decide. The laws,
+#: cells and gates are those of ``tests/studies/projection_thin_cells.py``, restated here;
+#: ``tests/unit/test_method_evidence.py`` checks that every published cell has a description.
+_PTC_SLUG = "projection-thin-cells"
+PROPERTIES["thin_projection_calibration"] = (
+    "the intervals and joint tests of projection coefficients stay calibrated where a few rows or "
+    "clusters decide them: narrow coverage, SE-ratio and rejection bands, the same fits without the "
+    "leverage correction as the control, and dense estimates that stay as wide as before"
+)
+IMPLEMENTATIONS["cleverly-projection-thin-cells"] = (
+    "`cleverly` projections of `TMLE`, `LTMLE` and `BlipProjection`, one five-fold split (the hazard "
+    "models in sample)"
+)
+_PTC_FAMILIES = {
+    "difference": "difference projection",
+    "msm": "working model of the arm means on A, V and A V",
+    "ltmle": "`LTMLE(msm=)` on duration and V",
+    "blip": "`BlipProjection`",
+}
+_PTC_FIVE = "200 clusters of 10, 44 thin rows in five clusters"
+_PTC_EIGHT = "200 clusters of 10, eight thin clusters"
+_PTC_LAWS = {
+    "rows_binary": "difference projection of a binary outcome, 30 thin rows",
+    "rows_difference": "difference projection, 30 thin rows",
+    "rows_msm": f"{_PTC_FAMILIES['msm']}, 40 thin rows",
+    "rows_ltmle": f"{_PTC_FAMILIES['ltmle']}, 60 thin rows",
+    "rows_hazard": "hazard `LTMLE(msm=)`, 60 thin rows",
+    "rows_competing": "hazard `LTMLE(msm=)` with two causes, 60 thin rows",
+    "rows_blip": "`BlipProjection`, 40 thin rows for each feature",
+    "blip_censored": "`BlipProjection` with 15% censored, 48 thin rows for each feature",
+    "packed": f"difference projection, {_PTC_FIVE}",
+    "packed_weighted": f"difference projection with lognormal weights, {_PTC_EIGHT}",
+    "packed_ratio": "log-ratio projection of a binary outcome, 200 clusters of 10, six thin clusters",
+    "packed_msm": f"{_PTC_FAMILIES['msm']}, {_PTC_FIVE}",
+    "packed_ltmle": f"{_PTC_FAMILIES['ltmle']}, {_PTC_EIGHT}",
+    "packed_blip": f"`BlipProjection`, {_PTC_FIVE} for each feature",
+}
+_PTC_LAWS = {name: f"{words}, n = 2,000" for name, words in _PTC_LAWS.items()}
+STUDY_SCENARIOS.update({(_PTC_SLUG, law): words for law, words in _PTC_LAWS.items()})
+_PTC_CELLS = {
+    **_PTC_LAWS,
+    "packed_joint": "difference projection on six features, 200 clusters of 10, 44 thin rows in five "
+    "clusters for each of two features, n = 2,000",
+    "dense_joint": "difference projection on six features, 60 clusters of 20, no thin feature, n = 1,200",
+    **{
+        f"{size}_{family}": f"{words}, {clusters}"
+        for size, clusters in {
+            "dense50": "50 clusters of 24, no thin feature, n = 1,200",
+            "dense100": "100 clusters of 8, no thin feature, n = 800",
+        }.items()
+        for family, words in _PTC_FAMILIES.items()
+    },
+    "dense_hazard": "hazard `LTMLE(msm=)`, no thin feature, n = 2,000",
+    "labelled_rows": "difference projection, 12 thin rows, n = 2,000",
+    "labelled_clusters": "difference projection, 200 clusters of 10, 12 scattered thin rows, n = 2,000",
+    **{
+        f"in_sample_{family}_{count}": f"{_PTC_FAMILIES[family]}, nuisances fitted in sample, 200 "
+        f"clusters of 10, {count} scattered thin rows, n = 2,000"
+        for family in ("difference", "msm")
+        for count in (24, 40, 80, 200)
+    },
+    **{
+        f"estimated_g_{count}": f"difference projection with a `GLM` propensity, {count} thin rows, "
+        "n = 2,000"
+        for count in (24, 48)
+    },
+    **{
+        f"rows_ratio_{count}": f"log-ratio projection of a binary outcome, {count} thin rows, n = 2,000"
+        for count in (32, 60)
+    },
+    "rows_sdr": "`SDR(msm=)` on duration and V, 40 thin rows, n = 2,000",
+    "rows_logit": "logit working model of a binary outcome on A, V and A V, 40 thin rows, n = 2,000",
+    "regimen_gap": f"{_PTC_FAMILIES['ltmle']}, 12 thin rows, so a regimen can have no thin follower, "
+    "n = 2,000",
+}
+_PTC_TERMS = {
+    "one": "the intercept",
+    "a": "the coefficient of A",
+    "d": "the coefficient of duration",
+    "t": "the coefficient of the visit",
+    "X": "the coefficient of X",
+    "V": "the coefficient of V",
+    "a_V": "the coefficient of A V",
+    "d_V": "the coefficient of duration times V",
+    "curve": "the curve at V = 1 and X = 0.3",
+    "joint": "the joint test of every coefficient but the intercept",
+}
+_PTC_CAUSES = {
+    f"{term}_{cause}": f"{_PTC_TERMS[term]} for cause {cause}"
+    for cause in (1, 2)
+    for term in ("one", "V", "a_V")
+}
+_PTC_BLIPS = {
+    "one_1": "the intercept of the first blip",
+    "V_1": "the coefficient of V in the first blip",
+    "one_2": "the intercept of the second blip",
+    "R_2": "the coefficient of R in the second blip",
+}
+_PTC_READINGS = {
+    "corrected": "the reported interval",
+    "first_order": "the same fits without the leverage correction, at the reference of the whole fit",
+}
+_PTC_DENSE = {
+    "difference": ("one", "V", "X"),
+    "msm": ("one", "a", "V", "a_V"),
+    "ltmle": ("one", "d", "V", "d_V"),
+    "blip": ("one_1", "V_1", "one_2", "R_2"),
+}
+#: The gated estimates of each cell.
+_PTC_GATED: dict[str, tuple[str, ...]] = {
+    "rows_binary": ("V",),
+    "rows_difference": ("V", "curve"),
+    "rows_msm": ("V", "a_V"),
+    "rows_ltmle": ("V", "d_V"),
+    "rows_hazard": ("V", "a_V"),
+    "rows_competing": ("V_1", "a_V_1", "V_2", "a_V_2"),
+    "rows_blip": ("V_1", "R_2"),
+    "blip_censored": ("V_1", "R_2"),
+    "packed": ("V", "curve"),
+    "packed_joint": (),
+    "packed_weighted": ("V",),
+    "packed_ratio": ("V",),
+    "packed_msm": ("V", "a_V"),
+    "packed_ltmle": ("V", "d_V"),
+    "packed_blip": ("V_1", "R_2"),
+    "dense_joint": (),
+    **{
+        f"{size}_{name}": own
+        for size in ("dense50", "dense100")
+        for name, own in _PTC_DENSE.items()
+    },
+    "dense_hazard": ("one", "a", "t", "V", "a_V"),
+}
+_PTC_JOINT = ("rows_difference", "packed", "packed_joint", "dense_joint")
+_PTC_TWO = ("rows_competing", "rows_blip", "blip_censored", "packed_blip")
+_PTC_WIDTH = "the interval on average less than 0.5% wider than without the correction"
+_PTC_WITHHELD = (
+    "at most 1% of the attempts withheld or refused for a reason the study does not name"
+)
+
+
+def _ptc_widths(cell: str) -> tuple[str, ...]:
+    if cell not in _PTC_GATED or cell == "dense_joint":
+        return ()
+    if cell.startswith("dense"):
+        return _PTC_GATED[cell]
+    return ("one_1", "one_2") if cell in _PTC_TWO else ("one",)
+
+
+def _ptc_estimates(cell: str) -> tuple[str, ...]:
+    if cell in _PTC_GATED:
+        joint = ("joint",) if cell in _PTC_JOINT else ()
+        return tuple(dict.fromkeys((*_PTC_GATED[cell], *_ptc_widths(cell), *joint)))
+    if "msm" in cell or cell == "rows_logit":
+        return ("V", "a_V")
+    return ("V", "d_V") if cell in ("rows_sdr", "regimen_gap") else ("V",)
+
+
+def _ptc_words(cell: str, estimate: str) -> str:
+    if cell == "rows_competing":
+        return _PTC_CAUSES[estimate]
+    return _PTC_BLIPS[estimate] if "blip" in cell else _PTC_TERMS[estimate]
+
+
+def _ptc_band(cell: str) -> str:
+    if cell == "packed_ratio":
+        return "at least 0.94"
+    return "inside 0.935 to 0.965" if cell.startswith("dense") else "inside 0.94 to 0.97"
+
+
+def _ptc_required(cell: str, estimate: str, reading: str) -> str:
+    gated, packed = estimate in _PTC_GATED.get(cell, ()), cell.startswith("packed")
+    if reading == "first_order":
+        if estimate == "joint" and cell != "rows_difference":
+            return "control: the rejection rate fails the band 0.03 to 0.06, its lower limit above 0.05"
+        if gated and packed:
+            return f"control: coverage not {_ptc_band(cell)}, its upper limit below 0.95"
+        return _DIAGNOSTIC_REQUIRED
+    rules = []
+    if estimate == "joint":
+        rules = ["the rejection rate of the true coefficients inside 0.03 to 0.06", _PTC_WITHHELD]
+    elif gated:
+        rules = [
+            f"coverage {_ptc_band(cell)}",
+            "the 99% interval of the root-mean-square SE ratio inside 0.93 to 1.07",
+            _PTC_WITHHELD,
+        ]
+    if estimate in _ptc_widths(cell):
+        rules.append(_PTC_WIDTH)
+    return "; ".join(rules) or _DIAGNOSTIC_REQUIRED
+
+
+STUDY_CELLS.update(
+    {
+        (_CAR_SLUG, "clustered_arm_calibration", f"{law}__{name}__{reading}"): (
+            f"{words}; {_CAR_ESTIMATES[name]}: {_CAR_READINGS[reading][0]}",
+            _car_required(law, reading, control),
+        )
+        for law, words in _CAR_LAWS.items()
+        for name in _CAR_ESTIMATES
+        if name != "att" or law not in ("fold15", "drtmle14")
+        for reading, control in {"shipped": False, **_CAR_BESIDE.get((law, name), {})}.items()
+    }
+)
+
+STUDY_CELLS.update(
+    {
+        (_PTC_SLUG, "thin_projection_calibration", f"{cell}__{estimate}__{reading}"): (
+            f"{words}; {_ptc_words(cell, estimate)}: {_PTC_READINGS[reading]}",
+            _ptc_required(cell, estimate, reading),
+        )
+        for cell, words in _PTC_CELLS.items()
+        for reading in _PTC_READINGS
+        for estimate in _ptc_estimates(cell)
+    }
+)
+STUDY_ESTIMANDS.update(
+    {
+        (_PTC_SLUG, name): words
+        for name, words in {
+            "V": _PTC_TERMS["V"],
+            "a_V": _PTC_TERMS["a_V"],
+            "d_V": _PTC_TERMS["d_V"],
+            "V_1": "the coefficient of V for the first cause or in the first blip",
+            "a_V_1": _PTC_CAUSES["a_V_1"],
+            "V_2": _PTC_CAUSES["V_2"],
+            "a_V_2": _PTC_CAUSES["a_V_2"],
+            "R_2": _PTC_BLIPS["R_2"],
+        }.items()
+    }
+)

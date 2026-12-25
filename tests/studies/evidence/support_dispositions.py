@@ -117,6 +117,7 @@ T_REFERENCE_SLUGS = frozenset(
         "few-cluster-cross-fitted-ltmle",
         "replicate-weight-tmle",
         "replicate-weight-ltmle",
+        "clustered-arm-reference",
     }
 )
 #: The positive Wald calibration cells, by study, that read a t reference in a study whose other
@@ -124,7 +125,8 @@ T_REFERENCE_SLUGS = frozenset(
 #: law fold-evaluated, so its interval takes ``J - V`` (190 at 200 clusters in 10 folds) at any
 #: cluster count; ``longitudinal-sdr`` takes ``J - 2`` below 40 clusters, at 20 but not at 200.
 #: ``snmm-clustered-thin`` reads a t in every fit of its gated thin cells, and in most fits of three
-#: estimates of ``dense40`` (``references.csv``).
+#: estimates of ``dense40`` (``references.csv``). ``projection-thin-cells`` reads one in most fits of
+#: these gated thin targets (``counts.csv``).
 T_REFERENCE_CELLS: Mapping[str, frozenset[str]] = {
     "learned-rule-compositions": frozenset(
         {"interval_calibration/clustered__declared", "interval_calibration/clustered_few__declared"}
@@ -141,6 +143,26 @@ T_REFERENCE_CELLS: Mapping[str, frozenset[str]] = {
         }.items()
         for estimate in estimates
     ),
+    "projection-thin-cells": frozenset(
+        f"thin_projection_calibration/{cell}__{target}__corrected"
+        for cell, targets in {
+            "rows_binary": ("V",),
+            "rows_difference": ("V", "curve"),
+            "rows_msm": ("V", "a_V"),
+            "rows_ltmle": ("d_V",),
+            "rows_hazard": ("V",),
+            "rows_competing": ("V_1", "V_2"),
+            "rows_blip": ("V_1", "R_2"),
+            "blip_censored": ("V_1", "R_2"),
+            "packed": ("V", "curve"),
+            "packed_weighted": ("V",),
+            "packed_ratio": ("V",),
+            "packed_msm": ("V", "a_V"),
+            "packed_ltmle": ("V", "d_V"),
+            "packed_blip": ("V_1", "R_2"),
+        }.items()
+        for target in targets
+    ),
 }
 #: The property families whose positive cell is the coverage of a Wald interval.
 _WALD_CALIBRATION_FAMILIES = frozenset(
@@ -149,6 +171,8 @@ _WALD_CALIBRATION_FAMILIES = frozenset(
         "clustered_calibration",
         "replicate_variance",
         "clustered_thin_calibration",
+        "clustered_arm_calibration",
+        "thin_projection_calibration",
     }
 )
 
@@ -1433,16 +1457,6 @@ _X94_STACK: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], 
 #: its label with the measured numbers as a stated limit.
 _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     (
-        "clustered-unequal-cvtmle",
-        "property",
-        "clustered_inference/cluster_robust_fold_evaluated_cluster_covariate",
-        "T10.fold_evaluated",
-        ("wald_t",),
-        LIMIT,
-        "X313-few-cluster-width: the fold-evaluated t interval with a cluster covariate is conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio 1.0184 to 1.0786",
-        "",
-    ),
-    (
         "canonical-stratified-drtmle",
         "paired",
         "stratified_both_correct/ate[V=2]",
@@ -1566,7 +1580,8 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
 )
 
 #: The cells of ``clustered-site-composition`` where a tenth of the clusters respond (X238): each
-#: is a stated limit of the row that covers its design (Eric, 2026-12-22).
+#: is a stated limit of the row that covers its design (Eric, 2026-12-22). The last two turned red later,
+#: in the rerun with the clustered arm rule (X313), and fall under the same stated limits.
 _X238: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = tuple(
     (
         "clustered-site-composition",
@@ -1584,7 +1599,25 @@ _X238: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] 
         ("in_sample-ey1__rare_unequal__j52", "T11.in_sample"),
         ("stacked-ate__rare_unequal__j26", "T11.stacked"),
         ("stacked-ey1__rare_unequal__j26", "T11.stacked"),
+        ("in_sample-ey1__rare_equal__j26", "T11.in_sample"),
+        ("stacked-ey1__rare_equal__j26", "T11.stacked"),
     )
+)
+
+#: The one red cell of ``clustered-arm-reference`` (X313): the ATT of cross-fitted fits at 24 clusters
+#: treated as wholes. No row licenses such a fit, so it is experimental already. The row named is the
+#: one that covers a clustered stacked fit at a design a registered study measured.
+_X313: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
+    (
+        "clustered-arm-reference",
+        "property",
+        "clustered_arm_calibration/site24__att__shipped",
+        "T11.stacked",
+        ("wald_t",),
+        EXPERIMENTAL,
+        "",
+        "",
+    ),
 )
 
 #: The committed decisions, one per positive red row.
@@ -1600,6 +1633,7 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_X94_STACK,
         *_X151_F5,
         *_X238,
+        *_X313,
     )
 }
 
@@ -1658,6 +1692,12 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
         if key.slug == "point-shift-learned-density"
     },
     **{
+        key: "the cell is the ATT of a clustered fit, an estimand outside the configuration of the "
+        "row: the row holds the arm means and their contrasts, and a clustered ATT matches no row"
+        for key in DISPOSITIONS
+        if key.slug == "clustered-arm-reference"
+    },
+    **{
         key: "the cell measures a hypothesis test, and the label has no test kind; the row's "
         "coverage cells carry its interval limit"
         for key, entry in DISPOSITIONS.items()
@@ -1667,6 +1707,7 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
 
 #: The studies that name the rows where the red row's own study is exempt from the support rows.
 ROW_STUDY: Mapping[str, tuple[str, ...]] = {
+    "clustered-arm-reference": ("clustered-few-cluster-tmle",),
     "clustered-site-composition": ("clustered-few-cluster-tmle",),
     "learned-rule-cvtmle-boundary": ("learned-rule-cvtmle",),
 }

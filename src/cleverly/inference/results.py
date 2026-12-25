@@ -21,7 +21,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 from .._inference_status import (
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
+    FEW_DECIDING_UNITS_STATUS,
     PARAMETER_STATUSES,
+    SPARSE_ARM_STATUS,
     UNMEASURED_ESTIMAND_STATUS,
     InferenceStatus,
     cluster_interval_floor,
@@ -35,6 +37,7 @@ from .._support import (
     TargetInterval,
     before_target_check,
     combine_support,
+    experimental_for,
     interval_floor,
     joint_ratios,
     point_contrast_gap,
@@ -75,13 +78,16 @@ from .influence import (
     ParameterEstimate,
     Scale,
     _median_adjusted_variance,
+    derived_deciding,
     fewest_sampled_clusters,
     make_estimate,
     median_estimates,
     minimum_reference_df,
     same_centring,
+    scaled_leverage,
     shared_leverage,
     spread_name,
+    status_before,
     supplies_inference,
     with_components,
     with_leverage,
@@ -901,6 +907,48 @@ DerivedReference = Callable[
 ]
 
 
+def _decided(
+    inputs: Sequence[ParameterEstimate],
+    slopes: Sequence[float],
+    status: InferenceStatus,
+    support: Support,
+) -> tuple[InferenceStatus, float | None, dict[str, Any], Support]:
+    """The status, ``reference_df``, deciding fields and support of a function of ``inputs``.
+
+    Projection coefficients give the function the units that decide *it*
+    (:func:`~cleverly.inference.influence.derived_deciding`).  Any other inputs give it the
+    smallest degrees of freedom among them.
+    """
+    lowered = [item.deciding_df for item in inputs if item.deciding_df is not None]
+    fields: dict[str, Any] = {"deciding_df": min(lowered)} if lowered else {}
+    own = derived_deciding(inputs, slopes) if supplies_inference(status) else None
+    if own is None:
+        return status, minimum_reference_df(inputs), fields, support
+    if own.withheld is not None:
+        return own.withheld, None, {**own.fields, "design_status": status}, support
+    if own.note is not None:
+        status = precedent_status((status, SPARSE_ARM_STATUS))
+        support = experimental_for(support, own.note)
+    return status, own.reference_df, own.fields, support
+
+
+def _status_before_deciding(
+    estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str]
+) -> InferenceStatus:
+    """The status of a function of ``chosen``, before the units that decide it are counted.
+
+    A projection coefficient that too few units decide is withheld, but a combination of it can
+    rest on many: two levels coded against a thin reference level have a dense difference.  So
+    that status is read again for the combination (:func:`derived_deciding`), and here each
+    withheld input gives the status it had before.
+    """
+    status = inference_status(estimates, chosen)
+    inputs = [estimates[key] for key in chosen]
+    if status != FEW_DECIDING_UNITS_STATUS or not all(item.deciding for item in inputs):
+        return status
+    return precedent_status(item.design_status or item.inference for item in inputs)
+
+
 def smooth_contrast(
     estimates: Mapping[str, ParameterEstimate],
     function: Callable[[FloatArray], float],
@@ -965,7 +1013,9 @@ def smooth_contrast(
     combined (:func:`~cleverly._support.before_target_check`).
     ``reference_of`` replaces the smallest degrees of freedom of the inputs by the derived
     estimate's own (:data:`DerivedReference`).  It is read only when the status of the inputs
-    supplies inference.
+    supplies inference.  A function of projection coefficients needs none: it reads the units
+    that decide it from the records its inputs carry
+    (:func:`~cleverly.inference.influence.derived_deciding`).
 
     Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
     clusters than rows.
@@ -973,7 +1023,7 @@ def smooth_contrast(
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
     rule = covariance_rule(estimates, chosen, cluster=cluster)
-    status, floors = derived_floor(estimates, chosen, inference_status(estimates, chosen))
+    status, floors = derived_floor(estimates, chosen, _status_before_deciding(estimates, chosen))
     policy = shared_policy(estimates, chosen) if rule == "policy_weighted" else None
     node = shared_node(estimates, chosen)
     jackknife = shared_jackknife(estimates, chosen)
@@ -1000,15 +1050,19 @@ def smooth_contrast(
         gradient=gradient,
     )
     log_psi: float | None = None
+    # The slope of the inference scale in the function's value, which the arms' gradients follow.
+    outer = 1.0
     if scale == "ratio":
         if not (np.isfinite(value) and value > 0.0):
             raise ValueError(f"a ratio-scale contrast needs a positive value; got {value:.6g}")
         log_psi = float(np.log(value))
         # The same arithmetic as ``Transform.log()`` below, so the two routes agree bit for
         # bit.
-        curve = (1.0 / value) * curve
+        outer = 1.0 / value
+        curve = outer * curve
     if transform is not None:
-        curve = _transform_slope(value, transform) * curve
+        outer = _transform_slope(value, transform)
+        curve = outer * curve
     carried: dict[str, Any] = {}
     if stacked:
         curve, carried = _split_stack(curve, policy, node, jackknife, refit, n_terms)
@@ -1021,7 +1075,19 @@ def smooth_contrast(
     support = point_contrast_gap(support, parents, custom=True)
     inputs = [estimates[key] for key in chosen]
     slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
-    reference_df = minimum_reference_df(inputs)
+    status, reference_df, decided, support = _decided(
+        inputs, [float(slope) for slope in slopes], status, support
+    )
+    # What a curve's mean holds by construction maps as the curve does, so the derived score is
+    # still what the fits left unsolved.
+    offset = sum(
+        float(slope) * _reported_slope(item) * item.score_offset
+        for slope, item in zip(slopes, inputs, strict=True)
+    )
+    if log_psi is not None:
+        offset /= value
+    if transform is not None:
+        offset *= _transform_slope(value, transform)
     if reference_of is not None and supplies_inference(status):
         withheld, reference_df = reference_of([float(slope) for slope in slopes], curve)
         status = withheld or status
@@ -1050,13 +1116,24 @@ def smooth_contrast(
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
     estimate = with_leverage(
-        replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters(inputs)),
-        shared_leverage(
-            inputs,
-            [
-                float(slope) * _reported_slope(item)
-                for slope, item in zip(slopes, inputs, strict=True)
-            ],
+        replace(
+            estimate,
+            **floors,
+            **decided,
+            sampled_clusters=fewest_sampled_clusters(inputs),
+            score_offset=offset,
+        ),
+        scaled_leverage(
+            shared_leverage(
+                inputs,
+                [
+                    float(slope) * _reported_slope(item)
+                    for slope, item in zip(slopes, inputs, strict=True)
+                ],
+                cluster=cluster,
+            ),
+            outer,
+            float(estimate.variance),
         ),
     )
     if transform is not None:
@@ -1120,7 +1197,7 @@ def _difference_of_means(
     if (
         estimate.scale != "difference"
         or estimate.n_clusters < estimate.n
-        or estimate.reference_df is not None
+        or estimate.stamped_df is not None
         or len(inputs) != 2
         or any(part.bounds != (0.0, 1.0) or part.scale != "level" for part in inputs)
     ):
@@ -1272,11 +1349,16 @@ def transform_estimate(
         else slope**2 * estimate.switched.predictable_variance,
     )
     return replace(
-        with_leverage(mapped, estimate.leverage),
+        with_leverage(mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))),
         transform=transform,
+        score_offset=slope * estimate.score_offset,
         # The slope is one constant, so the variance ratio is the source estimate's.
         propensity_calibration=estimate.propensity_calibration,
         sampled_clusters=estimate.sampled_clusters,
+        deciding=estimate.deciding,
+        deciding_df=estimate.deciding_df,
+        design_df=estimate.design_df,
+        design_status=estimate.design_status,
     )
 
 
@@ -1297,14 +1379,37 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
     status and support record, the precedent of the draws, so its draws carry one record
     and :func:`median_derived` can combine them.
     """
+    before = status_before(draw, reported.inference)
+    if reported.inference == FEW_DECIDING_UNITS_STATUS and before and reported.design_status:
+        # The sparse-arm label reaches the report after the median, and not the draws.
+        before = precedent_status([before, reported.design_status])
     if draw.inference == reported.inference:
-        return draw
+        return draw if before == draw.design_status else replace(draw, design_status=before)
     return replace(
         draw,
         inference=reported.inference,
+        design_status=before,
         reference_df=draw.reference_df if supplies_inference(reported.inference) else None,
+        deciding_df=draw.deciding_df if supplies_inference(reported.inference) else None,
         support=reported.support,
     )
+
+
+def _with_fewest_rows_support(results: Sequence[ParameterEstimate]) -> list[ParameterEstimate]:
+    """Every draw's result with the support of the draw in which the fewest rows decide it.
+
+    The draws of one fit share their configuration, so their supports differ only in the count
+    of deciding rows, which a function of projection coefficients reads in each draw.  The
+    median reads the reference of the draw with the fewest units, and its label follows.
+    """
+    counted = [result for result in results if result.deciding and result.supplies_inference]
+    if not counted:
+        return list(results)
+    fewest = min(counted, key=lambda item: min(part.row_count for part in item.deciding))
+    return [
+        replace(result, support=fewest.support) if result.supplies_inference else result
+        for result in results
+    ]
 
 
 def median_derived(
@@ -1397,6 +1502,7 @@ def median_derived(
                 ) from error
         results = mapped
     name = results[0].name
+    results = _with_fewest_rows_support(results)
     stamped = with_precedent_status([{name: result} for result in results])
     return median_estimates(stamped)[name]
 
@@ -1863,7 +1969,7 @@ def ratio_contrast(
                 "counterfactual means"
             )
     rule = covariance_rule(estimates, chosen, cluster=cluster)
-    status, floors = derived_floor(estimates, chosen, inference_status(estimates, chosen))
+    status, floors = derived_floor(estimates, chosen, _status_before_deciding(estimates, chosen))
     policy = shared_policy(estimates, chosen) if rule == "policy_weighted" else None
     node = shared_node(estimates, chosen)
     jackknife = shared_jackknife(estimates, chosen)
@@ -1917,6 +2023,11 @@ def ratio_contrast(
         quantity="risk ratio" if kind == "rr" and not complement else None,
         arm_ratio=arm_ratio if arm_ratio == kind and not complement else None,
     )
+    # The log-ratio's gradient in each input's reported value.
+    sign = -1.0 if complement else 1.0
+    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
+    slopes[1] = -slopes[1]
+    status, reference_df, decided, support = _decided([top, bottom], slopes, status, support)
     estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
@@ -1931,22 +2042,27 @@ def ratio_contrast(
         partition=shared_partition(estimates, chosen, rule, cluster=cluster),
         centring=centring,
         inference=status,
-        reference_df=minimum_reference_df([estimates[key] for key in chosen]),
+        reference_df=reference_df,
         # Only the fitted point route can verify the selected arms and their procedure.
         support=point_contrast_gap(support, parents),
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
-    # The log-ratio's gradient in each input's reported value, which the arms' shares read.
-    sign = -1.0 if complement else 1.0
-    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
-    slopes[1] = -slopes[1]
     return with_leverage(
-        replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters([top, bottom])),
+        replace(
+            estimate,
+            **floors,
+            **decided,
+            score_offset=slopes[0] * _reported_slope(top) * top.score_offset
+            + slopes[1] * _reported_slope(bottom) * bottom.score_offset,
+            sampled_clusters=fewest_sampled_clusters([top, bottom]),
+        ),
         shared_leverage(
             [top, bottom],
             [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
+            total_variance=float(estimate.variance),
+            cluster=cluster,
         ),
     )
 
@@ -2201,10 +2317,17 @@ def derived_bootstrap(
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
     unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
+    withheld = (
+        any(item.withheld for item in kept) if derived is None else not derived.supplies_inference
+    )
     return replace(
         summary,
         n_failed_refits=bootstrap.n_failed,
-        diagnostic=any(item.diagnostic for item in kept),
+        # An input's own withheld interval does not decide that of a given derived estimate, but
+        # its boundary node does.
+        diagnostic=withheld
+        or any(item.diagnostic and (item.boundary_node or not item.withheld) for item in kept),
+        withheld=withheld,
         boundary_node=any(item.boundary_node for item in kept),
         below_floor=any(item.below_floor for item in kept) or unmeasured,
         cluster_floor=(
@@ -2499,7 +2622,7 @@ def attach_bootstrap(
         support = support_for(
             classification,
             estimate.inference,
-            estimate.reference_df,
+            estimate.stamped_df,
             kind=kind,
             shown_reasons=uncounted_arm_reasons([estimate.support]),
             estimand=name,
@@ -2525,7 +2648,8 @@ def attach_bootstrap(
             support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
         return replace(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
-            diagnostic=diagnostic or estimate.node is not None,
+            diagnostic=diagnostic or estimate.node is not None or not estimate.supplies_inference,
+            withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None,
             below_floor=below_floor or unmeasured,
             cluster_floor=(

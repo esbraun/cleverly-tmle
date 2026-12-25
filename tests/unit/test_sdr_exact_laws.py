@@ -43,7 +43,8 @@ from . import test_weighted_estimand_longitudinal as weighted_tests
 
 # The exact grid laws have recorded point masses at every dose, which R-b4 of X40 refuses;
 # the fixture turns that refusal off and leaves the ratio code as shipped.
-pytestmark = pytest.mark.usefixtures("exact_grid_law")
+# The checks of a working model read the first-order curve.
+pytestmark = pytest.mark.usefixtures("exact_grid_law", "first_order_projections")
 
 #: The window every comparison below is held to.  The LTMLE modules hold the same laws to
 #: between ``1e-14`` and ``1e-10``; SDR adds one residual sum per node and no solve.

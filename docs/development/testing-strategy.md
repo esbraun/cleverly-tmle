@@ -77,7 +77,7 @@ chosen from the committed `properties.csv`:
 | --- | --- |
 | every gated cell at its family's floor and one ladder count under it | these cells decide the published floor |
 | every red cell at or above its family's floor | a red cell there is owned, accounted and reported, so a wrong one changes a claim; a red cell further under the floor is sampled by the stride |
-| every seventh remaining group, in the grid's order | a defect in shared code also reaches cells far from the floor; the module docstring explains why seven |
+| one remaining group in every few, in the grid's order: one in seven for `few-cluster-arm-means` | a defect in shared code also reaches cells far from the floor; `VERIFICATION_BUDGETS` gives each study's stride and the reason for it |
 
 A study without a published floor, such as `omitted-variable-bound-plugin-se`, has no window. Its
 subset is every red cell and the stride.

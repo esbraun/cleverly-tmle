@@ -348,7 +348,13 @@ class TestTwentyClustersKeepTheLongitudinalInterval:
         if kind == "competing risks":
             assert "std_err" in control_result.incidence_total().columns
         assert STATUS_RECORDS[FEW].shown_reason not in control_result.summary()
-        assert {e.reference_df for e in control_result.estimates.values()} == {None}
+        dfs = {e.reference_df for e in control_result.estimates.values()}
+        if kind == "msm":
+            # Fewer clusters decide a coefficient of the working model than the fit holds.
+            assert all(df is None or df < FEW_CLUSTER_THRESHOLD - 1 for df in dfs)
+            assert {e.design_df for e in control_result.estimates.values()} == {None}
+        else:
+            assert dfs == {None}
 
     def test_the_default_bands_are_built_at_forty_clusters(self) -> None:
         result = fit_end_of_study(FEW_CLUSTER_THRESHOLD, simultaneous=True)

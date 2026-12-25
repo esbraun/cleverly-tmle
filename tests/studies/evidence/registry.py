@@ -799,6 +799,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.case_control_known_prevalence_small import (
         STUDY as CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
     )
+    from tests.studies.clustered_arm_reference import STUDY as CLUSTERED_ARM_REFERENCE
     from tests.studies.clustered_crossfit_ltmle import STUDY as CLUSTERED_CROSSFIT_LTMLE
     from tests.studies.clustered_few_cluster_tmle import STUDY as CLUSTERED_FEW_CLUSTER_TMLE
     from tests.studies.clustered_in_sample_tmle import STUDY as CLUSTERED_IN_SAMPLE_TMLE
@@ -913,6 +914,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.projection_compositions import STUDY as PROJECTION_COMPOSITIONS
     from tests.studies.projection_evidence import STUDY as PROJECTION_EVIDENCE
     from tests.studies.projection_methods import STUDY as PROJECTION_METHODS
+    from tests.studies.projection_thin_cells import STUDY as PROJECTION_THIN_CELLS
     from tests.studies.refuter_calibration_band import STUDY as REFUTER_CALIBRATION_BAND
     from tests.studies.refuter_calibration_continuous_survival import (
         STUDY as REFUTER_CALIBRATION_CONTINUOUS_SURVIVAL,
@@ -1018,6 +1020,7 @@ def registered() -> tuple[StudyRecord, ...]:
         PROJECTION_COMPOSITIONS,
         PROJECTION_EVIDENCE,
         PROJECTION_METHODS,
+        PROJECTION_THIN_CELLS,
         EP_CATE,
         EP_CRR,
         EP_OUTCOME_TYPES,
@@ -1147,6 +1150,7 @@ def registered() -> tuple[StudyRecord, ...]:
         STRUCTURAL_NESTED_MEAN,
         SNMM_NEAR_FLOOR,
         SNMM_CLUSTERED_THIN,
+        CLUSTERED_ARM_REFERENCE,
         BLIP_PROJECTION,
         BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,

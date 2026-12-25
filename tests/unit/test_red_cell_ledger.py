@@ -177,11 +177,20 @@ TWO_PHASE_EXCEPTIONS = {
     for route in ("booster", "declared", "parametric")
 }
 OWNED_EXCEPTIONS |= TWO_PHASE_EXCEPTIONS
+#: The one accepted row whose interval is short: declared red before its run, with an owner.
+SHORT_EXCEPTIONS = {
+    RedKey(
+        "clustered-arm-reference",
+        "property",
+        "clustered_arm_calibration/site24__att__shipped",
+    ): "X313-one-cluster-arm"
+}
 #: Each exception and the dated written decision of the project owner that granted it.
 EXCEPTION_DECISIONS = {
     ACCEPTED_KEY: "2026-11-10",
     **dict.fromkeys(OWNED_EXCEPTIONS, "2026-12-22"),
     **dict.fromkeys(TWO_PHASE_EXCEPTIONS, "2026-12-23"),
+    **dict.fromkeys(SHORT_EXCEPTIONS, "2026-12-24"),
 }
 
 
@@ -196,6 +205,7 @@ def test_the_selective_row_is_unowned_and_the_green_stratified_row_is_released()
     assert ACCEPTED_KEY not in OWNERS
     assert OWNED_EXCEPTION_KEY not in OWNERS
     assert {key: OWNERS.get(key) for key in OWNED_EXCEPTIONS} == OWNED_EXCEPTIONS
+    assert {key: OWNERS.get(key) for key in SHORT_EXCEPTIONS} == SHORT_EXCEPTIONS
 
 
 def test_the_owned_exceptions_admit_only_over_wide_rows(rows: list[RedRow]) -> None:

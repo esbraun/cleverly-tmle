@@ -24,6 +24,9 @@ from .. import discrete_law_blip as laws
 from ._source_mutation import mutate
 from .test_blip_projection_exact import EXACT, TREATMENT, _weight, curves, fit, reported, truth
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 COLUMNS: dict[str, Any] = {
     "outcome": "Y",
     "treatment": ["A1", "A2"],

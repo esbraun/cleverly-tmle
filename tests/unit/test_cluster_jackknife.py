@@ -689,7 +689,7 @@ class TestTheMeasuredRefusal:
         text = str(error.value)
         assert error.value.refusal.reason == RefusalReason.INFERENCE_GAP
         assert "few-cluster-floor-tmle" in text and "-0.03" in text
-        assert "-0.034 to -0.039" in text and "-0.11" in text
+        assert "-0.164 to -0.170" in text and "-0.076 to -0.078" in text
         assert error.value.refusal.roadmap == "F28"
 
     def test_stacked_tmle_takes_the_option_from_ten_clusters(self) -> None:

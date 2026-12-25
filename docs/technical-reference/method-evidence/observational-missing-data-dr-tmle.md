@@ -6,6 +6,13 @@ verdict turns red when the committed rows are rescaled by them, so the result st
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [few-row
+correction](../inference.md#leverage-of-a-projection-coefficient) of the working-model
+coefficients (X319). A paired probe of the committed draws at both versions (200 intervals) moves
+the median standard error of a cell by at most 0.4 percent, moves no point estimate and changes
+the coverage of no interval. Rescaling the committed standard error ratios by that shift leaves
+every verdict as it is, so the result stands.
+
 This study tests the composite-indicator construction for an observational missing outcome
 and a missing treatment. The [contract](../dr-tmle/theorem.md#observational-missing-data-the-composite-indicator)
 gives the construction and its conditions. For arm $a$ the fit targets

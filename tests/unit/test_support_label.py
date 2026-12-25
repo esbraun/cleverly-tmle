@@ -813,15 +813,16 @@ class TestAContinuousDoseMSMLicensesTheInterval:
     binary-arm twin (row T17) pins that the dose fit resolves to the dose rows, not to T17."""
 
     @staticmethod
-    def _fit(link: str, *, dose: bool) -> Any:
+    def _fit(link: str, *, dose: bool, dense: bool = True) -> Any:
+        """A stratified fit. ``dense`` gives each coefficient 40 rows or more that decide it."""
         from cleverly import CausalStudy, MSMProjection, PointTreatment
         from cleverly.msm import MSM
 
         rng = np.random.default_rng(158)
-        n = 400
+        n, pull = (2_000, 0.2) if dense else (400, 1.0)
         v = rng.integers(0, 3, n)
         w = rng.normal(size=n)
-        a = 0.5 * w - 0.4 * v + rng.normal(size=n)
+        a = pull * (0.5 * w - 0.4 * v) + rng.normal(size=n)
         if not dose:
             a = (a > 0).astype(float)
         eta = 0.2 + 0.4 * a + 0.3 * w - 0.2 * v
@@ -872,15 +873,17 @@ class TestAContinuousDoseMSMLicensesTheInterval:
 
     def test_the_shipped_binary_arm_twin_takes_the_sparse_arm_label(self) -> None:
         """The shipped fit of the twin above: its arms sit under the in-sample floor, so the MSM
-        composition reads ``sparse_arm_plugin`` with the uncorrected-arm reason (I10)."""
+        composition reads ``sparse_arm_plugin`` with the count of the arms (I10). The curve of a
+        coefficient carries the leverage correction, so the reason does not say it is missing."""
         from cleverly._inference_status import SPARSE_ARM_STATUS
         from cleverly.estimators._arm_leverage import UNCORRECTED_ARM_REASON
 
-        result = self._fit("identity", dose=False)
+        result = self._fit("identity", dose=False, dense=False)
         assert len(result) > 0
         for name in result:
             assert result[name].inference == SPARSE_ARM_STATUS, name
-            assert UNCORRECTED_ARM_REASON in result[name].support.reason, name
+            assert "weighted by w / g" in result[name].support.reason, name
+            assert UNCORRECTED_ARM_REASON not in result[name].support.reason, name
 
 
 def test_binary_submodel_alpha_changes_interval_and_support() -> None:

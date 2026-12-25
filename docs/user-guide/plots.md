@@ -82,7 +82,10 @@ assessment reads.
 ## Read the notes before you publish
 
 The figure shows no caveats; `notes(fig)` returns them. They say what a reader of that fit needs,
-such as why an interval is missing or which numbers only describe the data. They also say when the
+such as why an interval is missing or which numbers only describe the data. An estimate without an
+interval is drawn as a hollow point.
+
+The notes also say when the
 estimate or its band is *experimental*: no simulation study covers a fit like it, the study of such
 a fit did not measure this estimate, or a condition such as too few clusters applies. Include the
 [outcome assumption](inference.md#when-rare-outcomes-are-missing) with a point TMLE estimate when

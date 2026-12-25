@@ -1,5 +1,11 @@
 # Longitudinal inverse-weight calibration
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates two readings of a longitudinal `LTMLE` or IPSI fit. The first is the
 inverse-weight calibration members of `result.diagnostics.nuisance_models()` over time: each
 node's treatment, censoring and competing factor on the rows its weight divides, a stochastic

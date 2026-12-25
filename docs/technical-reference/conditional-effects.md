@@ -12,7 +12,7 @@ a declared grid, and a Wald test of the non-constant terms all carry intervals.
 | output | interval | why |
 | --- | --- | --- |
 | projection coefficients on either scale, with or without missing outcomes | Wald, with the joint covariance | a pathwise-differentiable parameter of fixed dimension whose remainder is a product of nuisance errors |
-| heterogeneity test | joint Wald chi-square, df the number of non-constant terms; below 40 clusters, the Hotelling $F$ reference | a fixed-dimension stack of the coefficients |
+| heterogeneity test | joint Wald test of the non-constant terms, read against the law of the statistic with an estimated covariance ([joint test](inference.md#joint-test-of-projection-coefficients)) | a fixed-dimension stack of the coefficients |
 | curve $\varphi(v)^\top\beta$ at declared points; band over a declared finite grid | pointwise Wald; multiplier band | linear in $\beta$; the shipped multiplier band over a fixed finite set |
 | risk difference and calibration of a fixed external score, and the paired risk difference of two (`assess_score`, `compare=`), on either scale | Wald, from one TMLE fit | the efficient influence curve of the risk at a fixed function, and its difference for two; the calibration is a projection onto $(1, s(V))$ |
 | the conditional effect itself, with no basis (`model=None`), by `method="ep"` | none: `predict(interval=True)` refuses | not pathwise differentiable; the EP learner's theorems give rates, not a limit law |
@@ -214,14 +214,36 @@ with 1,000 draws on the `T49`, `T50`, `T49.clustered` and `T49.repeats` keys, ea
 pointwise control whose joint coverage fell below 0.95. That band reads `supported` on those four
 keys, and any other multiplier kind, draw count or key reads `experimental`.
 
-`heterogeneity_test()` tests $\beta_j = 0$ for every term except the intercept, a Wald
-chi-square on as many degrees of freedom $q$. A clustered fit below 40 effective clusters, whose
-coefficients read $t$ on $\nu$ degrees of freedom ($J - 2$ at equal cluster masses,
-[the effective number of clusters](inference.md#the-effective-number-of-clusters)), reads the statistic $T$ by the
-Hotelling law instead: $T(\nu - q + 1)/(\nu q)$ against $F(q, \nu - q + 1)$, the square of
-that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused, and so is a
-joint covariance of rank below $q$, as when the outcome is constant within each arm. The test is
-of the absence of variation along the basis, not the absence of heterogeneity.
+`heterogeneity_test()` tests $\beta_j = 0$ for every term except the intercept, with the Wald
+statistic $T$ of the $q$ tested terms. The reference allows for the estimated covariance, so a
+fit whose test rests on few rows or clusters gets a larger p-value than the chi-square gives
+([joint test](inference.md#joint-test-of-projection-coefficients)). A large fit on rows, where no
+row holds much of the variance, reads the chi-square itself, and a test of one term returns that
+coefficient's own p-value.
+
+A clustered fit below 40 effective clusters has $\nu$ degrees of
+freedom ($J - 2$ at equal cluster masses,
+[the effective number of clusters](inference.md#the-effective-number-of-clusters)). Its p-value is
+at least that of the Hotelling law, $T(\nu - q + 1)/(\nu q)$ against $F(q, \nu - q + 1)$. A basis
+with $q > \nu$ has no such reference and is refused there. A joint covariance of rank below $q$, as when the outcome
+is constant within each arm, is refused on every fit, and so is a test of a coefficient that fewer than 3
+units decide. The test is of the absence of variation along the basis, not the absence of
+heterogeneity.
+
+### Thin features
+
+A coefficient rests on the rows where its feature varies, and an interval at a curve point on the
+rows that decide that point. The influence curve carries the
+[leverage correction](inference.md#leverage-of-a-projection-coefficient) of those rows. When fewer
+than 40 rows or clusters decide an estimate, its interval reads a Student $t$ on their number.
+When fewer than 3 do, the estimate keeps its value and has no interval
+(`few_deciding_units_plugin`).
+
+Every other coefficient and point keeps its own reference, so a
+dense point has an interval beside a thin one. A curve's band needs every point dense:
+`curve.band()` refuses a grid with a thin point and names the reason, which
+`curve.band_refusal(grid)` returns without raising. If a feature is on in few rows, merge its level
+with another, drop the feature, or use cross-fitting.
 
 ## The EP learner
 
@@ -626,7 +648,10 @@ covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 follows the library's few-cluster rule: with fewer than 40 effective clusters the interval takes a
 $t$ reference on $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal masses), from 3 to 9
 effective clusters it is labelled
-`few_cluster_plugin`, and below 3 only the point estimate is reported. The clustered score
+`few_cluster_plugin`, and below 3 only the point estimate is reported. The calibration
+coefficients also carry the [leverage correction](inference.md#leverage-of-a-projection-coefficient)
+and its count of deciding rows or clusters. When a two-valued score has no row of one arm at one
+of its values, a coefficient that reads that value has no interval. The clustered score
 assessment was measured on 800 equal clusters of 5, so from 40 clusters the clustered
 composition lifts only on equal clusters: an assessment whose largest cluster is more than 1.00
 times the mean cluster size, by rows or by weight (two decimals), reads `experimental` and names
@@ -686,11 +711,12 @@ $\operatorname{median}_r \sigma_{j,r}$, the rule with $d_r = 0$, published besid
 | --- | --- |
 | point, standard error, interval | the median and the scalar rule, per name |
 | `covariance(names)` | the matrix rule, over projection names and every other reported name, as on any repeated point fit ([CV-TMLE](cv-tmle.md)) |
-| `heterogeneity_test()` | $\tilde\beta' \tilde\Sigma^{-1} \tilde\beta$ over the tested coefficients, with $\tilde\Sigma$ the matrix rule |
+| `heterogeneity_test()` | $\tilde\beta' \tilde\Sigma^{-1} \tilde\beta$ over the tested coefficients, with $\tilde\Sigma$ the matrix rule, and the largest p-value over the repeats' references |
 | `effect_curve().predict(v, interval=True)` | the median over repeats of $\phi(v)'\beta_r$, with the median rule's variance |
 | the simultaneous band | the median over repeats of each repeat's critical value, around the median-rule curve and standard error (the construction of `median_bands`); the Rademacher band with 1,000 draws reads supported on row `T49.repeats`, where `projection-evidence` measured it at `repeats=3`, and experimental elsewhere |
 
-A repeat that withholds inference in one coefficient withholds it in the report:
+Few rows can decide a coefficient in one split and more in another. The median reads the
+smallest count of the splits. A repeat that withholds inference in one coefficient withholds it in the report:
 `heterogeneity_test()`, the curve's standard error and its band refuse with that repeat's status,
 and the points stay available. `covariance()` then returns the matrix rule over the repeats'
 plug-in matrices, a diagnostic that licenses no interval, as on a single-split fit and on a
@@ -957,6 +983,8 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | `method="gcomp"`, `"ipw"` or `"parametric_gformula"` | each is a baseline of a longitudinal fit; the record names the working call of a conditional contrast | `api_redirection` |
 | `heterogeneity_test()` on a basis without an intercept column | its coefficients being zero says the contrast is zero, not that it is constant | `invalid_declaration` |
 | `heterogeneity_test()` on a clustered fit with fewer than 40 clusters and more than $J - 2$ non-constant terms | the Hotelling reference on $J - 2$ degrees of freedom has no law for more terms | `inference_gap` |
+| `heterogeneity_test()`, the interval of a curve point, or a band, where fewer than 3 rows or clusters decide a tested coefficient or a point | the variance of that estimate cannot be read from so few ([the count](inference.md#leverage-of-a-projection-coefficient)); other points and coefficients keep their intervals | `inference_gap` |
+| `curve.band()` over a grid with a point that fewer than 40 rows or clusters decide | the multiplier band reads the normal reference, which is too narrow there. The pointwise intervals and a band over dense points still answer | `inference_gap` |
 | `method="ep"` for an estimand other than `ConditionalContrast` | it estimates a different target | `different_estimand` |
 | `predict(interval=True)` on an EP curve, or a non-default `Inference` on `EPMethod` | EPL proves rates, not a limit law for the curve | `inference_gap`, roadmap F42 |
 | `method="ep"` with `model=Sieve(basis)` sized by cross-validation | the model is a declared projection target; pass the sieve as `sieve=` with `model=None` | `invalid_declaration` |
@@ -992,7 +1020,9 @@ its 56 gated property cells and its two primary tests, and the registered
 [projection-evidence study](method-evidence/projection-evidence.md) passed every one of its 37
 gated property cells and its two primary tests, and the registered
 [projection-methods study](method-evidence/projection-methods.md), under the `reporting`
-policy, passed every one of its 21 gated property cells and its primary test. Their support rows `T49` (the CATE projection,
+policy, passed every one of its 21 gated property cells and its primary test. The registered
+[study of few deciding rows](method-evidence/projection-thin-cells.md) passed all of its gates on thin
+modifiers, and adds the Student $t$ to `T49.known`. Their support rows `T49` (the CATE projection,
 family `P13`) and `T50` (the log-CRR projection, `P14`) label a fit `supported` when its key is
 one a study measured, with binary outcome and treatment, and, except on the `.pooled`, `.drtmle` and `.ctmle_oat` rows, one
 outcome regression per arm (`outcome_by_arm=True`):
@@ -1000,7 +1030,7 @@ outcome regression per arm (`outcome_by_arm=True`):
 | row | composition | study |
 | --- | --- | --- |
 | `T49`, `T50` | complete outcomes, stacked cross-fitting | conditional-projection |
-| `T49.known` | the same with `treatment_probabilities=` | conditional-projection |
+| `T49.known` | the same with `treatment_probabilities=`, and the Student $t$ of a coefficient that fewer than 40 rows decide | conditional-projection, projection-thin-cells |
 | `T49.arms3` | three arms | conditional-projection |
 | `T49.weighted` | sampling weights | conditional-projection |
 | `T49.clustered` | equal clusters | conditional-projection |

@@ -136,7 +136,7 @@ bytes it published before.
 
 | item | rule |
 | --- | --- |
-| declaration | Every property module declares `FAILURE_BOUND`. The value is 0.01 in every module except `snmm_near_floor_properties.py` and `snmm_clustered_thin_properties.py`, whose runs applied 0. The range is 0 to 0.05 |
+| declaration | Every property module declares `FAILURE_BOUND`. The value is 0.01 in every module except `snmm_near_floor_properties.py`, `snmm_clustered_thin_properties.py`, `clustered_arm_reference_properties.py` and `projection_thin_cells_properties.py`, whose runs applied 0. The range is 0 to 0.05 |
 | allowance | A cell may lose `floor(b * R)` replicates. The smallest committed cell (`R` = 400) allows 4. A contraction rung of 73,000 replicates allows 730 |
 | gate | A cell above its allowance reads `bound exceeded` before any clause runs. A cell inside it reads `within bound` or `worst case fails`, by its clauses |
 | declared before the run | The value governs a study's next property run. No committed property run lost a replicate, so the value rescues no committed result |

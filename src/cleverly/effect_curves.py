@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple
 
 import numpy as np
 from scipy.special import expit
@@ -30,34 +30,59 @@ from scipy.stats import chi2
 from scipy.stats import f as f_distribution
 
 from ._assessment_cache import AssessmentCache
-from ._inference_status import FEW_CLUSTER_THRESHOLD, REPLICATE_DF_FLOOR
+from ._inference_status import (
+    FEW_CLUSTER_THRESHOLD,
+    FEW_DECIDING_UNITS_STATUS,
+    MINIMUM_T_REFERENCE_CLUSTERS,
+    NO_T_REFERENCE_BANDS,
+    REPLICATE_DF_FLOOR,
+    SPARSE_ROWS_REASON,
+    STATUS_RECORDS,
+    supplies_inference,
+)
 from ._pooled_targeting import PooledFit, arm_span_basis, solve_pooled, span_basis
 from ._support import (
     CLUSTER_SIZE,
     REPLICATE_BELOW_FLOOR_REASON,
     Support,
+    combine_support,
+    experimental_for,
     fit_imbalance,
     option_covered,
     truncation_reason,
     with_cluster_condition,
 )
-from ._typing import FloatArray, IntArray
+from ._typing import BoolArray, FloatArray, IntArray
 from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
+from .estimators._arm_leverage import label_sparse_rows
 from .estimators.base import treatment_arms
 from .estimators.targeting import _STALL_FACTOR, _UNSOLVED, DEFAULT_MAX_OUTER
 from .exceptions import CapabilityError, DataError, RefusalReason, refuse_inference
 from .fluctuation._score import StopContext, rule_ratio_at
+from .inference._joint_reference import JointPValue, joint_p_value
+from .inference._projection_leverage import (
+    UNESTIMABLE_SHARE,
+    Corrected,
+    DecidingCombination,
+    PointLeverage,
+    ScorePiece,
+    correct,
+    empty_cells,
+    pooled_covariance,
+)
 from .inference.cluster import (
     cluster_inference_status,
     cluster_reference_df,
     effective_clusters,
     fewest_clusters,
+    rounded_clusters,
 )
 from .inference.delta import reference_quantile
 from .inference.influence import (
     ClusterReference,
     ParameterEstimate,
+    deciding_reference,
     family_of,
     make_estimate,
     restamp_cluster_reference,
@@ -108,34 +133,49 @@ class HeterogeneityTest:
     heterogeneity": a contrast that varies orthogonally to the basis leaves every
     coefficient but the intercept at zero.
 
+    With one tested term the p-value is that coefficient's own.  With :math:`q \ge 2` the
+    statistic :math:`T` is read against its own law under the fit's working variances, which
+    counts how few rows or clusters the estimated covariance rests on.  On independent rows where
+    no row holds much of that variance, the law is the chi-square on :math:`q` degrees of freedom.
+    Elsewhere the p-value is a mean over simulated covariances with a fixed seed, and never less
+    than the chi-square's.  A very small one is reported as an upper bound.
+
     On a clustered fit with fewer than
-    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters, where each coefficient's
-    interval reads a Student t reference on :math:`\nu = J - 2` degrees of freedom, the
-    statistic :math:`T` is read by the Hotelling law: :math:`T(\nu - q + 1)/(\nu q)` against
-    :math:`F(q, \nu - q + 1)`, with :math:`q` the number of tested terms.  At one term this
-    is the square of that t reference.  A basis with more tested terms than :math:`\nu` has no
-    reference and is refused.
+    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters the p-value is also at
+    least that of the Hotelling law on :math:`\nu = J - 2` degrees of freedom:
+    :math:`T(\nu - q + 1)/(\nu q)` against :math:`F(q, \nu - q + 1)`.  A basis with more tested
+    terms than :math:`\nu` has no reference there and is refused.
 
     Parameters
     ----------
     statistic : float
-        The Wald chi-square statistic.
+        The Wald statistic.
     df : int
-        Its degrees of freedom, the number of non-constant terms.
+        The number of non-constant terms.
     p_value : float
-        The upper-tail probability of the reference.
+        The upper-tail probability of the reference, or an upper bound of it
+        (:attr:`p_value_is_bound`).
     terms : tuple of str
         The tested terms.
     scale : {"difference", "log_ratio"}
         The scale of the projected contrast.
     reference_df : float or None
-        The degrees of freedom :math:`\nu = J - 2` of the covariance, which the Hotelling
-        reference reads, or ``None`` for the chi-square reference.
+        The degrees of freedom :math:`\nu = J - 2` that the fit's count of clusters gives, or a
+        replicate design's.  ``None`` when neither applies.
     residual_margin : float
         Under a declared stopping rule, the remaining score of the tested coefficients in the
         statistic's units, :math:`m = (s^\top \Sigma^{-1} s)^{1/2}` for their scores
         :math:`s`; ``0.0`` otherwise.  The p-value then reads
         :math:`\max(0, \sqrt{T} - m)^2` in place of :math:`T`.
+    reference : {"coefficient", "chi-square", "Hotelling F", "simulated covariance"}
+        The law that gave the p-value: the coefficient's own at one term, and otherwise the one
+        with the largest p-value of those that apply.
+    deciding_units : float or None
+        The effective number of rows, or clusters, that decide the tested term that rests on the
+        fewest.  ``None`` when the fit holds no record of them.
+    p_value_is_bound : bool
+        Whether :attr:`p_value` is an upper bound, because the simulation cannot resolve a
+        p-value this small.
     """
 
     statistic: float
@@ -145,12 +185,26 @@ class HeterogeneityTest:
     scale: str
     reference_df: float | None = None
     residual_margin: float = 0.0
+    reference: str = "chi-square"
+    deciding_units: float | None = None
+    p_value_is_bound: bool = False
 
     def __str__(self) -> str:
-        reference = (
+        if self.reference == "coefficient":
+            reference = ", the coefficient's own reference"
+        elif self.reference == "Hotelling F":
+            assert self.reference_df is not None
+            reference = (
+                f", Hotelling F reference on {self.df} and {self.reference_df - self.df + 1:g} df"
+            )
+        elif self.reference == "simulated covariance":
+            reference = ", reference simulated from the units that decide the covariance"
+        else:
+            reference = f", chi-square reference on {self.df} df"
+        units = (
             ""
-            if self.reference_df is None
-            else (f", Hotelling F reference on {self.df} and {self.reference_df - self.df + 1} df")
+            if self.reference != "simulated covariance" or self.deciding_units is None
+            else f", about {self.deciding_units:.0f} of them for the thinnest term"
         )
         margin = (
             ""
@@ -158,8 +212,9 @@ class HeterogeneityTest:
             else f", read at the stopping rule's residual {self.residual_margin:.3g}"
         )
         return (
-            f"Wald chi-square = {self.statistic:.3f} on {self.df} df, p = {self.p_value:.4g} "
-            f"(terms {', '.join(self.terms)}{reference}{margin})"
+            f"Wald statistic = {self.statistic:.3f}, "
+            f"p {'<' if self.p_value_is_bound else '='} {self.p_value:.4g} "
+            f"(terms {', '.join(self.terms)}{reference}{units}{margin})"
         )
 
 
@@ -202,8 +257,9 @@ def heterogeneity_test(
     Raises
     ------
     CapabilityError
-        If the basis has no intercept column, or no non-constant term, or a clustered fit has
-        more tested terms than the degrees of freedom of its Hotelling reference.
+        If the basis has no intercept column, or no non-constant term, if a tested coefficient
+        has no inference, or if a clustered fit has more tested terms than the degrees of freedom
+        of its Hotelling reference.
     DataError
         If the joint covariance of the tested coefficients is singular or not finite, as when
         the outcome is constant within each arm.
@@ -229,12 +285,21 @@ def heterogeneity_test(
         )
     selected = tuple(names[j] for j in keep)
     df = len(keep)
-    # The coefficients' own t reference, max(Kdf - 2, 1) below the few-cluster threshold or a
-    # replicate design's df, which the fit stamped on each estimate; None reads the asymptotic
-    # reference.
-    stamped = [estimates[name].reference_df for name in selected]
-    reference_df = min((d for d in stamped if d is not None), default=None)
+    thin = [n for n in selected if estimates[n].inference == FEW_DECIDING_UNITS_STATUS]
+    for name in selected:
+        operation = "heterogeneity_test()"
+        if thin and estimates[name].inference == FEW_DECIDING_UNITS_STATUS:
+            operation += f", which reads the withheld {', '.join(thin)},"
+        refuse_inference(estimates[name].inference, operation=operation)
     replicate = any(estimates[name].replicate is not None for name in selected)
+    recorded = not replicate and all(estimates[name].deciding for name in selected)
+    # The df of the design: max(Kdf - 2, 1) below the few-cluster threshold, or a replicate
+    # design's.  A coefficient that few units decide has a smaller reference_df of its own, which
+    # the joint law reads through the units' variances and not as a df.
+    stamped = [
+        estimates[name].design_df if recorded else estimates[name].reference_df for name in selected
+    ]
+    reference_df = min((d for d in stamped if d is not None), default=None)
     if (cluster is not None or replicate) and reference_df is not None and df > reference_df:
         source = (
             f"a replicate design with {reference_df:g} degrees of freedom"
@@ -285,14 +350,28 @@ def heterogeneity_test(
     read = (
         statistic if margin == 0.0 else float(np.clip(np.sqrt(statistic) - margin, 0.0, None)) ** 2
     )
-    if reference_df is None:
-        p_value = float(chi2.sf(read, df))
-    else:
-        # Hotelling: T (nu - q + 1) / (nu q) ~ F(q, nu - q + 1), with nu = J - 2.
-        denominator = reference_df - df + 1
-        p_value = float(
-            f_distribution.sf(read * denominator / (reference_df * df), df, denominator)
+    is_bound = False
+    units = None
+    if recorded:
+        units = 1.0 + min(
+            part.deciding_df for name in selected for part in estimates[name].deciding
         )
+    if df == 1 and not replicate:
+        reference, p_value = "coefficient", estimates[selected[0]].pvalue
+    else:
+        reference, p_value = "chi-square", float(chi2.sf(read, df))
+        if recorded:
+            joint = _joint_law(read, [estimates[name] for name in selected])
+            if joint.value > p_value:
+                reference, (p_value, is_bound) = "simulated covariance", joint
+        if reference_df is not None:
+            # Hotelling: T (nu - q + 1) / (nu q) ~ F(q, nu - q + 1), with nu = J - 2.
+            denominator = reference_df - df + 1
+            hotelling = float(
+                f_distribution.sf(read * denominator / (reference_df * df), df, denominator)
+            )
+            if hotelling >= p_value:
+                reference, p_value, is_bound = "Hotelling F", hotelling, False
     return HeterogeneityTest(
         statistic=statistic,
         df=df,
@@ -301,7 +380,35 @@ def heterogeneity_test(
         scale=scale,
         reference_df=reference_df,
         residual_margin=margin,
+        reference=reference,
+        deciding_units=units,
+        p_value_is_bound=is_bound,
     )
+
+
+def _joint_law(statistic: float, tested: Sequence[ParameterEstimate]) -> JointPValue:
+    """The largest p-value of the statistic's own law over the fit's splits."""
+    out = []
+    for split in range(len(tested[0].deciding)):
+        parts = [estimate.deciding[split] for estimate in tested]
+        design = parts[0].design
+        if any(part.design is not design for part in parts):
+            raise ValueError("the tested coefficients of one split must share one design record")
+        try:
+            out.append(
+                joint_p_value(statistic, design, np.stack([part.coefficients for part in parts]))
+            )
+        except np.linalg.LinAlgError:
+            raise DataError(
+                "the working variance of the tested coefficients is singular, so their joint "
+                "statistic has no reference law; their influence curves do not vary "
+                "independently, as when the outcome is constant within each arm",
+                alternative=(
+                    "Read each coefficient's own estimate, or drop a basis term that repeats "
+                    "another on the rows that are scored."
+                ),
+            ) from None
+    return max(out)
 
 
 @dataclass(frozen=True)
@@ -366,6 +473,19 @@ class ProjectionDraw:
     centring: FloatArray | None = None
 
 
+class PointReferences(NamedTuple):
+    """What decides a projection curve at each of its points (:meth:`ProjectionCurve.references`).
+
+    ``df`` is the degrees of freedom of the units that decide the point, or ``inf`` where at least
+    40 do; ``withheld`` marks a point with fewer than 3 or that the data cannot estimate; and
+    ``sparse`` marks one whose count of rows is under the support floor.
+    """
+
+    df: FloatArray
+    withheld: BoolArray
+    sparse: BoolArray
+
+
 @dataclass(frozen=True)
 class ProjectionCurve:
     r"""The fitted projection :math:`v \mapsto \varphi(v)^\top\hat\beta` and its curves.
@@ -393,8 +513,9 @@ class ProjectionCurve:
         Gaussian process with that covariance over the grid, not the cluster multiplier, and
         puts its critical value on :attr:`reference_df`, the design df.
     reference_df : float or None
-        Degrees of freedom of the t reference the coefficients' intervals read, or ``None``
-        for the normal reference.
+        Degrees of freedom of the t reference that every point reads: the fit's count of
+        clusters, or a replicate design's. ``None`` when neither applies. A point that few rows
+        or clusters decide reads its own smaller one (:meth:`references`).
     rule_widened : bool
         Whether the coefficients come from a fit under a declared stopping rule, so each
         interval and band adds :meth:`residual_margin` to its half-width.
@@ -421,6 +542,15 @@ class ProjectionCurve:
         ``(n,)`` the centring mass of a clustered fit's coefficients, which all share it: the
         weights, on the stratum's rows for a stratum's curve. A band draws its cluster terms at
         this mass, as :attr:`covariance` does. ``None`` reads one per row.
+    scores : ndarray or None, default=None
+        ``(p,)`` the coefficients' scores that a declared stopping rule left. ``None`` reads the
+        means of :attr:`influence`, which the leverage correction of the curves moves.
+    deciding : tuple of tuple of DecidingCombination, default ()
+        For each cross-fitting draw, what decides each coefficient. ``()`` for a fit without the
+        leverage correction, such as a replicate-weight fit.
+    supports : tuple of Support, default ()
+        The support of the coefficients that enough rows decide, or of all when there is none.
+        A point that enough rows decide carries it whatever the other coefficients rest on.
     """
 
     basis: Any
@@ -439,6 +569,105 @@ class ProjectionCurve:
     draws: tuple[ProjectionDraw, ...] = ()
     inference: str = "influence_curve"
     centring: FloatArray | None = None
+    scores: FloatArray | None = None
+    deciding: tuple[tuple[DecidingCombination, ...], ...] = ()
+    supports: tuple[Support, ...] = ()
+
+    def references(self, frame: Any) -> PointReferences:
+        """What decides the curve at each row of ``frame``.
+
+        A point is a linear combination of the coefficients, so it has its own count of deciding
+        rows or clusters: more than its thinnest coefficient has, or fewer than any of them.
+
+        Parameters
+        ----------
+        frame : dataframe or mapping
+            Rows holding the modifier columns.
+
+        Returns
+        -------
+        PointReferences
+            The degrees of freedom, the withheld points and the points that few rows decide.
+        """
+        return self._references(self.design(frame))
+
+    def _references(self, phi: FloatArray) -> PointReferences:
+        points = phi.shape[0]
+        own = np.full(points, math.inf)
+        sparse = np.zeros(points, dtype=bool)
+        # Repeated points, such as the cells of a categorical modifier, are read once.
+        unique, back = np.unique(phi, axis=0, return_inverse=True)
+        for split in self.deciding if points else ():
+            design = split[0].design
+            combined = unique @ np.stack([part.coefficients for part in split])
+            df = np.where(
+                design.unestimable_shares(combined) > UNESTIMABLE_SHARE,
+                0.0,
+                design.deciding_dfs(combined),
+            )
+            # A repeated fit reads the draw in which the fewest units decide the point.
+            own = np.minimum(own, df[back.reshape(-1)])
+            sparse |= design.sparse(combined)[back.reshape(-1)]
+        withheld = own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS
+        thin = np.array([0 <= rounded_clusters(d + 1.0) < FEW_CLUSTER_THRESHOLD for d in own])
+        return PointReferences(np.where(thin, own, math.inf), withheld, sparse)
+
+    def point_supports(self, frame: Any) -> tuple[Support, ...]:
+        """The support of the curve at each row of ``frame``.
+
+        Parameters
+        ----------
+        frame : dataframe or mapping
+            Rows holding the modifier columns.
+
+        Returns
+        -------
+        tuple of Support
+            One record per row, from the kind of reference the row reads and its count of
+            deciding rows.
+        """
+        if not self.supports:
+            return ()
+        read = self.references(frame)
+        t = self.reference_df is not None
+        plain = combine_support(self.supports)
+        thin = plain if t else combine_support(self.supports, kind="wald_t", interval="wald")
+        sparse = experimental_for(thin, SPARSE_ROWS_REASON)
+        reason = STATUS_RECORDS[FEW_DECIDING_UNITS_STATUS].reason
+        withheld = experimental_for(plain, reason)
+        return tuple(
+            withheld if gone else sparse if few else thin if math.isfinite(df) else plain
+            for df, gone, few in zip(read.df, read.withheld, read.sparse, strict=True)
+        )
+
+    def band_refusal(self, grid: Any) -> str | None:
+        """Why there is no band over ``grid``, or ``None`` when there is one.
+
+        Parameters
+        ----------
+        grid : dataframe or mapping
+            The grid points, one row each, holding the modifier columns.
+
+        Returns
+        -------
+        str or None
+            The reason, which names the points that too few rows or clusters decide.
+        """
+        read = self.references(grid)
+        thin = np.flatnonzero(np.isfinite(read.df) | read.withheld)
+        if not thin.size:
+            return None
+        shown = ", ".join(str(int(i)) for i in thin[:5]) + (", ..." if thin.size > 5 else "")
+        dense = thin.size < read.df.size
+        return (
+            f"{NO_T_REFERENCE_BANDS} Fewer than {FEW_CLUSTER_THRESHOLD} rows or clusters decide "
+            + (
+                f"the curve at grid point {shown} (counted from 0). Leave such points out of the "
+                "grid to get a band over the others."
+                if dense
+                else "the curve at every grid point. Read the pointwise intervals."
+            )
+        )
 
     def skew_widened(self) -> bool:
         """Whether :meth:`interval` is the skew-widened t at each row."""
@@ -456,7 +685,9 @@ class ProjectionCurve:
         :func:`~cleverly.inference.skew_widened_ci` at ``max(satterthwaite_df, 5)`` and the
         acceleration of the row's influence curve :math:`\\varphi(v)^\\top \\mathrm{IC}`,
         over its non-zero terms, as a coefficient's own interval reads them. Otherwise it is
-        the Wald interval at the reference the coefficients read. Each half-width adds
+        the Wald interval at the reference the coefficients read. A row that few rows or clusters
+        decide reads the smaller of those degrees of freedom and its own (:meth:`references`),
+        and has no interval (``nan``) when fewer than 3 decide it. Each half-width adds
         :meth:`residual_margin`.
 
         Parameters
@@ -477,8 +708,17 @@ class ProjectionCurve:
         estimate = self.predict(frame)
         se = self.std_error(frame)
         margin = self.residual_margin(frame)
+        read = self.references(frame)
+        # A withheld point has no degrees of freedom to read. Its standard error is ``nan``, so
+        # both of its limits are.
+        own = np.where(read.withheld, math.inf, read.df)
         if not self.skew_widened():
-            half = reference_quantile(alpha, self.reference_df) * se + margin
+            design = math.inf if self.reference_df is None else self.reference_df
+            dfs, back = np.unique(np.minimum(own, design), return_inverse=True)
+            quantiles = np.array(
+                [reference_quantile(alpha, float(d) if math.isfinite(d) else None) for d in dfs]
+            )
+            half = quantiles[back.reshape(-1)] * se + margin if dfs.size else se
             return estimate - half, estimate + half
         centered = self.covariance_rule == "centered"
         curves = self.influence @ self.design(frame).T
@@ -487,9 +727,10 @@ class ProjectionCurve:
         for i in range(estimate.shape[0]):
             curve = np.asarray(curves[:, i], dtype=float)
             rows = curve != 0.0
-            if not rows.any():
+            if not rows.any() or not math.isfinite(se[i]):
                 continue
             df = max(satterthwaite_df(curve, rows=rows, centered=centered), 5.0)
+            df = min(df, float(own[i]))
             acceleration = curve_acceleration(curve, rows=rows, centered=centered)
             lower[i], upper[i] = skew_widened_ci(
                 float(estimate[i]),
@@ -539,8 +780,8 @@ class ProjectionCurve:
 
         The curve at :math:`v` is the linear functional :math:`\varphi(v)^\top\hat\beta`,
         so the score it leaves is :math:`\varphi(v)^\top s`, with :math:`s` the
-        coefficients' scores (the means of their influence curves), and the margin is its
-        absolute value.  Zero when :attr:`rule_widened` is false.
+        coefficients' scores (:attr:`scores`), and the margin is its absolute value.  Zero when
+        :attr:`rule_widened` is false.
 
         Parameters
         ----------
@@ -555,7 +796,8 @@ class ProjectionCurve:
         phi = self.design(frame)
         if not self.rule_widened:
             return np.zeros(phi.shape[0])
-        return np.asarray(np.abs(phi @ np.mean(self.influence, axis=0)), dtype=float)
+        scores = np.mean(self.influence, axis=0) if self.scores is None else self.scores
+        return np.asarray(np.abs(phi @ scores), dtype=float)
 
     def design(self, frame: Any) -> FloatArray:
         """The basis at the rows of ``frame``, checked against the modifier schema.
@@ -598,7 +840,7 @@ class ProjectionCurve:
         Returns
         -------
         ndarray
-            One standard error per row.
+            One standard error per row, ``nan`` where too few rows or clusters decide the point.
 
         Raises
         ------
@@ -607,9 +849,12 @@ class ProjectionCurve:
         """
         refuse_inference(self.inference, operation="the curve's standard error")
         phi = self.design(frame)
-        if self.repeated:
-            return np.sqrt(self._median_rule(phi)[1])
-        return np.sqrt(np.einsum("ip,pq,iq->i", phi, self.covariance, phi))
+        variance = (
+            self._median_rule(phi)[1]
+            if self.repeated
+            else np.einsum("ip,pq,iq->i", phi, self.covariance, phi)
+        )
+        return np.where(self._references(phi).withheld, np.nan, np.sqrt(variance))
 
     def band(
         self,
@@ -643,13 +888,21 @@ class ProjectionCurve:
         Raises
         ------
         CapabilityError
-            If :attr:`inference` supplies no inference.
+            If :attr:`inference` supplies no inference, or few rows or clusters decide a grid
+            point (:meth:`band_refusal`).
         ValueError
             As :func:`~cleverly.inference.multiplier.check_band_draws` refuses ``alpha`` and
             ``n_replicates``.
         """
         check_band_draws(n_replicates, alpha)
         refuse_inference(self.inference, operation="the curve's band")
+        refusal = self.band_refusal(grid)
+        if refusal is not None:
+            raise CapabilityError(
+                refusal,
+                reason=RefusalReason.INFERENCE_GAP,
+                alternative="Read the pointwise intervals with predict(..., interval=True).",
+            )
         phi = self.design(grid)
         estimate = self.at_design(phi)
         se = self.std_error(grid)
@@ -760,6 +1013,8 @@ class EffectCurveResult:
         The upper end of that range.
     band : CurveBand or None
         The simultaneous band over the grid the fit declared, or ``None``.
+    band_reason : str
+        Why a declared grid has no band, or ``""``.
     backend : str
         The dataframe backend of the fit's data.
     identified_effect : Any
@@ -798,6 +1053,7 @@ class EffectCurveResult:
     lower_bound: float
     upper_bound: float
     band: CurveBand | None = None
+    band_reason: str = ""
     backend: str = "pandas"
     identified_effect: Any = field(default=None, repr=False, compare=False)
     provenance: Any = field(default=None, repr=False, compare=False)
@@ -951,7 +1207,9 @@ class EffectCurveResult:
             Rows holding the modifier columns.
         interval : bool
             ``False`` returns the predictions.  ``True`` returns a frame with the
-            estimate, its standard error and the interval.
+            estimate, its standard error and the interval, and the support label of each row
+            with its reason. A row that fewer than 3 rows or clusters of the fit decide has a
+            missing standard error and interval, and its reason says so.
         alpha : float
             The pointwise interval holds at ``1 - alpha``, against the coefficients' own
             reference: the normal, or t on a few-cluster fit.
@@ -998,7 +1256,7 @@ class EffectCurveResult:
         >>> curve.predict({"W": np.array([-0.5, 0.5])}).shape
         (2,)
         >>> list(curve.predict({"W": np.array([0.5])}, interval=True).columns)
-        ['estimate', 'std_err', 'ci_lower', 'ci_upper']
+        ['estimate', 'std_err', 'ci_lower', 'ci_upper', 'support', 'support_reason']
         """
         if interval and self.fitted_method == "ep":
             from .estimators.ep import EP_INTERVAL_REFUSAL
@@ -1013,12 +1271,15 @@ class EffectCurveResult:
         # rule the score the curve leaves there added to each half-width.
         lower, upper = self.model.interval(data, alpha=alpha)
         backend = backend_of(as_frame(data)) if is_dataframe(data) else self.backend
+        supports = self.model.point_supports(data)
         return frame_from_dict(
             {
                 "estimate": estimate,
                 "std_err": se,
                 "ci_lower": lower,
                 "ci_upper": upper,
+                "support": [record.label for record in supports],
+                "support_reason": [record.reason for record in supports],
             },
             backend=backend,
         )
@@ -1239,6 +1500,10 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
         f"fewer than {FEW_CLUSTER_THRESHOLD} clusters, where the interval takes a t(J-2) "
         "reference that no score-assessment study measures"
     ),
+    "few_deciding": (
+        f"a t reference, because fewer than {FEW_CLUSTER_THRESHOLD} rows or clusters decide the "
+        "coefficient, which no study of the score assessment measures"
+    ),
     "missing": (
         "missing outcomes: the fluctuation divides by the response mechanism, with no study "
         "in this configuration"
@@ -1321,6 +1586,7 @@ def score_assessment_codes(
     replicate: bool = False,
     truncated: bool = False,
     unequal_clusters: bool = False,
+    few_deciding: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The reason codes of a score assessment's single-score rows and of its paired row.
 
@@ -1360,6 +1626,9 @@ def score_assessment_codes(
         ``"clusters"`` code already keeps the row experimental. Likewise ``clusters`` below
         :data:`SCORE_CLUSTER_COUNT`, the clusters that cell drew, adds the code
         ``"cluster_count"`` (X182-F14).
+    few_deciding : bool, default False
+        Whether the row is a calibration coefficient with a t reference because few rows or
+        clusters decide it.  It adds the code ``"few_deciding"``, which no study lifts.
 
     Returns
     -------
@@ -1396,6 +1665,7 @@ def score_assessment_codes(
                 and (key, "clusters") in SCORE_COMPOSITIONS_MEASURED,
                 "cluster_count",
             ),
+            (few_deciding, "few_deciding"),
             (missing, "missing"),
             (arms > 2, "multi_arm"),
             (not cross_fitted, "not_cross_fitted"),
@@ -1428,6 +1698,7 @@ def score_assessment_support(
     replicate: bool = False,
     truncated: bool = False,
     unequal_clusters: bool = False,
+    few_deciding: bool = False,
 ) -> tuple[Support, Support]:
     """The support of a score assessment's single-score rows and of its paired row.
 
@@ -1474,6 +1745,9 @@ def score_assessment_support(
     unequal_clusters : bool, default False
         Whether the clusters are more unequal in size, by rows or by weight, than
         :data:`SCORE_CLUSTER_LIMIT`, which no study measures.
+    few_deciding : bool, default False
+        Whether few enough rows or clusters decide the row's coefficient that it reads a t,
+        which no study measures.
 
     Returns
     -------
@@ -1509,6 +1783,7 @@ def score_assessment_support(
         replicate=replicate,
         truncated=truncated,
         unequal_clusters=unequal_clusters,
+        few_deciding=few_deciding,
     )
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     departures = (
@@ -2123,6 +2398,9 @@ def score_assessment(
     def mean(values: FloatArray) -> float:
         return float(np.mean(w * values))
 
+    inference, reference_df = _cluster_inference(data.cluster, raw)
+    corrects = supplies_inference(inference) and data.replicates is None
+    records: list[Corrected | None] = []
     # Each score's (name, point, curve) triples; then the paired row's.
     blocks: list[list[tuple[str, float, FloatArray]]] = []
     risks: list[tuple[float, FloatArray]] = []
@@ -2141,6 +2419,13 @@ def score_assessment(
             ).T
             risks.append((risk, augmented))
             blocks.append(_score_block(name, risk + ate**2, curve, beta, calibration))
+            records.append(
+                _corrected_calibration(
+                    fit, data, pooled, phi, phi, -phi, w, tau - phi @ beta, np.ones(n), gram, 1.0
+                )
+                if corrects
+                else None
+            )
     else:
         c = float(np.log(mean(q_t) / mean(q_r)))
 
@@ -2165,6 +2450,15 @@ def score_assessment(
             calibration = -np.linalg.solve(jacobian, contribution.T).T
             risks.append((risk, augmented))
             blocks.append(_score_block(name, risk - risk_c, curve, beta, calibration))
+            at_t, at_r = phi * (e - 1.0)[:, None], phi * e[:, None]
+            slope = total * e * (1.0 - e)
+            records.append(
+                _corrected_calibration(
+                    fit, data, pooled, phi, at_t, at_r, w, total * e - q_t, slope, jacobian, -1.0
+                )
+                if corrects
+                else None
+            )
     paired: tuple[str, float, FloatArray] | None = None
     if len(names) == 2:
         (risk_1, augmented_1), (risk_2, augmented_2) = risks
@@ -2201,7 +2495,6 @@ def score_assessment(
     }
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)
-    inference, reference_df = _cluster_inference(data.cluster, raw)
     # The score's effect reads a pair of arms, which only a two-arm fit leaves in no doubt.
     observed = np.asarray(data.observed, dtype=bool)
     two_arms = len(tuple(fit.nuisance.arms)) == 2
@@ -2228,10 +2521,18 @@ def score_assessment(
         block: list[tuple[str, float, FloatArray]],
         extra: tuple[str, float, FloatArray] | None,
         codes: tuple[str, ...],
+        record: Corrected | None,
     ) -> ScoreAssessment:
         estimates = {
             label: estimate(label, psi, curve, single_support) for label, psi, curve in block
         }
+        if record is not None:
+            for column, (label, psi, curve) in enumerate(block[1:]):
+                own = np.ascontiguousarray(record.curve[:, column])
+                estimates[label] = replace(
+                    estimate(label, psi, own, single_support),
+                    **record.coefficient(column, curve),
+                )
         if extra is not None:
             estimates[extra[0]] = estimate(*extra, paired_support)
         if data.cluster is not None and data.replicates is None:
@@ -2251,6 +2552,23 @@ def score_assessment(
                 else item
                 for label, item in estimates.items()
             }
+        elif record is not None:
+            estimates = restamp_cluster_reference(estimates, None)
+        if record is not None:
+            few = [
+                label
+                for label, item in estimates.items()
+                if item.deciding and deciding_reference(item.deciding) != (None, None)
+            ]
+            if few:
+                named = {*codes, *score_assessment_codes(**configuration, few_deciding=True)[0]}
+                codes = tuple(code for code in SCORE_REASONS if code in named)
+                thin, _ = score_assessment_support(**configuration, few_deciding=True)
+                if data.cluster is not None:
+                    thin = with_cluster_condition(thin)
+                for label in few:
+                    estimates[label] = replace(estimates[label], support=thin)
+            estimates = label_sparse_rows(estimates)
         if data.replicates is not None:
             # A replicate design replaces the clustered variance of every centred curve.
             estimates = replicate_estimates(estimates, data.replicates)
@@ -2271,11 +2589,82 @@ def score_assessment(
             backend=data.backend,
         )
 
-    compared = None if len(names) == 1 else built(names[1], blocks[1], None, single_codes)
+    compared = (
+        None if len(names) == 1 else built(names[1], blocks[1], None, single_codes, records[1])
+    )
     primary = built(
-        names[0], blocks[0], paired, paired_codes if paired is not None else single_codes
+        names[0],
+        blocks[0],
+        paired,
+        paired_codes if paired is not None else single_codes,
+        records[0],
     )
     return replace(primary, compare=None if compared is None else names[1], compared=compared)
+
+
+def _corrected_calibration(
+    fit: Any,
+    data: Any,
+    pooled: PooledFit,
+    phi: FloatArray,
+    at_t: FloatArray,
+    at_r: FloatArray,
+    weights: FloatArray,
+    residual: FloatArray,
+    slope: FloatArray,
+    jacobian: FloatArray,
+    sign: float,
+) -> Corrected:
+    """The leverage-corrected curves of one score's two calibration coefficients.
+
+    The coefficients' equations read the numerators ``at_t`` and ``at_r``, which are a map of the
+    ones the fluctuation solved.  ``phi`` is the design ``(1, s)``.  ``residual`` and ``slope`` are
+    the projection's residual and its derivative, and ``sign`` is the sign of the curve's bracket.
+    """
+    spec = fit.config.targeting_spec
+    lower, span = float(fit.nuisance.scaler.lower), float(fit.nuisance.scaler.range)
+    basis_t, basis_r = pooled.numerators_t, pooled.numerators_r
+    metric = basis_t.T @ basis_t + basis_r.T @ basis_r
+    loading = np.linalg.solve(metric, basis_t.T @ at_t + basis_r.T @ at_r).T
+    received = pooled.weight_t > 0.0
+    fitted = np.where(received, pooled.q_t, pooled.q_r)
+    leverage = PointLeverage(
+        binary=data.family == "binomial",
+        linear=spec.fluctuation == "linear",
+        target_weights=spec.target_weights,
+    )
+    pieces = [
+        leverage.fluctuation(
+            basis_t * pooled.weight_t[:, None] + basis_r * pooled.weight_r[:, None],
+            weights,
+            (fitted - lower) / span,
+            np.where(np.asarray(data.observed, dtype=bool), pooled.y - fitted, 0.0),
+            np.asarray(data.observed, dtype=bool),
+            loading=sign * loading,
+            metric=metric / weights.size,
+        ),
+        ScorePiece(
+            phi[:, None, :],
+            weights[:, None],
+            slope[:, None],
+            residual[:, None],
+            pooled_covariance(residual[:, None], (weights > 0.0).astype(float)[:, None], weights),
+            sign * np.eye(2),
+        ),
+    ]
+    # A row of the first arm has a weight there, and any other row that informs the pooled
+    # fluctuation is of the reference arm.
+    informs = np.asarray(data.observed, dtype=bool) & (received | (pooled.weight_r > 0.0))
+    arm = np.where(informs, received.astype(float), np.nan)
+    return correct(
+        pieces,
+        jacobian,
+        weights.size,
+        unread=empty_cells(phi, weights > 0.0, arm, (1.0, 0.0)),
+        cluster=data.cluster,
+        centring=data.weights if data.is_weighted else None,
+        cross_fitted=bool(getattr(fit.config, "cross_fit", True)),
+    )
 
 
 def _score_block(

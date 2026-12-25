@@ -56,7 +56,10 @@ def _with_band(result: Any) -> Any:
     """``result`` with a band over its estimates, on a fixture that fits none."""
     if result.simultaneous is not None:
         return result
-    band = simultaneous_bands(result.estimates, random_state=0, n_replicates=200)
+    # Few rows decide a coefficient of the blip fixture, which only a t band covers.
+    band = simultaneous_bands(
+        result.estimates, random_state=0, n_replicates=200, band_reference="t"
+    )
     return dataclasses.replace(result, simultaneous=band)
 
 

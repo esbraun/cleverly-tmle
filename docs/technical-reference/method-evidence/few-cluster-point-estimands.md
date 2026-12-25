@@ -9,6 +9,11 @@ within 0.1% where strata divide clusters.
 The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
 identifies the recorded run.
 
+The recorded `msm_*` and `projection_*` cells also predate the
+[few-row correction](../inference.md#leverage-of-a-projection-coefficient) (X319). In a paired probe
+of 10 draws a cell, the median standard error rose by 1% to 10% at 6 clusters and by 0.5% to 1.4%
+at 39. The package now also withholds 2% to 12% of these intervals at 6 clusters.
+
 This study sets the clustered interval floor of every other estimate a point-treatment fit
 reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment mean and the
 attributable risk and fraction, working-model and projection coefficients, regime, shift, tilt
@@ -84,7 +89,8 @@ ratio) also reads 40.
 
 These are the readings of the pre-X151 record (commit `fda49c30`), which set the shipped floors.
 The X151 regeneration no longer shows this under-coverage (the in-sample ATE on `unequal_share`
-covers 0.955 to 0.968 at 6 to 8 clusters), so the shipped floors are now conservative there.
+covers 0.955 to 0.968 at 6 to 8 clusters). Its intervals are too wide, so this is no sign that the
+shipped floors are conservative.
 
 Three ATE floors and two arm-mean floors rise. The in-sample and stacked ATE floors were 6 from
 [`few-cluster-floor-tmle`](few-cluster-floor-tmle.md) and
