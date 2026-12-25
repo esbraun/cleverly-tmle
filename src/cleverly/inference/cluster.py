@@ -2474,10 +2474,10 @@ def follow_share(
     regimen's probability of row :math:`i`'s observed treatment at node :math:`k` (an indicator
     for a rule), :math:`K_i` the last node the row reaches, :math:`U_i` 0 for a row that is not
     counted (censored before its last node, or with an unobserved outcome) and 1 otherwise, and
-    :math:`w_i` the fit's row weights. It orders regimens by the mean weight they put on the fit's
-    rows, and it reads the data and the declared regimen only, never a learner (X54 (l), plan 1.2
-    items 2 and 3). For a learned rule the probabilities are the indicator of the rule the fit
-    realized.
+    :math:`w_i` the fit's row weights. It does not order the variance of the inverse-probability
+    weights. It is a condition for reading a floor, not evidence that coverage carries over. It
+    reads the data and the declared regimen only, never a learner (X54 (l), plan 1.2 items 2 and
+    3). For a learned rule the probabilities are the indicator of the rule the fit realized.
 
     Parameters
     ----------

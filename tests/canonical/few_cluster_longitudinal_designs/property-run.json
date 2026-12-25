@@ -1,0 +1,32 @@
+{
+  "commit": "3d1c9e1f34ad57aac856ee3ed1c3ccea9b055a21",
+  "g_bounds": {
+    "estimated": "auto",
+    "known": "(1e-08, 1.0)"
+  },
+  "looks": [
+    1000,
+    2000,
+    3000,
+    5000,
+    8000
+  ],
+  "resolved": [
+    "ltmle_cross_fitted_estimated-k3_l2_censored_end-ate_regimen[stochastic vs never]__equal40__j14",
+    "ltmle_cross_fitted_estimated-k3_l2_censored_end-ate_regimen[stochastic vs never]__unequal40__j14",
+    "ltmle_cross_fitted_known-k3_l2_censored_end-ate_regimen[stochastic vs never]__equal40__j14",
+    "ltmle_cross_fitted_known-k3_l2_censored_end-ate_regimen[stochastic vs never]__unequal40__j14"
+  ],
+  "streams": [
+    "property",
+    "property-step"
+  ],
+  "study": "few-cluster-longitudinal-designs",
+  "versions": {
+    "numpy": "2.5.4",
+    "pandas": "3.1.1",
+    "python": "3.13.14",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1"
+  }
+}

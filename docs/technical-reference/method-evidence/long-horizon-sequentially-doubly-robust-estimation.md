@@ -23,7 +23,7 @@ replication. The paired margins rows are descriptive.
 The study publishes under the `reporting` policy. The design lists 46 gated truth rows and 32 gated
 calibration cells before any run (`tests/long_horizon_design.py`). A red gated row or cell fails
 `tests/unit/test_long_horizon_design.py`. A row outside the list reports its measured value and blocks nothing. The
-support rows `G46.sdr.*` in `src/cleverly/_support_rows.py` cite this study.
+support rows `G46.sdr.*` in `src/cleverly/_support_families/_long_horizon.py` cite this study.
 
 One reporting row is red. The section [Red cell of this study](#red-cell-of-this-study) states it.
 

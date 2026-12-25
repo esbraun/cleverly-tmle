@@ -54,7 +54,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pandas as pd
 
@@ -280,11 +280,32 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
 MOMENT_FLOOR_TABLE = "point-floors.csv"
 
 
-def package_floor(package_family: str, kind: str) -> int:
-    """The floor the package ships for one floor key: the family's ATE floor for the measured
-    point estimand, else its ``POINT_ESTIMAND_FLOORS`` entry."""
+def _design(row: Any) -> str | None:
+    """The panel design of a floor-table row, or ``None`` in a point study's table."""
+    return None if getattr(row, "design", None) is None else str(row.design)
+
+
+def _key_name(row: Any) -> str:
+    """A floor-table row's key: ``family/kind``, or ``family/design/kind`` for an ``LTMLE``."""
+    return "/".join(
+        part for part in (str(row.family), _design(row), str(row.kind)) if part is not None
+    )
+
+
+def package_floor(package_family: str, kind: str, design: str | None = None) -> int:
+    """The floor the package ships for one floor key: the family's fit floor for the measured
+    point estimand, else its ``POINT_ESTIMAND_FLOORS`` entry, or, on an ``LTMLE`` panel
+    ``design`` (its name), its ``LONGITUDINAL_ESTIMAND_FLOORS`` entry."""
     from cleverly import _inference_status as status
 
+    if design is not None:
+        from tests.studies.clustered_panel_laws import DESIGNS_BY_NAME
+
+        return int(
+            status.LONGITUDINAL_ESTIMAND_FLOORS[
+                (package_family, DESIGNS_BY_NAME[design].package, kind)
+            ]
+        )
     if kind == status.MEASURED_POINT_ESTIMAND:
         return int(status.CLUSTER_INTERVAL_FLOORS[package_family])
     return int(status.POINT_ESTIMAND_FLOORS[(package_family, kind)])
@@ -293,19 +314,36 @@ def package_floor(package_family: str, kind: str) -> int:
 def over_package(row: Any) -> bool:
     """Whether a floor-table row's recorded floor exceeds the package's entry (the X151
     over-width keys of ``few-cluster-point-estimands``, owned by ``X313-few-cluster-width``)."""
-    return int(row.floor) > package_floor(str(row.package_family), str(row.kind))
+    return int(row.floor) > package_floor(str(row.package_family), str(row.kind), _design(row))
 
 
 def moment_floor_keys(path: Path, *, raised: bool) -> list[str]:
-    """The ledger keys of a moments record's floor table: one per ``family/kind`` key that
-    holds a red cell, every one of them owned by its route (``unowned`` is 0). ``raised``
-    selects the keys whose recorded floor exceeds the package's entry (:func:`over_package`),
-    or the others."""
+    """The ledger keys of a moments record's floor table: one per ``family/kind`` key (an
+    ``LTMLE`` study: ``family/design/kind``) that holds a red cell, every one of them owned by its
+    route (``unowned`` is 0). ``raised`` selects the keys whose recorded floor exceeds the
+    package's entry (:func:`over_package`), or the others."""
     table = pd.read_csv(path)
     held = table.loc[(table["reds"] > 0) & (table["unowned"] == 0)]
-    return [
-        f"key/{row.family}/{row.kind}" for row in held.itertuples() if over_package(row) == raised
-    ]
+    return [f"key/{_key_name(row)}" for row in held.itertuples() if over_package(row) == raised]
+
+
+#: The two ``LTMLE`` keys that measure a family's own fit floor again (X54 (l) plan 5.5): their
+#: reds are the family contrast's, which ``X54-cluster-floor`` owns.
+TRANSFER_CONTRASTS: Final[frozenset[str]] = frozenset(
+    {
+        "key/ltmle_in_sample/k1_l2_none_end/contrast_always_never",
+        "key/ltmle_cross_fitted/k2_l2_censored_end/contrast_always_never",
+    }
+)
+
+
+def _longitudinal_floor_keys(*, transfer: bool) -> list[str]:
+    """``few-cluster-longitudinal-designs``' ledger keys that are, or are not, one of
+    :data:`TRANSFER_CONTRASTS`. No recorded floor exceeds its entry
+    (``test_few_cluster_longitudinal_committed_record``)."""
+    path = ROOT / "tests" / "canonical" / "few_cluster_longitudinal_designs" / MOMENT_FLOOR_TABLE
+    keys = moment_floor_keys(path, raised=False)
+    return [key for key in keys if (key in TRANSFER_CONTRASTS) == transfer]
 
 
 def _keys(slug: str, kind: str, *keys: str) -> tuple[RedKey, ...]:
@@ -761,6 +799,12 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "property",
         "few_cluster_reference/stacked_d5_known__unequal_informative__j4__t_reference",
         "few_cluster_reference/stacked_known__unequal_informative__j4__t_reference",
+    )
+    # The LTMLE contrasts measured again on each family's floor design (X54 (l) S-l2).
+    + _keys(
+        "few-cluster-longitudinal-designs",
+        "property",
+        *_longitudinal_floor_keys(transfer=True),
     ),
     # The arm-mean floor studies (X54 part (k)): every red of ``few-cluster-arm-means`` and
     # ``few-cluster-arm-means-cross-fitted-ltmle`` below its family's arm-mean floor, every red
@@ -913,6 +957,13 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             ROOT / "tests" / "canonical" / "few_cluster_point_estimands" / MOMENT_FLOOR_TABLE,
             raised=False,
         ),
+    )
+    # The LTMLE estimates' floor study (X54 (l) S-l2), a moments record as above, one ledger row
+    # per (family, design, kind) key.
+    + _keys(
+        "few-cluster-longitudinal-designs",
+        "property",
+        *_longitudinal_floor_keys(transfer=False),
     ),
     "X41-negative-control": _keys(
         "sequential-baselines",
@@ -1651,25 +1702,27 @@ def moment_key_rows(record: StudyRecord) -> list[RedRow]:
     count, and a key with an unowned red fails its row's ownership.
     """
     table = pd.read_csv(record.artifact(MOMENT_FLOOR_TABLE))
+    # A longitudinal record counts rows, two to a cell: the interval and its IID control.
+    unit = "rows" if "design" in table.columns else "cells"
     out = []
     for row in table.loc[table["reds"] > 0].itertuples():
         unowned = int(row.unowned)
         if unowned:
-            reading = f"{unowned} of {int(row.reds)} red cells at or above the floor"
+            reading = f"{unowned} of {int(row.reds)} red {unit} at or above the floor"
         elif "package_family" in table.columns and over_package(row):
             reading = (
                 f"{int(row.reds)} cells: below the shipped floor "
-                f"{package_floor(str(row.package_family), str(row.kind))}, controls unpowered "
+                f"{package_floor(str(row.package_family), str(row.kind), _design(row))}, controls unpowered "
                 "by law, or IID controls of over-wide positives"
             )
         else:
             reading = (
-                f"{int(row.reds)} cells below the key's floor {int(row.floor)} or controls "
+                f"{int(row.reds)} {unit} below the key's floor {int(row.floor)} or controls "
                 "unpowered by law"
             )
         out.append(
             RedRow(
-                RedKey(record.slug, "property", f"key/{row.family}/{row.kind}"),
+                RedKey(record.slug, "property", f"key/{_key_name(row)}"),
                 "key",
                 reading,
                 f"floor {int(row.floor)} ({row.route})",

@@ -111,6 +111,7 @@ few-cluster-floor-cross-fitted-ltmle
 few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
+few-cluster-longitudinal-designs
 few-cluster-point-estimands
 ```
 
@@ -357,6 +358,7 @@ omitted-variable-bound-plugin-standard-error
 omitted-variable-bound-standard-error
 ovb-limit-coverage
 ovb-limit-default-level
+ovb-limit-plain
 refuter-calibration-band
 refuter-calibration-continuous-survival
 refuter-calibration-longitudinal

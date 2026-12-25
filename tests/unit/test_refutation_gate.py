@@ -448,6 +448,25 @@ class TestScopeContainment:
         coarsened = replace(row, scope=replace(row.scope, coarsened=True))
         for mutated in (extra_learner, coarsened, smaller_n, more_covariates, band_draw):
             assert check_scope_containment(mutated, cells)
+        # Each cap on a square may sit at the largest of the cells and not above it.
+        fit = _fit_configuration()
+        squares = {
+            "covariates_squared_per_row_max": fit.covariates_per_row**2 * fit.n,
+            "columns_squared_per_row_max": 20.0**2 / fit.n,
+        }
+        counted = {
+            key: replace(cell, configuration=replace(cell.configuration, fitted_columns=20.0))
+            for key, cell in cells.items()
+        }
+        for name, largest in squares.items():
+            at = replace(row, scope=replace(row.scope, **{name: largest}))
+            above = replace(row, scope=replace(row.scope, **{name: 1.01 * largest}))
+            assert check_scope_containment(at, counted) == [], name
+            assert len(check_scope_containment(above, counted)) == 2, name
+            label = (
+                f"squared {'covariates' if name.startswith('cov') else 'fitted columns'} per row <="
+            )
+            assert label in at.scope.describe() and label not in row.scope.describe(), name
         without_power = {key: cell for key, cell in cells.items() if key != "p1"}
         assert check_scope_containment(row, without_power)
         failed_size = {**cells, "s1": CalibrationCell("size", False, cells["s1"].configuration)}

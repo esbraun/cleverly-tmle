@@ -320,6 +320,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "_support.py",
             S + "_support_rows.py",
+            S + "_support_families/*",
             S + "_design_width.py",
             S + "longitudinal/_node_widths.py",
             S + "_studied_widths.py",
@@ -341,6 +342,7 @@ AREAS: tuple[Area, ...] = (
         "inference statuses and intervals",
         (
             S + "_inference_status.py",
+            S + "_longitudinal_floors.py",
             S + "inference/*",
             S + "estimators/_arm_leverage.py",
             S + "estimators/_propensity_calibration.py",

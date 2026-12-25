@@ -45,6 +45,7 @@ __all__ = [
     "design_width_passage",
     "design_width_reason",
     "event_units",
+    "fitted_columns",
     "in_sample_advice",
     "longitudinal_advice",
     "open_regressions",
@@ -449,6 +450,174 @@ def design_columns(
         raise ValueError(f"{treatment_columns} treatment columns do not fit {columns} columns")
     design = DesignColumns(columns, columns - treatment_columns)
     return _fitted(learner, design, treatment_columns, indicators)
+
+
+def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) -> float | None:
+    """The most covariate columns that an outcome or treatment model of a point fit builds.
+
+    A cap on the width of a cross-fitted fit reads this count, because the squared error of an
+    out-of-fold model grows with the columns it fits and not with the covariates it is given.
+    The columns of the treatment itself are left out, so a main-terms model counts its
+    covariates. No penalty is read, and a term of a treatment-by-covariate product counts.
+
+    Parameters
+    ----------
+    estimator : object
+        The point-treatment estimator. It is read and never modified.
+    data : CausalData
+        The prepared data.
+    known_mechanism : bool, default False
+        Whether the treatment mechanism is declared, so that no treatment model runs.
+
+    Returns
+    -------
+    float or None
+        ``None`` where every learner is one known to build no such columns, such as a tree, or
+        the default library. Of a Super Learner that mixes both kinds, the widest linear
+        candidate. Infinite where the columns cannot be read, as behind a ``ColumnTransformer``
+        or inside a class that ``cleverly`` does not know.
+    """
+    columns, treatment = _input_columns(
+        data, by_arm=bool(getattr(estimator, "outcome_by_arm", False))
+    )
+    indicators = bool(data.has_arms)
+    counts = [
+        _countable(
+            getattr(estimator, "outcome_learner", None), columns, treatment, indicators=indicators
+        )
+    ]
+    if not known_mechanism:
+        covariates = columns - treatment
+        counts.append(_countable(getattr(estimator, "treatment_learner", None), covariates, 0))
+    return max((count for count in counts if count is not None), default=None)
+
+
+#: The module of the neural networks of scikit-learn.
+_NETWORKS: Final[str] = "sklearn.neural_network."
+
+
+def _countable(
+    learner: Any, columns: int, treatment: int, *, indicators: bool = False
+) -> float | None:
+    """The most columns beside the treatment's that a linear model inside ``learner`` fits.
+
+    ``None`` only for a learner known to hold no linear model behind an expansion: a tree, a
+    forest, boosting, neighbors, a neural network or the default library. A linear or GLM
+    model has its count where every step in front of it can be read. Everything else is infinite,
+    so a class or a wrapper that this function does not know never passes for a narrow one.
+    """
+    from sklearn.linear_model import LinearRegression
+
+    from ._support import donsker
+    from .learners import SuperLearner
+
+    steps, last = _unpiped(learner)
+    if last is None or _without_columns(last):
+        # The default library holds a lasso, which would fit whatever the steps build.
+        return math.inf if last is None and steps else None
+    if type(last) is SuperLearner:
+        candidates = (None,) if last.library is None else last.library
+        counts = [
+            _countable(
+                _piped(steps, item[1] if isinstance(item, tuple) and len(item) == 2 else item),
+                columns,
+                treatment,
+                indicators=indicators,
+            )
+            for item in candidates
+        ]
+        return max((count for count in counts if count is not None), default=None)
+    if type(last).__module__.startswith(("sklearn.model_selection.", "sklearn.calibration")):
+        # A search can set the steps of a pipeline, the order of a ``GLM`` or the activation of a
+        # network, so only a scikit-learn linear model, whose settings add no column, is counted.
+        inner = getattr(last, "estimator", None)
+        if inner is None or (steps and type(inner).__module__.startswith(_NETWORKS)):
+            return math.inf
+        count = _countable(_piped(steps, inner), columns, treatment, indicators=indicators)
+        fixed = type(inner).__module__.startswith("sklearn.linear_model.")
+        return count if fixed or count is None else math.inf
+    if not donsker(last):
+        if not type(last).__module__.startswith("sklearn.linear_model.") or hasattr(
+            last, "estimator"
+        ):
+            return math.inf
+        # Another linear model, such as one fitted by stochastic gradients, fits its input columns.
+        last = LinearRegression()
+    try:
+        design = design_columns(_piped(steps, last), columns, treatment, indicators=indicators)
+    except Exception:
+        # A width that cannot be read is past every cap, as in :func:`design_width`.
+        return math.inf
+    if design.lower_bound:
+        return math.inf
+    # An expansion may drop the treatment's own column and keep its products, which then all
+    # count. The columns that vary within a group are never fewer than the covariates' own.
+    return float(max(design.total - treatment, design.within_arm))
+
+
+def _unpiped(learner: Any) -> tuple[list[Any], Any]:
+    """The steps in front of a learner's last model, and that model.
+
+    A step that rescales its columns one by one, such as ``MinMaxScaler``, returns as many columns
+    as it takes, so it is given as the ``StandardScaler`` that :func:`design_columns` reads.
+    """
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import (
+        MaxAbsScaler,
+        MinMaxScaler,
+        PowerTransformer,
+        QuantileTransformer,
+        RobustScaler,
+        StandardScaler,
+    )
+
+    scalers = (MaxAbsScaler, MinMaxScaler, PowerTransformer, QuantileTransformer, RobustScaler)
+    steps: list[Any] = []
+    while type(learner) is Pipeline:
+        *front, (_, learner) = learner.steps
+        steps.extend(
+            StandardScaler() if type(step) in scalers else step
+            for _, step in front
+            if step is not None and step != "passthrough"
+        )
+    return steps, learner
+
+
+def _piped(steps: list[Any], last: Any) -> Any:
+    """``last`` behind ``steps``."""
+    from sklearn.pipeline import make_pipeline
+
+    return make_pipeline(*steps, last) if steps else last
+
+
+def _without_columns(learner: Any) -> bool:
+    """Whether ``learner`` is known to fit no linear model.
+
+    A network with no hidden layer or no activation, boosting on linear leaves or a linear booster,
+    and boosting that starts from another model can each hold one.
+    """
+    from sklearn import ensemble
+
+    cls = type(learner)
+    module = cls.__module__
+    if module.startswith(("sklearn.tree.", "sklearn.neighbors.")):
+        return True
+    if module.startswith(_NETWORKS):
+        hidden = getattr(learner, "hidden_layer_sizes", ())
+        return getattr(learner, "activation", None) != "identity" and bool(np.size(hidden))
+    if module.startswith(("xgboost.", "lightgbm.", "catboost.")):
+        settings = learner.get_params()
+        return settings.get("booster") != "gblinear" and not settings.get("linear_tree")
+    if cls in (ensemble.GradientBoostingClassifier, ensemble.GradientBoostingRegressor):
+        return learner.init is None or isinstance(learner.init, str)
+    return cls in (
+        ensemble.ExtraTreesClassifier,
+        ensemble.ExtraTreesRegressor,
+        ensemble.HistGradientBoostingClassifier,
+        ensemble.HistGradientBoostingRegressor,
+        ensemble.RandomForestClassifier,
+        ensemble.RandomForestRegressor,
+    )
 
 
 def _fitted(

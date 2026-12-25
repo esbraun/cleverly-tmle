@@ -2233,6 +2233,13 @@ ovb-limit-default-level,default_level_coverage,paired levels,extra|covered_975|d
 ovb-limit-default-level,level_control,coverage below the band,extra|covered_850|default_level_coverage|O1_ate_lower__measured|scale
 ovb-limit-default-level,upper_level_coverage,coverage floor,none
 ovb-limit-default-level,wide_level_control,coverage above the band,extra|covered_995|default_level_coverage|O1_ate_lower__measured|floor
+ovb-limit-plain,default_level_coverage,coverage band,none
+ovb-limit-plain,default_level_coverage,in-scope share,extra|in_scope|default_level_coverage|B5_ate_lower__default|floor
+ovb-limit-plain,default_level_coverage,paired levels,extra|covered_975|default_level_coverage|B5_ate_lower__default|floor
+ovb-limit-plain,level_control,coverage below the band,extra|covered_850|default_level_coverage|B5_ate_lower__measured|scale
+ovb-limit-plain,moved_logit_control,coverage below the band,extra|covered_old|default_level_coverage|B5_ey1_lower__strong|scale
+ovb-limit-plain,upper_level_coverage,coverage floor,extra|covered_975|default_level_coverage|B5_ate_lower__default|floor
+ovb-limit-plain,wide_level_control,coverage above the band,extra|covered_995|default_level_coverage|B5_ate_lower__measured|floor
 refuter-calibration-longitudinal,refuter_power,detections at least 38 of 50,se_low
 refuter-calibration-longitudinal,refuter_size,rejections at most 17 of 200,se_low
 refuter-calibration-point,refuter_power,detections at least 38 of 50,se_low
