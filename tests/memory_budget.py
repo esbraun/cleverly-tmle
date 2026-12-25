@@ -16,6 +16,8 @@ log. So the suite keeps each worker small:
   the listed tests run one at a time on a machine: each holds a file lock
   (:data:`LOCK_FILE`) through its setup, call and teardown, so two of them never peak together
   in two workers;
+* a test whose fit a memory guard would refuse beside a listed one is in :data:`GUARDED`, and
+  holds the same lock;
 * :func:`check` fails a run in which a test not in :data:`HEAVY` raised its worker's resident
   set by more than :data:`LIMIT_MIB`.
 
@@ -45,6 +47,7 @@ import pytest
 
 __all__ = [
     "ENV",
+    "GUARDED",
     "HEAVY",
     "LIMIT_MIB",
     "LOCK_FILE",
@@ -54,6 +57,7 @@ __all__ = [
     "heavy",
     "read",
     "release_arrow_pool",
+    "takes_turns",
 ]
 
 #: The directory the readings go to; unset, nothing is recorded.
@@ -161,18 +165,37 @@ HEAVY: dict[str, int] = {
     "test_the_differential_runs_every_perturbation": 2944,
 }
 
-#: The lock a :data:`HEAVY` test holds while it runs: one per machine, so the workers of a run,
-#: and any other run on the machine, take turns.
+#: The tests that raise their worker by less than :data:`LIMIT_MIB` but whose fit asks a memory
+#: guard for most of a GiB or more, each with the guard's prediction in MiB. Beside a
+#: :data:`HEAVY` test a runner can have less than that free, and the guard then refuses the fit.
+#: So these hold the same lock.
+GUARDED: dict[str, int] = {
+    # Refused with 1,012 and 945 MiB free on two CI runs, beside the clustered arm study's screen.
+    "tests/unit/test_rm18_comparator_density_diagnostic.py::"
+    "test_one_refit_reproduces_its_committed_rows": 1086,
+}
+
+#: The lock a :data:`HEAVY` or :data:`GUARDED` test holds while it runs: one per machine, so the
+#: workers of a run, and any other run on the machine, take turns.
 LOCK_FILE = (
     Path(tempfile.gettempdir())
     / f"cleverly-heavy-tests-{os.getuid() if hasattr(os, 'getuid') else 0}.lock"
 )
 
 
+def _listed(nodeid: str, table: dict[str, int]) -> bool:
+    bare = nodeid.rsplit("@", 1)[0] if nodeid.rfind("@") > nodeid.rfind("]") else nodeid
+    return any(bare == key or (key.endswith("[") and bare.startswith(key)) for key in table)
+
+
 def heavy(nodeid: str) -> bool:
     """Whether ``nodeid`` (with or without its ``@group`` suffix) names a :data:`HEAVY` test."""
-    bare = nodeid.rsplit("@", 1)[0] if nodeid.rfind("@") > nodeid.rfind("]") else nodeid
-    return any(bare == key or (key.endswith("[") and bare.startswith(key)) for key in HEAVY)
+    return _listed(nodeid, HEAVY)
+
+
+def takes_turns(nodeid: str) -> bool:
+    """Whether the test holds :data:`LOCK_FILE`: it is :data:`HEAVY` or :data:`GUARDED`."""
+    return heavy(nodeid) or _listed(nodeid, GUARDED)
 
 
 def release_arrow_pool() -> None:
@@ -228,7 +251,7 @@ class Recorder:
         self, item: pytest.Item, nextitem: pytest.Item | None
     ) -> Iterator[None]:
         """Release the pool after the test, then append its reading."""
-        lock = _lock() if heavy(item.nodeid) else None
+        lock = _lock() if takes_turns(item.nodeid) else None
         try:
             before = None if self.directory is None else _status("VmRSS:")
             if before is not None and not _reset_peak():
