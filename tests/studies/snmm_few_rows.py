@@ -5,7 +5,8 @@ without clusters. An estimate reads a Student t at the degrees of freedom of the
 its curve carries a leverage correction that is exact under unequal weights, and it is withheld where
 the deciding rows cannot show its variance: fewer than half an event behind it, or more than 10% of its
 working variance in cells whose outcome never varies. The study asks two questions. Does a 95%
-interval that is shown cover 0.95 where 6 to 34 rows decide it? And is an estimate withheld exactly
+interval that is shown cover 0.95 where few rows decide it, about 6 to 34 at equal weights and down to
+3 under unequal ones? And is an estimate withheld exactly
 where its deciding rows hold one outcome value?
 
 **Laws.** Every law has n = 2,000, two nodes and five folds in one split, with ``GLM`` nuisances.
@@ -39,7 +40,10 @@ cell                  law                                                       
 interval of every estimate the cell reads. Replicate ``r`` of a cell draws attempts ``0, 1, ...`` from
 its own stream until one is kept, so the kept fits are independent draws from the law given that event.
 ``attempts.csv`` publishes what they leave out, and ``decisions.csv`` what the rule did on every
-returned attempt.
+returned attempt. The condition moves the estimates of the silent cells: a kept fit has an event in the
+thin rows, and in the pilot that shifted their mean by up to 0.7 of their standard deviation
+(``silent0``). The coverage of such a cell is that of the shown intervals, not of all samples. One fit
+lost to an error that is no refusal turns every gated row of its cell red.
 
 **Readings.** ``shipped`` is the reported interval on the kept fit. ``uncorrected`` is the first-order
 curve of the kept fit at its own degrees of freedom. ``former`` is the interval before this rule, on the
@@ -70,13 +74,19 @@ the coverage of each estimate over every returned attempt that shows it, whateve
 * *refusals*: at most :data:`UNCLASSIFIED_LIMIT` of a gated cell's attempts refuse for a reason
   that no entry names.
 
+**What the gates cannot see.** On the silent cells the ``former`` control tests the withholding alone:
+it fails through the samples of one outcome value, and on the others its interval covers as much as the
+shipped one. On the calibrated cells other than ``weighted12`` an interval without the deciding rows'
+Student t covers 0.946 to 0.954 and would pass too. Only ``weighted12`` is sensitive to that reference,
+and its control changes the leverage root and the reference together.
+
 Every other row is reported with no verdict. ``saturated``, ``weighted_binary``, ``weighted_events``
 and ``skewed`` measure documented limits of the rule.
 
 **Red reading,** declared before the run. Red coverage with a green SE ratio points at the degrees of
 freedom or the skew term. A red SE ratio points at the leverage root. A red decision points at the
-flags of the outcome, and red coverage on a silent cell at the reference. A red control means that the
-study cannot see its defect. None moves a band, a size, a law or a seed.
+flags of the outcome, and red coverage on a silent cell at the leverage root or at a decision that let a
+constant sample through. A red control means that the study cannot see its defect. None moves a band, a size, a law or a seed.
 
 **Comparator.** None. EconML's ``DynamicDML`` has a sandwich variance without a leverage correction, and
 no package reports this interval.
@@ -355,7 +365,7 @@ SE_RATIO_BAND: Final[tuple[float, float]] = (0.93, 1.07)
 NOMINAL: Final[float] = 0.95
 UNCLASSIFIED_LIMIT: Final[float] = 0.01
 #: The least share of a decision cell's returned attempts whose thin rows hold one outcome value, and
-#: the least share whose thin rows vary. The declared laws give 0.09 to 0.36 and more than 0.6.
+#: the least share whose thin rows vary. The declared laws give 0.076 to 0.36 and more than 0.6.
 LEAST_CASES: Final[float] = 0.05
 
 NEAR_KEPT: Final[int] = 30_000

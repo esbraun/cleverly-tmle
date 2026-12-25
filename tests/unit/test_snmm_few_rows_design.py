@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.linalg import sqrtm
-from scipy.stats import norm
+from scipy.stats import beta, binom, norm
 
 from cleverly.exceptions import CleverlyError
 from cleverly.longitudinal import structural
@@ -590,6 +590,8 @@ def test_the_sizes_give_the_gates_a_joint_miss_of_at_most_a_tenth() -> None:
     pilot a constant thin cell put at least 82% of the working variance in silent rows, against a cut
     of 10%. For the dose, whose rows are never silent, it had at most 0.02 events behind it, against a
     cut of a half. Every sample whose thin rows vary had no silent row and at least 0.75 events.
+    The refusal gate has none either: the pilot had no refusal without a name, against 1% allowed. The
+    bias gate of the primary phase is far from its margin, because every estimate here is unbiased.
     """
     gated = {(cell.name, e) for cell in study.CELLS.values() if cell.band for e in cell.estimates}
     controls = {
@@ -632,4 +634,13 @@ def test_the_sizes_give_the_gates_a_joint_miss_of_at_most_a_tenth() -> None:
                 error,
             )
         )
+    # The least share of constant samples, on ``silent40``, at one estimate's returned attempts.
+    returned = study.CELLS["silent40"].kept
+    misses.append(float(binom.cdf(int(study.LEAST_CASES * returned), returned, 0.076)))
+    # The shared coverage floor of the primary phase, at the pilot's lowest coverage.
+    size = study.PRIMARY_REPLICATES
+    hits = np.arange(size + 1)
+    lower = beta.ppf(0.005, hits[1:], size - hits[1:] + 1)
+    least = hits[1:][lower >= study.STUDY.margins.coverage_floor][0]
+    misses.append(12 * float(binom.cdf(least - 1, size, 0.945)))
     assert sum(misses) <= 0.10, sum(misses)
