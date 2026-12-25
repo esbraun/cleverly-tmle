@@ -259,6 +259,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "At 40 and 60 clusters the lowest normal-reference coverage of "
                 "clustered-in-sample-tmle is 0.953 on equal clusters of 10, 0.959 on informative "
                 "unequal sizes and 0.956 on the cluster-randomized law (each ey0 at 60 clusters). "
+                "Most of its draws at 40 and 60 clusters now read experimental, because of the "
+                "effective-cluster count or the propensity weights. "
                 "Its calibration band is gated at 100 clusters only. The run was recorded before "
                 "X151-F5 and X151-F18, which move its standard errors by factors of 0.959 to "
                 "1.023, and before X313, whose factors are 0.951 to 1.",
@@ -277,9 +279,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "An outcome model holds at most 1 column per 50 clusters when treatment shares "
                 "differ between clusters, or 3 columns on 40 or more clusters "
                 "(in-sample-design-width-clusters: five designs of 40 to 110 equal clusters with "
-                "mean risks of 0.4 and 0.5, for the arm means, the ATE and both ratios). When the "
-                "shares do not differ, it holds at most .20 columns per cluster, gated at 100 "
-                "clusters only (in-sample-design-width).",
+                "mean risks of 0.4 and 0.5, for the arm means, the ATE and both ratios). The 3 "
+                "columns also cover 111 to 149 clusters and clusters of unequal size, at 40 or "
+                "more effective clusters. No study measured either there, nor a rarer outcome. "
+                "When the shares do not differ, it holds at most .20 columns per cluster, gated at "
+                "100 clusters only (in-sample-design-width).",
             ],
         )
     )

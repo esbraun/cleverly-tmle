@@ -1165,7 +1165,8 @@ training residuals. These uses were not measured:
 - an outcome regression that is misspecified
 - the calibration of ATT and ATC intervals, and of arm means and ratios outside the five designs of
   the study of clusters
-- clusters of unequal size or with weights: every clustered design has equal clusters
+- clusters of unequal size or with weights: every clustered design of these studies has equal
+  clusters
 - the smallest treatment group's clusters, replicate-weight units, and a continuous dose with
   clusters
 - a declared treatment mechanism with clusters, inside a limit

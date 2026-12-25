@@ -12,6 +12,11 @@ treated whole and for the ATE alone.
 shares, that count falls below the number of clusters. So the row starts at 40 clusters with nearly
 equal shares and reaches 80 clusters when half are treated whole. The five designs follow that edge.
 
+**What the row covers past the designs.** The 3 columns apply up to 149 clusters, where the general
+limit takes over, and to clusters of unequal size. A fit there keeps `supported` when at least 40 of
+its clusters are effective. The largest design here has 110 clusters and all five have equal clusters,
+so neither is measured.
+
 **No canonical implementation is compared.** The interval is the package's own, and each cell is read
 against an exact truth. A zero-row equivalence artifact records the absence of a comparator.
 
@@ -167,8 +172,8 @@ from the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| Equal clusters of 20 or 200 rows | Unequal clusters and cluster weights are not measured past the general limit |
-| Common outcomes | The mean risks are 0.4 and 0.5. In a simulation outside this study, with mean risks of 1/15 and 1/10 on 55 clusters, the interval of the arm-0 mean covered 0.932, and 0.935 with no covariate. That shortfall comes from the outcome and not from the width |
+| Equal clusters of 20 or 200 rows | Unequal clusters are not measured past the general limit, and row `T12` still covers them there. Cluster weights are not measured either |
+| Common outcomes | The mean risks are 0.4 and 0.5. Rarer outcomes on this few clusters are not measured. In an exploratory simulation with mean risks of 1/15 and 1/10, the interval of the arm-0 mean covered less than 0.95 with these covariates and without them, so the width did not look like the main cause |
 | Covariates with no effect | The two covariates are noise for the treatment and the outcome, so both regressions are correct. A wrong outcome regression at this width is not measured |
 | One regression class | Unpenalized logistic regressions |
 | No comparator | No pinned implementation reports this interval with these nuisances |

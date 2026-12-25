@@ -34,8 +34,8 @@ The truths are exact: the row-weighted arm means of
 :func:`~tests.studies.clustered_unequal_laws.informative_truth`, their difference, and the
 logarithms of the risk ratio and the odds ratio of the two means.
 
-**What stays unmeasured** (:data:`LIMITS`): no observed cluster-level covariate (the only
-cluster-level input is the hidden latent); cluster sizes at most 18 with mild imbalance (uniform
+**What stays unmeasured**: no observed cluster-level covariate (the only cluster-level input is
+the hidden latent); cluster sizes at most 18 with mild imbalance (uniform
 on 2 to 18), so a dominant cluster or heavy-tailed sizes are not measured; a binary outcome
 only; no weights; an estimated parametric (Donsker-class) propensity only, measured with
 ``GLM(family="binomial")``; cluster-randomized assignment only at probability 1/2 with sizes 2
@@ -108,17 +108,6 @@ CLUSTER_TREATMENT_PROBABILITY: Final[float] = 0.5
 #: in ``margins.calibration_se_ratio``, coverage in ``margins.calibration_coverage``). At the
 #: other counts the band is reported only (:mod:`tests.studies.clustered_in_sample_properties`).
 BAND_COUNTS: Final[tuple[int, ...]] = (100,)
-#: What the study does not measure, which the support row's limits quote.
-LIMITS: Final[tuple[str, ...]] = (
-    "No observed cluster-level covariate: the only cluster-level input of the laws is a hidden "
-    "latent.",
-    "Cluster sizes at most 18 with mild imbalance (uniform on 2 to 18, or 10 each); a dominant "
-    "cluster or heavy-tailed sizes are not measured.",
-    "Binary outcome, no weights, an estimated parametric (Donsker-class) propensity, measured "
-    'with `GLM(family="binomial")`; a declared mechanism is not measured.',
-    "Cluster-randomized assignment measured only at treatment probability 1/2 with sizes 2 to "
-    "18; stratified or matched cluster-randomized designs are not measured.",
-)
 
 #: The estimands of every fit: the ``P1`` family (the two arm means and their difference) and
 #: the ``P2`` family (the risk ratio and the odds ratio).
