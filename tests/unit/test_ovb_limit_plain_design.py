@@ -21,6 +21,8 @@ import pytest
 from scipy import stats
 from scipy.special import expit, logit
 
+from cleverly._refusal import RefusalReason
+from cleverly.exceptions import CapabilityError
 from cleverly.inference import interval_reference
 from cleverly.sensitivity import omitted_variable as ov
 from cleverly.utils.quantiles import beta_quantile
@@ -303,6 +305,41 @@ def test_a_refused_limit_is_withheld_and_stops_no_run(monkeypatch: pytest.Monkey
         study._primary(("B0", 0, study.PRIMARY_N), frame)
 
 
+def test_a_negative_second_moment_withholds_its_estimand_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The package then reports no bound at all: a refusal of that draw, and not a crash."""
+    frame, _ = _fitted("B0")
+    real = ov._elements_for
+
+    def elements(
+        result: Any, repeat: Any, parameter: Any, nu2_estimator: str, **kwargs: Any
+    ) -> Any:
+        if parameter.name != "att":
+            return real(result, repeat, parameter, nu2_estimator, **kwargs)
+        raise CapabilityError(
+            "the 'doubly_robust' estimator of nu^2 returned -1 for 'att'",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+
+    monkeypatch.setattr(ov, "_elements_for", elements)
+    rows = pd.DataFrame(properties.rows_of("B0", 0, 1, study.measured("B0", frame, 5)))
+    gone = rows["cell"].str.startswith("B0_att_")
+    assert set(rows.loc[gone, "refusal"]) == {study.NEGATIVE_SECOND_MOMENT}
+    assert (rows["withheld"] == gone).all() and rows.loc[gone, "estimate"].isna().all()
+    assert set(properties.reported_rows(rows)["cell"]) == set(rows.loc[~gone, "cell"])
+    with pytest.raises(study.rules.LimitRefused):
+        study._primary(("B0", 0, study.PRIMARY_N), frame)
+
+    # The control: another refusal of the package is a defect of the harness and stops the run.
+    def other(*args: Any, **kwargs: Any) -> Any:
+        raise CapabilityError("another reason", reason=RefusalReason.INVALID_DECLARATION)
+
+    monkeypatch.setattr(ov, "_elements_for", other)
+    with pytest.raises(CapabilityError, match="another reason"):
+        study.measured("B0", frame, 5)
+
+
 def test_a_draws_rows_are_its_cells() -> None:
     rows = pd.DataFrame(properties.rows_of("B10", 3, 9, _reading("B10")))
     names = [f"{study.DEFAULT_FAMILY}/{cell}" for cell in rows["cell"]]
@@ -526,18 +563,35 @@ def test_no_sample_is_read_twice() -> None:
     assert not any(seed >> 20 in roots for seed in primary)
 
 
-def test_four_shards_hold_every_key_once() -> None:
+def test_eight_shards_hold_every_key_once() -> None:
     whole = properties.shard_payloads(None)
-    total = 4
+    total = 8
     parts = [properties.shard_payloads((index + 1, total)) for index in range(total)]
     assert len(whole) == sum(properties.PROPERTY_REPLICATES.values())
     assert sorted(key for part in parts for key in part) == sorted(whole)
     for part in parts:
         counts = Counter(key[0] for key in part)
         assert counts == {cell: n // total for cell, n in properties.PROPERTY_REPLICATES.items()}
-    files = [RUN.checkpoint_files(4, (index + 1, total)) for index in range(total)]
-    assert [len(held) for held in files] == [10, 10, 10, 10 + 4 * len(study.SCENARIOS)]
-    assert sorted(path for held in files for path in held) == sorted(RUN.checkpoint_files(4, None))
+    files = [RUN.checkpoint_files(8, (index + 1, total)) for index in range(total)]
+    assert [len(held) for held in files] == [10] * 7 + [10 + 8 * len(study.SCENARIOS)]
+    assert sorted(path for held in files for path in held) == sorted(RUN.checkpoint_files(8, None))
+
+
+def test_the_diagnosis_refits_the_same_draws_with_other_nuisances() -> None:
+    rows, summary = properties.diagnose("AC10", n_jobs=1, budget=2)
+    keys = [key for key in properties.shard_payloads(None, 2) if key[0] == "AC10"]
+    assert len(keys) == 2
+    declared = properties._fit(keys[:1], 1)
+    first = rows.loc[rows["replicate"] == 0].reset_index(drop=True)
+    # The same sample and gates, and another fit: the errors of the correct model are smaller.
+    pd.testing.assert_series_equal(first["cell"], declared["cell"])
+    pd.testing.assert_series_equal(first["truth"], declared["truth"])
+    assert (first["estimate"] != declared["estimate"]).all()
+    assert first["error_q"].iloc[0] < declared["error_q"].iloc[0]
+    gated = summary.loc[summary["property"] == study.DEFAULT_FAMILY]
+    assert set(gated["cell"]) == set(study.property_cells("AC10"))
+    with pytest.raises(ValueError, match="already takes"):
+        properties.diagnose("B5")
 
 
 # --------------------------------------------------------------------------------- the sizing
@@ -600,7 +654,8 @@ def miss_probabilities(plan: dict[str, int]) -> pd.Series:
     """The probability that each gated reading misses, by ``(family, cell)``.
 
     The cells of a fit share draws, so their misses are summed and not multiplied: the sum bounds
-    the probability that any gate fails.
+    the probability that any gate fails. The old rule's gap is far from normal, so its coverage is
+    the plain share of the pilot's draws and not the expansion.
     """
     table = _pilot()
     out: dict[tuple[str, str], float] = {}
@@ -612,8 +667,12 @@ def miss_probabilities(plan: dict[str, int]) -> pd.Series:
                 fit, strength
             ):
                 continue
-            error = float(table.loc[cell, f"error_{name}"])
-            out[family, cell] = _miss(float(expected[cell]), error, plan[fit], family)
+            share, error = float(expected[cell]), float(table.loc[cell, f"error_{name}"])
+            if family == study.OLD_FAMILY:
+                kept = float(table.loc[cell, "draws"] - table.loc[cell, "refused"])
+                share = float(table.loc[cell, f"covered_{name}"]) / kept
+                error = math.sqrt(share * (1.0 - share) / kept)
+            out[family, cell] = _miss(share, error, plan[fit], family)
     gain = _expected(table, "0.975") - _expected(table, "0.95")
     for cell, row in table.iterrows():
         name = str(cell)

@@ -33,7 +33,7 @@ their product, with no gate.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pandas as pd
@@ -68,9 +68,9 @@ from tests.studies.ovb_limit_plain import (
     UPPER_LEVEL,
 )
 
-#: The draws of each cell.
+#: The draws of each cell. C5 takes more: the pilot puts one of its ends nearest to its gate.
 PROPERTY_REPLICATES = {
-    "C5": 24_000,
+    "C5": 60_000,
     "C10": 24_000,
     "B5": 24_000,
     "B10": 24_000,
@@ -200,6 +200,13 @@ def _replicate(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     return rows_of(cell, replicate, requested, study.measured(cell, frame, fold_seed))
 
 
+def _diagnose(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
+    cell, replicate, requested = key
+    fold_seed = stream_seed(STUDY, "fold_partition", "property", cell, replicate)
+    reading = study.measured(cell, frame, fold_seed, diagnosis=True)
+    return rows_of(cell, replicate, requested, reading)
+
+
 def _cells_of(key: _Key) -> list[str]:
     return [f"{DEFAULT_FAMILY}/{name}" for name in study.property_cells(key[0])]
 
@@ -240,10 +247,14 @@ def shard_checkpoints(
     return [("properties", _cell_of(key), key[1]) for key in shard_payloads(shard, budget)]
 
 
-def _fit(keys: Sequence[_Key], n_jobs: int) -> pd.DataFrame:
+def _fit(
+    keys: Sequence[_Key],
+    n_jobs: int,
+    work: Callable[[_Key, pd.DataFrame], list[dict[str, Any]]] = _replicate,
+) -> pd.DataFrame:
     return fit_property_rows(
         keys,
-        _replicate,
+        work,
         columns=[*REPLICATE_COLUMNS, *ROW_COLUMNS],
         sort_by=None,
         draw=_draw,
@@ -268,6 +279,33 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
     if set(rows["cell"]) != set(PROPERTY_CELLS[DEFAULT_FAMILY]):
         raise RuntimeError("the rows' cells are not the declared ones")
     return rows
+
+
+def diagnose(
+    cell: str, *, n_jobs: int = STUDY_JOBS, budget: int | None = None
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The declared diagnosis of a red adaptive cell: its draws again, with correct nuisances.
+
+    Parameters
+    ----------
+    cell : str
+        An adaptive cell of the study.
+    n_jobs : int
+        The worker processes.
+    budget : int, optional
+        A cap on the draws, for a smoke alone.
+
+    Returns
+    -------
+    rows, summary : pandas.DataFrame
+        The replication rows of the same samples and folds, and their verdicts under the gates
+        of :func:`summarize_properties`.
+    """
+    if not CELLS[cell].adaptive:
+        raise ValueError(f"{cell} already takes the correct parametric nuisances")
+    keys = [key for key in shard_payloads(None, budget) if key[0] == cell]
+    rows = _fit(keys, n_jobs, _diagnose)
+    return rows, summarize_properties(rows)
 
 
 #: The accounting reads the rows on the scale :func:`summarize_properties` reads.

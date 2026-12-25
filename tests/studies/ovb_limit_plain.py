@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import math
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
@@ -67,7 +67,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import FunctionTransformer, SplineTransformer
 
 from cleverly.estimators import TMLE
-from cleverly.exceptions import OutcomeTailWarning
+from cleverly.exceptions import CapabilityError, OutcomeTailWarning
 from cleverly.inference.cluster import influence_variance
 from cleverly.sensitivity import omitted_variable as ov
 from cleverly.sensitivity._limits import bound_limits
@@ -249,8 +249,8 @@ RED_CELL_READINGS = {
     UPPER_FAMILY: "the same for 0.975; a row with no level left is not registered",
     "adaptive cells": (
         "a defect suspect. Every draw of the cell is refitted with the correct parametric "
-        "nuisances of the adaptive law, under the same folds and gates (`fit(diagnosis=True)`). "
-        "If the cell is red there too, the estimator is at fault, and the cross-fitted row of "
+        "nuisances of the adaptive law, under the same folds and gates (`diagnose` of the "
+        "properties module). If the cell is red there too, the estimator is at fault, and the cross-fitted row of "
         "that outcome loses the level. If it is green, the learner missed: the cell is published "
         "red with an owner, the row stays, and its sentence gives the measured shortfall beside "
         "the nuisance errors. No learner is swapped"
@@ -459,6 +459,7 @@ def _learners(spec: Cell, diagnosis: bool) -> tuple[Any, Any]:
         columns = FunctionTransformer(_adaptive_columns)
         return make_pipeline(columns, outcome), make_pipeline(columns, plain)
 
+    # The outcome design holds the treatment too. Its quantile knots leave one 0/1 column.
     def splines(last: Any) -> Any:
         return make_pipeline(SplineTransformer(n_knots=5, knots="quantile"), last)
 
@@ -595,6 +596,23 @@ def package_limit(result: Any, estimand: str, strength: str, level: float) -> An
     return ov.omitted_variable_bounds(result, estimand, cf_y=cf_y, cf_d=cf_d, rho=rho, level=level)
 
 
+#: The refusal of a draw whose estimate of ``nu**2`` is negative, so that the package reports no
+#: bound at all and not only no limit. It has no key of its own.
+NEGATIVE_SECOND_MOMENT = "negative_nu2"
+
+
+def _bounds(
+    result: Any, estimand: str, asked: Iterable[tuple[str, float]]
+) -> dict[tuple[str, float], Any] | None:
+    """The package's bound at each strength and level, or ``None`` when ``nu**2`` is negative."""
+    try:
+        return {key: package_limit(result, estimand, *key) for key in sorted(asked)}
+    except CapabilityError as error:
+        if "estimator of nu^2 returned" not in str(error):
+            raise
+        return None
+
+
 def scope_fault(cell: str, label: str, events: int | None) -> str:
     """Why the registry row of ``cell`` would not cover a draw, and empty when it would.
 
@@ -688,7 +706,17 @@ def read_estimand(
     asked = {
         (name, level) for read in plan.values() for name, held in read.items() for level in held
     }
-    bounds = {key: package_limit(result, estimand, *key) for key in sorted(asked)}
+    bounds = _bounds(result, estimand, asked)
+    if bounds is None:
+        nothing = (math.nan, math.nan)
+        withheld = {
+            (estimand, end, strength): End(
+                target(cell, estimand, end, strength), math.nan, math.nan, {}, nothing, math.nan
+            )
+            for end, read in plan.items()
+            for strength in read
+        }
+        return withheld, NEGATIVE_SECOND_MOMENT
     for (strength, level), item in bounds.items():
         where = f"{cell} {estimand} {strength}"
         if item.level != level:
