@@ -48,6 +48,12 @@ cross-fitting, predicts each row from models trained without it, and on a contin
 needs a declared range of values, which this simulated `Y` lacks. If you have your own fitted
 result, skip the fit and use your result, with its own settings, in place of `linear_fit`.
 
+You choose the two models and are responsible for validating them on your data.
+For example, on a fit with cross-fitting, use the
+[model checks](methods-learners.md#choosing-and-checking-learners) in
+`result.diagnostics.learners()` to compare predictions with what you observed on
+rows held out of training.
+
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -155,11 +161,49 @@ A confounder with both strengths at 0.05 could move the estimate anywhere in the
 effect. There is no standard strength to declare: try the strengths of a covariate you recorded, as
 the next section does.
 
+For the share of people with a yes-or-no outcome in one group, such as `ey1`, a strong confounder can
+push the range and its limits below 0 or above 1. Read that part as "anywhere up to the edge". When
+a group has only a handful of outcomes, these limits are rough: in
+[simulations](../technical-reference/inference.md#small-sample-scale) with 4 or more in each
+group, a 95% limit held in at least 91% of samples. With only 1 or 2 in one group, it held in as few as
+87%, for either group.
+
 The robustness value needs no choice. It is the strength, equal on both sides, that would move the
 estimate to 0: here 0.51, or 0.48 for the 95% limit nearest 0 (`robustness_value()` returns it
 alone). A value near 0 means a weak confounder could erase the
 effect; a value near 1 means only one that explains almost all the remaining variation on both sides
 could.
+
+To check the estimate's two-sided 95% interval, set both strengths to zero and leave
+2.5% in each tail. The two one-sided limits then match the interval endpoints.
+
+```python
+zero = linear_fit.sensitivity.omitted_confounding(cf_y=0, cf_d=0, level=0.975)
+print(zero.ci_lower, zero.ci_upper)
+```
+
+For this fit, the two numbers should round to 1.336 and 1.590, the endpoints printed
+above. At positive strengths the limits account for how much each row moves both the
+estimate and the possible bias.
+
+If you average estimates across held-out groups and take the median over repeated
+splits, a declared stopping rule leaves you with the range and the estimate's
+robustness value. The fit widens its interval for the correction left unfinished in
+the middle split or pair. A different split can move to the middle as the assumed
+strength changes, and it may need a wider margin. In this case
+[the bound omits the limits](../technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
+even at zero strength.
+
+:::{dropdown} Details
+For one split, the calculation uses how much each row moves the bound to choose
+the shape of its interval. A treatment rule learned from the data can average results
+over splits. That average counts as one estimate here.
+
+For a median with limits, each split contributes its own uncertainty and its distance
+from the median bound. The calculation keeps the original middle split or pair for
+the interval shape and keeps the fit's degrees of freedom. Repeating the split adds
+no new observations.
+:::
 
 The bound also assumes that the treatment model gets each row's chance of treatment right, at least
 approximately, and more closely as the data grow. If it does not, the average squared weight comes

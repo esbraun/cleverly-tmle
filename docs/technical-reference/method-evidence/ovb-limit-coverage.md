@@ -22,9 +22,12 @@ population value, with the standard error of that end's own influence curve.
 
 The committed rows were written when each limit was the end plus or minus `z_0.95` standard errors,
 so the standard error read back off the limit then is this one. The limits now read the estimate's
-own interval rule (MOVER, range-logit or identity, by parameter). The row interval stays the normal
-one. The interval audits judge the committed rows under the shipped rule, in
-`tests/canonical/asymmetric-audit-screen.csv` and `tests/canonical/interval-audit-screen.csv`.
+own interval rule (MOVER or identity, by parameter), and that of a binary mean moves the mean and
+the bias term each on its own scale ([small-sample scale](../inference.md#small-sample-scale)). The row interval stays the normal
+one. The interval audits judge the committed rows in
+`tests/canonical/asymmetric-audit-screen.csv` and `tests/canonical/interval-audit-screen.csv`. They
+read a binary mean on the logit scale at the end, the rule before #1310. The paired probe of
+[the default-level study](ovb-limit-default-level.md) covers the new rule on the same laws.
 
 **No canonical implementation is compared.** No maintained implementation computes these bounds
 for a response mechanism, an intermediate variable, a regime, an MSM coefficient or a shift. The

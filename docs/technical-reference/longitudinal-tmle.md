@@ -2310,7 +2310,7 @@ remainder common to two regimens cancels in the difference and stays in each lev
 | regimen | by what the plan assigns at each node up to the visit, in the fitted level codes, never by its label. A constant rule or a one-point policy is its static arm. A held node adds nothing. A tilt, on the odds or on the risk ratio, matches at its factors only, so a factor between two measured ones does not match |
 | rules, known policies and modified treatment policies | as a class: a row whose study scored one rule covers another rule of the same kind on the same fit. The row's `limits` name the plan that was studied |
 | learned rules, tuned caps and fitted policies | as a class too. The policy at a population tuner and the average over the folds are separate targets. A cap tuned by a quantile regression matches only where a cell fitted that tuner |
-| doses of a continuous treatment | one fixed dose at every node, or a dose rule, as a class. A dose that changes by node matches nothing |
+| doses of a continuous treatment | one fixed dose at every node, or a dose rule, as a class. For structural nested mean models, the exact sequence of doses must match, including any changes by node |
 | rules of the parametric g-formula | always as a rule, since the fit applies them to simulated histories |
 | cause | by its position in the data's cause order |
 | visit | the scored visits and every visit between two scored ones, for the same statistic, regimens and cause |
@@ -2343,6 +2343,8 @@ node.
 | the same, with the odds ratio too, and percentile intervals for always and for always against never | `G01` |
 | each level and each difference, and those of the policy again with `variance="policy_weighted"` | `G10.continuous`, `G24.mtp.in_sample`, `G39.ltmle.tau2`, `G39.sdr.tau2`, `G39.ltmle.tau5`, `G39.sdr.tau5` |
 | some levels and some differences | `G08.cross_fitted`, `G28`, `G29.g1`, `G29.g2_g5`, `G29.g4`, `G33.cross_fitted`, `RZ04`, `RZ05` |
+| selected static means and differences from the all-zero plan | `G42.two_nodes`, `G42.repeated`, `G42.categorical`, `G42.dose`, `G42.weighted`, `G42.clustered` |
+| the mean under the all-zero plan and two differences from it | `G42.three_nodes` |
 | one difference only | `G14.end_of_study`, `G24.mtp.cross_fitted`, `G24.policy.cross_fitted`, `G25`, `G26`, `G33.in_sample`, `G33.two_nodes`, `G34.weighted`, `G35.classifier`, `G36.density`, `G55.scaled_var.end_of_study`, `G55.sample_size.end_of_study`, `G64`, `G67.linearized_in_sample_jkn`, `G67.refit_in_sample_brr`, `G67.refit_in_sample_jkn` |
 | levels only, of the tilt, the policy, the tuned policy or the learned rule | `G33.known`, `G34.clustered`, `G39.ltmle.tau3_cross_fitted`, `G39.sdr.tau3_cross_fitted`, `G39.ltmle.tau3_cross_fitted_censored`, `G39.sdr.tau3_cross_fitted_censored`, `G39.ltmle.tau3_revenue`, `G40`, `G41`, `G47`, `G47.three_node` |
 | the level of always, as a point only | `G05.in_sample`, `G56` |
@@ -2371,9 +2373,9 @@ The declarations are in `src/cleverly/_support_rows.py`.
 cell of each study's committed artifacts. It requires that the two agree in both directions, and that
 a row states the shortfall of each red cell it rests on.
 `tests/unit/test_measured_targets.py` refits the studies' own draws and pins which estimates read
-`supported`. The structural nested mean rows (`G42`) declare no targets yet, so their label
-describes the configuration alone. So do the working-model rows, whose estimates are
-coefficients.
+`supported`. For [structural nested mean models](structural-dynamic-effects.md#support-label),
+the label depends on the fit configuration alone for blip coefficients and `ey_reference`.
+The same holds for working-model coefficients.
 
 A row of a one-time treatment can declare targets too, by arm code and without a visit. The
 [missing-treatment rows](point-treatment-tmle.md#which-estimates-a-study-scored) do.

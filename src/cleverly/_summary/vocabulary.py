@@ -4954,6 +4954,12 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "assume_consistent_mechanism=True the bound is a point bound, and no cited "
             "source gives its standard error. {alternative}"
         ),
+        "limits_withheld_fold_median_stopping": (
+            "No one-sided limits or limit robustness value at any strength. Under the "
+            "declared stopping rule, the central score widens the median estimate's "
+            "interval. A different split can determine the median as confounding strength "
+            "changes, so that margin may be too small. {alternative}"
+        ),
         "limits_withheld_fold_norm": (
             "No one-sided limits or limit robustness value: in at least one fold too few "
             "held-out rows carry the bias scale the learned-rule limits read (the rows where "

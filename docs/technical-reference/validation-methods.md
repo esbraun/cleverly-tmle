@@ -1363,11 +1363,13 @@ $R$ is the indicator of the rows the representer reads. On complete data $R$ is 
 [Second mechanisms and strata of the bound](#omitted-variable-bounds-robustness-value-benchmark-and-contours) defines $R$ for the other
 fits. The two primitives are exposed as `elements()`.
 
-The bounds and their confidence limits are formed on the identity scale for every target. Where the reported interval is formed otherwise, on an unclustered
-mean of a yes/no outcome (the logit scale), a bounded difference of two such means (MOVER) or an
-unclustered estimate of a continuous outcome (the skew-widened t)
-([small-sample scale](inference.md#small-sample-scale)), the limits at zero strength are therefore
-identity-scale limits and do not reduce to the reported interval.
+The point bounds add and subtract the bias on the outcome scale. Each available
+one-sided limit uses the estimate's [interval rule](inference.md#small-sample-scale)
+and the [standard error of that end](#standard-error-of-the-omitted-variable-bound).
+For a fold-evaluated estimate, zero strength and `level=0.975` recover the endpoints
+of its two-sided 95% interval to rounding. The default `level=0.95` puts 5% in each
+tail. The stopping rule in *The bound after repeated cross-fitting*
+can leave only the point bounds and point robustness value.
 
 The estimate of $\nu^2$ reads the fitted treatment mechanism, so it needs a consistent assignment
 model. On a wrong model, the doubly robust estimate of $\nu^2$ falls below $\nu_0^2$ by
@@ -1395,7 +1397,7 @@ matching capability row therefore carry one reason.
 | an `msm` axis with a continuous dose or a link other than `"identity"` | a representer. A continuous dose reads the treatment density at quadrature doses, and under another link the coefficient is not linear in the outcome regression |
 | a `policy` axis with a randomized, fold-tuned, fitted (`FittedPolicy`), or joint policy set | a combination of the component representers |
 | a `policy` axis on a continuous dose, where an observed or a shifted dose is not a declared dose atom | a derived representer for a fitted dose density, and a guarantee for $\hat\nu^2$. On the binned density, read as a corrected log polygon, nothing keeps the doubly robust $\hat\nu^2$ positive |
-| a `learned_rule` fit of several splits, or of a `FrozenLearnedRule` | one set of fold rules to hold fixed. A fit of several splits has one set per split, and the median of their bounds estimates no defined parameter. A frozen rule holds one realized rule per row and no fold rule. The point bound of a learned-rule fit of one split is below |
+| a `FrozenLearnedRule` | a frozen rule holds one realized rule per row. The combined regime requires every fold's rule at every row. A learned-rule fit retains those rules even across several splits |
 | an `ipsi` parameter axis | a bound that covers it. An incremental intervention tilts the treatment mechanism, so the mechanism is part of the estimand rather than a nuisance |
 | an arm-indexed fit that reports no counterfactual mean and no linear contrast, such as a ratio-only, PAR, PAF, or `ey_obs` fit | a parameter to bound. One bound is the second moment of one contrast's own Riesz representer. On a fit that reports `rr` or `or`, the sentence names `sensitivity.evalue()` |
 
@@ -1497,17 +1499,17 @@ covariate that the declared basis reads, because the refit could not evaluate th
 
 #### The bound after repeated cross-fitting
 
-A fit with `repeats` above 1 has one bound for each draw of the cross-fitting split. Draw $r$ has
-its own estimate $\psi_r$, bias scale $B_r$, and influence curve. The reported quantities combine
-the draws as the table states. One draw reproduces the shipped bound exactly.
+On a fit that reports the median of repeated estimates, draw $r$ has its own estimate
+$\psi_r$, bias scale $B_r$, influence curve and validation folds. A learned-rule fit
+reports a mean over splits and uses one bound for that mean.
 
 | quantity | the combination over draws |
 | --- | --- |
 | each bound | the median of $\psi_r \mp S B_r$, with $S$ the confounding strength |
 | `max_bias` | the median of $B_r$ |
-| each one-sided limit | the median edge $\tilde t$ of the draws, extended by the estimate's interval rule at the standard error $\sqrt{\operatorname{median}_r\{\hat\sigma_r^2 + (t_r - \tilde t)^2\}}$ |
+| each available one-sided limit | the median edge $\tilde t$ of the draws, extended by the estimate's interval rule at the standard error $\sqrt{\operatorname{median}_r\{\hat\sigma_r^2 + (t_r - \tilde t)^2\}}$. The rule of an unclustered binary mean also reads the standard errors of the estimate and of the bias term, each combined the same way |
 | `rv` | the strength at which the median bound reaches the null |
-| the confidence-limit robustness value | the strength at which the combined limit reaches the null |
+| the confidence-limit robustness value, where available | the strength at which the combined limit reaches the null |
 | each `contour` cell | the median bound at that cell |
 | `benchmark()` | the medians of $\sigma^2$ and $\nu^2$ over draws, before and after the refit |
 | `sensitivity_elements()` | one draw, named by `repeat=`. A bare request refuses, and its capability row requires `repeat` |
@@ -1522,11 +1524,27 @@ asymptotically linear on each draw, with limits common to the draws.
 [X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) part (b) gives that
 argument for the estimate.
 
-Each draw keeps its point estimate and not its curve, so the bound
-retargets each draw from its own nuisances. The retarget must reproduce the stored estimate of the
-draw, or the call raises `RuntimeError`. The feature `repeats` marks these limits descriptive.
-`tests/unit/test_omitted_variable_repeats.py` checks each row against the fit with one draw at the
-seed of that draw.
+To recover each curve the bound retargets that draw from its own nuisances. A mismatch
+with the stored point raises `RuntimeError`. Each $\hat\sigma_r^2$ uses that draw's
+signed curve and variance rule. Any arm leverage multiplier applies once to the combined
+variance, including displacement. For curve-dependent degrees of freedom and skew, the
+reference keeps the original median estimate's central curve, averaging the middle pair
+for an even count. It retains the reported design degrees of freedom as strength changes,
+since the splits reuse the same sampling units.
+
+Under a declared stopping rule, a fold-evaluated median widens its interval by the absolute
+central score after score offsets. This can be smaller than the largest residual across
+draws, particularly when the two middle scores cancel. Changing strength can change which
+draw is central. A margin that protects against every such change can exceed the estimate's
+margin even at zero strength. The bound therefore withholds both limits and their robustness
+value at every strength, including zero (`fold_median_stopping`, `inference_gap`).
+The point bounds, point robustness value and contour remain available.
+
+A single fold-evaluated draw uses the estimate's residual margin throughout. The bias scale
+has no targeting residual. Other median fits under declared stopping retain the largest
+absolute curve mean among widened draws. The `repeats` feature marks available limits
+descriptive. `tests/unit/test_omitted_variable_repeats.py` checks the combination and
+`tests/unit/test_omitted_variable_fold_limits.py` checks a change of central draw.
 
 #### The point bound under an assumed consistent mechanism
 
@@ -1649,7 +1667,7 @@ inside its point bound. Each limit is therefore clamped at its point end: the lo
 and the upper limit at least, the end of the point bound on its side. The clamp only moves a limit
 outward, so each limit stays at least as conservative for its target. It binds only when the point
 scale's lead over the limit scale exceeds the limit's sampling margin ($z\,\widehat{\rm se}$ on the
-identity scale, its transformed counterpart under the range-logit and MOVER readings). So it is
+identity scale, its transformed counterpart for a bounded mean or difference). So it is
 conservative rather than exact only where the two population scales are equal. `max_bias_limit` and
 its curve stay the pair the unclamped limit reads, and `limit_clamped` records which limit was moved.
 
@@ -1700,13 +1718,12 @@ The limits need three conditions beyond those of the estimate, which
   the derivation does not cover. All three refusals carry the reason `inference_gap` and withhold
   both limits, because the bound publishes them as a pair; the point bound stays.
 
-The standard error applies the variance rule of the estimate itself to the curve
-$D_\psi \pm {\rm curve}(\bar B)$: `cross_validated_variance` with the folds and clusters for one
-fold-evaluated split, the second moment over $n^2$ across fold-evaluated splits, and
-`influence_variance` otherwise. At zero strength the limits equal the estimate's interval exactly.
-A known-regime value of the same fit keeps `influence_variance`, the rule of its regime fit's
-bound, so its zero-strength limits differ from its own cross-validated interval by about
-$10^{-4}$ relative.
+At strength $k$ the learned-rule limits use $D_\psi \pm k D_{\bar B}$, with the
+fold-norm bias scale $\bar B$. A fold-evaluated mean over splits uses the sum of
+squares of the mean curve divided by $n^2$. A known regime on the same fit uses its
+own bias scale and the variance rule of its reported estimate, as on a standalone
+regime fit. The [variance calculation](#standard-error-of-the-omitted-variable-bound)
+distinguishes stacked and fold-evaluated reports.
 
 The summaries print a note that the bound keeps the rules the fit learned fixed, that each limit
 adds the sampling uncertainty of the estimate and of the bias, and, under cross-fitting, that the
@@ -1771,7 +1788,7 @@ estimator.
   $\hat\sigma\hat{\bar\nu}$ and of the wide side's scale equal their Gateaux derivatives in one
   row's weight, the fitted nuisances held fixed. Dropping the $\sigma^2$ term of the delta method
   or the stratum share term of the upper curve misses them.
-- At zero strength the limits equal the estimate's interval exactly on fold-evaluated fits with
+- At zero strength and matched levels the limits recover the interval on fold-evaluated fits with
   equal and unequal folds, and on stacked, repeated and clustered fits; the row rule in place of
   the cluster rule misses the clustered interval. The in-sample fit reads the point scale.
 - A fold rule that treats every row, beside the comparator that treats everyone, refuses the
@@ -1993,7 +2010,7 @@ brute-force search over the simplex:
 
 #### Omitted-variable limits and their coverage evidence
 
-Each bound asks the evidence registry about its one-sided limits, with the instrument `ovb_limit`.
+The evidence registry assesses available one-sided limits with the instrument `ovb_limit`.
 The rule is the features of the fit, joined with `+`, for example `response+stratum`.
 [Omitted-variable bound limit coverage](method-evidence/ovb-limit-coverage.md) registers one L2 row
 for each single-feature rule in the table below. Each row covers only the configuration that the
@@ -2166,20 +2183,39 @@ keeps its `covariates` argument. `TestTheBenchmarkRowResolvesEachRequest` in
 
 ### Standard error of the omitted-variable bound
 
-Each bound has a one-sided confidence limit on each end. Theorem 4 in Section 4 of Chernozhukov,
-Cinelli, Newey, Sharma and Syrgkanis (2026) gives them. The curve of a limit is the curve of the
-estimate plus or minus the strength times the curve of the bias scale. The standard error is the
-square root of `influence_variance` of that curve, which sums the rows of each cluster on a
-clustered fit. The table gives each curve per row, with weights $w$ of mean one.
+Theorem 4 in Section 4 of Chernozhukov, Cinelli, Newey, Sharma and Syrgkanis (2026)
+gives a one-sided limit for each end. For confounding strength $k$ and bias scale $S$,
+form $D = D_\psi \pm k D_S$ before taking the variance. This retains the covariance
+between the estimate and the bias with its sign for that end. The table gives each
+curve per row, with weights $w$ of mean one.
 
-Each limit extends its bound by the bounded estimate's own interval rule at that standard error,
-read through `cleverly.inference.interval_reference`: the t reference of a clustered fit, the
-logit scale of a binary mean, the skew-widened t of an unclustered continuous outcome (with the
-degrees of freedom and acceleration of the limit's curve on one draw), and each side's MOVER
-multiple of the standard error for a bounded difference. At zero strength on one draw the two
-limits at level $1 - \alpha/2$ are therefore the estimate's `ci`. Each rule converges to the normal
-quantile, so Theorem 4's asymptotic one-sided coverage is unchanged; the shape is a
-finite-sample choice that the registered studies measured with the normal quantile.
+For a fold-evaluated estimate with independent rows the variance is $\sum_i D_i^2/n^2$.
+With clusters, multiply the combined curve in validation fold $v$ by $V n_v/n$ to undo
+the full-sample scaling. Apply `cross_validated_variance` with that draw's partition.
+The within-fold centring and leverage correction use the estimate's denominator shares
+at every strength. For the ATT and ATC these use the weight in the conditioning arm.
+The [known-score form](point-treatment-tmle.md#known-treatment-mechanism) has no
+omitted-variable bound for those two targets.
+
+Stacked and in-sample fits retain their centred variance or replicate variance.
+One draw, including a learned split mean, supplies $D$ to `cleverly.inference.interval_reference`
+for the curve-dependent degrees of freedom and skew, except for an unclustered binary mean,
+which reads the reference of the estimate's own curve. The reference applies the estimate's
+interval rule to the bound and its standard error, including the cluster $t$, skew-widened
+$t$ or the bounded difference's side-specific MOVER multiples where applicable. At zero strength
+on one draw the two available limits at level $1-\alpha/2$ recover the estimate's `ci`. The median rule in
+*The bound after repeated cross-fitting* combines repeated draws separately.
+
+The end of the bound of a binary mean is no longer a mean. So the limit of an unclustered one
+moves the mean on the logit scale and the bias term on the log scale
+([small-sample scale](inference.md#small-sample-scale)). The standard errors of the estimate, of
+the bias term and of the end all come from the variance above.
+`tests/unit/test_moved_mean_limits.py` checks the limit against the rule written apart, with a
+control for each part.
+
+The interval shape is a finite-sample choice. Under Theorem 4's conditions, when the
+critical values converge to the normal quantile, it leaves asymptotic one-sided coverage
+unchanged. The registered studies that used the normal quantile measured that version.
 
 Theorem 4 inherits Lemma 3's DML conditions. They include cross-fitting, the cited DML
 assumptions, and $o_P(n^{-1/4})$ $L^2$ rates for the outcome regression and representer. The
