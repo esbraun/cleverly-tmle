@@ -264,6 +264,7 @@ AXIS_WORDS = (
     ("n = ", "rows"),
     ("covariates per row ", "covariates"),
     ("squared covariates per row ", "covariates for this number of rows"),
+    ("squared fitted columns per row ", "columns for this number of rows"),
     ("minimum event count ", "events"),
     ("cluster count ", "clusters"),
     ("cause count ", "event types"),
@@ -320,6 +321,7 @@ def _scopes() -> list[CalibrationScope]:
         {"ratio_route": "classifier"},
         {"ratio_route": "density"},
         {"covariates_per_row": 0.9},
+        {"fitted_columns": 900.0},
         # A fit with no variance rule is not named on that axis, so one case sets a rule.
         {"variance": "influence_curve", "causes": 1, "event_share": 0.1},
         # The axes of the learned-rule ovb_limit rows (X11 (n2)).

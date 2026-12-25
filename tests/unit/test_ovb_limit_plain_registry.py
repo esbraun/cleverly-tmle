@@ -7,6 +7,7 @@ step past any axis does not.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from dataclasses import replace
 from functools import cache
@@ -15,7 +16,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures
 
+from cleverly.estimators import TMLE
+from cleverly.exceptions import OutcomeTailWarning
 from cleverly.sensitivity.omitted_variable import omitted_variable_bounds, robustness_value
 from cleverly.validation import _interpretation as interpretation
 from cleverly.validation._interpretation import (
@@ -137,6 +143,8 @@ def test_a_row_equals_its_cells_on_every_axis(row: VerdictEvidence) -> None:
     assert scope.n_min == min(spec.n for spec in specs)
     widths = {item.covariates_per_row**2 * item.n for item in fits}
     assert scope.covariates_squared_per_row_max == pytest.approx(max(widths))
+    assert scope.columns_squared_per_row_max == pytest.approx(max(widths))
+    assert all(item.fitted_columns == item.covariates_per_row * item.n for item in fits)
     strongest = max(study.strength_of(name) for spec in specs for name in spec.strengths)
     assert scope.strength_max == pytest.approx(strongest)
     assert scope.min_event_count_min == study.EVENT_FLOORS.get(cells[0])
@@ -175,6 +183,7 @@ STEPS: list[tuple[str, Mapping[str, Any]]] = [
             {"procedure": "g_bounds=(0.05, 0.95)"},
             {"estimand_kind": "rr"},
             {"n": 1999},
+            {"fitted_columns": 11.0},
             {"level": 0.90},
             {"level": 0.99},
         )
@@ -197,6 +206,65 @@ def test_the_squared_covariates_bind_where_the_ratio_does_not() -> None:
     assert scope.mismatch(large) == "squared covariates per row 0.18"
     # Mutation control: without the cap, the fit reads the row.
     assert replace(scope, covariates_squared_per_row_max=None).covers(large)
+
+
+def test_products_of_the_covariates_count_as_columns() -> None:
+    """Ten covariates with all their products read like 65 covariates, and not like ten."""
+
+    def products() -> Any:
+        return make_pipeline(
+            PolynomialFeatures(2, include_bias=False), LogisticRegression(max_iter=2000)
+        )
+
+    frame = study.draw("B5", 2500, 11)
+    estimator = TMLE(
+        outcome_learner=products(),
+        treatment_learner=products(),
+        n_folds=5,
+        estimands=("ate",),
+        simultaneous=False,
+        random_state=0,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", OutcomeTailWarning)
+        fit = estimator.fit(frame, outcome="Y", treatment="A").single()
+    bound = omitted_variable_bounds(fit, "ate")
+    assert bound.limit_descriptive
+    assert "This fit differs on squared fitted columns per row" in bound.limit_reading.sentence
+    configuration = replace(interpretation.fit_configuration(fit, "ate"), level=0.95, strength=0.03)
+    scope = _row("B5").scope
+    assert [part.split(" row ")[0] for part in scope.mismatches(configuration)] == [
+        "squared fitted columns per"
+    ]
+    # Mutation control: without the cap on columns, the fit reads the row.
+    assert replace(scope, columns_squared_per_row_max=None).covers(configuration)
+
+
+def _descriptive_for_its_estimate(cell: str, fit: Any, estimand: str) -> None:
+    """The fit is inside the row, and only its experimental estimate withdraws the limits."""
+    bound = omitted_variable_bounds(fit, estimand)
+    configuration = replace(
+        interpretation.fit_configuration(fit, estimand), level=0.95, strength=0.03
+    )
+    assert _row(cell).scope.covers(configuration)
+    assert bound.limit_descriptive
+    assert bound.limit_reading.causes == interpretation.LimitCauses(estimate=True)
+
+
+def test_a_restricted_treatment_model_withdraws_the_limits_of_a_real_fit() -> None:
+    estimator = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(max_iter=2000),
+        n_folds=5,
+        q_bounds=study.Q_BOUNDS,
+        estimands=("ate",),
+        simultaneous=False,
+        random_state=0,
+    )
+    fit = estimator.fit(
+        study.draw("C5", 2000, 11), outcome="Y", treatment="A", treatment_covariates=["W1", "W2"]
+    ).single()
+    _descriptive_for_its_estimate("C5", fit, "ate")
 
 
 def test_the_readings_agree_on_the_corners_of_every_row() -> None:

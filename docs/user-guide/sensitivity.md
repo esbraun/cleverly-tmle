@@ -484,8 +484,8 @@ refuses the plug-in estimator and runs the default, doubly robust one.
 The summary prints a note when no simulation study checked limits like yours. The example's limits
 carry it: its models are fitted and evaluated on the same rows, and with a continuous outcome no
 study covers that. The studies cover a complete-data effect from cross-fitted models, and with a
-yes/no outcome from models fitted on all rows too, given at least 2,000 rows and few enough
-covariates ([the exact
+yes/no outcome from models fitted on all rows too, given at least 2,000 rows, few enough
+covariates and few enough terms built from them ([the exact
 limits](../technical-reference/validation-methods.md#omitted-variable-limits-and-their-coverage-evidence)).
 They checked one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` the
 summary calls the limits descriptive. Where a study did check them, `summary(detail="full")` says how often the

@@ -45,6 +45,7 @@ __all__ = [
     "design_width_passage",
     "design_width_reason",
     "event_units",
+    "fitted_columns",
     "in_sample_advice",
     "longitudinal_advice",
     "open_regressions",
@@ -449,6 +450,74 @@ def design_columns(
         raise ValueError(f"{treatment_columns} treatment columns do not fit {columns} columns")
     design = DesignColumns(columns, columns - treatment_columns)
     return _fitted(learner, design, treatment_columns, indicators)
+
+
+def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) -> float | None:
+    """The most covariate columns that an outcome or treatment model of a point fit builds.
+
+    A cap on the width of a cross-fitted fit reads this count, because the squared error of an
+    out-of-fold model grows with the columns it fits and not with the covariates it is given.
+    The columns of the treatment itself are left out, so a main-terms model counts its
+    covariates. No penalty is read, and a term of a treatment-by-covariate product counts.
+
+    Parameters
+    ----------
+    estimator : object
+        The point-treatment estimator. It is read and never modified.
+    data : CausalData
+        The prepared data.
+    known_mechanism : bool, default False
+        Whether the treatment mechanism is declared, so that no treatment model runs.
+
+    Returns
+    -------
+    float or None
+        ``None`` where no learner has columns to count, such as a tree. Of a Super Learner that
+        mixes both kinds, the widest candidate with columns. Infinite where a linear learner's
+        columns could not be read.
+    """
+    columns, treatment = _input_columns(
+        data, by_arm=bool(getattr(estimator, "outcome_by_arm", False))
+    )
+    indicators = bool(data.has_arms)
+    counts = [
+        _countable(
+            getattr(estimator, "outcome_learner", None), columns, treatment, indicators=indicators
+        )
+    ]
+    if not known_mechanism:
+        covariates = columns - treatment
+        counts.append(_countable(getattr(estimator, "treatment_learner", None), covariates, 0))
+    return max((count for count in counts if count is not None), default=None)
+
+
+def _countable(
+    learner: Any, columns: int, treatment: int, *, indicators: bool = False
+) -> float | None:
+    """The columns beside the treatment's that ``learner`` fits, or ``None`` without a count."""
+    from ._support import donsker
+    from .learners import SuperLearner
+
+    if isinstance(learner, tuple) or type(learner) is SuperLearner:
+        library = learner if isinstance(learner, tuple) else learner.library or ()
+        counts = [
+            _countable(
+                item[1] if isinstance(item, tuple) and len(item) == 2 else item,
+                columns,
+                treatment,
+                indicators=indicators,
+            )
+            for item in library
+        ]
+        return max((count for count in counts if count is not None), default=None)
+    if learner is None or not donsker(learner):
+        return None
+    try:
+        total = design_columns(learner, columns, treatment, indicators=indicators).total
+    except Exception:
+        # A width that cannot be read is past every cap, as in :func:`design_width`.
+        return math.inf
+    return float(max(0, total - treatment))
 
 
 def _fitted(

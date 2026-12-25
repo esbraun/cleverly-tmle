@@ -38,6 +38,7 @@ from cleverly._design_width import (
     design_columns,
     design_width,
     design_width_reason,
+    fitted_columns,
 )
 from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import classify, support_for
@@ -1269,3 +1270,46 @@ def test_the_audited_draws_name_their_width(cell: str) -> None:
         assert support.label == "experimental"
         assert f"fits {p + 1} columns to {n:,} effective rows" in support.reason
         assert NARROW in support.reason
+
+
+# ------------------------------------------------------------ the columns of a cross-fitted fit
+
+
+def _products(learner: Any) -> Any:
+    return make_pipeline(PolynomialFeatures(2, include_bias=False), learner)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "treatment", "count"),
+    [
+        (LogisticRegression(), LogisticRegression(), 4.0),
+        # Four covariates have ten squares and products, and four products with the treatment.
+        (_products(LogisticRegression()), LogisticRegression(), 4.0 + 10.0 + 4.0),
+        (LogisticRegression(), _products(LogisticRegression()), 14.0),
+        (RandomForestClassifier(), LogisticRegression(), 4.0),
+        (RandomForestClassifier(), RandomForestClassifier(), None),
+        (None, None, None),
+        (
+            RandomForestClassifier(),
+            SuperLearner([RandomForestClassifier(), GLM(interactions=2)]),
+            10.0,
+        ),
+        (LogisticRegression(), DeclaredLogistic(), 10.0),
+        (LogisticRegression(), BrokenDeclaration(), float("inf")),
+    ],
+    ids=str,
+)
+def test_the_columns_that_a_cross_fitted_fit_builds(
+    outcome: Any, treatment: Any, count: float | None
+) -> None:
+    data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
+    estimator = SimpleNamespace(outcome_learner=outcome, treatment_learner=treatment)
+    assert fitted_columns(estimator, data) == count
+
+
+def test_a_declared_mechanism_fits_no_columns() -> None:
+    data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
+    estimator = SimpleNamespace(
+        outcome_learner=LogisticRegression(), treatment_learner=_products(LogisticRegression())
+    )
+    assert fitted_columns(estimator, data, known_mechanism=True) == 4.0

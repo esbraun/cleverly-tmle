@@ -2080,7 +2080,7 @@ fit](method-evidence/ovb-limit-plain.md) registers three L2 rows for `plain`, th
 estimator of $\nu^2$. [The plug-in bound's own
 study](method-evidence/omitted-variable-bound-plugin-standard-error.md) gives one for `plugin`.
 
-| rule | outcome | fit | estimands | $n$ at least | $p^2/n$ at most | largest multiplier |
+| rule | outcome | fit | estimands | $n$ at least | $p^2/n$ and $d^2/n$ at most | largest multiplier |
 | --- | --- | --- | --- | --- | --- | --- |
 | `plain` | continuous | 5 or 10 folds | `ate`, `att`, `atc`, `ey1`, `ey0` | 2,000 | 0.05 | 0.274 |
 | `plain` | binary, at least 275 events | 5 or 10 folds | the same | 2,000 | 0.05 | 0.274 |
@@ -2091,10 +2091,14 @@ Every row covers `TMLE` with an estimated mechanism, two arms, unweighted and un
 missing outcome, `targeting_scheme="pooled"` and the default settings.
 
 Here $p$ counts the adjustment columns. The bias of a cross-fitted end toward the estimate is of
-order $p/\sqrt{n}$ standard errors, so a cap on $p/n$ alone would let it grow with $n$. The cap
-counts the covariates and not the columns that a learner builds from them. The cells ran main terms, so a
-learner with many product terms can be biased more than they measured. At $n \ge 2{,}000$ the cap of
-0.05 implies $p/n \le 0.005$.
+order $p/\sqrt{n}$ standard errors, so a cap on $p/n$ alone would let it grow with $n$. At
+$n \ge 2{,}000$ the cap of 0.05 implies $p/n \le 0.005$.
+
+The same cap holds the columns that a model builds, because the bias follows them. With $d$ the most
+covariate columns of a linear or logistic nuisance model, products and spline columns included,
+$d^2/n$ may not exceed the cap either. So a model with all products of 10 covariates is outside these
+rows. A learner with no columns to count, such as a tree, answers to $p^2/n$ alone, under the rate
+condition of the bound.
 
 The event floor is the smallest count of events, or of non-events, in either arm.
 At zero strength the limits are the estimate's own interval, so a limit whose estimate is not

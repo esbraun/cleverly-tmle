@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
-from .._design_width import states_unread_width, states_wide_design, wide_arm_events
+from .._design_width import fitted_columns, states_unread_width, states_wide_design, wide_arm_events
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
 from .._summary import distinct_texts
@@ -225,6 +225,11 @@ class FitConfiguration:
         Number of rows.
     covariates_per_row : float
         Adjustment columns divided by ``n``.
+    fitted_columns : float or None
+        The most covariate columns that the outcome or treatment model builds, such as the
+        products of a polynomial basis (:func:`cleverly._design_width.fitted_columns`). ``None``
+        where no learner has columns to count, and on a fit other than a point treatment with
+        arms. A record of the fit until a row caps it.
     min_event_count : int or None
         The smallest count of events, or of non-events, in any arm. ``None`` for a
         continuous outcome.
@@ -368,6 +373,7 @@ class FitConfiguration:
     coarsened: bool = False
     observed_share: float | None = None
     ratio_route: str | None = None
+    fitted_columns: float | None = None
 
 
 def event_count(data: Any) -> int | None:
@@ -533,6 +539,9 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         targeting=None if scheme is None else str(scheme),
         procedure=", ".join(point_settings(result)) or None,
         target=declared_target(result, estimand),
+        fitted_columns=fitted_columns(estimator, data, known_mechanism=known)
+        if arm_codes
+        else None,
     )
 
 
@@ -1161,6 +1170,11 @@ def _covariates_squared_per_row(fit: FitConfiguration) -> float:
     return fit.covariates_per_row**2 * fit.n
 
 
+def _columns_squared_per_row(fit: FitConfiguration) -> float:
+    """``d**2 / n`` for the ``d`` columns that the fit's models build, 0 where none is counted."""
+    return (fit.fitted_columns or 0.0) ** 2 / max(1, fit.n)
+
+
 def _joined(parts: list[str]) -> str:
     if len(parts) <= 1:
         return "".join(parts)
@@ -1270,6 +1284,11 @@ class CalibrationScope:
         The largest covered square of the adjustment columns over ``n``. The bias of a
         cross-fitted omitted-variable bound is of order ``p / sqrt(n)`` standard errors, which
         a cap on ``p / n`` alone lets grow with ``n``.
+    columns_squared_per_row_max : float or None
+        The largest covered square of the columns that a nuisance model builds
+        (:attr:`FitConfiguration.fitted_columns`) over ``n``. The same bias follows these
+        columns, so ten covariates with all their products are as wide as 65 covariates. A fit
+        with no such count answers to the covariate caps alone.
     min_event_count_min : int or None
         The smallest covered event count, for a binary or event outcome.
     clusters_min : int or None
@@ -1339,6 +1358,7 @@ class CalibrationScope:
     n_max: int | None = None
     covariates_per_row_max: float | None = None
     covariates_squared_per_row_max: float | None = None
+    columns_squared_per_row_max: float | None = None
     min_event_count_min: int | None = None
     clusters_min: int | None = None
     placebo_draws: frozenset[str] | None = None
@@ -1457,6 +1477,10 @@ class CalibrationScope:
             _covariates_squared_per_row(fit), self.covariates_squared_per_row_max
         ):
             found.append(f"squared covariates per row {_covariates_squared_per_row(fit):.4g}")
+        if self.columns_squared_per_row_max is not None and exceeds_studied(
+            _columns_squared_per_row(fit), self.columns_squared_per_row_max
+        ):
+            found.append(f"squared fitted columns per row {_columns_squared_per_row(fit):.4g}")
         if self.min_event_count_min is not None and (
             fit.min_event_count is None or fit.min_event_count < self.min_event_count_min
         ):
@@ -1587,6 +1611,10 @@ class CalibrationScope:
             parts.append(f"covariates per row <= {self.covariates_per_row_max:.4g}")
         if self.covariates_squared_per_row_max is not None:
             parts.append(f"squared covariates per row <= {self.covariates_squared_per_row_max:.4g}")
+        if self.columns_squared_per_row_max is not None:
+            parts.append(
+                f"squared fitted columns per row <= {self.columns_squared_per_row_max:.4g}"
+            )
         if self.causes is not None:
             parts.append(f"causes {sorted(self.causes)}")
         for label, bounds in (
@@ -3446,7 +3474,7 @@ _PLAIN_CELLS: Final[
 #: The estimands of a two-arm fit that the cells read.
 _PLAIN_ESTIMANDS: Final[tuple[str, ...]] = ("ate", "att", "atc", "ey1", "ey0")
 #: The largest squared covariate count over n that the cells measured: 10 covariates at n = 2,000
-#: and 20 at 8,000.
+#: and 20 at 8,000. Each covariate gave one column, so it caps the columns of a model too.
 _PLAIN_WIDTH: Final[float] = 0.05
 
 #: The theory line of every row of a bound with no feature.
@@ -3498,6 +3526,7 @@ def _plain_rows() -> tuple[VerdictEvidence, ...]:
                     nodes=frozenset({None}),
                     n_min=2000,
                     covariates_squared_per_row_max=_PLAIN_WIDTH,
+                    columns_squared_per_row_max=_PLAIN_WIDTH,
                     min_event_count_min=events,
                     procedures=frozenset({None}),
                     targets=frozenset({None}),
@@ -3516,14 +3545,15 @@ def _plain_rows() -> tuple[VerdictEvidence, ...]:
                     "the pointwise theory and was not measured; another level or a stronger "
                     "confounder is not covered. "
                     + (
-                        "One adaptive fit was measured as well, and another learner is covered "
-                        "under the rate condition"
+                        "A learner with no columns to count, such as a tree, is covered under the "
+                        "rate condition, which no cell measured"
                         if crossed
                         else "Another learner in the Donsker classes is covered under the rate "
                         "condition, which no cell measured"
                     )
-                    + ". The covariate cap does not count the columns that a learner builds, and "
-                    "no cell ran one with many product terms; another law is not covered."
+                    + ". A linear or logistic model with more columns than its rows allow, such as "
+                    "one with many product terms or spline columns, is not covered; nor is "
+                    "another law."
                 ),
                 studies=(
                     StudyCells(
@@ -3572,6 +3602,7 @@ def _plugin_rows() -> tuple[VerdictEvidence, ...]:
                 n_min=1000,
                 covariates_per_row_max=0.004,
                 covariates_squared_per_row_max=0.016,
+                columns_squared_per_row_max=0.016,
                 procedures=frozenset({None}),
                 targets=frozenset({None}),
                 weighted=frozenset({False}),
@@ -4933,6 +4964,10 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
         _covariates_squared_per_row(fit), scope.covariates_squared_per_row_max
     ):
         found.append("more covariates for this number of rows than studied")
+    if scope.columns_squared_per_row_max is not None and exceeds_studied(
+        _columns_squared_per_row(fit), scope.columns_squared_per_row_max
+    ):
+        found.append("a model with more columns for this number of rows than studied")
     if scope.min_event_count_min is not None and (
         fit.min_event_count is None or fit.min_event_count < scope.min_event_count_min
     ):
@@ -5164,6 +5199,14 @@ def check_scope_containment(
         ):
             problems.append(
                 f"{row.instrument}/{row.rule}: squared covariates per row bound above the "
+                f"{kind} cells"
+            )
+        squared = max(_columns_squared_per_row(c.configuration) for c in passing)
+        if scope.columns_squared_per_row_max is not None and exceeds_studied(
+            scope.columns_squared_per_row_max, squared
+        ):
+            problems.append(
+                f"{row.instrument}/{row.rule}: squared fitted columns per row bound above the "
                 f"{kind} cells"
             )
         events = [

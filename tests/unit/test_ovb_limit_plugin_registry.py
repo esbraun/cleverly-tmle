@@ -115,7 +115,10 @@ def test_the_row_equals_its_cells_on_every_axis() -> None:
     assert scope.n_min == 1000 and {item.n for item in configurations} == {1000}
     per_row = {item.covariates_per_row for item in configurations}
     assert per_row == {scope.covariates_per_row_max}
-    assert scope.covariates_squared_per_row_max == pytest.approx(max(per_row) ** 2 * 1000)
+    squared = pytest.approx(max(per_row) ** 2 * 1000)
+    assert scope.covariates_squared_per_row_max == squared
+    assert scope.columns_squared_per_row_max == squared
+    assert {item.fitted_columns for item in configurations} == {4.0}
 
 
 @pytest.mark.parametrize(
@@ -132,6 +135,7 @@ def test_the_row_equals_its_cells_on_every_axis() -> None:
         {"coarsened": True},
         {"n": 999},
         {"covariates_per_row": 0.005},
+        {"fitted_columns": 5.0},
         {"strength": 0.72},
         {"level": 0.95},
     ],
@@ -159,6 +163,12 @@ def test_each_estimator_of_nu2_reads_its_own_rows() -> None:
     assert robust.limit_descriptive
     value = robustness_value(_fit(SCENARIOS[0]), "ate", level=LEVEL, nu2_estimator="doubly_robust")
     assert value["limit_licensed"] is False
+    # Both functions ask for the rule of the estimator they ran.
+    for estimator in ("plugin", "doubly_robust"):
+        own = robustness_value(_fit(SCENARIOS[0]), "ate", level=LEVEL, nu2_estimator=estimator)
+        bound = _bound(SCENARIOS[0], "ate", nu2_estimator=estimator)
+        assert own["limit_sentence"] == bound.rva_reading.sentence, estimator
+    assert own["limit_sentence"] != _bound(SCENARIOS[0], "ate").rva_reading.sentence
 
 
 def test_an_experimental_estimate_withdraws_the_limits(monkeypatch: pytest.MonkeyPatch) -> None:

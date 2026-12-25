@@ -810,10 +810,10 @@ Every gate passes. The lowest coverage of the cells behind each registry row is:
 | B5, B10, LB10: binary, cross-fitted | 0.9393 (B5) | 0.9691 (B5) |
 | B0, LB0: binary, in sample | 0.9484 (B0) | 0.9733 (B0) |
 
-The four values of the cross-fitted fits are all ends of the ATC at the measured strengths, where
+The four values of the cross-fitted fits are ends of the ATC at the measured strengths, where
 the bias toward the estimate is largest. At the default strengths no cell covers below 0.9478 at 95%.
-The larger size at the same $p^2/n$ covers no less, as the cap predicts: at $n = 8{,}000$ the lowest
-95% values are 0.9416 and 0.9432.
+The larger size at the same $p^2/n$ covers about the same, as the cap predicts: at $n = 8{,}000$ the
+lowest 95% values are 0.9416 and 0.9432.
 
 The in-sample ends are biased the other way, away from the estimate, by up to 0.13 standard errors.
 Their limits cover up to 0.9656 at the strong confounder.
@@ -822,6 +822,47 @@ The adaptive cells pass too. The lowest coverage of their 95% limits is 0.9437 f
 outcome and 0.9417 for the binary one. On a few draws the doubly robust estimate of $\nu^2$ is
 negative, and the package then reports no bound. Each such draw counts as a refusal: at most 4 of
 24,000 for one estimand, the ATT of AC10.
+
+**A pass is not coverage of 95%.** The band starts at 0.92, so a limit that covers a little less
+than its level passes. The study declared this reading before the run. These ends, all of
+cross-fitted fits at the measured strengths, lie wholly below their level by their 99% intervals. The
+cause is the bias toward the estimate:
+
+| bound end | 95% limit | 97.5% limit |
+| --- | ---: | ---: |
+| `C5_atc_lower` | 0.9419 (0.9394 to 0.9444) | 0.9709 (0.9691 to 0.9727) |
+| `C5_atc_upper` | 0.9409 (0.9383 to 0.9433) | 0.9708 (0.9690 to 0.9726) |
+| `C5_att_lower` | 0.9447 (0.9422 to 0.9471) | 0.9731 (0.9713 to 0.9748) |
+| `C5_att_upper` | 0.9446 (0.9422 to 0.9470) | 0.9728 (0.9710 to 0.9744) |
+| `C5_ey1_lower` | 0.9456 (0.9432 to 0.9480) | 0.9726 (0.9708 to 0.9743) |
+| `C5_ey1_upper` | 0.9475 (0.9451 to 0.9499) | - |
+| `C10_atc_lower` | 0.9426 (0.9386 to 0.9464) | 0.9714 (0.9685 to 0.9741) |
+| `C10_atc_upper` | 0.9406 (0.9365 to 0.9444) | 0.9705 (0.9676 to 0.9733) |
+| `C10_att_lower` | 0.9443 (0.9404 to 0.9480) | 0.9719 (0.9690 to 0.9746) |
+| `C10_att_upper` | 0.9451 (0.9412 to 0.9488) | 0.9718 (0.9690 to 0.9745) |
+| `C10_ey1_lower` | 0.9463 (0.9424 to 0.9500) | 0.9722 (0.9693 to 0.9748) |
+| `LC10_atc_lower` | 0.9416 (0.9372 to 0.9458) | 0.9702 (0.9670 to 0.9733) |
+| `LC10_atc_upper` | 0.9433 (0.9389 to 0.9474) | - |
+| `LC10_att_lower` | 0.9455 (0.9412 to 0.9495) | - |
+| `B5_atc_lower` | 0.9416 (0.9376 to 0.9455) | 0.9713 (0.9684 to 0.9740) |
+| `B5_atc_upper` | 0.9393 (0.9352 to 0.9432) | 0.9691 (0.9661 to 0.9719) |
+| `B5_ate_upper` | 0.9456 (0.9417 to 0.9493) | - |
+| `B5_att_lower` | - | 0.9720 (0.9691 to 0.9747) |
+| `B5_att_upper` | 0.9433 (0.9394 to 0.9471) | 0.9715 (0.9686 to 0.9742) |
+| `B10_atc_lower` | 0.9427 (0.9387 to 0.9465) | 0.9710 (0.9681 to 0.9737) |
+| `B10_atc_upper` | 0.9433 (0.9394 to 0.9471) | 0.9718 (0.9690 to 0.9745) |
+| `B10_att_lower` | 0.9450 (0.9411 to 0.9487) | - |
+| `B10_att_upper` | 0.9460 (0.9421 to 0.9496) | - |
+| `LB10_atc_lower` | 0.9433 (0.9389 to 0.9474) | 0.9699 (0.9667 to 0.9730) |
+| `LB10_atc_upper` | 0.9450 (0.9408 to 0.9491) | 0.9705 (0.9673 to 0.9735) |
+| `LB10_att_lower` | 0.9446 (0.9402 to 0.9486) | - |
+| `AC10_atc_lower` | 0.9442 (0.9402 to 0.9479) | 0.9723 (0.9694 to 0.9749) |
+| `AC10_atc_upper` | 0.9437 (0.9397 to 0.9474) | 0.9721 (0.9693 to 0.9748) |
+| `AB10_atc_lower` | 0.9424 (0.9384 to 0.9462) | 0.9705 (0.9676 to 0.9732) |
+| `AB10_atc_upper` | 0.9417 (0.9377 to 0.9456) | 0.9709 (0.9680 to 0.9736) |
+| `AB10_att_lower` | 0.9448 (0.9409 to 0.9485) | - |
+
+A dash marks an end whose interval reaches its level.
 
 The limit of the older rule covers 0.8779 in B5 and 0.8760 in B10, against 0.9476 and 0.9468 for
 the shipped limit at the same place.
@@ -881,7 +922,9 @@ from the committed results and checked at the precision printed.
 | Two or three strengths | A strength between them, or below the first, rests on the pointwise theory. A stronger confounder is outside every row |
 | The coverage band is 0.92 to 0.98 | A licensed 95% limit may cover as little as the result above says |
 | $p^2/n$ at most 0.05 and $n$ at least 2,000 | A cross-fitted fit with more covariates for its rows has a larger bias toward the estimate, and reads descriptive |
-| Main-terms nuisances, and splines of 3 covariates | The cap counts covariates, not the columns that a learner builds. One with many product terms can be biased more |
+| Main-terms nuisances, and splines of 3 covariates | The rows also cap the columns that a linear or logistic model builds, at $d^2/n$ of 0.05. A fit past it, such as one with all products of 10 covariates, reads descriptive. So do the adaptive cells, whose splines build 18 columns |
+| No learner without columns | A tree or a forest answers to the covariate cap alone, under the rate condition. No cell ran one |
+| No two-valued outcome declared continuous | Such a fit reads the continuous row, which has no event floor |
 | No in-sample fit of a continuous outcome | The estimate's own interval is `experimental` there, so its limits read descriptive |
 | Two laws | The rows do not check the law of the data |
 
