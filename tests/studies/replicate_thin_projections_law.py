@@ -4,7 +4,7 @@ A sample has 80 sampling units of 25 rows. The thin feature ``V`` is 1 on rows o
 are drawn at random with their rows, never from the outcome's noise. Treatment is Bernoulli with a
 declared probability. ``W ~ N(0, 1)`` and ``X ~ U(-1, 1)``.
 
-* *Point*: ``Y = 0.5 W + 0.3 X + 0.2 V + A (0.4 + 0.5 V + 0.6 X + 1.2 W + U) + e``, with ``A``
+* *Point*: ``Y = 0.5 W + 0.3 X + 0.2 V + A (0.4 + 0.5 V + 0.6 X + 2 W + U) + e``, with ``A``
   Bernoulli(:data:`TREATED`) and ``U ~ N(0, 0.5^2)`` one draw a unit.
 * *Longitudinal*: ``L = 0.4 A1 + 0.4 W + N(0, 1)`` and
   ``Y = 0.4 W + 0.4 L + 0.2 V + (A1 + A2) (0.3 + 0.3 V + 0.3 W + U) + e``, with fair treatments and
@@ -54,12 +54,12 @@ LOG_WEIGHT_SD: Final[float] = 0.4
 HALF_SAMPLES: Final[int] = 64
 BOOTSTRAP: Final[int] = 200
 #: Bounds far outside every outcome, which a cross-fitted fit asks for.
-BOUNDS: Final[tuple[float, float]] = (-14.0, 14.0)
+BOUNDS: Final[tuple[float, float]] = (-24.0, 24.0)
 
-#: 55 rows in seven units, 56 in the eight units of four strata, 90 in nine units, and 12 of the 25
+#: 55 rows in seven units, 54 in the six units of three strata, 90 in nine units, and 12 of the 25
 #: rows of every unit.
 SEVEN: Final[tuple[int, ...]] = (10, 10, 9, 8, 7, 6, 5)
-FILLED: Final[tuple[int, ...]] = (7,) * 8
+FILLED: Final[tuple[int, ...]] = (9,) * 6
 NINE: Final[tuple[int, ...]] = (10,) * 9
 EVERY: Final[tuple[int, ...]] = (12,) * UNITS
 
@@ -169,7 +169,7 @@ def draw(law: Law, rng: np.random.Generator) -> pd.DataFrame:
         frame = pd.DataFrame({"W": w, "V": v, "A1": a1, "L": later, "A2": a2, "Y": y})
     else:
         x, a = rng.uniform(-1.0, 1.0, ROWS), (rng.random(ROWS) < TREATED).astype(int)
-        effect = 0.4 + 0.5 * v + 0.6 * x + 1.2 * w + SHARED * shared
+        effect = 0.4 + 0.5 * v + 0.6 * x + 2.0 * w + SHARED * shared
         y = 0.5 * w + 0.3 * x + 0.2 * v + a * effect + noise
         frame = pd.DataFrame({"Y": y, "A": a, "W": w, "V": v, "X": x})
         frame["p0"], frame["p1"] = 1.0 - TREATED, TREATED

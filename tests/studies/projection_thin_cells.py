@@ -669,6 +669,16 @@ def gate_table(
                 continue
             add("joint", name, value, ends, JOINT_BAND, joint_passes(interval))
         elif target in cell.gated:
+            psi, se = group["estimate"].to_numpy(float), group["std_error"].to_numpy(float)
+            if role == "control" and reading != FIRST_ORDER:
+                # A correction that counts the leverage twice reports too large a standard error.
+                ratio = near.rms_ratio_interval(
+                    psi, se, seed=stream_seed(record, "rms_ratio", name)
+                )
+                passed = not ratio.within(*SE_RATIO_BAND) and ratio.low > 1.0
+                ends = (ratio.low, ratio.high)
+                add("se_control", name, near.rms_ratio(psi, se), ends, SE_RATIO_BAND, passed)
+                continue
             value, interval = rate(name, "covered")
             ends = (interval.low, interval.high)
             passed = coverage_passes(cell, target, interval)
@@ -677,7 +687,6 @@ def gate_table(
                 add("control", name, value, ends, cell.band(target), passed)
                 continue
             add("coverage", name, value, ends, cell.band(target), passed)
-            psi, se = group["estimate"].to_numpy(float), group["std_error"].to_numpy(float)
             ratio = near.rms_ratio_interval(psi, se, seed=stream_seed(record, "rms_ratio", name))
             passed = ratio.within(*SE_RATIO_BAND)
             ends = (ratio.low, ratio.high)

@@ -79,9 +79,9 @@ def test_the_roles_follow_the_gates() -> None:
         if cell.control
         for target in cell.gated
         if target != study.RISK
-    } | {"proj_fill__joint__first_order"}
+    } | {"proj_fill__joint__first_order", "proj_fill__V__unmatched"}
     assert {name for name, role in roles.items() if role == "control"} == controls
-    assert len(controls) == 9
+    assert len(controls) == 10
     for name, role in roles.items():
         cell, _, reading = study.split_name(name)
         assert (role == "positive") == (reading == "corrected" and cell.kind != "reported"), name
@@ -147,7 +147,7 @@ def test_the_size_gives_the_gates_the_stated_power() -> None:
     for rate in (0.034, 0.05, 0.055):
         assert _pass_probability(rate, study.KEPT, *thin.JOINT_BAND) > 0.99
     # The readings of the 1,600 smoke fits that must fail: the first-order interval covers at most
-    # 0.91, and the test on the first-order curves rejects 0.11.
+    # 0.91, and the test on the first-order curves rejects 0.1.
     assert _pass_probability(0.91, study.KEPT, *band) < 1e-100
     assert _pass_probability(0.1, study.KEPT, *thin.JOINT_BAND) < 1e-100
 
@@ -257,8 +257,8 @@ def test_the_truths_are_the_inverse_probability_means_of_the_draws(name: str) ->
 # ---- one kept fit --------------------------------------------------------------------------------
 
 
-def _first_fit(name: str) -> tuple[pd.DataFrame, Any, list[Any]]:
-    """The first sample of a cell, its fit, and the arguments of each correction."""
+def _first_fit(name: str, replicate: int = 0) -> tuple[pd.DataFrame, Any, list[Any]]:
+    """The first attempt of one replicate, its fit, and the arguments of each correction."""
     law = study.CELLS[name].law
     shipped, calls = leverage.correct, []
 
@@ -266,7 +266,7 @@ def _first_fit(name: str) -> tuple[pd.DataFrame, Any, list[Any]]:
         calls.append((list(pieces), jacobian, n, settings))
         return shipped(pieces, jacobian, n, **settings)
 
-    frame = laws.draw(law, _rng(name))
+    frame = laws.draw(law, _rng(name, replicate))
     with pytest.MonkeyPatch.context() as patch, warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for module in study._CORRECTED:
@@ -275,24 +275,21 @@ def _first_fit(name: str) -> tuple[pd.DataFrame, Any, list[Any]]:
     return frame, result, calls
 
 
-@pytest.mark.parametrize("name", LINEARIZED)
-def test_the_projections_own_piece_carries_variance(name: str) -> None:
+def test_a_curve_without_the_projections_own_piece_fails_the_se_gate() -> None:
     """A law whose contrast the basis holds would hide an error in the piece from every gate."""
-    cell = study.CELLS[name]
-    _, result, calls = _first_fit(name)
-    ((pieces, jacobian, n, _),) = calls
-    names = dict(zip(laws.truths(cell.law), result.estimates, strict=True))
-    shares = []
-    for target in cell.gated:
-        (part,) = result.estimates[names[target]].deciding
-        own = [
-            float(leverage.correct([p], jacobian, n).design.rows.quadratic(part.coefficients).sum())
-            for p in pieces
-        ]
-        # The first piece is the fluctuation, which a fit solves on the outcome.
-        assert len(own) > 1 and own[0] > 0.0
-        shares.append(1.0 - own[0] / sum(own))
-    assert max(shares) > 0.10
+    whole, without = [], []
+    for replicate in range(12):
+        _, result, calls = _first_fit("dense_jkn", replicate)
+        ((pieces, jacobian, n, settings),) = calls
+        estimate = result.estimates["cate_projection[V]"]
+        # The fluctuation solves the outcome's equation, and the projection's own piece is the other.
+        assert len(pieces) == 2
+        for kept, out in ((pieces, whole), (pieces[:1], without)):
+            curve = leverage.correct(kept, jacobian, n, **settings).curve
+            read = curve @ estimate.deciding[0].coefficients
+            out.append(replicate_variance(read, estimate.replicate.design))
+    ratio = (np.mean(without) / np.mean(whole)) ** 0.5
+    assert ratio < 0.85 < thin.SE_RATIO_BAND[0]
 
 
 @pytest.mark.parametrize("name", LINEARIZED)
@@ -331,16 +328,15 @@ def test_the_unmatched_reading_is_the_clustered_correction() -> None:
     names = dict(zip(laws.truths(cell.law), result.estimates, strict=True))
     estimate = result.estimates[names["V"]]
     a = estimate.deciding[0].coefficients
-    read = {name: kept.readings["V", name] for name in ("corrected", "first_order", "unmatched")}
+    read = {name: kept.readings["V", name] for name in ("corrected", "unmatched")}
     scale = np.ptp(estimate.influence_curve) / np.ptp(
         leverage.correct(pieces, jacobian, n, **settings).curve @ a
     )
     variance = replicate_variance(scale * (clustered.curve @ a), estimate.replicate.design)
     assert read["unmatched"]["std_error"] == pytest.approx(variance**0.5, rel=1e-9)
     assert read["unmatched"]["df"] == pytest.approx(clustered.design.deciding_dfs(a)[0])
-    # Eight units decide the coefficient, and four strata hold them.
-    assert read["corrected"]["df"] < 5.0 < read["unmatched"]["df"] < 8.0
-    assert read["first_order"]["std_error"] < read["corrected"]["std_error"]
+    # Six units decide the coefficient, and three strata hold them.
+    assert read["corrected"]["df"] < 4.0 < read["unmatched"]["df"] < 6.0
     assert read["corrected"]["std_error"] < read["unmatched"]["std_error"]
 
 
@@ -406,11 +402,12 @@ def _rows(
     wide: float = 1.0,
     joint: float = 0.05,
     plain: float = 0.1,
+    unmatched: float = 1.09,
 ) -> pd.DataFrame:
     """Calibrated rows of every reading of a cell.
 
     ``scale`` multiplies the shipped standard error, ``control`` is the relative half-width of a
-    control, ``wide`` the shipped width of a target whose width is gated, and ``joint`` and
+    first-order control, ``unmatched`` that of the clustered correction, ``wide`` the shipped width of a target whose width is gated, and ``joint`` and
     ``plain`` the rejection rates of the shipped joint test and of its control.
     """
     frames = []
@@ -419,6 +416,7 @@ def _rows(
         error = np.random.default_rng(12).normal(size=size)
         shipped = reading == study.SHIPPED
         half = scale if shipped else control if cell.role(target, reading) == "control" else 1.0
+        half = unmatched if reading == study.UNMATCHED else half
         pvalue = (np.random.default_rng(3).permutation(size) + 0.5) / size
         frames.append(
             pd.DataFrame(
@@ -450,7 +448,16 @@ def test_every_gate_passes_on_calibrated_rows_and_fails_on_its_defect(
     margins = dataclasses.replace(near.STUDY.margins, bootstrap_replicates=200)
     monkeypatch.setattr(near, "STUDY", dataclasses.replace(near.STUDY, margins=margins))
     filled = study.CELLS["proj_fill"]
-    gates = ("coverage", "se_ratio", "withheld", "width", "control", "joint", "joint_control")
+    gates = (
+        "coverage",
+        "se_ratio",
+        "withheld",
+        "width",
+        "control",
+        "joint",
+        "joint_control",
+        "se_control",
+    )
     assert _verdicts(_rows(filled)) == {gate: {True} for gate in gates}
     short = _verdicts(_rows(filled, scale=0.92))
     assert short["coverage"] == short["se_ratio"] == {False}
@@ -460,6 +467,9 @@ def test_every_gate_passes_on_calibrated_rows_and_fails_on_its_defect(
     assert _verdicts(_rows(filled, wide=1.01))["width"] == {False}
     for rate in (0.025, 0.065):
         assert _verdicts(_rows(filled, joint=rate))["joint"] == {False}
+    # Neither is a clustered correction that the design's variance prices once, or too low.
+    for value in (1.0, 0.9):
+        assert _verdicts(_rows(filled, unmatched=value))["se_control"] == {False}
     # A test on the first-order curves that keeps its level does not show the defect.
     for rate in (0.05, 0.02):
         read = _verdicts(_rows(filled, plain=rate))
@@ -489,6 +499,7 @@ def test_the_tables_name_every_declared_gate_and_reading_once() -> None:
         "withheld": 12,
         "width": 9,
         "control": 8,
+        "se_control": 1,
         "joint": 1,
         "joint_control": 1,
     }

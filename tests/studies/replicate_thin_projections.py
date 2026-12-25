@@ -5,15 +5,18 @@ difference projection and ``msm=`` of :class:`~cleverly.estimators.TMLE`, ``msm=
 :class:`~cleverly.longitudinal.LTMLE`, and the calibration and risk difference of a score assessment.
 Its influence curve carries a leverage correction matched to the design's variance, and it reads a
 Student t at the degrees of freedom of that variance, where the sampling units that decide it give fewer
-than 40. The study asks whether the 95% interval covers 0.95 where a feature is 1 in 7 to 9 of 80
+than 40. The study asks whether the 95% interval covers 0.95 where a feature is 1 in 6 to 9 of 80
 sampling units, whether the joint Wald test keeps its level where those units fill their strata, and
 whether an estimate that rests on every unit keeps its interval. The same fits read without the
 correction, at the design's degrees of freedom, cover 0.88 to 0.91.
 
 **Laws.** :mod:`tests.studies.replicate_thin_projections_law` states them. A sample has 80 units of 25 rows,
-and the effect of treatment varies by unit and with a covariate that is not in the basis. Without that the
-projection's own piece of the influence curve would vanish at the truth, and no gate could see an
-error in it.
+and the effect of treatment varies by unit and strongly with a covariate that is not in the basis. Without
+that the projection's own piece of the influence curve would vanish at the truth. Leaving the piece out
+moves the standard error by 24% in ``dense_jkn`` and by 10 to 13% in ``msm_boot`` (V) and ``ltmle_jkn`` (600
+fits), which the SE gate fails. It moves the other thin cells by 3 to 6%, inside the band. No gate sees the
+leverage correction of this piece alone, which moves a standard error by at most 0.4%: the exact tests of
+``tests/unit/test_replicate_projection_leverage.py`` settle it.
 
 ==============  ================================  =============================  ======
 cell            design and estimator              gated                          kept
@@ -21,7 +24,7 @@ cell            design and estimator              gated                         
 ``proj_jkn``    JKn, lognormal weights,           V                              60,000
                 difference projection
 ``proj_fill``   JKn, lognormal weights, the thin  V; the joint test of V and X   60,000
-                units fill four strata
+                units fill three strata
 ``proj_brr``    balanced repeated replication     V                              60,000
 ``msm_boot``    bootstrap, 200 replicates,        V, A V                         60,000
                 ``TMLE(msm=)``
@@ -34,7 +37,7 @@ cell            design and estimator              gated                         
 ``refit_msm``   JK1, replicates refitted          none, reported                 2,000
 ==============  ================================  =============================  ======
 
-The thin units hold 55 rows (10, 10, 9, 8, 7, 6 and 5), 56 in ``proj_fill`` and 90 in ``ltmle_jkn``. A
+The thin units hold 55 rows (10, 10, 9, 8, 7, 6 and 5), 54 in ``proj_fill`` (9 in each of six) and 90 in ``ltmle_jkn``. A
 variance from refitted estimates holds the leverage already, so ``jack_msm`` and ``refit_msm`` change their
 reference alone.
 
@@ -46,7 +49,7 @@ asks. Kept fits, attempts and shards are those of ``projection-thin-cells``.
 same fit on the curve without the correction, at the design's degrees of freedom: what the library
 reported before X336. ``unmatched``, in ``proj_fill`` alone, corrects each unit as a clustered fit does, at
 that fit's degrees of freedom. It counts the leverage twice where thin units share a stratum, because the
-design's variance subtracts stratum means already, and it has no verdict.
+design's variance subtracts stratum means already.
 
 **Gates** (:func:`gate_table`, published as ``gates.csv``) are those of
 :mod:`tests.studies.projection_thin_cells`, fixed in the plan.
@@ -59,6 +62,8 @@ design's variance subtracts stratum means already, and it has no verdict.
   [0.03, 0.06].
 * *control*: the first-order interval of each thin coefficient fails the coverage gate, with its
   interval wholly below 0.95.
+* *se_control*: the ``unmatched`` standard error of V fails the SE gate, with its interval wholly above 1.
+  Elsewhere the thin units are placed at random and the two corrections agree within 0.1%.
 * *joint_control*: the test on the first-order curves fails the joint gate, with its interval wholly above
   0.05.
 * *width*: each dense coefficient, the intercept of each thin cell and the risk difference are on average
@@ -66,9 +71,11 @@ design's variance subtracts stratum means already, and it has no verdict.
 * *withheld*: at most 1% of a gated cell's attempts are withheld or refuse for a reason no entry names.
 
 **Red reading,** declared before the run. Any failed gate stops the merge and returns the row to its plan:
-no part of the rule ships alone. A low SE ratio in one cell points at that design's form or that route's
-pieces, and a low one in every thin cell at the matching. A high SE ratio in ``proj_fill`` alone points at
-leverage counted twice. Coverage that is off with a green SE ratio points at the degrees of freedom. The
+no part of the rule ships alone. A low SE ratio in one cell points at that design's variance or that
+route's pieces, and a low one in every thin cell at the correction. A high SE ratio in ``proj_fill`` alone
+points at leverage counted twice. Coverage that is off with a green SE ratio points at the degrees of
+freedom, except for the risk difference. That estimate squares the average effect, so it has a bias of about
+0.09 of its standard deviation with or without the correction, and it is expected to cover 0.942 to 0.945. The
 joint test alone points at its simulated reference. A red width means that the correction reaches
 estimates that do not rest on the thin units. A control that passes makes its cell uninformative, and the
 cell is designed again. The reported cells decide nothing. No red gate moves a band, a size, a law or
@@ -158,7 +165,9 @@ class Cell(thin.Cell):
 
     def role(self, target: str, reading: str) -> str:
         """``positive`` for a gated row, ``control`` for a gated control, else ``diagnostic``."""
-        if reading == UNMATCHED or (reading == FIRST_ORDER and target == RISK):
+        if reading == UNMATCHED:
+            return "control" if target in self.gated else "diagnostic"
+        if reading == FIRST_ORDER and target == RISK:
             return "diagnostic"
         return super().role(target, reading)
 
@@ -274,10 +283,12 @@ def _read_as(estimate: Any, record: _Corrections, reading: str) -> Any:
     scale = float(curve @ corrected) / float(corrected @ corrected)
     if not np.allclose(curve - curve.mean(), scale * (corrected - corrected.mean())):
         raise AssertionError(f"{estimate.name}: the recorded curve is not the reported one")
+    deciding: tuple[Any, ...] = ()
     if reading == UNMATCHED:
         plain = scale * (record.unmatched.curve @ a)
-        own = float(record.unmatched.design.deciding_dfs(a)[0])
-        df = min(estimate_df(design), own)
+        # The joint test reads the simulated law of the same units.
+        deciding = (leverage.DecidingCombination(record.unmatched.design, a),)
+        df = min(estimate_df(design), deciding[0].deciding_df)
     else:
         plain = scale * (record.first_order @ a)
         df = estimate_df(design, plain)
@@ -285,7 +296,7 @@ def _read_as(estimate: Any, record: _Corrections, reading: str) -> Any:
         estimate,
         influence_curve=plain,
         variance=float(replicate_variance(plain, design)),
-        deciding=(),
+        deciding=deciding,
         deciding_df=None,
         reference_df=df,
         score_offset=0.0,
