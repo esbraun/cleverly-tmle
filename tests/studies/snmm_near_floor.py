@@ -492,9 +492,11 @@ def estimate_names(cell: Cell) -> dict[str, str]:
 def uncorrected(result: Any, name: str, frame: pd.DataFrame) -> Any:
     """The estimate ``name`` on its first-order curve: the deliberate mutation.
 
-    The curve and its variance change and nothing else, so the reference degrees of freedom and the
-    skew term are read off the uncorrected curve by the same code. A clustered fit keeps the
-    clustered variance, on the shares of its rows.
+    The curve, its variance and its reference change and nothing else. The degrees of freedom and the
+    skew term are read off the uncorrected curve by the same code, so ``deciding_df``, the count of
+    the rows that decide the corrected estimate, is dropped: a wider t would hide the missing
+    correction. The declared run predates that count on unclustered fits, so it is the same control.
+    A clustered fit keeps the clustered variance, on the shares of its rows.
     """
     pure = result.repeats[0].pure_curves
     if name in pure:
@@ -502,7 +504,8 @@ def uncorrected(result: Any, name: str, frame: pd.DataFrame) -> Any:
     else:
         blips = [key for key in result.estimates if key.startswith("blip[")]
         curve = result.psi_curve[:, blips.index(name)]
-    return rebuilt(result[name], np.asarray(curve, dtype=float), frame)
+    plain = dataclasses.replace(result[name], deciding_df=None)
+    return rebuilt(plain, np.asarray(curve, dtype=float), frame)
 
 
 def rebuilt(estimate: Any, curve: np.ndarray, frame: pd.DataFrame) -> Any:
