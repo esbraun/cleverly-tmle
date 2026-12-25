@@ -24,10 +24,9 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import re
-import types
 import warnings
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -37,7 +36,7 @@ from sklearn.linear_model import LogisticRegression
 from cleverly import CollaborativeTMLEMethod
 from cleverly._summary import vocabulary
 from cleverly.estimators import CTMLE
-from cleverly.estimators.ctmle import CTMLESelection, _PatienceCounter, _Selector
+from cleverly.estimators.ctmle import CTMLESelection, _Candidate, _PatienceCounter, _Selector
 from tests.unit._source_mutation import mutate
 from tests.unit.test_treatment_covariates_collaborative import COVARIATES, lasso_frame
 
@@ -226,6 +225,22 @@ class Reads:
         self.by_branch: dict[str, int] = {}
 
 
+def _stub_candidate(index: int) -> Any:
+    """A candidate whose ``targeted`` is its position, with no other content."""
+    return _Candidate(
+        covariates=(),
+        propensity=None,
+        submodel=cast("Any", "stub"),
+        targeted=cast("Any", index),
+        epsilon=np.zeros(1),
+        n_steps=1,
+        loss=0.0,
+        penalty=0.0,
+        treatment_risk=0.0,
+        risk=0.0,
+    )
+
+
 def install_stub(
     monkeypatch: pytest.MonkeyPatch,
     table: list[float],
@@ -243,7 +258,7 @@ def install_stub(
         limit = (fold_lengths or {}).get(tag, len(table))
         for index in range(limit):
             reads.by_branch[tag] = index + 1
-            yield types.SimpleNamespace(targeted=index, submodel="stub", tag=tag)
+            yield _stub_candidate(index)
 
     def loss(self: Any, targeted: int, rows: Any) -> float:
         return table[targeted] / 2.0
@@ -267,7 +282,8 @@ def test_the_stub_search_stops_where_the_transcribed_counter_stops(
 ) -> None:
     selector = stub_selector()
     reads = install_stub(monkeypatch, TABLE)
-    path, risk, folds, stopped_at = selector._cross_validate_patient(patience)
+    risk, folds, stopped_at = selector._cross_validate_patient(patience, len(TABLE))
+    path = selector.analysis_path(len(risk), 0)
     expected = r_stop(TABLE, patience)
     assert stopped_at == expected
     scored = len(TABLE) if expected is None else expected + 1
@@ -281,8 +297,8 @@ def test_the_stub_search_stops_where_the_transcribed_counter_stops(
 def test_a_global_minimum_past_the_stop_is_not_selected(monkeypatch: pytest.MonkeyPatch) -> None:
     selector = stub_selector()
     install_stub(monkeypatch, TABLE)
-    _, whole, _, never = selector._cross_validate_patient(100)
-    _, stopped, _, at = selector._cross_validate_patient(2)
+    whole, _, never = selector._cross_validate_patient(100, len(TABLE))
+    stopped, _, at = selector._cross_validate_patient(2, len(TABLE))
     assert never is None and at == 2
     assert int(np.argmin(whole)) == 5
     assert int(np.argmin(stopped)) == 0
@@ -295,20 +311,20 @@ def test_a_selection_fold_path_that_ends_early_is_refused(monkeypatch: pytest.Mo
     with pytest.raises(
         RuntimeError,
         match=re.escape(
-            "selection fold 1 produced 2 candidates but the full-sample search produced at "
-            "least 3; the candidate sequence must have the same length in every fold"
+            "selection fold 1 produced 2 candidates but the full-sample search has 6; the "
+            "candidate sequence must have the same length in every fold"
         ),
     ):
-        selector._cross_validate_patient(100)
+        selector._cross_validate_patient(100, len(TABLE))
 
 
 def test_a_fold_path_longer_than_the_full_path_is_not_read_past_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     selector = stub_selector()
-    reads = install_stub(monkeypatch, TABLE, fold_lengths={"cv0": 9, "cv1": 9, "full": 4})
-    path, _, _, stopped_at = selector._cross_validate_patient(100)
-    assert stopped_at is None and len(path) == 4
+    reads = install_stub(monkeypatch, TABLE, fold_lengths={"cv0": 9, "cv1": 9})
+    risk, _, stopped_at = selector._cross_validate_patient(100, 4)
+    assert stopped_at is None and len(risk) == 4
     assert reads.by_branch["cv0"] == 4
 
 
