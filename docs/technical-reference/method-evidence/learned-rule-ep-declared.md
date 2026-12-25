@@ -1,5 +1,15 @@
 # Learned-rule value, EP rule with a declared sieve or learner
 
+**Recorded before** X331, which added an
+[allowance for the regret](../point-treatment-tmle.md#learned-rules) to the interval of the optimal
+value. On 100 new draws of each optimal cell at n = 2,000 the allowance averages 0.31 to 0.32
+standard errors ([paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)),
+which adds about 0.02 to a coverage of 0.947. It never lowers a coverage, and the gated cell stays
+below its ceiling of 0.98, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of `LearnedRuleValue` when the EP curve that sets each fold's
 rule comes from a declared sieve or a declared final learner. The
 [EP rule-learner study](learned-rule-ep.md) measured the default sieve with least squares, and

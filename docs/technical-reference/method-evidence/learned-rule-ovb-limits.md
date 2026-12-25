@@ -11,6 +11,13 @@ give each cell with its gains, losses and gate. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the [allowance for the regret](../point-treatment-tmle.md#learned-rules),
+which X331 added to the upper limit of the optimal value (S7). It averages about 0.10 standard
+errors there ([paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
+It never lowers a coverage, and that end, the lowest of the study, stays below its
+ceiling, so the result stands.
+
 The study measures the one-sided confidence limits of the omitted-variable bound of a learned-rule
 value, of its strata, levels and contrasts, and of the value of the optimal rule.
 [The bound of a learned-rule value](../validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)

@@ -1,5 +1,15 @@
 # Compositions of the value of the optimal rule
 
+**Recorded before** X331, which added an
+[allowance for the regret](../point-treatment-tmle.md#learned-rules) to the interval. On 1,000 new
+draws of each setting the allowance averages 0.07 to 0.11 standard errors, and 0 in the in-sample
+fit, and moves the coverage by 0 to +0.010 ([paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
+It never lowers a coverage, and every gated cell stays below its ceiling of 0.98, so the result
+stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of the value of the optimal rule under the five compositions
 that X11 (f3) admits: fixed observation weights, baseline strata, known regimes beside it, the
 in-sample fit and an intermediate held at each level. The estimator is

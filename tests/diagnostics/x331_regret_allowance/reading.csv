@@ -1,0 +1,17 @@
+study,cell,n,draws,allowance,coverage_without,coverage
+learned_rule_optimal_value,non_exceptional,2000,1000,0.1015,0.949,0.959
+learned_rule_optimal_value,wrong_limit,2500,1000,0.0569,0.101,0.105
+learned_rule_optimal_value,partially_exceptional,2000,1000,0.2508,0.907,0.93
+learned_rule_optimal_value,non_exceptional_estimated_g,2000,1000,0.1035,0.938,0.948
+learned_rule_optimal_compositions,weighted,2000,1000,0.0943,0.946,0.955
+learned_rule_optimal_compositions,strata_all,2000,1000,0.1059,0.958,0.963
+learned_rule_optimal_compositions,strata_s0,2000,1000,0.0765,0.956,0.962
+learned_rule_optimal_compositions,strata_s1,2000,1000,0.0736,0.948,0.95
+learned_rule_optimal_compositions,contrast_1,2000,1000,0.1047,0.941,0.95
+learned_rule_optimal_compositions,contrast_0,2000,1000,0.095,0.938,0.948
+learned_rule_optimal_compositions,in_sample,2000,1000,0.0,0.958,0.958
+learned_rule_optimal_compositions,intermediate_z0,2000,1000,0.1135,0.951,0.961
+learned_rule_optimal_compositions,intermediate_z1,2000,1000,0.1073,0.955,0.961
+learned_rule_ep,optimal_known_g,2000,100,0.3456,0.92,0.96
+learned_rule_ep_declared,optimal__S,2000,100,0.3081,0.94,0.97
+learned_rule_ep_declared,optimal__L,2000,100,0.3207,0.94,0.94

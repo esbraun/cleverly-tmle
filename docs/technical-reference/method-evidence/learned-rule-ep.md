@@ -9,6 +9,13 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the [allowance for the regret](../point-treatment-tmle.md#learned-rules),
+which X331 added to the upper end of the interval of the optimal value. On 100 new draws of the
+optimal cell at n = 2,000 the allowance averages 0.35 standard errors ([paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)),
+which adds about 0.02 to a coverage of 0.947. It never lowers a coverage, and the cell stays below
+its ceiling of 0.98, so the result stands.
+
 This study validates the interval of `LearnedRuleValue` when the EP curve sets each fold's rule.
 The estimator is `TMLE(learned_rule=LearnedRule(loss="ep", modifiers=Modifiers(["W1", "W2"],
 domains={"W1": (-1, 1)}, levels={"W2": (0, 1)})), n_folds=10, cv_evaluation=True,

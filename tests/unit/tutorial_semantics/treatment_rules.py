@@ -264,12 +264,15 @@ def _check_compare(namespace: dict[str, Any]) -> None:
 
 def _check_optimal(namespace: dict[str, Any]) -> None:
     best, value, truth = namespace["best_value"], namespace["value"], namespace["truth"]
-    # "It reuses the learned rules' fit, so the numbers are the same".
+    # "It repeats the learned rules' fit, so the estimate is the same".
     assert best.psi == pytest.approx(value.psi, abs=1e-12)
-    assert best.ci == pytest.approx(value.ci, abs=1e-12)
-    # "the interval contains the true 0.7197"; "The estimate sits below the best value".
+    # The interval of the best value adds the allowance for regret to its upper end alone.
+    assert best.regret is not None and best.regret.above > 1e-4
+    assert best.ci[0] == pytest.approx(value.ci[0], abs=1e-12)
+    assert best.ci[1] == pytest.approx(value.ci[1] + best.regret.above, abs=1e-12)
+    # "it contains the true 0.7197"; the estimate "tends to sit below the best value".
     assert covers(best, truth["ey_best_rule"]) and best.psi < truth["ey_best_rule"]
-    # "`cleverly` marks it experimental because this page estimates the offer's chances".
+    # "`cleverly` always marks the value of the best rule experimental".
     assert best.support.label == "experimental"
 
 
