@@ -257,7 +257,8 @@ arm means) and the effect on the treated from 15, and a mean under a rule the fi
 
 For a treatment over time the floor also depends on the panel. In a cross-fitted `LTMLE` fit with
 dropout, the mean under a fixed plan can hold from 5 clusters with two time points and two treatment
-levels, and needs 40 with three time points and three levels.
+levels, and needs 40 with three time points and three levels. A fixed `g_bounds` smaller than the
+default also needs 40, unless you declare the treatment and dropout probabilities.
 
 An estimate without a floor study, such as a contrast you build after the fit, has a floor of 40, and
 `result.estimand_floors` and `result.estimand_floor_reasons` give each estimate's floor and why.
