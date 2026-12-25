@@ -601,7 +601,6 @@ class TestRefusals:
                 Runtime(),
                 "percentile bootstrap interval only",
             ),
-            (Inference(), Runtime(max_memory_bytes=2**30), "baselines run no memory guard"),
         ],
     )
     def test_each_baseline_refuses_at_construction(

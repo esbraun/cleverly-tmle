@@ -372,6 +372,80 @@ def test_refuses_a_unit_level_column_that_varies(
     _refused(panel, match, **role)
 
 
+def _unit_level_by_loop(panel: Any, values: Any) -> tuple[Any, Any]:
+    """The first recorded value of each unit and the units that hold two, one row at a time."""
+    out = np.full(panel.n, np.nan)
+    clash = np.zeros(panel.n, dtype=bool)
+    for row in np.lexsort((panel.node, panel.unit_code)):
+        code, value = panel.unit_code[row], values[row]
+        if not np.isfinite(value):
+            continue
+        if np.isnan(out[code]):
+            out[code] = value
+        elif out[code] != value:
+            clash[code] = True
+    return out, clash
+
+
+@pytest.mark.parametrize("dtype", [float, np.float32, np.int64, bool])
+def test_a_numeric_unit_level_column_is_the_row_by_row_read(dtype: Any) -> None:
+    """X137: the array read against a loop, on shuffled rows, missing cells and signed zeros."""
+    from cleverly.longitudinal.panel import _index, _unit_level
+
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame({"id": np.repeat(np.arange(40), 4), "t": np.tile(np.arange(4), 40)})
+    frame["v"] = rng.normal(size=40).repeat(4).round(1)
+    # Equal zeros of either sign: the unit keeps the first one it recorded.
+    frame.loc[frame["id"] == 3, "v"] = [-0.0, 0.0, 0.0, -0.0]
+    frame.loc[frame["id"] == 4, "v"] = [0.0, -0.0, 0.0, 0.0]
+    if dtype in (float, np.float32):
+        frame.loc[(rng.random(len(frame)) < 0.3) & (frame["t"] > 0), "v"] = np.nan
+        frame.loc[(frame["id"] == 5) & (frame["t"] < 2), "v"] = np.nan  # first recorded late
+        frame.loc[frame["id"] == 6, "v"] = np.nan  # never recorded
+    frame = frame.sample(frac=1.0, random_state=1).reset_index(drop=True)
+    panel = _index(frame, "id", "t", None)
+    values = frame["v"].to_numpy().astype(dtype)
+    expected, clash = _unit_level_by_loop(panel, values)
+    assert not clash.any()
+    got = _unit_level(panel, values, "v", role="outcome", first_row=False)
+    assert got.dtype == np.float64
+    assert got.tobytes() == expected.tobytes()
+    if dtype in (float, np.float32):
+        with pytest.raises(DataError, match=r"missing on the first row of 1 unit.*unit 5, first"):
+            _unit_level(panel, values, "v", role="baseline", first_row=True)
+    # Two units that hold two values: the message counts both and names the first.
+    moved = values.copy()
+    for unit in (31, 17):
+        row = int(np.flatnonzero((panel.unit_code == unit) & (panel.node == 3))[0])
+        first = values[panel.first_row[unit]]
+        moved[row] = (not first) if dtype is bool else first + 7
+    assert np.flatnonzero(_unit_level_by_loop(panel, moved)[1]).tolist() == [17, 31]
+    with pytest.raises(
+        DataError, match=r"more than one value for 2 unit\(s\); the first is unit 17"
+    ):
+        _unit_level(panel, moved, "v", role="outcome", first_row=False)
+
+
+def test_an_object_that_never_equals_itself_is_read_once() -> None:
+    """The first recorded value is never compared with itself: object equality is its own."""
+    from cleverly.longitudinal.panel import _index, _unit_level
+
+    class Odd:
+        def __eq__(self, other: object) -> bool:
+            return False
+
+        __hash__ = object.__hash__
+
+    frame = pd.DataFrame({"id": [0, 0, 1, 1], "t": [0, 1, 0, 1]})
+    panel = _index(frame, "id", "t", None)
+    once = np.array([Odd(), None, Odd(), None], dtype=object)
+    out = _unit_level(panel, once, "v", role="cluster", first_row=True)
+    assert out[0] is once[0] and out[1] is once[2]
+    twice = np.array([Odd(), Odd(), Odd(), None], dtype=object)
+    with pytest.raises(DataError, match=r"more than one value for 1 unit"):
+        _unit_level(panel, twice, "v", role="cluster", first_row=True)
+
+
 def test_refuses_a_repeated_outcome() -> None:
     """A long panel takes one end-of-study outcome column; a repeated outcome is wide only."""
     _refused(long_panel(n=60), r"repeated outcome.*wide frame", outcome=Repeated(["bought"]))

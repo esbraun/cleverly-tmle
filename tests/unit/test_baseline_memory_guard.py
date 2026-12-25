@@ -1,0 +1,311 @@
+"""The memory guard of the three longitudinal baselines (X137 part D2).
+
+``SequentialGComputation``, ``SequentialIPW`` and ``ParametricGFormula`` predict their peak before
+any learner from the counts they fix (:mod:`cleverly.longitudinal._baseline_memory`). The checks:
+
+- each fit refuses below its prediction before any learner and admits at it, the planned-fit
+  preview reports the figure the fit checks, and a study passes the budget on;
+- a bootstrap replicate runs no check of its own;
+- the counts read the panel, the regimens and the learners, for a policy, a survival outcome,
+  competing causes, a dose and an interaction GLM;
+- the shipped constants are the program's fit of the committed records
+  (``tests/diagnostics/x137_baseline_memory/records.jsonl``), every record lies between its peak
+  and the stated factor, and every traced phase of a check cell lies under its margined
+  prediction;
+- dropping a term breaks the bound (a witness that each kept term carries a reading).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+import cleverly
+from cleverly.datasets import make_longitudinal
+from cleverly.estimators._memory import HELPER_BYTES, WORKER_BYTES
+from cleverly.exceptions import MethodConfigurationError
+from cleverly.interventions import Shift, Stochastic
+from cleverly.learners import GLM
+from cleverly.longitudinal import ParametricGFormula, SequentialGComputation, SequentialIPW
+from cleverly.longitudinal import _baseline_memory as guard
+from cleverly.longitudinal._memory_guard import LongitudinalMemoryError
+from tests.diagnostics.x137_baseline_memory import cases, fit
+
+RECORDS = Path(fit.__file__).parent / "records.jsonl"
+
+COLUMNS: dict[str, Any] = {
+    "outcome": "Y",
+    "treatment": ["A1", "A2"],
+    "baseline": ["W1", "W2"],
+    "time_varying": [[], ["L2"]],
+    "censoring": ["C1", "C2"],
+}
+
+ENGINES: dict[str, Any] = {
+    "gcomp": SequentialGComputation,
+    "ipw": SequentialIPW,
+    "parametric_gformula": ParametricGFormula,
+}
+
+
+def _frame() -> Any:
+    frame, _ = make_longitudinal(n=400, seed=0)
+    return frame
+
+
+def _estimator(kind: str, **settings: Any) -> Any:
+    if kind == "parametric_gformula":
+        settings = {"covariate_types": {"L2": "normal"}, "n_draws": 2, **settings}
+    return ENGINES[kind]({"always": 1, "never": 0}, random_state=0, **settings)
+
+
+def _figure(plan: Any) -> int:
+    (note,) = [text for text in plan.notes if "predicted to need" in text]
+    return int(note.split("(")[1].split(" bytes")[0].replace(",", ""))
+
+
+def _counts(model: Any, data: Any, **keywords: Any) -> guard.BaselineCounts:
+    """The counts a fit's preflight reads."""
+    seen: list[guard.BaselineCounts] = []
+    check = guard.check_baseline
+
+    def spy(budget: int | None, counts: guard.BaselineCounts) -> guard.BaselinePrediction:
+        seen.append(counts)
+        return check(budget, counts)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(guard, "check_baseline", spy)
+        model._planned_fits(data, **keywords)
+    (counts,) = seen
+    return counts
+
+
+# ------------------------------------------------------------------ the check
+
+
+@pytest.mark.parametrize("kind", ENGINES)
+def test_the_fit_refuses_below_its_prediction_and_admits_at_it(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figure = _figure(_estimator(kind)._planned_fits(_frame(), **COLUMNS))
+    result = _estimator(kind, max_memory_bytes=figure).fit(_frame(), **COLUMNS)
+    assert result.estimator.max_memory_bytes == figure
+    free = _estimator(kind).fit(_frame(), **COLUMNS)
+    assert {k: v.psi for k, v in result.items()} == {k: v.psi for k, v in free.items()}
+
+    def no_draw(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a learner was fitted")
+
+    monkeypatch.setattr(ENGINES[kind], "_fit_draw", no_draw)
+    with pytest.raises(LongitudinalMemoryError, match="No learner was fitted") as caught:
+        _estimator(kind, max_memory_bytes=figure - 1).fit(_frame(), **COLUMNS)
+    error = caught.value
+    assert ENGINES[kind].__name__ in str(error)
+    assert (error.predicted, error.budget) == (figure, figure - 1)
+    # The kept estimator reads its budget again.
+    result.estimator.max_memory_bytes = 1
+    with pytest.raises(LongitudinalMemoryError):
+        result.estimator.fit(_frame(), **COLUMNS)
+
+
+@pytest.mark.parametrize("kind", ENGINES)
+def test_a_study_passes_the_budget_on(kind: str) -> None:
+    study = cleverly.CausalStudy(_frame(), design=cleverly.LongitudinalTreatment(**COLUMNS))
+    estimand = cleverly.RegimeContrast({"always": 1, "never": 0}, reference="never")
+    method: Any = kind
+    if kind == "parametric_gformula":
+        method = cleverly.ParametricGFormulaMethod(covariate_types={"L2": "normal"}, n_draws=2)
+    with pytest.raises(LongitudinalMemoryError, match="which max_memory_bytes sets"):
+        study.estimate(estimand, method=method, max_memory_bytes=1)
+    with pytest.raises(LongitudinalMemoryError):
+        study.planned_fits(estimand, method=method, max_memory_bytes=1)
+
+
+@pytest.mark.parametrize("value", [0, -5, True, 1.5, "1"])
+def test_a_budget_that_is_not_a_positive_integer_is_refused(value: Any) -> None:
+    with pytest.raises(MethodConfigurationError, match="max_memory_bytes"):
+        _estimator("gcomp", max_memory_bytes=value)
+
+
+def test_a_bootstrap_replicate_runs_no_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    check = guard.check_baseline
+
+    def spy(budget: int | None, counts: guard.BaselineCounts) -> guard.BaselinePrediction:
+        calls.append(counts.bootstrap)
+        return check(budget, counts)
+
+    monkeypatch.setattr(guard, "check_baseline", spy)
+    result = _estimator("gcomp", n_bootstrap=3).fit(_frame(), **COLUMNS)
+    assert result.bootstrap.n_failed == 0
+    assert set(calls) == {3}
+
+
+# ------------------------------------------------------------------ the counts
+
+
+def test_the_counts_read_the_panel_and_the_regimens() -> None:
+    counts = _counts(_estimator("gcomp"), _frame(), **COLUMNS)
+    assert (counts.n, counts.n_times, counts.regimens) == (400, 2, 2)
+    # W1, W2, L2, A1 and A2.
+    assert counts.width == 5
+    assert (counts.columns, counts.parameters) == (6, 6)
+    assert counts.horizons == (2,)
+    # Two treatment and two retention models.
+    assert counts.models == 4
+    assert (counts.policies, counts.density) == (0, 0)
+    gformula = _counts(_estimator("parametric_gformula"), _frame(), **COLUMNS)
+    # And the models of L2 and of the outcome.
+    assert gformula.models == 6
+    assert (gformula.n_draws, gformula.n_derivative_draws) == (2, 10)
+
+
+def test_the_counts_read_an_interaction_learner_and_a_policy() -> None:
+    learned = _counts(_estimator("gcomp", outcome_learner=GLM(interactions=2)), _frame(), **COLUMNS)
+    assert learned.columns == 1 + 5 + 10
+    policy = Stochastic(
+        lambda h: np.tile([0.3, 0.7], (len(h), 1)), name="most", density_kind="known"
+    )
+    model = SequentialGComputation({"most": [policy, policy], "never": 0})
+    counts = _counts(model, _frame(), **COLUMNS)
+    # Two levels at each of the policy's two nodes; the static regimen has none.
+    assert counts.policies == 4
+
+
+def test_the_counts_read_the_causes_and_the_horizons() -> None:
+    cell = dataclasses.replace(cases.CELLS["gcomp-c3"], n=600, width=5, horizons=(1, 3, 5))
+    data, keywords = cases.frame(cell)
+    for kind in ENGINES:
+        counts = _counts(
+            cases.estimator(dataclasses.replace(cell, estimator=kind)), data, **keywords
+        )
+        assert (counts.causes, counts.horizons, counts.cells) == (3, (1, 3, 5), 9)
+        # The g-formula's hazard models are multinomial in the event and the three causes.
+        assert counts.parameters == counts.columns * (3 if kind == "parametric_gformula" else 1)
+
+
+def test_a_dose_counts_its_density_fit_and_leaves_the_range() -> None:
+    rng = np.random.default_rng(0)
+    frame = _frame()
+    for name in ("A1", "A2"):
+        frame[name] = np.where(frame[name].isna(), np.nan, rng.normal(size=len(frame)))
+    model = SequentialGComputation(
+        {"up": [Shift(0.2, cap=2.0), Shift(0.2, cap=2.0)]}, ratio="density"
+    )
+    keywords = {**COLUMNS, "continuous_treatment": ["A1", "A2"]}
+    counts = _counts(model, frame, **keywords)
+    # At least the bin probabilities of both nodes.
+    assert counts.density > 2 * 8 * len(frame)
+    assert "continuous treatment node" in str(guard.outside_range(counts))
+    binary = _counts(_estimator("gcomp"), _frame(), **COLUMNS)
+    without = guard.baseline_prediction(dataclasses.replace(counts, density=0)).predicted
+    assert guard.baseline_prediction(counts).predicted > without
+    assert "continuous treatment node" not in str(guard.outside_range(binary))
+
+
+# ------------------------------------------------------------------ the calibration
+
+
+def _records() -> list[dict[str, Any]]:
+    return fit.records(RECORDS)
+
+
+def test_every_declared_cell_has_its_records() -> None:
+    names = {(record["cell"], record["mode"]) for record in _records()}
+    traced = {name for name, cell in cases.CELLS.items() if cell.jobs == 1}
+    assert names == {(name, "traced") for name in traced} | {
+        (name, "resident") for name in cases.CELLS
+    }
+    assert not set(cases.FIT) & set(cases.CHECK)
+
+
+def test_the_shipped_constants_are_the_program_of_the_fit_cells() -> None:
+    rows = fit.fitted(_records())
+    for estimator, phases in guard.CONSTANTS.items():
+        assert tuple(phases) == guard.PHASES[estimator]
+        for phase, shipped in phases.items():
+            expected = fit.fit_constants(fit.readings(rows, estimator, phase))
+            assert set(expected) == set(shipped), (estimator, phase)
+            for name, value in shipped.items():
+                assert value == pytest.approx(expected[name], rel=1e-6), (estimator, phase, name)
+        assert fit.measured_range(rows, estimator) == guard.BASELINE_RANGE[estimator]
+    assert fit.bootstrap_share(rows) == guard.BOOTSTRAP_SHARE
+    assert fit.worker_share(rows) == guard.WORKER_SHARE
+    assert fit.margin(rows) == guard.BASELINE_MARGIN
+
+
+def test_every_cell_lies_between_its_peak_and_the_factor() -> None:
+    rows = _records()
+    for record in rows:
+        name = (record["cell"], record["mode"])
+        prediction = guard.baseline_prediction(fit.counts(record))
+        assert fit.ratio(record) >= 1.0, name
+        if record["mode"] == "traced":
+            for phase, bytes_ in record["phases"].items():
+                predicted = (
+                    max(prediction.phases.values())
+                    if phase == "other"
+                    else (prediction.phases[phase])
+                )
+                assert guard.BASELINE_MARGIN * predicted >= bytes_, (name, phase)
+    assert math.ceil(fit.worst(rows) * 4) / 4 == guard.BASELINE_FACTOR
+    assert guard.BASELINE_FACTOR <= 3.5
+
+
+def test_every_constant_is_set_by_a_reading() -> None:
+    """Each kept term, dropped, leaves a fit cell above its prediction."""
+    rows = fit.fitted(_records())
+    for estimator, phases in guard.CONSTANTS.items():
+        for phase, constants in phases.items():
+            read = fit.readings(rows, estimator, phase)
+            for dropped in constants:
+                assert any(
+                    sum(constants[k] * terms[k] for k in constants if k != dropped) < peak
+                    for _, terms, peak in read
+                ), (estimator, phase, dropped)
+
+
+def test_the_workers_count_every_process_and_a_replicate_for_each_busy_one() -> None:
+    (record,) = [
+        row for row in _records() if (row["cell"], row["mode"]) == ("gcomp-b20", "resident")
+    ]
+    base = fit.counts(record)
+    assert guard.worker_bytes(base) == 0.0
+    assert "bootstrap" in guard.baseline_prediction(base).phases
+    four = dataclasses.replace(base, jobs=4)
+    share = guard.WORKER_SHARE * guard.replicate_bytes(base)
+    assert guard.worker_bytes(four) == 4 * WORKER_BYTES + HELPER_BYTES + 4 * share
+    # loky starts every process; at most one is busy per replicate.
+    assert guard.worker_bytes(dataclasses.replace(four, bootstrap=2)) == (
+        4 * WORKER_BYTES + HELPER_BYTES + 2 * share
+    )
+    # Without a bootstrap nothing runs in a worker.
+    assert guard.worker_bytes(dataclasses.replace(four, bootstrap=0)) == 0.0
+    message = str(guard.baseline_refusal(guard.baseline_prediction(four), 1, explicit=False))
+    assert "n_jobs=1" in message and "the memory available now" in message
+    alone = str(guard.baseline_refusal(guard.baseline_prediction(base), 1, explicit=True))
+    assert "n_jobs=1" not in alone
+
+
+def test_the_refusal_names_the_phase_that_sets_the_peak() -> None:
+    by_cell = {row["cell"]: fit.counts(row) for row in _records() if row["mode"] == "traced"}
+    band = guard.baseline_prediction(by_cell["gcomp-n20w20"])
+    assert band.largest == "band"
+    assert "simultaneous=False" in str(guard.baseline_refusal(band, 1, explicit=True))
+    simulated = guard.baseline_prediction(by_cell["parametric_gformula-c3"])
+    assert simulated.largest == "simulation"
+    assert "n_derivative_draws" in str(guard.baseline_refusal(simulated, 1, explicit=True))
+
+
+def test_a_fit_outside_the_measured_range_says_so() -> None:
+    counts = fit.counts(_records()[0])
+    assert guard.outside_range(counts) is None
+    wide = guard.baseline_prediction(dataclasses.replace(counts, n=10**7))
+    message = str(guard.baseline_refusal(wide, 1, explicit=True))
+    assert "outside the calibrated range" in message
+    assert "10,000,000 units" in message
