@@ -20,9 +20,7 @@ from tests.studies.outcome_floor_targeting_pilot import undeclared_sizes
 
 
 def refuse_undeclared(argv: Sequence[str]) -> None:
-    """Refuse a run before the size pilot has confirmed the declared sizes. A smoke may run."""
-    if "--smoke" in argv:
-        return
+    """Refuse a declared run before the size pilot has confirmed the declared sizes."""
     problem = undeclared_sizes()
     if problem:
         raise SystemExit(problem)

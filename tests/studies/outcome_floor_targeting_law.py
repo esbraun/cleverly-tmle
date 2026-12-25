@@ -145,7 +145,8 @@ class LogLinkGLM(RegressorMixin, BaseEstimator):  # type: ignore[misc]
                 self.coef_ = beta
                 self.n_features_in_ = x.shape[1] - 1
                 return self
-        raise RuntimeError("the log-link regression did not converge")
+        # A study records this error, and stops at any other.
+        raise np.linalg.LinAlgError("the log-link regression did not converge")
 
     def predict(self, X: Any) -> np.ndarray:
         x = np.column_stack([np.ones(len(X)), np.asarray(X, dtype=float)])

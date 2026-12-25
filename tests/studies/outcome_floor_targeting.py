@@ -60,8 +60,10 @@ confidence.
 * *mean_difference*: at the last horizon the interval of the mean difference from ``fixed``, over the SD
   at ``fixed``, lies inside ±.35. It reads the samples where neither fit runs away, so a runaway at
   ``fixed`` cannot widen the SD and loosen the gate.
-* *start_control*: a walk that returns its start, and says that it did not converge, fails
-  *converged_share* or one *mean_difference*, with that interval wholly outside its limits.
+* *start_control*: a walk that returns its start fails *mean_difference* at one named risk (the
+  untreated risk, and in ``tree_causes`` the untreated risk of relapse), with that interval wholly
+  outside its limits. The convergence of such a walk is not read, so the control shows that the mean
+  sees it.
 * *spread*: the SD over the SD at ``fixed`` on the same samples has an upper end of at most 1.10
   (``near_4000``) and 1.25 (``near_20000``).
 * *bias_difference*: the interval of the mean difference from ``fixed``, over the SD at ``fixed``, lies
@@ -73,13 +75,20 @@ confidence.
 * *policy_coverage_control*, *policy_wald_control*, *policy_ratio_control*: ``narrow`` covers less than
   .90, and at five nodes ``wald`` covers less than .95 and ``wide`` has an SE ratio above 1.25.
 
+**What the cells cannot show.** In ``near_4000`` the low arm has about six events, so the pair of the rule
+is mostly at the cap. That cell reads what the rule changes there, which is the clip after each step
+that it drops. ``near_20000`` reads the lower floor. In ``tree_early`` few walks converge at either
+floor, and in ``tree_causes`` hardly any, so there the two gates on convergence show little. The evidence of
+those cells is *runaway* and *mean_difference*.
+
 A fit that raises is a runaway in the tree hazard cells. Elsewhere it is a failure, and no failure is
 allowed.
 
 **Red reading,** declared before the run. A red *bias* with a red control says that the law does not
 show the defect. A red *bias* alone says that the floor is still too high: read ``lower`` in
-``readings.csv``. A red *runaway* or *spread* says that the floor is too low for a learner that
-memorizes. A red *converged_share* with a green *runaway* points at the likelihood check of the hazard walk
+``readings.csv``. A red *runaway*, or a red *spread* in ``near_20000``, says that the floor is too low for a
+learner that memorizes. A red *spread* in ``near_4000`` says that such a learner needs the clip after each
+step. A red *converged_share* with a green *runaway* points at the likelihood check of the hazard walk
 and not at the floor. Red calibration in ``hazard_fitted`` with green *bias* in ``hazard`` points at the
 number of events. No red gate moves a band, a size, a law or a seed.
 """
@@ -222,8 +231,9 @@ def _bias(
 def _stable(name: str, code: int, n: int, law: Law) -> Cell:
     last = max(law.horizons)  # type: ignore[attr-defined]
     gated = tuple(x for x in law.truths() if x.endswith(f"_t{last}") and not x.startswith("ate"))
+    shown = f"ey0_t{last}" if f"ey0_t{last}" in gated else f"a0_relapse_t{last}"
     return Cell(
-        name, "stability", code, n, 2_100, law, (FIT, *gated), {START: (FIT,)},
+        name, "stability", code, n, 2_100, law, (FIT, *gated), {START: (shown,)},
         {FIXED: 2_100, START: 2_100},
     )  # fmt: skip
 
@@ -642,19 +652,18 @@ def _difference_gate(name: str, gate: str, pair: pd.DataFrame, limits: tuple[flo
     return Gate(gate, name, value, interval, limits)
 
 
-def _mean_gate(rows: _Rows, cell: Cell, target: str, reading: str) -> Gate:
+def _mean_gate(rows: _Rows, cell: Cell, target: str, reading: str = AUTO) -> Gate:
     pair = rows.pair(cell, target, reading)
     calm = pair.loc[(pair["runaway"] == 0) & (pair["runaway_fixed"] == 0)]
-    return _difference_gate(
-        property_cell(cell.name, target, reading), "mean_difference", calm, MEAN_BAND
-    )
+    gate = "mean_difference" if reading == AUTO else "start_control"
+    return _difference_gate(property_cell(cell.name, target, reading), gate, calm, MEAN_BAND)
 
 
-def _share_gate(rows: _Rows, cell: Cell, reading: str) -> Gate:
-    pair = rows.pair(cell, FIT, reading)
+def _share_gate(rows: _Rows, cell: Cell) -> Gate:
+    pair = rows.pair(cell, FIT, AUTO)
     moved = (pair["converged"] - pair["converged_fixed"]).to_numpy(float)
     interval = student_interval(moved, confidence_level=_one_sided())
-    name = property_cell(cell.name, FIT, reading)
+    name = property_cell(cell.name, FIT)
     return Gate("converged_share", name, float(moved.mean()), interval, (CONVERGED_SLACK, math.nan))
 
 
@@ -663,32 +672,23 @@ def _stability_gates(rows: _Rows, cell: Cell) -> list[Gate]:
     runaway = group["runaway"].to_numpy(int)
     converged = runaway * group["converged"].to_numpy(int)
     level = _one_sided()
-    risks = [target for target in cell.gated if target != FIT]
-    share = _share_gate(rows, cell, START)
-    # The start fails as the cell would: on its convergence, or on the mean of one risk.
-    missed = [share] if share.interval.high < CONVERGED_SLACK else []
-    for target in risks:
-        gate = _mean_gate(rows, cell, target, START)
-        if gate.interval.high < MEAN_BAND[0] or gate.interval.low > MEAN_BAND[1]:
-            missed.append(gate)
-    shown = missed[0] if missed else share
     return [
         _rate_gate(name, "runaway", runaway, (math.nan, RUNAWAY_LIMIT), level),
         _rate_gate(name, "converged_runaway", converged, (math.nan, CONVERGED_RUNAWAY_LIMIT), level),
-        _share_gate(rows, cell, AUTO),
-        *(_mean_gate(rows, cell, target, AUTO) for target in risks),
-        Gate(
-            "start_control", property_cell(cell.name, FIT, START), shown.value, shown.interval,
-            shown.limits,
-        ),
+        _share_gate(rows, cell),
+        *(_mean_gate(rows, cell, target) for target in cell.gated if target != FIT),
+        *(_mean_gate(rows, cell, target, START) for target in cell.controls[START]),
     ]  # fmt: skip
 
 
 def _spread_gate(rows: _Rows, cell: Cell, target: str, reading: str) -> Gate:
     name = property_cell(cell.name, target, reading)
+    # The pair of the samples that both hold: a lost sample breaks the failure bound of the study, and
+    # must not stop the summary before that bound is read.
+    pair = rows.pair(cell, target, reading)
     read = paired_spread_ratio_interval(
-        rows.of(cell, target, reading),
-        rows.of(cell, target, FIXED),
+        pair[["replicate", "estimate"]],
+        pair[["replicate", "estimate_fixed"]].rename(columns={"estimate_fixed": "estimate"}),
         replicates=STUDY.margins.bootstrap_replicates,
         confidence_level=_level(),
         seed=stream_seed(STUDY, "spread_ratio", name),

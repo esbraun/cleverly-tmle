@@ -5,9 +5,11 @@ The pilot draws the cells of :data:`tests.studies.outcome_floor_targeting.CELLS`
 
 * Do the declared sizes pass every gate with probability :data:`TARGET` together, at the values the
   pilot shows (:func:`pass_table`)? The sum of the failure probabilities bounds the chance that any gate fails.
-* Does the rule act where it is read (:func:`design_table`)? In each tree hazard cell but ``tree_1000`` at least
-  95% of fits must have a pair under the cap. At least 95% must end before the walk's step limit.
-  The converged share must not lie more than .02 below that at ``fixed``.
+* Does the rule act where it is read (:func:`design_table`)? In ``near_20000`` and each tree hazard cell but
+  ``tree_1000`` at least 95% of fits must have a pair under the cap. In the two cells that walk by small
+  steps at least 95% must end before the limit of 20,000 steps. The other walks stop after 20 iterations,
+  which is no fault of a step size, so their share is only shown. The converged share must not lie .02 or
+  more below that at ``fixed``, unless the one-sided 95% limit of the difference allows none.
 * Do the controls fail?
 * What does a sample cost (:func:`cost_table`)?
 
@@ -18,12 +20,14 @@ Each sample is written to its own file, so a stopped pilot resumes in the same `
     python -m tests.studies.outcome_floor_targeting_pilot report
 
 ``--shard i/k`` runs every sample ``r`` with ``r % k == i - 1``. ``merge`` refuses a missing sample and
-writes :data:`PILOT_ROWS`, which the design test and the study's own guard read.
+writes :data:`PILOT_ROWS`, which the design test and the study's own guard read. Every sample carries a
+digest of its cell's design (:func:`cell_design`), so samples of another law, size or step are refused.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import time
@@ -37,7 +41,8 @@ from joblib import Parallel, delayed
 from scipy import stats
 
 from tests.studies import outcome_floor_targeting as study
-from tests.studies.evidence.inference import Interval
+from tests.studies.evidence import replication
+from tests.studies.evidence.inference import Interval, student_interval
 from tests.studies.evidence.registry import ROOT
 
 PILOT_ROWS: Final[Path] = ROOT / "tests" / "studies" / "outcome_floor_targeting_pilot.csv.gz"
@@ -78,6 +83,10 @@ ASSUMED: Final[Mapping[str, float]] = {"runaway": 0.002, "converged_runaway": 0.
 SHARE: Final[float] = 0.95
 #: The difference of the converged shares below which the gate or the law is settled first.
 CONVERGED_FLAG: Final[float] = -0.02
+#: The cells whose walk takes small steps up to a limit that the step size decides.
+SMALL_STEPS: Final[tuple[str, ...]] = ("tree_onestep", "tree_causes")
+#: The cell that reads the lower floor beside the tree hazard cells.
+MEMORIZING: Final[str] = "near_20000"
 #: The cell that keeps a known runaway for the likelihood check, where the pair stays at the cap.
 AT_CAP: Final[str] = "tree_1000"
 
@@ -103,6 +112,13 @@ def keys(shard: tuple[int, int] = (1, 1)) -> list[Key]:
     return [key for key in slow if key in own] + [key for key in own if key not in slow]
 
 
+def cell_design(cell: study.Cell) -> str:
+    """A digest of what a sample of ``cell`` is: its law with every setting, n, seed and floors."""
+    own = (cell.name, cell.code, cell.n, repr(cell.law), cell.readings, study.PILOT_SEED)
+    floors = [(name, study.laws.ALPHA[name]) for name in cell.floors]
+    return hashlib.sha256(repr((own, floors)).encode()).hexdigest()[:12]
+
+
 def _path(root: Path, key: Key) -> Path:
     return root / key[0] / f"{key[1]:05d}.json"
 
@@ -123,7 +139,20 @@ def pilot_sample(key: Key) -> dict[str, Any]:
         {"cell": study.property_cell(name, target, reading), "replicate": index, **row}
         for (target, reading), row in found.items()
     ]
+    # The run loses a sample whose row breaks these rules, so the pilot does too.
+    truths = [cell.truths[target] for target, _ in found]
+    broken = replication.invalid_rows(pd.DataFrame(rows).assign(truth=truths))
+    if broken:
+        return {"seconds": time.perf_counter() - start, "error": f"invalid: {broken}", "rows": []}
     return {"seconds": time.perf_counter() - start, "error": "", "rows": rows}
+
+
+def _sample(root: Path, key: Key) -> dict[str, Any]:
+    """A held sample, refused when its cell has changed since."""
+    sample = dict(json.loads(_path(root, key).read_text(encoding="utf-8")))
+    if sample["design"] != cell_design(study.CELLS[key[0]]):
+        raise SystemExit(f"refused: {_path(root, key)} was drawn from another design of its cell")
+    return sample
 
 
 def _write(task: tuple[str, Key]) -> None:
@@ -131,13 +160,17 @@ def _write(task: tuple[str, Key]) -> None:
     path = _path(Path(root), key)
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(".partial")
-    partial.write_text(json.dumps(pilot_sample(key)), encoding="utf-8")
+    sample = {**pilot_sample(key), "design": cell_design(study.CELLS[key[0]])}
+    partial.write_text(json.dumps(sample), encoding="utf-8")
     partial.replace(path)
 
 
 def run(root: Path, *, n_jobs: int, shard: tuple[int, int] = (1, 1)) -> None:
     """Fit every sample of a shard that ``root`` does not hold yet."""
-    todo = [key for key in keys(shard) if not _path(root, key).exists()]
+    held = [key for key in keys(shard) if _path(root, key).exists()]
+    for key in held:
+        _sample(root, key)
+    todo = [key for key in keys(shard) if key not in set(held)]
     print(f"{len(todo)} of {len(keys(shard))} samples to fit", flush=True)
     tasks = (delayed(_write)((str(root), key)) for key in todo)
     pool = Parallel(n_jobs=n_jobs, batch_size=1, return_as="generator_unordered")
@@ -150,12 +183,13 @@ def merge(roots: Sequence[Path]) -> pd.DataFrame:
     """Every pilot row, from the directories of all shards. A lost sample is one row with its error."""
     records: list[dict[str, Any]] = []
     for key in keys():
-        held = [_path(root, key) for root in roots if _path(root, key).exists()]
+        held = [root for root in roots if _path(root, key).exists()]
         if len(held) != 1:
             raise SystemExit(f"{len(held)} files hold the sample {key}")
-        sample = json.loads(held[0].read_text(encoding="utf-8"))
+        sample = _sample(held[0], key)
         rows = sample["rows"] or [{"cell": f"{key[0]}__error__auto", "replicate": key[1]}]
-        records += [{**row, "seconds": sample["seconds"], "error": sample["error"]} for row in rows]
+        own = {name: sample[name] for name in ("seconds", "error", "design")}
+        records += [{**row, **own} for row in rows]
     frame = pd.DataFrame(records)
     frame["seconds"] = frame["seconds"].round(3)
     return frame
@@ -225,8 +259,6 @@ def pass_probability(row: Mapping[str, Any], pilot: int, size: int) -> float:
     gate, value = str(row["gate"]), float(row["value"])
     limits = (float(row["limit_low"]), float(row["limit_high"]))
     level = 0.98 if gate in ONE_SIDED else 0.99
-    if gate == "start_control":
-        level = 0.98 if limits[0] == study.CONVERGED_SLACK else 0.99
     if gate in study.RATE_GATES:
         if gate in ASSUMED:
             rate = max(value, ASSUMED[gate])
@@ -291,9 +323,13 @@ def study_probability(table: pd.DataFrame) -> float:
 
 
 def design_table(pilot: pd.DataFrame) -> pd.DataFrame:
-    """What the pilot must show at each tree hazard cell, with whether it does."""
+    """What the pilot must show at each cell that reads a floor under the cap, and whether it does."""
     rows = _study_rows(pilot)
-    out = []
+    near = rows.loc[rows["cell"] == study.property_cell(MEMORIZING, "ey0")]
+    under = float((near["lower"] < study.OUTCOME_FLOOR_CAP).mean())
+    out: list[dict[str, Any]] = [
+        {"cell": MEMORIZING, "share_under_cap": under, "passed": under >= SHARE}
+    ]
     for cell in study.CELLS.values():
         if cell.kind != "stability":
             continue
@@ -303,7 +339,9 @@ def design_table(pilot: pd.DataFrame) -> pd.DataFrame:
         fixed = rows.loc[rows["cell"] == fixed_name].set_index("replicate").loc[fits.index]
         under = float((fits["lower"] < study.OUTCOME_FLOOR_CAP).mean())
         ended = 1.0 - float(max(fits["limited"].mean(), fixed["limited"].mean()))
-        moved = float(fits["converged"].mean() - fixed["converged"].mean())
+        change = (fits["converged"] - fixed["converged"]).to_numpy(float)
+        moved = float(change.mean())
+        worse = student_interval(change, confidence_level=0.90).high < 0.0
         out.append(
             {
                 "cell": cell.name,
@@ -315,8 +353,8 @@ def design_table(pilot: pd.DataFrame) -> pd.DataFrame:
                 "runaway": float(fits["runaway"].mean()),
                 "runaway_fixed": float(fixed["runaway"].mean()),
                 "passed": (under >= SHARE or cell.name == AT_CAP)
-                and ended >= SHARE
-                and moved >= CONVERGED_FLAG,
+                and (ended >= SHARE or cell.name not in SMALL_STEPS)
+                and not (moved <= CONVERGED_FLAG and worse),
             }
         )
     return pd.DataFrame(out)
@@ -346,6 +384,12 @@ def undeclared_sizes() -> str | None:
     if not PILOT_ROWS.exists():
         return "refused: the size pilot has no committed rows, so the sizes are provisional"
     pilot = committed()
+    held = {
+        (str(c).split("__")[0], str(d)) for c, d in zip(pilot["cell"], pilot["design"], strict=True)
+    }
+    other = held ^ {(cell.name, cell_design(cell)) for cell in study.CELLS.values()}
+    if other:
+        return f"refused: the pilot has another design at {sorted({name for name, _ in other})}"
     if (pilot["error"] != "").any():
         return "refused: a pilot sample was lost, and the study allows no lost sample"
     design = design_table(pilot)

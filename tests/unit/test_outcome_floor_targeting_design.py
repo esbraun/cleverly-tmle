@@ -89,7 +89,9 @@ def test_the_cells_sizes_and_limits_are_the_declared_ones() -> None:
         "cost": {"fixed": ("ey0", "ate")},
         "rare": {"fixed": ("ey1", "ate")},
         "hazard": {"fixed": ("ey0_t6",)},
-        **{name: {"start": ("fit",)} for name in TREES},
+        **{name: {"start": ("ey0_t6",)} for name in ("tree_1000", "tree_2000", "tree_4000")},
+        **{name: {"start": ("ey0_t4",)} for name in ("tree_early", "tree_onestep")},
+        "tree_causes": {"start": ("a0_relapse_t3",)},
         "cost_visits": {"fixed": ("ey0",)},
         **{name: {"tiny": ("ey0",)} for name in ("near_4000", "near_20000")},
         "near_fixed": {"no_residual": ("ate",)},
@@ -222,7 +224,6 @@ def test_the_committed_pilot_confirms_the_declared_sizes() -> None:
         assert problem is not None and "provisional" in problem
         with pytest.raises(SystemExit, match="provisional"):
             regenerate.refuse_undeclared([])
-        regenerate.refuse_undeclared(["--smoke"])
         return
     assert problem is None
     rows = pilot.committed()
@@ -239,6 +240,8 @@ def _pilot_rows(monkeypatch: pytest.MonkeyPatch, path: Path) -> pd.DataFrame:
     rows = pd.concat(frames, ignore_index=True)
     slow = rows["cell"].str.startswith("hazard__") & rows["cell"].str.endswith("__fixed")
     rows = rows.loc[~(slow & (rows["replicate"] >= 30))].assign(seconds=1.0, error="")
+    designs = {name: pilot.cell_design(cell) for name, cell in study.CELLS.items()}
+    rows["design"] = rows["cell"].str.split("__").str[0].map(designs)
     rows.to_csv(path, index=False)
     monkeypatch.setattr(pilot, "PILOT_ROWS", path)
     return rows
@@ -266,15 +269,36 @@ def test_the_guard_reads_the_pilot(
         own = frame["cell"] == "rare__ey1__auto"
         frame.loc[own, "estimate"] += 0.14 * frame.loc[own, "estimate"].std()
 
-    def limited(frame: pd.DataFrame) -> None:
-        own = frame["cell"].str.startswith("tree_causes__") & (frame["replicate"] % 10 == 0)
-        frame.loc[own, "limited"] = 1
+    def memorizing(frame: pd.DataFrame) -> None:
+        frame.loc[frame["cell"].str.startswith("near_20000__"), "lower"] = 0.0005
+
+    def limited(cell: str) -> Any:
+        def change(frame: pd.DataFrame) -> None:
+            own = frame["cell"].str.startswith(f"{cell}__") & (frame["replicate"] % 10 == 0)
+            frame.loc[own, "limited"] = 1
+
+        return change
+
+    def unconverged(count: int) -> Any:
+        def change(frame: pd.DataFrame) -> None:
+            own = frame["cell"].str.startswith("tree_2000__") & frame["cell"].str.endswith("__auto")
+            frame.loc[own & (frame["replicate"] < count), "converged"] = 0
+
+        return change
+
+    def redesigned(frame: pd.DataFrame) -> None:
+        frame.loc[frame["cell"].str.startswith("cost__"), "design"] = "another"
 
     def lost(frame: pd.DataFrame) -> None:
         frame.loc[frame.index[0], "error"] = "LinAlgError()"
 
     assert "tree_early" in problem(capped)
-    assert "tree_causes" in problem(limited)
+    assert "near_20000" in problem(memorizing)
+    # The step limit is read where small steps walk to it, and not where 20 iterations end a walk.
+    assert "tree_causes" in problem(limited("tree_causes"))
+    assert problem(limited("tree_early")) == ""
+    assert "tree_2000" in problem(unconverged(15))
+    assert "another design at ['cost']" in problem(redesigned)
     assert "probability" in problem(biased)
     assert "lost" in problem(lost)
 
@@ -297,6 +321,13 @@ def test_a_pilot_resumes_and_refuses_to_merge_a_missing_sample(
         pilot, "_write", lambda task: pytest.fail("a held sample is not fitted again")
     )
     pilot.run(tmp_path / "a", n_jobs=1, shard=(1, 2))
+    # A sample of another step size, law or n is neither kept nor merged.
+    changed = dataclasses.replace(study.CELLS["cost"], n=4_000)
+    monkeypatch.setattr(study, "CELLS", {**study.CELLS, "cost": changed})
+    with pytest.raises(SystemExit, match="another design"):
+        pilot.run(tmp_path / "a", n_jobs=1, shard=(1, 2))
+    with pytest.raises(SystemExit, match="another design"):
+        pilot.merge([tmp_path / "a", tmp_path / "b"])
 
 
 # ---- the laws ------------------------------------------------------------------------------------
@@ -649,13 +680,9 @@ def test_a_runaway_at_the_fixed_pair_does_not_loosen_the_mean_gate() -> None:
 
 def test_a_walk_that_returns_its_start_fails_the_cell() -> None:
     cell = study.CELLS["tree_causes"]
-    # It says that it did not converge where the fixed pair does.
-    assert _verdicts(_rows(cell, start=0.0))["start_control"] == {True}
-    # Where the fixed pair does not converge either, the mean of a risk must show it.
+    # The mean must show it, whatever the walk says of its convergence.
     for bias, shown in ((0.8, True), (0.34, False), (0.0, False)):
-        rows = _rows(cell, start=bias)
-        rows["converged"] = 0
-        assert _verdicts(rows)["start_control"] == {shown}
+        assert _verdicts(_rows(cell, start=bias))["start_control"] == {shown}
     # The rule itself would fail the same gates if it returned the start.
     rows = _rows(cell, auto=0.8)
     rows["converged"] = 0
@@ -679,6 +706,13 @@ def test_the_spread_gates_pass_and_fail(few_bootstraps: None) -> None:
     tiny, auto = _own(rows, "ey0", "tiny"), _own(rows, "ey0", "auto")
     rows.loc[tiny, "estimate"] = rows.loc[auto, "estimate"].to_numpy()
     assert _verdicts(rows)["spread_control"] == {False}
+
+
+@pytest.mark.parametrize("name", sorted(study.CELLS))
+def test_a_lost_sample_does_not_stop_the_gates(name: str, few_bootstraps: None) -> None:
+    rows = _rows(study.CELLS[name]).assign(requested_replicates=study.CELLS[name].kept)
+    kept = rows.loc[rows["replicate"] != 3]
+    assert len(study.gate_table(kept)) == len(study.gate_table(rows))
 
 
 def test_the_policy_gates_pass_and_fail(few_bootstraps: None) -> None:
