@@ -1912,11 +1912,13 @@ def moment_key_rows(record: StudyRecord) -> list[RedRow]:
     count, and a key with an unowned red fails its row's ownership.
     """
     table = pd.read_csv(record.artifact(MOMENT_FLOOR_TABLE))
+    # A longitudinal record counts rows, two to a cell: the interval and its IID control.
+    unit = "rows" if "design" in table.columns else "cells"
     out = []
     for row in table.loc[table["reds"] > 0].itertuples():
         unowned = int(row.unowned)
         if unowned:
-            reading = f"{unowned} of {int(row.reds)} red cells at or above the floor"
+            reading = f"{unowned} of {int(row.reds)} red {unit} at or above the floor"
         elif "package_family" in table.columns and over_package(row):
             reading = (
                 f"{int(row.reds)} cells: below the shipped floor "
@@ -1925,7 +1927,7 @@ def moment_key_rows(record: StudyRecord) -> list[RedRow]:
             )
         else:
             reading = (
-                f"{int(row.reds)} cells below the key's floor {int(row.floor)} or controls "
+                f"{int(row.reds)} {unit} below the key's floor {int(row.floor)} or controls "
                 "unpowered by law"
             )
         out.append(

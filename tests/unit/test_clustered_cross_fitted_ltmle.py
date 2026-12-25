@@ -90,7 +90,8 @@ def subject(regimens: Any = None, **settings: Any) -> LTMLE:
         "censoring_learner": subject_study.KnownLongitudinalMechanism("censoring"),
         "n_folds": 5,
         "learner_folds": 2,
-        "g_bounds": subject_study.G_BOUNDS,
+        # The floors were measured under the default bound (``measured_cumulative_bounds``).
+        "g_bounds": "auto",
         "simultaneous": False,
         "max_iter": 100,
         "tol": 1e-10,

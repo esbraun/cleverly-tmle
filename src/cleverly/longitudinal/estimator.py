@@ -386,7 +386,13 @@ from ..utils.bounds import (
 from ..utils.frames import columns_of
 from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, phase, profile_phases
-from ._estimand_kinds import FloorScope, contrast_kind, level_kind, panel_design
+from ._estimand_kinds import (
+    FloorScope,
+    contrast_kind,
+    level_kind,
+    measured_cumulative_bounds,
+    panel_design,
+)
 from ._fit_cache import in_fit_cache
 from ._node_widths import NodeWidths, WidthLog, logging_widths
 from ._target_descriptors import reported_targets
@@ -10524,6 +10530,7 @@ class _SequentialEstimator:
             design=panel_design(prepared),
             policy_route=self.ratio_route(prepared).route,
             measured_curve=self.survival_model == "iterated_mean" and not self.isotonic,
+            measured_bounds=measured_cumulative_bounds(prepared, self.g_bounds),
         )
         unprojected_fits = fits
         moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
@@ -14842,12 +14849,16 @@ def _refit_bound(
         repeated=result.config.repeats != 1,
     )
     route = result.config.ratio_route
+    truncation = _replay_truncation_mode(result, recipe.estimator, bounds)
     replay_scope = FloorScope(
         family=replay_family,
         design=panel_design(result.data),
         policy_route=None if route is None else route.route,
         measured_curve=(
             result.config.survival_model == "iterated_mean" and not result.config.isotonic
+        ),
+        measured_bounds=measured_cumulative_bounds(
+            result.data, "auto" if truncation == "auto" else bounds
         ),
     )
     # The status the fit stamped, recomputed from the same data and folds, so the replay at
@@ -14875,7 +14886,7 @@ def _refit_bound(
             inference=status,
             boundary_reach=recipe.boundary_reach,
             scope=replay_scope,
-            truncation=_replay_truncation_mode(result, recipe.estimator, bounds),
+            truncation=truncation,
             policy=(
                 _policy_matrix(
                     result.data,

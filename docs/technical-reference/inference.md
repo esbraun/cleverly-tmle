@@ -1114,7 +1114,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"few_deciding_clusters_plugin"` | an estimate of a clustered `StructuralNestedMean` fit that fewer than 3 of the fit's clusters decide, such as a blip coefficient whose rare treatment level occurs in two clusters. A parameter status: the other estimates of the fit keep their status and their intervals. [Clusters](structural-dynamic-effects.md#clusters) gives the count | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"few_cluster_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=`, or a longitudinal fit, with 3 effective clusters $K$ (rounded), in the fit or one reported baseline stratum, up to one below the fit's interval floor, or above it where one cluster dominates ($I>1.07$). A measured family's floor is the count from which its measured contrast passes. Every other fit takes 10 (point treatment) or 20 (longitudinal). [Clusters](#clusters) gives the floors and the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"unmeasured_estimand_plugin"` | an estimate of a measured fit family for which no study sets an interval floor below 40 clusters, on a fit that reads at least the family's floor but fewer than 40 positive-mass clusters: its kind has no entry, its magnitude, follow share or panel lies outside the measured ones, or it was derived after the fit. A study at one cluster count sets no floor. The estimate records the reason in `estimand_floor_reasons`. [Clusters](#clusters) gives the rule | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
-| `"few_cluster_estimand_plugin"` | an estimate other than the measured contrast of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
+| `"few_cluster_estimand_plugin"` | an estimate of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"low_dose_support_plugin"` | a `DoseResponseTMLE` pair whose clever covariate has a node Kish effective size below the declaration's `support_floor` (default 60). The pair stays in the simultaneous band. [Support](dose-response.md#support) gives the reason | shown: return the influence-curve values under the experimental label | `std. error` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) |
 | `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. An estimate that is not an arm mean or contrast takes the label below its fit's floor, and a longitudinal estimate below 20, both without a correction. A fit without an arm propensity takes it with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the reported values, leverage-corrected where the correction applies, under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | `"constant_node_plugin"` | a longitudinal parameter whose recursion read a node regression as a constant 0 or 1, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it. An `LTMLE` iterated-mean or hazard fit, or a `SurvivalDRTMLE(guard=())` fit, inside the reach keeps its status and adds the node variance instead. The simultaneous band leaves it out. The other parameters of the fit keep their status | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
@@ -1722,9 +1722,8 @@ means of a binary fit read `arm_mean`, an ATT reads `att`, and the always and ne
 `LTMLE` read `arm_mean_always_never`. On a fit at or above its family's floor
 but below that entry, the estimate takes the parameter status `"few_cluster_estimand_plugin"`. An
 estimate whose kind has no entry, such as a four-arm mean or an `LTMLE` working-model coefficient,
-reads 40 and
-takes `"unmeasured_estimand_plugin"` below it. So does any estimate on a design no floor study measured,
-a magnitude or follow share outside the measured range (`MEASURED_FOLLOW_SHARES`,
+reads 40 and takes `"unmeasured_estimand_plugin"` below it. So does any estimate on a design no floor
+study measured, a magnitude or follow share outside the measured range (`MEASURED_FOLLOW_SHARES`,
 `MEASURED_SHIFT_BOUNDS`), and an estimate derived after the fit. Both labels show the interval on
 $t_{\max(K_{df}-2,1)}$ under the experimental label, and the fit's measured contrast keeps the ordinary
 status.
@@ -1788,6 +1787,7 @@ of the probability with which the plan would have assigned the treatments the ro
 censored row counts as not following. For a rule the claim runs down to the measured rule that
 works against the treatment mechanism. On the six designs with three nodes of three levels it
 covers only the rule that works with the mechanism, because the pilot removed the other one there.
+
 For a stochastic plan the claim is narrow: the study measured one density, which gives the top
 level with probability 0.60, or 0.77 where the node's covariate is 1, and the bottom level
 otherwise. The follow share orders plans by their average weight, not by how the weights spread
@@ -1799,6 +1799,14 @@ The study shifted every node by 0.5 or by -0.5, with no cap. A plan inside the b
 shifts or a fixed cap reads the same entry, and one with a cap tuned on the data reads 40.
 An estimate outside a bound or on another route reads 40 with the reason
 `"outside the measured magnitudes"`.
+
+The same reason covers an unmeasured truncation bound. The study estimated its mechanisms under
+`g_bounds="auto"`, which is 0.01 for up to 3,702 effective rows, and read the true mechanism without
+truncation. A fixed lower bound under the one `"auto"` resolves to therefore reads 40, unless
+`treatment_probabilities=` and `censoring_probabilities=` declare every factor. A learner that returns
+the true probabilities is not a declaration. A larger fixed bound keeps the entries, because the
+truncation status already withholds an interval whose bound clips more than 5% of a node's rows. A
+truncation curve reads the status at each bound it replays.
 
 The entries are measured on the default interval from the influence curve. A fit with
 `cluster_variance="jackknife"` reads the same entries, and its support label stays `experimental`.

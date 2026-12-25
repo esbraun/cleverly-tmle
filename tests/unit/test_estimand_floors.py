@@ -36,6 +36,7 @@ from cleverly._inference_status import (
     is_labelled,
     precedent_status,
 )
+from cleverly.data.known_mechanism import KnownNodeMechanisms
 from cleverly.estimators import TMLE
 from cleverly.estimators._estimand_kinds import point_estimand_kind
 from cleverly.inference.cluster import follow_share
@@ -52,6 +53,7 @@ from cleverly.longitudinal import estimator as longitudinal_estimator_module
 from cleverly.longitudinal._estimand_kinds import (
     FloorScope,
     contrast_kind,
+    measured_cumulative_bounds,
     panel_design,
     policy_magnitude,
     regimen_kind,
@@ -84,9 +86,12 @@ BINARY = ("ate", "ey0", "ey1", "att", "atc", "rr", "or")
 
 
 def ltmle_fit(clusters: int, *, regimens: dict[str, Any] | None = None, **overrides: Any) -> Any:
-    """Cross-fitted ``LTMLE`` on its measured design (two binary nodes, censoring)."""
+    """Cross-fitted ``LTMLE`` on its measured design (two binary nodes, censoring).
+
+    The study's fits return the true mechanism through a learner, without truncation. The package
+    reads that as an estimated mechanism, so the fixture takes the default bound."""
     frame, _ = xl.draw("equal40", clusters, 11)
-    estimator = xl.subject(clusters, **overrides)
+    estimator = xl.subject(clusters, **{"g_bounds": "auto", **overrides})
     if regimens is not None:
         estimator.regimens = regimens
     with warnings.catch_warnings():
@@ -633,6 +638,59 @@ class TestAFitReadsItsOwnScope:
         density = self.fit(name, ratio="density")
         assert set(density.estimand_floors.values()) == {FEW_CLUSTER_THRESHOLD}
         assert set(density.estimand_floor_reasons.values()) == {self.OUTSIDE}
+
+    @pytest.mark.parametrize(
+        ("bounds", "measured"),
+        [("auto", True), ((0.01, 1.0), True), (0.02, True), ((0.009, 1.0), False), (1e-8, False)],
+    )
+    def test_a_bound_below_the_default_reads_no_entry(
+        self, monkeypatch: pytest.MonkeyPatch, bounds: Any, measured: bool
+    ) -> None:
+        """The study estimated its mechanisms under ``g_bounds="auto"`` alone, 0.01 here."""
+        self.ship(monkeypatch, "k2_l2_none_end")
+        result = self.fit("k2_l2_none_end", g_bounds=bounds)
+        read = set(result.estimand_floors.values())
+        if measured:
+            assert FEW_CLUSTER_THRESHOLD not in read
+            assert not result.estimand_floor_reasons
+        else:
+            assert read == {FEW_CLUSTER_THRESHOLD}
+            assert set(result.estimand_floor_reasons.values()) == {self.OUTSIDE}
+
+    def test_a_replay_reads_the_bound_it_replays(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The fitted bound keeps the fit's status, and a smaller one reads the threshold."""
+        self.ship(monkeypatch, "k2_l2_none_end")
+        key = (self.FAMILY, PanelDesign(2, 2, "none", "end"), "arm_mean_static")
+        ship_longitudinal(monkeypatch, {key: 5})
+        result = self.fit("k2_l2_none_end")
+        draw = result.repeats[0]
+        name = "ey_regimen[first]"
+        fitted = longitudinal_estimator_module._refit_bound(result, draw, result.config.g_bounds)
+        lower = longitudinal_estimator_module._refit_bound(result, draw, (1e-8, 1.0))
+        assert result.estimates[name].inference == "influence_curve"
+        assert fitted.estimates[name].inference == "influence_curve"
+        assert lower.estimates[name].inference == "unmeasured_estimand_plugin"
+
+    @pytest.mark.parametrize(
+        ("treatment", "censoring", "measured"),
+        [
+            ((1, 1), (1, 1), True),
+            ((1, 1), (), False),
+            ((1, None), (1, 1), False),
+            ((1, 1), (1, None), False),
+        ],
+    )
+    def test_only_a_fully_declared_mechanism_is_measured_without_truncation(
+        self, treatment: tuple[Any, ...], censoring: tuple[Any, ...], measured: bool
+    ) -> None:
+        panel = SimpleNamespace(
+            known_mechanisms=KnownNodeMechanisms(treatment, censoring),
+            has_censoring=True,
+            effective_n=400.0,
+        )
+        assert measured_cumulative_bounds(panel, (1e-8, 1.0)) is measured
+        panel.has_censoring = False
+        assert measured_cumulative_bounds(panel, (1e-8, 1.0)) is (None not in treatment)
 
 
 # ------------------------------------------------------------- test 2, no fallback

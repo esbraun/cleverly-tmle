@@ -5,7 +5,7 @@ X54 (l): an ``LTMLE`` estimate's floor is the entry of
 design (:func:`panel_design`) and its kind, which the regimen or the pair of regimens it reads
 decides (:func:`regimen_kind`, :func:`contrast_kind`). Neither reads a learner.
 :class:`FloorScope` holds what the fit itself decides: its family, its design, its policy-ratio
-route, and whether the study of its design fitted its recursion.
+route, whether the study of its design fitted its recursion, and whether a study ran its bound.
 """
 
 from __future__ import annotations
@@ -18,12 +18,14 @@ import numpy as np
 from .. import _inference_status
 from .._inference_status import KIND_RANGES, MEASURED_DESIGNS, PanelDesign
 from ..inference.cluster import follow_share
+from ..utils.bounds import resolve_cumulative_g_bounds
 from .regimen import DynamicRegimen, Regimen
 
 __all__ = [
     "FloorScope",
     "contrast_kind",
     "level_kind",
+    "measured_cumulative_bounds",
     "panel_design",
     "policy_magnitude",
     "regimen_kind",
@@ -113,18 +115,23 @@ class FloorScope:
         Whether a curve outcome was fitted by the recursion the floor studies fitted: one
         iterated-mean recursion per horizon, with no projection onto a monotone curve. A hazard
         fit and an isotonic one are other estimators, so their curves read ``"no floor study"``.
+    measured_bounds : bool, default True
+        Whether the fit's cumulative bound lies where the floor studies ran
+        (:func:`measured_cumulative_bounds`).
     """
 
     family: str | None = None
     design: PanelDesign | None = None
     policy_route: str | None = None
     measured_curve: bool = True
+    measured_bounds: bool = True
 
     def read(
         self, kind: str | None, reason: str | None, data: Any, *regimens: Any
     ) -> tuple[str | None, str | None]:
         """The kind and reason of an estimate of ``regimens`` on this fit.
 
+        No kind keeps its name on a fit whose cumulative bound no study ran.
         A policy kind keeps its name only on the measured ratio route and within its key's shift
         bound (:data:`~cleverly._inference_status.MEASURED_SHIFT_BOUNDS`). A policy key without a
         bound is outside the measured magnitudes.
@@ -149,6 +156,8 @@ class FloorScope:
             return kind, reason
         if self.design.outcome != "end" and not self.measured_curve:
             return None, NO_STUDY
+        if not self.measured_bounds:
+            return None, OUTSIDE
         if kind in ("policy_mean", "policy_contrast"):
             if self.policy_route != KIND_RANGES["policy_route"]:
                 return None, OUTSIDE
@@ -156,6 +165,42 @@ class FloorScope:
             if bound is None or not policy_magnitude(regimens, data) <= bound:
                 return None, OUTSIDE
         return kind, reason
+
+
+def measured_cumulative_bounds(data: Any, g_bounds: Any) -> bool:
+    """Whether the floor studies cover a fit's lower bound on the cumulative probability.
+
+    The studies estimated every mechanism under ``g_bounds="auto"``. A smaller fixed bound admits
+    weights they never met, and on an estimated mechanism one cluster with a fitted probability
+    near zero can then carry the whole standard error. A larger bound clips more rows, which
+    :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS` reads. They also ran the true
+    mechanism without truncation, so a fit whose every node factor is declared known is covered
+    at any bound.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fit's prepared panel.
+    g_bounds : str, float or tuple of float
+        The estimator's ``g_bounds`` as set, or the pair a replay reads.
+
+    Returns
+    -------
+    bool
+        ``True`` for ``"auto"``, for a lower bound of at least the one ``"auto"`` resolves to on
+        this panel, and for a panel whose every treatment and censoring factor is declared.
+    """
+    if isinstance(g_bounds, str):
+        return True
+    known = data.known_mechanisms
+    if known is not None:
+        # An undeclared censoring mechanism is ``()``, not one ``None`` per node.
+        retention = (known.censoring or (None,)) if data.has_censoring else ()
+        if all(values is not None for values in (*known.treatment, *retention)):
+            return True
+    size = data.effective_n
+    lower, _ = resolve_cumulative_g_bounds(g_bounds, size)
+    return lower >= resolve_cumulative_g_bounds("auto", size)[0]
 
 
 def policy_magnitude(regimens: tuple[Any, ...], data: Any) -> float:

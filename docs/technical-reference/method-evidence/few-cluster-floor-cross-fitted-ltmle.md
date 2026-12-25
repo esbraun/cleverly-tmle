@@ -13,8 +13,8 @@ one cell at 4 clusters is red, so the family's floor is 5.
 
 Every property cell reads one contrast, `ate_regimen[always vs never]`, on two binary treatment
 nodes with censoring. `CLUSTER_INTERVAL_FLOORS` ships the floor of 5 for that contrast on that
-design alone. Every other estimate, the second contrast included, keeps 20, and so does the
-contrast on any other design. The one red row, the shipped interval at 4 clusters of `unequal40`,
+design alone. Every other estimate, the second contrast included, and the contrast on any other
+design read their own floors in [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md). The one red row, the shipped interval at 4 clusters of `unequal40`,
 lies below the floor and is held in the [red-cell ledger](red-cells.md).
 
 | part | what it is | status |
@@ -486,8 +486,9 @@ from the committed results and checked at the precision printed.
 
 ## Limitations
 
-- **One measured contrast.** Every property cell reads always against never. Every other estimate
-  keeps the floor of 20.
+- **One measured contrast.** Every property cell reads always against never. The
+  floors of the other estimates come from
+  [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md).
 - **Parametric learners.** Every node regression is a quasibinomial GLM and the mechanisms are the
   law's own. Wang et al. (2024), Remark 3, caution against flexible learners at about 20 clusters.
   [`few-cluster-adaptive-learners`](few-cluster-adaptive-learners.md) measures the default learner

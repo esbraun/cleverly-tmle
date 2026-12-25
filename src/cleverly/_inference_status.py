@@ -1723,8 +1723,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             reason=(
                 "A clustered fit of a measured fit family that reads at least its family's "
                 "interval floor in positive-mass clusters shows, under the experimental label, "
-                "the interval of every measured estimate other than its family's contrast that "
-                "reads fewer clusters than the estimate's own floor, on the Student t reference "
+                "the interval of every measured estimate that reads fewer clusters than the "
+                "estimate's own floor, on the Student t reference "
                 "of its effective clusters, at most J - 2 degrees of freedom. The floor is "
                 "the estimate kind's entry in "
                 "POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS: the smallest count from "

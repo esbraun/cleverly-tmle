@@ -1751,4 +1751,6 @@ never ran. The replay is evidence for the sampled draws, not a proof for the oth
 | `tests/studies/few_cluster_longitudinal_record.py` | `MOMENT_FILES` names the record's files without `properties.csv` |
 | `tests/studies/few_cluster_longitudinal_msm.py` | reads `MOMENT_FILES` and lists three more modules |
 | `tests/studies/clustered_panel_laws.py` | `PanelDesign.package` names a design's package key |
-| `tests/studies/few_cluster_floor.py`, `tests/studies/fractional_glm.py` | edits merged from main, covered by the replay above |
+| `tests/studies/few_cluster_floor.py` | edits merged from main. The fits are covered by the replay above, and the floor rule by `tests/unit/test_few_cluster_longitudinal_committed_record.py`, which recomputes every floor |
+| `tests/studies/fractional_glm.py` | edits merged from main, covered by the replay above |
+| `tests/studies/evidence/property_verdicts.py` | a docstring and the `untargeted_control` entry of a study merged from main; no rule this study reads changes |
