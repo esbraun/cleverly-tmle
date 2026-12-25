@@ -1,2 +1,0 @@
-tmle placebo t -0.1806 mean se / sd 1.016; random_common_cause paired shift +0.0038; subset rho 1.001; 400 refits each in 46.9 s
-oat placebo t -0.1300 mean se / sd 1.011; random_common_cause paired shift +0.0011; subset rho 1.015; 400 refits each in 44.2 s
