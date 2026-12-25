@@ -2008,8 +2008,7 @@ brute-force search over the simplex:
   stratum value, row and call, and runs on the marginal value. Every `nu2_estimator` gives the same
   record.
 
-(omitted-variable-limits-and-their-coverage-evidence)=
-#### Omitted-variable limits and their coverage evidence
+### Omitted-variable limits and their coverage evidence
 
 The evidence registry assesses available one-sided limits with the instrument `ovb_limit`.
 The rule is the features of the fit, joined with `+`, for example `response+stratum`. A bound with
