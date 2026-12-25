@@ -22,7 +22,11 @@ from sklearn.preprocessing import PolynomialFeatures
 
 from cleverly.estimators import TMLE
 from cleverly.exceptions import OutcomeTailWarning
-from cleverly.sensitivity.omitted_variable import omitted_variable_bounds, robustness_value
+from cleverly.sensitivity.omitted_variable import (
+    benchmark,
+    omitted_variable_bounds,
+    robustness_value,
+)
 from cleverly.validation import _interpretation as interpretation
 from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
@@ -33,6 +37,7 @@ from cleverly.validation._interpretation import (
     resolve,
 )
 from tests.studies import ovb_limit_plain as study
+from tests.studies.evidence.inference import clopper_pearson
 
 pytestmark = pytest.mark.xdist_group("ovb_limit_plain_registry")
 
@@ -238,6 +243,112 @@ def test_products_of_the_covariates_count_as_columns() -> None:
     ]
     # Mutation control: without the cap on columns, the fit reads the row.
     assert replace(scope, columns_squared_per_row_max=None).covers(configuration)
+
+
+def test_products_behind_an_unread_step_are_descriptive() -> None:
+    """At the measured strength the 95% limits of the ATE cover about 0.8, and no count reads it."""
+    from sklearn.compose import ColumnTransformer
+
+    basis = ColumnTransformer([("products", PolynomialFeatures(2), slice(0, 10))])
+    estimator = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=make_pipeline(basis, LogisticRegression(max_iter=2000)),
+        n_folds=5,
+        q_bounds=study.Q_BOUNDS,
+        estimands=("ate",),
+        simultaneous=False,
+        random_state=0,
+    )
+    fit = estimator.fit(study.draw("C5", 2000, 11), outcome="Y", treatment="A").single()
+    assert fit["ate"].support.label == "supported"
+    bound = omitted_variable_bounds(fit, "ate")
+    assert bound.limit_descriptive
+    assert "squared fitted columns per row" in bound.limit_reading.sentence
+
+
+@pytest.mark.parametrize("cell", ["AC10", "AB10"])
+def test_the_adaptive_cells_are_outside_every_row(cell: str) -> None:
+    """Their in-scope share counts the label and the event floor, and no row holds their width."""
+    found = interpretation.fit_configuration(_fit(cell), "ate")
+    configuration = replace(found, level=0.95, strength=0.03)
+    assert found.fitted_columns == 18.0
+    assert not any(row.scope.covers(configuration) for row in ROWS)
+    assert study.scope_fault(cell, "supported", found.min_event_count) == ""
+
+
+def test_a_labelled_arm_mean_reads_as_its_short_name() -> None:
+    """``ey[1]`` of a two-arm fit is ``ey1``: one curve, one bound and one reading."""
+    frame = study.draw("B5", 2000, 11)
+    estimator = TMLE(
+        outcome_learner=LogisticRegression(max_iter=2000),
+        treatment_learner=LogisticRegression(max_iter=2000),
+        n_folds=5,
+        estimands=("ey", "ey1", "ey0"),
+        simultaneous=False,
+        random_state=0,
+    )
+    # The labels sort in the order of the codes, so "new" is arm 0 here.
+    named = frame.assign(A=np.where(frame["A"] == 1.0, "old", "new"))
+    fit = estimator.fit(named, outcome="Y", treatment="A").single()
+    for labelled, short in {"ey[old]": "ey1", "ey[new]": "ey0"}.items():
+        assert fit[labelled].psi == fit[short].psi
+        one, other = (omitted_variable_bounds(fit, name) for name in (labelled, short))
+        assert (one.ci_lower, one.ci_upper) == (other.ci_lower, other.ci_upper)
+        assert one.limit_reading == other.limit_reading and one.limit_reading.licensed
+        assert one.robustness_value_ci == other.robustness_value_ci
+        values = [robustness_value(fit, name)["limit_sentence"] for name in (labelled, short)]
+        assert values[0] == values[1]
+
+
+def test_a_benchmark_is_read_at_its_numbers_and_the_sentence_says_so() -> None:
+    """The reading is that of the same numbers passed by hand, for strengths taken as fixed."""
+    fit = _fit("C5")
+    record = benchmark(fit, ("W1",), random_state=0)
+    handed = omitted_variable_bounds(fit, "ate", benchmark=record)
+    typed = omitted_variable_bounds(fit, "ate", cf_y=record.cf_y, cf_d=record.cf_d)
+    assert (handed.ci_lower, handed.ci_upper) == (typed.ci_lower, typed.ci_upper)
+    assert handed.limit_reading == typed.limit_reading and handed.limit_reading.licensed
+    for row in (*ROWS, *[row for row in VERDICT_EVIDENCE if row.rule == "plugin"]):
+        assert "the sampling error of a benchmark() that supplied them is not covered" in (
+            row.sentence
+        )
+
+
+#: The edges of the two checks below, which the run did not declare: the bands of the gates, and
+#: for the 97.5% limit the mirror of its floor about 0.975.
+EDGES = {study.DEFAULT_FAMILY: (0.92, 0.98), study.UPPER_FAMILY: (0.955, 0.995)}
+
+
+def _outside_the_edges(table: pd.DataFrame) -> set[str]:
+    """The positive cells whose coverage, of all draws or of those in scope, leaves its edges."""
+    positive = table.loc[table["role"] == "positive"]
+    shares = positive.loc[positive["property"] == study.DEFAULT_FAMILY].set_index("cell")
+    out = set()
+    for family, (low, high) in EDGES.items():
+        for _, row in positive.loc[positive["property"] == family].iterrows():
+            share = shares.loc[row["cell"]]
+            draws = round(share["in_scope_share"] * share["in_scope_share_draws"])
+            inside = clopper_pearson(
+                round(row["in_scope_coverage"] * draws), draws, confidence_level=0.99
+            )
+            if not (
+                low <= min(row["coverage_ci_lower"], inside.low)
+                and max(row["coverage_ci_upper"], inside.high) <= high
+            ):
+                out.add(f"{family}/{row['cell']}")
+    return out
+
+
+def test_no_cell_is_too_wide_or_short_inside_its_row(table: pd.DataFrame) -> None:
+    assert _outside_the_edges(table) == set()
+    # Mutation controls: the declared gates pass a 97.5% limit that always covers, and draws
+    # outside the row that lift the coverage of those inside it.
+    wide, short = table.copy(), table.copy()
+    first, second = (f"{family}/B5_ate_lower__measured" for family in EDGES)
+    wide.loc[second, ["coverage", "coverage_ci_lower", "coverage_ci_upper"]] = 1.0, 0.99978, 1.0
+    assert _outside_the_edges(wide) == {second}
+    short.loc[first, ["in_scope_share", "in_scope_coverage"]] = 0.92, 0.91848
+    assert _outside_the_edges(short) == {first}
 
 
 def _descriptive_for_its_estimate(cell: str, fit: Any, estimand: str) -> None:

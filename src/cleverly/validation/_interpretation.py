@@ -228,8 +228,9 @@ class FitConfiguration:
     fitted_columns : float or None
         The most covariate columns that the outcome or treatment model builds, such as the
         products of a polynomial basis (:func:`cleverly._design_width.fitted_columns`). Infinite
-        where they cannot be read. ``None`` where no learner holds a linear model, and on a fit
-        other than a point treatment with arms. A record of the fit until a row caps it.
+        where they cannot be read. ``None`` where every learner is known to build none, such as
+        a tree, and on a fit other than a point treatment with arms. A record of the fit until
+        a row caps it.
     min_event_count : int or None
         The smallest count of events, or of non-events, in any arm. ``None`` for a
         continuous outcome.
@@ -3477,6 +3478,12 @@ _PLAIN_ESTIMANDS: Final[tuple[str, ...]] = ("ate", "att", "atc", "ey1", "ey0")
 #: and 20 at 8,000. Each covariate gave one column, so it caps the columns of a model too.
 _PLAIN_WIDTH: Final[float] = 0.05
 
+#: What the coverage of a row of a bound with no feature is stated for.
+_FIXED_STRENGTHS = (
+    " The strengths are taken as fixed: the sampling error of a benchmark() that supplied them is "
+    "not covered."
+)
+
 #: The theory line of every row of a bound with no feature.
 _PLAIN_THEORY = (
     "Chernozhukov et al. (2026), Theorem 4: pointwise limits at every fixed strength. A limit of a "
@@ -3553,8 +3560,9 @@ def _plain_rows() -> tuple[VerdictEvidence, ...]:
                         "condition, which no cell measured"
                     )
                     + ". A linear or logistic model with more columns than its rows allow, such as "
-                    "one with many product terms or spline columns, is not covered, and one "
+                    "one with many product terms or spline columns, is not covered, and a model "
                     "whose columns cannot be counted is not either; nor is another law."
+                    + _FIXED_STRENGTHS
                 ),
                 studies=(
                     StudyCells(
@@ -3615,11 +3623,14 @@ def _plugin_rows() -> tuple[VerdictEvidence, ...]:
                 "The standard errors behind the limits of this bound passed the calibration bands "
                 "of a simulation study. It read each end plus and minus 1.96 standard errors, "
                 f"and one side of that covered at least {100 * _PLUGIN_LOWEST:.1f}% of the time, "
-                "against 97.5%. It ran a continuous outcome with a correct linear outcome model "
-                "and a LogisticRegression treatment model, with and without a ridge penalty, in "
-                "5 folds with 4 covariates at n = 1,000, at cf_y 0.5, cf_d 0.5. A weaker "
+                "against 97.5%. The limit reported here reads the estimate's own interval rule, "
+                "which is no narrower, and the study did not measure its coverage. It ran a "
+                "continuous outcome with a correct linear outcome model and a "
+                "LogisticRegression treatment model, with and without a ridge penalty, in 5 "
+                "folds with 4 covariates at n = 1,000, at cf_y 0.5, cf_d 0.5. A weaker "
                 "confounder is licensed on the pointwise theory and was not measured; another "
                 "level or a stronger confounder is not covered, and another law is not covered."
+                + _FIXED_STRENGTHS
             ),
             studies=(
                 StudyCells(
@@ -4692,9 +4703,10 @@ def _descriptive_limits(
 def read_width(width: WidthFault | None) -> Resolution | None:
     """The reading of limits that ask the registry nothing: those of a plain E-value.
 
-    The limit of an E-value with no feature is a fixed monotone transformation of one end of the
-    estimate's own interval, so its coverage is that interval's, which the support label beside
-    the estimate describes. A width fault of that estimate is still named.
+    The limit of an E-value with no feature is computed from one end of the estimate's own
+    interval, whose support label is printed beside it. It has no coverage claim of its own: one
+    end covers on one side only, the data choose the end, and a conversion treats a standard
+    deviation or a baseline risk as known. A width fault of the estimate is still named.
 
     Parameters
     ----------
@@ -4969,7 +4981,7 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
         _columns_squared_per_row(fit), scope.columns_squared_per_row_max
     ):
         found.append(
-            "a linear model whose columns for this number of rows cleverly cannot count"
+            "a model whose columns for this number of rows cleverly cannot count"
             if fit.fitted_columns == float("inf")
             else "a model with more columns for this number of rows than studied"
         )

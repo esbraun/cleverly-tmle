@@ -617,7 +617,9 @@ def _bounds(
 def scope_fault(cell: str, label: str, events: int | None) -> str:
     """Why the registry row of ``cell`` would not cover a draw, and empty when it would.
 
-    The cell fixes every other axis of the row, which the design test checks.
+    The cell fixes every other axis of the row, which the design test checks. An adaptive cell
+    has no row: its spline columns are past the cap that the rows gained after the run, and
+    this reads the label and the event floor alone.
     """
     faults = [] if label == "supported" else ["estimate"]
     if events is not None and events < EVENT_FLOORS[cell]:

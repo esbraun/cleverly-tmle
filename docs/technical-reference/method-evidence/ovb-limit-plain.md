@@ -48,7 +48,10 @@ The cells, sizes, seeds, gates and the reading of a red cell were fixed before t
 at least 0.98 under its own estimates.
 
 The adaptive cells license no row. They show the estimator where the nuisance learners must
-converge, so the study publishes the errors of both nuisances beside their coverage.
+converge, so the study records the errors of both nuisances beside their coverage, in
+[`properties.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/ovb_limit_plain/properties.csv).
+Their in-scope share counts the label of the estimate and the event floor. The rows gained their cap on
+fitted columns after the run, and it puts every adaptive draw outside them.
 
 ## Accuracy against known truth
 
@@ -864,6 +867,12 @@ cause is the bias toward the estimate:
 
 A dash marks an end whose interval reaches its level.
 
+Two checks that the run did not declare hold on the committed results. The 97.5% gate has no upper
+edge, so it would pass a limit that is far too wide. The highest upper end of a 97.5% cell is 0.9869,
+below 0.995, the mirror of the 0.955 floor. The coverage gates read every reported draw. Among the
+draws that the row's label and event floor admit, the lowest lower ends are 0.9351 at 95% and 0.9660
+at 97.5%.
+
 The limit of the older rule covers 0.8779 in B5 and 0.8760 in B10, against 0.9476 and 0.9468 for
 the shipped limit at the same place.
 
@@ -923,6 +932,7 @@ from the committed results and checked at the precision printed.
 | The coverage band is 0.92 to 0.98 | A licensed 95% limit may cover as little as the result above says |
 | $p^2/n$ at most 0.05 and $n$ at least 2,000 | A cross-fitted fit with more covariates for its rows has a larger bias toward the estimate, and reads descriptive |
 | Main-terms nuisances, and splines of 3 covariates | The rows also cap the columns that a linear or logistic model builds, at $d^2/n$ of 0.05. A fit past it, such as one with all products of 10 covariates at $n = 2{,}000$, reads descriptive. So do the adaptive cells, whose splines build 18 columns |
+| No strength estimated from the same data | A strength that `benchmark()` returned is read as a fixed number, and its sampling error is not covered |
 | No learner that is not linear | A tree or a forest answers to the covariate cap alone, under the rate condition. No cell ran one |
 | No two-valued outcome declared continuous | Such a fit reads the continuous row, which has no event floor |
 | No in-sample fit of a continuous outcome | The estimate's own interval is `experimental` there, so its limits read descriptive |

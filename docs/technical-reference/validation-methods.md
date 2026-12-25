@@ -2096,10 +2096,15 @@ $n \ge 2{,}000$ the cap of 0.05 implies $p/n \le 0.005$.
 
 The same cap holds the columns that a model builds, because the bias follows them. With $d$ the most
 covariate columns of a linear or logistic nuisance model, products and spline columns included,
-$d^2/n$ may not exceed the cap either. So a model with all products of 10 covariates is outside these
-rows below about 112,000 rows. So is a linear model whose columns `cleverly` cannot count, such as
-one behind a `FunctionTransformer` or a kernel approximation. A learner that is not linear, such as
-a tree, answers to $p^2/n$ alone, under the rate condition of the bound.
+$d^2/n$ may not exceed the cap either. So a model with all products of 10 covariates is outside
+these rows below about 112,000 rows.
+
+Every learner whose columns `cleverly` cannot count is outside them too: a linear model behind a
+`ColumnTransformer` or a kernel approximation, a search over a pipeline that ends in one, and a
+class that `cleverly` does not know. A class of your own that declares its family can state its
+columns with `cleverly_design_columns`. A tree, a forest, boosting, nearest neighbors, a neural
+network and the default library build no such columns. They answer to $p^2/n$ alone, under the rate
+condition of the bound.
 
 The event floor is the smallest count of events, or of non-events, in either arm.
 At zero strength the limits are the estimate's own interval, so a limit whose estimate is not
@@ -2110,9 +2115,16 @@ check each row against fits of its cells, with a control for each keyed axis.
 
 **The level.** Every `ovb_limit` row but `plugin` covers one-sided 95% limits, the default, and
 one-sided 97.5% limits. The plug-in study read each end plus and minus 1.96 standard errors, so its
-row covers 97.5% alone. Limits at another level read descriptive, and the summary names the measured levels.
+row covers 97.5% alone. The limit that the package reports there uses the interval rule of the
+estimate, which is no narrower, so the row rests on the measured standard error and that comparison.
+Limits at another level read descriptive, and the summary names the measured levels.
 Coverage at one level does not settle it at another, because a skewed or biased estimate can cover
 at 97.5% and miss at 95%.
+
+**Strengths from a benchmark.** Every row takes the strengths as fixed numbers. `benchmark()`
+estimates them from the same data, and the limits leave out that sampling error. They cover the bound
+at the two numbers it returned. They can cover far less than their level for the bound at the strength
+that the covariate has in the population.
 
 **What a licensed limit covers.** The study's band for a 95% limit is 0.92 to 0.98, so a licensed
 limit can cover a little less than its level. Each row's sentence gives the lowest coverage its cells

@@ -22,19 +22,28 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm
+from sklearn.base import BaseEstimator
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.dummy import DummyClassifier, DummyRegressor
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.kernel_approximation import Nystroem
-from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge, SGDClassifier
+from sklearn.ensemble import BaggingClassifier, RandomForestClassifier, VotingClassifier
+from sklearn.linear_model import (
+    LinearRegression,
+    LogisticRegression,
+    RANSACRegressor,
+    Ridge,
+    SGDClassifier,
+)
 from sklearn.model_selection import GridSearchCV
+from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import (
-    FunctionTransformer,
     MinMaxScaler,
     PolynomialFeatures,
     SplineTransformer,
     StandardScaler,
 )
+from sklearn.svm import LinearSVC
 from sklearn.tree import DecisionTreeRegressor
 
 from cleverly import _design_width, _support, _support_rows
@@ -1287,6 +1296,27 @@ def _products(learner: Any) -> Any:
     return make_pipeline(PolynomialFeatures(2, include_bias=False), learner)
 
 
+def _hidden(learner: Any) -> Any:
+    """``learner`` behind a step whose columns the count does not read."""
+    basis = ColumnTransformer([("products", PolynomialFeatures(2), slice(0, 4))])
+    return make_pipeline(basis, learner)
+
+
+class SubclassedLogistic(LogisticRegression):
+    """A linear model whose class the count does not know."""
+
+
+class HoldsAModel(BaseEstimator):
+    """A class of the user's own around a model with products."""
+
+    def __init__(self) -> None:
+        self.model = _products(LogisticRegression())
+
+
+def _search(learner: Any) -> Any:
+    return GridSearchCV(learner, {})
+
+
 @pytest.mark.parametrize(
     ("outcome", "treatment", "count"),
     [
@@ -1304,22 +1334,33 @@ def _products(learner: Any) -> Any:
         ),
         (LogisticRegression(), DeclaredLogistic(), 10.0),
         (LogisticRegression(), BrokenDeclaration(), float("inf")),
-        # A declared family with no declared width is a lower bound, and no count.
+        # A declared family without a declared width gives a lower bound and not a count.
         (LogisticRegression(), UndeclaredLogistic(), float("inf")),
-        # A scaler keeps the columns. A transform with no known width hides them.
+        # A step that rescales its columns one by one does not hide the products after it.
+        (LogisticRegression(), make_pipeline(MinMaxScaler(), LogisticRegression()), 4.0),
         (
             LogisticRegression(),
             make_pipeline(MinMaxScaler(), PolynomialFeatures(2), LogisticRegression()),
             14.0,
         ),
+        # Six products of the covariates and four with the treatment, and no treatment column.
+        (
+            make_pipeline(PolynomialFeatures((2, 2), interaction_only=True), LogisticRegression()),
+            LogisticRegression(),
+            10.0,
+        ),
+        (LogisticRegression(), _hidden(LogisticRegression()), float("inf")),
+        (LogisticRegression(), _hidden(SGDClassifier()), float("inf")),
+        (LogisticRegression(), _hidden(RandomForestClassifier()), 4.0),
+        (LogisticRegression(), _search(_products(LogisticRegression())), float("inf")),
+        (LogisticRegression(), _search(LogisticRegression()), 4.0),
+        (LogisticRegression(), SGDClassifier(), 4.0),
         (
             LogisticRegression(),
-            make_pipeline(FunctionTransformer(), LogisticRegression()),
+            SuperLearner([RandomForestClassifier(), _hidden(LogisticRegression())]),
             float("inf"),
         ),
-        (LogisticRegression(), make_pipeline(Nystroem(), LogisticRegression()), float("inf")),
-        (LogisticRegression(), make_pipeline(Nystroem(), RandomForestClassifier()), 4.0),
-        # A linear model is found inside a library, a wrapper and a class with no count of its own.
+        # A Super Learner behind products fits them, and so does a linear model with no count here.
         (
             LogisticRegression(),
             make_pipeline(
@@ -1327,8 +1368,20 @@ def _products(learner: Any) -> Any:
             ),
             14.0,
         ),
-        (LogisticRegression(), GridSearchCV(_products(LogisticRegression()), {}), 14.0),
         (LogisticRegression(), _products(SGDClassifier()), 14.0),
+        (LogisticRegression(), _products(SuperLearner()), float("inf")),
+        (LogisticRegression(), SuperLearner(), 4.0),
+        (LogisticRegression(), _search(RandomForestClassifier()), 4.0),
+        (LogisticRegression(), _hidden(MLPClassifier()), 4.0),
+        # Every other class and wrapper is unknown, and never passes for a narrow one.
+        (LogisticRegression(), _products(LinearSVC()), float("inf")),
+        (LogisticRegression(), _products(SubclassedLogistic()), float("inf")),
+        (LogisticRegression(), HoldsAModel(), float("inf")),
+        (LogisticRegression(), CalibratedClassifierCV(), float("inf")),
+        (LogisticRegression(), BaggingClassifier(_products(LogisticRegression())), float("inf")),
+        (LogisticRegression(), VotingClassifier([("a", LogisticRegression())]), float("inf")),
+        (_products(TransformedTargetRegressor()), LogisticRegression(), float("inf")),
+        (_products(RANSACRegressor()), LogisticRegression(), float("inf")),
     ],
     ids=str,
 )

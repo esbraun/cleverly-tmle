@@ -241,6 +241,10 @@ outcome variation but adds little to predicting treatment. Under those assumptio
 effect could fall from 1.463 to 1.205. Even the one-sided 95% lower limit of 1.097 stays above
 zero."
 
+The limits treat the two strengths as fixed numbers. The benchmark estimated them from the same data,
+and the limits leave out the error of that estimate. So report the two numbers with the limits. Do not
+claim 95% confidence for "a factor as strong as `W1`".
+
 :::{dropdown} Details
 Adding `W1` reduces the residual variance from 1.969323 (`w1_strength.sigma2_short`) to
 0.986889 (`w1_strength.sigma2_long`), a drop of 0.982434. As a share of the variance **before**

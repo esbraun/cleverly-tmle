@@ -1845,7 +1845,8 @@ def _limit_reading(
     have no single strength. ``level`` is the coverage of each one-sided limit. The rule is the
     bound's features joined. A bound with no feature takes the rule of its resolved
     ``nu2_estimator``, which no axis of a registry row names, so a study of one estimator never
-    licenses the other. The import is local because :mod:`cleverly.validation` imports this
+    licenses the other. On two arms the mean ``ey[<level>]`` reads as ``ey1`` or ``ey0``, whose
+    curve it shares. The import is local because :mod:`cleverly.validation` imports this
     package.
     """
     from ..validation._interpretation import (
@@ -1864,6 +1865,10 @@ def _limit_reading(
     rule = "+".join(features) or (PLUGIN_BOUND if nu2_estimator == "plugin" else PLAIN_BOUND)
     try:
         fit = replace(fit_configuration(result, estimand), strength=strength)
+        if not features and fit.arms == 2:
+            parameter = resolve_parameter(result, estimand)
+            if parameter.stem == "ey":
+                fit = replace(fit, estimand_kind="ey1" if parameter.arm == 1.0 else "ey0")
     except (AttributeError, KeyError, TypeError, ValueError):
         # An unreadable configuration licenses only through an unrestricted, exact row.
         fit = None
@@ -3688,7 +3693,10 @@ def omitted_variable_bounds(
         Which estimator of the Riesz second moment to use.
     benchmark : BenchmarkResult or None
         A benchmark of this fit and this estimand.  Its ``cf_y`` and ``cf_d`` become the
-        assumed strengths, so ``cf_y=`` and ``cf_d=`` must be omitted.
+        assumed strengths, so ``cf_y=`` and ``cf_d=`` must be omitted.  The limits and
+        ``limit_reading`` take the two numbers as fixed.  They leave out the sampling error of
+        the benchmark, so they do not state coverage for a confounder as strong as the
+        covariate is in the population.
     assume_consistent_mechanism : bool
         ``True`` lifts the refusal of a ``DRTMLE`` fit and of a selecting ``CTMLE`` fit, and
         reports a point bound that assumes a consistent treatment mechanism.  The representer

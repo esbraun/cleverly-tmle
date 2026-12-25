@@ -14,11 +14,16 @@ from dataclasses import replace
 from functools import cache
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm
 
-from cleverly.sensitivity.omitted_variable import omitted_variable_bounds, robustness_value
+from cleverly.sensitivity.omitted_variable import (
+    omitted_variable_bounds,
+    robustness_value,
+    sensitivity_elements,
+)
 from cleverly.validation import _interpretation as interpretation
 from cleverly.validation._interpretation import VERDICT_EVIDENCE, FitConfiguration, resolve
 from tests.studies import omitted_variable_bound_plugin as study
@@ -90,6 +95,25 @@ def test_a_fresh_study_fit_reads_the_row(scenario: str) -> None:
         bound = _bound(scenario, estimand)
         assert bound.features == () and bound.limit_reading.licensed
         assert bound.limit_reading.sentence == ROW.sentence
+
+
+def test_the_reported_limit_is_no_narrower_than_the_one_the_study_read() -> None:
+    """The study read the end -/+ 1.96 unscaled errors; the report reads the estimate's rule."""
+    z = float(norm.ppf(LEVEL))
+    for scenario in SCENARIOS:
+        for estimand in ESTIMANDS:
+            result, bound = _fit(scenario), _bound(scenario, estimand)
+            elements = sensitivity_elements(result, estimand, nu2_estimator="plugin")
+            own = np.asarray(result[estimand].influence_curve)
+            for side, end, limit in (
+                (-1.0, bound.lower, bound.ci_lower),
+                (1.0, bound.upper, bound.ci_upper),
+            ):
+                curve = own + side * bound.confounding_strength * np.asarray(elements.psi_max_bias)
+                read = z * np.sqrt(np.sum(curve**2)) / len(curve)
+                # The two rules differ: about 4% at n = 1,000.
+                assert 1.0 < side * (limit - end) / read < 1.6
+    assert "the study did not measure its coverage" in ROW.sentence
 
 
 def test_the_row_equals_its_cells_on_every_axis() -> None:
