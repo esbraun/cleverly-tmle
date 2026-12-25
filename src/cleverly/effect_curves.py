@@ -2556,7 +2556,18 @@ def score_assessment(
         if data.replicates is not None or supplies_inference(inference)
         else None
     )
-    silent = _SilentScores(data, arm, w, np.column_stack([q_t, q_r]), arrays, loadings, scale)
+    silent = _SilentScores(
+        data,
+        arm,
+        w,
+        np.column_stack([q_t, q_r]),
+        arrays,
+        loadings,
+        scale,
+        # The configuration holds the resolved scale, which pads the observed range of an outcome
+        # whose range was not declared.
+        getattr(fit.estimator, "q_bounds", None),
+    )
     configuration: dict[str, Any] = {
         "scale": scale,
         "outcome": "binary" if getattr(data, "family", "") == "binomial" else "continuous",
@@ -2676,7 +2687,8 @@ def score_assessment(
             # An estimate on fewer design df than the floor names it, as every replicate
             # route does (_support.replicate_below_floor).
             for label, item in estimates.items():
-                if item.reference_df is not None and item.reference_df < REPLICATE_DF_FLOOR:
+                df = item.design_df if item.deciding else item.reference_df
+                if df is not None and df < REPLICATE_DF_FLOOR:
                     reason = f"{item.support.reason} {REPLICATE_BELOW_FLOOR_REASON}".strip()
                     support = replace(item.support, label="experimental", reason=reason)
                     estimates[label] = replace(item, support=support)
@@ -2856,6 +2868,8 @@ class _SilentScores:
         What each score's rows read.
     scale : {"difference", "log_ratio"}
         The scale of the scores.
+    bounds : tuple of float or None
+        The declared range of a continuous outcome (``q_bounds=``).
     """
 
     data: Any
@@ -2865,6 +2879,7 @@ class _SilentScores:
     scores: Sequence[FloatArray]
     loadings: Sequence[_ScoreLoading]
     scale: str
+    bounds: tuple[float, float] | None = None
 
     @cached_property
     def _binary(self) -> bool:
@@ -2876,19 +2891,19 @@ class _SilentScores:
 
     @cached_property
     def _limits(self) -> tuple[float, float]:
-        """The range of the outcome: a log ratio reads no negative one."""
-        low = 0.0 if self._binary or self.scale == "log_ratio" else -math.inf
-        return low, 1.0 if self._binary else math.inf
+        """The range of the outcome.  A log ratio of a continuous one declares its own from 0."""
+        return (0.0, 1.0) if self._binary else self.bounds or (-math.inf, math.inf)
 
     @cached_property
     def _room(self) -> tuple[FloatArray, FloatArray]:
         informs = np.isfinite(self.arm) & (self.weights > 0.0)
-        reach = 1.0
-        if not self._binary:
+        low, high = self._limits
+        reach = high - low
+        if not math.isfinite(reach):
             y, w = self._outcome[informs], self.weights[informs]
             middle = np.average(y, weights=w)
             reach = float(np.sqrt(np.average((y - middle) ** 2, weights=w)))
-        return outcome_room(self.predictions, reach, *self._limits)
+        return outcome_room(self.predictions, reach, low, high)
 
     def _cells(self, sets: Sequence[FloatArray]) -> SilentCells:
         return silent_cells(sets, self.arm, self.weights > 0.0, self._outcome, binary=self._binary)

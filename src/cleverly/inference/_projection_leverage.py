@@ -572,6 +572,10 @@ class ReplicateForm:
 
     __hash__ = None  # type: ignore[assignment]
 
+    def __getstate__(self) -> dict[str, Any]:
+        """The state without :attr:`_pairs`, which a loaded record computes again."""
+        return without_memos(type(self), self.__dict__)
+
     @staticmethod
     def factor(replicates: ReplicateWeights, codes: IntArray) -> FloatArray:
         r"""The matrix :math:`L` of a design, with as few columns as :math:`LL^\top` needs.
@@ -615,27 +619,52 @@ class ReplicateForm:
             out += own - cross - cross.T + shared
         return out
 
-    def _moments(self, combination: FloatArray) -> FloatArray:
-        """The ``(R, R)`` matrix :math:`S_c` of a combination in the basis of :attr:`whole`."""
+    def _moments(self, combination: FloatArray, part: slice = slice(None)) -> FloatArray:
+        """The columns ``part`` of :math:`S_c`, for a combination in the basis of :attr:`whole`."""
         width = self.columns.shape[1]
-        out = np.zeros((width, width))
+        out = np.zeros((width, len(range(*part.indices(width)))))
         for units, maps, variance, pull in self.blocks:
             columns = self.columns[units]
             read = np.einsum("p,gpr->gr", combination, maps)
             spread = np.einsum("grs,gs->gr", variance, read)
             along = columns.T @ spread
             pulled = columns.T @ np.einsum("gsr,gs->gr", pull, read)
-            cross = pulled @ along.T
+            cross = pulled @ along[part].T + along @ pulled[part].T
             own = np.sum(read * spread, axis=1)
-            out += (columns * own[:, None]).T @ columns - cross - cross.T
-            out += pulled @ variance.sum(axis=0) @ pulled.T
+            out += (columns * own[:, None]).T @ columns[:, part] - cross
+            out += pulled @ variance.sum(axis=0) @ pulled[part].T
         return out
+
+    @cached_property
+    def _pairs(self) -> tuple[FloatArray, FloatArray]:
+        """The traces, and the inner products, of the matrices of each pair of directions.
+
+        :math:`S_c` is quadratic in the combination, so these numbers give the degrees of freedom of
+        any one.  The matrices are read a few columns at a time.
+        """
+        size, width = self.whole.shape[1], self.columns.shape[1]
+        first, second = np.triu_indices(size)
+        unit = np.eye(size)
+        traces, gram = np.zeros(first.size), np.zeros((first.size, first.size))
+        for part in _tiles(width, first.size * width):
+            own = [self._moments(row, part) for row in unit]
+            table = np.stack(
+                [
+                    own[i] if i == j else self._moments(unit[i] + unit[j], part) - own[i] - own[j]
+                    for i, j in zip(first.tolist(), second.tolist(), strict=True)
+                ]
+            )
+            traces += np.trace(table, offset=-part.start, axis1=1, axis2=2)
+            flat = table.reshape(first.size, -1)
+            gram += flat @ flat.T
+        return traces, gram
 
     def dfs(self, coefficients: FloatArray, working: UnitVariances) -> FloatArray:
         """The degrees of freedom of each combination.
 
         They are 0 where the design gives the combination no variance
-        (:data:`_NO_DESIGN_VARIANCE`), and ``inf`` where it has no working variance either.
+        (:data:`_NO_DESIGN_VARIANCE`) or its corrected totals do not show it (:data:`_UNSEEN`), and
+        ``inf`` where it has no working variance either.
 
         Parameters
         ----------
@@ -664,27 +693,19 @@ class ReplicateForm:
             return out
         turned = a[read] @ self.whole
         turned /= np.linalg.norm(turned, axis=1, keepdims=True)
-        size, width = a.shape[1], self.columns.shape[1]
-        pairs = size * (size + 1) // 2
-        if read.size <= pairs or 8 * pairs * width**2 > node_arms.TILE_BYTES:
+        first, second = np.triu_indices(a.shape[1])
+        if read.size <= first.size and "_pairs" not in self.__dict__:
             found = [self._moments(row) for row in turned]
-            out[read] = [float(np.trace(s)) ** 2 / float(np.sum(s**2)) for s in found]
-            return out
-        # The matrix is quadratic in the combination, so many combinations share those of the pairs.
-        unit = np.eye(size)
-        own = [self._moments(row) for row in unit]
-        first, second = np.triu_indices(size)
-        table = np.stack(
-            [
-                own[i] if i == j else self._moments(unit[i] + unit[j]) - own[i] - own[j]
-                for i, j in zip(first.tolist(), second.tolist(), strict=True)
-            ]
-        )
-        traces = np.trace(table, axis1=1, axis2=2)
-        flat = table.reshape(pairs, -1)
-        gram = flat @ flat.T
-        products = turned[:, first] * turned[:, second]
-        out[read] = (products @ traces) ** 2 / np.sum((products @ gram) * products, axis=1)
+            traces = np.array([np.trace(s) for s in found])
+            squares = np.array([np.sum(s**2) for s in found])
+        else:
+            of_pairs, gram = self._pairs
+            products = turned[:, first] * turned[:, second]
+            traces = products @ of_pairs
+            squares = np.sum((products @ gram) * products, axis=1)
+        # The trace is the share of the design's variance that the corrected totals show.
+        shows = traces > _UNSEEN
+        out[read] = np.where(shows, traces**2 / np.where(shows, squares, 1.0), 0.0)
         return out
 
     def unseen_shares(self, coefficients: FloatArray, working: UnitVariances) -> FloatArray:

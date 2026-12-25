@@ -222,7 +222,8 @@ class _ReplicateLaw(_CovarianceLaw):
         for place, roots, read in self._units:
             scores = self._generator.normal(size=(place.size, count, roots.shape[2])) @ roots
             sums.append(scores.sum(axis=0))
-            # A unit is in a block once.
+            # A unit is in a block once.  Only a piece that solves nothing repeats one, and no fit
+            # with a joint test has such a piece.
             totals[place] += scores @ read.transpose(0, 2, 1)
         shift = self._generator.normal(size=(count, self._small.shape[1])) @ self._small.T
         shift -= np.concatenate(sums, axis=1) @ self._pull.T

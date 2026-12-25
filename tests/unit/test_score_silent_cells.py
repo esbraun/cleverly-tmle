@@ -22,6 +22,7 @@ FEW = "few_deciding_units_plugin"
 CONSTANT = "constant_arm_cell_plugin"
 RISK = "risk_difference"
 SCALES = ("difference", "log_ratio")
+DECLARED = ("cluster", "weights", "replicates", "missingness")
 
 
 def frame(
@@ -38,14 +39,14 @@ def frame(
 
 
 def assess(data: pd.DataFrame, scale: str = "difference", **settings: Any) -> Any:
-    declared = {k: settings.pop(k) for k in ("cluster", "weights", "replicates") if k in settings}
+    declared = {k: settings.pop(k) for k in DECLARED if k in settings}
     study = CausalStudy(
         data,
         design=PointTreatment(outcome="Y", treatment="A", adjustment=("W", "S"), **declared),
     )
     if "Z" in data:
         settings |= {"compare": "Z", "compare_computed_from": ["W"]}
-    binary = set(np.unique(data["Y"])) <= {0, 1}
+    binary = set(np.unique(data["Y"].dropna())) <= {0, 1}
     options: dict[str, Any] = {
         "computed_from": ["S"],
         "score_kind": "external",
@@ -139,6 +140,16 @@ def test_each_curve_is_the_explicit_correction(scale: str, monkeypatch: pytest.M
     np.testing.assert_array_equal(
         part.coefficients, single[0].coefficients - single[1].coefficients
     )
+
+
+def test_the_working_variance_of_a_paired_row_reads_the_covariance_of_two_scores() -> None:
+    """The plug-in terms of two scores that nearly agree cancel in their paired row."""
+    n = 600
+    s = pattern(n, 0.0, 0.5, 1.0)
+    found = assess(frame(s, z=s + 0.02 * np.random.default_rng(5).normal(size=n)))
+    (paired,), (single,) = (found[name].deciding for name in (f"{RISK}[S - Z]", RISK))
+    held = [part.design.units.quadratic(part.coefficients).sum() for part in (paired, single)]
+    assert 0.0 < held[0] < 0.01 * held[1]
 
 
 def test_a_replicate_design_reads_the_units_of_each_row() -> None:
@@ -300,6 +311,57 @@ def test_a_rare_value_is_withheld_only_when_it_can_move_the_row(
     data = frame(s)
     data.loc[data["S"] == 1.5, "A"] = 1
     assert shown(assess(data))[RISK] == status
+
+
+def _proportion(n: int = 1_000) -> pd.DataFrame:
+    """Five rows at one value of the score, all treated, and an outcome in [0, 1]."""
+    s = pattern(n, 0.0, 0.5, 1.0)
+    s[:5] = 1.5
+    data = frame(s)
+    data["Y"] = np.random.default_rng(0).beta(2.0, 5.0, n)
+    data.loc[data["S"] == 1.5, "A"] = 1
+    return data
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_declared_bounds_are_the_range_of_a_continuous_outcome(scale: str) -> None:
+    held = assess(_proportion(), scale, q_bounds=(0.0, 1.0))
+    assert shown(held)[RISK] == FEW
+
+
+def test_an_outcome_without_declared_bounds_moves_by_its_standard_deviation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = _proportion()
+    data["wt"] = np.random.default_rng(1).lognormal(0.0, 1.0, len(data))
+    held: list[float] = []
+    shipped = ec.outcome_room
+
+    def spy(predictions: Any, reach: float, *limits: float) -> Any:
+        held.append(reach)
+        assert limits == (-np.inf, np.inf)
+        return shipped(predictions, reach, *limits)
+
+    monkeypatch.setattr(ec, "outcome_room", spy)
+    assert shown(assess(data, weights="wt"))[RISK] is None
+    y, w = data["Y"].to_numpy(), data["wt"].to_numpy()
+    expected = np.sqrt(np.average((y - np.average(y, weights=w)) ** 2, weights=w))
+    assert held[0] == pytest.approx(expected, rel=1e-12)
+    assert abs(held[0] / np.std(y) - 1.0) > 0.005
+
+
+def test_a_cell_whose_outcomes_are_all_missing_is_empty() -> None:
+    data = frame(pattern(1_200, 0.0, 1.0))
+    seen = np.random.default_rng(2).random(len(data)) < 0.9
+    settings = {"missingness": "seen", "missingness_learner": LogisticRegression()}
+
+    def hide(rows: np.ndarray) -> pd.DataFrame:
+        return data.assign(seen=rows.astype(int), Y=np.where(rows, data["Y"], np.nan))
+
+    assert set(shown(assess(hide(seen), **settings)).values()) == {None}
+    gone = seen & ~((data["S"] == 1.0) & (data["A"] == 0)).to_numpy()
+    held = assess(hide(gone), **settings)
+    assert shown(held)[RISK] == shown(held)["calibration[S]"] == FEW
 
 
 def test_the_limit_is_a_quarter_of_the_standard_error(monkeypatch: pytest.MonkeyPatch) -> None:

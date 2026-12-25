@@ -23,13 +23,18 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
 from cleverly import ReplicateDesign
-from cleverly.bases import Linear, Modifiers
+from cleverly._inference_status import REPLICATE_DF_FLOOR
+from cleverly.bases import Linear, Modifiers, UserBasis
 from cleverly.data import CausalData
 from cleverly.effect_modification import EffectModification
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.inference import cluster_jackknife
 from cleverly.inference.influence import make_estimate
-from cleverly.inference.replicate import replicate_centring_warning, replicate_variance
+from cleverly.inference.replicate import (
+    replicate_centring_warning,
+    replicate_variance,
+    with_linearized,
+)
 from cleverly.interventions import Incremental
 from cleverly.longitudinal import IPSI, LTMLE, SDR, BlipProjection, LongitudinalData
 from cleverly.longitudinal import estimator as longitudinal_module
@@ -163,6 +168,14 @@ def test_the_thin_term_alone_reads_its_own_reference(mixed: Any) -> None:
     assert thin.variance == pytest.approx(replicate_variance(curve, mixed.data.replicates))
 
 
+def test_no_reference_exceeds_the_declared_degrees_of_freedom() -> None:
+    result = point(*design(units(), degf=4))
+    for name in ("(intercept)", "X"):
+        estimate = named(result, name)
+        assert estimate.deciding[0].deciding_df > 5.0
+        assert estimate.reference_df == 4.0
+
+
 def test_a_contrast_a_point_and_a_test_agree_with_the_coefficient(mixed: Any) -> None:
     (one, thin) = (named(mixed, n) for n in ("(intercept)", "V"))
     contrast = mixed.contrast(lambda t: t[0] + t[1], [one.name, thin.name])
@@ -201,6 +214,25 @@ def test_a_band_reads_the_smallest_reference_of_its_grid(mixed: Any) -> None:
     thin = model.references(grid).df.min()
     assert band.critical_value > stats.t.ppf(0.975, thin)
     assert band.critical_value > dense.critical_value
+    # At one point the band is that point's interval.
+    alone = {"V": [1.0], "X": [0.0]}
+    own = model.references(alone).df[0]
+    critical = model.band(alone, n_replicates=20_000, random_state=0).critical_value
+    assert critical == pytest.approx(stats.t.ppf(0.975, own), abs=0.08)
+    assert critical > stats.t.ppf(0.975, PAIRS) + 0.2
+
+
+def test_a_point_that_one_unit_decides_is_withheld_in_any_coding() -> None:
+    frame, rep = design(units((0,)), "JK1")
+
+    def coded(modifiers: Any) -> np.ndarray:
+        v = np.asarray(modifiers["V"], dtype=float)
+        return np.column_stack([1.0 - v, v])
+
+    basis = UserBasis(coded, terms=("z", "v"), columns=("V",), basis_kind="known")
+    settings = {"effect_modification": EffectModification(basis, Modifiers(["V"]), "difference")}
+    read = point(frame, rep, **settings).effect_curve().predict({"V": [0.0, 1.0]}, interval=True)
+    assert np.isfinite(read["ci_lower"]).tolist() == [True, False]
 
 
 # ---- Withheld terms -----------------------------------------------------------------------------
@@ -336,6 +368,24 @@ def test_a_refit_fails_when_its_point_is_no_estimate() -> None:
     assert failed(replace(shown, design_status="constant_arm_cell_plugin"))
     plain = make_estimate("m", 0.0, np.array([1.0, -1.0, 0.5]), n=3, rule_widened=False)
     assert not failed(plain)
+
+
+def test_a_refit_keeps_the_linearized_variance_of_the_corrected_curve() -> None:
+    refit, linearized = (named(spread(THIN, kind), "V") for kind in ("refit", "linearized"))
+    read = with_linearized(refit, refit.replicate.design)
+    assert read.variance == pytest.approx(linearized.variance, rel=1e-10)
+    first_order = replicate_variance(refit.influence_curve, refit.replicate.design)
+    assert abs(first_order / read.variance - 1.0) > 0.01
+
+
+def test_a_longitudinal_refit_keeps_the_first_order_curve() -> None:
+    refit, linearized = (
+        longitudinal(LTMLE, THIN, replicate_variance=kind) for kind in ("refit", "linearized")
+    )
+    for name, estimate in refit.estimates.items():
+        assert estimate.deciding and estimate.score_offset == 0.0
+        assert linearized.estimates[name].score_offset != 0.0
+        assert abs(np.mean(estimate.influence_curve)) < 1e-6
 
 
 # ---- Routes -------------------------------------------------------------------------------------
@@ -513,6 +563,15 @@ def test_the_centring_warning_reads_the_score_and_not_the_correction(
 
 
 # ---- Stored and repeated fits -------------------------------------------------------------------
+
+
+def test_splits_on_both_sides_of_the_smallest_design_make_one_estimate() -> None:
+    """The support reads the design's count, which the splits share."""
+    result = longitudinal(LTMLE, tuple(range(12)), n_folds=2, repeats=3, random_state=0)
+    level = next(e for name, e in result.estimates.items() if _of_level(name))
+    read = [part.deciding_df for part in level.deciding]
+    assert min(read) < REPLICATE_DF_FLOOR < max(read)
+    assert level.reference_df == min(read) and level.design_df == 39
 
 
 def test_repeats_read_the_split_with_the_fewest_units() -> None:

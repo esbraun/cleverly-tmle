@@ -63,6 +63,7 @@ def replicates(kind: str, psu: np.ndarray, *, mse: bool = True, fpc: float = 1.0
         "BRR": lambda: (_brr(psu, pairs, UNITS // 2), 1.0, None),
         "Fay": lambda: (_brr(psu, pairs, UNITS // 2, low=0.3), 1.0 / 0.7**2, None),
         "bootstrap": lambda: (_bootstrap(psu, fours), 1.0, None),
+        "pairs": lambda: (_jk1(pairs), (UNITS // 2 - 1) / (UNITS // 2), 1.0),
     }[kind]()
     count = multipliers.shape[1]
     factor = 1.0 / count if rscale is None else rscale
@@ -98,13 +99,19 @@ class Regression:
         weighted: bool = True,
         recode: np.ndarray | None = None,
         calibrated: bool = False,
+        alike: bool = False,
         **settings: Any,
     ) -> None:
         rng = np.random.default_rng(1)
         self.psu = np.repeat(np.arange(UNITS), rng.integers(2, 9, UNITS))
         n = self.psu.size
         level = np.isin(self.psu, thin).astype(float)
-        terms = np.column_stack([np.ones(n), rng.normal(size=n), level])
+        x = rng.normal(size=n)
+        if alike:
+            # Every unit then holds the same rows, and ``x`` tells nothing of the level.
+            self.psu, x = np.repeat(np.arange(UNITS), 5), np.tile(np.arange(-2.0, 3.0), UNITS)
+            n, level = self.psu.size, np.isin(self.psu, thin).astype(float)
+        terms = np.column_stack([np.ones(n), x, level])
         self.terms = terms if recode is None else terms @ recode
         self.weight = np.exp(rng.normal(0.0, 0.5, n)) if weighted else np.ones(n)
         self.replicates = replicates(kind, self.psu, **settings)
@@ -196,6 +203,73 @@ def test_the_centre_and_a_finite_population_correction_are_the_designs(
         assert case.target == pytest.approx(0.3 * full.target, rel=1e-10)
 
 
+@pytest.mark.parametrize("mse", [True, False])
+def test_a_replicate_without_a_factor_moves_nothing(mse: bool) -> None:
+    case = Regression(FILLED, "JKn pairs", mse=mse)
+    plain, rw = case.expected, case.replicates
+    idle = Regression(FILLED, "JKn pairs", mse=mse)
+    idle.replicates = replace(
+        rw,
+        multipliers=np.column_stack([rw.multipliers, 1.0 + idle.psu % 5]),
+        rscales=np.append(rw.rscales, 0.0),
+        columns=(*rw.columns, "idle"),
+    )
+    assert idle.error() < 1e-10
+    assert idle.expected == pytest.approx(plain, rel=1e-10)
+
+
+def test_terms_of_very_different_size_keep_the_expectation() -> None:
+    """The variances of the coefficients differ by a factor of 1e16, and none is off the range."""
+    size = np.diag([1e-4, 1.0, 1e4])
+    case = Regression(FILLED, "BRR", recode=size)
+    assert case.error() < 1e-8
+    plain = Regression(FILLED, "BRR").fitted.curve
+    assert case.fitted.curve @ size == pytest.approx(plain, rel=1e-7)
+
+
+@pytest.mark.parametrize("kind", ["JKn pairs", "bootstrap"])
+def test_a_piece_that_solves_nothing_enters_the_form(kind: str) -> None:
+    """The curve of a continuous dose holds an initial residual, which no equation pulled."""
+    case = Regression(FILLED, kind)
+    n, p = case.terms.shape
+    spread = 0.5 + np.arange(n) % 3
+
+    def curve(solved: float, free: float) -> np.ndarray:
+        shared: dict[str, Any] = {"score": case.weight[:, None], "loading": np.eye(p)}
+        shared["design"] = case.terms[:, None, :]
+        ones = np.ones((n, 1))
+        pieces = [
+            ScorePiece(
+                pull=ones,
+                residual=solved * ones,
+                covariance=PooledCovariance(np.eye(1), None),
+                **shared,
+            ),
+            ScorePiece(
+                pull=None,
+                residual=free * ones,
+                covariance=PooledCovariance(np.eye(1), spread[:, None]),
+                solves=False,
+                **shared,
+            ),
+        ]
+        return correct(pieces, case.gram, n, cluster=case.psu, replicates=case.replicates).curve
+
+    parts = [
+        curve(1.0, 0.0)[:, :, None] * case.residual[:, None, :],
+        curve(0.0, 1.0)[:, :, None] * np.diag(spread)[:, None, :],
+    ]
+    found = np.zeros((p, p))
+    for part in parts:
+        rw = case.replicates
+        totals, full = replicate_statistics(part.reshape(n, -1), rw)
+        moved = _centre(totals, full, rw) * np.sqrt(rw.scale * rw.rscales)[:, None]
+        moved = moved.reshape(-1, p, n)
+        found += np.einsum("rpe,rqe->pq", moved, moved)
+    held = case.solve * (case.shares[case.psu] * (1.0 + spread**2))
+    assert found == pytest.approx(held @ case.solve.T, rel=1e-9)
+
+
 def test_multipliers_that_differ_in_a_unit_read_its_mean() -> None:
     case = Regression(FILLED, "JKn pairs", calibrated=True)
     held = np.array([np.ptp(case.replicates.multipliers[case.psu == g], axis=0) for g in range(9)])
@@ -247,6 +321,49 @@ def test_each_part_of_the_expectation_is_needed(
 ) -> None:
     mutation(monkeypatch)
     assert Regression(FILLED, "JKn pairs").error() > 0.02
+
+
+# ---- Combinations the design does not show ------------------------------------------------------
+
+
+def test_a_level_whose_units_are_deleted_together_is_not_shown() -> None:
+    """The fitted total of the level is 0, and each replicate reads that total alone."""
+    alike: dict[str, Any] = {"weighted": False, "alike": True}
+    design = Regression((0, 1), "pairs", **alike).fitted.design
+    assert not any(np.abs(form).max() > 1e-12 for form in design.lost)
+    level, slope = np.array([0.0, 0.0, 1.0]), np.array([0.0, 1.0, 0.0])
+    assert design.unestimable_shares(level)[0] > 0.9
+    assert design.unestimable_shares(slope)[0] < 0.01
+    # Coded by cells, the level is one coefficient and the form gives it exactly nothing.
+    cells = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 1.0]])
+    coded = Regression((0, 1), "pairs", recode=cells, **alike).fitted.design
+    found = coded.deciding_dfs(np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]))
+    assert found[0] == 0.0 and found[1] > 5.0
+    # Units that differ leave a small total, which one replicate reads.
+    uneven = Regression((0, 1), "pairs").fitted.design
+    assert uneven.deciding_dfs(level)[0] < 2.0
+
+
+def test_a_strong_finite_population_correction_does_not_withhold() -> None:
+    level = np.array([0.0, 0.0, 1.0])
+    full, small = (
+        Regression(APART, "JKn pairs", fpc=fpc).fitted.design.deciding_dfs(level)[0]
+        for fpc in (1.0, 1e-6)
+    )
+    assert small == pytest.approx(full, rel=1e-6) and small > 3.0
+
+
+@pytest.mark.parametrize("tile", [None, 6 * 8 * 40 * 7])
+def test_many_combinations_read_what_each_reads_alone(
+    tile: int | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    design = Regression(MIXED, "bootstrap").fitted.design
+    a = np.random.default_rng(3).normal(size=(30, 3))
+    alone = [design.deciding_dfs(row)[0] for row in a]
+    if tile is not None:
+        # The matrices are then read a few columns at a time.
+        monkeypatch.setattr(leverage.node_arms, "TILE_BYTES", tile)
+    assert design.deciding_dfs(a) == pytest.approx(alone, rel=1e-9)
 
 
 RECODE = np.array([[1.0, 0.3, 0.0], [0.0, -2.0, 0.5], [0.4, 0.0, 1e4]])

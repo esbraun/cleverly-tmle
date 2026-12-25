@@ -460,11 +460,12 @@ $$
 $D$ is the largest gap between the risk of the best constant and its tangent over the arm means that the
 cells allow. The paired row has $D = 0$, because the constant cancels, and it reads the values of
 each score and of the two together. A row with $B$ above 0.25 of its standard error has no interval. A bias
-of that size takes a 95% interval to 94.3%. For an outcome without bounds $r_a$ is its standard
-deviation, which is a scale and not a bound.
+of that size takes a 95% interval to 94.3%. The range of a continuous outcome is its declared `q_bounds`,
+so bounds much wider than the outcome withhold more rows. Without declared bounds $r_a$ is the outcome's
+standard deviation, which is a scale and not a bound.
 
 An empty cell gives `few_deciding_units_plugin` and a constant one `constant_arm_cell_plugin`. An arm
-whose outcomes are all equal withholds every row. A score with more than 10 values, such as a continuous
+whose yes/no outcomes are all equal withholds every row. A score with more than 10 values, such as a continuous
 one, is not checked: its risk row does not see that a group has no untreated rows. A cell with a few
 rows is not empty, and the interval can then cover far below its level
 ([limits](inference.md#leverage-of-a-projection-coefficient)). `tests/unit/test_score_silent_cells.py`

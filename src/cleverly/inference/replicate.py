@@ -848,8 +848,8 @@ def with_linearized(
     # such as a separable arm and its parent before the first event) has variance zero under
     # every design. It reads no group, so its df is the design's, not a fit status.
     # So is a projection coefficient's: the units that decide it are counted through the form.
-    own_rows = not estimate.deciding and bool(np.any(curve != 0.0))
-    df = estimate_df(rw, curve if own_rows else None)
+    of_curve = estimate_df(rw, curve if np.any(curve != 0.0) else None)
+    df = estimate_df(rw) if estimate.deciding else of_curve
     status = _own_status(estimate)
     if supplies_inference(status) and df < 1.0:
         status = _NO_DF_STATUS
@@ -865,6 +865,13 @@ def with_linearized(
         df=df,
     )
     reference = _reference(df) if supplies_inference(status) else None
+    # The support reads the count of the sampling units in the curve.  The degrees of freedom of the
+    # units that decide a coefficient differ from one split to the next, and the splits of a
+    # repeated fit must share one support record.
+    support = estimate.support
+    if support_of is not None:
+        read = None if reference is None else _reference(of_curve)
+        support = support_of(estimate.name, status, read)
     decided: dict[str, Any] = {}
     if estimate.deciding:
         decided = {"design_df": reference, "design_status": None, "deciding_df": None}
@@ -872,6 +879,8 @@ def with_linearized(
             withheld, reference = replicate_reference(estimate.deciding, df)
             if withheld is not None:
                 decided["design_status"], status = status, withheld
+                if support_of is not None:
+                    support = support_of(estimate.name, status, None)
     linearized = replace(
         estimate,
         replicate=record,
@@ -885,9 +894,7 @@ def with_linearized(
         estimand_floor=None,
         floor_reason=None,
         sampled_clusters=None,
-        support=estimate.support
-        if support_of is None
-        else support_of(estimate.name, status, reference),
+        support=support,
         leverage=None,
         **decided,
     )
