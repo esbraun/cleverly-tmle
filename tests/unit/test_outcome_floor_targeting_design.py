@@ -47,21 +47,21 @@ def _sample(name: str, replicate: int = 0) -> pd.DataFrame:
 def test_the_cells_sizes_and_limits_are_the_declared_ones() -> None:
     assert {name: (cell.kind, cell.n, cell.kept) for name, cell in study.CELLS.items()} == {
         "cost": ("bias", 5_000, 4_000),
-        "cost_fitted": ("calibration", 5_000, 3_200),
+        "cost_fitted": ("calibration", 20_000, 12_800),
         "rare": ("bias", 20_000, 4_000),
         "hazard": ("bias", 20_000, 4_000),
-        "hazard_fitted": ("calibration", 20_000, 3_200),
-        "tree_1000": ("stability", 1_000, 2_100),
-        "tree_2000": ("stability", 2_000, 2_100),
-        "tree_4000": ("stability", 4_000, 2_100),
-        "tree_early": ("stability", 12_000, 2_100),
-        "tree_onestep": ("stability", 8_000, 2_100),
-        "tree_causes": ("stability", 6_000, 2_100),
+        "hazard_fitted": ("calibration", 20_000, 6_400),
+        "tree_1000": ("stability", 1_000, 3_000),
+        "tree_2000": ("stability", 2_000, 3_000),
+        "tree_4000": ("stability", 4_000, 3_000),
+        "tree_early": ("stability", 12_000, 3_000),
+        "tree_onestep": ("stability", 8_000, 3_000),
+        "tree_causes": ("stability", 6_000, 3_000),
         "cost_visits": ("bias", 5_000, 4_000),
         "msm_arm": ("bias", 50_000, 4_000),
         "near_4000": ("spread", 4_000, 2_000),
         "near_20000": ("spread", 20_000, 2_000),
-        "near_fixed": ("bias", 100_000, 6_000),
+        "near_fixed": ("bias", 100_000, 9_000),
         "pricing_2": ("policy", 5_000, 3_600),
         "pricing_5": ("policy", 5_000, 6_000),
         "visits_tree": ("reported", 4_000, 1_000),
@@ -200,16 +200,16 @@ def test_the_chance_of_a_pass_is_the_one_the_plan_states() -> None:
     for bias, power, slack in ((-0.05, 0.9999, 1e-4), (0.08, 0.97, 5e-3), (0.0, 1.0, 1e-6)):
         row = _gate_row("bias", bias, half, study.BIAS_BAND)
         assert pilot.pass_probability(row, 1_000, 4_000) == pytest.approx(power, abs=slack)
-    # At most 10 runaways of 2,100 pass, and at most 3 that report convergence.
+    # At most 17 runaways of 3,000 pass, and at most 6 that report convergence.
     nan = float("nan")
     limits = {"runaway": study.RUNAWAY_LIMIT, "converged_runaway": study.CONVERGED_RUNAWAY_LIMIT}
-    for gate, most in (("runaway", 10), ("converged_runaway", 3)):
+    for gate, most in (("runaway", 17), ("converged_runaway", 6)):
         for count in (most, most + 1):
-            hits = (np.arange(2_100) < count).astype(int)
+            hits = (np.arange(3_000) < count).astype(int)
             read = study._rate_gate("x", gate, hits, (nan, limits[gate]), 0.98)
             assert read.passed == (count == most)
         assert (
-            pilot.pass_probability(_gate_row(gate, 0.0, 0.0, (nan, limits[gate])), 300, 2_100)
+            pilot.pass_probability(_gate_row(gate, 0.0, 0.0, (nan, limits[gate])), 300, 3_000)
             > 0.99
         )
     # A control must fail wholly outside its limits, so a small one is not certain to.
@@ -656,10 +656,10 @@ def test_the_stability_gates_pass_and_fail() -> None:
         return _verdicts(rows)
 
     for count, converged, red in (
-        (10, 0, set()),
-        (11, 0, {"runaway"}),
-        (3, 1, set()),
-        (4, 1, {"converged_runaway"}),
+        (17, 0, set()),
+        (18, 0, {"runaway"}),
+        (6, 1, set()),
+        (7, 1, {"converged_runaway"}),
     ):
         read = runaways(count, converged)
         assert {gate for gate, passed in read.items() if False in passed} == red, count

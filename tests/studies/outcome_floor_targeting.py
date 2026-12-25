@@ -14,21 +14,21 @@ keeps the interval calibrated, and stays high enough to hold a learner that memo
 cell              law and fit                                     n        kept      gate
 ================  ==============================================  =======  ========  ===============
 ``cost``          cost up to 1,000,000, true outcome function     5,000    4,000     bias
-``cost_fitted``   the same with two fitted models                 5,000    3,200     calibration
+``cost_fitted``   the same with two fitted models                 20,000   12,800    calibration
 ``rare``          risks .0001 and .02, true risks                 20,000   4,000     bias
 ``hazard``        six visits, true hazards, risks 1 and 6         20,000   4,000     bias
-``hazard_fitted`` the same with two fitted models                 20,000   3,200     calibration
-``tree_1000``     tree hazards, six visits, few events            1,000    2,100     stability
-``tree_2000``     the same                                        2,000    2,100     stability
-``tree_4000``     the same with hazards e² times lower            4,000    2,100     stability
-``tree_early``    tree hazards, first hazard .001, then .05       12,000   2,100     stability
-``tree_onestep``  the same at .0015, one walk for all risks       8,000    2,100     stability
-``tree_causes``   two causes and the separable walk               6,000    2,100     stability
+``hazard_fitted`` the same with two fitted models                 20,000   6,400     calibration
+``tree_1000``     tree hazards, six visits, few events            1,000    3,000     stability
+``tree_2000``     the same                                        2,000    3,000     stability
+``tree_4000``     the same with hazards e² times lower            4,000    3,000     stability
+``tree_early``    tree hazards, first hazard .001, then .05       12,000   3,000     stability
+``tree_onestep``  the same at .0015, one walk for all risks       8,000    3,000     stability
+``tree_causes``   two causes and the separable walk               6,000    3,000     stability
 ``cost_visits``   ``cost`` with no effect and two visits          5,000    4,000     bias
 ``msm_arm``       working model, arm risks .002 and .3            50,000   4,000     bias
 ``near_4000``     1-nearest-neighbour risks, .005 in one arm      4,000    2,000     spread
 ``near_20000``    the same at .001                                20,000   2,000     spread
-``near_fixed``    risks .0002 and .9998, true risks               100,000  6,000     bias
+``near_fixed``    risks .0002 and .9998, true risks               100,000  9,000     bias
 ``pricing_2``     law P of ``mtp-pricing``, two nodes             5,000    3,600     policy variance
 ``pricing_5``     the same, five nodes                            5,000    6,000     policy variance
 ``visits_tree``   two visits, unpruned trees                      4,000    1,000     none
@@ -240,8 +240,8 @@ def _stable(name: str, code: int, n: int, law: Law) -> Cell:
     gated = tuple(x for x in law.truths() if x.endswith(f"_t{last}") and not x.startswith("ate"))
     shown = f"ey0_t{last}" if f"ey0_t{last}" in gated else f"a0_relapse_t{last}"
     return Cell(
-        name, "stability", code, n, 2_100, law, (FIT, *gated), {START: (shown,)},
-        {FIXED: 2_100, START: 2_100},
+        name, "stability", code, n, 3_000, law, (FIT, *gated), {START: (shown,)},
+        {FIXED: 3_000, START: 3_000},
     )  # fmt: skip
 
 
@@ -285,14 +285,14 @@ def _cells() -> dict[str, Cell]:
     pairs = {FIXED: 2_000, TINY: 2_000}
     cells = (
         _bias("cost", 1, 5_000, 4_000, laws.PointCost(), {FIXED: ("ey0", "ate")}),
-        Cell("cost_fitted", "calibration", 2, 5_000, 3_200, laws.PointCost(fitted=True), ARMS),
+        Cell("cost_fitted", "calibration", 2, 20_000, 12_800, laws.PointCost(fitted=True), ARMS),
         _bias("rare", 3, 20_000, 4_000, laws.RARE, {FIXED: ("ey1", "ate")}),
         _bias(
             "hazard", 4, 20_000, 4_000, _survival(5 * _RARE_BASE, _RARE_BASE, "true"),
             {FIXED: ("ey0_t6",)}, gated=_RISKS, samples=100,
         ),
         Cell(
-            "hazard_fitted", "calibration", 5, 20_000, 3_200,
+            "hazard_fitted", "calibration", 5, 20_000, 6_400,
             _survival(5 * _RARE_BASE, _RARE_BASE, "fitted"), _RISKS,
         ),
         _stable("tree_1000", 6, 1_000, _trees(-5.0)),
@@ -315,7 +315,7 @@ def _cells() -> dict[str, Cell]:
             laws.PointArms(0.05, 0.001, neighbours=True), ("ey0",), {TINY: ("ey0",)}, pairs, 1.25,
         ),
         _bias(
-            "near_fixed", 16, 100_000, 6_000, laws.NEAR_FIXED, {NO_RESIDUAL: ("ate",)},
+            "near_fixed", 16, 100_000, 9_000, laws.NEAR_FIXED, {NO_RESIDUAL: ("ate",)},
             gated=("ate",),
         ),
         _policy("pricing_2", 17, 3_600, 2),
@@ -826,7 +826,7 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
 #: The primary phase: ``cost_fitted`` on this study's replicate seeds, read by the shared truth gates.
 PRIMARY_CELL: Final[str] = "cost_fitted"
 PRIMARY_REPLICATES: Final[int] = 2_000
-PRIMARY_N: Final[int] = 5_000
+PRIMARY_N: Final[int] = 20_000
 GATES_FILE: Final[str] = "gates.csv"
 READINGS_FILE: Final[str] = "readings.csv"
 SCENARIOS: Final[Mapping[str, tuple[str, ...]]] = {PRIMARY_CELL: ARMS}
