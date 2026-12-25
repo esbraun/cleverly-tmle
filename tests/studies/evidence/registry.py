@@ -910,6 +910,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.ovb_limit_coverage import STUDY as OVB_LIMIT_COVERAGE
     from tests.studies.ovb_limit_default_level import STUDY as OVB_LIMIT_DEFAULT_LEVEL
+    from tests.studies.ovb_limit_plain import STUDY as OVB_LIMIT_PLAIN
     from tests.studies.point_shift_learned_density import STUDY as POINT_SHIFT_LEARNED_DENSITY
     from tests.studies.projection_compositions import STUDY as PROJECTION_COMPOSITIONS
     from tests.studies.projection_evidence import STUDY as PROJECTION_EVIDENCE
@@ -1159,6 +1160,7 @@ def registered() -> tuple[StudyRecord, ...]:
         OMITTED_VARIABLE_BOUND_PLUGIN_SE,
         OVB_LIMIT_COVERAGE,
         OVB_LIMIT_DEFAULT_LEVEL,
+        OVB_LIMIT_PLAIN,
         EVALUE_LIMIT_COVERAGE,
         MARGINAL_BOUND_LIMIT_COVERAGE,
         LEARNED_RULE_OVB_LIMITS,

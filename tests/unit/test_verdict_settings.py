@@ -63,6 +63,9 @@ def _cell(slug: str, name: str) -> tuple[str, str | None]:
     head = rest.split("__", 1)[0]
     if family not in COVERAGE_FAMILIES:
         return head, None
+    if slug == "omitted-variable-bound-plugin-se":
+        scenario, label, _ = head.rsplit("_", 2)
+        return scenario, label
     scenario, label = head.split("_", 1)
     if scenario == "E4":
         return scenario, None
