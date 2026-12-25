@@ -355,7 +355,7 @@ outcome on its own scale, and a linear-probability model of a binary one.
 | `bootstrap_interval="bca"` | `CapabilityError`, `api_redirection` |
 | `node_bounds=` | `MethodConfigurationError`, `invalid_declaration` |
 | `variance="policy_weighted"` | `CapabilityError`, `invalid_declaration` |
-| `survival_model=`, `targeting=`, `isotonic=`, `cluster_variance=`, `max_memory_bytes=` | `TypeError`. The fit has no such setting |
+| `survival_model=`, `targeting=`, `isotonic=`, `cluster_variance=` | `TypeError`. The fit has no such setting |
 | `alpha=`, `max_iter=`, `tol=` | `MethodConfigurationError`. No fluctuation exists |
 | `pseudo_learner=` | `CapabilityError`. The fit has no pseudo-outcome regression |
 | a risk-ratio tilt | `CapabilityError`, `api_redirection`. The fit simulates an odds tilt only |
@@ -374,8 +374,10 @@ outcome on its own scale, and a linear-probability model of a binary one.
 `refute()` runs on these fits, and the simulated common-cause surface replays them, as
 [which operations each result family runs](validation-methods.md#which-operations-each-result-family-runs)
 and [longitudinal refutation and sensitivity](longitudinal-tmle.md#refutation-and-sensitivity-checks)
-state. `CausalStudy.planned_fits` counts the learner fits before a run. The memory guard does not
-cover these estimators, so `max_memory_bytes=` raises `TypeError`.
+state. `CausalStudy.planned_fits` counts the learner fits before a run and reports the predicted
+peak memory. A fit whose prediction exceeds `max_memory_bytes=`, or the memory available when it is
+`None`, raises `LongitudinalMemoryError` before any learner
+([the baselines' memory](sequential-baselines.md#memory)).
 
 The simulation's chunk tables hold about 160 MB each, set by a fixed element budget, though a
 single unit with many draws and cells can pass that budget. The rest of the peak grows with the

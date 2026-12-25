@@ -4126,16 +4126,16 @@ because its call counted the replicates.
 the hazard fit with one treatment node, with a backward pass, with path fits and with separable
 arms), `SDR`, `IPSI`, `SurvivalDRTMLE` ([its drift loop](#the-drift-correction-in-the-guard)),
 and every route that builds them. `SurvivalCTMLE` runs a guard of its own with the same budget
-([the collaborative selection in the guard](#the-collaborative-selection-in-the-guard)). The guard
-does not cover the [sequential baselines](sequential-baselines.md) or `ParametricGFormula`.
+([the collaborative selection in the guard](#the-collaborative-selection-in-the-guard)).
+`SequentialGComputation`, `SequentialIPW` and `ParametricGFormula` run a guard of their own with the
+same budget and the same `LongitudinalMemoryError`
+([the baselines' memory](sequential-baselines.md#memory)).
 `BlipProjection` and `StructuralNestedMean` run guards of their own, each with its own
 phase-by-phase family and the same `LongitudinalMemoryError`
 ([blip projection memory](blip-projections.md#memory),
 [structural nested mean memory](structural-dynamic-effects.md#memory)). `BlipProjection` reads each
 declared node's counts from the inner `LTMLE`'s preview, composes one prediction for the whole
-fit, and turns the inner fits' own guard off, so the budget is checked once. `CausalStudy.planned_fits` still counts the learner
-fits of the baselines and `ParametricGFormula` before they run
-(`tests/unit/test_planned_fits_longitudinal.py`). The guard predicts one call. A caller that runs guarded refits in
+fit, and turns the inner fits' own guard off, so the budget is checked once. The guard predicts one call. A caller that runs guarded refits in
 parallel processes owns their sum.
 
 The guard does not count the fold learners a fit keeps under `keep_learners=True`, which stay on
@@ -4775,26 +4775,25 @@ ones within 0.1% traced and 1.1% resident. A default-library binned fit with any
 its measured range gets the extrapolation clause; the counts were not measured jointly at
 every corner.
 
-A main-terms `GLM` as treatment learner on the binned density route takes a term of the same form
-(X166-F8, refitted in X142 part H), `GLM_FIXED` plus `GLM_ALLOWANCE` per training row, bin and
-pooled-design column: 15.55 bytes for `LTMLE` and 15.69 for `SDR`, with a fixed part of 0.19 MB
-for `LTMLE` and none for `SDR`. `GLM.fit` holds several copies of the
-pooled design it is given: the full design, the active-column copy, the weighted copies inside the
-information, and the alias relation's least squares (the bin indicators always alias one column).
+A main-terms `GLM` as treatment learner on the binned density route takes a term of its own
+(X166-F8). `GLM.fit` reads the pooled design by row blocks and holds a few copies of one block of at
+most 4,096 rows (or as many as the columns) and of its information matrix. So the term does
+not grow with the units: it is `GLM_FIXED` plus `GLM_ALLOWANCE` times the bytes of one block and
+the information, 2.44 times for `LTMLE` and 3.8 for `SDR`, with a fixed part of 1.38 MB for `LTMLE`
+and none for `SDR`.
 
-Without the term, the prediction read 0.30 to 0.86 times the peak of one-worker cells. The
-constants come from the same linear program on 123 base and check cells (`glm/allowance.jsonl` and
+Without the term, the prediction read 0.90 to 2.33 times the peak of one-worker cells: the bare
+prediction's own slack covers the block on large fits and not on small ones. The
+constants come from the same linear program on 125 base and check cells (`glm/allowance.jsonl` and
 the width cells of `glm/allowance-h.jsonl`: 2,000 to 20,000 units, two to four nodes, two or four
-regimens, one or three folds, 31 to 140 bins, 5 to 100 design columns, up to four workers). They
-include X166-F8's four sealed final cells, which were read once against the constants they were
-sealed for. Left out of the refit, one of them (`SDR`, 15,000 units, two design columns) read 1.32
-traced, under the margin, so all four entered the fit and part H's two cells became the sealed set.
+regimens, one or three folds, 31 to 140 bins, 5 to 100 design columns, up to four workers). X137
+measured every cell again after `GLM` began to fit by row blocks, and sealed two new
+configurations (`glm/allowance-x137.jsonl`) that the fit does not read.
 
-On them the prediction reads 1.35 to 1.74 times the traced peak at one worker and
-1.10 to 2.11 times the resident rise. The resident cells with two or four workers read 1.89 to
-2.11. Part H's two sealed final cells read 1.45 traced and 1.37 resident, both at 60 design
-columns.
-The largest reading sets `GLM_FACTOR` at 1.75, under the 3.5 the refusal states.
+On them the prediction reads 1.35 to 2.01 times the traced peak at one worker and
+1.10 to 1.96 times the resident rise. The resident cells with two or four workers read 1.28 to 1.54.
+The two sealed final cells read 2.38 traced and 1.62 resident.
+The largest reading sets `GLM_FACTOR` at 2.5, under the 3.5 the refusal states.
 
 A `GLM` fit outside that box gets the extrapolation clause "with a GLM density
 learner". A `GLM` that was not measured puts the fit outside the calibrated range: one with

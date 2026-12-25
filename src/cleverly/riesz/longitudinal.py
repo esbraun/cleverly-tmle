@@ -842,7 +842,9 @@ class RieszLTMLE(LTMLE):
     def _direct(self) -> bool:
         return isinstance(self.representer, DirectRiesz)
 
-    def _memory_check(self, prepared: LongitudinalData, **counts: Any) -> Any:
+    def _memory_check(
+        self, prepared: LongitudinalData, *, resolved: Any = None, **counts: Any
+    ) -> Any:
         """The shipped check, or on a direct fit its counts held for :meth:`_preflight`.
 
         A direct fit's prediction needs every node's dictionary, which R-D4 sizes after the
@@ -853,6 +855,8 @@ class RieszLTMLE(LTMLE):
         ----------
         prepared : LongitudinalData
             The prepared panel.
+        resolved : tuple of Plan or None
+            The resolved plans, which no count here reads.
         **counts : Any
             The keyword arguments of :func:`~cleverly.longitudinal._memory_guard.fit_counts`
             after ``data``.

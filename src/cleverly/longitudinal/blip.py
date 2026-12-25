@@ -2072,9 +2072,14 @@ _INNER_DEFAULTS: dict[str, Any] = {
 }
 
 
-def _capture(captured: dict[str, Any], prepared: LongitudinalData, **counts: Any) -> None:
-    """A stage-A fit's memory check that keeps its counts and checks nothing."""
-    del prepared
+def _capture(
+    captured: dict[str, Any], prepared: LongitudinalData, *, resolved: Any = None, **counts: Any
+) -> None:
+    """A stage-A fit's memory check that keeps its counts and checks nothing.
+
+    ``resolved``, the plans that only the sequential baselines' check reads, is not a count.
+    """
+    del prepared, resolved
     captured.update(counts)
 
 

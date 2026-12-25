@@ -1,5 +1,11 @@
 # Clustered arm interval at few effective clusters
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks the 95% interval of a clustered `TMLE` arm mean, difference or ATT where few clusters hold the
 weight of an arm. The interval multiplies each arm's own part of the variance by a factor between 1 and 2 and reads
 a Student $t$ at the smallest of four counts

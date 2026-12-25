@@ -8,6 +8,10 @@ The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 7e-13 relative, so the result stands.
+
 This study validates `BlipProjection`, the two-stage TMLE of the weighted projection of each
 node's blip onto declared features of the history. The page
 [Blip projections](../blip-projections.md) states the estimand, the estimator, its influence curve

@@ -47,6 +47,8 @@ class Cell:
         ``n_jobs``.
     declared : tuple of int
         The declared nodes; empty declares every node.
+    learner : str
+        ``"glm"``, or ``"sklearn"`` for scikit-learn's logistic and linear learners.
     """
 
     name: str
@@ -60,6 +62,7 @@ class Cell:
     outcome: str = "end"
     jobs: int = 1
     declared: tuple[int, ...] = ()
+    learner: str = "glm"
 
 
 CENTRE = Cell(name="centre", n=20_000)
@@ -105,6 +108,23 @@ for _name, _cell in [
     ),
 ]:
     CELLS[_name] = replace(_cell, name=_name)
+
+#: The cells no fit reads, declared before the refit of X137: four between the fitted sizes and
+#: one above them. ``blip_fit.py`` prints their readings beside the fitted ones.
+HELD: dict[str, Cell] = {}
+for _name, _changes, _n in (
+    ("k6c", {"features": 6}, 50_000),
+    ("w50", {"width": 50}, 50_000),
+    ("T4K5", {"nodes": 4, "folds": 5, "features": 3}, 60_000),
+    ("survl3", {"outcome": "survival", "levels": 3}, 10_000),
+    ("k4c", {}, 400_000),
+):
+    HELD[f"{_name}-n{_n}"] = replace(CENTRE, name=f"{_name}-n{_n}", n=_n, **_changes)
+#: The widest design of the grid with scikit-learn's learners, which the constants must cover.
+HELD["k8w100sk-n100000"] = replace(
+    CENTRE, name="k8w100sk-n100000", n=100_000, features=8, width=100, learner="sklearn"
+)
+CELLS.update(HELD)
 
 #: The pilot: the centre at 20k.
 PILOT = ("k4c-n20000",)
@@ -193,20 +213,23 @@ def frame(cell: Cell, seed: int = 0) -> tuple[pd.DataFrame, dict[str, Any]]:
 
 
 def estimator(cell: Cell) -> Any:
-    """The cell's ``BlipProjection``, with GLM learners."""
-    from cleverly.learners import GLM
+    """The cell's ``BlipProjection``, with its logistic and linear learners."""
     from cleverly.longitudinal import BlipProjection
 
+    from .structural_cases import learners
+
     terms = [f"x{c}" for c in range(cell.features - 1)]
+    logistic, linear = learners(cell.learner)
     nodes = list(cell.declared or range(1, cell.nodes + 1))
     return BlipProjection(
         nodes,
         features=dict.fromkeys(nodes, terms) if terms else None,
-        outcome_learner=GLM(family="binomial"),
-        pseudo_learner=GLM(),
-        treatment_learner=GLM(family="auto"),
-        censoring_learner=GLM(family="binomial"),
-        competing_learner=GLM(family="binomial"),
+        outcome_learner=logistic,
+        pseudo_learner=linear,
+        # The default family reads the levels of a treatment node from its labels.
+        treatment_learner=logistic if cell.learner == "sklearn" else linear,
+        censoring_learner=logistic,
+        competing_learner=logistic,
         n_folds=cell.folds,
         n_jobs=cell.jobs,
         random_state=1,
