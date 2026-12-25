@@ -5,9 +5,11 @@ measures them on the fit that most users run: two arms, complete data, an estima
 and no added feature. [The study of the featured fits](ovb-limit-default-level.md) covers the
 others.
 
-Take $p$ adjustment columns. A cross-fitted end is then biased toward the estimate by order
-$p/\sqrt{n}$ standard errors: each out-of-fold nuisance error adds to $\hat\sigma^2$ and $\hat\nu^2$. So the
-study runs at the largest $p^2/n$ that its registry rows cover, 0.05, at two sizes.
+Take $p$ adjustment columns. A cross-fitted end is then biased by order $p/\sqrt{n}$ standard errors.
+An out-of-fold error of the outcome model adds to $\hat\sigma^2$, and one of the treatment model lowers
+$\hat\nu^2$. On these laws the second is the larger, so the ends lie toward the estimate and their
+limits cover less. So the study runs at the largest $p^2/n$ that its registry rows cover, 0.05, at
+two sizes.
 
 **No canonical implementation is compared.** No maintained implementation computes these limits.
 The zero-row equivalence artifact records the absence of a comparator.
