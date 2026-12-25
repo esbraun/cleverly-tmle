@@ -64,7 +64,8 @@ so a study that moves names its absent cells too, and they also end the command 
 ``project`` gives each verdict of a probed study one of six readings, and only ``stands`` closes it.
 
 ``stands``
-    The verdict is the same in every resample of the shift.
+    The verdict is the same in every resample of the shift. A verdict that compares cells also needs
+    ``beside`` to be 0, or a reading by hand of the cells it names.
 ``near``, ``fails``, ``mends``
     It changes in fewer than half of them, or in half of them or more, from a pass or from a red cell.
 ``status changed``
@@ -92,7 +93,7 @@ import subprocess
 import sys
 import time
 import warnings
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -583,6 +584,11 @@ def _stamps(head: Path, base: Path, slug: str) -> tuple[dict[str, Any], dict[str
     return new, old
 
 
+def _holds(held: Iterable[str], cell: str) -> bool:
+    """Whether ``held`` names ``cell``. A key names a primary cell by its scenario, a row by its estimand too."""
+    return any(name == cell or name.startswith(f"{cell}/") for name in held)
+
+
 def paired(head: Path, base: Path, slug: str) -> pd.DataFrame:
     """Every row of a study in both trees. A tree that lacks a key stops the comparison."""
     new, _ = _stamps(head, base, slug)
@@ -600,8 +606,9 @@ def paired(head: Path, base: Path, slug: str) -> pd.DataFrame:
         rows = [
             {_cell_name(item["phase"], row): row for row in item["rows"]} for item in (new, old)
         ]
-        # A key that one tree lost writes no row, so its cells stand in for the rows.
-        cells = dict.fromkeys((*rows[0], *rows[1])) or dict.fromkeys(new["cells"])
+        # A cell that a key names and neither tree wrote stands in for its row.
+        cells = dict.fromkeys((*rows[0], *rows[1]))
+        cells |= dict.fromkeys(name for name in new["cells"] if not _holds(cells, name))
         for cell in cells:
             one, two = rows[0].get(cell), rows[1].get(cell)
             gap = 0.0 if one is None and two is None else math.inf
@@ -707,19 +714,33 @@ def study_result(cells: pd.DataFrame) -> str:
     return "number" if (with_floor["numbers"] != "").all() else "same"
 
 
-def absent_cells(stamp: Mapping[str, Any], cells: pd.DataFrame) -> dict[str, str]:
-    """The cells of a study that no pair of rows holds, with the reason of each."""
-    held = set(cells["cell"])
+def absent_cells(
+    stamp: Mapping[str, Any], cells: pd.DataFrame, committed: Iterable[str] = ()
+) -> dict[str, str]:
+    """The cells of a study that no pair of rows holds, with the reason of each.
+
+    ``committed`` names the committed primary cells, by scenario and estimand.
+    """
+    empty = (cells["written"] == 0) & (cells["moved"] == 0)
+    held = set(cells.loc[~empty, "cell"])
+    scenarios = [name for name in cells["cell"] if name.startswith("primary:")]
+    scenarios = list({name.partition("/")[0] for name in scenarios})
     lost = dict.fromkeys(stamp["capped"], "over the cell limit")
     lost |= dict.fromkeys(stamp["missed"], "no loop writes it")
-    out = {
-        cell: why
-        for cell, why in lost.items()
-        # A committed primary cell is named by its scenario, and a row's by its estimand as well.
-        if cell not in held and not any(name.startswith(f"{cell}/") for name in held)
-    }
-    empty = cells.loc[(cells["written"] == 0) & (cells["moved"] == 0), "cell"]
-    return out | dict.fromkeys(empty, "no fit gave a row in either tree")
+    lost |= dict.fromkeys(cells.loc[empty, "cell"], "no fit gave a row in either tree")
+    lost |= dict.fromkeys(
+        (name for name in committed if any(name.startswith(f"{own}/") for own in scenarios)),
+        "no fit gave the estimand in either tree",
+    )
+    return {cell: why for cell, why in lost.items() if not _holds(held, cell)}
+
+
+def _primary_names(slug: str) -> list[str]:
+    """The committed primary cells of a study's subject, by scenario and estimand."""
+    record = next((record for record in registered() if record.slug == slug), None)
+    if record is None or not row_file_exists(record.artifacts / PHASES[0][1]):
+        return []
+    return sorted(_committed(record, *PHASES[0])[1].unique())
 
 
 def base_shift(slug: str, pairs: pd.DataFrame) -> tuple[float, int]:
@@ -739,6 +760,12 @@ def base_shift(slug: str, pairs: pd.DataFrame) -> tuple[float, int]:
             continue
         rows, names = _committed(record, phase, name)
         rows = rows.assign(cell_name=names)[["cell_name", "replicate", "estimate"]]
+        # A refused key stands under its scenario, so it is the committed estimands that it lacks.
+        lacks = own.loc[(own["written"] == 0) & ~own["cell"].isin(set(names))]
+        for cell, replicate in zip(lacks["cell"], lacks["replicate"], strict=True):
+            hit = rows["cell_name"].str.startswith(f"{cell}/") & (rows["replicate"] == replicate)
+            if hit.any():
+                largest, matched = math.inf, matched + int(hit.sum())
         both = own.merge(rows, left_on=["cell", "replicate"], right_on=["cell_name", "replicate"])
         if both.empty:
             continue
@@ -775,7 +802,7 @@ def compare(
         stamp, cells = _load(head / slug / STAMP), cell_table(own)
         errors = own["error_head"] + " " + own["error_base"]
         defects = int(errors.str.contains("DEFECT").sum())
-        absent = absent_cells(stamp, cells)
+        absent = absent_cells(stamp, cells, _primary_names(slug))
         gone += [{"study": slug, "cell": cell, "reason": why} for cell, why in absent.items()]
         result = "defect" if defects else study_result(cells)
         if absent and result not in ("defect", "moves"):
@@ -880,12 +907,16 @@ def shifted(
     column that differs between the trees changes by its own difference in the same units. A flag
     follows from the shifted values where one critical value parts its draws, and otherwise from the
     donor, where the donor's old flag is the row's.
+
+    Every cell uses the same random numbers. Two cells with the same rows and the same pairs then stay
+    equal, which the studies' identity checks ask for.
     """
     out = rows.copy()
     numeric = [name for name in rows if pd.api.types.is_numeric_dtype(rows[name])]
     for column in numeric:
         if column != "replicate":
             out[column] = out[column].astype(float)
+    seed = int(rng.integers(2**63))
     positions = names.groupby(names, sort=False).indices
     for cell, group in pairs.groupby("cell", sort=False):
         at = positions.get(str(cell))
@@ -924,7 +955,7 @@ def shifted(
             z = error(psi, se, own=truth)
             donor_z = error(base["estimate"], base["se"], own=centre)
             order, donor_order = (np.nan_to_num(value, nan=0.0) for value in (z, donor_z))
-            donor = _donors(order, donor_order, rng)
+            donor = _donors(order, donor_order, np.random.default_rng(seed))
             ratio = np.where(base["se"] > 0.0, head["se"] / base["se"], 1.0)[donor]
             ratio = np.where(np.isfinite(ratio), ratio, 1.0)
             unit = np.where(base["se"] > 0.0, 1.0 / base["se"], np.nan)[donor] * se
@@ -975,17 +1006,17 @@ def shifted(
 def changed_status(pairs: pd.DataFrame) -> set[str]:
     """The cells where one tree refused, or withheld the interval of, a draw that the other did not."""
     lost = pairs["error_head"].fillna("").ne("") != pairs["error_base"].fillna("").ne("")
-    for name in ("estimate", "se"):
+    for name in ("estimate", "se", "covered", "rejected"):
         lost |= np.isfinite(pairs[f"{name}_head"]) != np.isfinite(pairs[f"{name}_base"])
     lost |= pairs["other"].map(_text_changed)
     return set(pairs.loc[lost, "cell"])
 
 
 def _text_changed(other: str) -> bool:
-    """Whether a text, or the ``withheld`` flag, of a pair's further columns differs."""
+    """Whether a text or ``withheld`` differs, or one tree lacks a number, in a pair's further columns."""
     held = json.loads(str(other))
     return "withheld" in held or any(
-        isinstance(value, str) for own in held.values() for value in own
+        value is None or isinstance(value, str) for own in held.values() for value in own
     )
 
 
@@ -1053,8 +1084,9 @@ def project(
     -------
     pandas.DataFrame
         ``cell``, ``draws`` (of the probe, 0 for a cell that it lacks), ``now`` (its committed verdict,
-        computed again), ``kept`` (the share of the resamples that give the same verdict) and
-        ``reading``, one of those of the module's text.
+        computed again), ``kept`` (the share of the resamples that give the same verdict),
+        ``beside`` (the other cells of its property that were not projected or changed status, which the
+        verdict of a paired check may read) and ``reading``, one of those of the module's text.
     """
     record = next(record for record in registered() if record.slug == slug)
     own = pairs.loc[pairs["study"] == slug]
@@ -1080,9 +1112,14 @@ def project(
             same += (then == now).astype(float) / imputations
         # A verdict on several cells, such as a rate, has no rows of its own and reads the shifted ones.
         # It is no better than the cells of its property.
-        for cell in set(now.index) - set(names):
-            family = {name for name in set(names) if name.startswith(cell.partition("/")[0] + "/")}
-            if (family or set(names)) & (unread | status):
+        held, beside = set(names), dict.fromkeys(now.index, 0)
+        open_cells = (unread | status) & held
+        for cell in now.index:
+            family = {
+                name for name in held if name.startswith(cell.partition("/")[0] + "/")
+            } or held
+            beside[cell] = len((family & open_cells) - {cell})
+            if cell not in held and beside[cell]:
                 unread.add(cell)
         for cell in now.index:
             kept, passed = float(same[cell]), bool(now[cell])
@@ -1099,10 +1136,10 @@ def project(
             out.append(
                 {
                     "study": slug, "cell": cell, "draws": int(draws.get(cell, 0)), "now": passed,
-                    "kept": kept, "reading": reading,
+                    "kept": kept, "beside": beside[cell], "reading": reading,
                 }
             )  # fmt: skip
-    return pd.DataFrame(out, columns=["study", "cell", "draws", "now", "kept", "reading"])
+    return pd.DataFrame(out, columns=["study", "cell", "draws", "now", "kept", "beside", "reading"])
 
 
 # ---- the command line ----------------------------------------------------------------------------
@@ -1202,7 +1239,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         ]
         table = pd.concat(tables, ignore_index=True)
         table.to_csv(known.output, index=False)
-        print(table.loc[table["reading"] != "stands"].to_string(index=False))
+        read = (table["reading"] != "stands") | (table["beside"] > 0)
+        print(table.loc[read].to_string(index=False))
         return
     index, total = (int(part) for part in known.shard.split("/"))
     slugs = [slug for slug in every if slug in set(known.studies)][index - 1 :: total]

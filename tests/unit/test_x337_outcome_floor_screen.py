@@ -183,6 +183,27 @@ def test_a_cell_that_was_not_screened_is_named(tmp_path: Path, settings: dict[st
     assert list(named["cell"]) == ["property:p/c" if "error" in settings else "property:p/lost"]
 
 
+def test_a_cell_that_its_key_names_and_does_not_write_is_absent(tmp_path: Path) -> None:
+    head, base = (_tree(tmp_path / name, 0.0) for name in ("head", "base"))
+    for path in (*(head / "toy").glob("0-*.json"), *(base / "toy").glob("0-*.json")):
+        record = json.loads(path.read_text())
+        path.write_text(json.dumps({**record, "cells": ["property:p/c", "property:p/silent"]}))
+    assert list(screen.compare(head, base, tmp_path / "out", ["toy"])["result"]) == ["incomplete"]
+    assert list(pd.read_csv(tmp_path / "out" / "absent.csv")["cell"]) == ["property:p/silent"]
+
+
+def test_a_primary_cell_is_absent_by_estimand_and_not_for_one_refusal() -> None:
+    stamp: dict[str, Any] = {"capped": [], "missed": []}
+    cells = pd.DataFrame(
+        {"cell": ["primary:s/ate", "primary:s"], "written": [4, 0], "moved": [0, 0]}
+    )
+    committed = ["primary:s/ate", "primary:other/ate"]
+    assert screen.absent_cells(stamp, cells, committed) == {}
+    assert list(screen.absent_cells(stamp, cells, [*committed, "primary:s/ey1"])) == [
+        "primary:s/ey1"
+    ]
+
+
 def test_a_missed_cell_that_a_key_wrote_is_not_absent(tmp_path: Path) -> None:
     head, base = (
         _tree(tmp_path / name, 0.0, missed=("property:p/c",)) for name in ("head", "base")
@@ -424,6 +445,17 @@ def test_a_truth_that_varies_by_draw_is_taken_out_of_the_rank() -> None:
     assert np.mean(ratios) == pytest.approx(np.sqrt(1.0 + 2.0 * 0.9 * 0.3 + 0.09), abs=0.02)
 
 
+def test_equal_cells_stay_equal() -> None:
+    rows, _ = _committed()
+    both = pd.concat([rows, rows], ignore_index=True)
+    names = pd.Series(["property:p/c"] * len(rows) + ["property:p/d"] * len(rows))
+    pairs = _correlated(0.5, 0.3, 200)
+    pairs = pd.concat([pairs, pairs.assign(cell="property:p/d")])
+    moved = screen.shifted(both, pairs, names, np.random.default_rng(0))["estimate"].to_numpy()
+    assert not np.array_equal(moved[: len(rows)], rows["estimate"])
+    np.testing.assert_array_equal(moved[: len(rows)], moved[len(rows) :])
+
+
 def test_a_moved_truth_moves_the_coverage() -> None:
     rows, names = _committed()
     pairs = _probe(0.0).assign(truth_base=0.0, truth_head=-0.6)
@@ -500,10 +532,15 @@ def test_a_verdict_that_no_shift_can_carry_does_not_stand(monkeypatch: pytest.Mo
         np.nan,
     ]
     withheld.loc[0, "se_head"] = np.nan
+    unread, silent = plain.copy(), plain.copy()
+    unread.loc[0, "covered_head"] = np.nan
+    silent.loc[0, "other"] = json.dumps({"ci_lower": [0.1, None]})
     for pairs, reading in (
         (plain, "stands"),
         (refused, "status changed"),
         (withheld, "status changed"),
+        (unread, "status changed"),
+        (silent, "status changed"),
     ):
         table = screen.project(slug, pairs, imputations=2)
         assert list(table["reading"]) == [reading, "not projected"]
@@ -521,6 +558,7 @@ def test_a_verdict_that_no_shift_can_carry_does_not_stand(monkeypatch: pytest.Mo
     ):
         table = screen.project(slug, pairs, still=held, imputations=2).set_index("cell")
         assert table.loc["property:p/rate", "reading"] == reading
+        assert table.loc["property:p/c", "beside"] == (0 if held else 1)
 
 
 @pytest.mark.parametrize("fault", ["few draws", "no finite pair", "unnamed truth", "defect"])
