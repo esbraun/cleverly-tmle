@@ -58,7 +58,7 @@ myst_enable_extensions = [
     "substitution",
     "tasklist",
 ]
-myst_heading_anchors = 3
+myst_heading_anchors = 4
 
 autosummary_generate = True
 # Types belong in the signature, not the description.  numpydoc renders a docstring as one
