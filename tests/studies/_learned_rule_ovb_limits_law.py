@@ -1025,7 +1025,9 @@ def end_reading(
     center = float(estimate.psi) + signed * scale
     point_end = float(estimate.psi) + signed * point_scale
     curve = np.asarray(estimate.influence_curve, dtype=float) + signed * np.asarray(bias_curve)
-    std_error = float(np.sqrt(end_variance(scenario, result, curve)))
+    # The covariance between folds of the rule (X332) belongs to the estimate, not to the bias.
+    added = 0.0 if estimate.folds is None else float(estimate.folds.added)
+    std_error = float(np.sqrt(end_variance(scenario, result, curve) + added))
 
     def half_widths(factor: float) -> tuple[float, float]:
         """The distances from the end to its two limits, at ``factor`` times its error."""
@@ -1034,7 +1036,7 @@ def end_reading(
         ):
             own = np.asarray(estimate.influence_curve, dtype=float)
             errors = {
-                "std_error": float(np.sqrt(end_variance(scenario, result, own))),
+                "std_error": float(np.sqrt(end_variance(scenario, result, own) + added)),
                 "bias_std_error": float(
                     np.sqrt(end_variance(scenario, result, signed * np.asarray(bias_curve)))
                 ),

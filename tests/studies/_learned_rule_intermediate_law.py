@@ -493,7 +493,8 @@ def harness(
             variances.append(variance)
             sizes.append(len(test))
         name = estimand or (KNOWN_ESTIMAND if known else ESTIMAND)
-        reported = float(result.estimates[name].variance)
+        # The curve's part: the covariance between folds (X332) is no function of the curve.
+        reported = float(result.estimates[name].curve_std_error) ** 2
         with_factor, without = curve_variances(result, z)
         if abs(with_factor - reported) > EXACTNESS_TOLERANCE * reported:
             raise HarnessMismatch(

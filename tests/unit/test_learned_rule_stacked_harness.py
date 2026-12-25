@@ -206,12 +206,13 @@ class TestTheStoredVariance:
         n = curve.size
         assert abs(float(np.mean(curve))) < 1e-8
         by_hand = float(np.sum((curve - curve.mean()) ** 2)) / (n * (n - 1))
-        assert estimate.variance == pytest.approx(by_hand, rel=1e-12)
-        assert estimate.variance == pytest.approx(influence_variance(curve), rel=1e-12)
+        variance = estimate.curve_std_error**2
+        assert variance == pytest.approx(by_hand, rel=1e-12)
+        assert variance == pytest.approx(influence_variance(curve), rel=1e-12)
         # The factor n / (n - 1) separates it from the plan's n^-2 sum phi^2 form.
         plan = float(np.sum(curve**2)) / n**2
-        assert estimate.variance == pytest.approx(plan * n / (n - 1), rel=1e-8)
-        assert estimate.variance != pytest.approx(plan, rel=1e-4)
+        assert variance == pytest.approx(plan * n / (n - 1), rel=1e-8)
+        assert variance != pytest.approx(plan, rel=1e-4)
 
     def test_clusters_store_the_cluster_total_rule(self) -> None:
         """The delete-one-cluster variance of the cluster totals on their row shares,
@@ -225,7 +226,7 @@ class TestTheStoredVariance:
         assert clusters == 200
         deleted = (totals - shares * totals.sum()) / (1.0 - shares)
         by_hand = (clusters - 1) / clusters * float(np.sum(deleted**2)) / n**2
-        assert estimate.variance == pytest.approx(by_hand, rel=1e-12)
+        assert estimate.curve_std_error**2 == pytest.approx(by_hand, rel=1e-12)
         assert estimate.reference_df is None
         assert law.row_variance_se(result) ** 2 != pytest.approx(by_hand, rel=0.05)
 
@@ -241,9 +242,9 @@ class TestTheStoredVariance:
         assert [list(t) for _, t in clustered.nuisance.folds] == [
             list(t) for _, t in rows.nuisance.folds
         ]
-        row_se = float(rows.estimates[law.ESTIMAND].std_error)
+        row_se = float(rows.estimates[law.ESTIMAND].curve_std_error)
         assert law.row_variance_se(clustered) == pytest.approx(row_se, rel=1e-10)
-        assert float(clustered.estimates[law.ESTIMAND].std_error) == pytest.approx(
+        assert float(clustered.estimates[law.ESTIMAND].curve_std_error) == pytest.approx(
             row_se, rel=1e-10
         )
 
@@ -263,7 +264,7 @@ class TestTheVarianceTerms:
         within = float(np.sum(weights**2 * (curve / weights + estimate.psi - plug_ins) ** 2))
         n = curve.size
         assert within * (1.0 + cross + between) == pytest.approx(
-            estimate.variance * n * (n - 1), rel=1e-8
+            estimate.curve_std_error**2 * n * (n - 1), rel=1e-8
         )
         assert between > 0.0 and cross != 0.0
 
