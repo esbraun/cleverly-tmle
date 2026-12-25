@@ -97,7 +97,7 @@ def test_the_cells_sizes_and_bands_are_the_declared_ones() -> None:
     }
     assert study.COVERAGE_BANDS == {"thin": (0.94, 0.97), "dense": (0.935, 0.965)}
     assert [name for name, cell in study.CELLS.items() if cell.from_below] == ["packed_ratio"]
-    assert study.coverage_band(study.CELLS["packed_ratio"]) == (0.94, 1.0)
+    assert study.CELLS["packed_ratio"].band("V") == (0.94, 1.0)
     assert (study.JOINT_BAND, study.SE_RATIO_BAND) == ((0.03, 0.06), (0.93, 1.07))
     assert (study.WIDTH_LIMIT, study.WITHHELD_LIMIT, study.ROW_FLOOR) == (1.005, 0.01, 24.0)
 
@@ -208,7 +208,7 @@ PILOT = {
 def _predicted_miss(name: str, covered: int, size: int) -> float:
     """The chance that ``size`` new fits fail the coverage gate, under a flat prior and the pilot."""
     counts = np.arange(size + 1)
-    low, high = study.coverage_band(study.CELLS[name])
+    low, high = study.CELLS[name].band("")
     lower = beta_quantile(0.005, counts, size - counts + 1)
     upper = beta_quantile(0.995, counts + 1, size - counts)
     passes = counts[(lower >= low) & (upper <= high)]
@@ -513,7 +513,7 @@ def _rows(
     """
     rates = {study.SHIPPED: 0.05, study.FIRST_ORDER: 0.1} | dict(joint or {})
     frames = []
-    for target, reading in study.readings_of(cell):
+    for target, reading in cell.pairs:
         size = cell.replicates(target)
         error = np.random.default_rng(12).normal(size=size)
         shipped = reading == study.SHIPPED
@@ -644,7 +644,7 @@ def test_the_published_descriptions_state_the_declared_gates() -> None:
     for name in study.PROPERTY_CELLS[study.FAMILY]:
         cell, target, reading = study.split_name(name)
         _, required = descriptions.STUDY_CELLS[slug, study.FAMILY, name]
-        role = study.role_of(cell, target, reading)
+        role = cell.role(target, reading)
         assert required.startswith("control: ") == (role == "control"), name
         assert required.startswith("none.") == (role == "diagnostic"), name
         if role == "positive":

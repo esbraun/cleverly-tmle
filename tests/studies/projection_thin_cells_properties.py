@@ -71,7 +71,7 @@ def payloads(budget: int | None = None) -> list[Key]:
 def _readings(key: Key) -> list[tuple[str, str]]:
     """The readings the key writes: an ungated one stops at its own count."""
     cell = study.CELLS[key[0]]
-    return [reading for reading in study.readings_of(cell) if key[1] < cell.replicates(reading[0])]
+    return [reading for reading in cell.pairs if key[1] < cell.replicates(reading[0])]
 
 
 def _draw(key: Key) -> pd.DataFrame:
@@ -91,7 +91,7 @@ def _fit(key: Key, drawn: Any) -> list[dict[str, Any]]:
             {
                 "property": study.FAMILY,
                 "cell": study.property_cell(name, target, reading),
-                "role": study.role_of(cell, target, reading),
+                "role": cell.role(target, reading),
                 "replicate": index,
                 "n": cell.n,
                 "requested_replicates": min(requested, cell.replicates(target)),
@@ -233,7 +233,7 @@ def _reads(ctx: Any, row: pd.Series) -> list[tuple[str, str]]:
     """A gated or control row reads its own cell and the other reading of its target."""
     name, target, _ = str(row["cell"]).split("__")
     cell = study.CELLS[name]
-    arms = [reading for reading in study.readings_of(cell) if reading[0] == target]
+    arms = [reading for reading in cell.pairs if reading[0] == target]
     return [(study.FAMILY, study.property_cell(name, *reading)) for reading in arms]
 
 
@@ -273,11 +273,11 @@ def declared_cells() -> tuple[DeclaredCell, ...]:
         DeclaredCell(
             study.FAMILY,
             study.property_cell(cell.name, *reading),
-            study.role_of(cell, *reading),
+            cell.role(*reading),
             cell.n,
         )
         for cell in study.CELLS.values()
-        for reading in study.readings_of(cell)
+        for reading in cell.pairs
     )
 
 

@@ -324,6 +324,7 @@ ONCE: frozenset[str] = frozenset(
         "refuter_sanity_sizing",
         "regenerated_study_routes",
         "repeated_crossfit_properties",
+        "replicate_thin_projections_design",
         "replicate_weight_design",
         "replicate_weight_ltmle_design",
         "replicate_weight_shards",

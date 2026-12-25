@@ -226,6 +226,24 @@ class Cell:
         gated = target in self.gated or (target == JOINT and self.joint)
         return self.kept if gated else min(self.kept, REPORTED)
 
+    def band(self, target: str) -> tuple[float, float]:
+        """The band the coverage interval of a gated target must lie in."""
+        low, high = COVERAGE_BANDS[self.kind]
+        return low, 1.0 if self.from_below else high
+
+    @property
+    def pairs(self) -> tuple[tuple[str, str], ...]:
+        """The ``(target, reading)`` pairs of the cell, in published order."""
+        return tuple((target, reading) for reading in READINGS for target in self.targets)
+
+    def role(self, target: str, reading: str) -> str:
+        """``positive`` for a gated row, ``control`` for a gated control, else ``diagnostic``."""
+        if reading == SHIPPED:
+            return "diagnostic" if self.kind == "reported" else "positive"
+        if target == JOINT:
+            return "control" if self.joint_control else "diagnostic"
+        return "control" if self.control and target in self.gated else "diagnostic"
+
 
 def _thin(name: str, code: int, law: Law, gated: tuple[str, ...], **more: Any) -> Cell:
     packed = law.clusters is not None
@@ -322,12 +340,6 @@ WITHHELD_LIMIT: Final[float] = 0.01
 ROW_FLOOR: Final[float] = 24.0
 
 
-def coverage_band(cell: Cell) -> tuple[float, float]:
-    """The band the coverage interval of a gated estimate must lie in."""
-    low, high = COVERAGE_BANDS[cell.kind]
-    return low, 1.0 if cell.from_below else high
-
-
 # ---- the property cells --------------------------------------------------------------------------
 
 
@@ -336,25 +348,9 @@ def property_cell(cell: str, target: str, reading: str = SHIPPED) -> str:
     return f"{cell}__{target}__{reading}"
 
 
-def readings_of(cell: Cell) -> tuple[tuple[str, str], ...]:
-    """The ``(target, reading)`` pairs of a cell, in published order."""
-    return tuple((target, reading) for reading in READINGS for target in cell.targets)
-
-
-def role_of(cell: Cell, target: str, reading: str) -> str:
-    """``positive`` for a gated row, ``control`` for a gated control, else ``diagnostic``."""
-    if reading == SHIPPED:
-        return "diagnostic" if cell.kind == "reported" else "positive"
-    if target == JOINT:
-        return "control" if cell.joint_control else "diagnostic"
-    return "control" if cell.control and target in cell.gated else "diagnostic"
-
-
 PROPERTY_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
     FAMILY: tuple(
-        property_cell(cell.name, *reading)
-        for cell in CELLS.values()
-        for reading in readings_of(cell)
+        property_cell(cell.name, *reading) for cell in CELLS.values() for reading in cell.pairs
     )
 }
 
@@ -453,7 +449,8 @@ class Kept:
     lost: Mapping[str, int]
 
 
-def _reading(estimate: Any) -> dict[str, float]:
+def reading_of(estimate: Any) -> dict[str, float]:
+    """The numbers a study keeps of one reported estimate."""
     std_error, low, high = reported_inference(estimate)
     df = estimate.stamped_df
     return {
@@ -495,7 +492,9 @@ def _first_order_curve(model: Any, plain: list[Any], frame: pd.DataFrame) -> Any
     )
 
 
-def _joint(result: Any, estimates: Mapping[str, Any], truth: Mapping[str, float]) -> dict[str, Any]:
+def joint_reading(
+    result: Any, estimates: Mapping[str, Any], truth: Mapping[str, float]
+) -> dict[str, Any]:
     """The joint test of the non-constant coefficients at their true values."""
     moved = {
         name: dataclasses.replace(estimate, psi=estimate.psi - truth[name])
@@ -537,8 +536,8 @@ def read_fit(cell: Cell, result: Any, curves: list[_Curves], frame: pd.DataFrame
             name = names[target]
             (part,) = estimates[name].deciding
             units[target], rows[target] = part.deciding_df + 1.0, part.row_count
-            readings[target, SHIPPED] = _reading(estimates[name])
-            readings[target, FIRST_ORDER] = _reading(plain[name])
+            readings[target, SHIPPED] = reading_of(estimates[name])
+            readings[target, FIRST_ORDER] = reading_of(plain[name])
         elif target == CURVE:
             model = result.effect_curve().model
             grid = {name: np.array([value]) for name, value in laws.CURVE_POINT.items()}
@@ -553,8 +552,8 @@ def read_fit(cell: Cell, result: Any, curves: list[_Curves], frame: pd.DataFrame
         else:
             truth = {names[short]: value for short, value in laws.truths(cell.law).items()}
             units[target] = rows[target] = math.nan
-            readings[target, SHIPPED] = _joint(result, estimates, truth)
-            readings[target, FIRST_ORDER] = _joint(result, plain, truth)
+            readings[target, SHIPPED] = joint_reading(result, estimates, truth)
+            readings[target, FIRST_ORDER] = joint_reading(result, plain, truth)
     return readings, units, rows
 
 
@@ -606,15 +605,15 @@ def truth_of(cell: Cell, target: str) -> float:
 GATE_COLUMNS: Final[tuple[str, ...]] = near.GATE_COLUMNS
 
 
-def split_name(cell: str) -> tuple[Cell, str, str]:
+def split_name(cell: str, cells: Mapping[str, Any] = CELLS) -> tuple[Any, str, str]:
     """The cell, target and reading of a published property cell."""
     name, target, reading = cell.split("__")
-    return CELLS[name], target, reading
+    return cells[name], target, reading
 
 
-def coverage_passes(cell: Cell, interval: Interval) -> bool:
-    """Whether a coverage interval meets the cell's band."""
-    return interval.within(*coverage_band(cell))
+def coverage_passes(cell: Cell, target: str, interval: Interval) -> bool:
+    """Whether the coverage interval of a target meets its band."""
+    return interval.within(*cell.band(target))
 
 
 def joint_passes(interval: Interval) -> bool:
@@ -622,20 +621,27 @@ def joint_passes(interval: Interval) -> bool:
     return interval.within(*JOINT_BAND)
 
 
-def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
+def gate_table(
+    rows: pd.DataFrame, cells: Mapping[str, Any] = CELLS, record: StudyRecord | None = None
+) -> pd.DataFrame:
     """Every declared gate on the property rows: one row per gate and property cell.
 
     Parameters
     ----------
     rows : pandas.DataFrame
         The property rows, with the side columns of the properties module.
+    cells : Mapping of str to Cell
+        The declared cells, of this study or of one that shares its gates.
+    record : StudyRecord or None
+        The study whose confidence level and bootstrap streams the gates read, ``None`` for this one.
 
     Returns
     -------
     pandas.DataFrame
         :data:`GATE_COLUMNS`. ``cell`` is the property cell the gate decides.
     """
-    level = STUDY.margins.confidence_level
+    record = STUDY if record is None else record
+    level = record.margins.confidence_level
     groups = dict(tuple(rows.groupby("cell", sort=False)))
     out: list[tuple[Any, ...]] = []
 
@@ -650,8 +656,8 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
     none = (math.nan, math.nan)
     for label, group in groups.items():
         name = str(label)
-        cell, target, reading = split_name(name)
-        role = role_of(cell, target, reading)
+        cell, target, reading = split_name(name, cells)
+        role = cell.role(target, reading)
         if role == "diagnostic":
             continue
         if target == JOINT:
@@ -665,14 +671,14 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
         elif target in cell.gated:
             value, interval = rate(name, "covered")
             ends = (interval.low, interval.high)
-            passed = coverage_passes(cell, interval)
+            passed = coverage_passes(cell, target, interval)
             if role == "control":
                 passed = not passed and interval.high < NOMINAL
-                add("control", name, value, ends, coverage_band(cell), passed)
+                add("control", name, value, ends, cell.band(target), passed)
                 continue
-            add("coverage", name, value, ends, coverage_band(cell), passed)
+            add("coverage", name, value, ends, cell.band(target), passed)
             psi, se = group["estimate"].to_numpy(float), group["std_error"].to_numpy(float)
-            ratio = near.rms_ratio_interval(psi, se, seed=stream_seed(STUDY, "rms_ratio", name))
+            ratio = near.rms_ratio_interval(psi, se, seed=stream_seed(record, "rms_ratio", name))
             passed = ratio.within(*SE_RATIO_BAND)
             ends = (ratio.low, ratio.high)
             add("se_ratio", name, near.rms_ratio(psi, se), ends, SE_RATIO_BAND, passed)
@@ -692,34 +698,35 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out, columns=list(GATE_COLUMNS))
 
 
-def _share(record: dict[str, Any], name: str, count: float, total: int) -> None:
+def share(record: dict[str, Any], name: str, count: float, total: int) -> None:
+    """Add a share and its binomial Monte Carlo error to a row of a table."""
     value = count / total if total else math.nan
     record[f"share_{name}"] = value
     record[f"se_{name}"] = math.sqrt(value * (1 - value) / total) if total else math.nan
 
 
-def attempt_table(rows: pd.DataFrame) -> pd.DataFrame:
+def attempt_table(rows: pd.DataFrame, cells: Mapping[str, Any] = CELLS) -> pd.DataFrame:
     """What each fit set's coverage leaves out, one row per fit set.
 
     ``share_<reason>`` is over the attempts, and each ``se_`` column is the binomial Monte Carlo error
     of its share.
     """
     out = []
-    for cell in CELLS.values():
+    for cell in cells.values():
         widest = max(cell.targets, key=cell.replicates)
         group = rows.loc[rows["cell"] == property_cell(cell.name, widest)]
         if group.empty:
             raise RuntimeError(f"no rows for {cell.name}")
         kept, attempts = len(group), int(group["fit_attempts"].sum())
         record: dict[str, Any] = {"cell": cell.name, "kept": kept, "attempts": attempts}
-        _share(record, "kept", kept, attempts)
+        share(record, "kept", kept, attempts)
         for reason in LOST:
-            _share(record, reason, int(group[f"lost_{reason}"].sum()), attempts)
+            share(record, reason, int(group[f"lost_{reason}"].sum()), attempts)
         out.append(record)
     return pd.DataFrame(out)
 
 
-def count_table(rows: pd.DataFrame) -> pd.DataFrame:
+def count_table(rows: pd.DataFrame, cells: Mapping[str, Any] = CELLS) -> pd.DataFrame:
     """What decides each target, and its coverage by that count.
 
     One row per coefficient or curve point, with the median of the deciding rows or clusters (units), the
@@ -729,9 +736,9 @@ def count_table(rows: pd.DataFrame) -> pd.DataFrame:
     """
     out = []
     groups = dict(tuple(rows.groupby("cell", sort=False)))
-    for cell in CELLS.values():
+    for cell in cells.values():
         for target in cell.targets:
-            for reading in READINGS:
+            for reading in [own for name, own in cell.pairs if name == target]:
                 group = groups[property_cell(cell.name, target, reading)]
                 size = len(group)
                 record: dict[str, Any] = {
@@ -739,21 +746,21 @@ def count_table(rows: pd.DataFrame) -> pd.DataFrame:
                     "median_units": float(group["units"].median()),
                     "median_rows": float(group["deciding_rows"].median()),
                 }  # fmt: skip
-                _share(record, "t_reference", int(group["reference_df"].notna().sum()), size)
+                share(record, "t_reference", int(group["reference_df"].notna().sum()), size)
                 if target == JOINT:
-                    _share(record, "rejected_05", int(group["rejected"].sum()), size)
-                    _share(record, "rejected_01", int((group["pvalue"] < 0.01).sum()), size)
+                    share(record, "rejected_05", int(group["rejected"].sum()), size)
+                    share(record, "rejected_01", int((group["pvalue"] < 0.01).sum()), size)
                 else:
-                    _share(record, "covered", int(group["covered"].sum()), size)
+                    share(record, "covered", int(group["covered"].sum()), size)
                     few = group["deciding_rows"] < ROW_FLOOR
                     for name, part in (("below", group[few]), ("from", group[~few])):
                         record[f"kept_{name}_floor"] = len(part)
-                        _share(
+                        share(
                             record, f"covered_{name}_floor", int(part["covered"].sum()), len(part)
                         )
                     gap = group[group["followers"] == 0]
                     record["kept_no_follower"] = len(gap)
-                    _share(record, "covered_no_follower", int(gap["covered"].sum()), len(gap))
+                    share(record, "covered_no_follower", int(gap["covered"].sum()), len(gap))
                 out.append(record)
     return pd.DataFrame(out)
 
@@ -872,6 +879,33 @@ def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, 
     return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
 
 
+def primary_row(
+    subject: str,
+    cell: Cell,
+    replicate: int,
+    estimand: str,
+    truth: float,
+    reading: Mapping[str, float],
+) -> dict[str, Any]:
+    """One replication row: the shipped reading of one estimand of a primary kept fit."""
+    return {
+        "implementation": subject,
+        "scenario": cell.name,
+        "replicate": replicate,
+        "n": cell.n,
+        "estimand": estimand,
+        "truth": truth,
+        "estimate": reading["estimate"],
+        "inference_estimate": reading["estimate"],
+        "std_error": reading["std_error"],
+        "ci_lower": reading["low"],
+        "ci_upper": reading["high"],
+        "inference_scale": "identity",
+        "covered": int(reading["low"] <= truth <= reading["high"]),
+        "initial_estimate": math.nan,
+    }
+
+
 def primary_rows(scenario: str, replicate: int) -> list[dict[str, Any]]:
     """The replication rows of one primary kept fit."""
     cell = CELLS[scenario]
@@ -880,24 +914,7 @@ def primary_rows(scenario: str, replicate: int) -> list[dict[str, Any]]:
     rows = []
     for name in SCENARIOS[scenario]:
         reading, truth = kept.readings[name, SHIPPED], truth_of(cell, name)
-        rows.append(
-            {
-                "implementation": SUBJECT,
-                "scenario": scenario,
-                "replicate": replicate,
-                "n": cell.n,
-                "estimand": name,
-                "truth": truth,
-                "estimate": reading["estimate"],
-                "inference_estimate": reading["estimate"],
-                "std_error": reading["std_error"],
-                "ci_lower": reading["low"],
-                "ci_upper": reading["high"],
-                "inference_scale": "identity",
-                "covered": int(reading["low"] <= truth <= reading["high"]),
-                "initial_estimate": math.nan,
-            }
-        )
+        rows.append(primary_row(SUBJECT, cell, replicate, name, truth, reading))
     return rows
 
 

@@ -195,7 +195,7 @@ def test_the_thin_projection_stride_reaches_every_family_layout_kind_and_gate() 
         out: set[tuple[str, object]] = set()
         for name in cells:
             cell, target, reading = thin_study.split_name(name)
-            role = thin_study.role_of(cell, target, reading)
+            role = cell.role(target, reading)
             gate = "joint" if target == thin_study.JOINT else "coefficient"
             out |= {
                 ("family", cell.law.family),
