@@ -42,7 +42,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cached_property
+from functools import cached_property, partial
 from typing import Any, NamedTuple, Protocol
 
 import numpy as np
@@ -87,6 +87,11 @@ __all__ = [
 #: outcome is.  It is read against the unit's own true-score variance and not against the fitted
 #: one, whose largest entry can itself be rounding error.
 ZERO_VARIANCE = 1e-10
+
+#: The singular value, relative to the largest, below which the scored rows have no direction.
+#: Rows without the direction leave about ``1e-15``.  One row in a million that has it, on terms at
+#: the limit of the rank check, leaves about ``1e-8``.
+_NO_ROW = 1e-11
 
 #: The largest share of an estimate's working variance that may lie in directions its data cannot
 #: show.  Such an estimate is shown without them, which costs at most 0.5% of its standard error.
@@ -426,13 +431,14 @@ class Unread(NamedTuple):
         The ``(p, k)`` factor :math:`R`.
     whole : ndarray
         The ``(p, m)`` factor :math:`W`.
-    rounding : float
-        The rounding error of a row of ``read``, relative to the length of the row of ``whole``.
+    rounding : float, default 0.0
+        The error of a solve behind a row of ``read``, relative to the length of the row of
+        ``whole``.
     """
 
     read: FloatArray
     whole: FloatArray
-    rounding: float
+    rounding: float = 0.0
 
     def loads(self, coefficients: FloatArray) -> BoolArray:
         """Whether each ``(m, p)`` combination loads on a direction by more than rounding error."""
@@ -957,12 +963,19 @@ def _block_rows(residuals: int, terms: int, size: int) -> int:
 
 
 def _solve(
-    pull: FloatArray, variance: FloatArray, metric: FloatArray
+    pull: FloatArray,
+    variance: FloatArray,
+    metric: FloatArray,
+    count: int,
+    triangle: Callable[[], FloatArray],
 ) -> tuple[_Solved, FloatArray, float]:
     """The basis of one set of equations, the directions no row sets, and their rounding error.
 
     The second value holds the directions as columns, orthonormal in ``metric``.  It has no
-    column where the equations have full rank.
+    column where the equations have full rank.  The sums over ``count`` rows in ``pull`` cannot tell
+    a direction without a row when the terms are nearly collinear, as those of a modifier far from
+    0 are.  So a direction that looks weak in them is read from ``triangle``, the triangular factor
+    of the scored rows themselves.
     """
     pull = _symmetric(pull)
     size = pull.shape[0]
@@ -974,12 +987,23 @@ def _solve(
     # In the basis where the metric is the identity, a direction with no pull is one that no
     # scored row reads, whatever the terms' scales are.
     basis = vectors[:, keep] / np.sqrt(values[keep]) / length[:, None]
-    strength, turned = np.linalg.eigh(_symmetric(basis.T @ pull @ basis))
-    top = float(strength[-1]) if strength.size else 0.0
-    # Terms that are nearly collinear, such as a modifier far from 0, leave a rounding error in
-    # the pull of a direction that no row reads.
+    inner = _symmetric(basis.T @ pull @ basis)
+    strength, turned = np.linalg.eigh(inner)
+    top = max(float(strength[-1]), 0.0) if strength.size else 0.0
     rounding = _rounding(size, float(values[-1] / values[keep][0])) if keep.any() else 0.0
-    read = strength > max(ZERO_VARIANCE, rounding) * max(top, 0.0)
+    empty = np.zeros((size, 0))
+    if strength.size and strength[0] <= max(ZERO_VARIANCE, count * rounding) * top:
+        _, singular, right = np.linalg.svd(triangle() / length)
+        rank = int(np.sum(singular > _NO_ROW * singular[0]))
+        directions = right[rank:].T / length[:, None]
+        # A direction without length in the metric moves no coefficient.
+        inside, sizes, mix = np.linalg.svd(basis.T @ metric @ directions)
+        held = int(np.sum(sizes > math.sqrt(ZERO_VARIANCE * float(values[-1]))))
+        empty = directions @ (mix[:held].T / sizes[:held])
+        others = inside[:, held:]
+        strength, turned = np.linalg.eigh(_symmetric(others.T @ inner @ others))
+        turned = others @ turned
+    read = strength > ZERO_VARIANCE * top
     if int(read.sum()) == size:
         back = np.linalg.cholesky(pull)
         white = np.linalg.inv(back)
@@ -987,7 +1011,24 @@ def _solve(
         white = (basis @ (turned[:, read] / np.sqrt(strength[read]))).T
         back = pull @ white.T
     solved = _Solved(white, back, _symmetric(white @ variance @ white.T))
-    return solved, np.asarray(basis @ turned[:, ~read], dtype=float), rounding
+    unread = np.hstack([empty, basis @ turned[:, ~read]])
+    return solved, np.asarray(unread, dtype=float), rounding
+
+
+def _scored_triangle(piece: ScorePiece, fold: int, step: int) -> FloatArray:
+    """The triangular factor of the designs of the rows that one fold of a piece scores.
+
+    It has the singular values of those rows without the rounding error of a sum of their squares.
+    """
+    n, _, terms = _shape(piece)
+    out = np.zeros((terms, terms))
+    for start in range(0, n, step):
+        rows = np.arange(start, min(start + step, n))
+        if piece.fold is not None:
+            rows = rows[piece.fold[rows] == fold]
+        scored = _take(piece.design, rows)[_take(piece.score, rows) != 0.0]
+        out = np.linalg.qr(np.vstack([out, scored]), mode="r")
+    return np.asarray(out, dtype=float)
 
 
 def _totals(
@@ -1019,7 +1060,9 @@ def _totals(
         metric = np.asarray(piece.metric, dtype=float)
     solved, unread = [], []
     for fold in range(folds):
-        one, missing, rounding = _solve(pull[fold], variance[fold], metric)
+        one, missing, rounding = _solve(
+            pull[fold], variance[fold], metric, n, partial(_scored_triangle, piece, fold, step)
+        )
         solved.append(one)
         unread.append((missing, rounding))
     return solved, unread, metric
@@ -1156,10 +1199,16 @@ def correct(
         solved: list[_Solved] = []
         if piece.solves:
             solved, missing, metric = _totals(piece, size)
+            # A fluctuation on the projection's own Gram matrix moves the coefficients along the
+            # directions themselves, and no solve adds an error.  The map must be a multiple of the
+            # identity, or it does not cancel the matrix.
+            scalar = piece.loading[0, 0] * np.eye(terms)
+            direct = np.array_equal(metric, jacobian) and np.array_equal(piece.loading, scalar)
             for directions, rounding in missing:
                 if directions.shape[1]:
+                    moved = piece.loading @ directions if direct else loading @ metric @ directions
                     whole = loading @ _root(metric)
-                    missed.append(Unread(loading @ metric @ directions, whole, rounding))
+                    missed.append(Unread(moved, whole, 0.0 if direct else rounding))
         place = np.arange(count) if piece.rows is None else np.asarray(piece.rows)
         own_codes = None if codes is None else codes[place]
         # The unit of the correction is the part of a cluster inside one block.
@@ -1375,9 +1424,8 @@ def empty_cells(
         inverse = np.linalg.inv(patterns)
     except np.linalg.LinAlgError:
         return ()
-    # Unit columns, so that the rounding error does not depend on the units of a term.
-    condition = float(np.linalg.cond(patterns / np.linalg.norm(patterns, axis=0)))
-    return (Unread(inverse[:, empty], inverse, _rounding(first.size, condition)),)
+    # The inverse solves each pattern to rounding error, whatever its condition number is.
+    return (Unread(inverse[:, empty], inverse),)
 
 
 #: The rows that :func:`constant_cells` reads first.  Most fits need no more.

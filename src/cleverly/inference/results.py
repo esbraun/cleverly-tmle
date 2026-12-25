@@ -2311,8 +2311,10 @@ def derived_bootstrap(
     return replace(
         summary,
         n_failed_refits=bootstrap.n_failed,
-        # An input's own withheld interval does not decide that of a given derived estimate.
-        diagnostic=withheld or any(item.diagnostic and not item.withheld for item in kept),
+        # An input's own withheld interval does not decide that of a given derived estimate, but
+        # its boundary node does.
+        diagnostic=withheld
+        or any(item.diagnostic and (item.boundary_node or not item.withheld) for item in kept),
         withheld=withheld,
         boundary_node=any(item.boundary_node for item in kept),
         below_floor=any(item.below_floor for item in kept) or unmeasured,

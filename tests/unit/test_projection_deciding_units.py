@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
+from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
@@ -350,9 +351,9 @@ def test_the_noise_of_a_numerical_gradient_is_no_loading() -> None:
 
 
 def test_a_design_that_rounding_can_hide_withholds() -> None:
-    """A singular design has no condition number, so its loadings excuse nothing."""
-    entry = Unread(np.array([[0.0], [1.0]]), np.eye(2), np.inf)
-    assert entry.loads(np.eye(2)).tolist() == [False, True]
+    """The error of a solve excuses a loading of at most 1e-4, however large it is."""
+    entry = Unread(np.array([[0.0], [5e-5], [2e-4]]), np.eye(3), np.inf)
+    assert entry.loads(np.eye(3)).tolist() == [False, False, True]
 
 
 NEAR = {"a scale of 1": (1.1, 1.1001), "pH": (7.40, 7.41), "years in thousands": (2.019, 2.020)}
@@ -390,6 +391,62 @@ def test_a_working_model_finds_the_empty_cell_of_a_modifier_far_from_zero(
 
     assert [mean(0.0, low), mean(1.0, low), mean(1.0, high)] == [True, True, True]
     assert not mean(0.0, high)
+
+
+@pytest.mark.parametrize("levels", [(36.6, 36.7), (7.40, 7.41), (120.0, 121.0), (2.019, 2.024)])
+@pytest.mark.parametrize("cross_fit", [False, True])
+def test_many_equal_rows_do_not_hide_an_empty_cell(
+    levels: tuple[float, float], cross_fit: bool
+) -> None:
+    """Rows of a cell that are alike add up their rounding error in the sums of squares."""
+    rows = 15_400
+    rng = np.random.default_rng(0)
+    level = np.repeat([0, 1], rows // 2)
+    a = np.where(level == 1, 1, np.arange(rows) % 2)
+    frame = pd.DataFrame({"V": np.array(levels)[level], "A": a})
+    frame["Y"] = a * (0.5 + 0.6 * level) + rng.normal(size=rows)
+    frame = frame.sort_values(["V", "A"], ignore_index=True)
+    # Forty untreated rows at the higher level fill the cell again.
+    for filled in (0, 40):
+        frame.loc[rows - filled : rows, "A"] = 0
+        result = TMLE(
+            msm=MSM.linear(modifiers=("V",)),
+            outcome_learner=LinearRegression(),
+            treatment_learner=DummyClassifier(),
+            q_bounds=(-12.0, 14.0),
+            random_state=0,
+            **({"n_folds": 2} if cross_fit else {"cross_fit": False}),
+        ).fit(frame, outcome="Y", treatment="A", covariates=["V"])[None]
+
+        def shown(arm: float, level: float, result: Any = result) -> bool:
+            slopes = np.array([1.0, arm, level, arm * level])
+            return bool(
+                result.contrast(
+                    lambda t: float(slopes @ t), list(result.estimates), gradient=lambda t: slopes
+                ).supplies_inference
+            )
+
+        assert shown(0.0, levels[0]) and shown(1.0, levels[0]) and shown(1.0, levels[1])
+        assert shown(0.0, levels[1]) is bool(filled)
+
+
+def test_an_interpolated_mean_reads_the_empty_cell_of_close_levels() -> None:
+    """The mean a fifth of the way to the empty cell has a fifth of its bias."""
+    gap = 1.0 / 8192.0
+    frame = draw(tuple(range(0, ROWS, 2)), treated=1).assign(W=0.0)
+    frame.loc[::4, "V"], frame.loc[::4, "A"] = 0.0, 0
+    frame["V"] = 1.0 + gap * frame["V"]
+    result = working_model(frame)
+
+    def shown(level: float) -> bool:
+        slopes = np.array([1.0, 0.0, level, 0.0])
+        return bool(
+            result.contrast(
+                lambda t: float(slopes @ t), list(result.estimates), gradient=lambda t: slopes
+            ).supplies_inference
+        )
+
+    assert shown(1.0) and not shown(1.0 + 0.2 * gap)
 
 
 def test_a_cell_that_one_stratum_leaves_empty_withholds_the_marginal_coefficient() -> None:
@@ -534,6 +591,13 @@ def test_the_bootstrap_of_a_withheld_coefficient_is_a_diagnostic_on_its_own() ->
     # The dense level's own effect does not take over the flag of its two withheld inputs.
     dense = result.contrast(lambda t: t[0] + t[1], names)
     assert dense.supplies_inference and not dense.bootstrap.diagnostic
+    # A reason of its own, such as a boundary node, stays.
+    node = {
+        name: replace(item, bootstrap=replace(item.bootstrap, boundary_node=name == ONE))
+        for name, item in result.estimates.items()
+    }
+    read = derived_bootstrap(node, result.bootstrap, names, sum, alpha=0.05, derived=dense)
+    assert read.diagnostic and not read.withheld
 
 
 def test_the_empty_cell_check_needs_a_saturated_basis() -> None:

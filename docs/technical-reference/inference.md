@@ -797,13 +797,24 @@ their intervals.
 An arm or regimen without a row among the rows that hold a feature leaves a cell empty. Nothing then
 shows how far the fitted mean of that cell is from the truth. That error is a bias, and it does not
 shrink as the sample grows, so no small share of it is let through. An estimate whose loading on such
-a cell is more than rounding error is withheld. The bound is 1e-8 of the size of the estimate's terms,
-plus the error of the solve at the condition number of the design.
+a cell is more than rounding error is withheld. The bound is 1e-8 of the size of the estimate's terms.
+In a longitudinal model the error of the solve is added, at the condition number of its Gram matrix and
+at most 1e-4.
+
+Two limits follow. First, a contrast takes its slopes by finite differences unless you give
+`gradient=`. When one coefficient is about 1,000 times another, or a modifier takes values near 0.001,
+those slopes can be less accurate than the bound. A contrast at a level that both arms hold is then
+withheld. Give `gradient=`, or read the point from `effect_curve()`, whose slopes are exact.
+
+Second, the joint test checks each tested coefficient and not every combination of them. On a design
+at the edge of the rank check, with terms whose sizes differ by about 1e8, a combination of
+coefficients that pass can still read the empty cell.
 
 For a modifier with two levels that is centred at its mean, the intercept reads both levels, and one
 empty cell withholds it. The curve at a level that both arms hold keeps its interval. A working model
 has an equation for each arm, so a direction that only the empty cell informs has no row, and the
-estimates that read it are withheld.
+estimates that read it are withheld. The directions are read from the designs of the rows themselves,
+so a modifier far from 0, such as a temperature, does not hide one.
 
 A projection of a contrast pools the two arms in one equation. Its empty cells are found
 on a saturated basis, which has one term for each pattern of the modifiers. The coefficients,
@@ -834,8 +845,8 @@ that no direction separates pull against each other, and count as any other cell
 continuous modifier too, where each row is a cell.
 
 An outcome counts as one with two values when no cell shows a lowest or a highest value other than
-those two. A score from 1 to 5 whose cells all span the scale is an example, and silent cells at 1
-are then withheld under every link.
+those two. A score from 1 to 5 whose other cells all span the scale is an example. Silent cells at 1
+that are separated, or that alone read some direction, are then withheld under every link.
 
 An outcome with more than two values, such as a count or a proportion, has a third case. It concerns
 the silent cells whose value is an end of the link's range: 0 under a log link, 0 or 1 under a logit

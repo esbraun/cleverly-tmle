@@ -206,7 +206,7 @@ def test_each_part_of_the_pull_is_needed(monkeypatch: pytest.MonkeyPatch) -> Non
     # The working variance of the sum in place of the sum of the pulls.
     case = _case("rows, weights, pull, spread")
     solve = module._solve
-    monkeypatch.setattr(module, "_solve", lambda b, v, m: solve(v, v, m))
+    monkeypatch.setattr(module, "_solve", lambda b, v, *rest: solve(v, v, *rest))
     assert _error(case) > 1e-3
 
 
@@ -256,7 +256,7 @@ def test_the_symmetric_root_depends_on_the_coding() -> None:
         half = power(v, 0.5)
         symmetric = half @ power(half @ fitted @ half, -0.5) @ half
         np.testing.assert_allclose(symmetric @ fitted @ symmetric.T, v, rtol=1e-8, atol=1e-8)
-        solved, *_ = module._solve(score.T @ pull, total, np.eye(3))
+        solved, *_ = module._solve(score.T @ pull, total, np.eye(3), ROWS, lambda: score)
         ours = module._unit_roots(
             (solved.white @ v @ solved.white.T)[None],
             (solved.white @ score[own].T @ pull[own] @ solved.white.T)[None],
@@ -503,6 +503,26 @@ def test_row_blocks_change_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
         np.testing.assert_allclose(
             split.design.deciding_dfs(np.eye(3)), whole.design.deciding_dfs(np.eye(3)), rtol=1e-12
         )
+
+
+def test_a_direction_without_a_row_is_read_from_the_rows_and_not_from_their_squares() -> None:
+    """A sum over many rows can give the empty cell of a modifier far from 0 some strength."""
+    low, high = 120.0, 121.0
+    cells = np.array([[1.0, a, v, a * v] for v in (low, high) for a in (0.0, 1.0)])
+    metric = cells.T @ cells / 2.0
+    rows, away = np.delete(cells, 2, axis=0), np.array([-low, low, 1.0, -1.0])
+    exact, dual = rows.T @ rows, np.linalg.solve(cells, np.eye(4)[2])
+    np.testing.assert_allclose(rows @ away, 0.0, atol=1e-12)
+    np.testing.assert_allclose(cells @ dual, np.eye(4)[2], atol=1e-8)
+    noise = 1e-7 * np.outer(cells[2], cells[2])
+    _, unread, _ = module._solve(exact + noise, exact, metric, 200_000, lambda: rows)
+    assert unread.shape == (4, 1)
+    np.testing.assert_allclose(rows @ unread, 0.0, atol=1e-9)
+    assert abs(float((cells[2] @ unread)[0])) == pytest.approx(np.sqrt(2.0), rel=1e-5)
+    # One row of the cell among them is a row, however little strength it adds.
+    held = np.vstack([rows, 1e-3 * cells[2]])
+    _, unread, _ = module._solve(held.T @ held, exact, metric, 200_000, lambda: held)
+    assert unread.shape == (4, 0)
 
 
 def test_a_piece_that_solves_nothing_has_no_pull() -> None:
