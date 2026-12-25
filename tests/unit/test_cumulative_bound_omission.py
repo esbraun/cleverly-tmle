@@ -14,6 +14,7 @@ from __future__ import annotations
 import ast
 import warnings
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -32,9 +33,12 @@ from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.msm import MSM
+from tests import discrete_law_longitudinal_mtp as long_law
+from tests import longitudinal_mtp as mtp
 from tests.discrete_law_hazard_time_varying import CellMeans, CellProbabilities
 from tests.unit import _tuned_sweep_kinds as tuned_sweep
 from tests.unit import test_longitudinal_learned_regimen as learned
+from tests.unit import test_longitudinal_mixed_node as long_tests
 from tests.unit.test_longitudinal_bounds import _fit as one_node
 from tests.unit.test_longitudinal_bounds import _law
 
@@ -455,6 +459,65 @@ def test_a_zero_that_the_learner_keeps_on_every_row_withholds() -> None:
     assert result[ALWAYS].bound_ratio == 0.0 and result[ALWAYS].inference == TRUNCATED
     assert np.isinf(result[ALWAYS].omitted_curve).any()
     assert result[NEVER].bound_ratio == 1.0
+
+
+def test_a_zero_after_the_event_is_not_read() -> None:
+    """A row whose event came first is at risk at no later node, so its 0 there counts nowhere."""
+    rng = np.random.default_rng(5)
+    n = 400
+    frame = pd.DataFrame({"W": rng.normal(size=n), "A1": rng.binomial(1, 0.5, n)})
+    frame["Y1"] = rng.binomial(1, 0.3, n).astype(float)
+    frame["A2"] = np.where(frame["Y1"] == 1.0, np.nan, rng.binomial(1, 0.5, n))
+    frame["Y2"] = np.maximum(frame["Y1"], rng.binomial(1, 0.3, n))
+    result = _quiet(
+        lambda: LTMLE(
+            {"always": (1, 1)},
+            outcome_learner=LogisticRegression(),
+            pseudo_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            simultaneous=False,
+        ).fit(
+            frame,
+            outcome=["Y1", "Y2"],
+            treatment=["A1", "A2"],
+            baseline=["W"],
+            time_varying=[[], []],
+        )
+    )
+    mechanism, data = result.repeats[0].mechanism, result.data
+    for event, read in ((1.0, False), (0.0, True)):
+        row = int(np.flatnonzero(frame["Y1"] == event)[0])
+        second = np.array(mechanism.treatment_observed[1])
+        second[row] = 0.0
+        blind = replace(mechanism, treatment_observed=(mechanism.treatment_observed[0], second))
+        assert blind.reads_a_zero(data) is read
+
+
+@pytest.mark.usefixtures("exact_grid_law")
+def test_a_zero_of_a_density_ratio_stays() -> None:
+    """A mixed node on the density route has no arm probability to put in place of a 0."""
+    result = _quiet(
+        lambda: LTMLE(
+            mtp.mixed_regimens(("natural", "dose up")),
+            reference="natural",
+            **long_tests.settings(
+                g_bounds=(0.01, 1.0),
+                outcome_learner=LogisticRegression(),
+                pseudo_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(max_iter=1000),
+                ratio="density",
+            ),
+        ).fit(long_law.mixed_wide_sample(900, 11), **long_tests.COLUMNS)
+    )
+    mechanism, data = result.repeats[0].mechanism, result.data
+    first = {label: np.array(value) for label, value in mechanism.treatment[0].items()}
+    for value in first.values():
+        value[0] = 0.0
+    blind = replace(mechanism, treatment=(first, *mechanism.treatment[1:]))
+    raw = np.ones((data.n, data.n_times))
+    raw[0] = 0.0
+    filled = blind.zero_filled(data, raw)
+    np.testing.assert_array_equal(filled, raw)
 
 
 def test_the_learners_run_again_only_when_a_row_reads_a_zero(
