@@ -7,6 +7,10 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands.
+
 This study measures the interval of an in-sample clustered point TMLE at 40 to 100 clusters on
 the normal reference, with effective cluster counts and the arm leverage correction. The current
 fit can use a Student $t$ reference even with 40 or more clusters, and the study reports those

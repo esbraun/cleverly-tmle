@@ -13719,7 +13719,8 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
         memory available when the fit starts
         (:func:`~cleverly.utils.memory.available_memory`), and checks nothing where the platform
         does not report it.  The prediction counts the arrays the estimator holds, measured with
-        ``GLM`` learners; another learner's own working memory is not counted.  The budget
+        ``GLM`` learners; another learner's own working memory is not counted, nor is the import
+        of the dataframe libraries by a process's first rule or policy, about 20 MB.  The budget
         changes no reported number.
     keep_learners : bool
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
@@ -13972,7 +13973,8 @@ class SequentialIPW(_Baseline):  # numpydoc ignore=PR01,PR02
         memory available when the fit starts
         (:func:`~cleverly.utils.memory.available_memory`), and checks nothing where the platform
         does not report it.  The prediction counts the arrays the estimator holds, measured with
-        ``GLM`` learners; another learner's own working memory is not counted.  The budget
+        ``GLM`` learners; another learner's own working memory is not counted, nor is the import
+        of the dataframe libraries by a process's first rule or policy, about 20 MB.  The budget
         changes no reported number.
     keep_learners : bool
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as

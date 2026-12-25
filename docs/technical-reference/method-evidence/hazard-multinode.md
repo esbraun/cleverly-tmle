@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands.
+
 This study validates longitudinal TMLE with `survival_model="hazard"` when a binary treatment is
 decided again at every node. The slots of the walk are full treatment paths: a regimen
 contributes each path it can follow, a policy node enumerates both arms with its own

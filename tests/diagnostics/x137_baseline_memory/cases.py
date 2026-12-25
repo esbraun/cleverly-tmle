@@ -5,8 +5,9 @@ has five nodes with a binary treatment and a retention indicator each, ``width``
 columns, one Gaussian and one binary covariate at every later node, and a binary end-of-study
 outcome. Two static regimens are fitted with GLM learners.
 
-:data:`FIT` cells set the constants. :data:`CHECK` cells set none: they test the prediction between and beside the fitted settings, and with scikit-learn's
-logistic and linear learners.
+:data:`FIT` cells set the constants, one setting of them with scikit-learn's logistic and linear
+learners, whose copies the trace does not see. :data:`CHECK` cells set none: they test the
+prediction between and beside the fitted settings, with both kinds of learner.
 """
 
 from __future__ import annotations
@@ -46,7 +47,11 @@ class Cell:
     levels : int
         Treatment levels at every node.
     policy : bool
-        Whether both regimens are stochastic policies.
+        Whether every regimen is a stochastic policy.
+    policy_nodes : int
+        The first nodes that hold the policy, with level 1 after them; 0 for every node.
+    rule : bool
+        Whether every regimen is a deterministic rule of the first baseline column at every node.
     interactions : int
         The interaction order of every GLM but the retention models, whose few drop-outs would
         separate on that many columns.
@@ -79,6 +84,8 @@ class Cell:
     causes: int = 1
     levels: int = 2
     policy: bool = False
+    policy_nodes: int = 0
+    rule: bool = False
     interactions: int = 1
     clusters: int = 0
     bootstrap: int = 0
@@ -127,6 +134,22 @@ _FIT: dict[str, dict[str, Any]] = {
     "n10p4": {"n": 10_000, "width": 20, "levels": 4, "policy": True},
     "n60p2T2": {"n": 60_000, "nodes": 2, "policy": True},
     "n60p2T2m0": {"n": 60_000, "nodes": 2, "policy": True, "n_multiplier": 0},
+    "n60p2T2one": {"n": 60_000, "nodes": 2, "policy": True, "policy_nodes": 1},
+    "n60p2T2onem0": {
+        "n": 60_000,
+        "nodes": 2,
+        "policy": True,
+        "policy_nodes": 1,
+        "n_multiplier": 0,
+    },
+    "sk-n60p2T3one": {
+        "n": 60_000,
+        "nodes": 3,
+        "policy": True,
+        "policy_nodes": 1,
+        "learner": "sklearn",
+    },
+    "n5ruleb8j4": {"n": 5_000, "width": 20, "rule": True, "bootstrap": 8, "jobs": 4},
     "n5p2b4j2": {"n": 5_000, "width": 20, "policy": True, "bootstrap": 4, "jobs": 2},
     "p4h3b4j2": {
         "width": 20,
@@ -174,6 +197,39 @@ _CHECK: dict[str, dict[str, Any]] = {
     "n5p3r4": {"n": 5_000, "width": 20, "levels": 3, "policy": True, "regimens": 4},
     "n10p2m0": {"n": 10_000, "width": 20, "policy": True, "n_multiplier": 0},
     "n30p4T3": {"n": 30_000, "nodes": 3, "levels": 4, "policy": True},
+    "n30p2i2T2one": {
+        "n": 30_000,
+        "width": 20,
+        "nodes": 2,
+        "policy": True,
+        "policy_nodes": 1,
+        "interactions": 2,
+    },
+    "sk-n60p2T2one": {
+        "n": 60_000,
+        "nodes": 2,
+        "policy": True,
+        "policy_nodes": 1,
+        "learner": "sklearn",
+    },
+    "sk-n40p2T3one": {
+        "n": 40_000,
+        "nodes": 3,
+        "policy": True,
+        "policy_nodes": 1,
+        "learner": "sklearn",
+    },
+    "sk-n60p3T4one": {
+        "n": 60_000,
+        "width": 50,
+        "nodes": 4,
+        "levels": 3,
+        "policy": True,
+        "policy_nodes": 1,
+        "learner": "sklearn",
+    },
+    "n5ruleb2j2": {"n": 5_000, "width": 20, "rule": True, "bootstrap": 2, "jobs": 2},
+    "n5p2b8j4": {"n": 5_000, "width": 20, "policy": True, "bootstrap": 8, "jobs": 4},
     "sk-n60T3": {"n": 60_000, "nodes": 3, "learner": "sklearn"},
     "sk-n30p2T2": {"n": 30_000, "nodes": 2, "policy": True, "learner": "sklearn"},
     "sk-n60p2T2": {"n": 60_000, "nodes": 2, "policy": True, "learner": "sklearn"},
@@ -425,11 +481,29 @@ def _policy(shift: float, levels: int) -> Any:
     return Stochastic(density, name=f"shift {shift:g}", density_kind="known")
 
 
-def _regimens(cell: Cell) -> dict[str, Any]:
+def _rule(cut: float) -> Any:
+    """A rule that treats where the first baseline column is above ``cut``."""
+
+    def assign(history: pd.DataFrame) -> np.ndarray:
+        return np.asarray(history["w0"].to_numpy() > cut, dtype=float)
+
+    return assign
+
+
+def _regimens(cell: Cell) -> Any:
     if cell.policy:
+        held = cell.policy_nodes or cell.nodes
         return {
-            f"policy{k}": [_policy(0.5 * k, cell.levels)] * cell.nodes for k in range(cell.regimens)
+            f"policy{k}": [_policy(0.5 * k, cell.levels)] * held + [1.0] * (cell.nodes - held)
+            for k in range(cell.regimens)
         }
+    if cell.rule:
+        from cleverly.longitudinal import DynamicRegimen
+
+        return [
+            DynamicRegimen(f"rule{k}", [_rule(0.2 * k)] * cell.nodes, rule_kind="known")
+            for k in range(cell.regimens)
+        ]
     # Never, always, then one switch after node 1, 2, ... from each of them.
     return {
         f"path{k}": [float((k + (k > 1 and t >= k // 2)) % 2) for t in range(cell.nodes)]

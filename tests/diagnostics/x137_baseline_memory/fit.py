@@ -14,8 +14,8 @@ Only the :data:`.cases.FIT` cells set a number:
   contributes most.
 - ``BOOTSTRAP_SHARE``: the least multiple of 0.05 of a replicate's largest phase that, beside the
   kept records, covers the traced peak of the bootstrap in this process.
-- ``WORKER_SHARE``: the least multiple of 0.05 of a replicate's largest phase that a busy worker
-  holds, beside the idle baselines and ``POLICY_WORKER_BYTES``, on the records with workers.
+- ``WORKER_SHARE``: the least multiple of 0.05, from 1 up, of a replicate's largest phase that a busy worker
+  holds, beside the idle baselines and ``BUSY_WORKER_BYTES``, on the records with workers.
 
 ``FACTOR`` is the largest prediction over a resident peak of at least :data:`GATE` bytes, over
 every cell, rounded up to a quarter.
@@ -71,7 +71,8 @@ def readings(
     """Each peak of one estimator's phase: the cell, the phase's terms, the bytes.
 
     The bytes are the traced peak, or on the cell's largest phase the resident peak over
-    :data:`~cleverly.longitudinal._baseline_memory.BASELINE_MARGIN` where that is more.
+    :data:`~cleverly.longitudinal._baseline_memory.BASELINE_MARGIN` where that is more, less the
+    terms that take no constant (:data:`~cleverly.longitudinal._baseline_memory.COUNTED`).
     """
     rows = list(rows)
     resident = {
@@ -84,7 +85,9 @@ def readings(
             peak = float(phases[phase])
             if phase == max(phases, key=lambda name: phases[name]):
                 peak = max(peak, resident.get(record["cell"], 0.0))
-            out.append((record["cell"], guard.phase_terms(c, phase), peak))
+            terms = guard.phase_terms(c, phase)
+            peak -= sum(terms.pop(name, 0.0) for name in guard.COUNTED)
+            out.append((record["cell"], terms, peak))
     return out
 
 
@@ -138,16 +141,16 @@ def bootstrap_share(rows: Iterable[dict[str, Any]]) -> float:
 
 
 def worker_share(rows: Iterable[dict[str, Any]]) -> float:
-    """The share of a replicate's largest phase that covers each busy worker."""
-    share = 0.0
+    """The share of a replicate's largest phase that covers each busy worker, at least a whole one:
+    a worker runs a whole replicate, and the prediction puts no margin on the workers."""
+    share = 1.0
     for record in rows:
         c = counts(record)
         started = guard.started_workers(c)
         if record["children"] and started > 1:
             above = record["children"] - started * WORKER_BYTES - HELPER_BYTES
             each = above / min(started, c.bootstrap)
-            each -= guard.POLICY_WORKER_BYTES if c.policies else 0
-            share = max(share, each / guard.replicate_bytes(c))
+            share = max(share, (each - guard.BUSY_WORKER_BYTES) / guard.replicate_bytes(c))
     return _up(share)
 
 

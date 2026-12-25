@@ -6,7 +6,8 @@ and every committed withheld row sits in a reported diagnostic cell, so the resu
 [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-It also predates X151's F5 and F18, the smaller sparse-arm leverage correction and the calibrated
+
+The run also predates X151's F5 and F18, the smaller sparse-arm leverage correction and the calibrated
 variance propensity: a paired probe of 20 draws of both versions moves the primary standard errors
 by factors of 0.998 to 1.018, a paired probe of 4 or 20 draws moves the mean standard error of
 each property cell by factors of 0.946 to 1.045, and no passing verdict turns red when the

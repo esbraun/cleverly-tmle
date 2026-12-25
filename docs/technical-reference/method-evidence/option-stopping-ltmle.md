@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands.
+
 This study validates the interval of `LTMLE` under `stopping="scaled_var"` and
 `stopping="sample_size"` on two walks: the per-node Newton fluctuation of an end-of-study
 outcome, and the one-step hazard walk of a survival outcome. The

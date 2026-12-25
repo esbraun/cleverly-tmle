@@ -1,5 +1,11 @@
 # The clustered interval floor of stacked cross-fitted TMLE
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study sets the clustered interval floor of stacked cross-fitted `TMLE`: the smallest
 positive-mass cluster count from which its ATE interval on $t_{J-2}$ carries no experimental
 label ([few clusters](../inference.md#few-clusters)). It re-measures the family that

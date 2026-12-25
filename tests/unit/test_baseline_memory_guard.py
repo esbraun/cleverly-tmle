@@ -392,19 +392,11 @@ def test_the_workers_count_every_process_and_a_replicate_for_each_busy_one() -> 
     assert guard.worker_bytes(base) == 0.0
     assert "bootstrap" in guard.baseline_prediction(base).phases
     four = dataclasses.replace(base, jobs=4)
-    share = guard.WORKER_SHARE * guard.replicate_bytes(base)
+    share = guard.WORKER_SHARE * guard.replicate_bytes(base) + guard.BUSY_WORKER_BYTES
     assert guard.worker_bytes(four) == 4 * WORKER_BYTES + HELPER_BYTES + 4 * share
     # loky starts every process; at most one is busy per replicate.
     assert guard.worker_bytes(dataclasses.replace(four, bootstrap=2)) == (
         4 * WORKER_BYTES + HELPER_BYTES + 2 * share
-    )
-    # A policy's history frame imports the dataframe libraries in each busy worker.
-    policy = dataclasses.replace(four, policies=four.regimens * four.n_times)
-    assert guard.worker_bytes(policy) == pytest.approx(
-        4 * WORKER_BYTES
-        + HELPER_BYTES
-        + 4 * guard.POLICY_WORKER_BYTES
-        + 4 * guard.WORKER_SHARE * guard.replicate_bytes(policy)
     )
     # Without a bootstrap nothing runs in a worker.
     assert guard.worker_bytes(dataclasses.replace(four, bootstrap=0)) == 0.0

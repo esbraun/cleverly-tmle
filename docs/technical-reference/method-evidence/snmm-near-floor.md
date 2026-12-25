@@ -8,6 +8,12 @@ Their coverage near 0.89 is that of the earlier normal reference. The [study of 
 clusters](snmm-clustered-thin.md) measures the shipped interval. Every gated cell is unclustered, so
 the result stands.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions give the
+same estimates and standard errors within 1e-13, and the same coverage indicators. The interval
+limits move by up to 5e-5 relative, because the count of rows behind the Student $t$ degrees of
+freedom reads rounding noise in both versions. The result stands.
+
 This study checks the 95% intervals of {class}`~cleverly.longitudinal.StructuralNestedMean` where a
 coefficient rests on a few rows. The first-order variance is too small there, because each row pulls
 the fit toward itself. The reported curves carry

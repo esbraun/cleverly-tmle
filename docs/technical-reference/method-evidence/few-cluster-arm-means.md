@@ -1,5 +1,12 @@
 # The clustered interval floor of the arm means
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Its fits have fewer than 4,096 rows,
+where the new `GLM` solves the same equations on one block, so a logistic fit is bit-identical and a
+linear one moves by rounding. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study sets the clustered interval floors of the two arm means of each point floor family and
 of in-sample `LTMLE`: `ey1` and `ey0` of a point fit, and `ey_regimen[always]` and
 `ey_regimen[never]` of an `LTMLE` fit on its measured design. A floor is the smallest

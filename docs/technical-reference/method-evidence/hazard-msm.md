@@ -1,5 +1,11 @@
 # Working model over the hazard curve, one-step targeting
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates longitudinal TMLE with `msm=`, `survival_model="hazard"` and
 `targeting="one_step"` on a held design. The fit projects the risk curve of each static arm onto a
 working model and targets the coefficient scores of every cause together. The subsection "A

@@ -183,19 +183,21 @@ A fit runs its phases one after another, so its peak is the largest of them.
 | the simultaneous band | the multiplier buffer, with every cell's records |
 | the bootstrap | a replicate's largest phase, with every cell's records |
 
-Each phase is a sum of array sizes times fitted constants, and the prediction is 1.35 times the
+Each phase is a sum of array sizes times fitted constants, except the second design of a policy node
+in g-computation, which counts at its own size, and the prediction is 1.35 times the
 largest phase. A bootstrap with `n_jobs` above 1 adds every started worker process and one replicate
-per busy worker, and the import of the dataframe libraries in each busy worker of a policy fit.
+per busy worker, with 32 MiB for what the worker holds at any size, such as the dataframe libraries
+that a rule or a policy imports.
 `src/cleverly/longitudinal/_baseline_memory.py` holds the terms and the constants.
 
 The band is counted unless the fit can build none: with one estimate, or where the estimate reads
 a learner other than a `GLM`. A model whose target takes one value fits no learner, so a retention
 model at a node where nobody leaves keeps the band.
 
-The constants were fitted to 179 runs of fits with `GLM` learners and checked on 187 runs of other
+The constants were fitted to 200 runs, all but six of them with `GLM` learners, and checked on 221 runs of other
 fits (`tests/diagnostics/x137_baseline_memory/`, records in `records.jsonl`). Each run is a fresh
 process that records the traced allocations of each phase, or the resident set with its workers. The
-prediction reads 1.00 to 1.71 times the resident peaks of the fitted runs and 1.02 to 1.70 times
+prediction reads 1.00 to 1.75 times the resident peaks of the fitted runs and 1.02 to 1.75 times
 those of the checked ones. `tests/unit/test_baseline_memory_guard.py` recomputes the constants and
 the bounds from the records.
 
@@ -207,7 +209,7 @@ covariate that `ParametricGFormula` models counts one history column per class b
 
 No run had a continuous treatment. The guard counts the density ratio of such a node at the size
 the density itself predicts, and says that it was not measured. It does not count the density of a
-node whose treatment is a vector with a dose. The first fit of a policy in a process imports each
+node whose treatment is a vector with a dose. The first fit of a rule or a policy in a process imports each
 installed dataframe library, about 20 MB, which the guard leaves to the process. Nor does it count a learner's own working memory
 beyond its design and predictions, or the learners that `keep_learners=True` keeps.
 

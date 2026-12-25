@@ -17,8 +17,7 @@ measured constant (:data:`CONSTANTS`). The prediction is :data:`BASELINE_MARGIN`
 largest phase. At ``n_jobs > 1`` the bootstrap runs in loky processes
 (:func:`worker_bytes`): every started one an idle baseline
 (:data:`~cleverly.estimators._memory.WORKER_BYTES`, with ``HELPER_BYTES`` once), and each busy one
-:data:`WORKER_SHARE` times a replicate's largest phase, with :data:`POLICY_WORKER_BYTES` more
-where a regimen has a policy.
+:data:`WORKER_SHARE` times a replicate's largest phase and :data:`BUSY_WORKER_BYTES`.
 
 The constants were fitted by ``tests/diagnostics/x137_baseline_memory/fit.py`` from the records in
 ``tests/diagnostics/x137_baseline_memory/records.jsonl``, fitted with GLM learners. Another
@@ -45,8 +44,8 @@ __all__ = [
     "BASELINE_FACTOR",
     "BASELINE_MARGIN",
     "BASELINE_RANGE",
+    "BUSY_WORKER_BYTES",
     "CONSTANTS",
-    "POLICY_WORKER_BYTES",
     "WORKER_SHARE",
     "BaselineCounts",
     "BaselinePrediction",
@@ -471,8 +470,8 @@ def phase_terms(counts: BaselineCounts, phase: str) -> dict[str, float]:
     and its information; ``models`` one vector per fitted model; ``density`` a continuous node's
     density ratio fit, and in the later phases what it keeps; ``band`` the multiplier buffer
     (:func:`cleverly.estimators._memory.band_bytes`) over the rows or the clusters;
-    ``arm_design`` and ``arm_buffers`` a second design and its blocks, which a g-computation
-    policy node predicts at, one level at a time, beside the observed one; the rest as
+    ``arm_design`` the second design that a g-computation policy node predicts at, one level at a
+    time, beside the observed one; the rest as
     :func:`_resident_terms`, :func:`_record_terms` and :func:`_simulation_terms`.
 
     Parameters
@@ -499,7 +498,7 @@ def phase_terms(counts: BaselineCounts, phase: str) -> dict[str, float]:
     if phase == "cells":
         terms.update({**design, "buffers": _buffer_bytes(c), **_record_terms(c)})
         if c.arms:
-            terms["arm_design"], terms["arm_buffers"] = design["design"], _buffer_bytes(c)
+            terms["arm_design"] = design["design"]
         return {**terms, "copies": _copies(c)} if c.n_draws else terms
     if phase == "band":
         rows = c.clusters or c.n
@@ -508,6 +507,11 @@ def phase_terms(counts: BaselineCounts, phase: str) -> dict[str, float]:
         return {**terms, **kept, **_record_terms(c), "band": band}
     raise ValueError(f"{phase!r} is not a phase of a baseline fit")
 
+
+#: The terms that count once, at their own bytes, and take no constant: no fit cell has a dose, and
+#: the program would trade a policy node's design against the policies' densities, which number
+#: more in a fit with a policy at every node than in one with a policy at a single node.
+COUNTED = ("density", "arm_design")
 
 #: The phases of a fit without a bootstrap, by estimator.
 PHASES: dict[str, tuple[str, ...]] = {
@@ -522,15 +526,22 @@ PHASES: dict[str, tuple[str, ...]] = {
 CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
     "gcomp": {
         "models": {
-            "fixed": 1446054.55,
-            "panel": 1.92,
-            "rows": 4.39,
-            "mechanism": 1.14,
-            "policies": 2.22,
-            "design": 0.09,
+            "fixed": 1477407.28,
+            "panel": 1.82,
+            "rows": 4.83,
+            "mechanism": 1.12,
+            "policies": 2.19,
+            "design": 0.21,
             "buffers": 4.08,
         },
-        "cells": {"panel": 3.51, "policies": 11.12, "models": 2.42, "buffers": 3.53, "steps": 2.47},
+        "cells": {
+            "panel": 3.57,
+            "policies": 9.31,
+            "models": 2.44,
+            "buffers": 3.53,
+            "steps": 2.22,
+            "arms": 0.18,
+        },
         "band": {
             "fixed": 1062605.17,
             "panel": 0.25,
@@ -544,21 +555,21 @@ CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
     },
     "ipw": {
         "models": {
-            "fixed": 1352914.26,
-            "panel": 1.94,
-            "rows": 5.27,
-            "mechanism": 1.12,
-            "policies": 2.22,
-            "design": 0.07,
+            "fixed": 1379162.71,
+            "panel": 1.84,
+            "rows": 5.7,
+            "mechanism": 1.1,
+            "policies": 2.19,
+            "design": 0.17,
             "buffers": 4.18,
         },
         "cells": {
-            "fixed": 475298.01,
-            "panel": 2.08,
-            "mechanism": 2.7,
-            "policies": 2.25,
-            "buffers": 2.02,
-            "steps": 3.92,
+            "fixed": 5171367.47,
+            "mechanism": 0.7,
+            "policies": 2.0,
+            "design": 2.14,
+            "buffers": 2.6,
+            "steps": 7.42,
         },
         "band": {
             "fixed": 1817115.75,
@@ -657,19 +668,20 @@ BASELINE_RANGE: dict[str, dict[str, tuple[int, int]]] = {
 BOOTSTRAP_SHARE = 0.95
 
 #: The share of a replicate's largest phase that a busy bootstrap worker holds.
-WORKER_SHARE = 0.95
+WORKER_SHARE = 1.0
 
-#: What a busy worker's first policy adds: the import of the installed dataframe libraries that the
-#: policy's history frame checks for (20 MiB resident for polars, measured in a fresh process, and
-#: rounded up). This process pays it before the guard reads the memory available.
-POLICY_WORKER_BYTES = 25165824
+#: What a busy worker holds whatever the size of its replicate, most of it the import of the
+#: installed dataframe libraries that the history frame of a policy or a rule checks for. A worker
+#: under a rule or a policy held 28 to 32 MiB more than one under static regimens. This process
+#: pays the import before the guard reads the memory available.
+BUSY_WORKER_BYTES = 33554432
 
 #: The margin on the largest phase, the longitudinal guards' own.
 BASELINE_MARGIN = 1.35
 
 #: How far the prediction exceeded a resident peak of at least 64 MiB, at most over every cell,
 #: rounded up to a quarter. The refusal states it.
-BASELINE_FACTOR = 1.75
+BASELINE_FACTOR = 2.0
 
 
 @dataclass(frozen=True)
@@ -701,9 +713,9 @@ class BaselinePrediction:
 
 
 def _phase(terms: Mapping[str, float], constants: Mapping[str, float]) -> float:
-    """The phase's bytes. No fit cell has a dose, so ``density``, already in bytes, counts once."""
+    """The phase's bytes: the fitted terms, and those of :data:`COUNTED`."""
     fitted = sum(constants.get(name, 0.0) * value for name, value in terms.items())
-    return fitted + terms.get("density", 0.0)
+    return fitted + sum(terms.get(name, 0.0) for name in COUNTED)
 
 
 def _records(counts: BaselineCounts) -> float:
@@ -754,8 +766,7 @@ def started_workers(counts: BaselineCounts) -> int:
 
 def worker_bytes(counts: BaselineCounts) -> float:
     """The bootstrap workers' bytes: every started process's idle baseline and the helpers, and
-    :data:`WORKER_SHARE` times a replicate for each busy one, with :data:`POLICY_WORKER_BYTES`
-    where a regimen has a policy.
+    :data:`WORKER_SHARE` times a replicate and :data:`BUSY_WORKER_BYTES` for each busy one.
 
     Parameters
     ----------
@@ -771,7 +782,7 @@ def worker_bytes(counts: BaselineCounts) -> float:
     if started <= 1:
         return 0.0
     busy = min(started, counts.bootstrap)
-    each = WORKER_SHARE * replicate_bytes(counts) + (POLICY_WORKER_BYTES if counts.policies else 0)
+    each = WORKER_SHARE * replicate_bytes(counts) + BUSY_WORKER_BYTES
     return started * WORKER_BYTES + HELPER_BYTES + busy * each
 
 
