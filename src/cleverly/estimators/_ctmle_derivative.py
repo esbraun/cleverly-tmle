@@ -30,6 +30,8 @@ from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..fluctuation._score import StopContext
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.submodel import Submodel, derivative_columns
+from ..utils.bounds import OutcomeFloor
+from ._outcome_floor import floor_source
 from .targeting import TargetingSpec, build_submodel, solve_submodel
 
 if TYPE_CHECKING:
@@ -136,6 +138,7 @@ def derivative_update(
     observed: BoolArray,
     weights: FloatArray,
     spec: TargetingSpec,
+    floor: OutcomeFloor,
     stop: StopContext | None = None,
 ) -> DerivativeUpdate:
     """Fit the C-TMLE0 fluctuation of the clever covariates and their derivatives.
@@ -160,6 +163,8 @@ def derivative_update(
         The observation weights, normalized to mean one.
     spec : TargetingSpec
         The targeting settings of the fit.
+    floor : OutcomeFloor
+        The outcome floor of the fit, resolved from the initial fit's own rows.
     stop : StopContext or None
         The units and the outcome range a declared ``spec.stopping`` computes its threshold
         from, for every row. ``None`` under ``stopping="relative"``.
@@ -206,7 +211,7 @@ def derivative_update(
             )
     submodel, scale = derivative_columns(base, ratio, a, mask)
     fluctuation = solve_submodel(
-        scaled, initial, submodel, weights, mask, spec, warn=False, stop=stop
+        scaled, initial, submodel, weights, mask, spec, floor=floor, warn=False, stop=stop
     )
     k = len(base.levels)
     if not fluctuation.converged:
@@ -303,5 +308,8 @@ def fitted_update(
         data.observed,
         data.weights,
         spec,
+        floor_source(
+            data, nuisance, "mean", spec.alpha, intermediate_value=intermediate_value
+        ).at(),
         stop,
     )

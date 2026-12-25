@@ -829,6 +829,10 @@ class NuisanceEstimates:
     #: must continue from that selected state, while ``outcome`` remains the genuine
     #: initial learner fit used by nuisance diagnostics.
     targeting_outcome: InitialFit | None = None
+    #: The initial fit that sets the outcome floor when :attr:`outcome` is itself a targeted
+    #: fit, on the local copy that ``CTMLE`` hands to its reported solve.  That solve then
+    #: keeps the floor of the search and does not clip its start.  ``None`` everywhere else.
+    floor_outcome: InitialFit | None = None
     #: The partner mechanism ``g+`` of a C-TMLE0 fit (``CTMLE(strategy="derivative")``),
     #: untruncated and out of fold when cross-fitted, or ``None`` for every other fit.
     #: Stored because the derivative columns are rebuilt from it at the bounds of a

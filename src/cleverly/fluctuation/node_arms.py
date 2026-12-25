@@ -34,7 +34,7 @@ from typing import Any, Literal, Protocol
 import numpy as np
 
 from .._typing import FloatArray, IntArray
-from ..utils.bounds import expit, logit, shrink_probabilities
+from ..utils.bounds import bound, expit, logit
 
 __all__ = [
     "TILE_BYTES",
@@ -227,10 +227,13 @@ class NodeArms(_Lazy):
         """The same arms on a row subset (positions or a mask): a pending operation."""
         return NodeArms(self.codes, self.source, self._restricted_rows(index), self.n_space)
 
-    def shrink(self, alpha: float) -> NodeArms:
-        """Pull every value into ``[1 - alpha, alpha]``, as ``InitialFit.shrunk`` does."""
+    def shrink(self, lower: float, upper: float) -> NodeArms:
+        """Pull every value into ``[lower, upper]``, as ``InitialFit.started`` does."""
         return NodeArms(
-            self.codes, _Step(self.source, "shrink", None, None, alpha), self.rows, self.n_space
+            self.codes,
+            _Step(self.source, "shrink", None, None, (lower, upper)),
+            self.rows,
+            self.n_space,
         )
 
     def stepped(
@@ -452,7 +455,7 @@ class _Step:
     kind: str
     covariates: Any
     epsilon: FloatArray | None
-    alpha: float | None
+    pair: tuple[float, float] | None
 
     def read(self, rows: IntArray) -> FloatArray:
         # Walk to the stored values without recursion: one-step targeting can take
@@ -466,8 +469,8 @@ class _Step:
         covariates: dict[int, FloatArray] = {}
         for step in reversed(chain):
             if step.kind == "shrink":
-                assert step.alpha is not None
-                values = shrink_probabilities(values, step.alpha)
+                assert step.pair is not None
+                values = bound(values, *step.pair)
                 continue
             key = id(step.covariates)
             if key not in covariates:

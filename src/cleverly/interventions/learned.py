@@ -997,7 +997,7 @@ def learned_rule_treat(
     fit_inner: InnerFit,
     g_bounds: tuple[float, float],
     seed: int,
-    alpha: float | None = None,
+    alpha: float | str | None = None,
 ) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None]:
     """Return the rule of every row of a learned-rule fit, its margin, and every fold's rule.
 
@@ -1029,7 +1029,7 @@ def learned_rule_treat(
         The fit's truncation bounds of the treatment mechanism.
     seed : int
         The split's seed.
-    alpha : float or None
+    alpha : float, "auto" or None
         The fit's outcome shrinkage, which ``loss="ep"`` reads for its debiasing offset.
 
     Returns

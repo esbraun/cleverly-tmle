@@ -32,6 +32,7 @@ from .._refusal import Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray, FluctuationKind, IntArray
 from ..exceptions import CapabilityError, MethodConfigurationError
 from ..inference.delta import reference_quantile
+from ..utils.bounds import expit, logit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..inference.influence import ParameterEstimate
@@ -182,6 +183,91 @@ def quasi_loglik(y: FloatArray, p: FloatArray, weights: FloatArray) -> float:
     """Weighted binomial quasi-log-likelihood, valid for ``y`` in ``[0, 1]``."""
     q = np.clip(p, 1e-15, 1.0 - 1e-15)
     return float(np.sum(weights * (y * np.log(q) + (1.0 - y) * np.log(1.0 - q))))
+
+
+def _root_step(
+    x: FloatArray, y: FloatArray, w: FloatArray, eta: FloatArray
+) -> tuple[FloatArray, bool] | None:
+    """The Newton step in the linear predictor at ``eta``, and whether it certifies a root."""
+    p, q = expit(eta), expit(-eta)
+    # ``q`` rather than ``1 - p``, which rounds to zero for a prediction near one.
+    s = x.T @ (w * np.where(y > 0.5, (y - 1.0) + q, y - p))
+    info = x.T @ (x * (w * p * q)[:, None])
+    d = np.sqrt(np.diag(info))
+    if not np.all(d > 0.0):
+        return None
+    step = np.linalg.lstsq(info / np.outer(d, d), s / d, rcond=1e-13)[0] / d
+    u = np.asarray(x @ step, dtype=float)
+    solved = bool(np.all(np.abs(info @ step - s) / d <= 1e-6 * float(np.max(np.abs(s / d)))))
+    return u, solved and float(np.max(np.abs(u))) <= _ROOT_MARGIN
+
+
+#: How far below one the certificate of :func:`finite_root` must stay.
+_ROOT_MARGIN = 0.99
+
+
+def finite_root(
+    x: FloatArray,
+    y: FloatArray,
+    w: FloatArray,
+    start: FloatArray,
+    solved: FloatArray | None = None,
+    steps: int = 40,
+) -> bool:
+    r"""Whether the logistic score equation has a solution at a finite ``epsilon``.
+
+    A finite root exists if and only if some :math:`p` strictly inside :math:`(0, 1)` solves
+    :math:`H^\top W (y - p) = 0`.  At a current prediction :math:`p` with
+    :math:`v = p(1 - p)`, one Newton step gives :math:`u`, and :math:`p + v u` solves the
+    equation.  It lies inside :math:`(0, 1)` when :math:`\max |u| < 1`.  So a fit without a
+    root never passes, and a fit with one passes once Newton is near it.
+
+    Predictions at the boundary and an outcome column of zeros are no evidence by
+    themselves: a column of mixed sign has a root when every outcome is zero.
+
+    Parameters
+    ----------
+    x, y, w : ndarray
+        The fitting columns, outcomes and fitting weights of the scored rows.
+    start : ndarray
+        The predictions the solve started from.
+    solved : ndarray, optional
+        The predictions it ended at, where one check usually settles the question.
+    steps : int
+        The most Newton steps taken from ``start``.
+
+    Returns
+    -------
+    bool
+        ``True`` when a root is certified.
+    """
+    keep = (w > 0.0) & np.any(x != 0.0, axis=1)
+    if not keep.any():
+        return True
+    x, y, w = x[keep], y[keep], w[keep] / float(np.sum(w[keep]))
+    if solved is not None:
+        found = _root_step(x, y, w, logit(solved[keep]))
+        if found is not None and found[1]:
+            return True
+    eta = logit(start[keep])
+
+    def loss(e: FloatArray) -> float:
+        return float(np.sum(w * (np.logaddexp(0.0, e) - y * e)))
+
+    level = loss(eta)
+    for _ in range(steps):
+        found = _root_step(x, y, w, eta)
+        if found is None:
+            return False
+        u, certified = found
+        if certified:
+            return True
+        length = min(1.0, 20.0 / float(np.max(np.abs(u))))
+        while length > 1e-10 and not loss(eta + length * u) <= level + 1e-13 * abs(level):
+            length /= 2.0
+        eta = eta + length * u
+        level = loss(eta)
+    return False
 
 
 def check_iterate(iterate: object, fluctuation: FluctuationKind | str) -> None:

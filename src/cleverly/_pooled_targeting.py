@@ -229,6 +229,7 @@ def solve_pooled(
     """
     from .effect_curves import _pseudo_outcomes
     from .effect_modification import refuse_cde_curve_tools
+    from .estimators._outcome_floor import floor_source
     from .estimators.targeting import solve_submodel
     from .fluctuation.submodel import effect_modification_submodel
 
@@ -261,6 +262,7 @@ def solve_pooled(
         mass,
         np.asarray(data.observed, dtype=bool),
         spec,
+        floor=floor_source(data, nuisance, "effect_modification", spec.alpha).at(),
         warn=False,
     )
     if not fluctuation.converged or fluctuation.failure is not None:

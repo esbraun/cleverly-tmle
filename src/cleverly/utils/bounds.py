@@ -9,28 +9,36 @@ weighted logistic regression regardless of the outcome type.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import cast
 
 import numpy as np
 
-from .._typing import CumulativeGBounds, FloatArray, GBounds
+from .._typing import BoolArray, CumulativeGBounds, FloatArray, GBounds
 from ..exceptions import DataError, MethodConfigurationError, RefusalReason
 
 __all__ = [
     "CUMULATIVE_BOUND_CAP",
+    "LOGIT_GUARD",
+    "OUTCOME_FLOOR_CAP",
+    "OutcomeFloor",
     "OutcomeScaler",
     "bound",
+    "combined_floor",
     "expit",
     "logit",
     "policy_scale_refusal",
     "resolve_cumulative_g_bounds",
     "resolve_g_bounds",
-    "shrink_probabilities",
+    "resolve_outcome_floor",
 ]
 
 # Largest magnitude passed to ``exp`` before ``expit`` saturates anyway.
 _EXP_CLIP = 709.0
+
+#: The guard of :func:`logit`.  No outcome floor falls under it.
+LOGIT_GUARD: float = 1e-12
 
 #: Largest lower bound ``g_bounds="auto"`` sets on a cumulative longitudinal mechanism
 #: probability.  It is R ``ltmle``'s fixed ``gbounds`` lower value, which the rate rule
@@ -80,23 +88,239 @@ def expit(x: FloatArray) -> FloatArray:
     return np.asarray(1.0 / (1.0 + np.exp(-z)), dtype=float)
 
 
-def logit(p: FloatArray, eps: float = 1e-12) -> FloatArray:
+def logit(p: FloatArray, eps: float = LOGIT_GUARD) -> FloatArray:
     """Logit with the argument pulled inside ``(0, 1)`` first."""
     q = np.clip(np.asarray(p, dtype=float), eps, 1.0 - eps)
     return np.asarray(np.log(q / (1.0 - q)), dtype=float)
 
 
-def shrink_probabilities(p: FloatArray, alpha: float) -> FloatArray:
-    """Keep predicted probabilities away from the boundary of ``(0, 1)``.
+#: The largest floor ``submodel_alpha="auto"`` sets.  Written as a complement so that a fit at
+#: the cap is clipped at exactly the pair that ``submodel_alpha=0.9995`` clips at.
+OUTCOME_FLOOR_CAP: float = 1.0 - 0.9995
 
-    ``alpha`` follows the convention of R's ``tmle`` package: values are bounded
-    into ``[1 - alpha, alpha]``, so the default ``alpha=0.9995`` maps to
-    ``[0.0005, 0.9995]``.  Boundary values would make ``logit`` infinite and the
-    fluctuation step degenerate.
+#: The number of effective events, or of effective residuals, under which a clipped fit is
+#: not covered by the argument for the rule.
+FEW_EVENTS: float = 10.0
+
+
+@dataclass(frozen=True)
+class OutcomeFloor:
+    """The interval that logistic targeting keeps the outcome predictions in.
+
+    The caller resolves it once with :func:`resolve_outcome_floor` and passes the same
+    object to the solver and to everything else that clips.
+
+    Parameters
+    ----------
+    lower, upper : float
+        The interval, on the scale of the solver.
+    every_step : bool
+        Whether the predictions are clipped again after each step.  A clip after a step
+        leaves the score unsolved, so only an explicit ``submodel_alpha`` and the hazard
+        walks ask for it.
+    clip_start : bool
+        Whether the solve starts at an initial fit and clips it.  ``False`` for a call that
+        continues from a targeted fit (:meth:`continued`).
+    events : float
+        The smallest effective number of events over the groups that have one, or ``nan``.
+    moved : float
+        The share of the scored rows whose initial prediction the interval moves.
+    few_events : bool
+        Whether a group has a prediction beyond the cap and fewer than
+        :data:`FEW_EVENTS` effective events or effective residuals.
     """
-    if not 0.5 < alpha < 1.0:
-        raise MethodConfigurationError(f"alpha must lie in (0.5, 1); got {alpha}")
-    return bound(p, 1.0 - alpha, alpha)
+
+    lower: float
+    upper: float
+    every_step: bool = False
+    clip_start: bool = True
+    events: float = float("nan")
+    moved: float = 0.0
+    few_events: bool = False
+
+    def __post_init__(self) -> None:
+        if not 0.0 < self.lower < self.upper < 1.0:
+            raise ValueError(
+                f"an outcome floor needs 0 < lower < upper < 1; got {(self.lower, self.upper)}"
+            )
+
+    @classmethod
+    def fixed(cls, alpha: float) -> OutcomeFloor:
+        """The symmetric pair ``[1 - alpha, alpha]`` of R's ``tmle``, applied at every step."""
+        if not 0.5 < alpha < 1.0:
+            raise MethodConfigurationError(f"alpha must lie in (0.5, 1); got {alpha}")
+        return cls(1.0 - alpha, float(alpha), every_step=True)
+
+    @property
+    def clips_start(self) -> bool:
+        """Whether a solve clips the predictions it starts from."""
+        return self.clip_start or self.every_step
+
+    @property
+    def edges(self) -> tuple[float, float]:
+        """The values a pinned prediction sits at: the pair, or the guard of ``logit``."""
+        if self.every_step:
+            return self.lower, self.upper
+        return LOGIT_GUARD, 1.0 - LOGIT_GUARD
+
+    def start(self, p: FloatArray) -> FloatArray:
+        """The predictions a solve starts from."""
+        return bound(p, self.lower, self.upper) if self.clips_start else p
+
+    def step(self, p: FloatArray) -> FloatArray:
+        """The predictions after a step."""
+        return bound(p, self.lower, self.upper) if self.every_step else p
+
+    def continued(self) -> OutcomeFloor:
+        """The floor of a solve that starts at a fit which was already targeted."""
+        return replace(self, clip_start=False)
+
+
+def combined_floor(floors: Sequence[OutcomeFloor], sizes: Sequence[int]) -> OutcomeFloor:
+    """One record of several solves: the widest interval, the fewest events, any warning.
+
+    Parameters
+    ----------
+    floors : sequence of OutcomeFloor
+        The floor of each solve.
+    sizes : sequence of int
+        The rows of each solve, which weight the share moved.
+
+    Returns
+    -------
+    OutcomeFloor
+        A summary for the diagnostics and the support label.  No solve used it.
+    """
+    known = [floor.events for floor in floors if np.isfinite(floor.events)]
+    return replace(
+        floors[0],
+        lower=min(floor.lower for floor in floors),
+        upper=max(floor.upper for floor in floors),
+        events=min(known) if known else float("nan"),
+        moved=float(np.average([floor.moved for floor in floors], weights=sizes)),
+        few_events=any(floor.few_events for floor in floors),
+    )
+
+
+def resolve_outcome_floor(
+    spec: float | str,
+    y: FloatArray,
+    initial: FloatArray,
+    weights: FloatArray,
+    *,
+    groups: Sequence[FloatArray | BoolArray],
+    counts: FloatArray | None = None,
+    cap: float = OUTCOME_FLOOR_CAP,
+) -> OutcomeFloor:
+    r"""Turn a ``submodel_alpha`` specification into the interval of one targeting solve.
+
+    A number gives the fixed symmetric pair.  ``"auto"`` follows the outcome.  For a group
+    with weights :math:`w`, let :math:`E = (\sum w y)^2 / \sum (w y)^2` be its effective
+    number of events and
+
+    .. math::
+
+        r(y) = \frac{\min\{\sqrt{\sum w^2 y^2}, \sqrt{\sum w^2 (y - Q)^2}\}}
+                    {\sum w \; \max(1, \log E)}.
+
+    The first term is the mean over :math:`\sqrt E`.  The floor is the smallest
+    :math:`r(y)` over the groups and one minus the ceiling is the smallest
+    :math:`r(1 - y)`, each at most ``cap``.
+
+    Parameters
+    ----------
+    spec : float or "auto"
+        The ``submodel_alpha`` of the fit.
+    y : ndarray of shape (n,)
+        The outcomes of the scored rows, on the scale of the solver.
+    initial : ndarray of shape (n,)
+        The initial predictions of the same rows, before any clip.
+    weights : ndarray of shape (n,)
+        The observation weights.  Never the inverse-probability weights or the clever
+        covariate: the floor describes the outcome, not the mechanism.
+    groups : sequence of ndarray of shape (n,)
+        One mask, or one non-negative weight per row, for each set of rows that carries a
+        reported mean.  Groups may overlap.
+    counts : ndarray of shape (n,), optional
+        How often each row occurs, for a bootstrap that draws frequencies.
+    cap : float
+        The largest floor.
+
+    Returns
+    -------
+    OutcomeFloor
+        The interval, with the counts that the diagnostics and the support label read.
+    """
+    fixed = None if spec == "auto" else OutcomeFloor.fixed(float(spec))
+    y = np.asarray(y, dtype=float).reshape(-1)
+    q = np.asarray(initial, dtype=float).reshape(-1)
+    w = np.asarray(weights, dtype=float).reshape(-1)
+    c = np.ones_like(w) if counts is None else np.asarray(counts, dtype=float).reshape(-1)
+    lower = upper = cap
+    smallest = float("inf")
+    few = False
+    for group in groups:
+        share = np.asarray(group, dtype=float).reshape(-1)
+        keep = (share * w * c) > 0.0
+        if not keep.any():
+            continue
+        if keep.all():
+            v, k, yy, qq = share * w, c, y, q
+        else:
+            v, k, yy, qq = (share * w)[keep], c[keep], y[keep], q[keep]
+        residual = yy - qq
+        spread = float(np.sum(k * (v * residual) ** 2))
+        mass = float(np.sum(k * v))
+        r_low, e_low = _floor_rate(yy, v, k, mass, spread)
+        r_high, e_high = _floor_rate(1.0 - yy, v, k, mass, spread)
+        lower, upper = min(lower, r_low), min(upper, r_high)
+        smallest = min(smallest, e_low or np.inf, e_high or np.inf)
+        below, above = bool(np.any(qq < cap)), bool(np.any(qq > 1.0 - cap))
+        if below or above:
+            few = few or (
+                (below and e_low < FEW_EVENTS)
+                or (above and e_high < FEW_EVENTS)
+                or _effective_residuals(yy, residual, v, k) < FEW_EVENTS
+            )
+    pair = (
+        (max(lower, LOGIT_GUARD), 1.0 - max(upper, LOGIT_GUARD))
+        if fixed is None
+        else (fixed.lower, fixed.upper)
+    )
+    scored = c > 0.0
+    total = float(np.sum(c))
+    moved = scored & ((q < pair[0]) | (q > pair[1]))
+    return OutcomeFloor(
+        *pair,
+        every_step=fixed is not None,
+        events=smallest if np.isfinite(smallest) else float("nan"),
+        moved=float(np.sum(c[moved])) / total if total > 0.0 else 0.0,
+        few_events=few,
+    )
+
+
+def _floor_rate(
+    y: FloatArray, w: FloatArray, counts: FloatArray, mass: float, spread: float
+) -> tuple[float, float]:
+    """``r(y)`` and the effective number of events of one group; a group without any is skipped."""
+    square = float(np.sum(counts * (w * y) ** 2))
+    if not square > 0.0:
+        return float("inf"), 0.0
+    events = float(np.sum(counts * w * y)) ** 2 / square
+    rate = float(np.sqrt(min(square, spread))) / (mass * max(1.0, np.log(max(events, 1.0))))
+    return rate, events
+
+
+def _effective_residuals(
+    y: FloatArray, residual: FloatArray, w: FloatArray, counts: FloatArray
+) -> float:
+    """How many rows carry the residual variance; zero when every residual is zero."""
+    square = float(np.sum(counts * (w * residual) ** 2))
+    if not square > 0.0:
+        return 0.0
+    binary = bool(np.all((y == 0.0) | (y == 1.0)))
+    size = residual**2 if binary else np.abs(residual)
+    return float(np.sum(counts * w * size)) ** 2 / square
 
 
 #: Target groups whose clever covariate reweights one arm by the propensity **odds**

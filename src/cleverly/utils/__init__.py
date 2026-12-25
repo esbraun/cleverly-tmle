@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from .bounds import OutcomeScaler, bound, expit, logit, resolve_g_bounds, shrink_probabilities
+from .bounds import (
+    OutcomeFloor,
+    OutcomeScaler,
+    bound,
+    expit,
+    logit,
+    resolve_g_bounds,
+    resolve_outcome_floor,
+)
 from .frames import (
     as_frame,
     column_array,
@@ -14,6 +22,7 @@ from .frames import (
 from .parallel import map_parallel, resolve_n_jobs
 
 __all__ = [
+    "OutcomeFloor",
     "OutcomeScaler",
     "as_frame",
     "bound",
@@ -27,5 +36,5 @@ __all__ = [
     "resolve_backend",
     "resolve_g_bounds",
     "resolve_n_jobs",
-    "shrink_probabilities",
+    "resolve_outcome_floor",
 ]

@@ -89,6 +89,7 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
+from numbers import Real
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 
 import numpy as np
@@ -422,8 +423,10 @@ from ..targets.population_intervention import (
 )
 from ..utils.bounds import (
     CONDITIONAL_GROUPS,
+    OutcomeFloor,
     OutcomeScaler,
     auto_g_bounds_saturated,
+    combined_floor,
     g_bounds_for,
     resolve_g_bounds,
 )
@@ -456,6 +459,7 @@ from ._nuisance import (
     screened_learner,
 )
 from ._option_support import point_option_conditions
+from ._outcome_floor import floor_source
 from ._propensity_calibration import VarianceMechanism, variance_mechanism
 from ._strata import (
     absent_arm_error,
@@ -2174,7 +2178,7 @@ class TMLE:
         g_bounds: GBounds = "auto",
         calibrate_propensity: bool = True,
         q_bounds: tuple[float, float] | None = None,
-        alpha: float = 0.9995,
+        alpha: float | Literal["auto"] = "auto",
         nuisance_bound: float = DEFAULT_NUISANCE_BOUND,
         target_weights: bool = False,
         screen_treatment: bool = False,
@@ -2618,10 +2622,12 @@ class TMLE:
                 reason=RefusalReason.INVALID_DECLARATION,
             )
         check_band_draws(self.n_multiplier, self.alpha_sig, draws="n_multiplier", level="alpha_sig")
-        if not 0.5 < self.alpha < 1.0:
+        if self.alpha != "auto" and not (
+            isinstance(self.alpha, Real) and 0.5 < float(self.alpha) < 1.0
+        ):
             raise MethodConfigurationError(
-                f"alpha must lie in (0.5, 1); got {self.alpha}. It is Targeting.submodel_alpha "
-                "(the submodel_alpha= shortcut), which bounds predicted probabilities into "
+                f"alpha must be 'auto' or lie in (0.5, 1); got {self.alpha!r}. It is "
+                "Targeting.submodel_alpha (the submodel_alpha= shortcut), which bounds predicted probabilities into "
                 "[1 - alpha, alpha].",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
@@ -9646,7 +9652,13 @@ class TMLE:
                     if data.has_strata
                     else submodel
                 )
-                _, fluctuation = self._solve(data, nuisance, targeting_submodel, stop=stop)
+                _, fluctuation = self._solve(
+                    data,
+                    nuisance,
+                    targeting_submodel,
+                    stop=stop,
+                    intermediate_value=intermediate_value,
+                )
                 if variance is not None and group in _CALIBRATED_GROUPS:
                     # Every reader below takes the curve from these and the point from the
                     # targeted fit, so swapping them after the solve moves the interval only.
@@ -10499,6 +10511,7 @@ class TMLE:
         nuisance: NuisanceEstimates,
         submodel: Submodel,
         stop: StopContext | None = None,
+        intermediate_value: float | None = None,
     ) -> tuple[Submodel, Fluctuation]:
         """Solve the fluctuation, pooled over folds or one fluctuation per fold.
 
@@ -10512,6 +10525,9 @@ class TMLE:
         receives ``stop.restrict(test)``, so its threshold counts the fold's own units.
         """
         scaled = nuisance.scaler.scale(data.outcome)
+        floors = floor_source(
+            data, nuisance, submodel.group, self.alpha, intermediate_value=intermediate_value
+        )
         if self.targeting_scheme == "fold" and self.cross_fit:
             if not nuisance.folds.is_single:
                 return self._solve_by_fold(
@@ -10525,6 +10541,7 @@ class TMLE:
                             restrict(submodel, test),
                             data.weights[test],
                             data.observed[test],
+                            floor=floors.at(test),
                             warn=False,
                             stop=None if stop is None else stop.restrict(test),
                         ),
@@ -10547,6 +10564,7 @@ class TMLE:
             submodel,
             self._validation_weights(data, nuisance),
             data.observed,
+            floor=floors.at(),
             stop=stop,
         )
 
@@ -10783,6 +10801,7 @@ class TMLE:
         weights: FloatArray,
         observed: BoolArray,
         *,
+        floor: OutcomeFloor,
         warn: bool = True,
         stop: StopContext | None = None,
     ) -> Fluctuation:
@@ -10793,6 +10812,7 @@ class TMLE:
             weights,
             observed,
             self.targeting_spec(),
+            floor=floor,
             warn=warn,
             stop=stop,
         )
@@ -10883,6 +10903,7 @@ class TMLE:
                     thresholds=fold_fluctuation.thresholds,
                     rule_ratio=fold_fluctuation.rule_ratio,
                     best_iterate=fold_fluctuation.best_iterate,
+                    outcome_floor=fold_fluctuation.outcome_floor,
                 )
             )
             masses.append(float(data.weights[test].sum()))
@@ -10958,6 +10979,14 @@ class TMLE:
             # needed by the concentration diagnostic, while column order is shared by the
             # stitched submodels and checked above.
             absolute_score_weights=np.vstack(absolute_score_weight_parts),
+            outcome_floor=(
+                combined_floor(
+                    [record.outcome_floor for record in fold_records if record.outcome_floor],
+                    [record.index.size for record in fold_records if record.outcome_floor],
+                )
+                if any(record.outcome_floor for record in fold_records)
+                else None
+            ),
             stopping=self.stopping,
             # The largest fold ratio. The thresholds differ by fold (each counts its own
             # units) and live on `folds`, so the pooled record holds none.
@@ -11104,11 +11133,7 @@ class TMLE:
         msm_initial = (
             None
             if msm is None or not data.is_continuous_treatment
-            else (
-                nuisance.outcome
-                if self.fluctuation == "linear"
-                else nuisance.outcome.shrunk(self.alpha)
-            ).observed
+            else fluctuation.start_from(nuisance.outcome)
         )
         if index is not None:
             scaled = scaled[index]
