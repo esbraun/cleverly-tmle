@@ -13,8 +13,9 @@ correction, at the design's degrees of freedom, cover 0.88 to 0.91.
 **Laws.** :mod:`tests.studies.replicate_thin_projections_law` states them. A sample has 80 units of 25 rows,
 and the effect of treatment varies by unit and strongly with a covariate that is not in the basis. Without
 that the projection's own piece of the influence curve would vanish at the truth. Leaving the piece out
-moves the standard error by 24% in ``dense_jkn`` and by 10 to 13% in ``msm_boot`` (V) and ``ltmle_jkn`` (600
-fits), which the SE gate fails. It moves the other thin cells by 3 to 6%, inside the band. No gate sees the
+moves the standard error by 24% in ``dense_jkn``, by 13% in the risk difference and by 10 to 15% in
+``proj_fill``, ``msm_boot`` (V) and ``ltmle_jkn`` (600 to 1,500 fits), which the SE gate fails. It moves
+the other thin estimates by 3 to 6%, inside the band. No gate sees the
 leverage correction of this piece alone, which moves a standard error by at most 0.4%: the exact tests of
 ``tests/unit/test_replicate_projection_leverage.py`` settle it.
 
@@ -75,7 +76,7 @@ no part of the rule ships alone. A low SE ratio in one cell points at that desig
 route's pieces, and a low one in every thin cell at the correction. A high SE ratio in ``proj_fill`` alone
 points at leverage counted twice. Coverage that is off with a green SE ratio points at the degrees of
 freedom, except for the risk difference. That estimate squares the average effect, so it has a bias of about
-0.09 of its standard deviation with or without the correction, and it is expected to cover 0.942 to 0.945. The
+0.11 of its standard deviation with or without the correction, and it is expected to cover 0.939 to 0.941. The
 joint test alone points at its simulated reference. A red width means that the correction reaches
 estimates that do not rest on the thin units. A control that passes makes its cell uninformative, and the
 cell is designed again. The reported cells decide nothing. No red gate moves a band, a size, a law or
