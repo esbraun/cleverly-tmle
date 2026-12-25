@@ -2326,8 +2326,8 @@ ARM_COUNT_UNAVAILABLE_REASON: Final[str] = (
 #: ``support.reason`` recognizes the case by this text.
 SPARSE_ROWS_REASON: Final[str] = (
     "Few rows decide this estimate. Its interval carries the leverage correction of those rows "
-    "and reads a t distribution on their number, and no registered study supports it there. F44 "
-    "in docs/roadmap.md holds the open question."
+    "and reads a t distribution on their number. Registered studies checked it on a few "
+    "laws at most. F44 in docs/roadmap.md holds the open question."
 )
 
 #: What the experimental label of :data:`SPARSE_ARM_STATUS` says when a part of the variance of a

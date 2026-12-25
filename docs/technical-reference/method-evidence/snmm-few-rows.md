@@ -5,8 +5,10 @@ rows, or few events, decide an estimate. A fit can hold 2,000 rows while a blip 
 the 6 to 40 that take a rare treatment level. Each estimate then reads a Student $t$ sized by
 [the rows that decide it](../structural-dynamic-effects.md#deciding-rows-and-clusters), on a curve
 whose [leverage correction](../structural-dynamic-effects.md#the-leverage-correction) allows for
-unequal weights. It reports no interval where those rows
-[hold one outcome value](../structural-dynamic-effects.md#rare-events-and-constant-cells).
+unequal weights. It reports no interval where fewer than 3
+rows decide it, or where the outcomes of those rows
+[cannot show its variance](../structural-dynamic-effects.md#rare-events-and-constant-cells). At equal
+weights the second case is that those rows hold one outcome value.
 
 The study asks two questions. Does an interval that is shown cover? And is an estimate withheld
 exactly where the outcome never varies in its deciding rows? No canonical implementation is compared.
@@ -17,7 +19,8 @@ equivalence artifact records the absence.
 
 Every sample has 2,000 rows and every fit uses `GLM` learners, five folds and one split. A2 is balanced
 where A1 = 0. Where A1 = 1 it takes one level except in the *thin rows*, which are chosen before the
-outcome is drawn. A *kept fit* is a sample whose fit returns and shows the interval of every estimate
+outcome is drawn. `saturated` and `silent_dose` randomize both treatments, and the thin rows of
+`silent_dose` are its high doses. A *kept fit* is a sample whose fit returns and shows the interval of every estimate
 the cell reads. Samples are redrawn until one is kept, so coverage is conditional on that event.
 
 | cell | outcome | thin rows | kept fits | gated |
@@ -44,8 +47,9 @@ the cell reads. Samples are redrawn until one is kept, so coverage is conditiona
 | control | the 99% upper limit of the control's coverage lies below 0.95, and its value below that of the reported interval |
 | refusals | at most 1% of the attempts refuse for a reason the study does not name |
 
-The *control* on the continuous laws is the same fit without the leverage correction. On `weighted12`
-and the silent cells it is the interval that `cleverly` reported before this rule, read on the first
+The *control* on `rare0`, `rare1` and `r04b` is the same fit without the leverage correction. On the blip
+of A1 of `weighted12`, and on `silent0`, `silent1`, `silent40` and `silent_dose`, it is the interval that
+`cleverly` reported before this rule, read on the first
 sample whose fit returned, whether or not the rule withholds it.
 
 The verdicts are in
@@ -59,8 +63,10 @@ holds what the rule did on every sample whose fit returned.
 
 - **The control of a silent cell tests the withholding alone.** It fails through the samples with one
   outcome value. On the others the earlier interval covers as much as the reported one.
-- **Only `weighted12` is sensitive to the Student $t$ of the deciding rows.** On the other calibrated
-  cells an interval without it also covers close to 0.95. The control of `weighted12` changes the
+- **Only `weighted12` can tell the Student $t$ of the deciding rows from the earlier reference**, a $t$ at the
+  degrees of freedom of the curve. The earlier interval covers 0.947 to 0.950 on the laws of `rare0`,
+  `rare1` and `r04b` ([near-floor study](snmm-near-floor.md)) and 0.945 to 0.955 on the other three
+  calibrated laws, so it would pass the coverage gate there too. The control of `weighted12` changes the
   leverage correction and the reference together, so it cannot tell which one repairs the coverage.
 - **The coverage of a silent cell is that of its shown intervals.** A kept fit has an event in the thin
   rows, and that moves the mean of the estimate by 0.14 to 0.67 of its standard deviation. It says
@@ -160,14 +166,14 @@ the gated root-mean-square ratio, because the mean of a square root is below the
 
 ## Result
 
-All 87 gates pass. On the calibrated cells the thin estimates cover 0.9465 to 0.9603, with a
+All 87 gates pass. On the six laws with a two-sided coverage gate the thin estimates cover 0.9465 to 0.9603, with a
 root-mean-square SE of 0.994 to 1.011 of the SD. On `rare0`, `rare1` and `r04b` the same fits without the
-leverage correction cover 0.9334 to 0.9364, and each control fails as declared. A median of 6.4 rows
-decides an estimate there, and the count is never below 6.3.
+leverage correction cover 0.9334 to 0.9364, and each control fails as declared. A median of 6.4
+to 6.5 rows decides an estimate there, and the count is never below 6.3.
 
 **Unequal weights.** On `weighted12` a median of 4.8 rows decides an estimate. The interval covers 0.9756
 and 0.9766 with the right root-mean-square SE, so it is wide because the weights leave few degrees of
-freedom. The earlier interval covers 0.9347 on the blip of A1. On `weighted34` the count straddles 24, and
+freedom. The earlier interval covers 0.9346 on the blip of A1. On `weighted34` the count straddles 24, and
 59% to 61% of the estimates carry the `sparse_arm_plugin` label. The estimates without it cover 0.9590 and
 0.9566, and those with it 0.9601 and 0.9591.
 
@@ -185,17 +191,20 @@ cost. The feature blip rests on many rows and covers 0.9654.
 Four more cells carry no gate:
 
 - **Saturated modifiers.** On `saturated` the average effect of A2 lost its interval in 20% of the
-  samples and took the label in 39%. The shown intervals cover 0.9600.
+  samples and took the label in 39%. The shown intervals cover 0.9600. The earlier interval covers
+  0.9515 over all samples, and 0.9185 on those that are now withheld.
 - **Weights and a common binary outcome.** On `weighted_binary` the shown intervals cover 0.9626 and
   0.9607, where the earlier interval covers 0.9211 and 0.9244. Between 8% and 12% of the estimates are
   withheld.
 - **Weights and rarer events.** On `weighted_events` 38% to 42% of the estimates are withheld, and the rest
-  cover 0.99. The earlier interval covers 0.8559 and 0.8641.
+  cover 0.99. The earlier interval covers 0.8559 and 0.8641. On both laws almost no withheld sample holds
+  one outcome value: a few heavy rows carry the variance. No gate checks the decision under weights.
 - **Skewed noise.** Coverage is 0.9340 and 0.9346 on `skewed`. The $t$ assumes noise that is roughly normal
   when few rows decide.
 
 `rare1` kept 40% of its attempts. A learner refused the others, because a training fold separated the rare
-level, so its coverage describes the samples on which the default `GLM` returns.
+level, so its coverage describes the samples on which the default `GLM` returns. `weighted12` kept 77%: the
+floor on the information in a cell refused 20%, and 3% were withheld.
 
 ## Fitting failures
 

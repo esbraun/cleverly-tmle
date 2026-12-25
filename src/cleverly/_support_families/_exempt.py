@@ -246,8 +246,9 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     ),
     "snmm-few-rows": (
         "It measures intervals of structural nested mean fits that few rows or few events decide, "
-        "and the rule that withholds them. Its binary outcomes are thin cells alone, so it "
-        "licenses no setting of its own, and the limits of the G42 rows carry its numbers."
+        "and the rule that withholds them. Its binary outcomes are thin cells or rare events "
+        "alone, so it licenses no setting of its own, and the limits of the G42 rows carry its "
+        "numbers."
     ),
     "asymmetric-wald": (
         "It measures the interval constructions the shipped default reads for a bounded "

@@ -161,8 +161,8 @@ SPARSE_ARM_OWN_VARIANCE: Final = (
 )
 SPARSE_ROWS: Final = (
     "Few rows decide this coefficient. cleverly widens its interval "
-    "for the leverage of those rows and marks it experimental: no validation study supports the "
-    "widened interval there."
+    "for the leverage of those rows and marks it experimental: validation studies checked the "
+    "widened interval in a few settings at most."
 )
 CONSTANT_OUTCOME: Final = (
     "A small part of the variance of this estimate, 1% to 10%, comes from groups of rows whose "

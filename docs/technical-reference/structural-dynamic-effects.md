@@ -390,8 +390,11 @@ The rates in this section and in [the model check](#the-model-check) that name n
 
 **What the study gates.** The [study of few deciding rows](method-evidence/snmm-few-rows.md) checks each decision
 against the outcomes of the decisive rows. No estimate was withheld or shown wrongly over 66,008 samples of five laws.
-The shown intervals of a binary outcome cover 0.996 or more there, because the withheld fits are the ones far from the
-truth. The interval before this rule covered 0.655 to 0.921. A cost that is 0 for nine rows in ten is the exception: with
+The shown intervals of a binary outcome cover 0.996 or more there. The samples with no event are one tail of the
+estimate and report no interval, so almost no miss is left on that side. The standard error of the shown fits is also
+1.1 to 1.5 times the SD of their estimates. The interval before this rule covered 0.655 to 0.921.
+
+A cost that is 0 for nine rows in ten is the exception: with
 12 decisive rows its shown intervals cover 0.906, which skewness explains and no label marks.
 
 **The cost.** With several binary modifiers and a rare outcome an average effect over all rows can lose its

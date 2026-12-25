@@ -284,7 +284,8 @@ on about four to six of them contained the truth 95% of the time. With a strongl
 was 93%. Where one cluster held about half of those people, the standard error was about 9% too
 small.
 
-Without clusters, 95% intervals for such an estimate contained the truth about 95% of the time in a
+Without clusters, when the fit reported an interval, 95% intervals for such an estimate contained the
+truth about 95% of the time in a
 [study of small groups](../technical-reference/method-evidence/snmm-few-rows.md). With a strongly skewed outcome it
 was 93%, and with a cost that is zero for nine people in ten it was 91%.
 
@@ -293,8 +294,8 @@ cannot show how uncertain the estimate is, and the fit reports it without an int
 the interval is shown, and it tends to be too wide rather than too narrow. An average effect over everyone can
 lose its interval as well, when the event is rare and the model has many subgroups. Fewer subgroups help.
 
-A few cases can still give an interval that is too short. The likeliest is a continuous dose that only a few people took at a high
-level, with no event among them, while events are common at low doses. Check for it before you
+A few cases can still give an interval that is too short. One is a continuous dose that only a few
+people took at a high level, with no event among them, while events are common at low doses. Check for it before you
 report the effect of such a dose
 ([the full list](../technical-reference/structural-dynamic-effects.md#rare-events-and-constant-cells)).
 

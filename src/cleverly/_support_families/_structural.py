@@ -182,7 +182,8 @@ def _structural_rows() -> list[SupportRow]:
         "estimates resting on it. On independent, equally weighted rows with a Gaussian outcome "
         "and GLM learners, such estimates covered 0.957 to 0.960 on three two-node laws where six "
         "or more rows decide them (snmm-few-rows), given a fit that returned. With centred "
-        "exponential noise and 12 rows they covered 0.934 and 0.935, reported and not gated.",
+        "exponential noise and 12 rows they covered 0.934 and 0.935, and with a cost that is 0 "
+        "for nine rows in ten 0.906, both reported and not gated.",
         "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
         "S3, K, C and M only. The Markov comparisons are descriptive.",
     )
