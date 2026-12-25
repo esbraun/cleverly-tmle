@@ -227,8 +227,8 @@ search settings:
 | 2,000 | 7 | 2 | 121 | 3,376 | 173 s |
 | 2,000 | 20 | 1 | 862 | 10,763 | 11 min |
 | 8,000 | 7 | 1 | 121 | 1,765 | 6.5 min |
-| 10,000 | 100 | 1 | 20,302 | | priced at about 53 h (25 to 160 h) |
-| 100,000 | 100 | 1 | 20,302 | | priced at about 40 days (18 to 133 days) |
+| 10,000 | 100 | 1 | 20,302 | | priced at about 23 h (11 to 71 h) |
+| 100,000 | 100 | 1 | 20,302 | | priced at about 10 days (5 to 31 days) |
 
 The last two rows are not measured. They are the prices `planned_fits` states, on one core, for
 one horizon of a design with 20 nodes and the study's 10 outer folds, from a cost model of the
