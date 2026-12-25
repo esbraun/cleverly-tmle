@@ -133,6 +133,17 @@ def planted() -> Any:
     return fit(law_frame(203, 1), outcome_learner=misspecified_learner())
 
 
+def curve_variance(estimate: Any) -> float:
+    """The variance of an estimate's curve, without the covariance between folds.
+
+    ``test_learned_rule_fold_covariance.py`` checks what a learned-rule estimate adds to it.
+    """
+    if estimate.folds is None:
+        return float(estimate.variance)
+    assert estimate.variance == estimate.folds.influence_variance + estimate.folds.added
+    return float(estimate.folds.influence_variance)
+
+
 def blip(model: Any, covariates: np.ndarray) -> np.ndarray:
     """The blip ``P(Y = 1 | A = 1, W) - P(Y = 1 | A = 0, W)`` of a fitted outcome model.
 

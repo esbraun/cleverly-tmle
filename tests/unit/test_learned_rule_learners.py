@@ -649,7 +649,7 @@ class OuterPseudoOutcome(TMLE):
     rows that include fold ``v``'s validation rows, so fold ``v``'s rule reads their outcomes.
     """
 
-    def _regimes(self, data: Any, estimates: Any, *, seed: int | None = None) -> RegimeSet:
+    def _regimes(self, data: Any, estimates: Any, **settings: Any) -> RegimeSet:
         assert self.learned_rule is not None
         target = pseudo_outcome(
             estimates,
@@ -932,7 +932,9 @@ class TestTheCompositions:
         SpyRegressor.calls = []
         frame = _weighted_frame()
         fitted = (
-            support.learned_tmle(learned_rule=LearnedRule(loss="blip", learner=SpyRegressor()))
+            support.learned_tmle(
+                learned_rule=LearnedRule(loss="blip", learner=SpyRegressor(), fold_covariance=False)
+            )
             .fit(frame, outcome="Y", treatment="A", covariates=support.COVARIATES, weights="w")
             .single()
         )
@@ -951,7 +953,9 @@ class TestTheCompositions:
         frame = _weighted_frame()
         fitted = (
             support.learned_tmle(
-                learned_rule=LearnedRule(loss="blip", learner=LinearRegression()),
+                learned_rule=LearnedRule(
+                    loss="blip", learner=LinearRegression(), fold_covariance=False
+                ),
                 outcome_learner=WeightSpyOutcome(),
                 treatment_learner=WeightSpyTreatment(),
             )
@@ -1008,7 +1012,9 @@ class TestTheCompositions:
         SpyRegressor.calls = []
         frame = support.law_frame(400, 0).assign(c=lambda f: np.arange(len(f)) // 4)
         fitted = (
-            support.learned_tmle(learned_rule=LearnedRule(loss="blip", learner=SpyRegressor()))
+            support.learned_tmle(
+                learned_rule=LearnedRule(loss="blip", learner=SpyRegressor(), fold_covariance=False)
+            )
             .fit(frame, outcome="Y", treatment="A", covariates=support.COVARIATES, id="c")
             .single()
         )

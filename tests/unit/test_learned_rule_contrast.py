@@ -562,7 +562,7 @@ def _assert_the_difference(estimates: Any, label: str, *, cv_evaluation: bool) -
     expected = (
         float(np.sum(curve**2)) / curve.size**2 if cv_evaluation else influence_variance(curve)
     )
-    assert contrast.variance == pytest.approx(expected, rel=1e-12)
+    assert support.curve_variance(contrast) == pytest.approx(expected, rel=1e-12)
 
 
 # ------------------------------------------------------------------------------- refusals

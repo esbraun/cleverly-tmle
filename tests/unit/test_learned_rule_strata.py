@@ -545,7 +545,7 @@ class TestTheAdmittedCompositions:
             assert reported.psi == float(np.mean([part.psi for part in parts]))
             curve = np.mean([part.influence_curve for part in parts], axis=0)
             np.testing.assert_array_equal(reported.influence_curve, curve)
-            assert reported.variance == pytest.approx(
+            assert support.curve_variance(reported) == pytest.approx(
                 float(np.sum(curve**2)) / repeated.data.n**2, rel=1e-12
             )
             # Nonzero: the splits differ, so the mean is not any one of them.
@@ -568,8 +568,8 @@ class TestTheAdmittedCompositions:
         assert 1.959 < float(band.critical_value) < 10.0
         for name, estimate in fit.estimates.items():
             lower, upper = band.bands[name]
-            pointwise = 1.959 * estimate.std_error
-            assert lower < estimate.psi - pointwise and estimate.psi + pointwise < upper
+            # Both limits are on the estimate's own scale, the logit for a value.
+            assert lower < estimate.ci[0] and estimate.ci[1] < upper
 
     def test_a_study_fit_reports_the_engine_estimate(self, result: Any) -> None:
         study = CausalStudy(

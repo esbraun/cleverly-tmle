@@ -267,8 +267,11 @@ class TestTheLimitsAtZeroStrength:
         monkeypatch.setattr(
             ov,
             "_bound_std_error",
-            lambda curve, bias, fit, learned, centring: float(
-                np.sqrt(influence_variance(np.asarray(curve) + np.asarray(bias), fit.data.cluster))
+            lambda curve, bias, fit, learned, centring, added: float(
+                np.sqrt(
+                    influence_variance(np.asarray(curve) + np.asarray(bias), fit.data.cluster)
+                    + added
+                )
             ),
         )
         bounds = ov.omitted_variable_bounds(result, name, cf_y=0.0, cf_d=0.0, level=0.975)

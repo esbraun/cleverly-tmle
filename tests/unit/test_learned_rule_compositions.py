@@ -255,7 +255,7 @@ class TestWeights:
         variance /= len(tests) ** 2
         value = result[support.NAME]
         assert value.psi == pytest.approx(float(np.mean(means)), rel=1e-10)
-        assert value.std_error == pytest.approx(np.sqrt(variance), rel=1e-8)
+        assert value.curve_std_error == pytest.approx(np.sqrt(variance), rel=1e-8)
         # The weights vary, so the weightless curve is a different number.
         weightless = np.sqrt(
             sum(
@@ -274,7 +274,7 @@ class TestWeights:
             )
             / len(tests) ** 2
         )
-        assert value.std_error != pytest.approx(weightless, rel=1e-3)
+        assert value.curve_std_error != pytest.approx(weightless, rel=1e-3)
 
     def test_constant_weights_give_the_unweighted_fit(self) -> None:
         """A smoke test: CausalData normalises a constant weight away."""
@@ -453,7 +453,8 @@ class TestClusters:
         assert clustered.nuisance.scaler.range == 1.0
         fold_means = [float(np.mean(q_rule[test])) for test in plan]
         assert clustered[support.NAME].psi == pytest.approx(np.mean(fold_means), rel=1e-10)
-        assert clustered[support.NAME].std_error == pytest.approx(np.sqrt(variance), rel=1e-8)
+        curve_se = clustered[support.NAME].curve_std_error
+        assert curve_se == pytest.approx(np.sqrt(variance), rel=1e-8)
         # The mutation: the uncentred row form of the fold term gives another SE.
         rows = support.learned_tmle().fit(frame.drop(columns="cluster"), **FIT).single()
         assert rows[support.NAME].psi == pytest.approx(clustered[support.NAME].psi, rel=1e-10)

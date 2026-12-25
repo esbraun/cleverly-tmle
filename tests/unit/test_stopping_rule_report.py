@@ -227,9 +227,9 @@ class TestThePinnedText:
         assert residual_line(estimates, "scaled_var") == expected
 
     def test_a_residual_line_is_empty_without_a_finite_residual(self) -> None:
-        flat = SimpleNamespace(plugin_std_error=0.0, score=1.0)
+        flat = SimpleNamespace(curve_std_error=0.0, score=1.0)
         assert np.isnan(residual_se(flat))  # type: ignore[arg-type]
-        assert np.isnan(residual_se(SimpleNamespace(plugin_std_error=float("nan"), score=1.0)))  # type: ignore[arg-type]
+        assert np.isnan(residual_se(SimpleNamespace(curve_std_error=float("nan"), score=1.0)))  # type: ignore[arg-type]
         assert residual_line({}, "scaled_var") == ""
 
 

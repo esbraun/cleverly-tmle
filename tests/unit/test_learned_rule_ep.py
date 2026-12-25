@@ -663,7 +663,7 @@ class OuterNuisanceCurve(TMLE):
 
     margins: ClassVar[list[np.ndarray]] = []
 
-    def _regimes(self, data: Any, estimates: Any, *, seed: int | None = None) -> RegimeSet:
+    def _regimes(self, data: Any, estimates: Any, **settings: Any) -> RegimeSet:
         assert self.learned_rule is not None
         covariates = np.asarray(data.covariates, dtype=float)
         margin = np.zeros(data.n)
@@ -944,7 +944,7 @@ class TestTheCompositions:
         frame = _weighted_frame()
         fitted = (
             support.learned_tmle(
-                learned_rule=ep_rule(),
+                learned_rule=ep_rule(fold_covariance=False),
                 outcome_learner=WeightSpyOutcome(),
                 treatment_learner=WeightSpyTreatment(),
             )
@@ -971,8 +971,9 @@ class TestTheCompositions:
     def test_the_declared_final_learner_is_fitted_with_the_weights(self) -> None:
         SpyFinal.calls = []
         frame = _weighted_frame()
+        final = ep_rule(sieve=FIXED, learner=SpyFinal(), fold_covariance=False)
         fitted = (
-            support.learned_tmle(learned_rule=ep_rule(sieve=FIXED, learner=SpyFinal()))
+            support.learned_tmle(learned_rule=final)
             .fit(frame, outcome="Y", treatment="A", covariates=support.COVARIATES, weights="w")
             .single()
         )
@@ -1008,7 +1009,7 @@ class TestTheCompositions:
 
         monkeypatch.setattr(crossfit, "random_partition", recording)
         frame = support.law_frame(400, 0).assign(c=lambda f: np.arange(len(f)) // 4)
-        support.learned_tmle(learned_rule=ep_rule()).fit(
+        support.learned_tmle(learned_rule=ep_rule(fold_covariance=False)).fit(
             frame, outcome="Y", treatment="A", covariates=support.COVARIATES, id="c"
         )
         inner = [(cluster, folds) for cluster, folds in drawn if folds.n < len(frame)]
@@ -1350,7 +1351,7 @@ def _spied_fit(
 
     monkeypatch.setattr(RowSpyFinal, "fit", owned)
     result = TMLE(
-        learned_rule=ep_rule(sieve=FIXED, learner=spy),
+        learned_rule=ep_rule(sieve=FIXED, learner=spy, fold_covariance=False),
         n_folds=5,
         cv_evaluation=True,
         outcome_learner=law.outcome_learner(),

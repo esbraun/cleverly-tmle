@@ -368,7 +368,7 @@ class TestWd1Reduction:
         assert list(result.estimates) == list(pinned)
         for name, (psi, variance) in pinned.items():
             assert _pinned(result.estimates[name].psi, psi), name
-            assert _pinned(result.estimates[name].variance, variance), name
+            assert _pinned(support.curve_variance(result.estimates[name]), variance), name
         assert _sha(_stored(result)) == PRE_CHANGE[configuration]["rules"]
 
     def test_the_two_arm_bound_is_the_pre_change_bound(self) -> None:

@@ -499,7 +499,7 @@ def control(frame: pd.DataFrame, fold_seed: int) -> tuple[Any, base.Truth, int]:
 class DeclaredLimitRule(ep_law.FixedLimitRule):
     """Study-only: every row's rule fixed at the ``S`` limit rule of :attr:`LAW`."""
 
-    def _regimes(self, data: Any, estimates: Any, *, seed: int | None = None) -> Any:
+    def _regimes(self, data: Any, estimates: Any, **settings: Any) -> Any:
         assert self.learned_rule is not None
         treat = ep_law.rule_at(limit_scores(self.LAW), np.asarray(data.covariates, dtype=float))
         values = np.zeros((data.n, 2, 1), dtype=float)

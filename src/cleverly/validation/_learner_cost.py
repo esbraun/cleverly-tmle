@@ -164,7 +164,15 @@ def _drift_price(result: Any) -> CheckPrice | None:
     times = len(shares) * la.DRIFT_MAX_DRAWS + (1 if fit_seed is None else 0)
     price = _priced(
         "drift",
-        [("The fit's refit", la._base_estimator(result), times, fit_seed, _repeat_options(result))],
+        [
+            (
+                "The fit's refit",
+                la._point_only_estimator(result),
+                times,
+                fit_seed,
+                _repeat_options(result),
+            )
+        ],
         result,
     )
     return CheckPrice(price.name, price.parts, price.not_priced, upper=True)

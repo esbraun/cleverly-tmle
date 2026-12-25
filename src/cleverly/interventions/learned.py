@@ -119,6 +119,7 @@ __all__ = [
     "rule_inputs",
     "stacked_fold_estimates",
     "whole_pair_rules",
+    "without_fold_covariance",
 ]
 
 #: The loss of each rule learner, the ``loss=`` of :class:`LearnedRule`.
@@ -1055,6 +1056,31 @@ def frozen_rule_replay(estimator: Any, rule: FrozenLearnedRule, rows: Any = None
     replay = copy.copy(estimator)
     replay.learned_rule = rule if rows is None else rule.rows(rows)
     return replay
+
+
+def without_fold_covariance(estimator: Any) -> Any:
+    """Return the estimator without the covariance between folds of its learned rule.
+
+    A refit that is read for its point alone skips the rules of the fold pairs, which move no
+    point estimate and cost one fit of the rule per pair.
+
+    Parameters
+    ----------
+    estimator : TMLE
+        Any estimator.
+
+    Returns
+    -------
+    TMLE
+        A copy whose :class:`LearnedRule` has ``fold_covariance=False``, or the estimator itself
+        when it learns no rule.
+    """
+    rule = getattr(estimator, "learned_rule", None)
+    if not isinstance(rule, LearnedRule) or not rule.fold_covariance:
+        return estimator
+    bare = copy.copy(estimator)
+    bare.learned_rule = replace(rule, fold_covariance=False)
+    return bare
 
 
 def learned_rule_treat(

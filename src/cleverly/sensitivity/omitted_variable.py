@@ -185,6 +185,7 @@ from ..interventions.learned import (
     natural_course_of,
     reports_optimal_rule,
     rule_inputs,
+    without_fold_covariance,
 )
 from ..learners._threads import carries_result_threads
 from ..targets import parameter_stem
@@ -4864,7 +4865,8 @@ def _learned_rule_refit(
             raise CapabilityError.from_refusal(_axis_benchmark_refusal("regime", names))
     level = result.intermediate_value
     if reports_optimal_rule(result):
-        replay = _short_optimal_estimator(estimator, names)
+        # The benchmark reads the points of the short fit alone.
+        replay = without_fold_covariance(_short_optimal_estimator(estimator, names))
         return replay.refit(short_data, intermediate_value=level, random_state=seed)
     replay = frozen_rule_replay(estimator, frozen_rules_in_place(result, fold_rules=True))
     short = replay.refit(

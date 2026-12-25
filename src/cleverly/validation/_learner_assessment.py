@@ -501,6 +501,13 @@ def _base_estimator(result: Any) -> Any:
     return estimator
 
 
+def _point_only_estimator(result: Any) -> Any:
+    """The estimator of a refit read for its point, whose standard error no reading takes."""
+    from ..interventions.learned import without_fold_covariance
+
+    return without_fold_covariance(_base_estimator(result))
+
+
 def _shared_estimator(result: Any, share: float, seed: int) -> Any:
     """A copy of the fit's estimator whose role learners train on ``share`` of their rows."""
     from ..learners.super_learner import resolve_learner
@@ -524,7 +531,7 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
     if families.is_augmented_trial(result):
         return families.atmle_shared_estimator(result, share, seed)
 
-    estimator = copy.copy(_base_estimator(result))
+    estimator = copy.copy(_point_only_estimator(result))
     outcome_task: _Task = "classification" if result.data.family == "binomial" else "regression"
     folds = int(getattr(estimator, "learner_folds", 5))
     original = {attr: getattr(estimator, attr, None) for attr, _ in _ROLE_TASKS}
@@ -1229,7 +1236,7 @@ def _point_gap_estimator(result: Any) -> tuple[Any, str, dict[str, Any]]:
     from ..learners.crossfit import resolve_n_folds
     from . import _learner_families as families
 
-    estimator = copy.copy(_base_estimator(result))
+    estimator = copy.copy(_point_only_estimator(result))
     in_sample = _is_in_sample(result)
     if families.is_blip(result):
         # A blip projection's split is its n_folds alone: one fold is in sample.
@@ -1513,7 +1520,7 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
     reference_refits = 0
     if fit_seed is None:
         baseline = _refit(
-            result, _base_estimator(result), seed=refit_seed, options=options, replicate=0
+            result, _point_only_estimator(result), seed=refit_seed, options=options, replicate=0
         )
         reference_refits = 1
         value = None if isinstance(baseline, ReplicationFailure) else _value(baseline, estimand)

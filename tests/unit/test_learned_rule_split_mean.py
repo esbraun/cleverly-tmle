@@ -127,13 +127,13 @@ class TestTheMeanOverSplits:
             [fit.estimates[support.NAME].influence_curve for fit in _singles_case(case)], axis=0
         )
         np.testing.assert_array_equal(reported.influence_curve, phibar)
-        assert reported.variance == float(np.sum(np.square(phibar)) / n**2)
+        assert support.curve_variance(reported) == float(np.sum(np.square(phibar)) / n**2)
         # Each single curve is phi_{r,i} = (n / (V n_v)) D_{r,i}: its second moment is the
         # split's own cross-validated variance.
         for fit in _singles_case(case):
             curve = fit.estimates[support.NAME].influence_curve
             assert np.sum(curve**2) / n**2 == pytest.approx(
-                fit.estimates[support.NAME].variance, rel=1e-12
+                support.curve_variance(fit.estimates[support.NAME]), rel=1e-12
             )
 
     def test_the_unequal_case_has_unequal_folds(self) -> None:
@@ -170,10 +170,12 @@ class TestTheMeanOverSplits:
         inequality does not give it.
         """
         reported = _repeated().estimates[support.NAME]
-        split_variances = [fit.estimates[support.NAME].variance for fit in _singles()]
-        assert reported.variance <= float(np.mean(split_variances))
+        split_variances = [
+            support.curve_variance(fit.estimates[support.NAME]) for fit in _singles()
+        ]
+        assert support.curve_variance(reported) <= float(np.mean(split_variances))
         # A property of the witness draw, not of the estimator.
-        assert reported.variance < min(split_variances)
+        assert support.curve_variance(reported) < min(split_variances)
 
     def test_the_fold_report_takes_the_mean_too(self) -> None:
         detail = _repeated().cv_targeting
@@ -182,7 +184,9 @@ class TestTheMeanOverSplits:
         pooled = [fit.cv_targeting.pooled[support.NAME] for fit in _singles()]
         assert detail.pooled[support.NAME].psi == float(np.mean([p.psi for p in pooled]))
         curve = np.mean([p.influence_curve for p in pooled], axis=0)
-        assert detail.pooled[support.NAME].variance == float(np.var(curve, ddof=1) / curve.size)
+        assert support.curve_variance(detail.pooled[support.NAME]) == float(
+            np.var(curve, ddof=1) / curve.size
+        )
 
     def test_the_mean_and_the_median_differ_on_the_witness_draw(self) -> None:
         """W-i2: the median of the split estimates is a different number.
@@ -227,15 +231,18 @@ class TestTheJointOperationsReadTheMeanCurve:
         n = repeated.data.n
         phibar = _phibar()
         (covariance,) = repeated.covariance([support.NAME]).ravel()
-        # The fold-evaluated rule (X148-F7): n^-2 sum phibar^2, the reported variance.
+        # The fold-evaluated rule (X148-F7): n^-2 sum phibar^2, plus the covariance between
+        # folds, is the reported variance.
+        added = repeated.estimates[support.NAME].folds.added
         assert repeated.estimates[support.NAME].covariance_rule == "fold_evaluated"
-        assert covariance == pytest.approx(float(np.mean(phibar**2) / n), rel=1e-12)
+        assert covariance == pytest.approx(float(np.mean(phibar**2) / n) + added, rel=1e-12)
         assert covariance == pytest.approx(repeated.estimates[support.NAME].variance, rel=1e-12)
         # The same rule as one split, where the operation already ran.
         for fit in _singles():
             curve = fit.estimates[support.NAME].influence_curve
             (single,) = fit.covariance([support.NAME]).ravel()
-            assert single == pytest.approx(float(np.mean(curve**2) / n), rel=1e-12)
+            added = fit.estimates[support.NAME].folds.added
+            assert single == pytest.approx(float(np.mean(curve**2) / n) + added, rel=1e-12)
             # Mutation control: one split's curve in place of the mean gives another number.
             assert abs(single - covariance) > 1e-3 * covariance
 
@@ -248,7 +255,7 @@ class TestTheJointOperationsReadTheMeanCurve:
         )
         assert squared.psi == pytest.approx(psi**2, rel=1e-15)
         np.testing.assert_allclose(squared.influence_curve, 2.0 * psi * _phibar(), rtol=1e-13)
-        assert squared.variance == pytest.approx(
+        assert support.curve_variance(squared) == pytest.approx(
             float(np.mean((2.0 * psi * _phibar()) ** 2) / n), rel=1e-12
         )
         assert squared.supplies_inference

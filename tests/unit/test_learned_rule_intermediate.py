@@ -70,6 +70,7 @@ from cleverly.validation._level_placebo import level_reference, level_reference_
 from cleverly.validation.refute import _placebo_null, refute_refusal
 from tests import discrete_law_cde as exact
 from tests.conftest import OracleDirectOutcome, OracleIntermediate, OracleTreatment
+from tests.unit import _learned_rule_support as support
 
 #: The reported name of the learned-rule value at each level.
 NAME = "ey_learned_rule[learned rule]"
@@ -437,7 +438,8 @@ class TestWj3Mutation:
         _, _, curve = _scores(result, z)
         tests = [np.asarray(test) for _, test in result.nuisance.folds]
         variance = np.sum([np.sum(curve[t] ** 2) / t.size**2 for t in tests]) / len(tests) ** 2
-        assert result.estimates[NAME].variance == pytest.approx(float(variance), rel=1e-12)
+        curve = support.curve_variance(result.estimates[NAME])
+        assert curve == pytest.approx(float(variance), rel=1e-12)
 
     def test_the_estimate_is_the_mean_of_the_fold_values(self) -> None:
         """The target V^-1 sum_v Psi_{d^z_v}: the record's fold values average to the estimate."""
