@@ -687,6 +687,10 @@ withholds the interval gets no correction. `StructuralNestedMean` has
 [its own form](structural-dynamic-effects.md#the-leverage-correction), which is the case of equal
 weights.
 
+The registered [study of few deciding rows](method-evidence/projection-thin-cells.md) measures the
+resulting intervals, curve points and joint tests on 42 fit sets, and against the same fits without the
+correction.
+
 **The pieces.** With the nuisance fits held fixed, the curve of the coefficient vector is a sum
 over pieces $k$,
 

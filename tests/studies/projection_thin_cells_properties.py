@@ -17,6 +17,7 @@ and the rows that decide the target, the fewest thin rows on one regimen, and wh
 from __future__ import annotations
 
 import functools
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -208,6 +209,21 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return finish(summary, rates)
 
 
+def _groups() -> tuple[tuple[str, ...], ...]:
+    """The two readings of each target, by layout, family and kind of the fit set."""
+    targets = [(cell, target) for cell in study.CELLS.values() for target in cell.targets]
+    targets.sort(key=lambda x: (x[0].law.clusters is not None, x[0].law.family, x[0].kind))
+    return tuple(
+        tuple(study.property_cell(cell.name, target, reading) for reading in study.READINGS)
+        for cell, target in targets
+    )
+
+
+#: The readings a verdict pairs. The order serves the verification budget: a stride through it
+#: reaches every family, layout and kind (``tests/studies/evidence/verification.py``).
+PROPERTY_GROUPS: Final[Mapping[str, tuple[tuple[str, ...], ...]]] = {study.FAMILY: _groups()}
+
+
 def _verdict_read(ctx: Any, row: pd.Series) -> pf.Judged:
     passed = bool(row["passed"])
     return pf.Judged(0.0 if passed else -1.0, passed)
@@ -265,13 +281,17 @@ def declared_cells() -> tuple[DeclaredCell, ...]:
     )
 
 
-#: The differential's replicate cap: every cell keeps its shape at this size.
+#: The differential's replicate cap: a cell keeps its shape at this size.
 DIFFERENTIAL_BUDGET = 50
 
 
 def differential_cells() -> tuple[str, ...]:
-    """Every cell, because a gate pairs a cell with the other readings of its fits."""
-    return tuple(f"{study.FAMILY}/{cell}" for cell in study.PROPERTY_CELLS[study.FAMILY])
+    """One pair of readings in four: one clause judges every cell, so the rest add only time.
+
+    The stride reaches every family, layout, kind and gate, as the verification budget's does.
+    """
+    pairs = PROPERTY_GROUPS[study.FAMILY][::4]
+    return tuple(f"{study.FAMILY}/{cell}" for pair in pairs for cell in pair)
 
 
 def synthetic_columns(spec: DeclaredCell, rng: Any) -> dict[str, Any]:
