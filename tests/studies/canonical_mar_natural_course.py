@@ -209,6 +209,8 @@ def fit_cleverly(frame: pd.DataFrame, scenario: str, *, law: NaturalCourseLaw | 
             nuisance_bound=NUISANCE_BOUND,
             max_iter=100,
             tol=1e-10,
+            # R tmle clips at a fixed 0.9995, so this comparison covers that pair and not "auto".
+            alpha=0.9995,
             random_state=0,
         )
         .fit(frame, outcome="Y", treatment="A", covariates=["W"], delta="Delta")
