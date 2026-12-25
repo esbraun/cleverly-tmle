@@ -526,7 +526,7 @@ def test_the_status_texts_name_the_two_cases_of_the_structural_model() -> None:
     withheld = STATUS_RECORDS[FEW_DECIDING_UNITS_STATUS]
     assert "structural nested mean model is withheld in two more cases" in withheld.reason
     assert "a few heavy rows of one value carry the variance" in withheld.reason
-    assert "more than 10% of the working variance" in withheld.reason
+    assert "more than a tenth of the working variance" in withheld.reason
     assert "one outcome value" in withheld.plain_reason
     assert "structural nested mean model" in STATUS_RECORDS[SPARSE_ARM_STATUS].reason
     assert "never varies" in CONSTANT_OUTCOME_REASON and "too short" in CONSTANT_OUTCOME_REASON

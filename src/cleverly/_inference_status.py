@@ -1547,7 +1547,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "The first is that the rows whose outcome differs from the most common one "
                 "carry less variance than half of an average deciding row. The deciding rows "
                 "then have one outcome value, or a few heavy rows of one value carry the "
-                "variance. The second is that more than 10% of the working variance lies where "
+                "variance. The second is that more than a tenth of the working variance lies "
+                "where "
                 "only rows of one outcome value read a direction of the model. "
                 "The point "
                 "estimate "
@@ -1783,9 +1784,11 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "available. The sparse-arm-support study registered for X151-F5 pins all three "
                 "floors. A structural nested mean model reads two counts of its own in place of "
                 "the arm's. With a binary outcome or unequal weights it takes the label when "
-                "fewer rows decide an estimate than ATT_ARM_FLOOR, or 40 for an in-sample fit. "
+                "fewer rows decide an estimate than ATT_ARM_FLOOR (FEW_CLUSTER_THRESHOLD in "
+                "sample). "
                 "With any outcome it takes the label when cells whose outcome never varies hold "
-                "between 1% and 10% of the estimate's working variance. The estimate stays in "
+                "from a hundredth to a tenth of the estimate's working variance. The estimate "
+                "stays in "
                 "the simultaneous band, which takes the label with it. F44 in docs/roadmap.md "
                 "holds the measurements below the floor."
             ),
@@ -2235,7 +2238,7 @@ SPARSE_ROWS_REASON: Final[str] = (
 #: structural nested mean estimate comes from cells whose outcome never varies. Such an estimate
 #: can rest on thousands of rows. A reader of ``support.reason`` recognizes the case by this text.
 CONSTANT_OUTCOME_REASON: Final[str] = (
-    "Between 1% and 10% of the variance of this estimate comes from cells of the data whose "
+    "Up to a tenth of the variance of this estimate comes from cells of the data whose "
     "outcome never varies, such as cells with no event. The data cannot show the variance there, "
     "so the interval can be slightly too short, and no registered study supports it. F44 in "
     "docs/roadmap.md holds the open question."
