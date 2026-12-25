@@ -178,7 +178,7 @@ A fit runs its phases one after another, so its peak is the largest of them.
 | phase | what it holds beside the panel and the fitted mechanism |
 | --- | --- |
 | the model fits | the widest history design, one row block of a `GLM`'s design, and its square information matrix |
-| the simulated histories (`ParametricGFormula` only) | one chunk of simulated histories with its derivatives by cause and horizon, and the reference regimen's copies (units by derivative draws by causes by horizons) |
+| the simulated histories (`ParametricGFormula` only) | one chunk of simulated histories, its derivatives by cause, horizon and class of the simulated variable, the reference regimen's copies (units by derivative draws by causes by horizons), and the curves of the regimens before it |
 | the regimens' cells | one regimen, cause and horizon at a time: its regressions, its curve, and the node records of the cells before it; g-computation keeps its predictions at each level of a policy node |
 | the simultaneous band | the multiplier buffer, with every cell's records |
 | the bootstrap | a replicate's largest phase, with every cell's records |
@@ -187,17 +187,22 @@ Each phase is a sum of array sizes times fitted constants, and the prediction is
 largest phase. A bootstrap with `n_jobs` above 1 adds every started worker process and one replicate
 per busy worker. `src/cleverly/longitudinal/_baseline_memory.py` holds the terms and the constants.
 
-The constants were fitted to 109 runs of fits with `GLM` learners and checked on 115 runs of other
+The band is counted unless the fit can build none: with one estimate, or where the estimate reads
+a learner other than a `GLM`. A model whose target takes one value fits no learner, so a retention
+model at a node where nobody leaves keeps the band.
+
+The constants were fitted to 140 runs of fits with `GLM` learners and checked on 139 runs of other
 fits (`tests/diagnostics/x137_baseline_memory/`, records in `records.jsonl`). Each run is a fresh
 process that records the traced allocations of each phase, or the resident set with its workers. The
-prediction reads 1.00 to 1.62 times the resident peaks of the fitted runs and 1.05 to 1.71 times
+prediction reads 1.02 to 1.66 times the resident peaks of the fitted runs and 1.07 to 1.71 times
 those of the checked ones. `tests/unit/test_baseline_memory_guard.py` recomputes the constants and
 the bounds from the records.
 
 The fitted runs span 5,000 to 60,000 units, 2 to 5 nodes, 33 to 113 history columns, 34 to 562
 coefficients in one model, 2 to 6 regimens, 2 to 6 treatment levels, 1 or 2 causes, 1 to 5 horizons
-and up to 4 workers. For `ParametricGFormula` they also span 5 to 40 draws and 5 to 20 derivative
-draws. Outside that range the refusal says that the prediction is an extrapolation.
+and up to 4 workers. For `ParametricGFormula` they also span up to 800 coefficients in one model, 5
+to 40 draws, 5 to 20 derivative draws, and simulated variables of 2 to 17 classes. A categorical
+covariate that `ParametricGFormula` models counts one history column per class but the first. Outside that range the refusal says that the prediction is an extrapolation.
 
 No run had a continuous treatment. The guard counts the density ratio of such a node at the size
 the density itself predicts, and says that it was not measured. It does not count the density of a

@@ -173,7 +173,7 @@ RANGE = (
     *("n", "n_times", "width", "parameters", "regimens", "levels", "policies"),
     *("causes", "n_horizons", "cells", "jobs"),
 )
-DRAWS = ("n_draws", "n_derivative_draws")
+DRAWS = ("n_draws", "n_derivative_draws", "labels")
 
 
 def measured_range(rows: Iterable[dict[str, Any]], estimator: str) -> dict[str, tuple[int, int]]:

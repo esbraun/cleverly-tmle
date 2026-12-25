@@ -1477,7 +1477,8 @@ def _learner_fit(cells: list[dict[str, Any]], flag: str) -> dict[str, tuple[floa
             floor = guard.MARGIN if cell["kind"] == "traced" else guard.LEARNER_RESIDENT_FLOOR
             scale = guard.MARGIN * allowance_processes(counts)
             design = guard.training_rows(counts) * counts.bins * (counts.bins + counts.width + 1)
-            x = np.array([scale, scale * design])
+            size = guard.glm_block_bytes(counts) if counts.glm_density else design
+            x = np.array([scale, scale * size])
             rows.append(-x)
             bounds.append(bare - floor * cell["value"])
             objective += x / cell["value"]

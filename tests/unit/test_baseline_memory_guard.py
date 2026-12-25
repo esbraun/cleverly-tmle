@@ -224,6 +224,59 @@ def test_the_band_counts_only_where_the_fit_can_build_one() -> None:
     assert not builds(SequentialIPW, censoring_learner=tree)
 
 
+@pytest.mark.parametrize("kind", ENGINES)
+def test_a_model_with_one_class_keeps_the_band(kind: str) -> None:
+    """A target of one class fits no learner, so a learner that is not a GLM is never read: the
+    fit builds a band, and the count must hold it."""
+    tree = LogisticRegression()
+    frame = _frame()
+    if kind == "ipw":  # nobody leaves
+        frame = frame[frame["C1"].eq(1) & frame["C2"].eq(1)].reset_index(drop=True)
+        settings: dict[str, Any] = {"censoring_learner": tree}
+    elif kind == "gcomp":
+        frame["Y"] = np.where(frame["Y"].isna(), np.nan, 1.0)
+        settings = {"outcome_learner": tree, "pseudo_learner": GLM()}
+    else:
+        frame["Y"] = np.where(frame["Y"].isna(), np.nan, 1.0)
+        settings = {"outcome_learner": tree}
+    model = _estimator(kind, **settings)
+    assert _counts(model, frame, **COLUMNS).simultaneous
+    assert not _counts(model, _frame(), **COLUMNS).simultaneous
+    if kind == "ipw":
+        assert model.fit(frame, **COLUMNS).simultaneous is not None
+        assert model.fit(_frame(), **COLUMNS).simultaneous is None
+
+
+def test_a_declared_factor_leaves_the_other_ones_learner_read() -> None:
+    frame = _frame()
+    frame["half"] = 0.5
+    known: dict[str, Any] = {
+        "treatment_probabilities": {name: {0: "half", 1: "half"} for name in ("A1", "A2")},
+        "mechanism_law": "target",
+    }
+    model = _estimator("ipw", censoring_learner=LogisticRegression())
+    assert not _counts(model, frame, **COLUMNS, **known).simultaneous
+    model = _estimator("ipw", treatment_learner=LogisticRegression(), censoring_learner=GLM())
+    assert _counts(model, frame, **COLUMNS, **known).simultaneous
+    assert not _counts(model, frame, **COLUMNS).simultaneous
+
+
+def test_a_categorical_covariate_counts_a_column_and_a_score_per_class() -> None:
+    cell = dataclasses.replace(cases.CELLS["parametric_gformula-n5k17"], n=600, width=5)
+    data, keywords = cases.frame(cell)
+    counts = _counts(cases.estimator(cell), data, **keywords)
+    without = dataclasses.replace(cell, categories=())
+    data, keywords = cases.frame(without)
+    plain = _counts(cases.estimator(without), data, **keywords)
+    # Sixteen indicator columns, and a model with sixteen non-reference classes.
+    assert counts.width == plain.width + 16
+    assert (counts.labels, plain.labels) == (16, 1)
+    assert counts.parameters == counts.columns * 16
+    terms, before = (guard.phase_terms(c, "simulation") for c in (counts, plain))
+    # 600 units fit in one chunk at either width.
+    assert terms["chunk_cells"] == 16 * before["chunk_cells"]
+
+
 def test_a_dose_counts_its_density_fit_and_leaves_the_range() -> None:
     rng = np.random.default_rng(0)
     frame = _frame()

@@ -71,7 +71,8 @@ class BaselineCounts:
     n_times : int
         Nodes.
     width : int
-        Columns of the widest design a learner is handed.
+        Columns of the widest design a learner is handed; on the g-formula, of its table, where a
+        categorical covariate takes one column per class but the first.
     parameters : int
         Coefficients of the largest GLM: the columns of the widest design after
         ``interactions=``, times its non-reference classes.
@@ -102,7 +103,7 @@ class BaselineCounts:
     panel : int
         Bytes of the prepared panel's arrays.
     simultaneous : bool
-        Whether the fit can build a simultaneous band (:func:`_builds_band`).
+        Whether the fit can build a simultaneous band (:func:`baseline_counts`).
     n_multiplier : int
         The band's multiplier draws.
     clusters : int
@@ -115,6 +116,8 @@ class BaselineCounts:
         The g-formula's copies of each unit behind the estimate; 0 on the other two.
     n_derivative_draws : int
         Its copies behind the derivatives; 0 on the other two.
+    labels : int
+        The most non-reference classes of a model it draws from; 1 on the other two.
     mixed : bool
         Whether a node holds a treatment vector with a dose, whose density is not counted.
     """
@@ -143,6 +146,7 @@ class BaselineCounts:
     jobs: int = 1
     n_draws: int = 0
     n_derivative_draws: int = 0
+    labels: int = 1
     mixed: bool = False
 
     @property
@@ -200,25 +204,93 @@ def _other_learner(learner: Any) -> bool:
     return learner is not None and not isinstance(learner, GLM)
 
 
-def _builds_band(estimator: Any, data: Any, *, estimates: int, last: int) -> bool:
-    """Whether the fit can build a simultaneous band.
+def _varies(data: Any, target: Any, rows: Any) -> bool:
+    """Whether ``target`` takes two values on the ``rows`` of positive weight.
 
-    One estimate has none, and neither has a fit whose estimate reads a learner other than a GLM,
-    which licenses no interval. A learner counts here only where the estimate surely reads it.
+    A model whose target takes one value there fits no learner: the estimate reads a constant,
+    which licenses an interval whatever the learner.
     """
-    if not estimator.simultaneous or estimates < 2:
+    values = np.asarray(target, dtype=float)[np.asarray(rows, dtype=bool) & (data.weights > 0.0)]
+    return bool(np.unique(values[np.isfinite(values)]).size > 1)
+
+
+def _ipw_reads_other(estimator: Any, data: Any) -> bool:
+    """Whether an IPW weight surely reads a learner other than a GLM."""
+    known = data.known_mechanisms
+    treatment = _other_learner(estimator.treatment_learner)
+    censoring = estimator.censoring_learner
+    censored = bool(data.censoring_names) and _other_learner(
+        estimator.treatment_learner if censoring is None else censoring
+    )
+    for time in range(1, int(data.n_times) + 1):
+        at_risk = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+        if (
+            treatment
+            and data.node_kind(time) == "categorical"
+            and not data.is_held_node(time)
+            and (known is None or known.treatment_at(time) is None)
+            and _varies(data, data.node_codes(time), at_risk)
+        ):
+            return True
+        if (
+            censored
+            and (known is None or known.censoring_at(time) is None)
+            and _varies(data, data.censoring_target[:, time - 1], at_risk)
+        ):
+            return True
+    return False
+
+
+def _gcomp_reads_other(
+    estimator: Any, data: Any, plans: Sequence[Any] | None, horizons: Sequence[int]
+) -> bool:
+    """Whether a g-computation recursion surely reads a learner other than a GLM."""
+    outcome = _other_learner(estimator.outcome_learner)
+    pseudo = estimator.pseudo_learner
+    later = outcome if pseudo is None else _other_learner(pseudo)
+    if plans is None or not (outcome or later):
         return False
-    kind = estimator._estimator
-    if kind == "gcomp":
-        read = [estimator.outcome_learner, *([estimator.pseudo_learner] if last > 1 else [])]
-    elif kind == "parametric_gformula":
-        read = [estimator.hazard_learner if data.is_survival else estimator.outcome_learner]
-    elif data.known_mechanisms is None:
-        censored = bool(data.censoring_names)
-        read = [estimator.treatment_learner, *([estimator.censoring_learner] if censored else [])]
-    else:
-        read = []
-    return not any(_other_learner(learner) for learner in read)
+    for plan in plans:
+        masks = plan.masks(data)
+        for horizon in horizons:
+            if not (outcome or (later and horizon > 1)):
+                continue
+            rows = masks.following(horizon)
+            if data.cause_event is not None:
+                events = data.cause_event[:, horizon - 1, :]
+                targets = [events[:, cause] for cause in range(events.shape[1])]
+            else:
+                targets = [data.event[:, horizon - 1] if data.is_survival else data.outcome]
+            if any(_varies(data, target, rows) for target in targets):
+                return True
+    return False
+
+
+def _gformula_reads_other(estimator: Any, data: Any, blocks: Sequence[Sequence[Any]]) -> bool:
+    """Whether the g-formula surely simulates from a learner other than a GLM."""
+    if _other_learner(estimator.covariate_learner):
+        for time in range(2, int(data.n_times) + 1):
+            rows = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+            block = data.time_varying[time - 1]
+            for variable in blocks[time - 1]:
+                # A Gaussian covariate takes a GLM only.
+                if not variable.modelled or variable.kind not in ("binary", "categorical"):
+                    continue
+                coded = variable.kind == "categorical"
+                read = variable.observed_codes if coded else variable.observed_values
+                if _varies(data, read(block), rows):
+                    return True
+    if not data.is_survival:
+        rows = data.uncensored_through(data.n_times)
+        return _other_learner(estimator.outcome_learner) and _varies(data, data.outcome, rows)
+    if not _other_learner(estimator.hazard_learner):
+        return False
+    for time in range(1, int(data.n_times) + 1):
+        rows = data.uncensored_through(time) & data.event_free_through(time - 1)
+        events = data.event if data.cause_event is None else data.cause_event.any(axis=2)
+        if _varies(data, events[:, time - 1], rows):
+            return True
+    return False
 
 
 def baseline_counts(
@@ -275,21 +347,34 @@ def baseline_counts(
     classes = max([2, *levels.values()])
     learners = [estimator.treatment_learner, estimator.censoring_learner]
     learners.append(estimator.competing_learner)
-    models, draws, derivative_draws = factors, 0, 0
+    models, draws, derivative_draws, labels = factors, 0, 0, 1
     if kind != "ipw":
         learners += [estimator.outcome_learner, estimator.pseudo_learner]
     if kind == "parametric_gformula":
-        from .gformula import natural_nodes, resolve_covariates
+        from .gformula import Layout, natural_nodes, resolve_covariates
 
         blocks = resolve_covariates(data, estimator.covariate_types)
         modelled = [v for block in blocks for v in block if v.modelled]
-        classes = max([classes, *(len(v.levels) for v in modelled if v.kind == "categorical")])
+        natural = tuple(levels) if plans is None else tuple(natural_nodes(data, plans))
+        drawn = [2, *(len(v.levels) for v in modelled if v.kind == "categorical")]
+        drawn += [levels[t] for t in natural]
         if data.is_survival:
-            classes = max(classes, causes + 1)
-        natural = len(levels) if plans is None else len(natural_nodes(data, plans))
-        models += len(modelled) + natural + (n_times if data.is_survival else 1)
+            drawn.append(causes + 1)
+        labels = max(drawn) - 1
+        classes = max(classes, *drawn)
+        width = max(width, Layout.build(data, blocks).width)
+        models += len(modelled) + len(natural) + (n_times if data.is_survival else 1)
         learners += [estimator.covariate_learner, estimator.hazard_learner]
         draws, derivative_draws = estimator.n_draws, estimator.n_derivative_draws
+    # One estimate has no band, and neither has a fit whose estimate reads a learner other than a
+    # GLM, which licenses no interval. A learner counts only where the estimate surely reads it.
+    band = bool(estimator.simultaneous) and regimens * causes * len(reported) > 1
+    if band and kind == "ipw":
+        band = not _ipw_reads_other(estimator, data)
+    elif band and kind == "gcomp":
+        band = not _gcomp_reads_other(estimator, data, plans, reported)
+    elif band:
+        band = not _gformula_reads_other(estimator, data, blocks)
     columns = _glm_columns(learners, width)
     return BaselineCounts(
         estimator=kind,
@@ -309,15 +394,14 @@ def baseline_counts(
         density=density,
         density_kept=density_kept,
         panel=panel_bytes(data),
-        simultaneous=_builds_band(
-            estimator, data, estimates=regimens * causes * len(reported), last=max(reported)
-        ),
+        simultaneous=band,
         n_multiplier=int(estimator.n_multiplier),
         clusters=0 if data.cluster is None else int(np.unique(data.cluster).size),
         bootstrap=int(estimator.n_bootstrap),
         jobs=effective_jobs(estimator.n_jobs),
         n_draws=draws,
         n_derivative_draws=derivative_draws,
+        labels=labels,
         mixed=any(data.node_kind(t) == "mixed" for t in nodes),
     )
 
@@ -353,8 +437,9 @@ def _resident_terms(counts: BaselineCounts) -> dict[str, float]:
 def _simulation_terms(counts: BaselineCounts) -> dict[str, float]:
     """The simulation's own terms: one chunk of simulated histories, whose rows
     :func:`~.gformula._chunk_units` bounds, with a policy's density at each node
-    (``chunk_policies``) and the outcome's cells (``chunk_cells``); and ``copies``, the
-    derivative draws of every unit by cell, which the reference regimen keeps for the others."""
+    (``chunk_policies``) and a drawn model's score by cell and class (``chunk_cells``);
+    ``copies`` (:func:`_copies`); and ``curves``, the curves and simulation variances of the
+    regimens simulated before it, one vector per cell."""
     from .gformula import _chunk_units
 
     c = counts
@@ -365,9 +450,16 @@ def _simulation_terms(counts: BaselineCounts) -> dict[str, float]:
     return {
         "chunk_table": chunk * c.width,
         "chunk_policies": chunk * c.policies / c.regimens,
-        "chunk_cells": derivative * c.cells,
-        "copies": 8.0 * c.n * c.n_derivative_draws * c.cells,
+        "chunk_cells": derivative * c.cells * c.labels,
+        "copies": _copies(c),
+        "curves": 8.0 * c.n * c.regimens * c.cells,
     }
+
+
+def _copies(counts: BaselineCounts) -> float:
+    """The derivative draws of every unit by cell, which the reference regimen keeps for the
+    others and the cells phase reads its simulation variances from."""
+    return 8.0 * counts.n * counts.n_derivative_draws * counts.cells
 
 
 def phase_terms(counts: BaselineCounts, phase: str) -> dict[str, float]:
@@ -401,7 +493,8 @@ def phase_terms(counts: BaselineCounts, phase: str) -> dict[str, float]:
     if phase == "simulation":
         return {**terms, **design, "buffers": _buffer_bytes(c), **_simulation_terms(c)}
     if phase == "cells":
-        return {**terms, **design, "buffers": _buffer_bytes(c), **_record_terms(c)}
+        terms.update({**design, "buffers": _buffer_bytes(c), **_record_terms(c)})
+        return {**terms, "copies": _copies(c)} if c.n_draws else terms
     if phase == "band":
         rows = c.clusters or c.n
         band = _shared.band_bytes(rows, c.n_multiplier) if c.simultaneous else 0.0
@@ -423,83 +516,91 @@ PHASES: dict[str, tuple[str, ...]] = {
 CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
     "gcomp": {
         "models": {
-            "fixed": 1566010.78,
-            "panel": 2.07,
-            "mechanism": 1.18,
-            "policies": 3.67,
-            "models": 0.26,
-            "buffers": 3.69,
+            "fixed": 3615893.18,
+            "mechanism": 0.91,
+            "policies": 3.06,
+            "design": 2.09,
+            "buffers": 4.21,
         },
         "cells": {
-            "fixed": 181750.05,
-            "panel": 2.4,
-            "mechanism": 2.23,
-            "policies": 6.79,
-            "buffers": 2.1,
+            "panel": 2.42,
+            "mechanism": 2.14,
+            "policies": 6.39,
+            "buffers": 2.35,
             "steps": 3.08,
-            "arms": 0.67,
+            "arms": 1.07,
         },
         "band": {
-            "panel": 0.95,
-            "mechanism": 2.17,
-            "policies": 3.53,
-            "steps": 4.55,
-            "arms": 0.95,
-            "band": 0.86,
+            "fixed": 3061193.66,
+            "mechanism": 1.35,
+            "policies": 2.89,
+            "design": 1.33,
+            "steps": 4.97,
+            "arms": 1.33,
+            "band": 0.84,
         },
     },
     "ipw": {
         "models": {
-            "fixed": 1104714.81,
-            "panel": 1.98,
-            "rows": 2.16,
-            "mechanism": 1.18,
-            "policies": 3.62,
-            "models": 0.35,
-            "buffers": 4.1,
+            "fixed": 3572796.99,
+            "mechanism": 0.93,
+            "policies": 3.06,
+            "design": 2.08,
+            "buffers": 4.22,
         },
         "cells": {
-            "panel": 2.07,
-            "mechanism": 2.89,
-            "policies": 3.58,
-            "buffers": 2.03,
-            "steps": 3.57,
+            "fixed": 4445574.03,
+            "panel": 1.46,
+            "mechanism": 2.15,
+            "policies": 3.43,
+            "design": 0.72,
+            "buffers": 2.05,
+            "steps": 4.11,
         },
         "band": {
-            "fixed": 251755.5,
-            "panel": 1.1,
-            "mechanism": 1.99,
-            "policies": 3.26,
-            "steps": 5.48,
-            "band": 0.85,
+            "fixed": 1906592.38,
+            "mechanism": 1.61,
+            "policies": 3.08,
+            "design": 1.25,
+            "steps": 5.81,
+            "band": 0.84,
         },
     },
     "parametric_gformula": {
         "models": {
-            "fixed": 1770217.65,
-            "panel": 2.05,
-            "rows": 5.27,
-            "mechanism": 1.49,
-            "policies": 3.55,
-            "design": 1.02,
-            "buffers": 4.01,
+            "panel": 2.64,
+            "rows": 65.82,
+            "mechanism": 1.51,
+            "policies": 4.22,
+            "buffers": 3.87,
         },
         "simulation": {
-            "design": 5.03,
-            "buffers": 0.94,
-            "chunk_table": 3.0,
-            "chunk_policies": 0.52,
-            "chunk_cells": 7.37,
-            "copies": 3.12,
+            "panel": 2.22,
+            "buffers": 1.05,
+            "chunk_table": 3.46,
+            "chunk_policies": 1.41,
+            "chunk_cells": 1.15,
+            "copies": 3.85,
+            "curves": 13.68,
         },
         "cells": {
-            "rows": 169.64,
-            "policies": 2.45,
-            "design": 0.56,
-            "buffers": 0.66,
-            "steps": 13.63,
+            "panel": 1.61,
+            "mechanism": 2.97,
+            "policies": 3.12,
+            "design": 0.03,
+            "buffers": 1.67,
+            "steps": 3.3,
+            "copies": 3.21,
         },
-        "band": {"panel": 0.99, "mechanism": 2.13, "policies": 3.23, "steps": 5.9, "band": 0.86},
+        "band": {
+            "fixed": 3747923.61,
+            "panel": 1.17,
+            "mechanism": 1.15,
+            "policies": 3.85,
+            "design": 0.15,
+            "steps": 6.67,
+            "band": 0.84,
+        },
     },
 }
 
@@ -536,7 +637,7 @@ BASELINE_RANGE: dict[str, dict[str, tuple[int, int]]] = {
         "n": (5000, 60000),
         "n_times": (2, 5),
         "width": (33, 113),
-        "parameters": (34, 562),
+        "parameters": (34, 800),
         "regimens": (2, 6),
         "levels": (2, 6),
         "policies": (0, 60),
@@ -546,15 +647,16 @@ BASELINE_RANGE: dict[str, dict[str, tuple[int, int]]] = {
         "jobs": (1, 4),
         "n_draws": (5, 40),
         "n_derivative_draws": (5, 20),
+        "labels": (1, 16),
     },
 }
 
 #: The share of a replicate's largest phase that a bootstrap in this process adds to the records
 #: the fit keeps.
-BOOTSTRAP_SHARE = 0.95
+BOOTSTRAP_SHARE = 0.9
 
 #: The share of a replicate's largest phase that a busy bootstrap worker holds.
-WORKER_SHARE = 0.85
+WORKER_SHARE = 1.25
 
 #: The margin on the largest phase, the longitudinal guards' own.
 BASELINE_MARGIN = 1.35
@@ -716,6 +818,7 @@ _RANGE_NAMES = {
     "jobs": "workers",
     "n_draws": "draws",
     "n_derivative_draws": "derivative draws",
+    "labels": "classes beyond the reference of a simulated model",
 }
 
 

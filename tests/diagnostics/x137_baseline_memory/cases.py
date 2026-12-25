@@ -62,6 +62,9 @@ class Cell:
         The g-formula's ``n_draws``.
     derivative_draws : int
         Its ``n_derivative_draws``; 0 leaves the default.
+    categories : tuple of int
+        The classes of one categorical covariate at each node from the second on; empty for none.
+        Only the g-formula models it.
     learner : str
         ``"glm"``, or ``"sklearn"`` for scikit-learn's logistic and linear learners.
     """
@@ -83,6 +86,7 @@ class Cell:
     n_multiplier: int = 10_000
     draws: int = 10
     derivative_draws: int = 0
+    categories: tuple[int, ...] = ()
     learner: str = "glm"
 
 
@@ -107,6 +111,24 @@ _FIT: dict[str, dict[str, Any]] = {
     "m0": {"width": 20, "n_multiplier": 0},
     "m20k": {"width": 20, "n_multiplier": 20_000},
     "p6h5c2": {"width": 20, "levels": 6, "policy": True, "horizons": ALL, "causes": 2},
+    "n8p6h5c2g200": {
+        "n": 8_000,
+        "width": 20,
+        "levels": 6,
+        "policy": True,
+        "horizons": ALL,
+        "causes": 2,
+        "clusters": 200,
+    },
+    "n12i2w20": {"n": 12_000, "width": 20, "interactions": 2},
+    "p4h3b4j2": {
+        "width": 20,
+        "levels": 4,
+        "policy": True,
+        "horizons": (1, 3, 5),
+        "bootstrap": 4,
+        "jobs": 2,
+    },
 }
 
 #: The settings that test the constants.
@@ -123,6 +145,16 @@ _CHECK: dict[str, dict[str, Any]] = {
     "g2000": {"width": 50, "clusters": 2_000},
     "b10": {"width": 20, "bootstrap": 10},
     "b20j2": {"width": 20, "bootstrap": 20, "jobs": 2},
+    "p4h5c2b6j2": {
+        "width": 20,
+        "levels": 4,
+        "policy": True,
+        "horizons": ALL,
+        "causes": 2,
+        "bootstrap": 6,
+        "jobs": 2,
+    },
+    "n15i2w20": {"n": 15_000, "width": 20, "interactions": 2},
     "m5k": {"width": 20, "n_multiplier": 5_000},
     "sk-n20w100": {"learner": "sklearn"},
     "sk-n60w100": {"n": 60_000, "learner": "sklearn"},
@@ -145,6 +177,23 @@ _CHECK: dict[str, dict[str, Any]] = {
     },
 }
 
+#: Settings too small for IPW, whose treatment models of six levels or with interactions separate.
+_FIT_SMALL: dict[str, dict[str, Any]] = {
+    "n5p6h5c2g200": {
+        "n": 5_000,
+        "width": 20,
+        "levels": 6,
+        "policy": True,
+        "horizons": ALL,
+        "causes": 2,
+        "clusters": 200,
+    },
+    "n10i2w20": {"n": 10_000, "width": 20, "interactions": 2},
+}
+_CHECK_SMALL: dict[str, dict[str, Any]] = {
+    "n9i2w20": {"n": 9_000, "width": 20, "interactions": 2},
+}
+
 #: The g-formula's own settings; the other two have neither.
 _FIT_DRAWS: dict[str, dict[str, Any]] = {
     "d5": {"width": 20, "draws": 5},
@@ -158,6 +207,17 @@ _FIT_DRAWS: dict[str, dict[str, Any]] = {
         "causes": 2,
         "derivative_draws": 20,
     },
+    "n60r6h5c2dd5": {
+        "n": 60_000,
+        "width": 20,
+        "regimens": 6,
+        "horizons": ALL,
+        "causes": 2,
+        "derivative_draws": 5,
+    },
+    "k17h5c2": {"width": 20, "horizons": ALL, "causes": 2, "categories": (17,)},
+    "n5k17": {"n": 5_000, "width": 20, "categories": (17,)},
+    "n60k6": {"n": 60_000, "width": 20, "categories": (6, 6, 6, 6)},
 }
 _CHECK_DRAWS: dict[str, dict[str, Any]] = {
     "d20": {"width": 20, "draws": 20, "derivative_draws": 10},
@@ -185,21 +245,64 @@ _CHECK_DRAWS: dict[str, dict[str, Any]] = {
         "clusters": 200,
         "derivative_draws": 5,
     },
+    "n60r6h5": {
+        "n": 60_000,
+        "width": 20,
+        "regimens": 6,
+        "horizons": ALL,
+        "draws": 5,
+        "derivative_draws": 5,
+    },
+    "n8k17h5c2": {
+        "n": 8_000,
+        "width": 20,
+        "horizons": ALL,
+        "causes": 2,
+        "categories": (17,),
+    },
+    "k17h5dd20": {
+        "width": 20,
+        "horizons": ALL,
+        "categories": (17,),
+        "derivative_draws": 20,
+    },
+    "k8h3": {"width": 20, "horizons": (1, 3, 5), "categories": (8, 8, 8, 8)},
+    "n60k17h5c2": {
+        "n": 60_000,
+        "width": 20,
+        "horizons": ALL,
+        "causes": 2,
+        "categories": (17,),
+    },
+    "n10k17h5c2b4j2": {
+        "n": 10_000,
+        "width": 20,
+        "horizons": ALL,
+        "causes": 2,
+        "categories": (17,),
+        "bootstrap": 4,
+        "jobs": 2,
+    },
 }
 
 
-def _cells(common: dict[str, dict[str, Any]], own: dict[str, dict[str, Any]]) -> dict[str, Cell]:
+def _cells(
+    common: dict[str, dict[str, Any]],
+    small: dict[str, dict[str, Any]],
+    draws: dict[str, dict[str, Any]],
+) -> dict[str, Cell]:
     out = {}
     for estimator in ESTIMATORS:
-        settings = {**common, **(own if estimator == "parametric_gformula" else {})}
+        settings = {**common, **({} if estimator == "ipw" else small)}
+        settings.update(draws if estimator == "parametric_gformula" else {})
         for setting, changes in settings.items():
             name = f"{estimator}-{setting}"
             out[name] = replace(Cell(name, estimator), **changes)
     return out
 
 
-FIT = _cells(_FIT, _FIT_DRAWS)
-CHECK = _cells(_CHECK, _CHECK_DRAWS)
+FIT = _cells(_FIT, _FIT_SMALL, _FIT_DRAWS)
+CHECK = _cells(_CHECK, _CHECK_SMALL, _CHECK_DRAWS)
 CELLS = {**FIT, **CHECK}
 
 
@@ -228,7 +331,14 @@ def frame(cell: Cell, seed: int = 0) -> tuple[pd.DataFrame, dict[str, Any]]:
     keywords: dict[str, Any] = {
         "treatment": [f"a{t}" for t in nodes],
         "baseline": [f"w{c}" for c in range(cell.width)],
-        "time_varying": [[], *([f"x{t}", f"b{t}"] for t in nodes if t > 1)],
+        "time_varying": [
+            [],
+            *(
+                [f"x{t}", f"b{t}", *([f"k{t}"] if t - 1 <= len(cell.categories) else [])]
+                for t in nodes
+                if t > 1
+            ),
+        ],
         "censoring": [f"c{t}" for t in nodes],
     }
     events = {j: np.zeros(n, dtype=bool) for j in range(cell.causes)}
@@ -240,6 +350,12 @@ def frame(cell: Cell, seed: int = 0) -> tuple[pd.DataFrame, dict[str, Any]]:
             columns[f"x{t}"] = np.where(alive, x, np.nan)
             columns[f"b{t}"] = np.where(alive, b, np.nan)
             signal = 0.3 * x + 0.2 * b
+            if t - 1 <= len(cell.categories):  # its own stream, so the other cells keep theirs
+                classes = cell.categories[t - 2]
+                own = np.random.default_rng([seed, t])
+                tilt = np.outer(0.3 * w[:, 1], np.linspace(0.0, 1.0, classes))
+                code = np.argmax(tilt + own.gumbel(size=tilt.shape), axis=1).astype(float)
+                columns[f"k{t}"] = np.where(alive, code, np.nan)
         odds = np.outer(signal + 0.2 * w[:, 2], np.linspace(0.0, 1.0, cell.levels))
         odds += rng.gumbel(size=odds.shape)
         arm = np.argmax(odds, axis=1).astype(float)
@@ -339,16 +455,18 @@ def estimator(cell: Cell) -> Any:
         return SequentialGComputation(
             regimens, outcome_learner=outcome, pseudo_learner=pseudo, **settings
         )
+    declared = {
+        f"{name}{t}": kind
+        for t in range(2, cell.nodes + 1)
+        for name, kind in (("x", "normal"), ("b", "binary"))
+    }
+    declared.update({f"k{t}": "categorical" for t in range(2, 2 + len(cell.categories))})
     law = {"hazard_learner" if cell.horizons else "outcome_learner": outcome}
     return ParametricGFormula(
         regimens,
         # The Gaussian covariates take a GLM only.
         covariate_learner=GLM(interactions=cell.interactions),
-        covariate_types={
-            f"{name}{t}": kind
-            for t in range(2, cell.nodes + 1)
-            for name, kind in (("x", "normal"), ("b", "binary"))
-        },
+        covariate_types=declared,
         n_draws=cell.draws,
         n_derivative_draws=cell.derivative_draws or None,
         **law,
