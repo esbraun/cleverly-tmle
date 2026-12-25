@@ -598,13 +598,17 @@ last time point. The memory check before the fit counts them
 
 `LTMLE(g_bounds=...)` sets the lower bound on each cumulative treatment and censoring probability.
 The default `"auto"` resolves once per fit to 0.01, or to a smaller value from about 3,700 effective
-rows, and the settings line prints the pair it chose. An `LTMLE` or `SDR` estimate reports no
+rows, and the settings line prints the pair it chose.
+
+An `LTMLE` or `SDR` estimate reports no
 interval, under the status `truncated_cumulative_plugin`, when the bound hides too much of its
 error or when a few rows carry its weights. The fit warning prints the `bound_ratio` of each such
 estimate: its standard error divided by the error it would have without the bound. Below 0.95 the
 interval is withheld, even if the bound moved few rows. A smaller lower bound can bring the interval
 back. A `bound_ratio` of 0 means that a learner gave a probability of 0 to what some unit did. A
-smaller bound changes nothing then, and a smoother learner helps. The rule behind `"auto"` was tuned
+smaller bound changes nothing then, and a smoother learner helps.
+
+The rule behind `"auto"` was tuned
 in the literature for a single treatment decision. `cleverly`'s own
 [simulation study](../technical-reference/method-evidence/cumulative-bound-rate.md) checks it over
 five time points on one family of simulated data, for `LTMLE` and `SDR`, and at 2,000 rows its

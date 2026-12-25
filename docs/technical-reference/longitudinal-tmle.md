@@ -193,8 +193,9 @@ A learner that saw no unit take an arm in some cell of its training rows can pre
 there, and a held-out unit of the cell can still take the arm. Its unclipped weight does not exist,
 so nothing measures what the bound left out, and $R$ is 0 for each estimate that reads the unit.
 Cell means, trees and nearest neighbours predict 0 in this way. An unpenalized logistic regression
-with a term for each cell predicts a tiny number in its place, which also gives an $R$ near 0. A
-lower bound does not help here. Fewer strata, larger leaves or a smoother learner for the treatment
+with a term for each cell predicts a tiny number in its place, which also gives an $R$ near 0.
+
+A lower bound does not help here. Fewer strata, larger leaves or a smoother learner for the treatment
 and the censoring do. The rule is strict: in registered studies most intervals that it withholds for
 a 0 would have covered.
 
@@ -202,8 +203,9 @@ The ratio has three limits. It reads followers, so a clipped cell that holds alm
 invisible to it, and the unclipped fit misses there as well. It needs a consistent mechanism. With
 a parametric outcome model that borrows from other rows, $D_b + O$ is wider than the true error, so
 the rule can withhold an interval that would cover. On a cap tuned to the population, the
-derivative term of the curve stays at the bounded mechanism. [Inference status](inference.md) holds the
-record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
+derivative term of the curve stays at the bounded mechanism.
+
+[Inference status](inference.md) holds the record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
 bound-selection rule that carries interval theory. An MSM fit, `SurvivalCTMLE` and
 `SurvivalDRTMLE` with its drift correction do not read this status. `SurvivalDRTMLE(guard=())`
 runs hazard `LTMLE` and reads it.

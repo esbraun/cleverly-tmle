@@ -2266,8 +2266,8 @@ More conditions keep a coefficient off its entry:
 - Too few clusters decide the coefficient, such as one of a subgroup that two of ten clusters hold. The
   clusters that decide it must number at least 0.75 of the fit's effective clusters.
 - On a curve, the clusters that follow the plans it reads number fewer than 0.4 of the fit's.
-- The truncation of a plan would give that plan's mean the status `"truncated_cumulative_plugin"`. A
-  coefficient takes no truncation status of its own.
+- The cumulative bound clips more than 5% of a node's scored rows, or meets the sparse-weight trigger of
+  the status `"truncated_cumulative_plugin"`. A coefficient takes no truncation status of its own.
 - The coefficient reads two rules or stochastic plans and no static plan. It is then their contrast, which
   reads 40 with the reason `"two non-static regimens"`.
 
