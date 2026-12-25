@@ -913,12 +913,17 @@ def test_binary_submodel_alpha_changes_interval_and_support() -> None:
     assert default["ate"].support.label == "supported"
     assert default["ate"].support.row == "T01.binary"
     assert "canonical-tmle" in default["ate"].support.evidence
-    nested = TMLEMethod(targeting=Targeting(submodel_alpha=0.9995))
-    for same in (fit(submodel_alpha=0.9995), fit(method=nested)):
+    nested = TMLEMethod(targeting=Targeting(submodel_alpha="auto"))
+    for same in (fit(submodel_alpha="auto"), fit(method=nested)):
         assert same.config.support_key == default.config.support_key
         assert same["ate"].support == default["ate"].support
         assert same["ate"].ci == default["ate"].ci
         assert same["ate"].psi == default["ate"].psi
+
+    # No prediction reaches .9995, so the fixed number changes the label alone.
+    fixed = fit(submodel_alpha=0.9995)["ate"]
+    assert fixed.ci == default["ate"].ci and fixed.psi == default["ate"].psi
+    assert fixed.support.label == "experimental" and "submodel_alpha" in fixed.support.reason
 
     assert clipped.config.targeting_spec.alpha == 0.65
     initial = clipped.nuisance.outcome.observed

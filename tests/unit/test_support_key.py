@@ -1026,16 +1026,20 @@ class TestRefusalSiteRecord:
         assert [r["record"] for r in read_records(tmp_path)] == ["refusal_site"]
 
 
-@pytest.mark.parametrize(("row", "measured"), [("T01.binary", 0.9995), ("C10.in_sample", 0.995)])
-def test_submodel_alpha_requires_exact_numeric_identity(row: str, measured: float) -> None:
+@pytest.mark.parametrize("measured", [0.9995, 0.995])
+def test_a_number_for_submodel_alpha_enters_the_key_exactly(measured: float) -> None:
+    """The rows were measured at ``"auto"``, so a number matches none, the old default included."""
     from fractions import Fraction
 
-    from cleverly import CollaborativeTMLEMethod, Targeting, TMLEMethod
+    from cleverly import Targeting, TMLEMethod
 
-    assert Targeting().submodel_alpha == TMLE().alpha == 0.9995
+    assert Targeting().submodel_alpha == TMLE().alpha == "auto"
     _, data, _ = t01_binary()
-    method = CollaborativeTMLEMethod(strategy="derivative") if row.startswith("C") else TMLEMethod()
-    engine = CTMLE if row.startswith("C") else TMLE
+    method = TMLEMethod()
+    learners = linear_in_sample(outcome_learner=LogisticRegression())
+    default = classify(TMLE(**learners), data, ("ate",))
+    assert default.row is not None and default.row.id == "T01.binary"
+    assert "submodel_alpha" not in dict(default.key.options)
     narrow = np.float32(measured)
     alias = Fraction(measured) + Fraction(1, 2**60)
     assert float(alias) == measured
@@ -1062,19 +1066,12 @@ def test_submodel_alpha_requires_exact_numeric_identity(row: str, measured: floa
             shortcut.estimator_kwargs()["alpha"],
             nested.estimator_kwargs()["alpha"],
         ):
-            estimator = engine(
-                **linear_in_sample(alpha=alpha, outcome_learner=LogisticRegression()),
-                **({"strategy": "derivative"} if engine is CTMLE else {}),
-            )
-            result = classify(estimator, data, ("ate",))
-            stored = dict(result.key.options).get("submodel_alpha", 0.9995)
+            result = classify(TMLE(**learners, alpha=alpha), data, ("ate",))
+            stored = dict(result.key.options)["submodel_alpha"]
             assert Fraction(*stored.as_integer_ratio()) == exact
-            if exact == Fraction(measured):
-                assert result.row is not None and result.row.id == row
-            else:
-                record = support_for(result, "influence_curve")
-                assert result.row is None and record.label == "experimental"
-                assert "submodel_alpha" in record.reason
+            record = support_for(result, "influence_curve")
+            assert result.row is None and record.label == "experimental"
+            assert "submodel_alpha" in record.reason
 
 
 def test_submodel_alpha_follows_the_exact_row_and_all_its_kinds() -> None:

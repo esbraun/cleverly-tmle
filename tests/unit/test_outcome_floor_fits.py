@@ -324,3 +324,90 @@ class TestTwoVisits:
 def test_the_nearest_neighbour_cost_model_solves_its_score() -> None:
     result = fit(costs(800), q_bounds=(0.0, 1e5), outcome_learner=KNeighborsRegressor(1))
     assert result.fluctuations["mean"].converged
+
+
+class TestTheRootAndNotTheColumns:
+    """A score is refused when no coefficient solves it, and only then."""
+
+    def test_a_one_step_walk_of_an_arm_without_events_is_not_converged(self) -> None:
+        frame = costs(600)
+        frame.loc[frame["a"] == 0, "y"] = 0.0
+        result = fit(
+            frame,
+            q_bounds=(0.0, 1e3),
+            outcome_learner=LinearRegression(),
+            targeting="one_step",
+            stopping="scaled_var",
+        )
+        assert not result.fluctuations["mean"].converged
+        assert not result.fluctuations["mean"].rooted
+
+    def test_an_att_with_a_stratum_without_events_is_solved(self) -> None:
+        frame = costs(800)
+        frame.loc[(frame["a"] == 0) & (frame["s"] == 0), "y"] = 0.0
+        result = fit(
+            frame,
+            q_bounds=(0.0, 1e3),
+            outcome_learner=LinearRegression(),
+            estimands=["att"],
+            fit_with={"covariates": ["w", "s"], "strata": "s"},
+        )
+        assert result.fluctuations["att"].rooted
+        assert result.fluctuations["att"].converged
+
+
+class TestBinaryOutcomes:
+    @staticmethod
+    def law(low: float, high: float, n: int, seed: int) -> tuple[pd.DataFrame, KnownClass]:
+        rng = np.random.default_rng(seed)
+        w = rng.normal(size=n)
+        a = rng.binomial(1, 1.0 / (1.0 + np.exp(-w)))
+
+        def risk(x: np.ndarray) -> np.ndarray:
+            return np.asarray(np.where(x[:, 0] > 0.5, high, low) * np.exp(0.5 * x[:, 1] - 0.125))
+
+        y = rng.uniform(size=n) < risk(np.column_stack([a, w]))
+        return pd.DataFrame({"y": y.astype(int), "a": a, "w": w}), KnownClass(risk)
+
+    def test_a_rare_outcome_needs_no_declared_range(self) -> None:
+        frame, learner = self.law(2e-4, 4e-4, 100_000, 9)
+        settings = {"outcome_learner": learner, "cross_fit": False}
+        new, tiny, old = (
+            fit(frame, alpha=alpha, **settings) for alpha in ("auto", 1.0 - 1e-9, 0.9995)
+        )
+        for name in ("ey[0]", "ey[1]"):
+            error = tiny[name].plugin_std_error
+            assert abs(new[name].psi - tiny[name].psi) < 0.5 * error
+            assert abs(old[name].psi - tiny[name].psi) > error
+
+    def test_the_mirrored_outcome_mirrors_the_estimate(self) -> None:
+        frame, learner = self.law(2e-3, 0.1, 20_000, 10)
+        flipped = frame.assign(y=1 - frame["y"])
+        mirror = KnownClass(lambda x: 1.0 - learner.function(x))
+        plain = fit(frame, outcome_learner=learner, cross_fit=False)
+        other = fit(flipped, outcome_learner=mirror, cross_fit=False)
+        assert other["ate"].psi == pytest.approx(-plain["ate"].psi, abs=1e-10)
+        one, two = (r.fluctuations["mean"].outcome_floor for r in (plain, other))
+        assert one.lower == pytest.approx(1.0 - two.upper, rel=1e-9)
+
+    def test_an_ordinary_fit_keeps_every_bit(self) -> None:
+        """Predictions inside ``[.0005, .9995]``: the default does what the fixed number did."""
+        frame, learner = self.law(0.2, 0.3, 2_000, 11)
+        new = fit(frame, outcome_learner=learner)
+        old = fit(frame, outcome_learner=learner, alpha=0.9995)
+        for name in new:
+            np.testing.assert_array_equal(new[name].influence_curve, old[name].influence_curve)
+            assert new[name].psi == old[name].psi
+
+    def test_an_outcome_nearly_fixed_by_a_covariate_reads_few_events(self) -> None:
+        rng = np.random.default_rng(12)
+        n = 20_000
+        w = rng.binomial(1, 0.5, n)
+        a = rng.binomial(1, 0.5, n)
+        p = np.where(w == 1, 1 - 5e-5, 5e-5)
+        frame = pd.DataFrame({"y": (rng.uniform(size=n) < p).astype(int), "a": a, "w": w})
+        learner = KnownClass(lambda x: np.where(x[:, 1] > 0.5, 1 - 5e-5, 5e-5))
+        result = fit(frame, outcome_learner=learner, cross_fit=False)
+        assert result.fluctuations["mean"].outcome_floor.few_events
+        assert result["ate"].support.label == "experimental"
+        assert FLOOR_OPENING in str(result["ate"].support.reason)
