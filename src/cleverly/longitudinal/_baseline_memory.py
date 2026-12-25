@@ -526,22 +526,13 @@ PHASES: dict[str, tuple[str, ...]] = {
 CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
     "gcomp": {
         "models": {
-            "fixed": 1384496.58,
-            "panel": 1.06,
-            "rows": 12.28,
-            "mechanism": 1.05,
-            "policies": 1.91,
-            "design": 0.92,
-            "buffers": 4.32,
+            "fixed": 2370356.2,
+            "mechanism": 1.45,
+            "policies": 0.94,
+            "design": 2.08,
+            "buffers": 4.72,
         },
-        "cells": {
-            "panel": 3.53,
-            "policies": 10.14,
-            "models": 2.46,
-            "buffers": 3.74,
-            "steps": 2.2,
-            "arms": 0.04,
-        },
+        "cells": {"panel": 3.65, "rows": 47.44, "policies": 11.23, "buffers": 4.12, "steps": 0.85},
         "band": {
             "fixed": 999777.18,
             "panel": 0.42,
@@ -555,20 +546,20 @@ CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
     },
     "ipw": {
         "models": {
-            "fixed": 1058079.7,
-            "panel": 1.97,
-            "rows": 8.56,
-            "mechanism": 1.06,
-            "policies": 2.2,
-            "buffers": 4.44,
+            "fixed": 483652.41,
+            "panel": 1.89,
+            "rows": 16.28,
+            "mechanism": 0.96,
+            "policies": 2.11,
+            "buffers": 4.97,
         },
         "cells": {
-            "fixed": 5171367.47,
+            "fixed": 5209734.27,
             "mechanism": 0.7,
             "policies": 2.0,
             "design": 2.14,
-            "buffers": 2.6,
-            "steps": 7.42,
+            "buffers": 2.58,
+            "steps": 7.43,
         },
         "band": {
             "fixed": 493000.86,
@@ -588,13 +579,14 @@ CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
             "buffers": 3.87,
         },
         "simulation": {
-            "panel": 2.22,
-            "buffers": 1.05,
-            "chunk_table": 3.46,
-            "chunk_policies": 0.67,
-            "chunk_cells": 1.15,
-            "copies": 3.85,
-            "curves": 13.68,
+            "fixed": 2984043.75,
+            "panel": 3.16,
+            "buffers": 1.38,
+            "chunk_table": 3.26,
+            "chunk_policies": 0.63,
+            "chunk_cells": 1.35,
+            "copies": 5.06,
+            "curves": 6.71,
         },
         "cells": {
             "panel": 1.82,
@@ -667,8 +659,9 @@ BASELINE_RANGE: dict[str, dict[str, tuple[int, int]]] = {
 #: the fit keeps.
 BOOTSTRAP_SHARE = 0.95
 
-#: The share of a replicate's largest phase that a busy bootstrap worker holds.
-WORKER_SHARE = 1.0
+#: The share of a replicate's largest phase that a busy bootstrap worker holds, the margin
+#: included.
+WORKER_SHARE = 1.35
 
 #: What a busy worker holds whatever the size of its replicate, most of it the import of the
 #: installed dataframe libraries that the history frame of a policy or a rule checks for. A worker

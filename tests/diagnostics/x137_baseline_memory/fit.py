@@ -9,14 +9,13 @@ Only the :data:`.cases.FIT` cells set a number:
 - ``CONSTANTS``: for each estimator and phase, the linear program of
   :func:`tests.diagnostics.x141_p3_memory.structural_fit.fit_phase` over the phase's own traced
   peaks. A cell's largest phase also covers its resident peak, raised by ``RUN_NOISE``, over the
-  margin, which holds the
-  memory that LAPACK allocates outside the trace. A term that carries less than 1% of every cell's prediction is dropped and the program
-  run again. Each kept term prints with the cell that sets it: the active constraint to which it
+  margin. That peak holds the memory that LAPACK allocates outside the trace. A term that carries
+  less than 1% of every cell's prediction is dropped and the program run again. Each kept term prints with the cell that sets it: the active constraint to which it
   contributes most.
 - ``BOOTSTRAP_SHARE``: the least multiple of 0.05 of a replicate's largest phase that, beside the
   kept records, covers the traced peak of the bootstrap in this process.
-- ``WORKER_SHARE``: the least multiple of 0.05, from 1 up, of a replicate's largest phase that a busy worker
-  holds, beside the idle baselines and ``BUSY_WORKER_BYTES``, on the records with workers.
+- ``WORKER_SHARE``: the least multiple of 0.05, from ``BASELINE_MARGIN`` up, of a replicate's
+  largest phase that a busy worker holds, beside the idle baselines and ``BUSY_WORKER_BYTES``, on the records with workers.
 
 ``FACTOR`` is the largest prediction over a resident peak of at least :data:`GATE` bytes, over
 every cell, rounded up to a quarter.
@@ -42,9 +41,10 @@ from .cases import CHECK, ESTIMATORS, FIT
 #: The least resident peak that the upper limit applies to: below it allocator noise sets the ratio.
 GATE = 64 * 2**20
 
-#: How far over a resident peak its constraint lies: the peaks of one fit in two processes, or with
-#: another layout of the same arrays, differ by up to 5%.
-RUN_NOISE = 1.05
+#: How far over a resident peak its constraint lies. The peak of one fit differs between processes:
+#: repeats of the interaction fits under a policy fell in two groups up to 13% apart, and a record
+#: holds one run.
+RUN_NOISE = 1.15
 
 #: The least share of some fit cell's prediction that a kept term carries.
 IDLE = 0.01
@@ -77,8 +77,7 @@ def readings(
 
     The bytes are the traced peak, or on the cell's largest phase the resident peak over
     :data:`~cleverly.longitudinal._baseline_memory.BASELINE_MARGIN` and times :data:`RUN_NOISE`
-    where that is more, less the
-    terms that take no constant (:data:`~cleverly.longitudinal._baseline_memory.COUNTED`).
+    where that is more, less the terms that take no constant (:data:`~cleverly.longitudinal._baseline_memory.COUNTED`).
     """
     rows = list(rows)
     resident = {
@@ -149,9 +148,9 @@ def bootstrap_share(rows: Iterable[dict[str, Any]]) -> float:
 
 
 def worker_share(rows: Iterable[dict[str, Any]]) -> float:
-    """The share of a replicate's largest phase that covers each busy worker, at least a whole one:
-    a worker runs a whole replicate, and the prediction puts no margin on the workers."""
-    share = 1.0
+    """The share of a replicate's largest phase that covers each busy worker, at least the margin:
+    a worker runs a whole replicate, and the prediction multiplies only this process by it."""
+    share = guard.BASELINE_MARGIN
     for record in rows:
         c = counts(record)
         started = guard.started_workers(c)
