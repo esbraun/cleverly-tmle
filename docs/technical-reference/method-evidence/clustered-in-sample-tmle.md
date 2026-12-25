@@ -232,10 +232,12 @@ All 90 gated cells pass, and the 45 $t$ arms are reported. The record was regene
 effective-cluster reference and the arm leverage correction, which widen the intervals. The
 lowest normal-reference coverage at 40 and 60 clusters is now `ey0` on `equal10_arms` at 60
 clusters: 0.953, with SE ratio 1.047. Before the correction it was 0.924, on the
-cluster-randomized law at 40 clusters. The correction now errs wide there: 19 of the 30 positives
+cluster-randomized law at 40 clusters. In this run the interval errs wide there: 19 of the 30 positives
 at 40 and 60 clusters have SE-ratio intervals that end above 1.07, up to 1.111 (`ey1` on
 `unequal_informative` at 40 clusters). Every coverage interval ends at or below 0.978, and the
-highest coverage, 0.973, is `log_or` on `unequal_crt` at 40 clusters.
+highest coverage, 0.973, is `log_or` on `unequal_crt` at 40 clusters. The run was recorded before
+X151-F5, X151-F18 and X313, which lower most of these standard errors, so the current interval is
+narrower than these ratios say.
 
 At 100 clusters every positive passes the band, and coverage runs from 0.951 to 0.960. The IID
 controls cover 0.57 to 0.86.
@@ -282,11 +284,11 @@ controls cover 0.57 to 0.86.
 
 | limit | what it means for use |
 | --- | --- |
-| 40, 60 and 100 clusters | below 40 the fit reads the $t$ reference and row `T11.in_sample`. The calibration band is gated at 100 clusters only; at 40 and 60 the lowest coverage is 0.934 on equal clusters, 0.932 on informative unequal sizes and 0.924 on the cluster-randomized law, each at 40 clusters |
-| no observed cluster-level covariate | the only cluster-level input of the laws is a hidden latent |
+| 40, 60 and 100 clusters | below 40 the fit reads the $t$ reference and row `T11.in_sample`. The calibration band is gated at 100 clusters only; at 40 and 60 the lowest coverage is 0.953 on equal clusters, 0.959 on informative unequal sizes and 0.956 on the cluster-randomized law, each `ey0` at 60 clusters. The run was recorded before X151-F5, X151-F18 and X313 ([the note above](#clustered-in-sample-tmle-on-the-normal-reference-at-40-to-100-clusters)), which move the standard errors by factors of 0.959 to 1.023 and of 0.951 to 1 |
+| no observed cluster-level covariate | the only cluster-level input of the laws is a hidden latent. The [study of few effective clusters](in-sample-design-width-clusters.md) fits two covariates that are constant within a cluster |
 | mild cluster imbalance | sizes uniform on 2 to 18, or 10 each. A fit whose largest cluster is more unequal to the mean than any draw measured ([unequal cluster sizes](../inference.md#unequal-cluster-sizes)) reads experimental |
 | binary outcome, no weights, an estimated parametric (Donsker-class) propensity, measured with `GLM(family="binomial")` | a declared mechanism, a weighted fit and a continuous outcome are not measured, and a weighted in-sample clustered fit reads experimental |
-| cluster-randomized assignment at probability 1/2 only | stratified or matched cluster-randomized designs are not measured |
+| cluster-randomized assignment at probability 1/2 only | stratified or matched cluster-randomized designs are not measured. The [study of few effective clusters](in-sample-design-width-clusters.md) treats 40 of 80 and 41 of 110 clusters whole |
 | in-sample fits only | cross-fitted clustered fits rest on their own rows |
 | no comparator | no pinned implementation reports this interval with these nuisances |
 

@@ -1137,14 +1137,21 @@ a wide mechanism spreads the weights, which the standard error and the
 **Studied designs past the limit.** `T11.in_sample` and `T12` also cover 3 columns on 40 clusters
 whose treatment shares differ, and `T11.in_sample` covers 3 columns on 10 clusters whose shares do
 not. A pair answers for fits with no more columns and no fewer clusters, not for other fits at the
-same ratio. In the study below, the fits on 40 clusters treated whole read `T11.in_sample`, with a *t*
-reference, and the same design on 80 clusters reads `T12`, with a normal reference.
+same ratio. In the first study below, the fits on 40 clusters treated whole read `T11.in_sample`, with
+a *t* reference. The study of few effective clusters measured the pair of `T12`, with a normal
+reference.
 
 **What the study measured.** The [in-sample width study](method-evidence/in-sample-design-width.md)
 fitted 22 designs inside or at a limit, 19 of them at or near one, with 20,000 samples each.
 Every ATE interval covered between .945 and .957,
 and the SE over the sampling SD lay between .976 and 1.010. Past the limit, 100 columns on 1,000
 rows covered .921 to .925, and 250 columns .817 to .856.
+
+For 3 columns on few effective clusters, the [study of
+clusters](method-evidence/in-sample-design-width-clusters.md) fitted five designs that read `T12`,
+from 40 clusters with nearly equal treatment shares to 110 clusters with 41 treated whole. The
+intervals of both arm means, the ATE and both ratios covered between .946 and .952, and the ratios of
+SE to SD lay between .986 and 1.002. With 21 columns on 68 clusters the ATE interval covered .886.
 
 For rare outcomes, the [study of
 events](method-evidence/in-sample-design-width-events.md) fitted four designs at one column per 12.5
@@ -1156,8 +1163,9 @@ The package applies the same limits to every other point estimand, by the same a
 training residuals. These uses were not measured:
 
 - an outcome regression that is misspecified
-- the calibration of ATT, ATC and ratio intervals (the arm means are reported, not gated)
-- clusters of unequal size or with weights: every clustered design has 20 rows in each cluster
+- the calibration of ATT and ATC intervals, and of arm means and ratios outside the five designs of
+  the study of clusters
+- clusters of unequal size or with weights: every clustered design has equal clusters
 - the smallest treatment group's clusters, replicate-weight units, and a continuous dose with
   clusters
 - a declared treatment mechanism with clusters, inside a limit
@@ -2803,16 +2811,20 @@ The [`band-t-reference` study](method-evidence/band-t-reference.md) measured the
 eleven plain fit shapes, beside the default band of the same fits, at 5,600 replications per
 cell. Every $t$ band kept its 99% joint-coverage interval inside $[0.92, 0.98]$ and every
 pointwise control fell below 0.95, so the study licenses
-`("mammen", "logit", "t")` on the rows below. `T_BAND_CELLS` in
+`("mammen", "logit", "t")` on the rows below. Its longitudinal cells fitted static plans. The
+[study of stochastic plans](method-evidence/band-t-reference-stochastic.md) measured one in-sample
+categorical fit of five static and two known stochastic plans, so `G08.in_sample` covers both kinds.
+`G08.cross_fitted` covers the $t$ band of a fit whose plans are all static, and with a stochastic
+plan the band reads `experimental`. `T_BAND_CELLS` in
 [`_support_families`](https://github.com/esbraun/cleverly-tmle/tree/main/src/cleverly/_support_families)
 maps each row to its cells, and `tests/unit/test_band_cell_mapping.py` ties every entry to a
-passing `*__t_band` cell whose controls passed. A licence covers the whole key of its row, at
-10,000 or more draws. On every other row the $t$ band reads `experimental`.
+passing `*__t_band` cell whose controls passed. A licence covers every family that the row's band
+covers, at 10,000 or more draws. On every other row the $t$ band reads `experimental`.
 
 | row | configuration | $t$ band joint coverage | default band on the row |
 | --- | --- | --- | --- |
-| `G08.in_sample` | in-sample categorical LTMLE | 0.9461 ($n = 2000$), 0.9496 ($n = 8000$) | `experimental`: its cell is red |
-| `G08.cross_fitted` | cross-fitted categorical LTMLE | 0.9502 | `experimental`: unlisted |
+| `G08.in_sample` | in-sample categorical LTMLE | 0.9461 ($n = 2000$), 0.9496 ($n = 8000$), 0.9454 (with stochastic plans, $n = 2000$) | `experimental`: its cell is red |
+| `G08.cross_fitted` | cross-fitted categorical LTMLE, static plans | 0.9502 | `experimental`: unlisted |
 | `G23.cross_fitted` | cross-fitted sequentially doubly robust fit | 0.9482 | `supported` |
 | `T01.binary` | ordinary in-sample TMLE, binary outcome | 0.9505 | `experimental`: unlisted |
 | `T13` | in-sample TMLE with baseline strata | 0.9555 ($n = 2000$), 0.9516 ($n = 8000$) | `supported` |

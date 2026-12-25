@@ -16,6 +16,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "is too narrow. That ratio narrows the label of rows that other studies license, and the "
         "limits of T11.in_sample and T12 name its cells, so it licenses no estimate of its own."
     ),
+    "in-sample-design-width-clusters": (
+        "It measures an in-sample clustered fit of 3 columns on the fewest clusters that row T12 "
+        "covers. It sets the pair of T12 in STUDIED_DESIGNS and the limits of the row name its "
+        "cells. clustered-in-sample-tmle licenses the row, so it licenses no estimate of its own."
+    ),
     "in-sample-design-width-events": (
         "The label reads its limit of one column per 12.5 effective events, not its cells. Other "
         "studies license the settings it fits, so it licenses no estimate of its own."

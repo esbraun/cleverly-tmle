@@ -130,7 +130,7 @@ __all__ = [
     "T21_PROPERTY_SHIFT",
     "TAIL_NOTES",
     "T_BAND_CELLS",
-    "T_BAND_STUDY",
+    "T_BAND_STUDIES",
     "UNMAPPED_BAND_CELLS",
     "RatioCell",
     "TheoryAnchor",
@@ -321,16 +321,22 @@ DEFAULT_BAND_DRAWS: Final[int] = 10_000
 #: :data:`~cleverly._support.UNMEASURED_BAND_OPTION`.
 BAND_OPTION_DRAWS: Final[Mapping[str, int]] = _joined("BAND_OPTION_DRAWS")
 
-#: The study whose cells license :data:`~cleverly._support.T_BAND_OPTION`.
-T_BAND_STUDY: Final[str] = "band-t-reference"
+#: The studies whose cells license :data:`~cleverly._support.T_BAND_OPTION`, by the directory that
+#: each cell of :data:`T_BAND_CELLS` starts with.
+T_BAND_STUDIES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "band_t_reference": "band-t-reference",
+        "band_t_reference_stochastic": "band-t-reference-stochastic",
+    }
+)
 
-#: The ``band-t-reference`` cells that license :data:`~cleverly._support.T_BAND_OPTION` on each
-#: row, written by ``_t_band`` (Fix-2 plan, section 1.1 item 4). Every cell passed its joint
+#: The cells of :data:`T_BAND_STUDIES` that license :data:`~cleverly._support.T_BAND_OPTION` on
+#: each row, written by ``_t_band`` (Fix-2 plan, section 1.1 item 4). Every cell passed its joint
 #: rule, and so did its gated pointwise control; the paired gain over the normal-reference
-#: control is reported and gates nothing. Each licence covers the whole row key, as a
-#: :data:`BAND_CELLS` licence does. A row named here licenses ``band``, cites
-#: ``band-t-reference`` and lists the ``t`` triple; a row with no :data:`BAND_CELLS` entry lists
-#: the ``t`` triple alone, so its default band reads experimental. The held-out
+#: control is reported and gates nothing. Each licence covers the families that the row's ``band``
+#: kind covers, as a :data:`BAND_CELLS` licence does. A row named here licenses ``band``, cites the
+#: study of each of its cells and lists the ``t`` triple; a row with no :data:`BAND_CELLS` entry
+#: lists the ``t`` triple alone, so its default band reads experimental. The held-out
 #: ``strata_n1000`` cell of ``band-t-reference-held-out`` licenses no row.
 T_BAND_CELLS: Final[Mapping[str, tuple[str, ...]]] = _joined("T_BAND_CELLS")
 
@@ -518,7 +524,17 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
             row = replace(
                 row,
                 kinds=row.kinds | {"band"},
-                evidence=tuple(dict.fromkeys((*row.evidence, T_BAND_STUDY))),
+                evidence=tuple(
+                    dict.fromkeys(
+                        (
+                            *row.evidence,
+                            *(
+                                T_BAND_STUDIES[cell.partition(":")[0]]
+                                for cell in T_BAND_CELLS[row.id]
+                            ),
+                        )
+                    )
+                ),
                 band_options=options or (T_BAND_OPTION,),
             )
         measured = {
@@ -671,10 +687,10 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
 #: (:data:`cleverly._design_width.WidthUnit`). Both bounds apply, because the ratio alone would let
 #: 15 columns through on 200 clusters. A pair answers only the pooled ratio of its own unit. The 3
 #: columns on 10 clusters are the fewest clusters of ``clustered-few-cluster-tmle``. The 3 on 40
-#: are ``whole_40`` of ``in-sample-design-width``, whose fits read ``T11.in_sample``. ``T12`` takes
-#: the same pair, because the width moves the standard error and not the reference: ``whole_80`` of
-#: that study is the same design at the fewest whole-treated clusters that read ``T12``, under its
-#: normal reference. Those of a longitudinal row are in :mod:`cleverly._studied_widths`.
+#: are ``whole_40`` of ``in-sample-design-width``, whose fits read ``T11.in_sample``. The pair of
+#: ``T12`` is ``j40`` of ``in-sample-design-width-clusters``, which ran 3 columns along the edge of
+#: that row, from 40 clusters with nearly equal treatment shares to 110 clusters with 41 treated
+#: whole. Those of a longitudinal row are in :mod:`cleverly._studied_widths`.
 STUDIED_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingProxyType(
     {**_joined("STUDIED_DESIGNS"), **LONGITUDINAL_DESIGNS}
 )

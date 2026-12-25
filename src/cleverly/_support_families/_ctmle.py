@@ -304,6 +304,9 @@ def _c_rows() -> tuple[SupportRow, ...]:
     # the arm means, the ATE and those targets, on the same law.
     rows += [
         replace(
+            # The derived ratios cover a fit with P4, although no scored ratio came from one: the
+            # arm means solve their own equations, so the ratios are the same numbers with and
+            # without the population targets (tests/unit/test_support_same_numbers.py).
             point_row(
                 "C11.binary",
                 [parametric, extensions],

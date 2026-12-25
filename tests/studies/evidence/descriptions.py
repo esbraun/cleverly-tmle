@@ -215,6 +215,10 @@ ARMS: dict[str, str] = {
     # The larger and smaller sizes of three band-t-reference shapes.
     "categorical_ltmle_n8000": "five categorical regimen means and four contrasts, at n = 8,000",
     "cde_z0_n8000": "the controlled direct-effect fit at intermediate level zero, at n = 8,000",
+    # band-t-reference-stochastic: static and known stochastic plans in one fit.
+    "static_and_stochastic_ltmle": (
+        "the means of five static and two known stochastic categorical plans and their six contrasts"
+    ),
     "strata_n8000": "the six marginal and eighteen stratum parameters of the in-sample fit, at n = 8,000",
     "strata_n1000": "the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000",
     "fold_evaluated": "fold-evaluated CV-TMLE over five estimands",
@@ -2295,6 +2299,7 @@ IMPLEMENTATIONS: dict[str, str] = {
     "cleverly-band-t-reference-held-out": (
         "`cleverly` shipped TMLE() default fit with band_reference='t'"
     ),
+    "cleverly-band-t-reference-stochastic": "`cleverly` in-sample LTMLE",
     "cleverly-stratified-incremental": "`cleverly` incremental TMLE with baseline strata",
     "npcausal-stratified": "R `npcausal` `ipsi`, once per stratum subset and on every row",
     "cleverly-stratified-msm": "`cleverly` identity-link MSM TMLE with baseline strata",
@@ -2612,6 +2617,10 @@ SCENARIOS: dict[str, str] = {
     "multi_arm_binary": "three-arm binary-outcome law",
     "stratified_binary": "binary-outcome law with three unequal baseline strata",
     "default_fit": "binary-outcome law, fitted with the shipped TMLE() defaults",
+    "static_and_stochastic_plans": (
+        "two-visit law with three treatment levels, five static and two known stochastic plans in "
+        "one fit"
+    ),
     "t_reference_fit": (
         "binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t'"
     ),
@@ -9710,6 +9719,59 @@ STUDY_CELLS.update(
                 _DW_NONE,
             )
             for name, words in _LW_AT_LIMIT.items()
+        },
+    }
+)
+
+#: ``in-sample-design-width-clusters`` (X342): each design of
+#: ``tests/studies/_design_width_clusters_law.py``, which this module cannot import;
+#: ``tests/unit/test_in_sample_design_width_clusters_design.py`` pins the names.
+_CW_SLUG = "in-sample-design-width-clusters"
+_CW_REDRAWN = "treated by row at a share that differs by cluster, at least 40 of them effective"
+_CW_EDGE = {
+    "j40": f"3 columns on 40 clusters of 200 rows {_CW_REDRAWN}",
+    "j50": f"3 columns on 50 clusters of 20 rows {_CW_REDRAWN}",
+    "j68": f"3 columns on 68 clusters of 20 rows {_CW_REDRAWN}",
+    "j80": "3 columns on 80 clusters of 20 rows, 40 treated whole",
+    "j110": "3 columns on 110 clusters of 20 rows, 41 treated whole",
+}
+_CW_WIDE = "21 columns on 68 clusters of 20 rows treated by row at a share that differs by cluster"
+_CW_TARGETS = {
+    "ate": "the ATE",
+    "ey1": "the arm-1 mean",
+    "ey0": "the arm-0 mean",
+    "rr": "the log risk ratio",
+    "or": "the log odds ratio",
+}
+STUDY_SCENARIOS[(_CW_SLUG, "j50")] = _CW_EDGE["j50"]
+STUDY_CELLS.update(
+    {
+        **{
+            (_CW_SLUG, "interval_calibration", f"{name}__{target}__correctly_specified"): (
+                f"{words}: the interval of {what}",
+                "SE ratio and coverage intervals both inside their calibration bands, and the "
+                "standardized bias inside +-0.25",
+            )
+            for name, words in _CW_EDGE.items()
+            for target, what in _CW_TARGETS.items()
+        },
+        **{
+            (_CW_SLUG, "interval_calibration", f"{name}__ate__shrunken_se_control"): (
+                f"{words}: the interval of the ATE at 0.70 of its standard error",
+                "the SE-ratio interval must fall below the calibration band",
+            )
+            for name, words in _CW_EDGE.items()
+        },
+        (_CW_SLUG, "narrow_past_limit", "j68_wide"): (
+            f"{_CW_WIDE}: the interval of the ATE",
+            "the SE-ratio interval must end below 0.95",
+        ),
+        **{
+            (_CW_SLUG, "label_supported", name): (
+                f"{words}: the share of draws on which all five intervals read `supported`",
+                _DW_NONE,
+            )
+            for name, words in _CW_EDGE.items()
         },
     }
 )

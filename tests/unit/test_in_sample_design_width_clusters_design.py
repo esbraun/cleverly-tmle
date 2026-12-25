@@ -19,10 +19,10 @@ import pandas as pd
 import pytest
 from scipy.stats import betabinom, norm
 
-from cleverly import _support
-from cleverly._design_width import DesignWidth, design_width
+from cleverly import _support, _support_rows
+from cleverly._design_width import DesignWidth, StudiedDesign, design_width
 from cleverly._inference_status import FEW_CLUSTER_THRESHOLD
-from cleverly._support_rows import DESIGN_WIDTH_LIMIT
+from cleverly._support_rows import DESIGN_WIDTH_LIMIT, STUDIED_DESIGNS
 from cleverly.inference.cluster import effective_clusters
 from tests.studies import _design_width_clusters_law as law
 from tests.studies import _design_width_law as point
@@ -159,6 +159,28 @@ class TestTheEdge:
         a = frame["A"].to_numpy()
         effective = effective_clusters(frame["cluster"].to_numpy(), arms=[a == 0, a == 1])
         assert FEW_CLUSTER_THRESHOLD <= effective.rounded <= FEW_CLUSTER_THRESHOLD + 12
+
+    def test_the_row_holds_the_pair_that_the_run_measured(self) -> None:
+        """The declared reading of the committed verdicts is the pair of ``T12``."""
+        summary = pd.read_csv(study.STUDY.artifacts / "properties.csv")
+        clusters = study.studied_clusters(properties.design_verdicts(summary))
+        assert clusters is not None
+        assert STUDIED_DESIGNS["T12"] == (StudiedDesign(3, clusters, "clusters"),)
+
+    def test_the_pair_decides_the_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """With 50 in place of 40, a fit on 44 clusters loses its label and one on 50 keeps it."""
+        frames = {}
+        for clusters in (44, 50):
+            design = dataclasses.replace(law.EDGE["j40"], clusters=clusters)
+            frames[clusters] = (design, law.draw(design, 7))
+        assert all(law.is_supported(law.fit(*item)) for item in frames.values())
+        pairs = {**STUDIED_DESIGNS, "T12": (StudiedDesign(3, 50, "clusters"),)}
+        monkeypatch.setattr(_support_rows, "STUDIED_DESIGNS", pairs)
+        assert law.is_supported(law.fit(*frames[50]))
+        narrow = law.fit(*frames[44])
+        for target in law.TARGETS:
+            assert narrow[target].support.label == "experimental"
+            assert "3 columns" in narrow[target].support.reason
 
     @pytest.mark.parametrize(("name", "treated"), [("j80", 40), ("j110", 41)])
     def test_the_fixed_designs_qualify(self, name: str, treated: int) -> None:

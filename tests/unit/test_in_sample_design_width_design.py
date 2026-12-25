@@ -245,9 +245,9 @@ class TestTheWidths:
         design = law.AT_LIMIT["whole_40"]
         pair = StudiedDesign(design.columns, design.units, "clusters")
         assert pair in STUDIED_DESIGNS["T11.in_sample"]
-        assert pair in STUDIED_DESIGNS["T12"]
         assert design.columns / design.units > DESIGN_WIDTH_LIMIT
 
+    # ``T12`` takes its pair from ``in-sample-design-width-clusters``, whose design test checks it.
     @pytest.mark.parametrize(("name", "row"), [("whole_40", "T11.in_sample"), ("whole_80", "T12")])
     def test_each_row_with_the_pair_has_a_cell_that_reads_it(self, name: str, row: str) -> None:
         design = law.AT_LIMIT[name]
