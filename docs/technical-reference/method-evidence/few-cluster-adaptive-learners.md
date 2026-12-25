@@ -6,7 +6,8 @@ The study is reporting and licenses no support row or label, so the result stand
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 It also predates X151's F5 and F18, the smaller sparse-arm leverage correction and the calibrated
-variance propensity: a reporting study that licenses no support row or label (X129).
+variance propensity, and X313, the arm interval of a clustered estimate: a reporting study that
+licenses no support row or label (X129).
 
 This study measures the clustered interval on $t_{J-2}$ ([few clusters](../inference.md#few-clusters))
 when every nuisance is fitted by the default learner library: histogram gradient boosting, a
@@ -155,7 +156,7 @@ stacked L2 at 40, each with a predictive pass probability below 0.50. At 10 clus
 coverage 0.92 for the default library and for the stacked GLM arm on the same draws, a deficit
 the two arms shared. None went red in the run. At 4,000 draws they cover 0.9425, 0.9437 and 0.9430,
 and the stacked GLM arm on the same draws covers 0.9455, 0.9415 and 0.9385. The committed
-exact-propensity GLM of `clustered-few-cluster-tmle` reads 0.935 at L1 and 10 clusters.
+exact-propensity GLM of `clustered-few-cluster-tmle` reads 0.944 at L1 and 10 clusters.
 
 ## Reported readings
 

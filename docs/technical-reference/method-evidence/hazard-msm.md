@@ -5,7 +5,11 @@ of the working-model coefficients (X319). A paired probe of the committed draws 
 (12,400 intervals) moves the median standard error of a cell by at most 1.7 percent, moves no
 point estimate and changes whether 10 intervals cover. Rescaling the committed standard error
 ratios by that shift leaves every verdict as it is, so the result stands. Some of these fits now
-carry the `sparse_arm_plugin` label. The [recorded-before
+carry the `sparse_arm_plugin` label.
+
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

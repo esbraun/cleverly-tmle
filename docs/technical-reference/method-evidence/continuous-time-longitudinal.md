@@ -1,5 +1,11 @@
 # Continuous-time longitudinal TMLE
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 The study validates `ContinuousLongitudinalTMLE`, the TMLE of Rytgaard, Gerds and van der Laan
 (2022) for a treatment and covariates that change at irregular visits, with no time grid.
 [Continuous-time longitudinal TMLE](../continuous-time-longitudinal.md) states the estimator,

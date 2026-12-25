@@ -14,6 +14,9 @@ A paired probe of the committed draws at both versions (15,006 intervals) moves 
 standard error of a cell by at most 0.7 percent, moves no point estimate and changes whether 12
 intervals cover. Rescaling the committed standard error ratios by that shift leaves every verdict
 as it is, so the result stands.
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 7e-13 relative, so the result stands.
 
 This study validates `BlipProjection`, the two-stage TMLE of the weighted projection of each
 node's blip onto declared features of the history. The page

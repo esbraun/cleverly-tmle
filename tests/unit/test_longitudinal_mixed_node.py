@@ -511,6 +511,9 @@ def test_hazard_targeting_fits_a_policy_on_a_vector_with_a_dose() -> None:
 #: The functions allowed to read ``.treatment[...]`` or call ``is_continuous_node``, each
 #: because it dispatches on the node kind first or reads another object's ``treatment``.
 _DISPATCHING: dict[tuple[str, str], str] = {
+    ("longitudinal/_baseline_memory.py", "_density_bytes"): (
+        "continues past every node whose kind is not continuous before it reads the dose"
+    ),
     ("validation/_weight_longitudinal.py", "_Scores.arm"): (
         "a mechanism's arm probability, read only after longitudinal_members continues past a "
         "mixed or continuous node and after _cumulative_builder returns that node's omission"
@@ -681,6 +684,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
 #: mixed node's entry.  The entry raises ``CapabilityError`` on any read, so a reader missed
 #: here fails closed; the list makes each one a reviewed decision (review LOW-6).
 _LEVEL_READERS: dict[tuple[str, str], str] = {
+    ("longitudinal/_baseline_memory.py", "baseline_counts"): (
+        "counts two branches at a continuous or mixed node, and the levels of a categorical one"
+    ),
     ("longitudinal/estimator.py", "LongitudinalResult._static_arm"): (
         "requires a static Regimen before reading levels. A mixed node requires a JointPolicy "
         "and rejects static regimens at fit time"

@@ -2991,10 +2991,15 @@ def _score_block(
     else:
         trimmed = inputs.weight_observed()
         terms = np.stack([unweighted(trimmed[r]).transpose(1, 2, 0) for r in range(len(trimmed))])
+    weight = np.abs(inputs.weights)
+    rows = np.empty((inputs.n_regimens, inputs.n_causes, len(horizons), inputs.n))
+    if _scale_is_closed(state, inputs):
+        rows[...] = (weight[None, :] * q)[:, None, None, :] * _closed_scale(
+            np.where(inputs.at_risk, inverse, 0.0), obs.survival, inputs.n_causes, horizons
+        )
+        return terms, rows
     # The scale: sum_l |h_l| = q / (g G) (|1 - c| + (J - 1)|c|) on the rows at risk.
     n_causes = inputs.n_causes
-    weight = np.abs(inputs.weights)
-    rows = np.empty((inputs.n_regimens, n_causes, len(horizons), inputs.n))
     mask = inputs.at_risk
     for h, t in enumerate(horizons):
         nodes = np.arange(inputs.n_times) < t
@@ -3011,6 +3016,44 @@ def _score_block(
                 row = weight[None, :] * np.where(scored, trimmed * size[None], 0.0).sum(axis=2)
             rows[:, j, h] = row
     return terms, rows
+
+
+def _scale_is_closed(state: HazardState, inputs: HazardInputs) -> bool:
+    """Whether :func:`_closed_scale` gives the score scale.
+
+    With three causes or more the closed form would subtract two large sums where the survival
+    is small, so the loop over the nodes stays.
+    """
+    bounds = state.node_bounds
+    return inputs.weight is None and inputs.n_causes <= 2 and (bounds is None or not bounds.active)
+
+
+def _closed_scale(
+    mass: FloatArray, survival: FloatArray, n_causes: int, horizons: Sequence[int]
+) -> FloatArray:
+    r"""``(H, n)`` score scale before the arm and observation weights, for one or two causes.
+
+    The scale of target ``(j, t)`` is
+    :math:`\sum_{k \le t} m_k (|1 - c| + (J - 1)|c|)` with
+    :math:`c = (F_j(t) - F_j(k)) / S(k)` and :math:`m_k` the ``(n, T)`` ``mass``, the inverse
+    weight on the risk set.  The hazards at a node sum to at most one, so
+    :math:`0 \le c \le 1` and the bracket is :math:`1 + (J - 2) c`.  With two causes the sum is
+    :math:`\sum_{k \le t} m_k`.  With one, :math:`1 - c = S(t) / S(k)`, and
+    :math:`a_t = \sum_{k \le t} m_k S(t) / S(k)` obeys
+    :math:`a_t = a_{t - 1} S(t) / S(t - 1) + m_t`.  A node that left no survivor has
+    :math:`c = 0`, so its :math:`m_k` stays in the sum at every later horizon.  Neither form
+    reads the cause.
+    """
+    if n_causes == 2:
+        return np.asarray(np.cumsum(mass, axis=1)[:, [t - 1 for t in horizons]].T, dtype=float)
+    alive = survival > 0.0
+    total = np.where(alive, mass, 0.0)
+    step = _per_survivor(survival[:, 1:], survival[:, :-1])
+    for k in range(1, mass.shape[1]):
+        total[:, k] += total[:, k - 1] * step[:, k - 1]
+    if not alive.all():
+        total += np.cumsum(np.where(alive, 0.0, mass), axis=1)
+    return np.asarray(total[:, [t - 1 for t in horizons]].T, dtype=float)
 
 
 def _path_score_block(

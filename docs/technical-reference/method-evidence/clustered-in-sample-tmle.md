@@ -4,8 +4,15 @@
 calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
 errors by factors of 0.959 to 1.023, and no passing verdict turns red when the committed rows are
 rescaled by them, so the result stands.
+It also predates X313, the new
+arm interval of a clustered estimate. A paired probe of 200 draws moves the mean standard error of a
+clustered cell by factors of 0.951 to 1, and the forecast turns no interval verdict red, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands.
 
 This study measures the interval of an in-sample clustered point TMLE at 40 to 100 clusters on
 the normal reference, with effective cluster counts and the arm leverage correction. The current

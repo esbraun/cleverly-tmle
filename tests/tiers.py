@@ -71,6 +71,7 @@ ONCE: frozenset[str] = frozenset(
         "cde_method_study",
         "cluster_limits",
         "cluster_mass_concentration",
+        "clustered_arm_reference_design",
         "clustered_crossfit_ltmle_design",
         "clustered_in_sample_design",
         "clustered_site_composition_design",

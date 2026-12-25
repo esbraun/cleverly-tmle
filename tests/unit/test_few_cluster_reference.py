@@ -107,25 +107,31 @@ def twelve() -> Any:
 
 
 class TestTheReferenceQuantile:
-    """Nonzero witness: the t(10) interval is 2.2281 / 1.9600 times the normal one."""
+    """Nonzero witness: the t(10) interval is 2.2281 / 1.9600 times the normal one.
 
-    def test_the_interval_and_the_pvalue_read_t_with_ten_degrees_of_freedom(
+    The degrees of freedom of the arms' clusters can hold the interval below the ten of the
+    reference (``test_clustered_leverage.py`` checks them)."""
+
+    def test_the_interval_and_the_pvalue_read_t_with_at_most_ten_degrees_of_freedom(
         self, twelve: Any
     ) -> None:
-        critical = float(stats.t.ppf(0.975, 10))
         for name in ("ey0", "ey1", "ate"):
             estimate = twelve[name]
             assert estimate.reference_df == 10
+            df = estimate.effective_df
+            assert df == pytest.approx(min(10.0, estimate.leverage.df), rel=1e-15)
+            assert 8.0 < df <= 10.0
+            critical = float(stats.t.ppf(0.975, df))
             low, high = estimate.ci
-            assert low == estimate.psi - critical * estimate.std_error
-            assert high == estimate.psi + critical * estimate.std_error
+            assert low == pytest.approx(estimate.psi - critical * estimate.std_error, rel=1e-12)
+            assert high == pytest.approx(estimate.psi + critical * estimate.std_error, rel=1e-12)
             z = estimate.psi / estimate.std_error
-            assert estimate.pvalue == pytest.approx(2.0 * stats.t.sf(abs(z), 10), rel=1e-12)
+            assert estimate.pvalue == pytest.approx(2.0 * stats.t.sf(abs(z), df), rel=1e-9)
             assert estimate.plugin_interval == estimate.ci
             assert estimate.to_dict()["reference_df"] == 10
-            assert estimate.wald_test().reference_df == 10
+            assert estimate.wald_test().reference_df == pytest.approx(df)
             width = (high - low) / (2.0 * 1.959963984540054 * estimate.std_error)
-            assert width == pytest.approx(2.228138851986274 / 1.959963984540054, rel=1e-12)
+            assert width >= 2.228138851986274 / 1.959963984540054 - 1e-12
 
     def test_a_ratio_is_exponentiated_from_the_log_scale(self, twelve: Any) -> None:
         rr = twelve["rr"]
@@ -151,7 +157,7 @@ class TestTheReferenceQuantile:
         frame, _ = make_binary_outcome(n=396, seed=17)
         mutated = fit_clustered(frame, 12, estimands=("ate",))
         with pytest.raises(AssertionError):
-            self.test_the_interval_and_the_pvalue_read_t_with_ten_degrees_of_freedom(
+            self.test_the_interval_and_the_pvalue_read_t_with_at_most_ten_degrees_of_freedom(
                 _with_names(mutated)
             )
 
@@ -298,14 +304,16 @@ class TestAFewClusterStratumDoesNotCrash:
     def test_a_three_cluster_stratum_shows_a_t_interval_on_its_own_degrees_of_freedom(
         self,
     ) -> None:
-        """Each estimate reads its own rows: the three-cluster stratum has one degree left."""
+        """Each estimate reads its own rows: the three-cluster stratum has one degree left. The
+        clusters of its arms can hold an estimate below its reference."""
         from scipy import stats
 
         result = fit_strata(stratified(13, small=3))
         assert result.inference_status == "few_cluster_plugin"
         assert set(reference_dfs(result).values()) == {1, 8, 11}
         for estimate in result.estimates.values():
-            quantile = stats.t.ppf(0.975, estimate.reference_df)
+            assert 1.0 <= estimate.effective_df <= estimate.reference_df
+            quantile = stats.t.ppf(0.975, estimate.effective_df)
             low, high = estimate.ci
             assert low == pytest.approx(estimate.psi - quantile * estimate.plugin_std_error)
             assert high == pytest.approx(estimate.psi + quantile * estimate.plugin_std_error)
@@ -580,8 +588,10 @@ class TestTheFoldEvaluatedReference:
         result = _fold_evaluated(40, 5, estimands=("ate",))
         estimate = result["ate"]
         assert estimate.reference_df == 35
+        assert 30.0 < estimate.effective_df <= 35.0
         critical = (estimate.ci[1] - estimate.psi) / estimate.std_error
-        assert critical == pytest.approx(float(stats.t.ppf(0.975, 35)), abs=1e-12)
+        expected = float(stats.t.ppf(0.975, estimate.effective_df))
+        assert critical == pytest.approx(expected, abs=1e-12)
         # The witness: a df stamped but not used would leave the normal quantile.
         assert critical - float(stats.norm.ppf(0.975)) > 0.02
         # The stacked report of the same fit keeps the normal reference.
@@ -700,10 +710,12 @@ class TestAFortyClusterFoldEvaluatedFit:
         assert NO_T_REFERENCE_BANDS not in settings
         assert not any(line.startswith(T_REFERENCE_NOTE[:40]) for line in settings)
 
-    def test_a_derived_contrast_reads_t_35(self, forty: Any) -> None:
+    def test_a_derived_contrast_reads_at_most_t_35(self, forty: Any) -> None:
         contrast = forty.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])
         assert contrast.reference_df == 35
-        critical = float(stats.t.ppf(0.975, 35))
+        assert 30.0 < contrast.effective_df <= 35.0
+        assert contrast.effective_df == pytest.approx(forty["ate"].effective_df, rel=1e-9)
+        critical = float(stats.t.ppf(0.975, contrast.effective_df))
         assert contrast.ci == pytest.approx(
             (
                 contrast.psi - critical * contrast.std_error,

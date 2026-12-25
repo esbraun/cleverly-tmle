@@ -63,6 +63,7 @@ from ..estimators import _memory as _shared
 from ..estimators._memory import HELPER_BYTES, WORKER_BYTES
 from ..exceptions import MethodConfigurationError, RefusalReason
 from ..inference.multiplier import DEFAULT_N_REPLICATES
+from ..learners.glm import _block_rows
 
 __all__ = [
     "CONSTANTS",
@@ -169,24 +170,20 @@ LEARNER_RANGE: dict[str, tuple[int, int]] = {
 }
 
 #: The library's own :class:`~cleverly.learners.GLM` as treatment learner on the binned density
-#: route (X166-F8), per estimator, in the form of :data:`LEARNER_FIXED` and
-#: :data:`LEARNER_ALLOWANCE`.  ``GLM.fit`` holds several copies of the pooled design it is given
-#: (the full design, the active-column copy, the weighted copies inside the information, and the
-#: alias relation's least squares; the bin indicators always alias one column), about 4.5 times the
-#: design where the scikit-learn logistic learner the base calibration used holds 0.3 times.  Fitted
-#: by the same linear program on the GLM base and check cells of
-#: ``tests/diagnostics/x106_j2d_memory/glm/``; ``tests/unit/test_longitudinal_memory_guard.py``
-#: refits and pins them.
-#: X142 part H refitted them with the width cells of ``glm/allowance-h.jsonl`` (60 and 100
-#: design columns) over the part H bare constants.  ``GLM`` holds no native state of its own;
-#: the program's small fixed part for ``LTMLE`` absorbs the bare model's error on narrow cells.
-GLM_FIXED: dict[str, float] = {"LTMLE": 190_000.0, "SDR": 0.0}
-GLM_ALLOWANCE: dict[str, float] = {"LTMLE": 15.55, "SDR": 15.69}
+#: route (X166-F8), per estimator: :data:`GLM_FIXED` bytes plus :data:`GLM_ALLOWANCE` times
+#: :func:`glm_block_bytes`.  ``GLM.fit`` reads the pooled design by row blocks and holds a few
+#: copies of one block and of the information matrix, so its memory grows with the bins and the
+#: design columns and not with the units.  Fitted by the linear program of
+#: :data:`LEARNER_ALLOWANCE` on the GLM base and check cells of
+#: ``tests/diagnostics/x106_j2d_memory/glm/``, measured again after ``GLM`` began to fit by row
+#: blocks (X137); ``tests/unit/test_longitudinal_memory_guard.py`` refits and pins them.
+GLM_FIXED: dict[str, float] = {"LTMLE": 1_380_000.0, "SDR": 0.0}
+GLM_ALLOWANCE: dict[str, float] = {"LTMLE": 2.44, "SDR": 3.8}
 
 #: How far the margined prediction may exceed the traced peak at one worker with a ``GLM``
-#: density learner: the largest reading over its measured cells (1.74), rounded up to a quarter.
+#: density learner: the largest reading over its measured cells (2.38), rounded up to a quarter.
 #: It is under :data:`FACTOR`, which the refusal then states.
-GLM_FACTOR = 1.75
+GLM_FACTOR = 2.5
 
 #: The bounds over which the ``GLM`` allowance was measured, by :data:`RANGE_FIELDS` name; a
 #: ``GLM`` binned fit outside them is an extrapolation (:func:`outside_range`).
@@ -2017,13 +2014,32 @@ def density_glm(learner: Any) -> str:
     return ""
 
 
+def glm_block_bytes(counts: FitCounts) -> float:
+    """One row block of the pooled hazard design a ``GLM`` density learner fits, and its
+    information matrix.
+
+    Parameters
+    ----------
+    counts : FitCounts
+        The fit's counts.
+
+    Returns
+    -------
+    float
+        Bytes.
+    """
+    columns = counts.bins + counts.width + 1
+    rows = min(training_rows(counts) * counts.bins, _block_rows(columns))
+    return 8.0 * (rows * columns + columns**2)
+
+
 def learner_bytes(counts: FitCounts) -> float:
     """The density learner's own memory in one process, before :data:`MARGIN`.
 
     ``LEARNER_FIXED + LEARNER_ALLOWANCE * n_train * bins * (bins + width + 1)``, with the
     estimator's constants (:data:`LEARNER_FIXED`, :data:`LEARNER_ALLOWANCE`), when a binned
-    density's treatment learner is the default library (``counts.adaptive_density``); the same
-    form with :data:`GLM_FIXED` and :data:`GLM_ALLOWANCE` when it is a main-terms ``GLM``
+    density's treatment learner is the default library (``counts.adaptive_density``);
+    ``GLM_FIXED + GLM_ALLOWANCE * glm_block_bytes(counts)`` when it is a main-terms ``GLM``
     (``counts.glm_density``, X166-F8); else 0.
     The library holds one node's pooled design at a time and releases it after the fit, so the
     term counts no node factor and is not multiplied by repeats or by one-worker bootstrap
@@ -2041,12 +2057,12 @@ def learner_bytes(counts: FitCounts) -> float:
     """
     if counts.adaptive_density:
         fixed, slope = LEARNER_FIXED[counts.estimator], LEARNER_ALLOWANCE[counts.estimator]
-    elif counts.glm_density:
-        fixed, slope = GLM_FIXED[counts.estimator], GLM_ALLOWANCE[counts.estimator]
-    else:
-        return 0.0
-    columns = counts.bins + counts.width + 1
-    return fixed + slope * training_rows(counts) * counts.bins * columns
+        columns = counts.bins + counts.width + 1
+        return fixed + slope * training_rows(counts) * counts.bins * columns
+    if counts.glm_density:
+        slope = GLM_ALLOWANCE[counts.estimator]
+        return GLM_FIXED[counts.estimator] + slope * glm_block_bytes(counts)
+    return 0.0
 
 
 def predict(counts: FitCounts) -> Prediction:

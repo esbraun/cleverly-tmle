@@ -804,6 +804,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.case_control_known_prevalence_small import (
         STUDY as CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
     )
+    from tests.studies.clustered_arm_reference import STUDY as CLUSTERED_ARM_REFERENCE
     from tests.studies.clustered_crossfit_ltmle import STUDY as CLUSTERED_CROSSFIT_LTMLE
     from tests.studies.clustered_few_cluster_tmle import STUDY as CLUSTERED_FEW_CLUSTER_TMLE
     from tests.studies.clustered_in_sample_tmle import STUDY as CLUSTERED_IN_SAMPLE_TMLE
@@ -1148,6 +1149,7 @@ def registered() -> tuple[StudyRecord, ...]:
         STRUCTURAL_NESTED_MEAN,
         SNMM_NEAR_FLOOR,
         SNMM_CLUSTERED_THIN,
+        CLUSTERED_ARM_REFERENCE,
         BLIP_PROJECTION,
         BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,

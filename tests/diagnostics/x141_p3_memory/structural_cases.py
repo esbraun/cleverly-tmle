@@ -54,6 +54,8 @@ class Cell:
         Whether one cluster holds half of the rows.
     traced : bool
         Whether the run traces allocations.
+    learner : str
+        ``"glm"``, or ``"sklearn"`` for scikit-learn's logistic and linear learners.
     """
 
     name: str
@@ -71,6 +73,7 @@ class Cell:
     cluster: int = 0
     giant: bool = False
     traced: bool = True
+    learner: str = "glm"
 
 
 CENTRE = Cell(name="centre", n=20_000)
@@ -158,6 +161,23 @@ for _name, _changes, _n in (
     TREE[f"{_name}-n{_n}"] = replace(CENTRE, name=f"{_name}-n{_n}", n=_n, traced=False, **_changes)
 CELLS.update(TREE)
 
+#: The cells no fit reads, declared before the refit of X137: four between the fitted sizes and
+#: one above them. ``structural_fit.py`` prints their readings beside the fitted ones.
+HELD: dict[str, Cell] = {}
+for _name, _changes, _n in (
+    ("w50", {"width": 50}, 50_000),
+    ("T4f10", {"nodes": 4, "features": 10}, 10_000),
+    ("r2g6k5", {"repeats": 2, "regimens": 6, "folds": 5}, 50_000),
+    ("c10l3w30", {"cluster": 10, "levels": 3, "width": 30}, 60_000),
+    ("centre", {}, 400_000),
+):
+    HELD[f"{_name}-n{_n}"] = replace(CENTRE, name=f"{_name}-n{_n}", n=_n, **_changes)
+#: The largest design of the grid with scikit-learn's learners, which the constants must cover.
+HELD["w100sk-n100000"] = replace(
+    CENTRE, name="w100sk-n100000", n=100_000, width=100, learner="sklearn"
+)
+CELLS.update(HELD)
+
 #: The pilot: the centre at 20k.
 PILOT = ("centre-n20000",)
 
@@ -235,19 +255,30 @@ def regimens(cell: Cell) -> dict[str, list[float]] | None:
     return {"r" + "".join(str(int(v)) for v in path): list(path) for path in paths}
 
 
-def estimator(cell: Cell) -> Any:
-    """The cell's ``StructuralNestedMean``, with GLM learners."""
+def learners(kind: str) -> tuple[Any, Any]:
+    """A logistic and a linear learner: the library's own ``GLM``, or scikit-learn's."""
+    if kind == "sklearn":
+        from sklearn.linear_model import LinearRegression, LogisticRegression
+
+        return LogisticRegression(), LinearRegression()
     from cleverly.learners import GLM
+
+    return GLM(family="binomial"), GLM()
+
+
+def estimator(cell: Cell) -> Any:
+    """The cell's ``StructuralNestedMean``, with its logistic and linear learners."""
     from cleverly.longitudinal import StructuralNestedMean
 
+    logistic, linear = learners(cell.learner)
     declared = regimens(cell)
     return StructuralNestedMean(
         declared,
         reference=None if declared is None else next(iter(declared)),
         blip_features=blip_features(cell),
-        outcome_learner=GLM(family="binomial"),
-        treatment_learner=GLM(family="binomial"),
-        regression_learner=GLM(),
+        outcome_learner=logistic,
+        treatment_learner=logistic,
+        regression_learner=linear,
         n_folds=cell.folds,
         repeats=cell.repeats,
         keep_learners=cell.keep_learners,

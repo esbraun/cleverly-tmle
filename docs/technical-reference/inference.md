@@ -371,13 +371,13 @@ $$
 At $b = -1$ it is the unbiased level; at $b = 0$, the shipped allowance
 (`ARM_LEVERAGE_ALLOWANCE`), it is the delete-one jackknife (HC3) to first order and covers the
 negative correlation of the variance estimate with the error. At unit weights $A = B = 1/c$, the
-count $c$ above, and $m = (c + 1 + b)/(c - 1)$. On a clustered fit each sum runs over the
-clusters' totals of $\ell$ and $q$. `tests/unit/test_arm_leverage_derived.py` checks the factor
-against exact trace expectations of HC3, the refit jackknife and the unbiased level.
+count $c$ above, and $m = (c + 1 + b)/(c - 1)$. `tests/unit/test_arm_leverage_derived.py` checks
+the factor against exact trace expectations of HC3, the refit jackknife and the unbiased level.
+A clustered fit reads its own rule, [Clustered arm estimates](#clustered-arm-estimates).
 
 A contrast combines its arms by their residual shares: $m = 1 + \sum_a s_a (m_a - 1)$ with
 $s_a = \gamma_a^2 R_a/\sum_{a'} \gamma_{a'}^2 R_{a'}$, where $R_a = \sum w_i^2 h_i^2 \hat e_i^2$
-over the arm's rows (summed within clusters first) is the arm's leverage-shrunk part of the
+over the arm's rows is the arm's leverage-shrunk part of the
 variance and $\gamma_a$ the gradient on the interval scale: $\pm 1$ for a difference,
 $\pm 1/\mu_a$ for a log risk ratio, $\pm 1/(\mu_a(1 - \mu_a))$ for a log odds ratio. The ATT and
 the ATC are contrasts of the flat arm and the reweighted one. The plug-in outcome term and the
@@ -385,14 +385,14 @@ ATT's share term are not leverage-shrunk and stay out of $R_a$; the factor still
 whole variance, a conservative bound by that term's share.
 
 Where $1 - 2A + B < 1/2$ ($c < 2$ at unit weights) one row or cluster holds more than half an
-arm's variance share and the variance has under one degree of freedom: as
-$1 - 2A + B = 1 - 1/c_S + \sum (\ell_i - q_i)^2$, $c_S$ is below 2 at any weights. The estimate then takes the
-`sparse_arm_plugin` label, with its factor held at $3 + b$ plus the clustered term at $c = 2$,
-and its degrees of freedom at 1 on a clustered fit; the unclustered floor of 5 still applies.
+arm's variance share: as $1 - 2A + B = 1 - 1/c_S + \sum (\ell_i - q_i)^2$, $c_S$ is below 2 at any
+weights. The estimate then takes the `sparse_arm_plugin` label. On independent rows its factor is
+held at $3 + b$ and its degrees of freedom at the floor of 5. On a clustered fit $A$ and $B$ sum the
+clusters' totals of $\ell$ and $q$, and only the label reads them.
 
 The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degrees of freedom,
 or with the smaller of that and the estimate's own small-sample degrees of freedom, floored at 5
-on an unclustered estimate. Under the derived factor, on a fit with observation weights that are
+on a fit without `id=`. Under the derived factor, on an unclustered fit with observation weights that are
 not all equal the degrees of freedom are also capped at $c_S - 1$, the Satterthwaite count of the weighted plug-in
 variance (the smallest over a contrast's arms); weights that are all equal read as unweighted. The interval keeps its scale: the range-logit interval, MOVER and the
 skew-widened interval read the $t$ on the scale they already use, and the components of a MOVER
@@ -401,42 +401,16 @@ as the corrected means of a user contrast do. As $c$ grows, $m$ tends to 1 and t
 so the plain influence-curve interval is the limit.
 
 For a symmetric 95% interval at unit weights with the same count $c$ for variance and
-reference, no other degrees-of-freedom constraint and $b=0$, the half-width relative to the
-uncorrected normal interval is $\sqrt{(c + 1)/(c - 1)}\,t_{c-1,0.975}/z_{0.975}$ for $c\ge 6$.
+reference on independent rows, no other degrees-of-freedom constraint and $b=0$, the half-width
+relative to the uncorrected normal interval is $\sqrt{(c + 1)/(c - 1)}\,t_{c-1,0.975}/z_{0.975}$ for $c\ge 6$.
 `to_frame()` carries `leverage_multiplier`,
 `leverage_df` and `arm_count`, and the point estimate does not change.
 
-On a clustered fit the factor reads the cluster-level count
-$\left(\sum_i h_i^2\right)^2/\sum_g\left(\sum_{i\in g} h_i^2\right)^2$, which is smaller when the
-arm's weight sits in few clusters. The degrees of freedom and the label read the row count $c$,
-and the reference is the smaller of the cluster rule's degrees of freedom
-([Clusters](#clusters)) and $c - 1$.
-
-Where the treatment varies within a cluster, each arm's
-factor can add a clustered term $\kappa$ (`CLUSTER_ARM_ALLOWANCE`) over its cluster count $c_S$,
-in the shape `CLUSTER_ARM_SHAPE`. Release 0.2.12 ships $\kappa = 0$, no clustered term. The
-bracket adds $\kappa$; at $\kappa = (z^2 + 1)/2 \approx 2.42$, $z = 1.96$, that is the
-first-order Student $t$ term of a reference read on the cluster count rather than the row count.
-The transfer adds $\kappa(1 - c_S/c)$, and the reference-aware shape adds
-$\kappa(1 - c_S/(d + 1))$, the part of the term the shipped reference $t(d)$ does not carry. On a
-weighted fit, where the degrees of freedom are capped at $c_S - 1$, the term is the reference-aware
-one, which is then 0, so the $t$ penalty is priced once.
-
-On the first-order factor, the fits whose cluster count is below the floor covered about 0.94
-pooled without a term in the D6 development selection, so the bracket at 2.42 shipped before
-release 0.2.12. On the derived factor the 0.2.12 selection read the bracket and the
-reference-aware shape at 1.21 and 2.42 and the transfer at 2.42. Without a term, that stratum met its bar on
-development draws (99% lower coverage end 0.937), and no term cleared the most owned over-width
-failures with the narrowest intervals, so $\kappa = 0$ was chosen. A fit whose treatment is
-constant within clusters never takes the term.
-
-A fit whose treatment is assigned by cluster already covers
-under the cluster rule, and the factor widens it: by a median of 11% to 26% on the ATT over the
-allowances the development pilot considered. A cluster jackknife or a replicate refit already
-reads the leverage, so it takes the degrees-of-freedom cap and not the factor. A linearized
-replicate variance takes the cap and not the factor either. It reads a Student $t$ at the design's
-degrees of freedom, and in the replicate-weight study it was calibrated without the factor, which
-widened its intervals by 12% to 29%.
+A cluster jackknife or a replicate refit already reads the leverage, so it takes the
+degrees-of-freedom cap and not the factor. A linearized replicate variance takes the cap and not
+the factor either. It reads a Student $t$ at the design's degrees of freedom, and in the
+replicate-weight study it was calibrated without the factor, which widened its intervals by 12% to
+29%.
 
 An estimate whose row count is below `ARM_SUPPORT_FLOOR` (20) takes the `sparse_arm_plugin`
 status: its corrected interval is shown, labelled experimental. A fit without cross-fitting
@@ -461,65 +435,70 @@ specified propensity learner, or an unpenalized one, restored coverage on its ow
 not a guarantee for another law.
 
 The registered `sparse-arm-support` study measures the interval as it ships, and its tests hold
-the recorded constants to the library's. Its revision F18 reruns every cell on fresh seeds under
-the calibrated variance and the constants above. It declares 194,000 replicates over 51 cells.
+the recorded constants to the library's. Its revision X313 has 215,600 replicates over 51 cells. The
+[clustered rule](#clustered-arm-estimates) changed 11 cells and the propensity that `DRTMLE` reads
+changed one, so those 12 ran again on fresh seeds. The other 39 hold no clusters. Their replicates
+come from revision F18, and 798 of them refitted at the commit of the new run agree in every
+stored field that the study reads.
 
 - **Gated:** calibration and coverage on supported fits, pooled coverage in the bands just above
-  each floor and on the clustered stratum, the ATT pooled and per cell on eight ATT laws, and the
-  share of fits above the floor on equal-size cluster designs. The gated cells include cross-fitted
+  each floor and on the clustered stratum, the ATT pooled and per cell on eight ATT laws, the share
+  of fits without a label on two equal-size cluster designs with the treatment assigned by row, and,
+  with the treatment assigned by cluster, the label fit by fit, its share and the interval on both
+  sides of a count of 2. The gated cells include cross-fitted
   and in-sample fits, a law with 120 sparse covariate strata at n = 8,000 (unclustered, clustered,
   with an outcome model that omits the strata, and with 30 noise covariates in the propensity), and
   a 60-stratum law at n = 4,000.
 - **Reported, not gated:** the default learner library, the in-sample n = 8,000 cell, n = 32,000,
-  `DRTMLE` on the 120-stratum law, and the ATT with three arms. The `DRTMLE` cell was measured with
-  the calibrated variance, which `DRTMLE` does not ship
-  ([why](#why-dr-tmle-does-not-calibrate)). So the study says nothing about the shipped DR-TMLE
-  interval; the same section gives a diagnostic of it.
+  `DRTMLE` on the 120-stratum law ([reading](#why-dr-tmle-does-not-calibrate)), and the ATT with
+  three arms.
 - **Mutation controls:** each counted control must fire, among them the interval
-  with neither the factor nor the calibration, the interval at the fitted propensity, and an
-  identity calibration.
+  with neither the factor nor the calibration, the interval at the fitted propensity, an identity
+  calibration, the label without its count rule, and the clustered interval without its factor and
+  degrees of freedom.
 
-**The study's verdict is FAIL**, and the release ships with that as a stated exception. The study
-declares that a fit is labelled exactly when its count is below its floor. The library has a second
-label rule, the count floor above ($1 - 2A + B < 1/2$), which the study's safety check does not
-state. So the check failed: 488 of 710,000 fits, all on one law that assigns the treatment by
-cluster, carry the label at a count above the floor. The check is wrong there, not the label, and
-the declared verdict stands. Every other gate passed as declared.
+**Revision F18 failed, and this revision changed two of its rules.** F18 read the label against the
+row count alone and found 488 mismatches, all from the second label rule. This revision states both
+rules. F18 also asked that at least 99% of the fits carry no label, on an average that included the law
+with the treatment assigned by cluster. Read on both label rules, the ATE and the ATT missed that bar
+(98.3% and 96.5%), and by the same average they still miss it here (98.3% and 96.6%).
 
-**Read on both rules, the study still misses a bar.** These readings were written after the verdict
-was known. On both rules the label matches in all 710,000 fits. But the study also asks that, on
-average over its equal-size control laws, at least 99% of the fits carry no label. That share is
-98.3% for the ATE and 96.5% for the ATT, both under the bar, and 99.2% and 99.0% for the treated
-and control means.
+The bar now
+covers only the two laws with the treatment assigned by row. On the law assigned by cluster the label
+is right about each fit that takes it, because one cluster does hold more than half of an arm's
+variance share. There the study gates the label itself, its share and the interval instead.
 
-The exception concerns fits whose rows are many and whose weight sits in one cluster. On the law
-with the treatment assigned by cluster (100 clusters of 20 rows):
+Under the revised rules every gate passes and every counted control fires. The label equals its two rules, a count below the
+floor or $1 - 2A + B < 1/2$, on all 792,400 readings. On the clustered cells it also equals the label
+recomputed from the fitted propensity by a separate function.
 
-| estimand | labelled share | labelled above the floor | width over uncorrected, median | uncorrected coverage | coverage of fits without the label |
-| --- | --- | --- | --- | --- | --- |
-| ATE | 3.0% | 121 | 9.2 | 0.934 | 0.955 |
-| treated mean | 1.4% | 56 | 11.2 | 0.804 | 0.953 |
-| control mean | 1.8% | 72 | 11.2 | 0.861 | 0.952 |
-| ATT | 6.2% | 239 | 9.8 | 0.891 | 0.952 |
+**Treatment assigned by cluster.** On the law with 100 clusters of 20 rows, a few fits have
+$1 - 2A + B < 1/2$ at a count above the floor, so only the second rule labels them. One cluster then
+holds more than half of an arm's variance share, which alone does not suffice. The width, the
+uncorrected coverage and the shipped coverage are of those fits:
 
-The uncorrected intervals of these fits clearly run short on the arm means and the ATT, so those
-fits need a warning. For the ATE the 121 fits do not settle it: 0.934 has a 99% interval of 0.853
-to 0.978, which holds 0.95. The shipped intervals held the truth in every fit, but at 7 to 11 times
-the uncorrected width they say very little.
+| estimand | labelled share | fits labelled by the second rule alone | width over uncorrected, median | uncorrected coverage | shipped coverage | coverage of fits without a label |
+| --- | --- | --- | --- | --- | --- | --- |
+| ATE | 3.1% | 369 | 1.74 | 0.889 | 0.992 | 0.956 |
+| treated mean | 1.5% | 181 | 3.15 | 0.906 | 1.000 | 0.955 |
+| control mean | 1.7% | 200 | 3.30 | 0.845 | 1.000 | 0.957 |
+| ATT | 5.8% | 691 | 2.20 | 0.883 | 0.990 | 0.957 |
 
-The width jumps because the degrees of freedom fall as the count crosses 2, while the factor does
-not jump. On the treated mean, the 7 fits with a count from 2.0 to 2.1 have a median of 38 degrees
-of freedom and 1.76 times the uncorrected width. The 11 fits with a count from 1.9 to 2.0 have 1
-degree of freedom and 11.23 times that width. These medians rest on few fits. [F45](../roadmap.md#f45-a-softer-hold-at-the-arm-count-floor) is the
-follow-up. `ATT_ARM_FLOOR` was selected on a share of fits above the floor that also left this label
-out.
+The uncorrected interval runs short on these fits: pooled over the two arm means it covers 0.874
+(99% interval 0.824 to 0.914). The shipped one covers more than 95%. It is wide because one to four degrees of freedom are left.
 
-On the gated calibration cells, supported intervals cover 0.951 to 0.971, with an SE ratio of 1.006
-to 1.079. On the 120-stratum law they cover 0.953 to 0.971, with an SE ratio of 1.011 to 1.055. The
+The width does not jump at the count of 2. On the
+treated mean, the 19 fits with a count from 2.0 to 2.1 have a median of 2.2 degrees of freedom and
+2.67 times the uncorrected width, and the 29 fits with a count from 1.9 to 2.0 have 2.2 and 2.69.
+The earlier rule held such a fit at one degree of freedom, at 7 to 11 times the uncorrected width.
+The hold stays on independent rows, where [F45](../roadmap.md#f45-a-softer-hold-at-the-arm-count-floor)
+is the follow-up.
+
+On the gated calibration cells, supported intervals cover 0.945 to 0.971, with an SE ratio of 0.983
+to 1.079. On the 120-stratum law they cover 0.950 to 0.971, with an SE ratio of 1.004 to 1.055. The
 reported three-arm ATT contrasts cover 0.948 to 0.953, with an SE ratio of 0.992 to 0.995.
 
-The record is `tests/canonical/sparse_arm_support/`. It keeps the run's own summary and report
-beside the readings added later.
+The record is `tests/canonical/sparse_arm_support/`. Its `provenance.json` names the run of each cell.
 
 The study leaves these limits, which the declaration states before the run:
 
@@ -529,7 +508,8 @@ The study leaves these limits, which the declaration states before the run:
 - **In-sample fits.** The floor stays at 160. A floor of 40 passed one development block and failed
   the held-out one, where three-arm in-sample means read an SE ratio of 0.874. No fit of the
   in-sample n = 8,000 cell reaches 160 in development, so those fits are labelled.
-- **Six or fewer clusters.** The interval stays too wide there, as an accepted exception.
+- **Few clusters.** Every clustered law here has 100 clusters or more.
+  [Clustered arm estimates](#clustered-arm-estimates) names the study with fewer.
 - **Outcome-adaptive per-arm C-TMLE.** The rerun of the parametric pair on the U-shaped mechanism
   clears the ATE, whose SE ratio falls from 1.068 to 1.043. The arm-0 mean is over-wide at 1.071,
   because the factor is held at 3 on its labelled fits. `X313-held-factor` keeps that cell in the
@@ -560,23 +540,25 @@ was computed from the same fitted propensity and could not detect this.
 by default. A method or estimand that section lists as reading the fitted mechanism
 can still give a short interval when few treated rows inform a large low-propensity region.
 
-The clustered ATT stays experimental on every estimand. No registered study measures it where the
-treatment varies within clusters (X151-F4), and the correction does not change that label.
+The clustered ATT stays experimental on every estimand, and the correction does not change that
+label. [`clustered-arm-reference`](method-evidence/clustered-arm-reference.md) measures it with the
+treatment assigned by cluster and by row, and finds two gaps
+([F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor), part (d)).
 
 The registered studies regenerated for release 0.2.11 measured the first-order correction as
-conservative in two places. At few clusters the factor and the $t$ reference at
-$K_{\mathrm{eff}} - 2$ degrees of freedom both price the same term, so a clustered arm interval is
-too wide: its standard error exceeded the spread of the estimates by a factor of about 1.3 at 8
+conservative in two places. At few clusters the cluster count's factor widened a variance that the
+centring had already leveraged, so a clustered arm interval was too wide: its standard error exceeded the spread of the estimates by a factor of about 1.3 at 8
 clusters and 1.09 at 30, and coverage read 0.96 to 0.98. A few unclustered cells read the same kind
 of excess, an SE ratio up to 1.2 on the case-control design and in the learner-assessment study.
 
 Release 0.2.12 replaced the two conservative bounds with the derived factor, its residual
 shares and the weighted count, and removed the clustered term. The reruns ran at commit `4940e26b`,
 before the version number changed from 0.2.11. In them fewer cells are red, and the
-learner-assessment study passes. The exact leverage factor still makes a few-cluster interval wider
-than it needs to be. Read an interval there as valid but conservative.
+learner-assessment study passes. The exact leverage factor of independent rows, read on clusters,
+still made a few-cluster interval wider than it needs to be. The rule of
+[Clustered arm estimates](#clustered-arm-estimates) replaced it for clustered fits.
 
-The few-cluster cells that are still too wide stay published under the `X313-few-cluster-width`
+The few-cluster cells whose committed run read the wider interval stay published under the `X313-few-cluster-width`
 owner of the [red-cell ledger](method-evidence/red-cells.md). The committed run of
 `few-cluster-point-estimands` predates the change. The
 [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
@@ -592,7 +574,8 @@ The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`
 `AdaptiveIPTW` and `RieszTMLE`, which report through it, take it too, and so do stratified,
 weighted and two-phase fits, whose weights enter $h$. A missing-outcome fit divides $h$ by the
 bounded observation probability on the observed rows. A fit of repeated fold draws reads the
-smallest count over its draws. The other estimates of a report follow from the corrected ones:
+smallest count over its draws, so the label reads every draw. The factor, and the hold of a
+concentrated arm, read the draw with the largest factor. The other estimates of a report follow from the corrected ones:
 
 - A post-fit contrast or ratio combines the input arms by residual shares at its gradient,
   with the smallest label count and applicable cap. A common transform slope cancels from
@@ -600,6 +583,11 @@ smallest count over its draws. The other estimates of a report follow from the c
   The component intervals can still differ because the post-fit means already carry their
   own corrections. The [label of the contrast](#transformed-parameters) requires separate
   evidence. A first-order record instead gives the first-order factor at the smallest count.
+- On a clustered fit a post-fit contrast takes the clustered rule over its inputs' arms, each at
+  its own centring.
+- After repeated splits a post-fit contrast is built in every draw at that draw's records. The
+  median takes the largest multiplier and the smallest degrees of freedom, as a fitted estimate
+  does.
 - For a single draw with curve-based covariance, let $V$ be the covariance of the input
   curves before leverage correction, including the sample size divisor in the
   [covariance rule](#covariance-rules). For corrections that scale variance, let $m_i$
@@ -691,6 +679,104 @@ interval to correct and keeps that status. `AdaptiveTMLE` is outside the correct
 estimates are already experimental under `working_model_projection`, and its working-model
 projection is not the per-arm fluctuation the factor is derived for. Under `sparse_arm_plugin` on
 one arm, `result.inference_status` keeps the fit's status, as for any parameter status.
+
+### Clustered arm estimates
+
+A clustered variance is a sum of squares of one term per cluster, and the leverage that shrinks an
+arm's part of it is the clusters' leverage. The mass-share centring of
+[Unequal cluster sizes](#unequal-cluster-sizes) already lengthens each term. The correction reads
+what that centring leaves short, arm by arm.
+
+Write the vector of the $J$ variance terms as
+
+$$
+Z = \sum_a \gamma_a H T_a + H P,\qquad V_0 = \lVert Z\rVert^2/n^2 ,
+$$
+
+where $T_a$ holds arm $a$'s residual totals by cluster, on the scale of the curve, $P$ the cluster
+totals of the rest of the curve, and $H$ the centring and leveraging of the table above. For a
+fold-evaluated estimate $H$ centres inside each fold. With
+independent rows of equal residual variance, the totals $T_a$ of a fluctuation have covariance
+proportional to
+
+$$
+C_a = \operatorname{diag}(q) - q\ell^\top - \ell q^\top + \Big(\sum_g q_g\Big)\,\ell\ell^\top ,
+$$
+
+with $\ell$ and $q$ the clusters' totals of the shares above. On a fold-evaluated estimate $C_a$ is
+multiplied on both sides by the diagonal matrix of the clusters' fold weights, $1/V$ over the share
+of the mass that the arm's residual part divides by in the cluster's fold. The attributable
+fraction $1-\mu_0/E[Y]$ averages the folds' own fractions, so its slope $-1/E_v[Y]$ differs by fold. The
+weight of fold $v$ then carries that slope over the mean of the slopes, in the totals, in $C_a$
+and in the plug-in part.
+
+The arm's level is
+$E_a = \operatorname{tr}(H C_a H^\top)$: the expectation of its part of the variance over the
+truth. Its factor is $m_a = \min(\max(1/E_a, 1), 2)$, which never narrows an interval. The
+corrected variance is
+
+$$
+V = \min\Big(V_0 + \sum_a (m_a - 1)\,\gamma_a^2\lVert H T_a\rVert^2/n^2,\;
+\max_a m_a\, V_0\Big).
+$$
+
+The factor therefore reaches an arm's own part and not the plug-in part. The bound matters for a
+contrast whose inputs share rows, such as an ATT minus an ATE: their arm parts nearly cancel in
+$V_0$ and not in the added term.
+
+The interval reads a Student $t$ at the smallest of four counts, held at 1 or more:
+
+- the cluster reference of the estimate ([Few clusters](#few-clusters)) and $c - 1$ on the rows;
+- $d_1$, the Bell-McCaffrey (Satterthwaite) degrees of freedom of $V$ under the covariance above. The
+  plug-in part takes a covariance proportional to the clusters' squared mass shares, at the size read off the fit;
+- $d_2$, the degrees of freedom of the clusters that decide the estimate. It reads the share of the
+  estimate's variance that each cluster holds, so it falls where a few clusters hold an arm even
+  when $V$ itself is a sum over many.
+
+At equal clusters with every cluster in the arm, $d_1$ is $K - 1$. A fitted estimate and the same
+contrast built from its arm means take the same $d_1$ and $d_2$. A cluster jackknife and a replicate
+variance take these degrees of freedom at $m_a = 1$ and keep their variance. After repeated splits
+the estimate takes the largest multiplier and the smallest degrees of freedom over the draws, once,
+on the median, and the label of any draw. `tests/unit/test_cluster_form.py` and `tests/unit/test_clustered_leverage.py` check
+the rule against a dense calculation for each estimand, with weights, strata and fold evaluation.
+
+[`clustered-arm-reference`](method-evidence/clustered-arm-reference.md) measures the rule on eight laws
+where few clusters hold an arm. The root-mean-square SE ratio is 0.974 to 1.032 on every law. The rule
+of 0.2.12 reads 1.118 to 1.227 on the same fits of its three laws with the treatment assigned by
+cluster.
+
+Limits of the rule:
+
+- The working covariance is of independent rows. Under strong within-cluster correlation and
+  unequal sizes the variance can still be short. The degrees of freedom widen the interval and do
+  not repair its standard error.
+- Where one cluster holds nearly all of an ATT's reference arm (a cluster count under about 1.3),
+  that cluster's own residual total is close to 0 by construction. No factor recovers it, and the
+  interval can be short: it covers 0.911 in the study at 24 clusters and 0.924 at 80 unequal ones.
+  The estimate is experimental there, with a reason that says one row or cluster holds most of the arm.
+- Where the treatment is assigned by cluster, an ATT at a cluster count of 3 or more covers 0.929 and
+  0.935 on two of the study's laws, while its average over all counts is close to 0.95. A clustered ATT
+  is experimental at every count. At counts of 8 or more the arm means cover 0.936 to 0.940 on those
+  laws, 0.5 to 0.9 points less than under the rule of 0.2.12, and no label warns of it.
+- At few clusters the interval is a little short. The ATE intervals of the floor studies cover 0.927 to
+  0.956 of all draws from each family's floor to 10 clusters, and the arm means 0.915 to 0.954 from
+  theirs up. At 11 to 20 clusters some fits still cover 0.93 to 0.94. The bound the studies declare is
+  0.90.
+- $d_1$ matches the moments of the form before the bound $\max_a m_a V_0$ applies, and it reads the
+  arms as independent. Two arms of a contrast that share rows, such as an ATT and an ATE, are not.
+- The covariance $C_a$ is exact for a linear fluctuation of independent rows at one residual variance.
+  A logistic fluctuation has leverage weights with $Q(1-Q)$, and a curve can read a calibrated
+  propensity that the fluctuation did not use. For both it is an approximation.
+- One row in each cluster is not the unclustered rule. The base variance is the same up to
+  rounding, but the factor of independent rows carries the allowance $1 + b$ for the variance
+  estimate's correlation with the error, which the clustered rule leaves to the degrees of freedom.
+
+The rule replaced a factor $(c + 1)/(c - 1)$ on the whole variance, at the cluster count, with one
+degree of freedom below a count of 2. That form priced the shortfall again after the centring had
+repaired most of it. The studies whose verdicts that form decided ran again under the new rule, except
+`few-cluster-point-estimands`, whose rerun is pending. The
+[ledger of moved results](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+lists the studies that the rule only moves.
 
 ## Leverage of a projection coefficient
 
@@ -1275,10 +1361,12 @@ leverage factor, the floors and the labels, all read at its own propensity.
 So the shortfall that the calibration answers in `TMLE` still occurs in a `DRTMLE` fit with few
 treated rows in a large low-propensity region.
 
-An unregistered diagnostic refitted the 800 draws of
-the study's `DRTMLE` cell at the shipped setting. The interval covered 0.944 for the treated mean and
-0.929 for the ATE (99% binomial interval 0.902 to 0.950), and the median standard error was 0.85 and
-0.84 of the spread of the estimates. At its own propensity the arm's count is high, so the
+The reported `DRTMLE` cell of `sparse-arm-support` has 800 fits on the 120-stratum law. The interval
+covers 0.935 for the treated mean (99% binomial interval 0.909 to 0.955) and 0.956 for the ATE
+(0.934 to 0.973). The median standard error is 0.84 and 0.87 of the spread of the estimates. The
+mean one is 1.11 and 1.34, because the largest are four to five times the median.
+
+At its own propensity the arm's count is high, so the
 `sparse_arm_plugin` label marked only 1 of the 800 fits. A `DRTMLE` interval on such data can
 therefore run short without a label. Roadmap item
 [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) holds the
@@ -1289,8 +1377,7 @@ open work.
 The missingness tilt and the truncation sweep read the calibrated propensity, so each reproduces
 the reported interval at the fit's own setting. The minimum row count is 20. A development
 selection chose it from 1, 5, 10 and 20: every candidate met its coverage and SE/SD
-bars, and 20 gave the narrowest interval. The registered `sparse-arm-support` study runs at 20. Its
-verdict is FAIL, for a reason outside this calibration
+bars, and 20 gave the narrowest interval. The registered `sparse-arm-support` study runs at 20
 ([Arm leverage correction](#arm-leverage-correction)).
 
 ## Covariance rules
@@ -1683,8 +1770,8 @@ the clusters.
 and that the condition moves no interval. The study
 [`clustered-site-composition`](method-evidence/clustered-site-composition.md) measures the interval
 where a tenth of the clusters respond to treatment. Coverage of the average effect and the treated
-mean is 0.8756 to 0.9193 at 26 clusters, 0.9065 to 0.9339 at 52 and 0.9158 to 0.9389 at 104. Where half or
-all of the clusters of the same sizes respond, it is 0.9470 or more.
+mean is 0.8662 to 0.9133 at 26 clusters, 0.9005 to 0.9349 at 52 and 0.9125 to 0.9394 at 104. Where half or
+all of the clusters of the same sizes respond, it is 0.9467 or more.
 
 ### Unequal cluster sizes
 
@@ -1808,8 +1895,8 @@ every subject, so no follow indicator restricts the clusters they read.
 Three limits measured beside this rule belong to other items. The clustered ATT is experimental
 and can cover far below nominal (X151-F4). An arm whose inverse-propensity mass sits on a few
 dozen rows gives a short SE with or without clusters (X151-F5). Under cluster-level treatment at
-about 40 clusters the SE is 7% to 17% too large (X151-F6; 1.17 at 12 treated clusters of 40),
-while its coverage does not rise with it.
+about 40 clusters the SE of 0.2.12 was 7% to 17% too large (X151-F6; 1.17 at 12 treated clusters of
+40), and [Clustered arm estimates](#clustered-arm-estimates) replaced the factor behind it.
 
 | path | variance at unequal sizes |
 | --- | --- |
@@ -1872,6 +1959,9 @@ reference stays, except for a fold-evaluated estimate, which takes $J-V$ at ever
 or $\max(K_{df}-2,1)$ when that is smaller below 40.
 `ParameterEstimate.reference_df` holds the degrees of freedom, or `None` for the normal reference.
 
+An arm estimate reads the smaller of these degrees of freedom and those of the
+[arm leverage correction](#clustered-arm-estimates), at every cluster count.
+
 | estimate | `reference_df` |
 | --- | --- |
 | a marginal estimate of the fit | $\max(K_{df}-2,1)$ on the estimate's own curve and centring, $J-2$ at equal masses |
@@ -1922,9 +2012,9 @@ all-draw coverage is at least 0.90, and the 99% lower end of the variance ratio 
 
 With the propensity estimated or declared known, every cell passes from 4 training
 clusters. The conditions are equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and 5,
-unpenalized logistic learners and two binary-outcome laws. At 2 training clusters the cells
-pass, but the control with a deflated variance passes too on one law, so the study does not license
-a floor of 2.
+unpenalized logistic learners and two binary-outcome laws. At 2 training clusters three of the four
+cells fail: the all-draw coverage falls below 0.90, or a propensity fitted on 2 clusters adds variance
+that the standard error does not read.
 
 A validation fold of 2 clusters passes when its complement is large, so the limit is the training
 complement and not the validation fold. `MINIMUM_FOLD_TRAINING_CLUSTERS` holds the floor per
@@ -1984,11 +2074,19 @@ and for the point families also in
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
 the measured contrast alone.
 
-These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and
-`few-cluster-point-estimands`. The 0.2.12 rerun of [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md)
-reads each of its shipped floors again, except 10 for `DRTMLE` against 9, and the rerun of `few-cluster-floor-stacked` reads 10 for stacked `TMLE` against 9. The X151 regeneration of
-[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors too. These departures come from over-wide intervals alone, which `X313-few-cluster-width` owns,
-and the floors are kept.
+Each floor of a point family is the larger of two readings. The rerun of
+[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) with the variance of
+[clustered arm estimates](#clustered-arm-estimates) reads 5 for in-sample `TMLE`, 7 for
+fold-evaluated `TMLE` and 8 for `DRTMLE`, that of `few-cluster-floor-stacked` reads 6 for stacked
+`TMLE`, and the first run of `few-cluster-point-estimands` reads 9, 8, 9 and 9. The in-sample
+`LTMLE` floor of 6 is the reading of `few-cluster-floor-tmle`.
+
+The X151 regeneration of
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors,
+from over-wide intervals alone, which `X313-few-cluster-width` owns, and the floors are kept.
+A floor certifies coverage of 0.90 and not 0.95. From its floor to 10 clusters an ATE interval covers
+0.927 to 0.956 in that rerun, and an in-sample `LTMLE` contrast 0.922 to 0.953. The lowest readings above
+10 are 0.938 and 0.932.
 **Rerun pending** for the few-cluster floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
@@ -2170,8 +2268,8 @@ al.'s inflated variance (B), $\frac{J}{J-p}\hat\sigma^2$ on $t_{J-p}$, on the sa
 
 | fit family | jackknife | as shipped |
 | --- | --- | --- |
-| in-sample `TMLE` | not admissible: the paired coverage gain over (A) has lower end -0.034 to -0.039 at the family's floor of 9 clusters, and -0.11 at `equal10`, 6 clusters, against the margin -0.03 | refused before any learner, code `inference_gap`, roadmap F28 |
-| stacked cross-fitted `TMLE` | admissible from 10 clusters in the first run, at `g_bounds="auto"`. In the rerun at 0.2.12 it covers 0.939 to 0.957 and falls short of a default that covers above nominal ([`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md)) | an option from 10 positive-mass clusters (`STACKED_JACKKNIFE_CLUSTERS`) under the experimental label. Below 10 it is refused before any learner, code `inference_gap`, roadmap F28 |
+| in-sample `TMLE` | not admissible from 5 clusters: at `equal10` the paired coverage gain over (A) has lower ends near -0.17 at 5 clusters and -0.08 at 6, against the margin -0.03, and the pooled gain has lower ends -0.012 and -0.013 against -0.01. Each single count from 7 passes | refused before any learner, code `inference_gap`, roadmap F28 |
+| stacked cross-fitted `TMLE` | admissible from 10 clusters, at `g_bounds="auto"`, where it covers 0.939 to 0.957 ([`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md)) | an option from 10 positive-mass clusters (`STACKED_JACKKNIFE_CLUSTERS`) under the experimental label. Below 10 it is refused before any learner, code `inference_gap`, roadmap F28 |
 | in-sample `LTMLE` | admissible from 6 clusters | an option under the experimental label |
 | cross-fitted `LTMLE` | admissible from 10 clusters | an option under the experimental label |
 
@@ -2187,8 +2285,8 @@ mutation for each.
 
 `replicate_variance="refit"` on a replicate design ships for an in-sample `TMLE` where this
 jackknife is refused. Its JK1 deletions are these refits, and the refusal rests on the floor
-measurement at 6 to 10 clusters. The refit route therefore requires a design df of at least
-`REPLICATE_DF_FLOOR` (15, which study `replicate-weight-tmle` kept) on the design and on each
+measurement from 5 clusters. The refit route requires a design df of at least
+`REPLICATE_DF_FLOOR` (15, because study `replicate-weight-tmle` passes there and measured no smaller df) on the design and on each
 declared baseline stratum, and refuses below it ([Replicate weights](#replicate-weights)).
 
 ### Replicate weights

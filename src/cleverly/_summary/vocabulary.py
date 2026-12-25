@@ -697,7 +697,7 @@ RARE_CLUSTER_READING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "rare": "10%",
         "level": "95%",
-        "coverage": "87.6%",
+        "coverage": "86.6%",
         "design": "26 clusters of unequal size",
     }
 )
@@ -828,6 +828,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "The interval of {names} is built from a t distribution whose degrees of freedom "
             "fall as fewer rows carry the estimate's uncertainty (the df column shows them below "
             "{df_floor}), so it is wider than a normal interval where events are few."
+        ),
+        "curve_t_clusters": (
+            "The interval of {names} is built from a t distribution whose degrees of freedom "
+            "fall as fewer clusters carry the estimate's uncertainty (the df column shows them "
+            "below {df_floor}), so it is wider than a normal interval where few clusters hold a "
+            "treatment group."
         ),
         "mover": (
             "The interval of {names}, a difference of two proportions, is built from the two "

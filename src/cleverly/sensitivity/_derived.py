@@ -76,6 +76,7 @@ def _derived_risk_ratio(
             nuisance_bound=result.config.missingness_bound,
             fluctuations=draws,
             requested_stems=("rr",),
+            draw_reports=reports,
         )
         if alias not in combined:
             raise CapabilityError(

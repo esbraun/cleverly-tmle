@@ -96,6 +96,7 @@ structural-nested-mean-repeated
 :caption: Clustered data
 :maxdepth: 1
 
+clustered-arm-reference
 clustered-cross-fitted-longitudinal-tmle
 clustered-few-cluster-tmle
 clustered-in-sample-tmle

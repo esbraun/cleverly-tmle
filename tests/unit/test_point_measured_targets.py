@@ -492,12 +492,14 @@ class TestOtherReports:
         result = _ordinary(**options)
         for report in (result.estimates, *(draw.estimates for draw in result.repeats)):
             assert _supported(report) == {"ate"}
-        # The interval of this median ratio is not the registered one, so no study scored it
-        # (X264), and an unmeasured target adds its own reason.
-        for kind, unmeasured in (("rr", False), ("or", True)):
-            found = result.ratio("ey1", "ey0", kind=kind).support
-            assert found.label == "experimental"
-            assert ("not this estimate" in found.reason) == unmeasured
+        # The ratio is corrected once over its draws, as the fitted one is, so its interval is the
+        # one the study scored. An unmeasured target has none.
+        fitted = _ordinary(**options, estimands=("rr", "ey1", "ey0"))["rr"]
+        ratio_support = result.ratio("ey1", "ey0", kind="rr")
+        assert ratio_support.ci == pytest.approx(fitted.ci, rel=1e-9)
+        assert ratio_support.support.label == "supported"
+        found = result.ratio("ey1", "ey0", kind="or").support
+        assert found.label == "experimental" and "not this estimate" in found.reason
         assert result.contrast(lambda x: x[0] - x[1], ["ey1", "ey0"]).support.label == (
             "experimental"
         )

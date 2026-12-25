@@ -1,5 +1,11 @@
 # Structural nested mean model with few deciding clusters
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks the 95% intervals of {class}`~cleverly.longitudinal.StructuralNestedMean` with
 `id=` where a few clusters decide an estimate. A fit can hold 250 clusters while a blip coefficient
 rests on six of them. Each estimate reads a Student $t$ sized by

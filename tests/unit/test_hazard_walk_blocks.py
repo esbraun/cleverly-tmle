@@ -13,14 +13,20 @@ time and keeps the memory layout of every reduction across the units.  Two compa
   comparison runs only where :func:`~tests.unit._hazard_walk_support.environment` gives the
   golden bits, and says so where it does not.
 
+The golden records also predate the closed form of the score scale (X137 part E), which moves the
+last digits of a scale. The golden comparison therefore selects the loop over the nodes, and
+:func:`test_the_closed_scale_gives_the_loops_walk` compares the two.
+
 Two deliberate mutations, a block read one row off and score terms in C order, must move the
 records, so the comparison sees the blocks and the layout.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Iterator
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -76,6 +82,28 @@ def one_block_fits() -> dict[str, Any]:
         return {name: support.fit_record(name) for name in support.FITS}
 
 
+@pytest.fixture(scope="module")
+def loop_walks() -> dict[str, Any]:
+    """The one-block walks with the score scale summed over the nodes, as the golden ones."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(hz, "_WALK_BLOCK", ONE_BLOCK)
+        patch.setattr(hz, "_scale_is_closed", _never)
+        return _walk_records(support.walks())
+
+
+@pytest.fixture(scope="module")
+def loop_fits() -> dict[str, Any]:
+    """The one-block fits with the score scale summed over the nodes, as the golden ones."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(hz, "_WALK_BLOCK", ONE_BLOCK)
+        patch.setattr(hz, "_scale_is_closed", _never)
+        return {name: support.fit_record(name) for name in support.FITS}
+
+
+def _never(state: Any, inputs: Any) -> bool:
+    return False
+
+
 @pytest.fixture
 def walk_fixtures() -> dict[str, support.Walk]:
     """Fresh fixtures: a record reads the start state's arrays, which the state then keeps."""
@@ -124,18 +152,18 @@ def test_the_golden_records_cover_every_fixture(golden: dict[str, Any]) -> None:
 
 
 def test_the_one_block_walk_is_the_golden_walk(
-    golden: dict[str, Any], golden_platform: bool, one_block_walks: dict[str, Any]
+    golden: dict[str, Any], golden_platform: bool, loop_walks: dict[str, Any]
 ) -> None:
     _require_golden_platform(golden_platform)
-    moved = _moved(one_block_walks, golden["walks"])
+    moved = _moved(loop_walks, golden["walks"])
     assert not moved, f"{moved}: the platform primitives give the golden bits, so the walk moved"
 
 
 def test_the_one_block_fits_are_the_golden_fits(
-    golden: dict[str, Any], golden_platform: bool, one_block_fits: dict[str, Any]
+    golden: dict[str, Any], golden_platform: bool, loop_fits: dict[str, Any]
 ) -> None:
     _require_golden_platform(golden_platform)
-    moved = _moved(one_block_fits, golden["fits"])
+    moved = _moved(loop_fits, golden["fits"])
     assert not moved, f"{moved}: the platform primitives give the golden bits, so a fit moved"
 
 
@@ -250,3 +278,181 @@ def test_a_read_state_array_is_kept(walk_fixtures: dict[str, support.Walk]) -> N
     assert {"hazards", "survival", "incidence"} <= set(vars(state))
     assert state.incidence is incidence
     np.testing.assert_array_equal(state.block(3, 9).incidence, incidence[3:9])
+
+
+# --------------------------------------------------------------- the closed score scale
+
+
+#: The fixtures whose score scale takes the closed form: a held design of one or two causes,
+#: without trimmed weights, node bounds or several treatment nodes.
+CLOSED = {
+    "single_node",
+    "full_cell",
+    "empty_cell",
+    "full_and_empty_competing",
+    "slot_weighted",
+    "competing",
+    "msm",
+    "declared_rule",
+    "declared_rule_unit_weights",
+    "best_iterate",
+}
+
+
+def _agrees(got: Any, want: Any, *, spread: float | None = None) -> None:
+    """Relative agreement of 1e-9, or 1e-9 of a curve's standard deviation."""
+    if spread is None:
+        np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-15)
+    else:
+        np.testing.assert_allclose(got, want, rtol=0, atol=1e-9 * spread)
+
+
+def test_the_closed_scale_covers_the_held_designs(walk_fixtures: dict[str, support.Walk]) -> None:
+    """Trimmed, bounded and multinode fixtures keep the loop, and so do three causes."""
+    seen = {
+        name
+        for name, walk in walk_fixtures.items()
+        if not walk.inputs.multinode and hz._scale_is_closed(walk.state, walk.inputs)
+    }
+    assert seen == CLOSED
+    three = support.held_walk(21, causes=3)
+    assert not hz._scale_is_closed(three.state, three.inputs)
+
+
+@pytest.mark.parametrize("name", sorted(CLOSED))
+def test_the_closed_scale_gives_the_loops_walk(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every walk the closed form reaches keeps its steps, its estimates and its curves."""
+
+    def run() -> tuple[Any, ...]:
+        walk = support.walks()[name]
+        shape = (walk.inputs.n_regimens, walk.inputs.n_causes, len(walk.horizons))
+        scale = hz.scores(walk.state, walk.inputs, walk.horizons)[1]
+        final, fit = hz.walk_curve(
+            walk.state,
+            walk.inputs,
+            walk.horizons,
+            tuple(("r", None, h) for h in range(int(np.prod(shape)))),  # type: ignore[arg-type]
+            step_size=0.5,
+            tol=1e-12,
+            combination=walk.combination,
+            **{"max_steps": support.MAX_STEPS, "warn": False, **walk.options},
+        )
+        return scale, fit, *hz.influence(final, walk.inputs, walk.horizons)
+
+    scale, fit, levels, curves = run()
+    monkeypatch.setattr(hz, "_scale_is_closed", _never)
+    loop_scale, loop_fit, loop_levels, loop_curves = run()
+    _agrees(scale, loop_scale)
+    _agrees(levels, loop_levels)
+    _agrees(curves, loop_curves, spread=float(np.std(loop_curves)))
+    for flag in ("n_iter", "converged", "failure", "best_iterate"):
+        assert getattr(fit, flag) == getattr(loop_fit, flag), flag
+
+
+@pytest.mark.parametrize("name", list(support.FITS))
+def test_the_closed_scale_gives_the_loops_fit(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    result = support.fit_result(name)
+    monkeypatch.setattr(hz, "_scale_is_closed", _never)
+    loop = support.fit_result(name)
+    assert list(result.estimates) == list(loop.estimates)
+    for key, estimate in result.estimates.items():
+        _agrees(estimate.psi, loop.estimates[key].psi)
+        _agrees(estimate.std_error, loop.estimates[key].std_error)
+        want = loop.influence_curves[key]
+        _agrees(result.influence_curves[key], want, spread=float(np.std(want)))
+    for key, fit in result.fits.items():
+        assert fit.hazard.n_iter == loop.fits[key].hazard.n_iter
+
+
+def _scales(hazards: Any, causes: int, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, Any]:
+    """The mean scales of ``(n, T, J)`` hazards: closed, looped, and exact in rationals.
+
+    Every unit is at risk at every node, with inverse weights drawn at random.
+    """
+    n, times = hazards.shape[:2]
+    rng = np.random.default_rng(5)
+    walk = support.held_walk(5, n=n, times=times, levels=1, causes=causes, regimens=1)
+    full = hazards.sum(axis=-1) == 1.0
+    inputs = dataclasses.replace(
+        walk.inputs,
+        at_risk=np.ones((n, times), dtype=bool),
+        events=np.zeros((n, times, causes)),
+        inverse=1.0 / rng.uniform(0.2, 0.9, size=(n, times, 1)),
+        q=np.ones((1, n, 1)),
+        weights=np.ones(n),
+    )
+    survival = np.cumprod(1.0 - hazards.sum(axis=-1), axis=1)
+    before = np.column_stack([np.ones(n), survival[:, :-1]])
+    state = HazardState(np.zeros((n, times, 1, causes)))
+    # The state's arrays are cached reads, so the test sets the ones it wants.
+    vars(state).update(
+        hazards=hazards[:, :, None, :],
+        survival=survival[:, :, None],
+        incidence=np.cumsum(before[:, :, None] * hazards, axis=1)[:, :, None, :],
+    )
+    monkeypatch.setattr(HazardState, "block", lambda self, start, stop: self)
+    horizons = tuple(range(1, times + 1))
+    closed = hz._score_parts(state, inputs, horizons)[1][0]
+    with monkeypatch.context() as patch:
+        patch.setattr(hz, "_scale_is_closed", _never)
+        loop = hz._score_parts(state, inputs, horizons)[1][0]
+    exact = np.zeros((causes, times))
+    for j in range(causes):
+        for t in range(times):
+            total = Fraction(0)
+            for i in range(n):
+                alive, incidence, path = Fraction(1), Fraction(0), []
+                for k in range(t + 1):
+                    node = [Fraction(float(value)) for value in hazards[i, k]]
+                    incidence += alive * node[j]
+                    alive *= 0 if full[i, k] else 1 - sum(node)
+                    path.append((alive, incidence))
+                for k, (left, reached) in enumerate(path):
+                    c = (incidence - reached) / left if left else Fraction(0)
+                    size = abs(1 - c) + (causes - 1) * abs(c)
+                    total += Fraction(float(inputs.inverse[i, k, 0])) * size
+            exact[j, t] = float(total / n)
+    return closed, loop, exact
+
+
+@pytest.mark.parametrize("causes", [1, 2])
+@pytest.mark.parametrize("cells", ["ordinary", "hazard_one", "vanishing"])
+def test_the_closed_scale_is_the_loops_mean(
+    cells: str, causes: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The scale against the loop, and against rational arithmetic where survival vanishes.
+
+    With survival under 1e-12 the loop subtracts nearly equal incidences, so its own digits
+    are rounding noise. There the closed form must be the closer one.
+    """
+    rng = np.random.default_rng(11)
+    n, times = 30, 12 if cells == "vanishing" else 5
+    low, high = (0.88, 0.97) if cells == "vanishing" else (0.03, 0.4)
+    total = rng.uniform(low, high, size=(n, times))
+    share = rng.dirichlet(np.ones(causes), size=(n, times))
+    hazards = total[:, :, None] * share
+    if cells == "hazard_one":
+        hazards[::3, 2] = 0.0
+        hazards[::3, 2, 0] = 1.0
+    closed, loop, exact = _scales(hazards, causes, monkeypatch)
+    if cells == "vanishing":
+        assert np.cumprod(1.0 - total, axis=1).min() < 1e-12
+        assert np.all(np.abs(closed - exact) <= np.abs(loop - exact) + 4e-16 * exact)
+    else:
+        np.testing.assert_allclose(closed, loop, rtol=1e-9)
+    np.testing.assert_allclose(closed, exact, rtol=1e-12)
+
+
+def test_the_term_of_a_node_without_survivors_is_needed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation control: without its :math:`S(k) = 0` term the closed form misses the scale."""
+    rng = np.random.default_rng(12)
+    hazards = rng.uniform(0.03, 0.4, size=(30, 5, 1))
+    hazards[::3, 2] = 1.0
+    original = hz._closed_scale
+
+    def without(mass: Any, survival: Any, n_causes: int, horizons: Any) -> Any:
+        return original(np.where(survival > 0.0, mass, 0.0), survival, n_causes, horizons)
+
+    monkeypatch.setattr(hz, "_closed_scale", without)
+    closed, _, exact = _scales(hazards, 1, monkeypatch)
+    assert np.max(np.abs(closed / exact - 1.0)) > 0.05
