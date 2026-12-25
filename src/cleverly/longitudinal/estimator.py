@@ -6024,6 +6024,45 @@ def _truncation_status(
     return precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
 
 
+def clips_materially(result: LongitudinalResult) -> bool:
+    """Whether the bound clips more than 5% of a scored node's rows, or T2 holds, in a fit.
+
+    The condition under which the structural model check
+    (:meth:`~cleverly.longitudinal.StructuralNestedMeanResult.check_model`) was measured.  The
+    check reads the curves of an LTMLE fit and not its intervals, and the bound ratio does not
+    mark the draws on which it errs, so it keeps this condition.
+
+    Parameters
+    ----------
+    result : LongitudinalResult
+        An unrepeated LTMLE fit of regimen means and their contrasts with the reference.
+
+    Returns
+    -------
+    bool
+        Whether any regimen or contrast of the fit meets the condition.
+    """
+    fits = list(result.fits.values())
+    if any(result._max_truncated(fit)[0] > _TRUNCATION_WARN_FRACTION for fit in fits):
+        return True
+    if not isinstance(result.config.g_bounds_spec, str):
+        return False
+    admits = {fit.regimen.label: _admits_small(fit) for fit in fits}
+    if not any(admits.values()):
+        return False
+    base = result.config.reference
+    reads = [(fit.regimen.label,) for fit in fits]
+    reads += [(fit.regimen.label, base) for fit in fits if fit.regimen.label != base]
+    return any(
+        any(admits[label] for label in labels)
+        and influence_row(
+            name, np.asarray(estimate.influence_curve, dtype=float), cluster=result.data.cluster
+        ).variance_rel_sd
+        > SPARSE_INFLUENCE_THRESHOLD
+        for labels, (name, estimate) in zip(reads, result.estimates.items(), strict=True)
+    )
+
+
 def _bound_ratio(
     curve: FloatArray, omitted: FloatArray | None, cluster: IntArray | None, truncation: str
 ) -> float | None:

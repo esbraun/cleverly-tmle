@@ -46,6 +46,7 @@ from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     PARAMETER_STATUSES,
+    TRUNCATED_CUMULATIVE_STATUS,
     InferenceStatus,
     precedent_status,
     status_record,
@@ -172,6 +173,7 @@ from .estimator import (
     _cluster_reference,
     _effective,
     _reference_df,
+    clips_materially,
     refuse_unsupported,
     with_target_check,
 )
@@ -5014,14 +5016,21 @@ class StructuralNestedMeanResult:
                     f"the model check refits both estimators on {len(splits) - 1} further "
                     f"fold splits, and split {index + 1} failed: {error}"
                 ) from error
+            clipped = clips_materially(fit)
             for name in names:
+                status = fit[name].inference
+                if status == TRUNCATED_CUMULATIVE_STATUS and not clipped:
+                    # The bound ratio withholds an interval. This test reads the curve.
+                    continue
                 if not fit[name].supplies_inference:
                     raise CapabilityError(
                         f"the nonparametric fit takes the {fit[name].inference!r} status, so "
                         "its curve supplies no interval to compare with.",
                         reason=RefusalReason.INFERENCE_GAP,
                         alternative=(
-                            "Fit LTMLE with more clusters, or compare the point estimates."
+                            "Compare the point estimates."
+                            if status == TRUNCATED_CUMULATIVE_STATUS
+                            else "Fit LTMLE with more clusters, or compare the point estimates."
                         ),
                     )
             if index == 0:
