@@ -112,6 +112,7 @@ few-cluster-floor-tmle
 few-cluster-fold-variance
 few-cluster-point-estimands
 few-cluster-longitudinal-designs
+few-cluster-longitudinal-msm
 ```
 
 ```{toctree}

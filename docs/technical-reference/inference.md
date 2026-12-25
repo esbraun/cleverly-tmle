@@ -1708,9 +1708,11 @@ and the floors are kept.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
 from [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md).
-`LONGITUDINAL_ESTIMAND_FLOORS` holds the floor of every estimate of the two `LTMLE` families but a
-working-model coefficient, on each of 30 panel designs, from
-[`few-cluster-longitudinal-designs`](method-evidence/few-cluster-longitudinal-designs.md)
+`LONGITUDINAL_ESTIMAND_FLOORS` holds the floor of every estimate of the two `LTMLE` families on
+each of 30 panel designs, from
+[`few-cluster-longitudinal-designs`](method-evidence/few-cluster-longitudinal-designs.md) and, for
+working-model coefficients,
+[`few-cluster-longitudinal-msm`](method-evidence/few-cluster-longitudinal-msm.md)
 ([floors of `LTMLE` estimates](#floors-of-ltmle-estimates)). An entry never lies below
 its family's floor and can lie above the default. An estimate with no entry reads 40, because no
 study measured it below 40 clusters. A fit outside the families keeps the default of its kind,
@@ -1752,10 +1754,9 @@ The kind comes from the estimand and the declared intervention, never from a lea
 means of a binary fit read `arm_mean`, an ATT reads `att`, and the always and never means of
 `LTMLE` read `arm_mean_always_never`. On a fit at or above its family's floor
 but below that entry, the estimate takes the parameter status `"few_cluster_estimand_plugin"`. An
-estimate whose kind has no entry, such as a four-arm mean or an `LTMLE` working-model coefficient,
-reads 40 and takes `"unmeasured_estimand_plugin"` below it. So does any estimate on a design no floor
+estimate whose kind has no entry, such as a four-arm mean, reads 40 and takes `"unmeasured_estimand_plugin"` below it. So does any estimate on a design no floor
 study measured, a magnitude or follow share outside the measured range (`MEASURED_FOLLOW_SHARES`,
-`MEASURED_SHIFT_BOUNDS`), and an estimate derived after the fit. Both labels show the interval on
+`MEASURED_SHIFT_BOUNDS`, `MEASURED_MODEL_PLANS`), and an estimate derived after the fit. Both labels show the interval on
 $t_{\max(K_{df}-2,1)}$ under the experimental label, and the fit's measured contrast keeps the ordinary
 status.
 
@@ -1786,10 +1787,12 @@ below each floor.
 
 ### Floors of `LTMLE` estimates
 
-An `LTMLE` entry is keyed on the fit family, the panel design and the estimate's kind. The
-[study page](method-evidence/few-cluster-longitudinal-designs.md#the-floors) lists all 448. The entries
-of 40 are all on panels of three nodes with three levels each, where few rows follow a plan at every
-node. They are measured failures, not missing studies.
+An `LTMLE` entry is keyed on the fit family, the panel design and the estimate's kind. The study
+pages list all of them, 448 for the
+[plan means and contrasts](method-evidence/few-cluster-longitudinal-designs.md#the-floors) and 180
+for the [working-model coefficients](method-evidence/few-cluster-longitudinal-msm.md#the-floors). The
+entries of 40 for a mean or a contrast are all on panels of three nodes with three levels each, where
+few rows follow a plan at every node. They are measured failures, not missing studies.
 
 `panel_design` names the design from the prepared data: the number of treatment nodes (1 to 3), the
 number of levels (2 or 3 at every node, or a continuous dose at one uncensored node or two censored
@@ -1806,6 +1809,7 @@ reason `"outside the measured designs"`.
 | `rule_mean`, `rule_contrast` | a plan with a declared rule at some node, and its contrast with a static plan |
 | `stochastic_mean`, `stochastic_contrast` | a plan with a declared assignment density at some node, and its contrast with a static plan |
 | `policy_mean`, `policy_contrast` | a `Shift` at every node of a continuous design, and its contrast with the natural course |
+| `msm_identity`, `msm_log`, `msm_logit` | every coefficient of a working model (`msm=`) with that link |
 
 On a curve design, one entry covers every horizon and cause of its kind. The study fitted one
 iterated-mean recursion per horizon, so an estimate of a curve reads 40 when
@@ -1858,9 +1862,20 @@ truncation curve reads the status at each bound it replays, and a refit at the b
 The entries are measured on the default interval from the influence curve. A fit with
 `cluster_variance="jackknife"` reads the same entries, and its support label stays `experimental`.
 
-Working-model coefficients of `LTMLE` read 40.
-[X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
-cells that would measure them.
+**Working-model coefficients.** An `msm_*` entry covers a model with the number of terms that the study
+ran, five on an end-of-study design and six on a curve, and with the same projection weight on every
+plan and row. Every plan of the model must be inside the measured range, because each coefficient reads
+all of them. A static plan always is. A known rule or stochastic plan needs a follow share of at least
+its bound in `MEASURED_MODEL_PLANS`, with the same limit on the probabilities as above, and a `Shift`
+needs the classifier ratio route and a size within its bound. Any other model reads 40 with the reason
+`"outside the measured magnitudes"`, or with the reason of its unmeasured plan.
+
+On the survival and competing-risks designs, most of these floors say where the fit starts to run
+reliably. `LTMLE` refuses a working-model fit when all followers at risk of one plan have the same
+outcome at a horizon, and the study counts a refused fit as a miss. The
+[study page](method-evidence/few-cluster-longitudinal-msm.md#floors-set-by-refused-fits) names the
+floors that rest on refusals alone. A coefficient takes no truncation status, so its label does not
+show that the fit was heavily truncated.
 
 ### How the status is read
 
