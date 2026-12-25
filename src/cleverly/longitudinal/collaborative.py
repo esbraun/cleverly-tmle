@@ -2242,7 +2242,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     rows, 100 covariates and 20 horizons that is 4,872,480 pairs.
     ``CausalStudy(...).planned_fits(...)`` with ``CollaborativeTMLEMethod()`` counts the
     pairs, solves and Newton fits before any model is fitted, and prices them as serial
-    work: about 12,000 core-hours (4,500 to 63,000) at 100,000 rows, 100 covariates and 20
+    work: about 1,600 core-hours (570 to 14,000) at 100,000 rows, 100 covariates and 20
     horizons.  A fit whose price passes an hour raises a
     :class:`~cleverly.exceptions.CostWarning` before the search, whatever its learners, naming
     fewer ``horizons``, :class:`~cleverly.longitudinal.LTMLE` on the same design and
@@ -2965,8 +2965,7 @@ def price_selection(
         n_times=data.n_times,
         levels=levels,
         w=w,
-        pairs=work.pairs,
-        solves=work.solves,
+        horizons=[int(t) for t in horizons],
         paths=paths,
         branch_paths=arms * n_horizons,
         splits=splits,
@@ -2982,9 +2981,9 @@ def price_selection(
         f"M = 2w + 1 = {m} moves for the w = {w} baseline covariates, on {paths:,} paths "
         f"({arms} arm{'s' if arms != 1 else ''} x {n_horizons} "
         f"horizon{'s' if n_horizons != 1 else ''} x {selection.n_folds + 1}, the "
-        "selection folds plus the full data). Each pair builds a candidate and solves the "
-        "targeting over every unit and node. The work grows with the square of w, about "
-        "linearly in the horizons and the selection folds, and faster than linearly in the "
+        "selection folds plus the full data). Each pair solves a targeting over every unit "
+        "and the nodes up to its horizon. The work grows with the square of w, about linearly "
+        "in the horizons and the selection folds, and faster than linearly in the "
         "units."
     )
     options = (

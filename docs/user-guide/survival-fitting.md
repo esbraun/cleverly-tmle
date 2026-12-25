@@ -235,7 +235,7 @@ one horizon of a design with 20 nodes and the study's 10 outer folds, from a cos
 search's own steps calibrated up to 32,000 rows and checked at 100,000 rows and 100 covariates.
 The range allows for the model's error, for restarts and for how far the searches share their
 models. Each further horizon costs a little less than the first, because the horizons share those
-models: all 20 horizons at 100,000 rows are priced at about 12,000 core-hours.
+models: all 20 horizons at 100,000 rows are priced at about 1,600 core-hours.
 `study.planned_fits(estimand, method=CollaborativeTMLEMethod())` counts the pairs, the solves and
 the model fits the search would make before anything is fitted, and prices the search as Serial
 CPU in its summary. A fit whose search would take more than an hour warns with a `CostWarning`

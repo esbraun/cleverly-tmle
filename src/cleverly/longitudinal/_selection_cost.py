@@ -1,36 +1,43 @@
 """The priced cost of ``SurvivalCTMLE``'s collaborative selection (X169-F1).
 
-The selection fits no learner.  Its work is three kinds of call, each priced on one core by a
-power law in the sizes it reads:
+The selection fits no learner.  Its work is five kinds of call, each priced on one core by a
+power law in the sizes it reads.  A pass of the search scores every remaining move as a trial,
+then builds and solves its best move's position:
 
-- a targeting solve and its score, :data:`SOLVE`: ``c (n T)^a`` seconds, with ``n`` the units
-  and ``T`` the time nodes.  It works on whole ``(n, T)`` arrays, whatever the horizon, the
-  branch or the candidate's terms;
-- a candidate build from the cached mechanism fits, :data:`BUILD`:
+- a trial, :data:`TRIAL`: ``c n^a h^b`` seconds, with ``n`` the units and ``h`` the horizon.  It
+  works on one arm and the nodes up to the horizon;
+- the censoring predictions of a trial that adds a censoring term, :data:`RETENTION`:
+  ``c n^a h^b (1 + beta k)`` seconds, with ``k`` the columns of the censoring fit.  The other
+  trials of a pass share theirs;
+- a position's targeting solve and its score, with the start of a pass, :data:`SOLVE`:
+  ``c (n T)^a`` seconds, with ``T`` the time nodes.  It works on whole ``(n, T)`` arrays,
+  whatever the horizon, the branch or the candidate's terms;
+- a position's candidate build from the cached mechanism fits, :data:`BUILD`:
   ``c (n T L)^a (1 + beta k2)`` seconds, with ``L`` the treatment levels and ``k2`` the
-  censoring terms of the candidate.  One build precedes each solve;
+  censoring terms of the candidate;
 - a Newton fit of a treatment or censoring model, :data:`NEWTON`: ``c rows^a k^b`` seconds,
   with ``rows`` the rows it fits (the stacked node rows for censoring) and ``k`` its columns.
 
-The point price takes the exact pair count for the solves and builds, and the geometric middle
-of the fewest Newton fits (the paths of a branch share every model they can) and the most (they
-share only the single terms).  The range runs from the fewest solves and Newton fits at each
-term's low :data:`SPREAD` to the most of both at its high one.  A price past the calibrated
-cells (:func:`extrapolates`) is marked extrapolated.
+The point price takes the exact count of trials with no pass repeated, the middle of the orders
+of moves, and the geometric middle of the fewest Newton fits (the paths of a branch share every
+model they can) and the most (they share only the single terms).  The range runs from the
+fewest calls at each term's low :data:`SPREAD` to every pass run twice, with the most Newton
+fits, at its high one.  A price past the calibrated cells (:func:`extrapolates`) is marked
+extrapolated.
 
-Calibration: plans commit 472e6b0 ``rows/X169/fixes/F1/probes/p05_calibrate.py`` and
-``p05_fit.py``, timings in ``rows/X169/fixes/F1/calibration``, on the
-audit harness's discrete-survival law, one BLAS thread, n in {2,000, 8,000, 32,000} by w in
-{7, 20, 50} at T = 20, w = 100 at n = 2,000, and T in {10, 40} at n = 8,000, w = 20.  Each
-term is a least-squares fit of log seconds; the held-out cell (n = 8,000, w = 50) ran 1.31,
-0.87 and 0.86 times the solve, build and Newton prices.  :data:`SPREAD` is each term's 5th to
-95th percentile of measured over priced seconds.  A check at n = 100,000, w = 100 ran 0.79, 0.83
-and 1.17 times.
+Calibration (X140, by the method of X169-F1): plans ``rows/X140/price/calibrate.py`` and
+``fit.py``, timings in ``rows/X140/price/calibration``, on the audit harness's
+discrete-survival law, one BLAS thread, n in {2,000, 8,000, 32,000} by w in {7, 20, 50} at
+T = 20, w = 100 at n = 2,000, and T in {10, 40} at n = 8,000, w = 20.  Trials and positions
+were timed at horizons T/4 and T.  Each term is a least-squares fit of log seconds; the held-out
+cell (n = 8,000, w = 50) ran 1.07, 1.01, 1.16, 0.80 and 0.94 times the prices of the terms above,
+in their order.  :data:`SPREAD` is each term's 5th to 95th percentile of measured over priced
+seconds.  A check at n = 100,000, w = 100 ran 1.31, 0.89, 0.98, 0.86 and 1.51 times.
 
 Two caveats.  The terms were timed on one BLAS thread, so a fit whose Newton fits use more
-threads runs that part faster than priced.  The build's cost per cell rose sharply between
-n = 8,000 and 32,000 (a cache effect), and its fitted exponent carries that rise on, so a price
-far past n = 100,000 is likely high.
+threads runs that part faster than priced.  The cost per cell of a build and of the censoring
+predictions rose sharply between n = 8,000 and 32,000 (a cache effect), and their fitted
+exponents carry that rise on, so those parts are likely priced high far past n = 100,000.
 """
 
 from __future__ import annotations
@@ -39,15 +46,27 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-#: ``(c, a)``: a solve and its score take ``c (n T)^a`` single-core seconds.
-SOLVE = (5.356e-7, 1.0304)
+#: ``(c, a, b)``: a trial takes ``c n^a h^b`` single-core seconds, without its censoring
+#: predictions.
+TRIAL = (2.440e-6, 0.9199, 0.6174)
+#: ``(c, a, b, beta)``: a trial's censoring predictions take ``c n^a h^b (1 + beta k)``
+#: single-core seconds.
+RETENTION = (5.132e-10, 1.206, 0.5201, 1.848)
+#: ``(c, a)``: a position's solve and score take ``c (n T)^a`` single-core seconds.
+SOLVE = (9.539e-7, 0.9897)
 #: ``(c, a, beta)``: a candidate build takes ``c (n T L)^a (1 + beta k2)`` single-core seconds.
-BUILD = (5.713e-10, 1.4367, 0.06954)
+BUILD = (1.603e-9, 1.358, 0.08216)
 #: ``(c, a, b)``: a Newton fit takes ``c rows^a k^b`` single-core seconds.
-NEWTON = (8.567e-9, 1.2031, 1.1641)
+NEWTON = (9.237e-8, 1.025, 0.9592)
 #: ``(low, high)`` factors on each term's price: the calibration's 5th and 95th percentiles of
 #: measured over priced seconds.
-SPREAD = {"solve": (0.77, 1.44), "build": (0.67, 1.54), "newton": (0.64, 1.57)}
+SPREAD = {
+    "trial": (0.74, 1.48),
+    "retention": (0.72, 1.38),
+    "solve": (0.78, 1.43),
+    "build": (0.61, 1.40),
+    "newton": (0.60, 2.17),
+}
 #: The largest ``n T`` of the calibration cells, past which a price is extrapolated.
 CALIBRATED_CELLS = 640_000
 #: The most baseline covariates calibrated, past which a price is extrapolated.
@@ -76,7 +95,7 @@ class SplitShape:
 
 
 def solve_seconds(n: int, n_times: int) -> float:
-    """Single-core seconds of one targeting solve and its score."""
+    """Single-core seconds of one position's targeting solve and its score."""
     c, a = SOLVE
     return float(c * (n * n_times) ** a)
 
@@ -95,24 +114,42 @@ def newton_seconds(rows: int, columns: int) -> float:
     return float(c * rows**a * max(1, columns) ** b)
 
 
-def censoring_terms(w: int) -> tuple[int, int]:
-    """``(fewest, most)`` censoring terms summed over one path's candidate pairs.
+def trial_seconds(n: int, horizon: int) -> float:
+    """Single-core seconds of one trial, without its censoring predictions."""
+    c, a, b = TRIAL
+    return float(c * n**a * horizon**b)
 
-    A path over ``M = 2w + 1`` moves scores the start (no terms), then at each step every
-    remaining move added to the accepted ones.  The censoring pool has ``w + 1`` moves.  Its
-    accepted count after ``s`` steps is at least ``max(0, s - w)`` (treatment moves first)
-    and at most ``min(s, w + 1)`` (censoring moves first); the sum is linear in it.
+
+def retention_seconds(n: int, horizon: int, columns: float) -> float:
+    """Single-core seconds of a trial's censoring predictions from a fit of ``columns`` columns."""
+    c, a, b, beta = RETENTION
+    return float(c * n**a * horizon**b * (1.0 + beta * columns))
+
+
+def censoring_moves(w: int) -> tuple[tuple[int, int], tuple[int, int]]:
+    """``((fewest, terms), (most, terms))``: the trials of one path that add a censoring term.
+
+    ``terms`` sums the censoring terms of those trials.  A path has ``M = 2w + 1`` passes, and
+    a pass tries every remaining move beside the accepted ones.  The censoring pool has
+    ``v = w + 1`` moves.  While ``j`` of them are accepted a pass tries the ``v - j`` others,
+    each with ``j + 1`` terms.  Both counts are least when every censoring move goes first, so
+    that each ``j < v`` lasts one pass.  The ``w`` passes that accept a treatment move add the
+    most trials at ``j = 0``, and the most terms at the middle ``j``.
     """
     v = w + 1
-    m = w + v
+    count = v * (v + 1) // 2
+    terms = sum((v - j) * (j + 1) for j in range(v))
+    return (count, terms), (count + w * v, terms + w * max((v - j) * (j + 1) for j in range(v)))
 
-    def total(accepted: int, s: int) -> int:
-        # (M - s) candidates each keep the accepted terms; v - accepted of them add one.
-        return (m - s) * accepted + (v - accepted)
 
-    low = sum(total(max(0, s - w), s) for s in range(m))
-    high = sum(total(min(s, v), s) for s in range(m))
-    return low, high
+def winner_terms(w: int) -> tuple[int, int]:
+    """``(fewest, most)`` censoring terms summed over the best positions of one path's passes.
+
+    The best position of pass ``s`` holds the terms accepted after it: every treatment move
+    first gives the fewest, every censoring move first the most.
+    """
+    v = w + 1
+    return v * (v + 1) // 2, v * (v + 1) // 2 + w * v
 
 
 def _sets(pool: int, size: int, paths: int, *, most: bool) -> int:
@@ -174,14 +211,37 @@ def newton_core_seconds(
     return treatment, censoring
 
 
+def _path_seconds(
+    n: int, n_times: int, levels: int, w: int, horizon: int, nodes: int
+) -> tuple[dict[str, float], dict[str, float]]:
+    """The seconds of one path by term, each at its least and at its most over the move orders.
+
+    No pass is repeated.  Every pass scores its trials and builds and solves its best position.
+    """
+    m = 2 * w + 1
+    whole = solve_seconds(n, n_times)
+    out = []
+    for (moves, terms), kept in zip(censoring_moves(w), winner_terms(w), strict=True):
+        # Each prediction reads the fit's node columns and its terms; the price is linear in both.
+        columns = nodes + terms / moves
+        out.append(
+            {
+                "trial": (m * (m + 1) // 2) * trial_seconds(n, horizon),
+                "retention": moves * retention_seconds(n, horizon, columns) if nodes else 0.0,
+                "solve": (1 + m) * whole,
+                "build": (1 + m) * build_seconds(n * n_times * levels, kept / (1 + m)),
+            }
+        )
+    return out[0], out[1]
+
+
 def selection_core_seconds(
     *,
     n: int,
     n_times: int,
     levels: int,
     w: int,
-    pairs: int,
-    solves: tuple[int, int],
+    horizons: Sequence[int],
     paths: int,
     branch_paths: int,
     splits: Sequence[SplitShape],
@@ -198,10 +258,8 @@ def selection_core_seconds(
         The treatment levels.
     w : int
         The baseline covariates.
-    pairs : int
-        The exact candidate pairs, summed over the paths.
-    solves : tuple of int
-        ``(fewest, most)`` targeting solves.
+    horizons : sequence of int
+        The reported horizons, each with an equal share of the paths.
     paths : int
         The paths of the whole selection.
     branch_paths : int
@@ -215,29 +273,23 @@ def selection_core_seconds(
     tuple
         The ``(point, low, high)`` seconds, and whether the price is extrapolated.
     """
-    one_solve = solve_seconds(n, n_times)
-    per_pair = pairs / max(1, paths)
-    low_terms, high_terms = censoring_terms(w)
-    # The mean censoring terms of a pair on the cheapest and the dearest order.
-    terms = (low_terms / per_pair, high_terms / per_pair)
-    cells = n * n_times * levels
-    build = (build_seconds(cells, terms[0]), build_seconds(cells, terms[1]))
+    nodes = max((split.nodes for split in splits), default=0)
+    point = low = high = 0.0
+    for horizon in horizons:
+        cheap, dear = _path_seconds(n, n_times, levels, w, int(horizon), nodes)
+        share = paths / len(horizons)
+        point += share * 0.5 * (sum(cheap.values()) + sum(dear.values()))
+        low += share * sum(value * SPREAD[term][0] for term, value in cheap.items())
+        # A restart scores a pass again, so the dearest path runs every pass twice.
+        high += 2.0 * share * sum(value * SPREAD[term][1] for term, value in dear.items())
     newton_low = sum(newton_core_seconds(w, splits, branch_paths, most=False))
     newton_high = sum(newton_core_seconds(w, splits, branch_paths, most=True))
     # How far the paths share their models is known only as they run: the point takes the
     # geometric middle of full and least sharing.
-    newton_point = math.sqrt(newton_low * newton_high)
-    point = pairs * (one_solve + 0.5 * (build[0] + build[1])) + newton_point
-    low = (
-        solves[0] * (one_solve * SPREAD["solve"][0] + build[0] * SPREAD["build"][0])
-        + newton_low * SPREAD["newton"][0]
-    )
-    high = (
-        solves[1] * (one_solve * SPREAD["solve"][1] + build[1] * SPREAD["build"][1])
-        + newton_high * SPREAD["newton"][1]
-    )
-    extrapolated = extrapolates(n * n_times, w)
-    return (point, low, high), extrapolated
+    point += math.sqrt(newton_low * newton_high)
+    low += newton_low * SPREAD["newton"][0]
+    high += newton_high * SPREAD["newton"][1]
+    return (point, low, high), extrapolates(n * n_times, w)
 
 
 def extrapolates(cells: int, w: int) -> bool:

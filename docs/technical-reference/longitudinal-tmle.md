@@ -4548,8 +4548,10 @@ a learner recursion. It runs its own guard with the same budget and the same ref
 (audit finding X169-F2). A candidate's targeted position holds its treatment and censoring
 predictions and their cumulative products, the targeted hazard state and the targeting inputs,
 each $n \times T$ per treatment level. The search keeps such a position only while it can still
-read it: the latest accepted one, the best of the pass in progress and the one being scored. The
-selected full-data position of each arm and horizon is kept until the end.
+read it: the latest accepted one, the best of the pass in progress and one under construction. The
+other moves of a pass are scored as trials, whose arrays cover one arm and the nodes up to the
+horizon ([trials](collaborative-tmle.md#time-to-event-outcomes)). The selected full-data position of
+each arm and horizon is kept until the end.
 
 The pooled censoring fits never build the stacked design. They read it one block of rows at a time beside four doubles
 per stacked row (target, weights, linear predictor and mean), and their cached fits keep only

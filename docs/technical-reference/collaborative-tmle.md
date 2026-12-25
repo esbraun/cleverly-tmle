@@ -16,7 +16,7 @@ mechanism against the *target parameter* instead.
 | a large adjustment set with unknown structure | a treatment mechanism selected by cross-validated loss on the targeted estimate, so an instrument is left out | one nuisance fit per candidate along the selection path, on top of cross-fitting. The greedy search fits $p'(p'+1)/2 \times (V + S(V_{\text{inner}} + 1))$ top-level treatment models over $p'$ encoded mechanism columns, $V$ outer folds and $S$ selection folds: about 1.6 million at 100,000 rows and 100 covariates ([the search's cost](#the-searchs-cost)) |
 | near-positivity failure driven by strong treatment predictors | a less adaptive mechanism when the data says a less adaptive one estimates better | selection is data-dependent, and post-selection coverage has not been established |
 | the outcome regression is already good | the *empty* propensity model is a legitimate choice, and the selector will make it | that is not evidence the search discriminates. See the validation section |
-| a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: about 25 days per horizon at 100,000 rows and 100 covariates, priced and warned before the search ([time-to-event outcomes](#time-to-event-outcomes)) |
+| a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: about 3 days per horizon at 100,000 rows and 100 covariates, priced and warned before the search ([time-to-event outcomes](#time-to-event-outcomes)) |
 
 Reach for a different entry when your worry is the *inference* rather than the *selection*
 ([DR-TMLE](dr-tmle/index.md)), or when the adjustment set is small and you would include all of it
@@ -124,6 +124,14 @@ about 90 numeric covariates, and a slow learner can take hours below it. The mes
 count, as an upper bound under `patience=`, the sets per branch and the cheaper strategies. When the
 default library's priced time also passes its line, the fit raises one warning that states both.
 Nested fits (refits, bootstrap replicates) do not warn again.
+
+**Memory.** The search scores the selection folds first, one candidate at a time in each, and adds
+up the penalty fold by fold. It then runs the full-data path to the last scored position and keeps the
+row arrays of the selected position alone. So the memory of a search does not grow with the number
+of covariate sets on its path. A `strategy="lasso"` search also holds the propensities of every
+penalty, one $n \times K$ array each for $K$ arms, and the fitted result keeps one of them.
+`tests/unit/test_ctmle_search_memory.py` holds the traced peak at 14 and 28 covariate sets and at 20
+and 40 penalties.
 
 ## Variations
 
@@ -632,10 +640,20 @@ so the clip is a backstop. The default cumulative bound `g_bounds="auto"` applie
 [`LTMLE`](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm), while the
 paper truncated nothing.
 
-Each selection record also counts the search's work. `target_solves` holds the hazard targeting
-solves of the full-data path and of each selection fold's path, and `candidate_pairs` the distinct
+Each selection record also counts the search's work. `target_solves` holds the candidates scored,
+one hazard targeting solve each, on the full-data path and on each selection fold's path, and `candidate_pairs` the distinct
 mechanism pairs each path targeted. Regimens on one arm share that arm's search, so their
 records report the same counts, and a sum over regimens counts that search once per regimen.
+
+**Trials.** Targeting arm $a$ at horizon $t$ moves no other arm and no later node, and reads neither.
+So the search scores a move as a trial: it forms and solves the candidate at arm $a$ and the nodes up
+to $t$ alone, with the operations of a whole targeted fit in the same order. The risk, iteration
+count and convergence of a trial equal those of the whole fit bit for bit, so exact ties between
+moves stay ties. The best trial of each pass is then built as a whole fit, which everything the
+search reports comes from. When the two risks of that trial differ, the pass is scored again by whole
+fits. A trial whose Newton step fails, and so needs the maximum-likelihood fluctuation, is scored by a whole fit
+too. `tests/unit/test_survival_ctmle_search_speed.py` compares every trial of whole searches with the
+fit it stands for.
 
 **Cost.** A path scores every remaining move at each of its $M$ steps, so it targets
 $1 + M(M + 1)/2$ distinct pairs, and a restart can rescore a step once, so its solves lie between
@@ -653,28 +671,37 @@ exact, since the search fits no learner.
 
 `planned_fits` also prices the search as serial work (`PlannedFits.serial_work`, Serial CPU in the
 summary). Each kind of call has its own single-core power law, fitted to timings of each call in
-isolation: a targeting solve and its score, $c\,(nT)^a$, which works on whole $(n, T)$ arrays
-whatever the horizon; a candidate build from the cached fits, $c\,(nTL)^a(1 + \beta k_2)$, with
-$L$ treatment levels and $k_2$ censoring terms; and a Newton fit, $c\,\text{rows}^a k^b$, with
-$k$ columns. The point price takes the exact pairs, and for the Newton fits the geometric middle
-of full sharing (the paths of a branch share every model they can) and least sharing (they share
-only the single terms), since how far the paths share is known only as they run. The range runs
-from the fewest solves and fits at each term's low calibration spread to the most at its high
-one.
+isolation. In them $k$ is the columns of a fit, $k_2$ the censoring terms of a candidate and $L$ the
+treatment levels.
+
+| call | how many | seconds |
+| --- | --- | --- |
+| a trial | one per remaining move in each pass | $c\,n^a t^b$ |
+| the censoring predictions of a trial | one per trial that adds a censoring term | $c\,n^a t^b(1 + \beta k)$ |
+| the targeting solve and score of a whole fit | the start, and one per pass | $c\,(nT)^a$ |
+| the build of a whole fit's candidate | the same | $c\,(nTL)^a(1 + \beta k_2)$ |
+| a Newton fit | one per distinct term set and split | $c\,\text{rows}^a k^b$ |
+
+The point price takes the paths with no pass repeated and the middle of the orders of moves. For the
+Newton fits it takes the geometric middle of full sharing (the paths of a branch share every model they
+can) and least sharing (they share only the single terms), since how far the paths share is known only
+as they run. The range runs from the fewest calls at each term's low calibration spread to every pass
+run twice, with the most Newton fits, at its high one.
 
 The calibration covers $n$ from 2,000 to 32,000 by $w$ from 7 to 50 at 20 nodes, $w = 100$ at
 $n = 2{,}000$, and 10 and 40 nodes, on one BLAS thread. A held-out cell ($n = 8{,}000$,
-$w = 50$) ran 0.86 to 1.31 times its price, term by term, and a check at $n = 100{,}000$,
-$w = 100$ ran 0.79 to 1.17 times. A price past $nT = 640{,}000$, past $w = 100$, or past
+$w = 50$) ran 0.80 to 1.16 times its price, term by term, and a check at $n = 100{,}000$,
+$w = 100$ ran 0.86 to 1.51 times. A price past $nT = 640{,}000$, past $w = 100$, or past
 $w = 50$ above $nT = 40{,}000$ is marked extrapolated. Two caveats: Newton fits on more BLAS
-threads run faster than priced, and the build's cost per cell rose sharply from $n = 8{,}000$ to
-32,000, a cache effect its exponent carries on, so a price far past $n = 100{,}000$ is likely high.
+threads run faster than priced, and the cost per cell of a build and of the censoring predictions
+rose sharply from $n = 8{,}000$ to 32,000, a cache effect their exponents carry on, so those parts
+are likely priced high far past $n = 100{,}000$.
 
 On the audit's discrete-survival law with 20 nodes and the study's 10 outer folds, at
-$n = 100{,}000$ and $w = 100$ with every node a horizon, the price is about 12,000 core-hours
-(4,500 to 63,000), about 25 days per horizon. One horizon alone is about 950 core-hours (420 to
-3,200): more per horizon, because the horizons share the model fits. At $n = 10{,}000$ the 20
-horizons are about 630 core-hours (270 to 3,200).
+$n = 100{,}000$ and $w = 100$ with every node a horizon, the price is about 1,600 core-hours
+(570 to 14,000), about 3 days per horizon. The last horizon alone is about 240 core-hours (120 to
+740): more per horizon, because the horizons share the model fits. At $n = 10{,}000$ the 20
+horizons are about 160 core-hours (60 to 1,300).
 
 Because the search runs in turn, its price is wall time whatever `n_jobs` is. When the price
 and the learners' priced fits pass an hour at best, the fit raises a `CostWarning` before the

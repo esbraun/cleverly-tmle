@@ -25,7 +25,7 @@ from cleverly.datasets import make_point_survival
 from cleverly.exceptions import CapabilityError, CostWarning
 from cleverly.longitudinal import _selection_cost
 from cleverly.longitudinal import collaborative as module
-from cleverly.longitudinal._selection_cost import SplitShape, censoring_terms
+from cleverly.longitudinal._selection_cost import SplitShape, censoring_moves, winner_terms
 from cleverly.longitudinal.collaborative import SELECTION_SEARCH, SurvivalCTMLE, greedy_rule
 from tests.unit.summary_fixtures._setup_readers import read_planned_fits
 from tests.unit.test_survival_ctmle import ARMS, _data, _frame
@@ -285,43 +285,89 @@ def test_study_route_carries_the_search_work(newton_fits: dict[str, int]) -> Non
 # ------------------------------------------------------------- the price (X169-F1 items 2-3)
 
 
-def _path_censoring_terms(w: int, order: tuple[int, ...]) -> int:
-    """The censoring terms summed over one path's pairs, the path taking moves in ``order``.
+def _path_moves(w: int, order: tuple[int, ...]) -> tuple[tuple[int, int], int]:
+    """``((trials, terms), kept)`` of one path that takes its moves in ``order``.
 
-    Moves ``0 .. w - 1`` are treatment terms and ``w .. 2w`` censoring terms.  The start has
-    none; at each step every remaining move is scored added to the accepted ones.
+    Moves ``0 .. w - 1`` are treatment terms and ``w .. 2w`` censoring terms.  Each pass tries
+    every remaining move beside the accepted ones: ``trials`` counts the censoring moves tried,
+    ``terms`` their censoring terms, and ``kept`` the censoring terms of the passes' winners.
     """
-    m = 2 * w + 1
-    total = 0
-    for s in range(m):
+    trials = terms = kept = 0
+    for s in range(2 * w + 1):
         accepted = sum(move >= w for move in order[:s])
-        total += sum(accepted + (move >= w) for move in order[s:])
-    return total
-
-
-def _mutated_terms(w: int) -> tuple[int, int]:
-    """A deliberate mutation: the move each candidate adds is not counted."""
-    v, m = w + 1, 2 * w + 1
-    low = sum((m - s) * max(0, s - w) for s in range(m))
-    high = sum((m - s) * min(s, v) for s in range(m))
-    return low, high
+        tried = sum(move >= w for move in order[s:])
+        trials += tried
+        terms += tried * (accepted + 1)
+        kept += accepted + (order[s] >= w)
+    return (trials, terms), kept
 
 
 @pytest.mark.parametrize("w", [1, 2, 4])
-def test_censoring_terms_bound_every_move_order(w: int) -> None:
-    """The bounds hold for every order and are reached by the two extreme orders."""
-    low, high = censoring_terms(w)
+def test_censoring_moves_bound_every_move_order(w: int) -> None:
+    """The bounds hold for every order, and an order reaches each of them."""
+    fewest, most = censoring_moves(w)
+    low, high = winner_terms(w)
     m = 2 * w + 1
-    treatment_first = tuple(range(m))
-    censoring_first = (*range(w, m), *range(w))
-    assert _path_censoring_terms(w, treatment_first) == low
-    assert _path_censoring_terms(w, censoring_first) == high
+    (trials, _), kept = _path_moves(w, tuple(range(m)))
+    assert (trials, kept) == (most[0], low)
+    assert _path_moves(w, (*range(w, m), *range(w))) == (fewest, high)
+    # The treatment moves in the middle of the censoring moves try the most terms.
+    middle = w + w // 2
+    assert _path_moves(w, (*range(w, middle), *range(w), *range(middle, m)))[0][1] == most[1]
     rng = np.random.default_rng(w)
     for _ in range(50):
         order = tuple(int(move) for move in rng.permutation(m))
-        assert low <= _path_censoring_terms(w, order) <= high
-    # Mutation control: a count that drops the added move misses the extremes.
-    assert _mutated_terms(w) != (low, high)
+        (trials, terms), kept = _path_moves(w, order)
+        assert fewest[0] <= trials <= most[0]
+        assert fewest[1] <= terms <= most[1]
+        assert low <= kept <= high
+
+
+def test_the_price_counts_the_trials_and_positions_of_the_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With each call of one kind at a second and the others free, the price is that count."""
+    w, m = 3, 7
+    kinds = {
+        "trial_seconds": ("trial", (m * (m + 1) // 2,) * 2),
+        "retention_seconds": ("retention", tuple(count for count, _ in censoring_moves(w))),
+        "solve_seconds": ("solve", (1 + m,) * 2),
+        "build_seconds": ("build", (1 + m,) * 2),
+    }
+    spread = dict.fromkeys(_selection_cost.SPREAD, (1.0, 1.0))
+    monkeypatch.setattr(_selection_cost, "SPREAD", spread)
+    for priced, (_, (fewest, most)) in kinds.items():
+        with monkeypatch.context() as patch:
+            for name in kinds:
+                cost = float(name == priced)
+                patch.setattr(_selection_cost, name, lambda *_, cost=cost: cost)
+            seconds, _ = _selection_cost.selection_core_seconds(
+                n=100,
+                n_times=4,
+                levels=2,
+                w=w,
+                horizons=(2, 4),
+                paths=6,
+                branch_paths=2,
+                splits=[SplitShape(0, 0, 3)],
+            )
+        assert seconds == (3.0 * (fewest + most), 6.0 * fewest, 12.0 * most), priced
+
+
+def test_a_trial_is_priced_by_its_horizon() -> None:
+    def point(horizons: tuple[int, ...]) -> float:
+        return _selection_cost.selection_core_seconds(
+            n=30_000,
+            n_times=20,
+            levels=2,
+            w=20,
+            horizons=horizons,
+            paths=6,
+            branch_paths=1,
+            splits=[SplitShape(0, 0, 3)],
+        )[0][0]
+
+    assert point((5,)) < 0.6 * point((20,))
 
 
 def test_newton_sets_match_the_counted_sets(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -367,20 +413,19 @@ def test_price_grows_with_the_units_and_the_horizons() -> None:
 
 
 def test_r0_price_states_its_extrapolation() -> None:
-    """At R0's width the price is marked extrapolated and runs to thousands of core-hours."""
+    """At R0's width the price is marked extrapolated and runs to hundreds of core-hours at least."""
     (point, low, high), extrapolated = _selection_cost.selection_core_seconds(
         n=100_000,
         n_times=20,
         levels=2,
         w=100,
-        pairs=4_872_480,
-        solves=(4_872_480, 9_744_720),
+        horizons=range(1, 21),
         paths=240,
         branch_paths=40,
         splits=[SplitShape(90_000, 1_000_000, 20)] * 15,
     )
     assert extrapolated
-    assert 1_000 * 3600 < low <= point <= high
+    assert 300 * 3600 < low <= point <= high
     # Wide at modest n is past the cells calibrated at w = 100 only for n T = 40,000.
     assert _selection_cost.extrapolates(32_000 * 20, 100)
     assert not _selection_cost.extrapolates(32_000 * 20, 50)
