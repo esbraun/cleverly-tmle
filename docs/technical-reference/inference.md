@@ -1133,6 +1133,23 @@ The [point-treatment reference](point-treatment-tmle.md#missing-outcomes-and-con
 defines the curve. The estimator is scalar, so its rule applies to a one-name `covariance()` and
 to a one-input smooth contrast.
 
+A cross-fitted [learned rule](point-treatment-tmle.md#learned-rules) adds the covariance between the
+folds to each rule of the table. The joint matrix adds the positive part (negative eigenvalues set
+to 0) of
+
+$$
+C_{jk} = \sum_{u \ne v} \omega_v T^j_{vu}\,\omega_u T^k_{uv},
+$$
+
+averaged over the splits first. For one estimate, also beside known regimes, that is $\max(0, C)$,
+and the diagonal is the stored variance. With several learned values, such as two strata or two
+levels of an intermediate, a diagonal entry can exceed the stored variance and depends on which
+estimates are selected, so read `std_error` for one estimate. A variance read from the matrix is
+never below the one that `contrast()` reports, because `contrast()` combines the $T$ first and
+clips once. The MOVER interval of a difference reads the full variance of both means and of the
+difference. Estimates whose rules come from different folds are refused.
+`tests/unit/test_learned_rule_fold_covariance.py` checks each statement.
+
 Result methods pass the fit's cluster codes to the helpers in `cleverly.inference.results`.
 When calling a covariance, contrast, transform, median or derived bootstrap helper directly,
 pass `cluster=result.data.cluster` if any selected estimate records `n_clusters < n`.
@@ -2252,6 +2269,13 @@ former default band (Rademacher, identity scale, 2,000 draws) on its own fits, a
 0.931 (99% interval 0.926 to 0.937), in a row that states no verdict
 ([`longitudinal-sdr`](method-evidence/sequentially-doubly-robust-estimation.md)).
 
+A family that holds a cross-fitted [learned-rule value](point-treatment-tmle.md#learned-rules), such as
+its strata, takes Sidak's critical value $\Phi^{-1}\{(1 + (1 - \alpha)^{1/k})/2\}$ for $k$ estimates
+(`sidak_critical_value`). The multiplier draws read the influence curves, which do not hold the
+covariance between the folds, so their correlations are not those of the reported standard
+errors. Sidak's value is at least the critical value of jointly normal estimates under any
+correlation.
+
 ### The band scale
 
 On a binary outcome a mean of the outcome under an intervention is a probability, and the Wald
@@ -2612,16 +2636,17 @@ no study measures a band over the subset.
 
 Some inference rules belong to one method each, and each method entry states its own.
 `ParameterEstimate.variance_source` names the variance an estimate reports, and `to_frame()`
-carries it as a column when a rule other than the influence curve applies. Its six values are
+carries it as a column when a rule other than the influence curve applies. Its seven values are
 `"influence_curve"`, the curve's variance on this page; `"jackknife"`, the
 [cluster jackknife](#cluster-jackknife) above; `"replicate"`, the
-[replicate-weight variance](#replicate-weights) above; and the three method rules in the table.
+[replicate-weight variance](#replicate-weights) above; and the four method rules in the table.
 
 | rule | where it is stated |
 | --- | --- |
 | the cross-validated variance under fold evaluation, and why it is not a fold-averaged second moment | [CV-TMLE](cv-tmle.md#variations) |
 | the plug-in influence-curve variance for `LTMLE`, and what it does not absorb | [Longitudinal TMLE](longitudinal-tmle.md#validation-issues-special-to-this-method) |
 | `"policy_weighted"`: the larger of the curve's variance and a policy-weighted one, under `variance="policy_weighted"` on `LTMLE` and `SDR` | [the interval under heavy cumulative density ratios](longitudinal-tmle.md#the-interval-under-heavy-cumulative-density-ratios) |
+| `"fold_covariance"`: the curve's variance plus the covariance between the folds that learned a treatment rule | [learned rules](point-treatment-tmle.md#learned-rules) |
 | `"boundary_node"`: the curve's variance plus the node-variance supplement, at a node whose regression reads a constant, inside the supplement's reach | [a node with no event](longitudinal-tmle.md#a-node-with-no-event) |
 | `"predictable_variation"`: the larger of the curve's variance and the predictable variation of its martingale part, when the curve is sparse, under the default `variance="switched"` of `ContinuousSurvivalTMLE` | [the switched variance](continuous-time-survival.md#the-switched-variance) |
 

@@ -1963,7 +1963,7 @@ fit reuses the regime fluctuation and the fold-evaluated CV-TMLE. The table give
 | fluctuation | one $\varepsilon$ on the pooled validation rows, with the weights $n / (V n_v)$ | JCI, Appendix B, Equation (21) |
 | estimate | $\psi^*_n = (1/V) \sum_v \psi^*_{nv}$, where $\psi^*_{nv}$ is the mean of $\bar Q^*_{nv}(d_i, W_i)$ over the validation rows of fold $v$ | Montoya (2023b), Section 3.2 |
 | influence curve | $D_i = H_i\,(Y_i - \bar Q^*_{nv}(A_i, W_i)) + \bar Q^*_{nv}(d_i, W_i) - \psi^*_{nv}$, centred at each fold's own estimate | Montoya (2023b), Section 4.2 |
-| variance | $V^{-2} \sum_v n_v^{-2} \sum_{i \in v} D_i^2$ | JCI, Section 7.2, at equal folds |
+| variance | $V^{-2} \sum_v n_v^{-2} \sum_{i \in v} D_i^2 + \max(0, C)$, where $C$ estimates [the covariance between the folds](#learned-rules) | the first part is JCI, Section 7.2, at equal folds. The second is this package's step |
 | interval | the Wald interval at the 0.975 normal quantile, formed on the logit scale for a binary outcome ([inference](inference.md), the range-logit rule) and on the identity scale otherwise | Montoya (2023b), Section 4.2 |
 
 "JCI" is van der Laan and Luedtke (2015). "Montoya (2023b)" is Montoya, van der Laan, Skeem and
@@ -1983,8 +1983,10 @@ The conditions come from JCI, Theorem 6 and Corollary 3. The data cannot confirm
 | C6 | iid rows; or, under `id=`, iid clusters of bounded size whose number grows with $n$, with a fixed number of folds and at least 2 clusters in every validation fold; bounded observation weights under `weights=`, known and fixed, or declared estimated (`weights_estimated=True`), when the target is the value on the population the supplied weights describe and the interval treats them as fixed; no missing outcomes; an intermediate only as [an intermediate held at each level](#learned-rules) states |
 
 C3 fails at an exceptional law, where the effect is zero for a share of units and the learner is
-consistent. The fold rules then have no fixed limit, and the interval can under-cover. Two
-registered studies measure the interval. The table gives their readings.
+consistent. The fold rules then have no fixed limit. The curve's variance alone is too small
+there, because the folds are correlated, and the covariance between the folds is added for that
+reason. No limit theorem covers the interval at such a law, with the added part or without it. Two
+registered studies measured the interval before that part existed. The table gives their readings.
 
 The omitted-variable bound's limits need three more conditions of their own, stated with the bound
 ([the bound of a learned-rule value](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
@@ -1996,6 +1998,89 @@ away from 0.
 | --- | --- | --- |
 | [gated study](method-evidence/learned-rule-cvtmle.md) | `non_exceptional` and `misspecified_limit`, which meet C3 | every primary test and every property cell passes. Coverage is 0.9465 and 0.9413 over 6,000 replications at n = 2,000 |
 | [boundary study](method-evidence/learned-rule-cvtmle-boundary.md) | `exceptional`, where C3 fails, and `weak_blip`, within C3 | the interval under-covers at each law. Coverage is 0.8938 and 0.8948, and the SE ratio is 0.8211 and 0.8314 |
+
+#### The covariance between the folds
+
+The rule $d_v$ of fold $v$ is learned on the rows of every other fold, so it reads the rows on which
+fold $u$ is evaluated, and $d_u$ reads the rows of fold $v$. The curve's variance sums the
+variances of the fold errors as if they were uncorrelated. A cross-fitted fit of at least 3 folds
+therefore also learns the rule $d_{uv}$ without each pair of folds, $V(V-1)/2$ more fits, and adds an
+estimate of the covariance that the sum leaves out:
+
+$$
+T_{vu} = P_{n,v}\{D_v(d_v) - D_v(d_{uv})\},\qquad
+C = \sum_{u \ne v} \omega_v\,\omega_u\,T_{vu}\,T_{uv},\qquad
+\hat\sigma^2 = \hat\sigma^2_{\text{curve}} + \max(0, C),
+$$
+
+where $D_v(d) = H_d\,(Y - \bar Q^*_v) + \bar Q^*_v(d, W)$ is uncentred, $H_d = \mathbb 1\{A = d\}/g_v$,
+$P_{n,v}$ is the mean over the rows of fold $v$, and $\omega_v$ is the fold's weight in the report:
+$1/V$ on the fold-evaluated report, the fold's share of the weight mass on the stacked one. The
+standard error, the intervals, the p-values, the simultaneous band and the omitted-variable limits
+read $\hat\sigma^2$. No published source gives this term. It rests on the following identity, which is
+this package's step.
+
+Take the one-step estimate of each fold with no shared fluctuation, and let
+$F_v = (P_{n,v} - P_0) D_v(d_v)$ be its error. Let $F_v^u$ be the same error when every fitted part, the
+rule and the nuisances, comes from the fit without folds $u$ and $v$, and let
+$\bar T_{vu} = F_v - F_v^u$. Then, at any sample size, at any law and for any learner,
+
+$$
+E[F_u F_v] = E[\bar T_{uv}\,\bar T_{vu}].
+$$
+
+The proof expands the product. Given the rows outside fold $v$, $F_v$ and $F_v^u$ have mean 0,
+because their fitted parts do not read fold $v$. $F_v^u$ and $F_u^v$ share the fit without either
+fold, so given the rows outside $u$ and $v$ they are independent with mean 0, and
+$E[F_v^u F_u^v] = 0$. $F_v^u$ does not read fold $u$ at all, and $F_u$ has mean 0 given every row
+outside $u$, so $E[F_v^u F_u] = 0$, and $E[F_u^v F_v] = 0$ in the same way. The identity needs
+independent rows, or whole independent clusters in each fold; folds drawn without reading the data;
+and learner randomness that does not depend on the data. It needs no limiting rule.
+
+Four parts of the fit are outside the identity, so $C$ is approximate:
+
+- $T_{vu}$ keeps the outcome regression of fold $v$ in both terms and changes only the rule. The
+  difference is $o_P(1/n)$ once the regressions of the fold and of the pair converge to one limit,
+  right or wrong. A known regime beside the rule then has a term of exactly 0.
+- $T_{vu}$ is not centred at $P_0$. When the pair's rules differ on units with a nonzero effect,
+  $C$ also holds the product of the two folds' differences in rule value. At equal folds the
+  expected value of that product is not negative.
+- The fluctuation and, under `weights=`, the normalization read the validation rows.
+- The dependence between folds through an estimated treatment mechanism is not in $T_{vu}$. It is of the order
+  that C4 sets aside.
+
+$\max(0, C)$ is never negative, so on a symmetric scale the interval of one learned value or of its contrast with a known
+regime contains the interval without the term. Where the
+curve's interval covers at least 95% in the limit, the reported one does too. Under C3 the term
+vanishes in the limit when the regret of the fold rules is $o_P(n^{-1/2})$. It can stay positive when the
+limiting rule sits at a boundary where the effect is not 0, as under a wrong outcome model, and
+the interval is then longer than it needs to be. At an exceptional law $C$ does not settle to a
+constant, and its spread is about as large as its mean.
+
+| setting | the term |
+| --- | --- |
+| a contrast, a transform, a stratum mixture | $T$ is linear in the estimate, as the curve is. The fit combines the matrices $\omega_v T_{vu}$ first and forms $C$ from the result. A known regime and the natural course have $T = 0$ |
+| a contrast whose learned rule gives every row the comparator's arm | none. The estimated difference is 0 and so is its curve's variance, and the summary says that the two treatments agree on every row of the fit |
+| strata, or an intermediate level | one $T$ for each stratum or level, on its own rows and fold weights |
+| `id=` | each fold holds whole clusters, and $T_{vu}$ is the weighted mean over the rows of the fold's clusters. The $t$ reference is the curve's |
+| `repeats` above 1 | the mean of the splits' $C$, clipped after the mean. The splits share rows, and their joint covariance is not separated, so the identity does not reach this case |
+| a rule learner | the learner and its inner nuisance fits run again without each pair, with a seed that both orders of the pair share |
+| a joint covariance, a band or a MOVER interval | see [covariance rules](inference.md#covariance-rules) |
+| a rule replayed from `freeze_learned_rule(result)` | the frozen rule carries the pairs' rules, and a replay on the fit's own data and folds has the fit's term. A replay on a changed outcome or treatment has none, because the frozen rules did not read the new values |
+
+The fit has no term, and its key carries the qualifier `no_fold_covariance`, which reads
+experimental, in four cases: `LearnedRule(fold_covariance=False)`; 2 folds, where nothing is left to learn from without
+both; a frozen rule replayed on other folds; and a pair whose remaining rows lack an arm or an outcome class,
+or whose fit raises a `DataError` or `CapabilityError`. In the last case the whole result keeps the
+curve's variance, and a warning names the pair. An in-sample fit has no folds and no term.
+
+`ParameterEstimate.folds` stores the matrices (`FoldTransfer`), `curve_std_error` gives the standard
+error without the term, and `to_frame()` carries `variance_source="fold_covariance"`,
+`influence_curve_std_err` and `fold_covariance_std_err`.
+`tests/unit/test_learned_rule_fold_covariance.py` enumerates a law of 3 folds, where the identity
+holds with refitted nuisances and the kept regression misses it by a known amount, and rebuilds the
+stored matrices by hand.
+`tests/unit/test_learned_rule_fold_pairs.py` checks that no pair's rule reads either fold.
 
 #### Fold targeting, weights and clusters
 
@@ -2055,7 +2140,7 @@ estimates no defined parameter, so this target never takes the median rule that
 | --- | --- | --- |
 | estimate | $\hat\psi = R^{-1} \sum_r \hat\psi_r$, where $\hat\psi_r$ is the estimate above on split $r$ | JCI, Theorem 6, for each split |
 | influence curve | $\bar\phi_i = R^{-1} \sum_r \phi_{r,i}$, where $\phi_{r,i} = (n / (V n_{v_r(i)}))\, D_{r,i}$ is the stored curve of split $r$ | linearity over a fixed $R$, this package's step |
-| variance | $n^{-2} \sum_i \bar\phi_i^2$, which is the variance above at $R = 1$ | the same step |
+| variance | $n^{-2} \sum_i \bar\phi_i^2$, which is the curve's variance above at $R = 1$, plus the clipped mean of the splits' [covariances between the folds](#learned-rules) | the same step |
 
 Under C3 every split is asymptotically linear with one limit curve, so the mean is too. The mean
 and the median then differ by $o_P(n^{-1/2})$: the median is refused because it has no defined
@@ -2115,7 +2200,7 @@ the sign of the optimal rule.
 | `loss="weighted_classification"` | the classifier fits the label $\mathbb 1\{\tilde D > 0\}$ on $W$ with sample weights $\lvert\tilde D\rvert$, times the observation weights under `weights=`, and $d_{nv}(w) = \mathbb 1\{\hat P_v(\tilde D > 0 \mid w) > 1/2\}$ |
 
 The fold rule then enters the construction above unchanged: the fluctuation, the estimate and the
-variance do not move. Theorem 6 of JCI holds for any rule that is a function of $T_v$ with a fixed
+form of the variance do not move. Theorem 6 of JCI holds for any rule that is a function of $T_v$ with a fixed
 limit, so the inner cross-fit is a choice for the quality of the rule, not a condition of the
 interval. What it excludes is the outer out-of-fold predictions. At a row of $T_v$ those come from
 a model trained on rows that include fold $v$'s validation rows, so a rule built from them would
@@ -2133,8 +2218,9 @@ outcome regression. At an exceptional law a consistent learner has no fixed limi
 plug-in rule.
 
 The EP rule learner subsection below states C3 on the EP curve. Each outer fold adds 5 inner
-outcome fits, 5 inner treatment fits and one rule-learner fit, so a fit makes about six times the
-nuisance fits of the plug-in fit.
+outcome fits, 5 inner treatment fits and one rule-learner fit, and each pair of outer folds repeats
+those 11 fits for [the covariance between the folds](#learned-rules). With $V$ folds that is $2V + 11V(V+1)/2$ fits,
+625 at ten folds, where the plug-in fit makes $2V + V(V-1)/2$, or 65.
 
 `LearnedRule` refuses a learner that does not suit its loss when it is built. It refuses a learner
 beside `loss="plug_in"` and a missing learner beside another loss. It also refuses a classifier
@@ -2154,10 +2240,11 @@ clusters, fold targeting or `repeats` above 1 reads experimental, because no cel
 The reading has a size. The interval is calibrated at n = 4,000, with SE ratios of 1.0080 for the
 blip and 0.9886 for the classification and coverage of 0.9501 and 0.9456. At n = 2,000 the SE
 ratios are 0.9644 and 0.9525 with coverage 0.9375 and 0.9380, and at n = 1,000 they are 0.9615 and
-0.9557 with coverage 0.9410 and 0.9325, so the SE is about 3.5% to 5% small.
+0.9557 with coverage 0.9410 and 0.9325, so the SE of that run is about 3.5% to 5% small. The run
+read the curve's variance alone.
 
 The deficit is the
-covariance between folds whose rules are fitted on each other's validation rows, a second-order
+[covariance between the folds](#learned-rules), which the reported variance now adds. It is a second-order
 remainder of relative order about $1/n$ that is larger for a pseudo-outcome learner than for the
 plug-in rule. The study measures a linear regression and a logistic regression on a quadratic
 basis of two covariates at one law, so a more flexible learner rests on the theory alone. Its
@@ -2251,8 +2338,8 @@ wrong the SE is about 9% small. The calibration size was moved from 4,000 to 16,
 declared draw, after a pilot at 4,000 read an SE ratio of 0.970 at `non_exceptional`, and every
 `T51` row states that move.
 
-The reported SE is the fixed-rule SE of the realized rules, and rule learning adds a covariance
-between folds whose curves are fitted on each other's validation rows. The pilots read it as
+The SE of that run is the fixed-rule SE of the realized rules, and rule learning adds the
+[covariance between the folds](#learned-rules), which the reported variance now includes. The pilots read it as
 about 13% (SD 9%) of the error variance at n = 2,000 and 6.5% (SD 3%) at 4,000. In the
 declared run each calibration draw also fits the fit whose rule is fixed at the EP limit rule,
 on the same draws. Its error variance is within about 1% of the learned fit's at both laws and
@@ -2267,8 +2354,9 @@ the learner, so a declared curve at that size can give an interval up to about 7
 At the RM30 `exceptional` law the effect is zero everywhere, so C3 fails, and the interval
 under-covers: coverage 0.901 (99% interval 0.885 to 0.916) and SE ratio 0.833 at n = 2,000. No
 check detects such a law, and the support rows make no claim there. With the size chosen by
-cross-validation, each outer fold fits 5 inner and 25 inner-inner nuisance pairs, so a fit at
-n = 4,000 takes about 5 CPU-seconds against 0.2 for the plug-in rule.
+cross-validation, each outer fold fits 5 inner and 25 inner-inner nuisance pairs, and each pair of outer
+folds fits as many again. With ten folds that is 55 curves in place of 10: a fit at n = 2,000 takes
+about 22 CPU-seconds, against about 1 for the plug-in rule.
 
 Only the optimal-value cell sees whether the EP rule is a good rule. The learned-value target
 moves with the learned rule, so a rule learner that never treats still covers its own value
@@ -2383,7 +2471,7 @@ $\tilde\psi_{0n}$.
 | fluctuation | one $\varepsilon$ on the pooled validation rows, with the observation weights | polle, Algorithm 4; JCI, Appendix B |
 | estimate | $\hat\psi = \sum_v (W_v/W)\,\psi^*_{nv}$, the weighted mean of $\bar Q^*(d_i, W_i)$ over every row. Under one pooled $\varepsilon$ this plug-in equals the one-step estimate at $\bar Q^*$ | polle, Algorithm 4 |
 | influence curve | $\phi_i = w_i\,(Z_i - \hat\psi)$ with $Z_i = H_i\,(Y_i - \bar Q^*(A_i, W_i)) + \bar Q^*(d_i, W_i)$, centred at the pooled estimate | polle, Algorithm 4 |
-| variance | $\{n(n-1)\}^{-1}\sum_i (\phi_i - \bar\phi)^2$, the centred rule of the stacked regime report. The pooled score is solved, so $\bar\phi = 0$ to solver tolerance and this is $W^{-2}\sum_i w_i^2 (Z_i - \hat\psi)^2$ times $n/(n-1)$ on the mean-one weight scale. Under `id=` it is the cluster-robust variance of the cluster totals | polle, Algorithm 4, with the factor $n/(n-1)$ |
+| variance | $\{n(n-1)\}^{-1}\sum_i (\phi_i - \bar\phi)^2$, the centred rule of the stacked regime report, plus $\max(0, C)$ with $\omega_v = W_v/W$ ([the covariance between the folds](#learned-rules)). The pooled score is solved, so $\bar\phi = 0$ to solver tolerance and this is $W^{-2}\sum_i w_i^2 (Z_i - \hat\psi)^2$ times $n/(n-1)$ on the mean-one weight scale. Under `id=` it is the cluster-robust variance of the cluster totals | polle, Algorithm 4, with the factor $n/(n-1)$ |
 
 "polle" is Nordland and Holst (2026), whose Algorithm 4 weights the folds by $n_m/N$ and centres
 the variance at the pooled estimate. Asymptotic linearity follows from JCI, Theorem 6, with the
@@ -2555,7 +2643,7 @@ sign.
 | regime set | the learned column $d_i$ at code 0, then each known regime's density at codes 1 to $K$; `fold_rules` and the margin stay on the learned column |
 | fluctuation | the shipped regime fluctuation over every column: one $\varepsilon$ per column, on the pooled validation rows, so each column's fold-average score is solved |
 | known value | the regime estimate of its column under the fit's report: fold-evaluated, stacked or in sample |
-| contrast | the learned point minus the known point, with the curve $D_{L,i} - D_{K,i}$ on the same folds. Under fold evaluation the variance is $V^{-2}\sum_v n_v^{-2}\sum_{i \in v}(D_{L,i} - D_{K,i})^2$, and under the stacked or in-sample report it is the centred rule of the difference |
+| contrast | the learned point minus the known point, with the curve $D_{L,i} - D_{K,i}$ on the same folds. Under fold evaluation the variance is $V^{-2}\sum_v n_v^{-2}\sum_{i \in v}(D_{L,i} - D_{K,i})^2$, and under the stacked or in-sample report it is the centred rule of the difference. A cross-fitted contrast adds [the covariance between the folds](#learned-rules), whose $T$ is the learned value's |
 | repeats | every name reports the mean over splits, so a known regime reports the mean here and the median when it is fitted alone |
 
 No source states a joint result for the learned-rule value and a known regime. The package's

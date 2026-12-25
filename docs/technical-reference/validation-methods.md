@@ -1722,7 +1722,9 @@ At strength $k$ the learned-rule limits use $D_\psi \pm k D_{\bar B}$, with the
 fold-norm bias scale $\bar B$. A fold-evaluated mean over splits uses the sum of
 squares of the mean curve divided by $n^2$. A known regime on the same fit uses its
 own bias scale and the variance rule of its reported estimate, as on a standalone
-regime fit. The [variance calculation](#standard-error-of-the-omitted-variable-bound)
+regime fit. Each limit's variance adds the covariance between the folds that the estimate's interval holds
+([learned rules](point-treatment-tmle.md#learned-rules)), so at strength 0 the limits start at the interval. The
+standard error of the bias itself does not hold it. The [variance calculation](#standard-error-of-the-omitted-variable-bound)
 distinguishes stacked and fold-evaluated reports.
 
 The summaries print a note that the bound keeps the rules the fit learned fixed, that each limit
@@ -5805,6 +5807,11 @@ The measurement-error draw perturbs the covariates after the resample, so each u
 Each refit then estimates the value of the fit's own rules, as the [learned-rule replay](#simulated-common-cause-stress-surface) does.
 The placebo refits as the fit did, because the placebo law gives every rule the value `E[Y]`.
 The placebo reads the learned-rule level against the weighted mean of the outcome.
+
+The covariance between the folds that learned the rules is part of the placebo's standard errors, because the placebo learns its rules again.
+The `subset` test holds the rules fixed, so its predicted spread reads the curve's standard error.
+The noise test measures its shift in units of the reported standard error, so the same shift reads smaller where that covariance is large.
+
 `tests/unit/test_refute_learned_rule.py` recomputes each refit by hand and relearns the rule as a mutation control.
 
 At a level $z$ of the intermediate the placebo permutes the treatment alone, so every rule's value

@@ -118,7 +118,7 @@ bagging, neural networks) draws from it. So the seed must reach every learner a 
   the caller's object. `random_state=None` is the caller asking for no seed, and stays unseeded.
 - A user learner fitted outside those two routes takes the seed in scope through `seed_unset`:
   the A-TMLE working basis (the fit's seed), the EP final learner (the TMLE seed), the learned-rule
-  EP learner (each fold's seed), the parametric g-formula learners (the estimator's
+  EP learner (each fold's seed, and one seed for each pair of folds), the parametric g-formula learners (the estimator's
   `random_state`), and the marginal sensitivity bounds' quantile and tail learners (the draw's
   seed, or 0 when the draw has none, as the default candidates take).
 - A custom learner must take its randomness from its `random_state`. A learner that draws from
@@ -492,6 +492,7 @@ axis-keyed consumer decides explicitly. The table gives the rules the fit keeps.
 | the rule of a row comes from a fit that never saw the row | the rule reads the out-of-fold outcome regression of the row's fold |
 | fold evaluation | `cv_evaluation=True`, with one pooled fluctuation or one per validation fold; every other report refuses before any learner |
 | the estimate is the `1/V` average of the fold plug-ins | the fold-evaluated report, with each fold's curve centred at its own estimate |
+| the variance holds the covariance between the folds | each split stores the rules learned without each pair of folds, and each estimate its `FoldTransfer`. Code that builds an estimate from a learned one combines those records as it combines the curves, and never adds the added variances. A check of the curve reads `curve_std_error`, and an interval reads `std_error` |
 | no row is refitted | `refute`, the full-refit bootstrap and `repeats` above 1 refuse, because a refit relearns the rules. Every sensitivity analysis refuses too, because no derivation for this target was reviewed |
 | the natural course is not a regime | `NaturalCourse()` sits on the learned-rule state (`TMLE.natural_course`), outside the regime set, the joint fluctuation and the density array. Every reader of `nuisance.regimes` and of the fluctuation sees the fit without it, and a regime fit, a regime target or a longitudinal regimen refuses it before any learner |
 

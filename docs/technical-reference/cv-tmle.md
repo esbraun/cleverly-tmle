@@ -227,7 +227,9 @@ The learned-rule value of
 [learned rules](point-treatment-tmle.md#learned-rules) reports the mean of the split
 estimates, with the variance $n^{-2}\sum_i \bar\phi_i^2$ of the mean of the split curves. Under the
 stacked report each split curve is centred at its own pooled estimate, and the variance is the
-centred rule $\{n(n-1)\}^{-1}\sum_i (\bar\phi_i - \bar\phi)^2$ of the mean curve. Each
+centred rule $\{n(n-1)\}^{-1}\sum_i (\bar\phi_i - \bar\phi)^2$ of the mean curve. Each variance
+adds the clipped mean of the splits' covariances between the folds that learned the rules
+([learned rules](point-treatment-tmle.md#learned-rules)). Each
 split of that fit learns its own rules and so defines its own target, and the median of the
 split estimates estimates no defined parameter. The mean is linear, so that fit's
 `covariance()`, `contrast()` and `ratio()` read the mean curve as on one split.
@@ -738,6 +740,12 @@ A weighted unclustered fit or an unclustered `att` or `atc` can also have a rand
 denominator. Under the same expansion for iid rows with about $n/V$ rows per fold,
 the leading bias is of order $V/n$ when nonzero. The package keeps the equal average
 for independent rows and applies the mass check only to clusters.
+
+A learned-rule fit also learns the rule without each pair of folds, $V(V-1)/2$ more fits, because its
+folds are correlated through the rules they learn from each other's rows. Its variance adds that
+covariance ([learned rules](point-treatment-tmle.md#learned-rules)). Two folds leave no rows outside a pair, so a
+2-fold fit reports the curve's variance and reads experimental. `LearnedRule(fold_covariance=False)`
+does the same at any number of folds.
 
 A learned-rule fit keeps the equal average even when ratio bias is possible.
 Its target, $V^{-1}\sum_v \Psi_{d_{nv}}(P_0)$, weights the

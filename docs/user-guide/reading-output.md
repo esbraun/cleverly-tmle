@@ -233,6 +233,10 @@ On a fit without clusters a note often says that an interval need not be centred
 it was built on the log-odds scale of a proportion, from two proportions' intervals, or widened on
 the side where a skewed outcome or a few heavily weighted rows make misses more likely
 ([confidence intervals](inference.md#confidence-intervals-the-bootstrap-and-bands)).
+For a [learned treatment rule](learned-rules.md#what-the-interval-allows-for), a note gives the
+standard error without its allowance for rules that change with the data, and another says when the
+rule gave every row the same treatment as the plan it is compared with.
+
 Other notes appear only when something changes how to read a number: for example, that a model was
 fitted and scored on the same rows, that a cap on extreme weights (the inverse chances of treatment that the correction step uses) changed
 some people's weights, or that an

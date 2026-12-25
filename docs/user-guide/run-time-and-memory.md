@@ -124,6 +124,11 @@ ensemble, so each of these is a lever:
 - **Learners.** The default ensemble trains several candidates, including random forests, on
   each fold. A smaller library, or one learner, cuts the count most;
   [methods and learners](methods-learners.md) shows how to pass your own.
+- **Learned treatment rules.** To size the interval, a fit that learns a treatment rule also
+  learns it without each pair of folds. With ten folds that is 45 more fits of the outcome model
+  beside its usual 10; five folds need 10 more. `LearnedRule(fold_covariance=False)` skips them, but
+  the interval is then too short when the treatment effect is small, and the result reads
+  `experimental` ([learned treatment rules](learned-rules.md#what-the-interval-allows-for)).
 - **Refutation on a sample.** `refute(result, sample_limit=20_000)` runs a refutation on a random
   20,000 of the fit's units. It answers a narrower question, as
   [refute a sample of a large fit](refutation.md#refute-a-sample-of-a-large-fit) explains.

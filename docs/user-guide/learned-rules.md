@@ -41,6 +41,34 @@ The rule of fold $v$ treats a unit when the outcome regression fitted on the oth
 a higher outcome under treatment. A tie assigns control. The outcome learner therefore sets the
 rule, so give it the treatment-by-covariate terms that the rule can depend on.
 
+## What the interval allows for
+
+A rule learned from data changes when the data change, most of all when the treatment barely
+matters: then it is close to a coin toss whom the rule treats. Each fold's rule is learned from the
+other folds' rows, so the folds' results move together, and a standard error that treats them as
+unrelated comes out too small. To measure how much, the fit learns the rule again without each
+pair of folds and adds the result to the standard error. A note under the results table says what the
+standard error would be without that part.
+
+The added part is an estimate too, and it cannot repair every fit. It works best when the outcome model
+lets the effect differ between people, as the pipeline above does with its treatment-by-covariate
+products. A model with no such terms, such as a plain `LogisticRegression` fitted to
+both treatment groups together, gives everyone the same option. Whether that option is treatment then flips as a whole when the effect is small, and the
+interval can still be too short. So can the interval of a model that first picks its own terms.
+cleverly cannot see that the effect is small, so check the size of the effect yourself.
+[Learned rules](../technical-reference/point-treatment-tmle.md#learned-rules) gives the formula and
+what is proved about it.
+
+The extra fits take time: 45 more fits of the outcome model with ten folds, 10 with five.
+`LearnedRule(fold_covariance=False)` skips them and leaves that part out, and the result then reads
+`experimental`, as does a fit with two folds, where no rows are left outside a pair.
+
+When the rule gives every row in the data the same treatment as the plan you compare it with, their
+difference is 0 with an interval of 0 to 0, and a note says so. That is a fact about this fit, not evidence that the
+rule and the plan have equal value in a new sample.
+
+## More than two options
+
 The treatment can also have three or more options. The rule then gives each unit the option with
 the highest predicted outcome, and a tie goes to the first option in sorted order. A
 [study](../technical-reference/method-evidence/learned-rule-arms.md) measured this with three
@@ -54,6 +82,8 @@ With four or more options too, cleverly marks the estimate experimental. The thr
 in [Learned rules](../technical-reference/point-treatment-tmle.md#learned-rules),
 `loss="blip"`, `loss="weighted_classification"` and `loss="ep"`, compare two options only, so with more than
 two they raise `CapabilityError` and name the default rule as the way out.
+
+## A rule on the covariates you choose
 
 A rule can also read only the covariates you choose, which makes it easier to apply and to
 explain. Pass `LearnedRule(loss="ep", modifiers=...)` as the rule. Each fold then fits a curve of
@@ -94,6 +124,8 @@ fixed number of spline shapes and a shallow boosted model. With weights, groups,
 or a comparison with a fixed policy, it marks the estimate experimental. `OptimalRuleValue` below, with this rule, is
 supported only when you pass the known treatment probabilities.
 
+## What the result holds
+
 The reported value is a data-adaptive target. It depends on the realized split and on the fitted
 rules. It is not the value of one rule fitted on all rows (the in-sample fit below), and it is not
 the value of the best possible rule, which `OptimalRuleValue` below asks for. The table gives
@@ -116,6 +148,8 @@ default report `supported` in those settings. Over 8,800 samples of each setting
 covered the target 0.943 to 0.949 of the time. Prefer it when you pass `id=` and cluster sizes
 vary with the outcome: there the fold-evaluated estimate carries a small bias, about 0.11
 standard errors in that study.
+
+## One rule from all the rows
 
 `CrossFitting(enabled=False)` runs too, and it answers a different question. It learns one rule
 from all the rows and reports the value of that one rule, scored on the same rows that chose it.
@@ -174,6 +208,8 @@ change from sample to sample, and the lean grows: about 1.07 standard errors in 
 samples where the rule changed. The interval still covered about 94% of the time in that case,
 and cleverly cannot tell that it has happened. The cross-fitted estimate (the default) scores
 each rule on rows that did not choose it, and it does not lean this way.
+
+## The best possible rule
 
 To estimate the value of the best possible rule instead, ask for `OptimalRuleValue()` in place of
 `LearnedRuleValue()`. The best rule gives every unit the option with the highest average outcome
@@ -235,6 +271,8 @@ list the settings where it does not run.
 [The value of the optimal rule](../technical-reference/point-treatment-tmle.md#learned-rules)
 states the conditions.
 
+## Compare the rule with a fixed plan
+
 To compare the learned rule with a fixed policy, such as treating everyone, ask for
 `LearnedRuleContrast(against=(Static(1),))`, where `Static(1)` treats everyone. The fit reports
 three rows: the learned rule's value, the fixed policy's value `ey_known_regime[always 1]`, and
@@ -275,6 +313,8 @@ lists which settings read supported, and the
 [refusal table](../technical-reference/scope-and-refusals.md#not-written-yet) lists the
 comparisons that refuse.
 
+## Hold an intermediate variable at a value
+
 To learn a rule while holding a yes-or-no variable that the treatment affects (an intermediate,
 such as whether a patient took a follow-up dose) at one of its values, declare the variable with
 `PointTreatment(intermediate="Z")` and ask for `LearnedRuleValue(intermediate=0.0)` or
@@ -292,6 +332,8 @@ intermediate: each 95% interval covered its target 0.946 to 0.949 of the time ov
 at each value. Such a fit is marked supported when each fold is scored on its own held-out rows
 (`CrossFitting(fold_evaluation=True)`) with one split, no weights or clusters, two options and the
 rule from the outcome model, and experimental otherwise.
+
+## Limits and checks
 
 Every one of these fits needs, among other things, a treatment with distinct options rather than
 a continuous dose and complete outcomes, and a cross-fitted fit needs at least two folds. A fit
