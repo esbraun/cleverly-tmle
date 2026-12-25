@@ -1944,13 +1944,14 @@ def _long_cases() -> tuple[RowCase, ...]:
         400,
     )
     # The property fit: the primary fit passes the bound of R ``ltmle``, which no row covers.
+    # On the 2,000 rows of the study's smallest cells: on 400 the few-events rule labels the fit.
     observed(
         "G27",
         "longitudinal-repeated-outcome",
         "interval_calibration",
         "ltmle_repeated_properties.py:618",
         lambda module: _study("canonical_ltmle_repeated").draw_from_seed(
-            "censored_repeated_outcome", 400, 0
+            "censored_repeated_outcome", 2000, 0
         )[0],
         lambda module, frame: module.fit(frame),
     )

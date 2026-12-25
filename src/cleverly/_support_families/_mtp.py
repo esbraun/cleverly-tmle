@@ -46,8 +46,8 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
 
 #: The primary cells of ``mtp-pricing`` set ``PRIMARY_ALPHA``, the bound of R ``lmtp``.
 _PRICE_NUMBER: Final = (
-    "The price_down cells of mtp-pricing used submodel_alpha=0.99999, the number of R lmtp. The "
-    "calibration cells, of price_up, used the default"
+    "The primary cells of mtp-pricing used submodel_alpha=0.99999, the number of R lmtp. Its "
+    "calibration cells used the default, and none of them measures price_down"
 )
 
 

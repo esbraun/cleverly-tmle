@@ -23,7 +23,11 @@ command           what it does
 ``project``       adds the paired shift to the committed rows and asks the study's own verdict
 ================  ================================================================================
 
-The order is a screen of :data:`SCREEN_DRAWS` draws a cell, then a probe of up to :data:`PROBE_DRAWS` draws
+The order is a screen of :data:`SCREEN_DRAWS` draws a cell, or more in a study of few cells, so that a
+study has about :data:`STUDY_DRAWS` in all. A study whose
+fits take over :data:`SLOW` seconds, or that is listed as not reached, keeps the least. A clip that acts in one draw of twenty is then missed by a
+whole study with probability .006, though by one cell with .77, so a marked cell also marks the cells of
+its study that moved at all. Then comes a probe of up to :data:`PROBE_DRAWS` draws
 in the cells that ``cells.csv`` marks, then ``project``. A cell that moved by less than
 :data:`MATERIAL_SHIFT` of its standard error in every draw is not marked: such a shift can change a
 verdict only at its very edge. ``studies.csv`` beside this file lists every registered study once with its class:
@@ -37,7 +41,7 @@ verdict only at its very edge. ``studies.csv`` beside this file lists every regi
 ``screen``
     Every other study. A material shift marks its cells.
 
-``compare`` gives a study one of four results.
+``compare`` gives a study one of six results, and ends with an error on either of the last two.
 
 ``no floor``
     No fit resolved a floor and no row moved.
@@ -47,6 +51,22 @@ verdict only at its very edge. ``studies.csv`` beside this file lists every regi
     A floor followed the outcome and no row moved.
 ``moves``
     A row of some cell moved, or one tree refused a fit that the other returned.
+``defect``
+    A fit raised an error that no study records.
+``not measured``
+    A listed study has no pair of fits.
+
+``project`` gives each verdict of a probed study one of six readings, and only ``stands`` closes it.
+
+``stands``
+    The verdict is the same in every resample of the shift.
+``near``, ``fails``, ``mends``
+    It changes in fewer than half of them, or in half of them or more, from a pass or from a red cell.
+``status changed``
+    The trees refuse or withhold different draws of the cell, so its rows are read by hand.
+``not projected``
+    The study derives the cell from other rows after the fits, or the probe did not hold it, and some cell
+    of the study moved.
 
 Run it from the root of a tree, with that tree first on the path and one thread per process::
 
@@ -61,6 +81,7 @@ import contextlib
 import importlib
 import json
 import math
+import subprocess
 import sys
 import time
 import warnings
@@ -83,7 +104,13 @@ LIST: Final[Path] = Path(__file__).with_name("studies.csv")
 #: The classes of :data:`LIST` that change what ``compare`` marks.
 NAMED: Final[str] = "named probe"
 RERUN: Final[str] = "section 5.3"
+UNREACHED: Final[str] = "not reached"
 SCREEN_DRAWS: Final[int] = 5
+#: The draws that a screened study has in all its cells together, and the most that a cell has.
+STUDY_DRAWS: Final[int] = 100
+MOST_DRAWS: Final[int] = 25
+#: The seconds of a fit above which a study keeps the least draws, whatever its cells.
+SLOW: Final[float] = 20.0
 PROBE_DRAWS: Final[int] = 300
 #: The most cells of one study that a screen reads, spread over the study's order.
 CELL_LIMIT: Final[int] = 400
@@ -285,6 +312,17 @@ def selection(study: Study, draws: int, names: set[str] | None = None) -> list[t
 # ---- one fit -------------------------------------------------------------------------------------
 
 
+def screen_draws(study: Study, least: int = SCREEN_DRAWS) -> int:
+    """The draws of each cell in a screen: more where the study has few cells and its fits are quick."""
+    table = study_list()
+    if study.slug in table.index:
+        own = table.loc[study.slug]
+        if own["class"] == UNREACHED or not own["longest_fit_seconds"] <= SLOW:
+            return least
+    cells = max(1, len(chosen(list(study.cells()))))
+    return max(least, min(MOST_DRAWS, math.ceil(STUDY_DRAWS / cells)))
+
+
 @contextlib.contextmanager
 def floors() -> Iterator[list[tuple[float, float, bool, bool]]]:
     """Record every pair that the library builds: ``(lower, upper, every step, few events)``.
@@ -400,23 +438,64 @@ def _fit_block(root: str, slug: str, block: Sequence[tuple[int, int]]) -> None:
         partial.replace(path)
 
 
+def _load(path: Path) -> dict[str, Any]:
+    return dict(json.loads(path.read_text(encoding="utf-8")))
+
+
+#: The file of a study's folder that says which tree fitted it and what it was asked to fit.
+STAMP: Final[str] = "_study.json"
+
+
+def _stamp(folder: Path, record: Mapping[str, Any]) -> None:
+    """Write a study's stamp, or refuse a folder that another tree, commit or selection wrote."""
+    path = folder / STAMP
+    if path.exists() and _load(path) != dict(record):
+        raise SystemExit(f"refused: {folder} was written by another arm, commit or selection")
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+
+def _commit() -> str:
+    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
+    return head.stdout.strip()
+
+
 def fit(
     root: Path,
     slugs: Sequence[str],
     *,
+    arm: str,
     draws: int | Mapping[str, int],
     n_jobs: int,
     names: Mapping[str, set[str]] | None = None,
 ) -> None:
-    """Fit the chosen keys of each study that ``root`` does not hold yet, one study after another."""
+    """Fit the chosen keys of each study that ``root`` does not hold yet, one study after another.
+
+    An integer ``draws`` is the least of a screen (:func:`screen_draws`), and a mapping gives a probe's.
+    """
+    commit = _commit()
+    known = {record.slug: record for record in registered()}
     with Parallel(n_jobs=n_jobs, batch_size=1) as pool:
         for slug in slugs:
             start = time.perf_counter()
             study = _held(slug)
-            count = draws if isinstance(draws, int) else draws[slug]
+            count = screen_draws(study, draws) if isinstance(draws, int) else draws[slug]
             wanted = selection(study, count, None if names is None else names.get(slug, set()))
             todo = [at for at in wanted if not _key_path(root, slug, *at).exists()]
-            (root / slug).mkdir(parents=True, exist_ok=True)
+            cells = study.cells()
+            _stamp(
+                root / slug,
+                {
+                    "arm": arm,
+                    "commit": commit,
+                    "draws": count,
+                    "keys": len(wanted),
+                    "cells": len(cells),
+                    "screened": len(chosen(list(cells))) if names is None else len(names[slug]),
+                    "missed": missed(known[slug], study),
+                    "stopped": study.stopped,
+                },
+            )
             size = max(1, math.ceil(len(todo) / (8 * n_jobs)))
             blocks = [todo[at : at + size] for at in range(0, len(todo), size)]
             pool(delayed(_fit_block)(str(root), slug, block) for block in blocks)
@@ -436,10 +515,6 @@ def _cell_name(phase: str, row: Mapping[str, Any]) -> str:
 def _number(row: Mapping[str, Any], name: str) -> float:
     value = row.get(name)
     return float(value) if isinstance(value, (int, float)) else math.nan
-
-
-def _load(path: Path) -> dict[str, Any]:
-    return dict(json.loads(path.read_text(encoding="utf-8")))
 
 
 def _differs(head: Mapping[str, Any], base: Mapping[str, Any]) -> float:
@@ -464,17 +539,46 @@ def _differs(head: Mapping[str, Any], base: Mapping[str, Any]) -> float:
 #: One row per draw and written cell, the input of ``cells.csv`` and of ``project``.
 PAIR_COLUMNS: Final[tuple[str, ...]] = (
     "study", "cell", "source", "replicate", "difference", "estimate_base", "estimate_head", "se_base", "se_head",
-    "covered_base", "covered_head", "rejected_base", "rejected_head", "error_base", "error_head",
+    "covered_base", "covered_head", "rejected_base", "rejected_head", "error_base", "error_head", "other",
     "floors", "numbers", "lowest", "highest", "few_events", "seconds_base", "seconds_head",
 )  # fmt: skip
 
 
+#: The columns that a pair holds by name.
+CORE: Final[frozenset[str]] = frozenset({"estimate", "std_error", "covered", "rejected"})
+
+
+def _others(head: Mapping[str, Any], base: Mapping[str, Any]) -> dict[str, list[float | None]]:
+    """``[base, head]`` of each further numeric column that differs between two rows."""
+    out = {}
+    for name in sorted((set(head) & set(base)) - set(IDENTITY) - CORE):
+        if isinstance(head[name], str) or isinstance(base[name], str):
+            continue
+        pair = [_number(base, name), _number(head, name)]
+        if pair[0] != pair[1] and not (math.isnan(pair[0]) and math.isnan(pair[1])):
+            out[name] = [None if math.isnan(value) else value for value in pair]
+    return out
+
+
+def _stamps(head: Path, base: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The stamps of both trees, which must be the two arms with the same selection."""
+    new, old = _load(head / slug / STAMP), _load(base / slug / STAMP)
+    if (new["arm"], old["arm"]) != ("head", "base"):
+        raise SystemExit(f"{slug}: the folders hold the arms {new['arm']} and {old['arm']}")
+    if (new["draws"], new["keys"]) != (old["draws"], old["keys"]):
+        raise SystemExit(f"{slug}: the trees fitted different selections")
+    return new, old
+
+
 def paired(head: Path, base: Path, slug: str) -> pd.DataFrame:
     """Every row of a study in both trees. A tree that lacks a key stops the comparison."""
-    held = {path.name for path in (head / slug).glob("*.json")}
-    other = {path.name for path in (base / slug).glob("*.json")}
-    if held != other:
-        raise SystemExit(f"{slug}: {len(held ^ other)} keys are held in one tree only")
+    new, _ = _stamps(head, base, slug)
+    held, other = (
+        {path.name for path in (root / slug).glob("*.json") if path.name != STAMP}
+        for root in (head, base)
+    )
+    if held != other or len(held) != new["keys"]:
+        raise SystemExit(f"{slug}: a tree lacks some of the {new['keys']} keys")
     out = []
     for name in sorted(held):
         new, old = _load(head / slug / name), _load(base / slug / name)
@@ -502,6 +606,7 @@ def paired(head: Path, base: Path, slug: str) -> pd.DataFrame:
                     "study": slug, "cell": cell,
                     "source": cell if cell in new["cells"] else "|".join(new["cells"]), "replicate": new["replicate"], "difference": gap, **own,
                     "error_base": old["error"], "error_head": new["error"],
+                    "other": json.dumps(_others(one or {}, two or {})),
                     **{name: new.get(name) for name in ("floors", "lowest", "highest", "few_events")},
                     "numbers": " ".join(str(value) for value in new.get("numbers", [])),
                     "seconds_base": old.get("seconds", math.nan),
@@ -556,6 +661,9 @@ def cell_table(pairs: pd.DataFrame) -> pd.DataFrame:
         | (table["coverage_changed"] > 0)
         | (table["refused_head"] != table["refused_base"])
     )
+    # A rare clip shows in some cells of a study and is missed in others of the same route.
+    beside = table.groupby("study")["probe"].transform("any")
+    table["probe"] = table["probe"] | (beside & (table["moved"] > 0))
     kind = table["study"].map(study_list()["class"])
     table["probe"] = (table["probe"] | ((table["moved"] > 0) & (kind == NAMED))) & (kind != RERUN)
     return table
@@ -582,31 +690,70 @@ def study_result(cells: pd.DataFrame) -> str:
     return "number" if (with_floor["numbers"] != "").all() else "same"
 
 
-def compare(head: Path, base: Path, output: Path) -> pd.DataFrame:
-    """Write ``pairs.csv.gz``, ``cells.csv`` and ``studies.csv`` for the studies both trees hold."""
-    slugs = sorted(path.name for path in head.iterdir() if path.is_dir())
+def base_shift(slug: str, pairs: pd.DataFrame) -> float:
+    """The largest difference of the old tree's estimates from the committed ones, in standard errors.
+
+    A study recorded before some other change has one, and its ledger row says so. In any other study the
+    base arm did not fit the committed draws.
+    """
+    record = next((record for record in registered() if record.slug == slug), None)
+    largest = 0.0
+    if record is None:
+        return math.nan
+    for phase, name in PHASES:
+        own = pairs.loc[pairs["cell"].str.startswith(f"{phase}:")]
+        if own.empty or not row_file_exists(record.artifacts / name):
+            continue
+        rows, names = _committed(record, phase, name)
+        rows = rows.assign(cell_name=names)[["cell_name", "replicate", "estimate"]]
+        both = own.merge(rows, left_on=["cell", "replicate"], right_on=["cell_name", "replicate"])
+        gap = ((both["estimate_base"] - both["estimate"]) / both["se_base"]).abs()
+        largest = max(largest, float(np.nan_to_num(gap.max(), nan=0.0, posinf=0.0)))
+    return largest
+
+
+def compare(
+    head: Path, base: Path, output: Path, studies: Sequence[str] | None = None
+) -> pd.DataFrame:
+    """Write ``pairs.csv.gz``, ``cells.csv`` and ``studies.csv``, with a line for every listed study."""
+    slugs = list(study_list().index) if studies is None else list(studies)
     output.mkdir(parents=True, exist_ok=True)
-    pairs = pd.concat([paired(head, base, slug) for slug in slugs], ignore_index=True)
-    cells = cell_table(pairs)
-    studies = []
-    for slug, own in cells.groupby("study", sort=False):
-        errors = pairs.loc[pairs["study"] == slug]
-        defects = errors["error_head"].str.startswith("DEFECT") | errors[
-            "error_base"
-        ].str.startswith("DEFECT")
-        studies.append(
+    frames, lines = [], []
+    for slug in slugs:
+        if not all((root / slug / STAMP).exists() for root in (head, base)):
+            lines.append({"study": slug, "result": "not measured"})
+            continue
+        own = paired(head, base, slug)
+        if own.empty:
+            lines.append({"study": slug, "result": "not measured"})
+            continue
+        frames.append(own)
+        stamp, cells = _load(head / slug / STAMP), cell_table(own)
+        errors = own["error_head"] + " " + own["error_base"]
+        defects = int(errors.str.contains("DEFECT").sum())
+        lines.append(
             {
                 "study": slug,
-                "result": study_result(own),
-                "cells": len(own),
-                "cells_moved": int((own["moved"] > 0).sum()),
-                "largest_shift": float(own["largest_shift"].max()),
-                "defects": int(defects.sum()),
-                "seconds": float(errors["seconds_head"].sum() + errors["seconds_base"].sum()),
+                "result": "defect" if defects else study_result(cells),
+                "draws": stamp["draws"],
+                "cells": len(cells),
+                "cells_moved": int((cells["moved"] > 0).sum()),
+                "cells_probe": int(cells["probe"].sum()),
+                "largest_shift": float(cells["largest_shift"].max()),
+                "few_events": float((cells["few_events"] / cells["draws"]).max()),
+                "base_shift": base_shift(slug, own),
+                "defects": defects,
+                "keyed": stamp["cells"],
+                "screened": stamp["screened"],
+                "missed": " ".join(stamp["missed"][:3]) + (" ..." if stamp["missed"][3:] else ""),
+                "stopped": stamp["stopped"],
+                "seconds": float(own["seconds_head"].sum() + own["seconds_base"].sum()),
             }
         )
-    table = pd.DataFrame(studies)
+    table = pd.DataFrame(lines)
+    pairs = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=PAIR_COLUMNS)
     pairs.to_csv(output / "pairs.csv.gz", index=False)
+    cells = pd.concat([cell_table(own) for own in frames], ignore_index=True) if frames else pairs
     cells.to_csv(output / "cells.csv", index=False)
     table.to_csv(output / "studies.csv", index=False)
     return table
@@ -627,88 +774,131 @@ def critical_value(z: np.ndarray, hit: np.ndarray) -> float | None:
     return (low + high) / 2.0 if low <= high * (1.0 + 1e-9) else None
 
 
-def _indicator(
-    z_old: np.ndarray, z_new: np.ndarray, old: np.ndarray, donor_old: np.ndarray,
-    donor_new: np.ndarray, rng: np.random.Generator,
-) -> np.ndarray:  # fmt: skip
-    """The indicator at the shifted values: by its critical value, or by the donors' own changes."""
-    own = critical_value(z_old, old)
-    if own is not None:
-        return np.where(np.isfinite(z_new), (z_new <= own).astype(float), old)
-    out = old.copy()
-    for value in (0.0, 1.0):
-        pool, at = donor_new[donor_old == value], np.flatnonzero(old == value)
-        if len(pool) and len(at):
-            out[at] = pool[rng.integers(0, len(pool), len(at))]
-    return out
+#: The phases of a study with the file of their rows.
+PHASES: Final[tuple[tuple[str, str], ...]] = (
+    ("primary", "replicates.parquet"),
+    ("property", "property-replicates.parquet"),
+)
+
+
+def _committed(record: StudyRecord, phase: str, name: str) -> tuple[pd.DataFrame, pd.Series]:
+    """The committed rows of the subject in one phase, with the cell name of each."""
+    rows = read_rows(record.artifacts / name)
+    if phase == "primary":
+        rows = rows.loc[rows["implementation"] == record.implementation].reset_index(drop=True)
+        return rows, "primary:" + rows["scenario"].astype(str) + "/" + rows["estimand"].astype(str)
+    return rows, "property:" + rows["property"].astype(str) + "/" + rows["cell"].astype(str)
+
+
+def _donors(own: np.ndarray, theirs: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """For each value of ``own`` a draw of the probe at the same rank, from a bootstrap of the draws.
+
+    A clip depends on the sample, so the shift can follow the error of the estimate. Matching on the
+    rank keeps that relation. A shift drawn at random would add its variance and lose the covariance.
+    """
+    pool = rng.integers(0, len(theirs), len(theirs))
+    pool = pool[np.argsort(theirs[pool], kind="stable")]
+    rank = np.empty(len(own))
+    rank[np.argsort(own, kind="stable")] = (np.arange(len(own)) + rng.random(len(own))) / len(own)
+    return pool[(rank * len(pool)).astype(int)]
 
 
 def shifted(
     rows: pd.DataFrame, pairs: pd.DataFrame, names: pd.Series, rng: np.random.Generator
 ) -> pd.DataFrame:
-    """The committed rows with one resample of the probe's paired shifts added.
+    """The committed rows with one resample of the probe's paired changes.
 
-    Each replicate draws one donor among the probe's draws, the same one for every cell, so cells that
-    a verdict pairs move together. A donor gives the shift of the estimate over the base standard error,
-    and the ratio of the standard errors. The covering and rejecting flags follow from the
-    shifted values.
+    A committed row takes the change of a probe draw whose standardized error has the same rank in its
+    cell (:func:`_donors`). The standard error changes by its ratio. An estimate on the identity scale
+    changes in units of its standard error, and one with a log scale by its ratio. Every other numeric
+    column that differs between the trees changes by its own difference in the same units. A flag
+    follows from the shifted values where one critical value parts its draws, and otherwise from the
+    donor, where the donor's old flag is the row's.
     """
     out = rows.copy()
-    for column in ("estimate", "std_error", "covered", "rejected", "ci_lower", "ci_upper"):
-        if column in out:
+    numeric = [name for name in rows if pd.api.types.is_numeric_dtype(rows[name])]
+    for column in numeric:
+        if column != "replicate":
             out[column] = out[column].astype(float)
-    count = int(rows["replicate"].max()) + 1
-    uniform = rng.random(count)
-    resample = rng.random(PROBE_DRAWS * 4)
     positions = names.groupby(names, sort=False).indices
-    for cell, own in pairs.groupby("cell", sort=False):
+    for cell, group in pairs.groupby("cell", sort=False):
         at = positions.get(str(cell))
-        fine = own.loc[
-            np.isfinite(own["estimate_head"]) & np.isfinite(own["estimate_base"])
-        ].sort_values("replicate")
+        keep = np.isfinite(group["estimate_head"]) & np.isfinite(group["estimate_base"])
+        fine = group.loc[keep].sort_values("replicate")
         if at is None or fine.empty:
             continue
-        # A bootstrap of the draws first, so that the resamples carry the probe's own error.
-        pool = (
-            (resample[: len(fine)] * len(fine)).astype(int) if len(fine) > 1 else np.zeros(1, int)
-        )
-        replicate = rows["replicate"].to_numpy(int)[at]
-        donor = pool[(uniform[replicate] * len(pool)).astype(int)]
-        se_base, se_head = (fine[f"se_{tree}"].to_numpy(float) for tree in ("base", "head"))
-        psi = rows["estimate"].to_numpy(float)[at]
-        se = rows["std_error"].to_numpy(float)[at]
-        move = (fine["estimate_head"] - fine["estimate_base"]).to_numpy(float)
+        cell_rows = rows.iloc[at]
+        logs = "inference_scale" in rows and str(cell_rows["inference_scale"].iloc[0]) == "log"
+        psi, se = (cell_rows[name].to_numpy(float) for name in ("estimate", "std_error"))
+        truth = cell_rows["truth"].to_numpy(float) if "truth" in rows else np.zeros(len(at))
+        base = {name: fine[f"{name}_base"].to_numpy(float) for name in ("estimate", "se")}
+        head = {name: fine[f"{name}_head"].to_numpy(float) for name in ("estimate", "se")}
+        centre = float(np.median(truth))
+
+        def error(
+            value: np.ndarray, spread: np.ndarray, *, own: np.ndarray, log: bool = logs
+        ) -> Any:
+            gap = np.log(value / own) if log else value - own
+            return gap / np.where(np.isfinite(spread) & (spread > 0.0), spread, np.nan)
+
         with np.errstate(divide="ignore", invalid="ignore"):
-            scaled = np.where(se_base > 0.0, move / se_base, np.nan)
-            ratio = np.where(se_base > 0.0, se_head / se_base, np.nan)
-        ratio = np.where(np.isfinite(ratio), ratio, 1.0)
-        step = np.where(np.isfinite(scaled[donor]), scaled[donor] * se, move[donor])
-        new, new_se = psi + step, se * ratio[donor]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            for flag, centre in (("covered", rows["truth"].to_numpy(float)[at]), ("rejected", 0.0)):
+            z = error(psi, se, own=truth)
+            donor_z = error(base["estimate"], base["se"], own=np.full(len(fine), centre))
+            order, donor_order = (np.nan_to_num(value, nan=0.0) for value in (z, donor_z))
+            donor = _donors(order, donor_order, rng)
+            ratio = np.where(base["se"] > 0.0, head["se"] / base["se"], 1.0)[donor]
+            ratio = np.where(np.isfinite(ratio), ratio, 1.0)
+            unit = np.where(base["se"] > 0.0, 1.0 / base["se"], np.nan)[donor] * se
+            unit = np.where(np.isfinite(unit), unit, 1.0)
+            if logs:
+                new = psi * (head["estimate"] / base["estimate"])[donor]
+            else:
+                new = psi + (head["estimate"] - base["estimate"])[donor] * unit
+            new_se = se * ratio
+            values = {"estimate": new, "std_error": new_se}
+            others = [json.loads(str(text)) for text in fine["other"]]
+            for name in sorted({name for own in others for name in own} & set(numeric)):
+                pair = np.array([own.get(name, [0.0, 0.0]) for own in others], dtype=float)[donor]
+                old = cell_rows[name].to_numpy(float)
+                if set(np.unique(old[np.isfinite(old)])) <= {0.0, 1.0}:
+                    values[name] = np.where(
+                        (pair[:, 0] == old) & (pair[:, 0] != pair[:, 1]), pair[:, 1], old
+                    )
+                elif logs and name in ("ci_lower", "ci_upper"):
+                    factor = pair[:, 1] / pair[:, 0]
+                    values[name] = old * np.where(np.isfinite(factor), factor, 1.0)
+                else:
+                    step = np.nan_to_num(pair[:, 1] - pair[:, 0], nan=0.0)
+                    values[name] = old + step * unit
+            for flag, null in (
+                ("covered", truth),
+                ("rejected", np.full(len(at), 1.0 if logs else 0.0)),
+            ):
                 if flag not in rows:
                     continue
-                old = rows[flag].to_numpy(float)[at]
+                old = cell_rows[flag].to_numpy(float)
                 hit = old if flag == "covered" else 1.0 - old
-                given = [fine[f"{flag}_{tree}"].to_numpy(float) for tree in ("base", "head")]
-                if flag == "rejected":
-                    given = [1.0 - value for value in given]
-                found = _indicator(
-                    np.abs(psi - centre) / se, np.abs(new - centre) / new_se, hit, *given, rng
+                own = critical_value(np.abs(error(psi, se, own=null)), hit)
+                was, now = (
+                    fine[f"{flag}_{tree}"].to_numpy(float)[donor] for tree in ("base", "head")
                 )
-                out.iloc[at, out.columns.get_loc(flag)] = (
-                    found if flag == "covered" else 1.0 - found
-                )
-        for limit in ("ci_lower", "ci_upper"):
-            if limit in rows:
-                reach = rows[limit].to_numpy(float)[at] - psi
-                out.iloc[at, out.columns.get_loc(limit)] = new + reach * ratio[donor]
-        out.iloc[at, out.columns.get_loc("estimate")] = new
-        out.iloc[at, out.columns.get_loc("std_error")] = new_se
-        if "inference_estimate" in rows:
-            moved = rows["inference_estimate"].to_numpy(float)[at] + step
-            out.iloc[at, out.columns.get_loc("inference_estimate")] = moved
+                if own is None:
+                    values[flag] = np.where((was == old) & np.isfinite(now), now, old)
+                else:
+                    inside = (np.abs(error(new, new_se, own=null)) <= own).astype(float)
+                    values[flag] = inside if flag == "covered" else 1.0 - inside
+        for name, value in values.items():
+            out.iloc[at, out.columns.get_loc(name)] = value
     return out
+
+
+def changed_status(pairs: pd.DataFrame) -> set[str]:
+    """The cells where one tree refused, or withheld the interval of, a draw that the other did not."""
+    lost = pairs["error_head"].fillna("").ne("") != pairs["error_base"].fillna("").ne("")
+    for name in ("estimate", "se"):
+        lost |= np.isfinite(pairs[f"{name}_head"]) != np.isfinite(pairs[f"{name}_base"])
+    withheld = pairs["other"].map(lambda text: "withheld" in json.loads(str(text)))
+    return set(pairs.loc[lost | withheld, "cell"])
 
 
 def property_verdicts(record: StudyRecord, rows: pd.DataFrame) -> pd.Series:
@@ -729,7 +919,13 @@ def primary_verdicts(record: StudyRecord, rows: pd.DataFrame) -> pd.Series:
     return pd.Series(table["passed"].astype(bool).to_numpy(), index=names)
 
 
-def project(slug: str, pairs: pd.DataFrame, *, imputations: int = IMPUTATIONS) -> pd.DataFrame:
+def project(
+    slug: str,
+    pairs: pd.DataFrame,
+    *,
+    still: frozenset[str] = frozenset(),
+    imputations: int = IMPUTATIONS,
+) -> pd.DataFrame:
     """Each verdict of a study, now and with the probe's shift added to its committed rows.
 
     Parameters
@@ -738,6 +934,8 @@ def project(slug: str, pairs: pd.DataFrame, *, imputations: int = IMPUTATIONS) -
         The study.
     pairs : pandas.DataFrame
         ``pairs.csv.gz`` of its probe.
+    still : frozenset of str
+        The cells that the screen fitted and that no draw moved, which the probe leaves out.
     imputations : int
         Resamples of the shift.
 
@@ -745,27 +943,20 @@ def project(slug: str, pairs: pd.DataFrame, *, imputations: int = IMPUTATIONS) -
     -------
     pandas.DataFrame
         ``cell``, ``now`` (its committed verdict, computed again), ``kept`` (the share of the resamples that
-        give the same verdict) and ``reading``: ``stands`` when all do, ``fails`` when a pass is
-        lost in at least half of them, ``mends`` when a red cell passes in at least half, and
-        ``near`` otherwise.
+        give the same verdict) and ``reading``, one of those of the module's text.
     """
     record = next(record for record in registered() if record.slug == slug)
     own = pairs.loc[pairs["study"] == slug]
     out = []
-    for phase, name, judge in (
-        ("primary", "replicates.parquet", primary_verdicts),
-        ("property", "property-replicates.parquet", property_verdicts),
-    ):
+    status = changed_status(own)
+    for (phase, name), judge in zip(PHASES, (primary_verdicts, property_verdicts), strict=True):
         path = record.artifacts / name
         part = own.loc[own["cell"].str.startswith(f"{phase}:")]
         if part.empty or not (part["difference"] > MOVED).any() or not row_file_exists(path):
             continue
-        rows = read_rows(path)
-        if phase == "primary":
-            rows = rows.loc[rows["implementation"] == record.implementation].reset_index(drop=True)
-            names = "primary:" + rows["scenario"].astype(str) + "/" + rows["estimand"].astype(str)
-        else:
-            names = "property:" + rows["property"].astype(str) + "/" + rows["cell"].astype(str)
+        rows, names = _committed(record, phase, name)
+        # A verdict on several cells, such as a rate, has no rows of its own and reads the shifted ones.
+        unread = set(names) - set(part["cell"]) - still
         now = judge(record, rows)
         same = pd.Series(0.0, index=now.index)
         for index in range(imputations):
@@ -774,7 +965,11 @@ def project(slug: str, pairs: pd.DataFrame, *, imputations: int = IMPUTATIONS) -
             same += (then == now).astype(float) / imputations
         for cell in now.index:
             kept, passed = float(same[cell]), bool(now[cell])
-            if kept > 1.0 - 0.5 / imputations:
+            if cell in status:
+                reading = "status changed"
+            elif cell in unread and kept > 1.0 - 0.5 / imputations:
+                reading = "not projected"
+            elif kept > 1.0 - 0.5 / imputations:
                 reading = "stands"
             elif kept <= 0.5:
                 reading = "fails" if passed else "mends"
@@ -805,7 +1000,7 @@ def keys_table(slugs: Sequence[str], draws: int) -> pd.DataFrame:
                 "loops": len(study.loops),
                 "keys": sum(len(loop.keys) for loop in study.loops),
                 "cells": len(cells),
-                "selected": len(selection(study, draws)),
+                "selected": len(selection(study, screen_draws(study, draws))),
                 "derived": len(study.derived),
                 "missed": len(lost),
                 "example": next(iter(lost), ""),
@@ -851,17 +1046,31 @@ def main(argv: Sequence[str] | None = None) -> None:
     command = commands.add_parser("compare")
     command.add_argument("head", type=Path)
     command.add_argument("base", type=Path)
+    command.add_argument("--studies", nargs="*", help="the studies to expect; default: all")
     command.add_argument("--output", type=Path, required=True)
     command = commands.add_parser("project")
     command.add_argument("pairs", type=Path)
+    command.add_argument("--screen", type=Path, help="the screen's cells.csv: names unmoved cells")
     command.add_argument("--output", type=Path, required=True)
     known = parser.parse_args(argv)
     if known.command == "compare":
-        print(compare(known.head, known.base, known.output).to_string(index=False))
+        table = compare(known.head, known.base, known.output, known.studies)
+        print(table.to_string(index=False))
+        bad = table.loc[table["result"].isin(["defect", "not measured"]), "study"]
+        if len(bad):
+            raise SystemExit(f"{len(bad)} studies are defective or not measured: {list(bad)}")
         return
     if known.command == "project":
         pairs = pd.read_csv(known.pairs, dtype={"numbers": str}, keep_default_na=True)
-        tables = [project(str(slug), pairs) for slug in pairs["study"].unique()]
+        still: dict[str, frozenset[str]] = {}
+        if known.screen is not None:
+            cells = pd.read_csv(known.screen)
+            groups = cells.loc[cells["moved"] == 0].groupby("study")["cell"]
+            still = {str(slug): frozenset(own) for slug, own in groups}
+        tables = [
+            project(str(slug), pairs, still=still.get(str(slug), frozenset()))
+            for slug in pairs["study"].unique()
+        ]
         table = pd.concat(tables, ignore_index=True)
         table.to_csv(known.output, index=False)
         print(table.loc[table["reading"] != "stands"].to_string(index=False))
@@ -880,7 +1089,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         names = {slug: _loop_cells(own["source"]) for slug, own in groups.items()}
         draws = {slug: probe_draws(own) for slug, own in groups.items()}
         slugs = [slug for slug in slugs if slug in names]
-    fit(known.output, slugs, draws=draws, n_jobs=known.jobs, names=names)
+    fit(known.output, slugs, arm=known.arm, draws=draws, n_jobs=known.jobs, names=names)
 
 
 def _loop_cells(sources: pd.Series) -> set[str]:
