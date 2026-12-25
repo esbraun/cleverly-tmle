@@ -26,11 +26,11 @@ fewest calls at each term's low :data:`SPREAD` to every pass run twice, with the
 fits, at its high one.  A price past the calibrated cells (:func:`extrapolates`) is marked
 extrapolated.
 
-Three kinds of work are not priced.  A trial that needs the maximum-likelihood fluctuation is
-scored by a whole build and solve; the calibration met none, and the range has no term for them.
-The shared censoring predictions of a pass are formed again after a censoring term is accepted
-(up to ``w + 1`` more calls a path), and cross-validation scores each accepted position once more.
-The last two are small beside the trials.
+The price leaves out three kinds of work.  A trial that needs the maximum-likelihood
+fluctuation is scored by a whole build and solve; the calibration met none, and the range has
+no term for them.  The shared censoring predictions of a pass are formed again after a censoring
+term is accepted (up to ``w + 1`` more calls a path), and cross-validation scores each accepted
+position once more.  The last two are small beside the trials.
 
 Calibration (X140, by the method of X169-F1): plans ``rows/X140/price/calibrate.py`` and
 ``fit.py``, timings in ``rows/X140/price/calibration``, on the audit harness's
