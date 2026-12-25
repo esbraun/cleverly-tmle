@@ -136,6 +136,7 @@ from the committed results and checked at the precision printed.
 | `properties[narrow_past_limit/j68_wide]:se_ratio` | 0.7867 | SE ratio with 21 columns |
 | `properties[narrow_past_limit/j68_wide]:coverage` | 0.8859 | coverage with 21 columns |
 | `properties[label_supported/j68]:coverage` | 0.9983 | lowest share of draws that read `supported` |
+| `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |

@@ -232,9 +232,10 @@ All 90 gated cells pass, and the 45 $t$ arms are reported. The record was regene
 effective-cluster reference and the arm leverage correction, which widen the intervals. The
 lowest normal-reference coverage at 40 and 60 clusters is now `ey0` on `equal10_arms` at 60
 clusters: 0.953, with SE ratio 1.047. Before the correction it was 0.924, on the
-cluster-randomized law at 40 clusters. In this run the interval errs wide there: 19 of the 30 positives
-at 40 and 60 clusters have SE-ratio intervals that end above 1.07, up to 1.111 (`ey1` on
-`unequal_informative` at 40 clusters). Every coverage interval ends at or below 0.978, and the
+cluster-randomized law at 40 clusters.
+
+In this run the interval errs wide at 40 and 60 clusters: 19 of the 30 positives there have SE-ratio
+intervals that end above 1.07, up to 1.111 (`ey1` on `unequal_informative` at 40 clusters). Every coverage interval ends at or below 0.978, and the
 highest coverage, 0.973, is `log_or` on `unequal_crt` at 40 clusters. The run was recorded before
 X151-F5, X151-F18 and X313, which lower most of these standard errors, so the current interval is
 narrower than these ratios say.

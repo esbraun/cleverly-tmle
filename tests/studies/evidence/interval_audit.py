@@ -551,6 +551,10 @@ NOT_INTERVALS: dict[tuple[str, str], str] = {
         "label_supported rows repeat the ATE's estimate and std_error, but covered records whether "
         "the label reads supported, not an interval, so the screen skips them"
     ),
+    ("in-sample-design-width-clusters", "label_supported"): (
+        "label_supported rows repeat the ATE's estimate and std_error, but covered records whether "
+        "the label reads supported, not an interval, so the screen skips them"
+    ),
     ("in-sample-design-width", "names_width"): (
         "names_width rows repeat the ATE's estimate and std_error, but covered records whether "
         "the label names the width, not an interval, so the screen skips them"

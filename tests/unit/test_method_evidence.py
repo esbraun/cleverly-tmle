@@ -3458,6 +3458,8 @@ SAME_DRAW_FAMILIES = {
         frozenset({"narrow_past_limit", "names_width"}),
         frozenset({"learned_rule_bias", "names_width"}),
     ),
+    # Its sibling on few effective clusters (X342), whose label cells carry no verdict.
+    "in-sample-design-width-clusters": (frozenset({"interval_calibration", "label_supported"}),),
     # Its sibling on events.
     "in-sample-design-width-events": (
         frozenset({"interval_calibration", "inside_limit", "label_supported"}),
