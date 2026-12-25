@@ -1558,7 +1558,8 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
 )
 
 #: The cells of ``clustered-site-composition`` where a tenth of the clusters respond (X238): each
-#: is a stated limit of the row that covers its design (Eric, 2026-12-22).
+#: is a stated limit of the row that covers its design (Eric, 2026-12-22). The last two turned red later,
+#: in the rerun with the clustered arm rule (X313), and fall under the same stated limits.
 _X238: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = tuple(
     (
         "clustered-site-composition",

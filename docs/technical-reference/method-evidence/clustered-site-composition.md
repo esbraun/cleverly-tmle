@@ -220,9 +220,13 @@ red: the treated mean at 26 equal clusters, in sample and stacked.
 The declaration predates the rule, and two of its clauses do not fit it.
 
 - **The leverage factor by hand** is the old factor. No cell of the run meets this clause, so the
-  declared route calls every red cell a suspected defect. The clause guards against a lost
-  correction. The run guards against it too: it recomputes each draw's cluster-robust SE by hand and
-  stops where the reported one differs.
+  declared route calls every red cell a suspected defect.
+
+  The clause guards against a lost
+  factor. The run checks less than that: it recomputes each draw's cluster-robust SE by hand, but takes
+  the factor that the package reports. That factor averages 1.000 to 1.001 in every cell (`composition.csv`), as
+  the rule gives where both arms hold their share of every cluster. The simulation below applies no
+  factor and is the independent check.
 - **The lowest predicted coverage** comes from pilots under the wider interval. One cell misses it, the
   average effect in sample at 26 unequal clusters: 0.8853 against 0.886.
 

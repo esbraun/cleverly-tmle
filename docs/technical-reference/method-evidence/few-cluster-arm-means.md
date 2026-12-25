@@ -29,7 +29,9 @@ The latest rerun uses the variance of
 [clustered arm estimates](../inference.md#clustered-arm-estimates) on the same draws. Every point
 estimate is unchanged, and the intervals are narrower than in the 0.2.12 rerun before it, whose
 intervals were too wide at few clusters. Every red cell is held in the
-[red-cell ledger](red-cells.md) by `X54-estimand-floor`. There are 123, against 246 before. 38
+[red-cell ledger](red-cells.md) by `X54-estimand-floor`. There are 123, against 246 before. 23
+of them are new: 16 IID controls of `ey0` on `equal10`, which that law cannot make fail, and 7 stacked
+positives at 4 to 6 clusters, which the narrower interval leaves short. In all, 38
 lie below their family's arm-mean floor, 80 are IID controls on an ATE law that cannot show the
 cluster effect at any count, and 5 are transfer checks at 4 and 5 clusters. No transfer check found a
 defect, so every shipped ATE floor stands.
@@ -4945,10 +4947,12 @@ In the latest rerun every arm-mean positive passes from 7 clusters.
   clusters of `unequal_arms`, with a lower end of 0.8997 against 0.90. Every count from 7 passes, so the
   rule reads 7.
 - **Fold-evaluated `TMLE`.** Every count from 8 passes, so the floor is its contrast floor, 8.
-- **`DRTMLE`.** Every positive passes. Two IID controls are red because the interval they are paired
-  with has an SE-ratio upper end above 1.20: 1.83 for `ey1` at 10 clusters of `equal10_arms`, and
-  2.27 for `ey1` at 8 clusters of `unequal_informative`. Every count from 15 passes, so the floor
-  stays 15 and an arm mean takes `few_cluster_estimand_plugin` below it.
+- **`DRTMLE`.** Every positive passes. Twelve IID controls are red. Ten are `ey0` controls on the two ATE
+  laws, which cannot show the cluster effect. The other two are `ey1` at 10 clusters of `equal10_arms`
+  and at 8 of `unequal_informative`. Each is paired with an interval whose SE-ratio upper end is above
+  1.20 (1.83 and 2.27), and its paired ratio does not fall below 0.80 either (upper ends 1.07 and 0.83).
+  Every count from 15 passes, so the floor stays 15 and an arm mean takes
+  `few_cluster_estimand_plugin` below it.
 - **In-sample `LTMLE`.** Every positive passes from 6 clusters, so the declared rule reads 6. The
   first run read `ey_regimen[never]` on `unequal_arms` below the coverage bar at 11 clusters. The
   rerun covers 0.921 there and 0.929 at 12, close to the bar, and the package keeps 12. The known

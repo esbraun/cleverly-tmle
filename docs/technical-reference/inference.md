@@ -759,7 +759,8 @@ Limits of the rule:
   laws, 0.5 to 0.9 points less than under the rule of 0.2.12, and no label warns of it.
 - At few clusters the interval is a little short. The ATE intervals of the floor studies cover 0.927 to
   0.956 of all draws from each family's floor to 10 clusters, and the arm means 0.915 to 0.954 from
-  theirs. The bound the studies declare is 0.90.
+  theirs up. At 11 to 20 clusters some fits still cover 0.93 to 0.94. The bound the studies declare is
+  0.90.
 - $d_1$ matches the moments of the form before the bound $\max_a m_a V_0$ applies, and it reads the
   arms as independent. Two arms of a contrast that share rows, such as an ATT and an ATE, are not.
 - The covariance $C_a$ is exact for a linear fluctuation of independent rows at one residual variance.
@@ -1798,7 +1799,8 @@ The X151 regeneration of
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors,
 from over-wide intervals alone, which `X313-few-cluster-width` owns, and the floors are kept.
 A floor certifies coverage of 0.90 and not 0.95. From its floor to 10 clusters an ATE interval covers
-0.927 to 0.956 in that rerun, and an in-sample `LTMLE` contrast 0.922 to 0.953.
+0.927 to 0.956 in that rerun, and an in-sample `LTMLE` contrast 0.922 to 0.953. The lowest readings above
+10 are 0.938 and 0.932.
 **Rerun pending** for the few-cluster floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
@@ -1980,7 +1982,7 @@ al.'s inflated variance (B), $\frac{J}{J-p}\hat\sigma^2$ on $t_{J-p}$, on the sa
 
 | fit family | jackknife | as shipped |
 | --- | --- | --- |
-| in-sample `TMLE` | not admissible from 5 clusters: at `equal10` the paired coverage gain over (A) has lower ends near -0.17 at 5 clusters and -0.08 at 6, against the margin -0.03. Each single count from 7 passes | refused before any learner, code `inference_gap`, roadmap F28 |
+| in-sample `TMLE` | not admissible from 5 clusters: at `equal10` the paired coverage gain over (A) has lower ends near -0.17 at 5 clusters and -0.08 at 6, against the margin -0.03, and the pooled gain has lower ends -0.012 and -0.013 against -0.01. Each single count from 7 passes | refused before any learner, code `inference_gap`, roadmap F28 |
 | stacked cross-fitted `TMLE` | admissible from 10 clusters, at `g_bounds="auto"`, where it covers 0.939 to 0.957 ([`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md)) | an option from 10 positive-mass clusters (`STACKED_JACKKNIFE_CLUSTERS`) under the experimental label. Below 10 it is refused before any learner, code `inference_gap`, roadmap F28 |
 | in-sample `LTMLE` | admissible from 6 clusters | an option under the experimental label |
 | cross-fitted `LTMLE` | admissible from 10 clusters | an option under the experimental label |
@@ -1997,8 +1999,8 @@ mutation for each.
 
 `replicate_variance="refit"` on a replicate design ships for an in-sample `TMLE` where this
 jackknife is refused. Its JK1 deletions are these refits, and the refusal rests on the floor
-measurement at 5 and 6 clusters. The refit route therefore requires a design df of at least
-`REPLICATE_DF_FLOOR` (15, which study `replicate-weight-tmle` kept) on the design and on each
+measurement from 5 clusters. The refit route requires a design df of at least
+`REPLICATE_DF_FLOOR` (15, because study `replicate-weight-tmle` passes there and measured no smaller df) on the design and on each
 declared baseline stratum, and refuses below it ([Replicate weights](#replicate-weights)).
 
 ### Replicate weights

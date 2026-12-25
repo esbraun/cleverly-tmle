@@ -10229,9 +10229,10 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     ),
     "few-cluster-floor-cross-fitted-ltmle": (
         "It measures the clustered interval of cross-fitted LTMLE below the old floor to set "
-        "CLUSTER_INTERVAL_FLOORS for the measured contrast, which the t-tier rows read. It has "
-        "no red row. No support row was declared before the run, so the study licenses none and "
-        "moves no label; the cluster jackknife it compares stays experimental."
+        "CLUSTER_INTERVAL_FLOORS for the measured contrast, which the t-tier rows read. Its "
+        "one red row is at 4 clusters, below its floor. No support row was declared before "
+        "the run, so the study licenses none and moves no label; the "
+        "cluster jackknife it compares stays experimental."
     ),
     "few-cluster-floor-stacked": (
         "It re-measures the clustered interval of stacked cross-fitted TMLE at the package's "

@@ -1799,6 +1799,8 @@ def test_the_committed_runs_reproduce_the_shipped_floors(committed_outcomes):
     if outcomes is None:
         return
     assert {family: outcome.floor for family, outcome in outcomes.items()} == READ_FLOORS
+    # The five-covariate stacked configurations are reported beside the family, and read higher.
+    assert _routes_a(_summary_of(study_a))[-1].floor == 7
     for family, outcome in outcomes.items():
         assert outcome.route == floor.LOWERED, family
         assert CLUSTER_INTERVAL_FLOORS[outcome.family] == _after_point_estimands(
@@ -2104,7 +2106,7 @@ def test_the_stacked_rerun_reads_below_the_shipped_floor_and_holds_every_red():
 
 
 #: The arm-mean routes that read lower than the shipped floor, as ``(read, shipped)``. Part (l)
-#: raised the in-sample ``TMLE`` entry to 15 on its own laws; the ``LTMLE`` entry is the pre-X151
+#: raised the in-sample and stacked ``TMLE`` entries to 15 on its own laws; the ``LTMLE`` entry is the pre-X151
 #: record's.
 ARM_MEAN_LOWER_READINGS = {
     "tmle_in_sample": (6, 15),

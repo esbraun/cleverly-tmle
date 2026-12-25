@@ -2599,8 +2599,8 @@ The studies record these limits below the shipped floors. Each count below a flo
 cell the `X54-cluster-floor` or `X54-estimand-floor` owner holds. The `few-cluster-point-estimands`
 readings below are those of its pre-X151 record (commit `fda49c30`), which set these floors. Its X151
 regeneration reads higher floors from over-wide intervals alone and no longer shows that
-under-coverage, which `X313-few-cluster-width` owns. The other readings are those of the reruns with
-the variance of [clustered arm estimates](technical-reference/inference.md#clustered-arm-estimates).
+under-coverage, which `X313-few-cluster-width` owns. The in-sample, stacked, fold-evaluated and
+`DRTMLE` readings of the other studies are those of their reruns with the variance of [clustered arm estimates](technical-reference/inference.md#clustered-arm-estimates).
 
 | fit and estimate | measured limit | source |
 | --- | --- | --- |

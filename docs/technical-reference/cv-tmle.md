@@ -600,15 +600,16 @@ of the mean squared SE to the variance of the estimates reads 0.90 to 1.39 at 2 
 `MINIMUM_FOLD_TRAINING_CLUSTERS` keys the floor by mechanism (4 estimated, 4 known), and a fit
 whose smallest training complement holds fewer positive-mass clusters takes
 `"few_cluster_plugin"`. The whole-fit floor still applies. For the ATE it is 8 effective
-clusters, the count from which
-[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
-and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
+clusters, the larger of the counts from which
+[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) (7) and
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) (8) pass a
+fold-evaluated fit, and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
 ([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
 
 The ATT and the ATC share that floor of 8 too
 ([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
-the pre-X151 readings. The latest rerun of `few-cluster-floor-tmle` reads 7 for the ATE. The
+the pre-X151 readings. The
 X151 regeneration of `few-cluster-point-estimands` reads 15 for the ATT and the ATC, which
 `X313-few-cluster-width` owns.
 
@@ -636,8 +637,7 @@ fold-evaluated, the counts from which
 **Rerun pending** for the few-cluster floors.
 
 The stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least
-as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. These are the studies' pre-X151
-readings ([few clusters](inference.md#few-clusters)).
+as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10 ([few clusters](inference.md#few-clusters)).
 
 Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm

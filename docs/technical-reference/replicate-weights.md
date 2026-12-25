@@ -75,7 +75,8 @@ non-inferior to the influence-curve interval over the counts its declared rule c
 clusters. With clusters of ten rows, the 99% lower end of the paired coverage difference is $-0.16$ to
 $-0.17$ at five clusters and $-0.08$ at six, below the declared margin of $-0.03$, with the
 treatment mechanism declared known and estimated. There refits withheld the interval on about one draw
-in five and one in ten. Each single count from seven passes the margin.
+in five and one in ten. Each single count from seven passes
+the margin, but the pooled difference has lower ends $-0.012$ and $-0.013$ against $-0.01$.
 
 The refit on
 JK1 columns is that jackknife, so it refuses below `REPLICATE_DF_FLOOR` too. Study

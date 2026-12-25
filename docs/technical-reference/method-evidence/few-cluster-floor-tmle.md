@@ -26,7 +26,9 @@ By the declared rule every family's floor is at or below the one the package shi
 The narrower interval covers less than 0.95 on some fits. From each shipped floor to 10 clusters the
 ATE intervals cover 0.927 to 0.939 (fold-evaluated `TMLE`), 0.929 to 0.948 (in-sample `TMLE`), 0.934
 to 0.954 (stacked `TMLE`) and 0.950 to 0.956 (`DRTMLE`), and those of in-sample `LTMLE` 0.922 to
-0.953. Each lies inside the declared bound of 0.90.
+0.953. Above 10 clusters the lowest
+readings are 0.932 for in-sample `LTMLE`, at 16, and 0.938 for in-sample `TMLE`, at 15. Each lies inside
+the declared bound of 0.90.
 
 | part | what it is | status |
 | --- | --- | --- |
@@ -1577,7 +1579,7 @@ stacked jackknife against an interval that covered above 0.95. Neither reading r
 | family | route | floor of the measured contrast (shipped) | red cells, owner and reading |
 | --- | --- | --- | --- |
 | in-sample `TMLE` | lowered | 5 (9) | `t_reference` at 4 on `unequal_informative`, both mechanisms, and on `equal10` with the known one: `below floor (finite-sample)` |
-| stacked `TMLE` | lowered | 5 (9) | `t_reference` at 4 on `unequal_informative`, and on `equal10` with the estimated mechanism. In the five-covariate estimated configuration, reported beside the family, `t_reference` to 6 and `iid_t_control` at 4 (`control power`) |
+| stacked `TMLE` | lowered | 5 (9) | `t_reference` at 4 on `unequal_informative`, and on `equal10` with the estimated mechanism. The five-covariate configurations, reported beside the family, read 7: with the estimated mechanism `t_reference` is red to 6 and `iid_t_control` at 4 (`control power`) |
 | fold-evaluated `TMLE` | lowered | 7 (8) | `t_reference` at 4 and 5, both mechanisms; `iid_t_control` to 5 with the estimated mechanism and to 6 with the known one (`control power`) |
 | declared-mechanism `DRTMLE` | lowered | 8 (9) | `t_reference` at 4 on `unequal_informative`; `iid_t_control` to 7 on `equal10` and to 6 on `unequal_informative` (`control power`) |
 | in-sample `LTMLE` | lowered | 6 (6) | `t_reference` at 4 and 5 on `equal10` and 4 on `unequal_informative` |
@@ -1591,8 +1593,9 @@ where fewer than 3 effective clusters remain. A withheld draw counts as a miss, 
 
 Five positives turned red with the narrower interval, all below their shipped floor: the
 fold-evaluated ones at 5 clusters, whose lower ends are 0.883 and 0.889, the known fold-evaluated one
-at 4, and in-sample and stacked `TMLE` at 4 clusters of `equal10`, at 0.899 and 0.898. All lie
-against a bound of 0.90.
+at 4, and in-sample and stacked `TMLE` at 4 clusters of `equal10`, at 0.899 and 0.898. The bound is
+0.90. The IID control of the known fold-evaluated fit at 6 clusters is new too, and so are the two pooled
+rows of (B) that [part (c)](#part-c-the-reference-and-the-candidates) explains.
 
 Every cell of the family reads one contrast, so the floor certifies that contrast and no other
 estimate. The ATT, the ATC, the ratios and the other kinds take the floors that
@@ -1636,7 +1639,8 @@ each construction is calibrated, and adopts (B) only if it wins every compared f
 | stacked `TMLE` | 7, -, 5 | (A) | admissible from 10 clusters: every cell passes, and the pooled gain has lower ends of -0.0013 or higher against -0.01. (C) covers 0.939 to 0.959 | an option from 10 clusters, under the experimental label, after [`few-cluster-floor-stacked`](few-cluster-floor-stacked.md) re-measured (C) |
 | in-sample `LTMLE` | 11, 17, 17 | (B) | admissible from 6 | an option under the experimental label at every count, below 6 too, with no support row (a declared departure) |
 
-(B) loses stacked `TMLE`, so the package keeps (A) for every family. In the five-covariate stacked
+(B) loses stacked `TMLE`, so the package keeps (A) for every family. In sample (B) covers better: at
+5 to 10 clusters of `equal10` it covers 0.947 to 0.961 of all draws, and (A) 0.914 to 0.941. In the five-covariate stacked
 configurations (B) has no interval at 5 clusters, where its inflation $J/(J-p)$ is undefined, so it is not
 admissible from the count of 5 the stacked route now reads, and its two pooled rows are red. The run at 0.2.12
 pooled them from 10, where (B) passes. The shipped stacked option rests on `few-cluster-floor-stacked`.

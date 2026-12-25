@@ -18,9 +18,12 @@ label.
 
 The study was rerun with the variance of
 [clustered arm estimates](../inference.md#clustered-arm-estimates), on the same draws. Every point
-estimate is unchanged, and the intervals are narrower. Of 460 property rows, 12 are red, against 40
+estimate is unchanged, and the intervals are narrower. Of 460 property rows, 12 are red, against 44
 in the run at 0.2.12 before it, whose intervals were too wide. All 12 lie at 4 and 5 clusters, below the
-floor. The declared rule reads a floor of 6 again, and the jackknife is again admissible from 10
+floor. Three positives at 4 clusters of `equal10` turned red with the narrower interval, one for each of
+the three two-covariate fits.
+
+The declared rule reads a floor of 6 again, and the jackknife is again admissible from 10
 clusters. The shipped floor of 9, which comes from the point-estimand study, stays.
 
 The narrower interval covers less. On `equal10` it covers 0.927 to 0.933 of all draws at 6 to 9
@@ -563,7 +566,7 @@ for `"auto"`.
 
 The declared rule reads (C) admissible from 10 clusters, its first count with two clusters in every
 fold. (C) itself covers 0.939 to 0.957 at those counts. The run at 0.2.12 found (C) inferior by the
-pooled reading, because its (A) covered above nominal.
+pooled reading and in two pairs at 10 clusters, because its (A) covered above nominal.
 
 The rerun does not re-decide (A) against
 Wang et al.'s inflation (B): the stacked part (c) result of `few-cluster-floor-tmle` stands, so the package keeps (A). No support row lists the
@@ -578,7 +581,7 @@ These readings carry no verdict.
 
 - Each `t_reference` row records the share of fits whose cross-fitted propensity reached a bound.
   For the five-covariate estimated fit it falls from 0.97 at 6 clusters to 0.82 at 10 and 0.09 at
-  39, and coverage on the shown draws is 0.942 to 0.960 where a bound was reached.
+  39, and coverage on the shown draws is 0.943 to 0.960 where a bound was reached.
 - The fixed-bounds arm covers within 0.008 of `"auto"` from 6 clusters. Its SE ratio for the five-covariate
   fit is 1.00 at 6 clusters, against 0.98 for `"auto"`.
 - Lost fits are concentrated at 4 and 5 clusters. The study recorded 1,542 failed fits, almost

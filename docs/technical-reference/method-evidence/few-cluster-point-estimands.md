@@ -84,7 +84,8 @@ ratio) also reads 40.
 
 These are the readings of the pre-X151 record (commit `fda49c30`), which set the shipped floors.
 The X151 regeneration no longer shows this under-coverage (the in-sample ATE on `unequal_share`
-covers 0.955 to 0.968 at 6 to 8 clusters), so the shipped floors are now conservative there.
+covers 0.955 to 0.968 at 6 to 8 clusters). Its intervals are too wide, so this is no sign that the
+shipped floors are conservative.
 
 Three ATE floors and two arm-mean floors rise. The in-sample and stacked ATE floors were 6 from
 [`few-cluster-floor-tmle`](few-cluster-floor-tmle.md) and
