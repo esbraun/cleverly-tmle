@@ -4552,8 +4552,10 @@ a learner recursion. It runs its own guard with the same budget and the same ref
 (audit finding X169-F2). A candidate's targeted position holds its treatment and censoring
 predictions and their cumulative products, the targeted hazard state and the targeting inputs,
 each $n \times T$ per treatment level. The search keeps such a position only while it can still
-read it: the latest accepted one, the best of the pass in progress and the one being scored. The
-selected full-data position of each arm and horizon is kept until the end.
+read it: the latest accepted one, the best of the pass in progress and one under construction. The
+other moves of a pass are scored as trials, whose arrays cover one arm and the nodes up to the
+horizon ([trials](collaborative-tmle.md#time-to-event-outcomes)). The selected full-data position of
+each arm and horizon is kept until the end.
 
 The pooled censoring fits never build the stacked design. They read it one block of rows at a time beside four doubles
 per stacked row (target, weights, linear predictor and mean), and their cached fits keep only
@@ -4565,14 +4567,15 @@ $$
 $$
 
 where the workers term is the baseline of $\min(j, F)$ worker processes when $j > 1$ workers run
-$F > 1$ outer folds, and 0 otherwise. $c_{\text{stack}}$ is not fitted: it counts the four row
-vectors of a stacked row. The other constants solve a linear program over 25 whole-fit peaks of
+$F > 1$ outer folds, and 0 otherwise. $c_{\text{stack}}$ is not fitted: it counts the four row vectors
+of a stacked row. The other constants solve a linear program over 25 whole-fit peaks of
 `discrete_survival` from the audit harness, with a binomial GLM outcome learner and one worker.
-Eleven cells at 2,000 and 4,000 units are `tracemalloc` peaks, and fourteen at 2,000 to 30,000
-units are resident-set peaks, including the default of every horizon at 5, 10 and 20 nodes.
+Eleven cells at 2,000 and 4,000 units are `tracemalloc` peaks, and fourteen at 2,000 to 30,000 units
+are resident-set peaks, including the default of every horizon at 5, 10 and 20 nodes.
 `tests/diagnostics/x169_f2_memory/` holds the probes, their outputs and `fit.py`, which solves the
-constants from the records the guard test replays. As in the other families, the draw before the
-margin covers each traced peak, and the margined prediction covers each resident-set peak.
+constants from the original records; the guard test replays both those and the later peaks. As in
+the other families, the draw before the margin covers each traced peak, and the margined prediction
+covers each resident-set peak.
 
 | constant | value |
 | --- | --- |
@@ -4590,17 +4593,17 @@ margin covers each traced peak, and the margined prediction covers each resident
 | arm-horizon pairs $a h$ | 1 to 40 |
 | outer folds | 1 to 2 |
 
-The margined prediction reads 1.35 to 1.54 times each traced peak and 1.10 to 1.90 times each
-resident-set peak, so the refusal states a factor of 1.9. The widest reading is the 40-node,
-20-column cell: the traced 20-node cells need the width term per unit and node, and at 40 nodes
-it overstates the resident set. A pooled initial hazard fit, two outer folds, ten selection folds,
-no penalty and the censoring fits' design block measured the same peak as the cells without them,
-so none has a term, and no peak needed a constant in bytes. A fit outside the range above, or
-with $j > 1$ workers over outer folds, is an extrapolation, and the refusal and the preview's note
-say which count is outside. The outcome learner's own memory beyond its predictions is not
-counted. `tests/unit/test_survival_ctmle_memory_guard.py` replays the records, holds a witness for
-each term, refuses the 100,000-unit, 100-column R0 size at half its prediction through the
-preview before any learner, and holds a traced fit within the factor.
+The constants were fitted before the search stopped building each trial's whole fit. They were kept,
+because they still cover each of the same 25 fits: the margined prediction reads 1.43 to 1.94 times
+each traced peak and 1.21 to 2.05 times each resident-set peak, so the refusal states a factor of
+2.1. The widest reading is the 8,000-unit, 20-node, 20-column cell. A pooled initial hazard fit, two
+outer folds, ten selection folds, no penalty and the censoring fits' design block measured about the
+same peak as the cells without them, so none has a term, and no peak needed a constant in bytes. A
+fit outside the range above, or with $j > 1$ workers over outer folds, is an extrapolation, and the
+refusal and the preview's note say which count is outside. The outcome learner's own memory beyond
+its predictions is not counted. `tests/unit/test_survival_ctmle_memory_guard.py` replays the
+records, holds a witness for each term, refuses the 100,000-unit, 100-column R0 size at half its
+prediction through the preview before any learner, and holds a traced fit within the factor.
 
 ### The density route
 

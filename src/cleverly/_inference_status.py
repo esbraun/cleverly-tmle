@@ -2398,7 +2398,8 @@ OUT_OF_RANGE_STATUS: Final = "out_of_range_plugin"
 #: The parameter statuses whose plug-in interval and p-value are not reported even as
 #: diagnostics: ``plugin_interval`` is ``(nan, nan)`` and the plug-in p-value is ``nan``. A
 #: constant cell's or a separated fit's plug-in standard error is near zero, so its interval
-#: and test would read as a near-certain statement, and an estimate on its bound has no range-logit interval.
+#: and test would read as a near-certain statement, and an estimate on its bound has no
+#: range-logit interval.
 UNREPORTED_INTERVAL_STATUSES: Final[frozenset[str]] = frozenset(
     {CONSTANT_ARM_CELL_STATUS, SEPARATED_SCORE_STATUS, OUT_OF_RANGE_STATUS}
 )

@@ -954,35 +954,33 @@ class SupportKey:
     options : tuple of tuple
         ``(name, value)`` pairs of the options that change the estimator's arithmetic, sorted
         on a point key and in a fixed order on a longitudinal key, which the registered rows'
-        keys share. A key holds ``submodel_alpha`` when the fit declares a number for the
-        logistic outcome bound in place of ``"auto"``. A point key holds the ``stopping`` rule,
-        whether the fit declares ``outcome_by_arm=True``, the ``conditional_form`` of the ATT and ATC, a ``patience``
-        or a ``treatment_adjustment`` subset, and under a declared stopping rule the
-        ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported
-        ``iterate``; under ``stopping="relative"`` those two read ``"none"`` and ``"last"``,
-        because the walk then stops only at a solved score equation. A point key on the policy
-        axis holds the policy density ``ratio``, ``tuned_cap`` when a policy has a cap tuned
-        on the data, and ``fitted_policy`` when a policy is fitted on each fold. A two-phase
-        point key holds the ``sampling`` route, and ``user_weights`` when its user weights vary
-        over the phase-two rows. A case-control key holds how the ``prevalence`` is given. A
-        longitudinal key holds the inverse-probability ``normalization``, the policy density
-        ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm, the
-        ``isotonic`` projection, whether the fit declares ``node_bounds``, the
-        ``hazard_pooling``, whether it declares a ``ratio_trim``, whether the data declare a
-        ``markov_order``, whether a regimen has a ``tuned_cap`` or a ``fitted_policy``, the
-        ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
-        ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a
-        covariate block at a node after the first, and, last and on a joint fit only,
-        ``("joint_learner", "deep_ltmle")`` for the Deep LTMLE joint construction, followed under
-        ``joint_initial="stack"`` by ``("joint_initial", "stack")``. No key
-        holds the band's ``multiplier_kind`` or ``band_scale``: pointwise inference never
-        reads them, so they are checked against the row's ``band_options`` by
-        :func:`band_support` alone. A key of a fit with an incremental odds tilt holds its
-        ``tilt_ratio`` (:func:`~cleverly.interventions.incremental.tilt_ratio`, the largest
-        over the fit's tilts), and a longitudinal key with a ``RiskRatioTilt`` node holds
-        ``rr_delta``, the smallest and largest delta. A row holds the largest ratio and the
-        delta range its study measured; these two compare as ranges (:func:`option_covered`),
-        every other option by equality.
+        keys share. A key holds ``submodel_alpha`` when the fit declares a number for the logistic
+        outcome bound in place of ``"auto"``. A point key holds the ``stopping`` rule, whether the
+        fit declares ``outcome_by_arm=True``, the ``conditional_form`` of the ATT and ATC, a
+        ``patience`` or a ``treatment_adjustment`` subset, and under a declared stopping rule the
+        ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported ``iterate``; under
+        ``stopping="relative"`` those two read ``"none"`` and ``"last"``, because the walk then
+        stops only at a solved score equation. A point key on the policy axis holds the policy
+        density ``ratio``, ``tuned_cap`` when a policy has a cap tuned on the data, and
+        ``fitted_policy`` when a policy is fitted on each fold. A two-phase point key holds the
+        ``sampling`` route, and ``user_weights`` when its user weights vary over the phase-two rows.
+        A case-control key holds how the ``prevalence`` is given. A longitudinal key holds the
+        inverse-probability ``normalization``, the policy density ``ratio``, the ``survival_model``,
+        the hazard ``targeting`` algorithm, the ``isotonic`` projection, whether the fit declares
+        ``node_bounds``, the ``hazard_pooling``, whether it declares a ``ratio_trim``, whether the
+        data declare a ``markov_order``, whether a regimen has a ``tuned_cap`` or a
+        ``fitted_policy``, the ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
+        ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a covariate
+        block at a node after the first, and, last and on a joint fit only, ``("joint_learner",
+        "deep_ltmle")`` for the Deep LTMLE joint construction, followed under
+        ``joint_initial="stack"`` by ``("joint_initial", "stack")``. No key holds the band's
+        ``multiplier_kind`` or ``band_scale``: pointwise inference never reads them, so they are
+        checked against the row's ``band_options`` by :func:`band_support` alone. A key of a fit
+        with an incremental odds tilt holds its ``tilt_ratio``
+        (:func:`~cleverly.interventions.incremental.tilt_ratio`, the largest over the fit's tilts),
+        and a longitudinal key with a ``RiskRatioTilt`` node holds ``rr_delta``, the smallest and
+        largest delta. A row holds the largest ratio and the delta range its study measured; these
+        two compare as ranges (:func:`option_covered`), every other option by equality.
     """
 
     kind: str
