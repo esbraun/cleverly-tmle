@@ -6,12 +6,12 @@ intervals) moves the median standard error of a cell by at most 0.7 percent, mov
 estimate and changes whether 2 intervals cover. Rescaling the committed standard error ratios by
 that shift leaves every verdict as it is, so the result stands. Some of these fits now carry the
 `sparse_arm_plugin` label.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
 
 The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
-within 3e-13 relative, so the result stands. The [recorded-before
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+within 3e-13 relative, so the result stands.
 
 This reporting study places the learned cell N-sl of the
 [blip projection study](blip-projection.md) on a size ladder. It refits N-sl's configuration, the

@@ -6,12 +6,12 @@ of the working-model coefficients (X319). A paired probe of the committed draws 
 point estimate and changes whether 10 intervals cover. Rescaling the committed standard error
 ratios by that shift leaves every verdict as it is, so the result stands. Some of these fits now
 carry the `sparse_arm_plugin` label.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
 
 The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
-bit-identical, so the result stands. The [recorded-before
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+bit-identical, so the result stands.
 
 This study validates longitudinal TMLE with `msm=`, `survival_model="hazard"` and
 `targeting="one_step"` on a held design. The fit projects the risk curve of each static arm onto a
