@@ -143,6 +143,7 @@ __all__ = [
     "density_learner_kind",
     "donsker",
     "fit_imbalance",
+    "floor_reason",
     "in_sample_learned_rule_learners",
     "is_nuisance_floor_condition",
     "is_policy_map_condition",
@@ -186,6 +187,7 @@ __all__ = [
     "support_for",
     "truncation_reason",
     "uncounted_arm_reasons",
+    "with_floor_condition",
     "with_reference_advice",
     "with_score_condition",
     "without_truncation",
@@ -952,9 +954,9 @@ class SupportKey:
     options : tuple of tuple
         ``(name, value)`` pairs of the options that change the estimator's arithmetic, sorted
         on a point key and in a fixed order on a longitudinal key, which the registered rows'
-        keys share. A point key holds ``submodel_alpha`` when the fit uses a logistic outcome
-        bound other than 0.9995. It holds the ``stopping`` rule, whether the fit declares
-        ``outcome_by_arm=True``, the ``conditional_form`` of the ATT and ATC, a ``patience``
+        keys share. A key holds ``submodel_alpha`` when the fit declares a number for the
+        logistic outcome bound in place of ``"auto"``. A point key holds the ``stopping`` rule,
+        whether the fit declares ``outcome_by_arm=True``, the ``conditional_form`` of the ATT and ATC, a ``patience``
         or a ``treatment_adjustment`` subset, and under a declared stopping rule the
         ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported
         ``iterate``; under ``stopping="relative"`` those two read ``"none"`` and ``"last"``,
@@ -2907,11 +2909,11 @@ def point_key(
         options["tilt_ratio"] = max(tilt_ratio(tilt, levels) for tilt in tilts)
 
     keyed = {name: _option(value) for name, value in options.items()}
-    if estimator._uses_submodel_alpha(data, estimands, fits_outcome=fits_outcome):
-        alpha = _submodel_alpha(estimator.alpha)
-        # Omission encodes the measured binary64 value, independent of runtime defaults.
-        if alpha != 0.9995:
-            keyed["submodel_alpha"] = alpha
+    # Omission encodes "auto". A number changes the fit, so it matches no row without it.
+    if estimator.alpha != "auto" and estimator._uses_submodel_alpha(
+        data, estimands, fits_outcome=fits_outcome
+    ):
+        keyed["submodel_alpha"] = _submodel_alpha(estimator.alpha)
     key = SupportKey(
         kind="point",
         engine=engine,
@@ -3312,6 +3314,15 @@ def longitudinal_key(
                     ("fluctuation", estimator.fluctuation),
                 )
                 if engine == ("riesz_tmle",)
+                else ()
+            ),
+            # A number for the logistic outcome bound changes every targeting solve, and no
+            # study row was measured at one. The estimators without a fluctuation ignore it.
+            *(
+                (("submodel_alpha", _submodel_alpha(estimator.alpha)),)
+                if getattr(estimator, "_estimator", "tmle") == "tmle"
+                and getattr(estimator, "alpha", "auto") != "auto"
+                and getattr(estimator, "fluctuation", "logistic") == "logistic"
                 else ()
             ),
         ),
@@ -4851,6 +4862,15 @@ SCORE_ALTERNATIVE: Final[str] = (
     "and the positivity diagnostics."
 )
 
+#: The opening of the text of the outcome-floor condition, which identifies it.
+FLOOR_OPENING: Final[str] = "Few events support the predictions near the edge of the outcome range"
+
+#: The advice the outcome-floor condition gives.
+FLOOR_ALTERNATIVE: Final[str] = (
+    "Collapse rare groups, or use a sample with more events, and read "
+    "result.diagnostics.score_equations()."
+)
+
 #: Score-check row kinds that are not an unsolved equation: a software-defect identity, and
 #: a diagnostic that cannot fail.
 _NOT_AN_EQUATION: Final[frozenset[str]] = frozenset({"identity", "diagnostic"})
@@ -5043,6 +5063,60 @@ def with_score_condition(classification: Classification, reason: str | None) -> 
         kept = (
             *kept,
             Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=SCORE_ALTERNATIVE),
+        )
+    return replace(classification, conditions=kept)
+
+
+def floor_reason(check: Any) -> str | None:
+    """The sentence of a fit whose clipped predictions rest on few events, if any do.
+
+    Parameters
+    ----------
+    check : ScoreCheck or LongitudinalScoreDiagnostics
+        The fit's score report.  Its rows hold each solve's outcome floor.
+
+    Returns
+    -------
+    str or None
+        The sentence, or ``None`` when no floor has too few events
+        (:attr:`~cleverly.utils.bounds.OutcomeFloor.few_events`).
+    """
+    floors = [getattr(row, "outcome_floor", None) for row in check.rows]
+    if not any(floor is not None and floor.few_events for floor in floors):
+        return None
+    return (
+        f"{FLOOR_OPENING}. A group has initial predictions within 0.0005 of an end of the "
+        "outcome range, and fewer than 10 effective events or effective residuals. No study "
+        "covers the outcome floor there"
+    )
+
+
+def _is_floor_condition(condition: Refusal) -> bool:
+    return condition.condition.startswith(FLOOR_OPENING)
+
+
+def with_floor_condition(classification: Classification, reason: str | None) -> Classification:
+    """``classification`` with its outcome-floor condition replaced by one for ``reason``.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    reason : str or None
+        The sentence of :func:`floor_reason`, or ``None`` to remove the condition.
+
+    Returns
+    -------
+    Classification
+        The classification. A fit with no matched row gains no condition.
+    """
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not _is_floor_condition(c))
+    if reason is not None and classification.row is not None:
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=FLOOR_ALTERNATIVE),
         )
     return replace(classification, conditions=kept)
 

@@ -95,7 +95,7 @@ realized residual bounds coverage, so every other row reports ``nan`` there.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -112,6 +112,7 @@ from ..fluctuation._score import (
     rule_failure_line,
 )
 from ..inference.influence import ParameterEstimate, spread_name
+from ..utils.bounds import OutcomeFloor
 from ..utils.frames import emit_frame
 from ..utils.records import sentinel_equality
 from ..utils.text import format_negligible
@@ -236,6 +237,9 @@ class ScoreCheckRow:
         doubly-robust fit, a fit with several draws, an incremental tilt, a working-model
         coefficient, and a shift, policy, regime or ratio row (``_rule_bound_se`` gives each
         reason).
+    outcome_floor : OutcomeFloor or None
+        The interval the outcome predictions started in, on the ``[0, 1]`` scale. It also
+        holds the smallest effective number of events and the share of scored rows it moved.
     """
 
     name: str
@@ -266,6 +270,9 @@ class ScoreCheckRow:
     residual_se: float = float("nan")
     coverage_floor: float = float("nan")
     rule_bound_se: float = float("nan")
+    #: The interval the outcome predictions started in, and the counts it was resolved from.
+    #: ``None`` on a row that is not an outcome equation, or whose fit clips nothing.
+    outcome_floor: OutcomeFloor | None = None
 
     @property
     def reduction(self) -> float:
@@ -280,6 +287,34 @@ class ScoreCheckRow:
         if self.threshold <= 0:
             return float("nan")
         return abs(self.score) / self.threshold
+
+
+def floor_columns(rows: Sequence[Any]) -> dict[str, list[float]]:
+    """The four columns of a score report that describe each row's outcome floor.
+
+    Parameters
+    ----------
+    rows : sequence
+        Rows with an ``outcome_floor``.
+
+    Returns
+    -------
+    dict of str to list of float
+        ``outcome_lower`` and ``outcome_upper``, the interval on the ``[0, 1]`` scale;
+        ``effective_events``, the smallest effective number of events of a group; and
+        ``share_floored``, the share of scored rows whose initial prediction it moved.
+        ``nan`` on a row without a floor.
+    """
+    names = {
+        "outcome_lower": "lower",
+        "outcome_upper": "upper",
+        "effective_events": "events",
+        "share_floored": "moved",
+    }
+    return {
+        column: [float(getattr(row.outcome_floor, name, float("nan"))) for row in rows]
+        for column, name in names.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -444,6 +479,7 @@ class ScoreCheck:
             "passed": [row.passed for row in self.rows],
             "n_iter": [row.n_iter for row in self.rows],
             "method": [row.method for row in self.rows],
+            **floor_columns(self.rows),
         }
         if self.declared:
             # Only a fit under a declared rule has these columns, so an ordinary fit's frame
@@ -689,6 +725,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
                         if fluctuation.folds
                         else None
                     ),
+                    outcome_floor=fluctuation.outcome_floor,
                 )
             )
             # A group whose parameter is defined through the mechanism solves *two*

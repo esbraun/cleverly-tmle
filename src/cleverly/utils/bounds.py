@@ -17,6 +17,7 @@ import numpy as np
 
 from .._typing import BoolArray, CumulativeGBounds, FloatArray, GBounds
 from ..exceptions import DataError, MethodConfigurationError, RefusalReason
+from .records import sentinel_equality
 
 __all__ = [
     "CUMULATIVE_BOUND_CAP",
@@ -103,6 +104,7 @@ OUTCOME_FLOOR_CAP: float = 1.0 - 0.9995
 FEW_EVENTS: float = 10.0
 
 
+@sentinel_equality
 @dataclass(frozen=True)
 class OutcomeFloor:
     """The interval that logistic targeting keeps the outcome predictions in.

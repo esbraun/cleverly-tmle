@@ -202,6 +202,7 @@ from .._inference_status import (
     FEW_CLUSTER_THRESHOLD,
     NO_CONSTANT_ARM_BANDS,
     OUT_OF_RANGE_STATUS,
+    SEPARATED_SCORE_STATUS,
 )
 from .._support import UNCLASSIFIED, Support
 from .._typing import BoolArray, FloatArray, IntArray
@@ -1364,7 +1365,7 @@ def _t_bands(
 def constant_arm_members(
     estimates: Mapping[str, ParameterEstimate] | Sequence[tuple[str, ParameterEstimate]],
 ) -> tuple[str, ...]:
-    """The members of a band's family whose status is ``"constant_arm_cell_plugin"``.
+    """The members of a band's family that hold a constant arm cell or a separated score.
 
     Such an estimate reads a treatment arm whose observed outcomes in its stratum take a single
     value, so its standard error leaves that arm's variance out and no band covers it.  A band
@@ -1383,7 +1384,9 @@ def constant_arm_members(
     """
     pairs = estimates.items() if isinstance(estimates, Mapping) else estimates
     return tuple(
-        name for name, estimate in pairs if str(estimate.inference) == CONSTANT_ARM_CELL_STATUS
+        name
+        for name, estimate in pairs
+        if str(estimate.inference) in (CONSTANT_ARM_CELL_STATUS, SEPARATED_SCORE_STATUS)
     )
 
 

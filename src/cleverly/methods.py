@@ -774,10 +774,12 @@ def _check_targeting_bounds(targeting: Targeting) -> None:
     (a point propensity bound below one half) stay with that engine.
     """
     alpha = targeting.submodel_alpha
-    if isinstance(alpha, bool) or not (isinstance(alpha, Real) and 0.5 < alpha < 1.0):
+    if alpha != "auto" and (
+        isinstance(alpha, bool) or not (isinstance(alpha, Real) and 0.5 < alpha < 1.0)
+    ):
         raise MethodConfigurationError(
-            f"submodel_alpha must lie in (0.5, 1); got {alpha!r}. It bounds predicted "
-            "probabilities into [1 - submodel_alpha, submodel_alpha].",
+            f"submodel_alpha must be 'auto' or lie in (0.5, 1); got {alpha!r}. A number bounds "
+            "predicted probabilities into [1 - submodel_alpha, submodel_alpha].",
             reason=RefusalReason.INVALID_DECLARATION,
         )
     spec = targeting.g_bounds
@@ -837,11 +839,13 @@ class Targeting:
         a proportion, for which ``q_bounds=(0.0, 1.0)`` states a fact about the law.
     nuisance_bound : float, default=0.01
         Lower bound used by auxiliary nuisance regressions.
-    submodel_alpha : float, default=0.9995
-        Upper bound on logistic outcome predictions, with lower bound
-        ``1 - submodel_alpha``. Linear updates ignore it. Point-treatment
-        support requires the exact bound studied for the procedure, 0.9995
-        for ordinary logistic TMLE and 0.995 for derivative C-TMLE.
+    submodel_alpha : float or "auto", default="auto"
+        Bound on the logistic outcome predictions that targeting starts from. ``"auto"``
+        resolves one interval per solve from the outcome: at most 0.0005 from either end of
+        the outcome range, and closer when events are rare or outcomes fill a small part of
+        ``q_bounds``. A number in (0.5, 1) gives the fixed interval
+        ``[1 - submodel_alpha, submodel_alpha]``, applied after every step. No study covers a
+        number, so such a fit reads experimental. Linear updates ignore the setting.
         ``g_bounds`` limits treatment probabilities separately. ``Inference.alpha``
         sets the significance level.
     target_weights : bool, default=False
@@ -963,7 +967,7 @@ class Targeting:
     g_bounds: GBounds = "auto"
     q_bounds: tuple[float, float] | None = None
     nuisance_bound: float = 0.01
-    submodel_alpha: float = 0.9995
+    submodel_alpha: float | str = "auto"
     target_weights: bool = False
     step_size: float = 1e-3
     max_iter: int = 20
@@ -1087,7 +1091,7 @@ class Inference:
 
     >>> from cleverly import Targeting
     >>> Targeting().submodel_alpha
-    0.9995
+    'auto'
     """
 
     #: Significance level of the reported intervals, and what the ``alpha=`` shortcut sets.
@@ -3949,9 +3953,9 @@ class RieszTargeting:
         same score equation and is the shipped LTMLE update.
     kind : {"logistic", "linear"}, default="logistic"
         The fluctuation's link on the outcome's bounded scale.
-    submodel_alpha : float, default=0.9995
-        The bound that keeps the logistic submodel's predictions inside
-        ``[1 - submodel_alpha, submodel_alpha]``, named as on :class:`Targeting`.
+    submodel_alpha : float or "auto", default="auto"
+        The bound on the logistic submodel's predictions, as on :class:`Targeting`.
+        ``"auto"`` resolves one interval per stage group from its own outcome.
     max_iter : int, default=20
         The most Newton steps of each stage group's solve.
     tol : float, default=1e-10
@@ -3975,7 +3979,7 @@ class RieszTargeting:
 
     submodel: Literal["covariate", "weighted"] = "covariate"
     kind: Literal["logistic", "linear"] = "logistic"
-    submodel_alpha: float = 0.9995
+    submodel_alpha: float | str = "auto"
     max_iter: int = 20
     tol: float = 1e-10
     q_bounds: tuple[float, float] | None = None
@@ -3989,9 +3993,9 @@ class RieszTargeting:
             raise MethodConfigurationError(
                 f"fluctuation kind must be 'logistic' or 'linear'; got {self.kind!r}"
             )
-        if not 0.5 < float(self.submodel_alpha) < 1.0:
+        if self.submodel_alpha != "auto" and not 0.5 < float(self.submodel_alpha) < 1.0:
             raise MethodConfigurationError(
-                f"submodel_alpha must lie inside (0.5, 1); got {self.submodel_alpha!r}"
+                f"submodel_alpha must be 'auto' or lie inside (0.5, 1); got {self.submodel_alpha!r}"
             )
         if (
             isinstance(self.max_iter, bool)

@@ -323,6 +323,8 @@ class FoldFluctuation:
         :attr:`Fluctuation.best_iterate`; ``None`` under ``iterate="last"``.
     outcome_floor : OutcomeFloor or None
         The interval this fold's predictions were clipped into, resolved from its own rows.
+    rooted : bool
+        As :attr:`Fluctuation.rooted`.
 
     Attributes
     ----------
@@ -351,6 +353,7 @@ class FoldFluctuation:
     #: The index of the reported iterate under ``iterate="best"``.
     best_iterate: int | None = None
     outcome_floor: OutcomeFloor | None = None
+    rooted: bool = True
 
     @property
     def n(self) -> int:
@@ -480,6 +483,10 @@ class Fluctuation:
         (:class:`~cleverly.utils.bounds.OutcomeFloor`).  A solve that continues from a
         targeted fit keeps the pair its first call resolved.  ``None`` for the linear
         fluctuation.
+    rooted : bool
+        ``False`` when the score equation has no finite solution
+        (:func:`~cleverly.fluctuation._score.finite_root`), so the fit ran to the boundary.
+        A fold-targeted fit records it on each fold.
     variance_mechanism : object or None
         The calibrated variance propensity this group's curve and arm counts read
         (:class:`~cleverly.estimators._propensity_calibration.VarianceMechanism`), or ``None``
@@ -558,6 +565,9 @@ class Fluctuation:
     #: The interval the outcome predictions were clipped into, and the counts it was resolved
     #: from.  ``None`` for the linear fluctuation, which clips nothing.
     outcome_floor: OutcomeFloor | None = None
+    #: Whether the score equation has a finite solution.  A floor that clips after every step
+    #: is not checked, because the score it leaves open says the same.
+    rooted: bool = True
     #: The calibrated variance propensity this group's curve and arm counts read
     #: (:class:`~cleverly.estimators._propensity_calibration.VarianceMechanism`, X151-F18), or
     #: ``None`` when they read the fitted mechanism. Targeting never reads it. Carried here so
@@ -831,6 +841,7 @@ def solve_fluctuation(
         epsilon_std_error=detail.epsilon_std_error,
         loglik=detail.loglik,
         outcome_floor=floor,
+        rooted=rooted,
         absolute_score_weights=absolute_score_weights(scoring_submodel.observed, w, mask),
     )
 
@@ -1013,6 +1024,7 @@ def _solve_fluctuation_ruled(
         epsilon_std_error=detail.epsilon_std_error,
         loglik=detail.loglik,
         outcome_floor=floor,
+        rooted=rooted,
         absolute_score_weights=absolute_score_weights(submodel.observed, w, mask),
         stopping=stopping,
         thresholds=thresholds,
@@ -1365,6 +1377,7 @@ def _solve_fluctuation_bounded(
         epsilon_std_error=detail.epsilon_std_error,
         loglik=detail.loglik,
         outcome_floor=floor,
+        rooted=rooted,
         absolute_score_weights=absolute_score_weights(submodel.observed, w, mask),
         stopping=stopping,
         thresholds=thresholds,

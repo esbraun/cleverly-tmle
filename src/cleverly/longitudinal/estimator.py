@@ -96,6 +96,7 @@ from .._inference_status import (
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     KIND_RANGES,
     PARAMETER_STATUSES,
+    SEPARATED_SCORE_STATUS,
     SPARSE_ARM_STATUS,
     TRIMMED_RATIO_STATUS,
     TRUNCATED_CUMULATIVE_STATUS,
@@ -140,6 +141,7 @@ from .._support import (
     classify_longitudinal_fit,
     combine_support,
     declares_targets,
+    floor_reason,
     kept_conditions,
     longitudinal_bound_reason,
     longitudinal_score_reason,
@@ -150,6 +152,7 @@ from .._support import (
     replay_support,
     support_for,
     under_width,
+    with_floor_condition,
     with_score_condition,
     with_width,
     without_width,
@@ -6525,10 +6528,11 @@ def _with_score_verdict(
     A fit with an unsolved score row in any draw (:func:`~cleverly._support._unsolved_row`:
     a relative score above the report's tolerance, or under a declared rule a rule ratio
     above one) reads experimental and names the unsolved nodes (X182-F10, the longitudinal
-    analogue of X150-F6). The label reads the score alone, not the row's ``passed``, which
-    also asks the node to have converged. One verdict over every draw labels the fit, as the
-    report reads every draw, so the median over draws carries it. Each draw's estimates and the
-    unprojected levels are stamped again from the new classification, so every record equals
+    analogue of X150-F6). So does a fit with few events behind the predictions near an end of
+    the outcome range (:func:`~cleverly._support.floor_reason`). The label reads the score
+    alone, not the row's ``passed``, which also asks the node to have converged. One verdict over
+    every draw labels the fit, as the report reads every draw, so the median over draws
+    carries it. Each draw's estimates and the unprojected levels are stamped again from the new classification, so every record equals
     what a later :func:`~cleverly._support.support_for` call builds, and the band, the
     bootstrap, the replicate variance and :func:`~cleverly._support.record_fit` read it. The
     report is the one ``diagnostics.score_equations()`` builds, so a fit whose report cannot
@@ -6565,10 +6569,9 @@ def _with_score_verdict(
     from ..validation.longitudinal import _fitted_scores
     from ..validation.score import DEFAULT_TOLERANCE
 
-    reason = longitudinal_score_reason(
-        _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
-    )
-    updated = with_score_condition(classification, reason)
+    check = _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
+    updated = with_floor_condition(classification, floor_reason(check))
+    updated = with_score_condition(updated, longitudinal_score_reason(check))
     if updated == classification:
         return classification, repeats, unprojected
 
@@ -6652,11 +6655,26 @@ def _parameter_status(
     Outside it, the parameter, and a contrast that reads it, take
     :data:`~cleverly._inference_status.CONSTANT_NODE_STATUS`.  A fit status that withholds
     inference already, such as ``"few_cluster_plugin"``, comes first in the table and so
-    stays.  This is the one fitted quantity a status reads.
+    stays.  A node whose targeting has no finite solution gives
+    :data:`~cleverly._inference_status.SEPARATED_SCORE_STATUS`.
     """
     if any(constant_nodes(fit) for fit in read) and not supplemented:
         return precedent_status((inference, CONSTANT_NODE_STATUS))
+    if any(_separated(fit) for fit in read):
+        return precedent_status((inference, SEPARATED_SCORE_STATUS))
     return inference
+
+
+def _separated(fit: RegimenFit) -> bool:
+    """Whether a node of ``fit`` was targeted by a score equation without a finite solution.
+
+    A constant node is excluded: its status and its supplement already describe it.
+    """
+    constant = set(constant_nodes(fit))
+    return any(
+        step.fluctuation is not None and not step.fluctuation.rooted and step.time not in constant
+        for step in fit.steps
+    )
 
 
 #: The most parameter names a constant-node warning lists.  A default day-level grid can flag
@@ -6972,6 +6990,8 @@ def _msm_estimates(
             floor=floor,
             below=below,
         )
+        if any(_separated(fit) for fit in msm_fit.fits):
+            inference = precedent_status((inference, SEPARATED_SCORE_STATUS))
         for column, term in enumerate(msm_fit.model.terms):
             # Composed forward, as every other name here is: a term may contain a
             # bracket, and a cause may contain the separator.
@@ -12263,9 +12283,11 @@ class LTMLE(_SequentialEstimator):
         The bounds that map a continuous outcome onto the ``[0, 1]`` scale of the
         recursion.  ``None`` widens the observed range by 10 % on each side.  Above one fold, a
         continuous outcome must declare them, and a binary outcome refuses them.
-    alpha : float
-        Predicted probabilities are bounded into ``[1 - alpha, alpha]`` before the logit
-        is taken, as for :class:`~cleverly.TMLE`.
+    alpha : float or "auto"
+        The bound on the predictions the targeting starts from, as for
+        :class:`~cleverly.TMLE`.  ``"auto"`` resolves one interval per node from the node's
+        outcome, or one per horizon on a hazard fit.  A number gives the fixed interval
+        ``[1 - alpha, alpha]``.
     alpha_sig : float
         Significance level for confidence intervals, as for :class:`~cleverly.TMLE`.
         The two ``alpha``\\ s mean what they mean there and not the other way round: this
@@ -12672,8 +12694,8 @@ class LTMLE(_SequentialEstimator):
             isinstance(self.alpha, numbers.Real) and 0.5 < float(self.alpha) < 1.0
         ):
             raise ValueError(
-                f"alpha must be 'auto' or lie in (0.5, 1); got {self.alpha!r}. Predicted probabilities "
-                "are bounded into [1 - alpha, alpha]; alpha_sig= is the significance "
+                f"alpha must be 'auto' or lie in (0.5, 1); got {self.alpha!r}. A number bounds "
+                "predicted probabilities into [1 - alpha, alpha]; alpha_sig= is the significance "
                 "level, and defaults to 0.05"
             )
         if self.max_iter < 1:

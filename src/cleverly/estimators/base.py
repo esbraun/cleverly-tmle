@@ -369,7 +369,7 @@ class TMLEConfig:
         return self.targeting_spec.targeting
 
     @property
-    def alpha(self) -> float:
+    def alpha(self) -> float | str:
         return self.targeting_spec.alpha
 
     @property

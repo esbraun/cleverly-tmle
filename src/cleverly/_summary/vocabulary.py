@@ -641,8 +641,7 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 SUBMODEL_ALPHA_NOTE: Final = (
-    "The validation studies do not cover this fit at the chosen logistic outcome bound "
-    "(submodel_alpha)."
+    "The validation studies cover the default logistic outcome bound only, submodel_alpha='auto'."
 )
 
 #: Why a bootstrap range is a diagnostic, by its source (``bootstrap_is_diagnostic``).
@@ -1500,7 +1499,7 @@ STEP_FAILURES: Final[Mapping[str, str]] = MappingProxyType(
         "nonfinite_step": "a step gave a value that is not finite",
         "line_search_exhausted": "no step size reduced the error",
         "singular_hessian": "the step's curvature matrix was singular",
-        "bounds_pinned": "most predictions sat at their bounds",
+        "bounds_pinned": "too many predictions sat at the ends of the outcome range",
         "separation_suspected": (
             "its step size grew without limit, the sign of treatment groups that the "
             "covariates separate almost perfectly"

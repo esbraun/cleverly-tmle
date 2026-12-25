@@ -105,9 +105,11 @@ from .._inference_status import (
     OUT_OF_RANGE_STATUS,
     PROPENSITY_CALIBRATION_MIN_TREATED,
     REPLICATE_DF_FLOOR,
+    SEPARATED_SCORE_STATUS,
     InferenceStatus,
     cluster_interval_floor,
     estimand_interval_floor,
+    precedent_status,
     supplies_inference,
 )
 from .._planned_fits import FitCounter, PlanBuilder, PlanItem, PlannedFits, point_shapes
@@ -131,6 +133,7 @@ from .._support import (
     classify_point_fit,
     density_learner_kind,
     experimental_for,
+    floor_reason,
     outcome_conditions,
     point_fit_floor_family,
     point_interval_floor,
@@ -140,6 +143,7 @@ from .._support import (
     resolved_policy_maps,
     score_reason,
     support_for,
+    with_floor_condition,
     with_rule_condition,
     with_score_condition,
     without_truncation,
@@ -1450,8 +1454,10 @@ def score_verdict_support(
     """``result`` and ``classification`` with the score condition of the fit's own check.
 
     A fit whose ``score_check()`` fails at the default tolerance reads experimental and names
-    the unsolved equations (X150-F6). A fit with a constant arm cell is left to its
-    ``constant_arm_cell_plugin`` status, which is the documented handling of that case. The
+    the unsolved equations (X150-F6). So does a fit whose predictions near an end of the
+    outcome range rest on few events (:func:`~cleverly._support.floor_reason`). The score of a
+    fit with a constant arm cell is left to its ``constant_arm_cell_plugin`` status, which is
+    the documented handling of that case. The
     estimates, the draws' projections and the fold-level reports are stamped again from the
     new classification, so every record equals what a later
     :func:`~cleverly._support.support_for` call builds. A check that refuses or fails to run
@@ -1469,19 +1475,24 @@ def score_verdict_support(
     tuple of TMLEResult and Classification or None
         Both, unchanged when the check passes.
     """
-    if classification is None or any(
-        estimate.inference == CONSTANT_ARM_CELL_STATUS for estimate in result.estimates.values()
-    ):
-        # A constant arm cell leaves its arm's equation unsolvable by construction, and its
-        # status already withholds the intervals that read the cell and keeps the others.
+    if classification is None:
         return result, classification
     try:
         from ..validation.score import score_check
 
-        reason = score_reason(score_check(result))
+        check = score_check(result)
+        few = floor_reason(check)
+        # A constant arm cell leaves its arm's equation unsolvable by construction, and its
+        # status already withholds the intervals that read the cell and keeps the others.
+        constant = any(
+            estimate.inference == CONSTANT_ARM_CELL_STATUS for estimate in result.estimates.values()
+        )
+        reason = None if constant else score_reason(check)
     except Exception:
         return result, classification
-    updated = with_score_condition(classification, reason)
+    updated = with_floor_condition(classification, few)
+    if not constant:
+        updated = with_score_condition(updated, reason)
     if updated == classification:
         return result, classification
     repeats = tuple(
@@ -10904,6 +10915,7 @@ class TMLE:
                     rule_ratio=fold_fluctuation.rule_ratio,
                     best_iterate=fold_fluctuation.best_iterate,
                     outcome_floor=fold_fluctuation.outcome_floor,
+                    rooted=fold_fluctuation.rooted,
                 )
             )
             masses.append(float(data.weights[test].sum()))
@@ -11240,8 +11252,11 @@ class TMLE:
         arm_reads: dict[float, frozenset[float]] | None = None
         # The withheld statuses read the arms of a binary outcome on the rows the estimate
         # reads; a fold-evaluated call (``cell_rows`` None) takes them from the whole-sample
-        # estimates instead (``_carry_cell_status``).
-        checks_cells = cell_rows is not None and data.family == "binomial"
+        # estimates instead (``_carry_cell_status``). A score equation without a finite
+        # solution asks the same question of a bounded continuous outcome.
+        checks_cells = cell_rows is not None and (
+            data.family == "binomial" or not fluctuation.rooted
+        )
         if checks_cells:
             keep = (np.asarray(weights) > 0.0) & np.asarray(observed, dtype=bool)
             arm_reads = _arms_read_by_code(
@@ -11334,12 +11349,41 @@ class TMLE:
                 # subsample; anything else failing is a bug and must not be swallowed.
                 if not (drop_undefined and target.undefined_when):
                     raise
+        if not fluctuation.rooted and not self._constant_cell_somewhere(data):
+            # No constant cell explains the missing solution, so no estimate of the group is
+            # known to be free of it.
+            out = {
+                name: replace(
+                    estimate,
+                    inference=precedent_status([estimate.inference, SEPARATED_SCORE_STATUS]),
+                )
+                for name, estimate in out.items()
+            }
         if data.family == "binomial":
             out = _with_arm_components(out, context, data.family)
         sink = READS_SINK.get()
         if sink is not None:
             sink.update(context.reads)
         return out
+
+    @staticmethod
+    def _constant_cell_somewhere(data: CausalData) -> bool:
+        """Whether an arm of the sample, or of one stratum, shows a single outcome value."""
+        if data.treatment_kind != "discrete":
+            return False
+        strata = np.zeros(data.n) if data.strata is None else np.asarray(data.strata)
+        return any(
+            bool(
+                constant_outcome_cells(
+                    data.outcome,
+                    data.treatment,
+                    strata == code,
+                    weights=data.weights,
+                    observed=data.observed,
+                )
+            )
+            for code in np.unique(strata)
+        )
 
     @staticmethod
     def _modifier_cells(

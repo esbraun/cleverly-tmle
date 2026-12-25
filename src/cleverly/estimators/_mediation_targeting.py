@@ -350,7 +350,7 @@ def _arm_floor(
     )
 
 
-def _mechanism_margin(alpha: float | str) -> OutcomeFloor:
+def mechanism_margin(alpha: float | str) -> OutcomeFloor:
     """The interval of ``g`` in the incremental loop, which no outcome bears on."""
     return OutcomeFloor.fixed(1.0 - OUTCOME_FLOOR_CAP if alpha == "auto" else float(alpha))
 
@@ -1005,7 +1005,7 @@ def target_incremental(
     u_floor = _arm_floor(alpha, initial_u[rows, a_obs], ubar[rows, a_obs], weights, treatment)
     floors = replace(floors, v=(u_floor,))
     state = _IncrementalState(
-        g=_shrunk_logit(view.g[:, 1], _mechanism_margin(alpha)),
+        g=_shrunk_logit(view.g[:, 1], mechanism_margin(alpha)),
         ubar=stacked(_shrunk_logit(ubar, u_floor)),
         q=stacked(q_start),
         b=stacked(b_start),

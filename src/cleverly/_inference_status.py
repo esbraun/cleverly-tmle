@@ -80,6 +80,7 @@ __all__ = [
     "REPLICATE_DF_FLOOR",
     "REPLICATE_REFIT_FLOOR_STATUS",
     "REPLICATE_REFIT_STATUS",
+    "SEPARATED_SCORE_STATUS",
     "SPARSE_ARM_STATUS",
     "SPARSE_ROWS_REASON",
     "STACKED_MEASURED_G_BOUNDS",
@@ -137,6 +138,7 @@ InferenceStatus = Literal[
     "sparse_arm_plugin",
     "working_model_projection",
     "constant_arm_cell_plugin",
+    "separated_score_plugin",
     "out_of_range_plugin",
     "riesz_fixed_dictionary_plugin",
     "riesz_score_unsolved",
@@ -2053,6 +2055,37 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             reopened_by="F41",
             alternative=NO_ALTERNATIVE,
         ),
+        "separated_score_plugin": StatusRecord(
+            plain_reason=(
+                "The targeting step has no solution on this sample: the treatment groups or "
+                "the working model separate the outcomes, as when a combination of groups shows "
+                "no events. No standard error or interval can be estimated. More data in that "
+                "combination, or a coarser question, is needed."
+            ),
+            reason=(
+                "An estimate reports no confidence interval, no p-value and no standard error "
+                "when the score equation of its targeting step has no finite solution, although "
+                "no treatment arm it reads holds a single outcome value (that case is "
+                "constant_arm_cell_plugin). The fitted probabilities of some rows then run to 0 "
+                "or 1, so the residuals of those rows are close to zero and the plug-in standard "
+                "error leaves their variance out. The check reads the existence of a solution "
+                "and not the size of the score, because the score itself goes to zero on the way "
+                "to the boundary. The plug-in standard error remains as a diagnostic under "
+                "plugin_std_error. F41 in docs/roadmap.md holds the route that reopens it."
+            ),
+            assessment_note=(
+                "the reported spread is a separation diagnostic: the targeting step has no "
+                "finite solution, so the spread leaves the variance of some rows out, and F41 in "
+                "the roadmap holds the route that reopens it"
+            ),
+            bootstrap_note=(
+                "a diagnostic; most resamples have the same separation, so the bootstrap spread "
+                "leaves the same variance out"
+            ),
+            diagnostic_noun="separated-score plug-in diagnostic",
+            reopened_by="F41",
+            alternative=NO_ALTERNATIVE,
+        ),
         "out_of_range_plugin": StatusRecord(
             plain_reason=(
                 "This estimate sits at the edge of the possible range (for example exactly 0% or "
@@ -2343,6 +2376,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         "replicate_refit_floor_plugin",
         "concentrated_psu_plugin",
         "constant_arm_cell_plugin",
+        "separated_score_plugin",
         "out_of_range_plugin",
         SPARSE_ARM_STATUS,
     }
@@ -2353,16 +2387,20 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
 #: status, set by the estimate's builder (:func:`~cleverly.inference.influence.bounded_status`).
 CONSTANT_ARM_CELL_STATUS: Final = "constant_arm_cell_plugin"
 
+#: The status of an estimate whose targeting step has no finite solution
+#: (:attr:`~cleverly.fluctuation.Fluctuation.rooted`), when no constant cell explains it.
+SEPARATED_SCORE_STATUS: Final = "separated_score_plugin"
+
 #: The status of an estimate with ``bounds`` whose value lies on or outside them, and of every
 #: contrast that reads one. A parameter status, set where the bounds are attached.
 OUT_OF_RANGE_STATUS: Final = "out_of_range_plugin"
 
 #: The parameter statuses whose plug-in interval and p-value are not reported even as
 #: diagnostics: ``plugin_interval`` is ``(nan, nan)`` and the plug-in p-value is ``nan``. A
-#: constant cell's plug-in standard error is near zero, so its interval and test would read as
-#: a near-certain statement, and an estimate on its bound has no range-logit interval.
+#: constant cell's or a separated fit's plug-in standard error is near zero, so its interval
+#: and test would read as a near-certain statement, and an estimate on its bound has no range-logit interval.
 UNREPORTED_INTERVAL_STATUSES: Final[frozenset[str]] = frozenset(
-    {CONSTANT_ARM_CELL_STATUS, OUT_OF_RANGE_STATUS}
+    {CONSTANT_ARM_CELL_STATUS, SEPARATED_SCORE_STATUS, OUT_OF_RANGE_STATUS}
 )
 
 

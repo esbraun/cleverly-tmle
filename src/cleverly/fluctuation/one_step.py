@@ -199,6 +199,7 @@ def solve_one_step(
         ),
         loglik=loglik,
         outcome_floor=floor,
+        rooted=rooted,
         absolute_score_weights=absolute_score_weights(scoring_h, w, mask),
     )
 
@@ -341,6 +342,7 @@ def _solve_one_step_ruled(
         ),
         loglik=loglik,
         outcome_floor=floor,
+        rooted=rooted,
         absolute_score_weights=absolute_score_weights(scoring_h, w, mask),
         stopping=stopping,
         thresholds=thresholds,
