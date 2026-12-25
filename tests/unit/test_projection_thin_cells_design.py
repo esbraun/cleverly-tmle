@@ -31,7 +31,7 @@ from tests.studies import projection_thin_cells_properties as properties
 from tests.studies import snmm_clustered_thin
 from tests.studies import snmm_near_floor as near
 from tests.studies.evidence import descriptions, replication
-from tests.studies.evidence.manifest import read_rows
+from tests.studies.evidence.manifest import read_row_columns
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.unit.test_snmm_near_floor_design import _pass_probability
 from tests.unit.test_study_provenance import _required_from
@@ -576,8 +576,15 @@ def test_every_gate_passes_on_calibrated_rows_and_fails_on_its_defect(
     assert _verdicts(_rows(packed, scale=wide))["coverage"] == {False}
 
 
-def test_the_gate_table_names_every_declared_gate_once() -> None:
-    rows = property_differential.synthetic_rows(properties)
+def _every_cell(monkeypatch: pytest.MonkeyPatch) -> pd.DataFrame:
+    """Synthetic rows of every declared cell, where the differential reads one pair in four."""
+    cells = tuple(f"{study.FAMILY}/{cell}" for cell in study.PROPERTY_CELLS[study.FAMILY])
+    monkeypatch.setattr(properties, "differential_cells", lambda: cells)
+    return property_differential.synthetic_rows(properties)
+
+
+def test_the_gate_table_names_every_declared_gate_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = _every_cell(monkeypatch)
     table = study.gate_table(rows)
     assert not table.duplicated(["gate", "cell"]).any()
     thin = sum(len(cell.gated) for cell in study.CELLS.values() if cell.kind == "thin")
@@ -599,8 +606,8 @@ def test_the_gate_table_names_every_declared_gate_once() -> None:
     assert summary.loc[summary["role"] == "diagnostic", "passed"].all()
 
 
-def test_the_attempt_and_count_tables_read_the_rows() -> None:
-    rows = property_differential.synthetic_rows(properties)
+def test_the_attempt_and_count_tables_read_the_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = _every_cell(monkeypatch)
     hit = rows["cell"].str.startswith("labelled_rows__")
     rows.loc[hit, "fit_attempts"] = 2
     rows.loc[hit, "lost_separation"] = 1
@@ -646,7 +653,7 @@ def test_the_published_descriptions_state_the_declared_gates() -> None:
 
 
 def _committed(columns: tuple[str, ...]) -> pd.DataFrame:
-    return read_rows(study.STUDY.artifact("property-replicates.parquet"), columns=list(columns))
+    return read_row_columns(study.STUDY.artifact("property-replicates.parquet"), columns)
 
 
 def test_every_committed_truth_is_the_laws_own() -> None:
@@ -659,15 +666,21 @@ def test_every_committed_truth_is_the_laws_own() -> None:
 
 
 def test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute() -> None:
-    side = [name for name in properties.SIDE_COLUMNS if name != "width"]
-    rows = _committed(("cell", "replicate", "covered", "rejected", *side))
-    counts = rows.groupby("cell")["replicate"].agg(["size", "nunique"])
+    counts = _committed(("cell", "replicate")).groupby("cell")["replicate"].agg(["size", "nunique"])
+    assert set(counts.index) == set(study.PROPERTY_CELLS[study.FAMILY])
     for name, row in counts.iterrows():
         cell, target, _ = study.split_name(str(name))
         assert row["size"] == row["nunique"] == cell.replicates(target), name
-    for table, file in (
-        (study.attempt_table(rows), study.ATTEMPTS_FILE),
-        (study.count_table(rows), study.COUNTS_FILE),
+    # Each table reads its own columns, so that the 9.6 million rows are never held whole.
+    lost = tuple(name for name in properties.SIDE_COLUMNS if name.startswith("lost_"))
+    reads = ("covered", "rejected", "pvalue", "reference_df", "units", "deciding_rows", "followers")
+    for build, columns, file in (
+        (study.attempt_table, ("fit_attempts", *lost), study.ATTEMPTS_FILE),
+        (study.count_table, reads, study.COUNTS_FILE),
     ):
+        rows = _committed(("cell", *columns))
+        table = build(
+            rows.astype({name: "int32" for name in columns if rows[name].dtype == "int64"})
+        )
         committed = pd.read_csv(study.STUDY.artifact(file))
         pd.testing.assert_frame_equal(table, committed, check_dtype=False)

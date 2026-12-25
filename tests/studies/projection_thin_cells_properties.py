@@ -178,9 +178,9 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
         The property rows, with :data:`SIDE_COLUMNS`.
     """
     rows = _rows(payloads(budget), n_jobs)
-    differing = set(rows["cell"].unique()) ^ set(study.PROPERTY_CELLS[study.FAMILY])
-    if differing:
-        raise RuntimeError(f"cells {sorted(differing)} differ from the declaration")
+    undeclared = set(rows["cell"].unique()) - set(study.PROPERTY_CELLS[study.FAMILY])
+    if undeclared:
+        raise RuntimeError(f"cells {sorted(undeclared)} are not declared")
     return rows
 
 
