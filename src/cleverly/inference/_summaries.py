@@ -562,7 +562,9 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         (vocabulary.INTERVAL_LEVEL, f"{summary.level * 100:g}%"),
     ]
     if diagnostic:
-        if summary.below_floor:
+        if summary.withheld:
+            reason = "withheld"
+        elif summary.below_floor:
             reason = "below_floor"
         elif summary.boundary_node:
             reason = "boundary_node"

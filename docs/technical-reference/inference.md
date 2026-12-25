@@ -795,7 +795,10 @@ dropped, which costs at most 0.5% of the standard error. The other coefficients 
 their intervals.
 
 An arm or regimen without a row among the rows that hold a feature leaves a cell empty. Nothing then
-shows how far the fitted mean of that cell is from the truth. A working model has an equation for
+shows how far the fitted mean of that cell is from the truth. That error is a bias, and it does not
+shrink as the sample grows, so no small share of it is let through: an estimate that reads such a
+cell at all is withheld. With a centred modifier the intercept reads every cell, and one empty cell
+withholds it. The curve at a level that both arms hold keeps its interval. A working model has an equation for
 each arm, so a direction that only the empty cell informs has no row, and the estimates that read it
 are withheld.
 
@@ -825,10 +828,16 @@ under a logit link has no finite solution ([references](../references.md)). Sile
 that no direction separates pull against each other, and count as any other cell. This holds for a
 continuous modifier too, where each row is a cell.
 
-An estimate with more than 1% of its variance, at equal cell variances, in directions that only
-separated or lone silent cells read is withheld under the same status. The rule does not depend on the
-link of the working model: under the identity link the coefficient is finite, but the residuals of
-those cells still show no variance. A point fit withholds the case of a saturated model as
+An outcome with more than two values, such as a count or a proportion, has a third case. It concerns
+the silent cells whose value is an end of the link's range: 0 under a log link, 0 or 1 under a logit
+link. When one direction moves the means of such cells towards that end and no other mean, no finite
+coefficient fits them.
+
+An estimate that reads a direction which only separated or lone silent cells set is withheld under the
+same status. For an outcome with two values the rule does not depend on the link of the working model.
+Under the identity link the coefficient is finite, but the fluctuation that targets the means is
+logistic under every link, so the residuals of those cells still show no variance. An `SDR` fit has no
+fluctuation, and its residuals there show too little. A point fit withholds the case of a saturated model as
 [`constant_arm_cell_plugin`](#inference-status).
 
 `estimate.reference_df` holds the degrees of freedom of a clustered estimate and
@@ -934,6 +943,10 @@ $$
   lognormal row weights of log standard deviation 0.5 and 1 and thin terms, and 4.1% and 2.2% with
   cluster-level weights of the same spreads, dense terms and 60 clusters. The chi-square test
   rejects 19% and 21% on those clustered designs.
+- **Blocks.** The reference removes one fitted total. A fit with `strata=` or fold targeting removes
+  one for each stratum or fold. With about two rows of a level in each block, the test can then
+  reject up to 10% at 0.05 under the working law. In simulated fits with 8 to 40 rows a level it
+  rejected 2% to 4%.
 - **A stopping rule.** The test reads $\max(0, T-m)^2$, with $m$ the margin of
   [stopping rules](point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate).
 

@@ -353,3 +353,14 @@ def test_a_singular_working_variance_is_refused(thin_design: Design) -> None:
     repeated = np.array([[0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0]])
     with pytest.raises(np.linalg.LinAlgError):
         joint_p_value(5.0, thin_design.record, repeated)
+
+
+def test_a_dead_coefficient_does_not_refuse_the_term_that_loads_on_it() -> None:
+    factors = np.random.default_rng(0).normal(size=(60, 1, 3))
+    factors[:, :, 2] = 0.0
+    units = UnitVariances(60, 3, 1)
+    units.add_factors(np.arange(60), factors, units.next_piece(1))
+    design = DecidingDesign(units, units)
+    plain = joint_p_value(8.0, design, np.eye(3)[:2]).value
+    loaded = np.array([[1.0, 0.0, 1e7], [0.0, 1.0, 0.0]])
+    assert joint_p_value(8.0, design, loaded).value == pytest.approx(plain, rel=1e-6)

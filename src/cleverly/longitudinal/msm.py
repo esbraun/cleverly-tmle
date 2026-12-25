@@ -1292,7 +1292,8 @@ def read_constant_cells(
         One fit per cell of ``model``, in cell order.
     """
     weights = model.weights * np.asarray(data.weights, dtype=float)[:, None]
-    return constant_cells(model.design, weights, *cell_outcomes(data, fits))
+    limits = {"log": (0.0,), "logit": (0.0, 1.0)}.get(str(model.link), ())
+    return constant_cells(model.design, weights, *cell_outcomes(data, fits), limits)
 
 
 def _cell_fit(

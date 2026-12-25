@@ -1369,12 +1369,16 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
     status and support record, the precedent of the draws, so its draws carry one record
     and :func:`median_derived` can combine them.
     """
+    before = status_before(draw, reported.inference)
+    if reported.inference == FEW_DECIDING_UNITS_STATUS and before and reported.design_status:
+        # The sparse-arm label reaches the report after the median, and not the draws.
+        before = precedent_status([before, reported.design_status])
     if draw.inference == reported.inference:
-        return draw
+        return draw if before == draw.design_status else replace(draw, design_status=before)
     return replace(
         draw,
         inference=reported.inference,
-        design_status=status_before(draw, reported.inference),
+        design_status=before,
         reference_df=draw.reference_df if supplies_inference(reported.inference) else None,
         deciding_df=draw.deciding_df if supplies_inference(reported.inference) else None,
         support=reported.support,
@@ -2301,10 +2305,13 @@ def derived_bootstrap(
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
     unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
+    withheld = derived is not None and not derived.supplies_inference
     return replace(
         summary,
         n_failed_refits=bootstrap.n_failed,
-        diagnostic=any(item.diagnostic for item in kept),
+        # An input's own withheld interval does not decide the derived estimate's.
+        diagnostic=withheld or any(item.diagnostic and not item.withheld for item in kept),
+        withheld=withheld,
         boundary_node=any(item.boundary_node for item in kept),
         below_floor=any(item.below_floor for item in kept) or unmeasured,
         cluster_floor=(
@@ -2625,7 +2632,8 @@ def attach_bootstrap(
             support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
         return replace(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
-            diagnostic=diagnostic or estimate.node is not None,
+            diagnostic=diagnostic or estimate.node is not None or not estimate.supplies_inference,
+            withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None,
             below_floor=below_floor or unmeasured,
             cluster_floor=(

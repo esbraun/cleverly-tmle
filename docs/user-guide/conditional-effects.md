@@ -135,11 +135,14 @@ A coefficient, or a point on the curve, rests on the rows that share its modifie
 of 2,000 patients live in a shelter. The effect for that group rests on those 6, however large the
 study is, so its interval is wider and uses a t distribution sized for them.
 
-Below about 24 such
-rows with cross-fitting, or 40 without it, the estimate is labelled `experimental`. Below 3 it has
-no interval, and the other groups keep theirs. The band over a grid is left out when a grid point
-rests on few rows. You can merge the rare group with a similar one, or drop that term from the
-basis. [How the rows are
+Below about 24 such rows with cross-fitting, or 40 without it, the estimate is labelled
+`experimental`. Below 3 it has no interval, and the other groups keep theirs. The band over a grid is
+left out when a grid point rests on few rows.
+
+If everyone in a group got the same treatment, no data show the effect there. The coefficients and
+points that read that group then have no interval, however large the group is.
+
+You can merge the rare group with a similar one, or drop that term from the basis. [How the rows are
 counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient) gives the rule.
 
 ## Check the curve

@@ -284,6 +284,35 @@ def test_an_empty_cell_of_a_saturated_projection_withholds_what_reads_it(
         result.heterogeneity_test()
 
 
+def test_a_small_loading_on_an_empty_cell_withholds_the_coefficient() -> None:
+    """Centring puts 0.3% of the intercept's variance on the level, and all of its bias."""
+    frame = draw(tuple(range(20)), treated=1)
+    share = float(frame["V"].mean())
+    result = fit(frame.assign(U=frame["V"] - share), ("U",))
+    for name in (ONE, "cate_projection[U]"):
+        assert result.estimates[name].inference == "few_deciding_units_plugin"
+    read = result.effect_curve().model.references({"U": [-share, 1.0 - share]})
+    assert read.withheld.tolist() == [False, True]
+
+
+@pytest.mark.parametrize("coding", ["quadratic", "indicators"])
+@pytest.mark.parametrize("treated", [None, 1])
+def test_the_joint_test_does_not_rebuild_an_empty_cell(coding: str, treated: int | None) -> None:
+    """On levels 0, 1 and 10 each quadratic slope loads less than 1% on the third level."""
+    frame = draw(tuple(range(40)), treated=treated).drop(columns="V")
+    level = np.r_[np.full(40, 10.0), np.arange(ROWS - 40) // 2 % 2]
+    if coding == "quadratic":
+        frame["D"], frame["E"] = level, level**2
+    else:
+        frame["D"], frame["E"] = (level == 1.0).astype(float), (level == 10.0).astype(float)
+    result = fit(frame, ("D", "E"))
+    if treated is None:
+        assert 0.0 <= result.heterogeneity_test().p_value <= 1.0
+        return
+    with pytest.raises(CapabilityError):
+        result.heterogeneity_test()
+
+
 def test_a_cell_that_one_stratum_leaves_empty_withholds_the_marginal_coefficient() -> None:
     """Each stratum solves its own equations, and the marginal slope averages the two."""
     frame = draw(tuple(range(60)))
@@ -389,17 +418,35 @@ def test_a_contrast_stays_when_some_draws_alone_withhold_its_inputs(held: str) -
     assert "few_deciding_units_plugin" not in {item.design_status for item in one.values()}
 
 
+@pytest.mark.parametrize("repeats", [1, 3])
 @pytest.mark.parametrize("arm", [30.0, 300.0])
-def test_a_contrast_of_withheld_coefficients_reads_the_arm_label_of_the_fit(arm: float) -> None:
+def test_a_contrast_of_withheld_coefficients_reads_the_arm_label_of_the_fit(
+    arm: float, repeats: int
+) -> None:
     frame = draw((9,))
     frame["U"] = 1.0 - 2.0 * frame["V"]
-    result = fit(frame, ("U", "X"))
+    result = fit(frame, ("U", "X"), repeats=repeats)
     names = [ONE, "cate_projection[U]"]
     labelled = label_sparse_arms(result.estimates, result.estimates, arm, 160.0, None, what="rows")
     assert all(not labelled[name].supplies_inference for name in names)
     dense = replace(result, estimates=labelled).contrast(lambda t: t[0] + t[1], names)
     assert dense.inference == labelled[X].inference
     assert dense.inference == ("sparse_arm_plugin" if arm < 160.0 else "influence_curve")
+
+
+def test_the_bootstrap_of_a_withheld_coefficient_is_a_diagnostic_on_its_own() -> None:
+    frame = draw((9,))
+    frame["U"] = 1.0 - 2.0 * frame["V"]
+    result = fit(frame, ("U", "X"), n_bootstrap=20)
+    names = [ONE, "cate_projection[U]"]
+    for name, estimate in result.estimates.items():
+        held = name in names
+        assert estimate.supplies_inference is not held
+        assert (estimate.bootstrap.diagnostic, estimate.bootstrap.withheld) == (held, held)
+        assert ("the fit withholds that interval" in str(estimate.bootstrap.summary())) is held
+    # The dense level's own effect does not take over the flag of its two withheld inputs.
+    dense = result.contrast(lambda t: t[0] + t[1], names)
+    assert dense.supplies_inference and not dense.bootstrap.diagnostic
 
 
 def test_the_empty_cell_check_needs_a_saturated_basis() -> None:

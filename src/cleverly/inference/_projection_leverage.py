@@ -91,6 +91,10 @@ ZERO_VARIANCE = 1e-10
 #: show.  Such an estimate is shown without them, which costs at most 0.5% of its standard error.
 UNESTIMABLE_SHARE = 0.01
 
+#: The squared relative loading on an unread direction above which it is not rounding error.  Such
+#: a direction leaves out a bias and not a variance, so :data:`UNESTIMABLE_SHARE` does not apply.
+UNREAD_LOADING = 1e-10
+
 #: An array over the rows, or a function that builds it for a block of row numbers.
 RowArray = FloatArray | Callable[[IntArray], FloatArray]
 
@@ -474,8 +478,9 @@ class DecidingDesign:
         """The share of each combination's variance that its data cannot show.
 
         It is the working variance in directions that one unit alone sets, whose fitted score is 0
-        there whatever its outcome is.  Where no row sets a direction at all, it is the share of
-        the combination that reads the direction.
+        there whatever its outcome is.  It is 1 for a combination that reads a direction which no
+        informative row sets (:attr:`unread`): the error there is a bias of unknown size, and a
+        share of the variance does not bound it.
         """
         a = np.atleast_2d(np.asarray(coefficients, dtype=float))
         out = np.zeros(a.shape[0])
@@ -487,7 +492,8 @@ class DecidingDesign:
         for part, whole in self.unread:
             read = np.einsum("mp,pq,mq->m", a, part, a)
             total = np.einsum("mp,pq,mq->m", a, whole, a)
-            out = np.maximum(out, read / np.where(total > 0.0, total, 1.0))
+            # No outcome informs the direction, so its error has no bound and any loading counts.
+            out = np.where(read > UNREAD_LOADING * total, 1.0, out)
         return np.asarray(out, dtype=float)
 
 
@@ -1330,7 +1336,11 @@ _SCREEN_ROWS = 512
 
 
 def constant_cells(
-    design: FloatArray, weights: FloatArray, observed: BoolArray, values: FloatArray
+    design: FloatArray,
+    weights: FloatArray,
+    observed: BoolArray,
+    values: FloatArray,
+    limits: tuple[float, ...] = (),
 ) -> tuple[tuple[FloatArray, FloatArray], ...]:
     r"""What a combination of a working model's coefficients reads from silent cells alone.
 
@@ -1342,7 +1352,9 @@ def constant_cells(
     * no other cell reads some direction that it reads, so the model fits its mean exactly, or
     * the outcome has two values, and one direction moves the means of a set of silent cells
       towards their own value and no other mean.  The set is separated, and a coefficient under a
-      logit link then has no finite solution (Albert and Anderson 1984).
+      logit link then has no finite solution (Albert and Anderson 1984), or
+    * the outcome has more values, and the same holds for the silent cells whose value is an end
+      of the link's range, such as cells of zeros under a log link.
 
     Silent cells at both values that no direction separates pull against each other.  Their
     residuals stay, so they count as any other cell.
@@ -1364,6 +1376,8 @@ def constant_cells(
         ``(n, C)`` booleans, the rows whose outcome the cell observed.
     values : ndarray
         The ``(n, C)`` outcomes, read where ``observed``.
+    limits : tuple of float, default=()
+        The finite ends of the range of the model's link: 0 for the log, 0 and 1 for the logit.
 
     Returns
     -------
@@ -1376,9 +1390,9 @@ def constant_cells(
     # a part that shows none ends the search.
     if rows.size > _SCREEN_ROWS:
         part = rows[np.linspace(0, rows.size - 1, _SCREEN_ROWS).astype(int)]
-        if not _silent_directions(design, weights, observed, values, part):
+        if not _silent_directions(design, weights, observed, values, part, limits):
             return ()
-    return _silent_directions(design, weights, observed, values, rows)
+    return _silent_directions(design, weights, observed, values, rows, limits)
 
 
 def _silent_directions(
@@ -1387,6 +1401,7 @@ def _silent_directions(
     observed: BoolArray,
     values: FloatArray,
     rows: IntArray,
+    limits: tuple[float, ...] = (),
 ) -> tuple[tuple[FloatArray, FloatArray], ...]:
     """:func:`constant_cells` on the rows ``rows`` alone."""
     cells, low, high = _distinct_cells(design, weights, observed, values, rows)
@@ -1402,6 +1417,10 @@ def _silent_directions(
     if known.size <= 2:
         sign = np.where(low == known[-1], 1.0, -1.0) if known.size else low
         alone |= _separated(cells, silent, seen & ~silent, sign)
+    elif limits:
+        # A mean at an end of the link's range is reached only without bound.
+        ends = silent & np.isin(low, limits)
+        alone |= _separated(cells, ends, seen & ~ends, np.where(low > 0.0, 1.0, -1.0))
     null = _null_space(cells[seen & ~alone])
     if not null.shape[1]:
         return ()
@@ -1535,11 +1554,14 @@ def _inside(moved: FloatArray) -> tuple[FloatArray | None, FloatArray]:
     if direction is None:
         return None, np.zeros(moved.shape[0])
     behind = moved @ direction <= _MOVED
-    if behind.any() and not behind.all():
-        second = _farthest(moved, behind.astype(float))
-        if second is None:
+    while behind.any() and not behind.all():
+        further = _farthest(moved, behind.astype(float))
+        if further is None:
             return None, np.zeros(moved.shape[0])
-        direction = direction + second
+        if not np.any(moved[behind] @ further > _MOVED):
+            break
+        direction = direction + further
+        behind = moved @ direction <= _MOVED
     return direction, np.clip(moved @ direction, 0.0, 1.0)
 
 
@@ -1553,7 +1575,7 @@ def _farthest(moved: FloatArray, wanted: FloatArray) -> FloatArray | None:
         bounds=[(-_FARTHEST, _FARTHEST)] * width + [(0.0, 1.0)] * count,
         method="highs",
     )
-    return None if solved.x is None else np.asarray(solved.x[:width], dtype=float)
+    return None if solved.status != 0 else np.asarray(solved.x[:width], dtype=float)
 
 
 def in_block(

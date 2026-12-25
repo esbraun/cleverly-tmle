@@ -3748,7 +3748,8 @@ class BootstrapSummary:
     diagnostic : bool, default=False
         Whether the fit declares the bootstrap interval a diagnostic. ``True`` publishes
         the columns under their diagnostic names, through :func:`bootstrap_column`, at every
-        status. Only the collaborative fit sets it.
+        status. The collaborative fit sets it, and so does an estimate that supplies no
+        inference or adds the boundary-node supplement.
     boundary_node : bool, default=False
         Whether the estimate adds the boundary-node supplement. ``True`` comes with
         ``diagnostic``: every row resample keeps the flagged node's one value, so the
@@ -3761,6 +3762,9 @@ class BootstrapSummary:
     cluster_floor : int or None, default=None
         The floor a below-floor fit fell short of, which the summary note names. ``None``
         when ``below_floor`` is ``False``.
+    withheld : bool, default=False
+        Whether the estimate's own status supplies no inference. ``True`` comes with
+        ``diagnostic``.
     support : Support, default=UNCLASSIFIED
         Whether a registered row measures the interval of the fit that produced it. A row
         must list the interval's kind (``bootstrap`` or ``bootstrap_bca``). Two-sided
@@ -3792,6 +3796,7 @@ class BootstrapSummary:
     boundary_node: bool = False
     below_floor: bool = False
     cluster_floor: int | None = None
+    withheld: bool = False
     support: Support = UNCLASSIFIED
     interval: BootstrapInterval = "percentile"
     z0: float | None = None

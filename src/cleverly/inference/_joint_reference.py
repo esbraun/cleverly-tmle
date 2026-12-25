@@ -186,9 +186,8 @@ def _whitened(
     """
     units = design.units
     total = units.total()
-    scale = np.sqrt(np.clip(np.diag(total), 0.0, None))
-    held = scale > 0.0
-    scale = np.where(held, scale, 1.0)
+    spreads = np.sqrt(np.clip(np.diag(total), 0.0, None))
+    scale = np.where(spreads > 0.0, spreads, 1.0)
     values, vectors = np.linalg.eigh(total / np.outer(scale, scale))
     # A fitted direction without variance moves nothing, and the tested terms may not need it.
     kept = values > _SINGULAR * values[-1]
@@ -198,8 +197,8 @@ def _whitened(
     spread = np.sqrt(np.sum(back**2, axis=1))
     # Against the variance the term would have if its coefficients were uncorrelated: a term
     # whose variance cancels leaves rounding error.
-    apart = np.sqrt(np.sum((coefficients * scale) ** 2, axis=1))
-    if not np.all(spread > np.sqrt(_SINGULAR) * apart):
+    apart = np.sqrt(np.sum((coefficients * spreads) ** 2, axis=1))
+    if not np.all((apart > 0.0) & (spread > np.sqrt(_SINGULAR) * apart)):
         raise np.linalg.LinAlgError("a tested term has no working variance")
     back = back / spread[:, None]
     shared = back @ back.T

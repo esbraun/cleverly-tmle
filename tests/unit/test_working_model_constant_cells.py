@@ -358,6 +358,45 @@ def test_the_coefficient_that_reads_the_silent_cell_alone_is_withheld(name: str)
     assert not reads.supplies_inference
 
 
+def _counts(zeros: bool, outcome: str) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """One node with four doses; with ``zeros`` the outcomes are 0 at ``V = 1`` above dose 0."""
+    rng = np.random.default_rng(3)
+    v = np.repeat([1.0, 0.0], [160, 640])
+    dose = np.arange(800) % 4
+    y = rng.binomial(8, expit(-1.0 + 0.2 * dose), 800) + 1.0
+    if zeros:
+        y[(v == 1.0) & (dose > 0)] = 0.0
+    frame = pd.DataFrame(
+        {"W": rng.normal(size=800), "V": v, "A": dose, "Y": y / 12.0 if outcome == "share" else y}
+    )
+    return frame, {"treatment": ["A"], "baseline": ["W", "V"], "outcome": "Y"}
+
+
+@pytest.mark.parametrize("zeros", [True, False])
+@pytest.mark.parametrize(
+    ("outcome", "link", "top"), [("count", "log", 12.0), ("share", "logit", 1.0)]
+)
+def test_cells_at_an_end_of_the_range_of_the_link_withhold_the_slope(
+    zeros: bool, outcome: str, link: str, top: float
+) -> None:
+    def design(label: Any, horizon: int, frame: Any) -> np.ndarray:
+        v = np.asarray(frame["V"], dtype=float)
+        dose = float(str(label)[1:])
+        return np.column_stack([np.ones_like(v), np.full_like(v, dose), v, dose * v])
+
+    result = _fit(
+        LTMLE,
+        *_counts(zeros, outcome),
+        regimens={f"d{dose}": dose for dose in range(4)},
+        msm=MSM(design=design, terms=TERMS, design_kind="known", link=link),
+        outcome_learner=LinearRegression(),
+        q_bounds=(0.0, top),
+    )
+    held = {key for key, item in result.estimates.items() if item.inference == WITHHELD}
+    assert ("msm_regimen[av]" in held) is zeros
+    assert not held & {"msm_regimen[1]", "msm_regimen[a]"}
+
+
 @pytest.mark.parametrize("name", FITS)
 def test_the_same_model_with_events_keeps_every_interval(name: str) -> None:
     result = FITS[name](False)
@@ -459,3 +498,29 @@ def test_a_blip_of_several_slots_withholds_the_silent_one() -> None:
     frame.loc[moved, ["two1", "two2"]] = 1.0
     held = _held(_fit(BlipProjection, frame, columns, **settings))
     assert held == {"blip_projection[A1:1.0:V, one @ t=1]"}
+
+
+@pytest.mark.parametrize("last", [1e-3, 1e-5, 1e-6])
+def test_three_groups_that_compete_for_one_direction_are_found_whole(last: float) -> None:
+    rows = [[0.5, 0, 0, 0], [0.6, 0, 0, 0], [0.7, 0, 0, 0], [0, 0.7, 0, 0], [0, 0.8, 0, 0],
+            [0, 0, 1, 0], [0, 0, 0, 1], [-1, -1, -1, last]]  # fmt: skip
+    cells = np.array(rows)
+    cells = cells / np.linalg.norm(cells, axis=0)
+    every = np.ones(8, dtype=bool)
+    assert leverage._separated(cells, every, ~every, np.ones(8)).all()
+
+
+def test_a_failed_program_is_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    failed = optimize.OptimizeResult(x=np.zeros(6), status=4)
+    monkeypatch.setattr(leverage, "linprog", lambda *a, **k: failed)
+    assert leverage._farthest(np.eye(3), np.ones(3)) is None
+
+
+@pytest.mark.parametrize("limits", [(), (0.0,)])
+def test_zero_cells_of_a_count_are_separated_under_a_log_link(limits: tuple[float, ...]) -> None:
+    dose = np.array([0.0, 0.0, 0.0, 1.0, 2.0])
+    design = np.column_stack([np.ones(5), dose])[:, None, :]
+    values = np.array([1.0, 2.0, 4.0, 0.0, 0.0])[:, None]
+    found = constant_cells(design, np.ones((5, 1)), np.ones((5, 1), bool), values, limits)
+    held = [j for part, _ in found for j in np.flatnonzero(np.diag(part) > 1e-12)]
+    assert held == ([1] if limits else [])
