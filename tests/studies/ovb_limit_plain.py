@@ -546,7 +546,8 @@ class End:
     target : float
         What the end's limits must cover.
     center : float
-        The end of the point bound.
+        The end of the point bound, or the estimate where the package reports no bound
+        (:data:`NEGATIVE_SECOND_MOMENT`).
     std_error : float
         The standard error the limits read.
     limits : dict
