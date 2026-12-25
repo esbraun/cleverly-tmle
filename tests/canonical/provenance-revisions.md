@@ -1754,3 +1754,28 @@ never ran. The replay is evidence for the sampled draws, not a proof for the oth
 | `tests/studies/few_cluster_floor.py` | edits merged from main. The fits are covered by the replay above, and the floor rule by `tests/unit/test_few_cluster_longitudinal_committed_record.py`, which recomputes every floor |
 | `tests/studies/fractional_glm.py` | edits merged from main, covered by the replay above |
 | `tests/studies/evidence/property_verdicts.py` | a docstring and the `untargeted_control` entry of a study merged from main; no rule this study reads changes |
+
+The registration of S-l3 later factored the primary's row out of `cleverly_rows` in
+`tests/studies/few_cluster_longitudinal_designs.py` as `primary_row`, renamed `_PublishedCells` to
+`PublishedCells` and gave it the study's declaration, so that both studies share them. No draw, fit,
+seed or cell changes, and `test_the_primary_reads_the_property_fit` in
+`tests/unit/test_few_cluster_longitudinal_committed_record.py` holds the row to the property fit.
+
+## The property run of `few-cluster-longitudinal-msm` at `e5c227d3` (X54 (l) S-l3)
+
+The sharded property run of `few-cluster-longitudinal-msm` and its resolution run ran at `e5c227d3`,
+which `property-run.json` and the manifest's `property_run_commit` name. The declared primary ran on
+the registration branch at `066eec45`, so the manifest records the module hashes of that commit.
+Library code differs between the two.
+
+Draws 0 and 1 of every property key with audit rows were fitted again at `066eec45` and compared with
+those rows. 640 of the 1,231 keys hold audit rows for the two draws, 65,740 rows in all, and the
+estimate, standard error, IID standard error, degrees of freedom, truth, trigger and kind are equal
+with no tolerance. One more key lost both draws to refused fits. The other 590 keys held only
+deferred cells, so they never ran. The replay is evidence for the sampled draws, not a proof for the others.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/few_cluster_longitudinal_msm.py` | the study record, the primary's `fit_draw`, `draw_from_seed`, `draw_scenario`, `cleverly_rows` and `draw_and_fit`; no property draw, fit, seed or cell changes |
+| `tests/studies/few_cluster_longitudinal_designs.py` | the edits of the two S-l2 paragraphs above |
+| `tests/studies/few_cluster_longitudinal_record.py`, `clustered_panel_laws.py`, `few_cluster_floor.py`, `fractional_glm.py` and `evidence/property_verdicts.py` | the edits of S-l2's table above |
