@@ -1244,8 +1244,9 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
 #: price study on 2026-10-16. Since the regeneration under the shipped intervals (Fix-9) the two
 #: level cells pass on the logit interval, so the two contrast cells remain. To flip it to a stated
 #: limit, set this to ``LIMIT``. Then move each sentence of
-#: ``SHORTFALLS`` for ``G39.ltmle.tau5`` and ``G39.sdr.tau5`` in ``src/cleverly/_support_rows.py``
-#: to ``MEASURED_LIMITS`` under the same row id, with the text of ``_PRICE_DOWN_LIMIT``.
+#: ``SHORTFALLS`` for ``G39.ltmle.tau5`` and ``G39.sdr.tau5`` in
+#: ``src/cleverly/_support_families/_mtp.py`` to ``MEASURED_LIMITS`` under the same row id, with
+#: the text of ``_PRICE_DOWN_LIMIT``.
 _X40_PRICE_DOWN: Choice = EXPERIMENTAL
 _PRICE_DOWN_LIMIT = {
     "G39.ltmle.tau5": "mtp-pricing-calibration: coverage 0.9200, SE ratio 0.9310",

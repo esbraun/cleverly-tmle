@@ -3131,7 +3131,7 @@ def _replicate_weight_cases() -> tuple[RowCase, ...]:
     property family reads.
     """
     module, slug = "replicate_weight_tmle", "replicate-weight-tmle"
-    rows = importlib.import_module("cleverly._support_rows")
+    rows = importlib.import_module("cleverly._support_families._sampling")
     source = (pathlib.Path(__file__).parent / f"{module}.py").read_text(encoding="utf-8")
     line = next(
         i for i, text in enumerate(source.splitlines(), 1) if text.startswith("def estimator(")

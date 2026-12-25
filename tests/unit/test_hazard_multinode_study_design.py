@@ -1059,7 +1059,8 @@ class TestTheSupportRows:
 
     def test_the_rows_say_what_the_key_cannot(self) -> None:
         """The banded rows license the gated band, and every row limits its law and walk."""
-        from cleverly._support_rows import _LONG_BAND, _LONG_WALD, BAND_CELLS
+        from cleverly._support_families._build import _LONG_BAND, _LONG_WALD
+        from cleverly._support_rows import BAND_CELLS
 
         for row in study.support_rows():
             kinds = _LONG_BAND if row.id in study.G62_BANDED else _LONG_WALD

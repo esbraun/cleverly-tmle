@@ -454,7 +454,7 @@ clusters](inference.md#a-population-of-clusters), with no warning and no change 
 | `treatment_adjustment=` | a declared subset for binary outcomes, with the ATE in sample or stacked and arm means in sample ([T54 study](method-evidence/option-treatment-adjustment.md#limitations)) | stacked arm means, withheld intervals included, every estimate requested with a risk or odds ratio, post-fit ratios and contrasts, and other fits outside T54 such as ATT and ATC | the whole adjustment set | none |
 
 The longitudinal support rows read the fitting options of `_x33_options` in
-`src/cleverly/_support_rows.py`. The point-only rows `G56` of the
+`src/cleverly/_support_families/_build.py`. The point-only rows `G56` of the
 [ratio-trim study](method-evidence/option-ratio-trim.md) cover `ratio_trim=` on `LTMLE` and
 `SDR` with linear outcome regressions. The point-only rows `G65` of the
 [hazard ratio-trim study](method-evidence/option-ratio-trim-hazard.md) cover it on the hazard
