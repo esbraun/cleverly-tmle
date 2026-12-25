@@ -1789,7 +1789,7 @@ def _long_cases() -> tuple[RowCase, ...]:
         survival,
         "canonical_ltmle_survival.py:246",
         survival,
-        400,
+        2000,
     )
     seeded(
         "G12",
@@ -2286,7 +2286,8 @@ def _long_cases() -> tuple[RowCase, ...]:
     for row, scenario, law, n in (
         ("G44.law_d.tmle", "law_d_ltmle", "d", 600),
         ("G44.law_d.sdr", "law_d_sdr", "d", 600),
-        ("G44.law_s", "law_s", "s", 600),
+        # On 600 rows the few-events rule labels most fits of this law.
+        ("G44.law_s", "law_s", "s", 2000),
         # Law C's cells drew 800 clusters of 10, the count its row covers.
         ("G44.law_c", "law_c", "c", 8000),
         ("G44.law_m", "law_m", "m", 600),
@@ -3777,8 +3778,9 @@ def _adaptive_iptw_repeats_cases() -> tuple[RowCase, ...]:
 
 
 #: The sample a long-horizon case draws. The key reads the structure of a fit, not a value, and
-#: 4,000 units pass the fit's preflight for every plan of every scenario.
-LONG_HORIZON_CASE_N = 4_000
+#: 16,000 units pass the fit's preflight for every plan of every scenario.  The studies drew more.
+#: On 4,000, arm "high" has so few events that the few-events rule labels the fit.
+LONG_HORIZON_CASE_N = 16_000
 
 #: Each long-horizon row to the primary scenarios whose fits it covers, as (study, scenario).
 #: ``tests/unit/test_long_horizon_support.py`` requires every scenario of the three studies in

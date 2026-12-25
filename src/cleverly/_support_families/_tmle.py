@@ -1830,7 +1830,33 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
 }
 
 
+#: Each row whose cells read fits at the number of R ``tmle``, with the studies of those fits.
+_FIXED_NUMBER_STUDIES: Final[Mapping[str, str]] = {
+    "T25": "mar-attributable-tmle and mar-natural-course-tmle",
+    "T26.binary": (
+        "stacked-mar-arm-indexed-cvtmle, stacked-mar-natural-course-cvtmle and "
+        "mar-attributable-tmle"
+    ),
+    "T26.continuous": "stacked-mar-arm-indexed-cvtmle",
+    "T26.three_arm": "stacked-mar-arm-indexed-cvtmle and mar-attributable-tmle",
+    "T26.three_arm_continuous": "stacked-mar-arm-indexed-cvtmle",
+    "T27.continuous": "mar-natural-course-tmle and mar-attributable-tmle",
+    "T29.three_arm": "mar-attributable-tmle",
+    "T29.weighted": "mar-attributable-tmle",
+    "T29.clustered": "mar-attributable-tmle",
+}
+
+
 MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
+    # X337 (2026-12-25): six draws of each of the 14 primary scenarios of the four studies.
+    **{
+        row: (
+            f"Cells of {studies} used submodel_alpha=0.9995, the number of R tmle. In a check of "
+            "84 draws of the missing-outcome studies, a refit at the default gave the same "
+            "estimates",
+        )
+        for row, studies in _FIXED_NUMBER_STUDIES.items()
+    },
     # The X151 rerun at release 0.2.12 (2026-12-22).
     "T08": (
         "X315-calibrated-variance: the interval of the medium against high contrasts and of "

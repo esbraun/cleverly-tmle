@@ -36,6 +36,7 @@ from cleverly.longitudinal._target_descriptors import UNRECOGNIZED, plan_descrip
 from cleverly.longitudinal.regimen import resolve_plans
 from cleverly.sensitivity.evalue import evalue
 from tests import end_of_study_targets as end
+from tests.studies import _isotonic_binding_law as isotonic_law
 from tests.studies import canonical_mtp_tuning as tuning_study
 from tests.studies import canonical_mtp_tuning_extensions as tuning_extensions
 from tests.studies import mtp_tuning_properties as tuning_properties
@@ -78,8 +79,8 @@ def _study(row: str) -> Any:
 
 @functools.cache
 def _bootstrapped() -> Any:
-    """G11.nodes4 with the 200 percentile refits its cells ran, on fewer rows."""
-    return _fit("G11.nodes4", rows=500, n_bootstrap=200)
+    """G11.nodes4 with the 200 percentile refits its cells ran."""
+    return _fit("G11.nodes4", n_bootstrap=200)
 
 
 def _row_targets(row: str) -> tuple[MeasuredTarget, ...]:
@@ -1126,14 +1127,17 @@ class TestMutations:
 
         monkeypatch.setattr(estimator_module._SequentialEstimator, "_bands", bands)
         case = next(case for case in CASES if case.slug == "isotonic-binding")
-        estimator, data, settings = study_fit(case)
+        estimator, _, settings = study_fit(case)
         estimator.simultaneous = True
-        for seed in range(20):
-            sample = data.sample(frac=1.0, replace=True, random_state=seed).reset_index(drop=True)
+        # At the study's 2,000 rows, visit 2 has so few events that the few-events rule labels
+        # most fits, so the samples are larger.
+        for seed in range(12):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                result = estimator.fit(sample, **settings)
-            if result.repeats[0].isotonic_moves:
+                result = estimator.fit(isotonic_law.draw(8000, seed), **settings)
+            floors = [row.outcome_floor for row in result.diagnostics.score_equations().rows]
+            few = any(floor is not None and floor.few_events for floor in floors)
+            if result.repeats[0].isotonic_moves and not few:
                 break
         # The projection moved a level, so the band was built at the unprojected ones.
         assert result.repeats[0].isotonic_moves
