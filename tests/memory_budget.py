@@ -173,6 +173,9 @@ GUARDED: dict[str, int] = {
     # Refused with 1,012 and 945 MiB free on two CI runs, beside the clustered arm study's screen.
     "tests/unit/test_rm18_comparator_density_diagnostic.py::"
     "test_one_refit_reproduces_its_committed_rows": 1086,
+    # The same fit in the same module, refused with 1,073 MiB free.
+    "tests/unit/test_rm18_comparator_density_diagnostic.py::"
+    "test_one_committed_analytic_row_retargets_again": 1086,
 }
 
 #: The lock a :data:`HEAVY` or :data:`GUARDED` test holds while it runs: one per machine, so the
