@@ -57,6 +57,7 @@ ONCE: frozenset[str] = frozenset(
         "band_rerun",
         "band_shortfall_reading",
         "band_t_reference_design",
+        "band_t_reference_stochastic_design",
         "baseline_bootstrap_docstrings",
         "blip_projection_design",
         "blip_projection_run",
@@ -179,6 +180,7 @@ ONCE: frozenset[str] = frozenset(
         "heavy_ratio_probes",
         "heavy_ratio_reading",
         "inference_status_registry",
+        "in_sample_design_width_clusters_design",
         "in_sample_design_width_design",
         "in_sample_design_width_events_design",
         "in_sample_design_width_longitudinal_design",
@@ -576,6 +578,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "support_key",
         "support_label",
         "support_review_fixes",
+        "support_same_numbers",
         "truncation_label",
     }
 )

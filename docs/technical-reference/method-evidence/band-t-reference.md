@@ -22,7 +22,9 @@ defines the band, its scale and the `t` reference. The default band is unchanged
 
 Each cell refits the subject fit of a registered source study with the default band, then reads
 the `t` band and the default band from the same estimates, multiplier draws and $c$. A second
-study, [band-t-reference-held-out](band-t-reference-held-out.md), holds out one further cell.
+study, [band-t-reference-held-out](band-t-reference-held-out.md), holds out one further cell. The
+longitudinal cells fit static plans, and a [third study](band-t-reference-stochastic.md) fits static
+and known stochastic plans together.
 
 **No canonical implementation is compared.** No pinned comparator publishes a multiplier band
 with a per-estimate t reference. The zero-row equivalence artifact records the absence of a
@@ -281,7 +283,7 @@ from the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| Each cell is measured at one law and one or two sizes | A licence covers the whole key of its support row, as a default-band licence does. A law, size or learner the study did not run is not measured |
+| Each cell is measured at one law and one or two sizes | A licence covers every family that the band of its support row covers, as a default-band licence does. The band of `G08.cross_fitted` covers static plans alone. A law, size or learner the study did not run is not measured |
 | Plain fits only | No cell is clustered, weighted or repeated. A `t` band of any of those shapes reads experimental on every row |
 | Joint coverage only | The gate reads the joint coverage of the band. Over-coverage of a sparse coordinate can offset under-coverage elsewhere, and per-coordinate tails are recorded, not gated |
 | The paired gains are reported, not gated | The study does not show as a gate that the `t` reference widens the band where the default band is red. The deterministic widening check and the reported gains are that evidence |

@@ -623,6 +623,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.asymmetric_wald import STUDY as ASYMMETRIC_WALD
     from tests.studies.band_t_reference import STUDY as BAND_T_REFERENCE
     from tests.studies.band_t_reference_held_out import STUDY as BAND_T_REFERENCE_HELD_OUT
+    from tests.studies.band_t_reference_stochastic import STUDY as BAND_T_REFERENCE_STOCHASTIC
     from tests.studies.blip_projection import STUDY as BLIP_PROJECTION
     from tests.studies.blip_projection_ladder import STUDY as BLIP_PROJECTION_LADDER
     from tests.studies.boundary_node_ltmle import STUDY as BOUNDARY_NODE_LTMLE
@@ -672,6 +673,9 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as HAZARD_TIME_VARYING_MULTINODE,
     )
     from tests.studies.canonical_in_sample_design_width import STUDY as IN_SAMPLE_DESIGN_WIDTH
+    from tests.studies.canonical_in_sample_design_width_clusters import (
+        STUDY as IN_SAMPLE_DESIGN_WIDTH_CLUSTERS,
+    )
     from tests.studies.canonical_in_sample_design_width_events import (
         STUDY as IN_SAMPLE_DESIGN_WIDTH_EVENTS,
     )
@@ -1138,6 +1142,7 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_MECHANISM_DRTMLE,
         KNOWN_SCORE_ATT,
         IN_SAMPLE_DESIGN_WIDTH,
+        IN_SAMPLE_DESIGN_WIDTH_CLUSTERS,
         IN_SAMPLE_DESIGN_WIDTH_EVENTS,
         IN_SAMPLE_DESIGN_WIDTH_LONGITUDINAL,
         DRTMLE_ONE_WRONG,
@@ -1184,6 +1189,7 @@ def registered() -> tuple[StudyRecord, ...]:
         DEFAULT_SIMULTANEOUS_BANDS,
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,
+        BAND_T_REFERENCE_STOCHASTIC,
         FULL_REFIT_BOOTSTRAP,
         VARIABLE_IMPORTANCE,
         OPTION_RATIO_TRIM_HAZARD,

@@ -272,6 +272,9 @@ from the committed results and checked at the precision printed.
   the same argument, unmeasured.
 - **Equal clusters of 20 rows.** Unequal clusters, cluster weights, replicate-weight units and a
   continuous dose with clusters are not measured, nor is the count of the smallest group's clusters.
+- **Few effective clusters.** `whole_80` is one design on 80 clusters. The [study of few effective
+  clusters](in-sample-design-width-clusters.md) measures 3 columns on five designs that row `T12`
+  covers, for the arm means and ratios too.
 - **The .20 cap at 100 clusters only.** The clustered designs at a limit fit their mechanism.
   `site_100` keeps only draws on which the test of the treatment shares is silent. Its shares are
   independent of the outcomes, so it says nothing about a hidden site effect that confounds.
