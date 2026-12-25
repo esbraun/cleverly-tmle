@@ -1419,6 +1419,34 @@ def test_a_regression_per_arm_reads_no_treatment_column() -> None:
     assert fitted_columns(estimator, data) == 14.0
 
 
+def test_the_response_and_intermediate_models_count_too() -> None:
+    """Both read the treatment beside the covariates, and default to the treatment learner."""
+    frame = frame_of(200, 4).assign(Z=lambda f: (f.index % 2).astype(float))
+    frame["Seen"] = (np.arange(len(frame)) % 10 != 0).astype(float)
+    frame.loc[frame["Seen"] == 0.0, "Y"] = np.nan
+    plain = {"outcome_learner": LogisticRegression(), "treatment_learner": LogisticRegression()}
+    wide = _products(LogisticRegression())
+    whole = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
+    missing = CausalData.from_frame(
+        frame.drop(columns="Z"), outcome="Y", treatment="A", delta="Seen"
+    )
+    held = CausalData.from_frame(
+        frame_of(200, 4).assign(Z=frame["Z"]), outcome="Y", treatment="A", intermediate="Z"
+    )
+    for data, name, narrow in (
+        (missing, "missingness_learner", 4.0),
+        (held, "intermediate_learner", 5.0),
+    ):
+        assert fitted_columns(SimpleNamespace(**plain), data) == narrow
+        chosen = SimpleNamespace(**plain, **{name: wide})
+        assert fitted_columns(chosen, data) > narrow
+        # A declared treatment mechanism leaves the learner that the other model falls back to.
+        fallback = SimpleNamespace(**{**plain, "treatment_learner": wide})
+        assert fitted_columns(fallback, data, known_mechanism=True) > narrow
+        # Control: a fit that runs no such model does not count its learner.
+        assert fitted_columns(chosen, whole) == 4.0
+
+
 def test_a_declared_mechanism_fits_no_columns() -> None:
     data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
     estimator = SimpleNamespace(

@@ -6080,7 +6080,12 @@ def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
         )
         return f"; {follows} descriptive: no coverage evidence covers this configuration"
     from ._summary import distinct_texts
-    from .validation._interpretation import TILT_NARROW, WIDTH_CLAUSES, level_texts
+    from .validation._interpretation import (
+        CROWDING_CLAUSES,
+        TILT_NARROW,
+        WIDTH_CLAUSES,
+        level_texts,
+    )
 
     studied, causes = claim.studied, claim.causes
     gammas = studied.gammas or ()
@@ -6095,6 +6100,8 @@ def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
         )
     if causes.width is not None:
         reasons.append(WIDTH_CLAUSES[causes.width].format(narrow=TILT_NARROW))
+    if causes.crowding is not None:
+        reasons.append(CROWDING_CLAUSES[causes.crowding])
     if causes.outside:
         reasons.append(f"it covers no gamma outside {texts[gammas[0]]} to {texts[gammas[-1]]}")
     if causes.between:

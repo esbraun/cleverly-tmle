@@ -691,9 +691,12 @@ class _TiltEvidence:
 
     def reading(self, gamma: float, level: float) -> Resolution:
         """What the registry licenses for the interval at a nonzero ``gamma`` and ``level``."""
-        from ..validation._interpretation import cap_tilt, resolve
+        from ..validation._interpretation import cap_tilt, resolve, tilt_width, without_columns
 
-        fit = None if self.fit is None else replace(self.fit, tilt=gamma, level=level)
+        fit = self.fit
+        if fit is not None:
+            # cap_tilt withdraws the reading of a fit with a width fault.
+            fit = without_columns(replace(fit, tilt=gamma, level=level), tilt_width(self.support))
         reading = resolve(TILT_INTERVAL_INSTRUMENT, self.rule, fit)
         return cap_tilt(reading, self.support, gamma)
 

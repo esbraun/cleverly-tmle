@@ -453,7 +453,10 @@ def design_columns(
 
 
 def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) -> float | None:
-    """The most covariate columns that an outcome or treatment model of a point fit builds.
+    """The most covariate columns that a nuisance model of a point fit builds.
+
+    It reads the outcome and treatment models, the response model of a fit with missing data and
+    the model of an intermediate variable. The last two fall back to the treatment learner.
 
     A cap on the width of a cross-fitted fit reads this count, because the squared error of an
     out-of-fold model grows with the columns it fits and not with the covariates it is given.
@@ -489,6 +492,23 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
     if not known_mechanism:
         covariates = columns - treatment
         counts.append(_countable(getattr(estimator, "treatment_learner", None), covariates, 0))
+    fallback = getattr(estimator, "treatment_learner", None)
+    # These two read the treatment beside the covariates.
+    columns, treatment = _input_columns(data, by_arm=False)
+    for name, runs in (
+        ("missingness_learner", data.has_missing_outcome or data.has_missing_treatment),
+        ("intermediate_learner", data.has_intermediate),
+    ):
+        if runs:
+            chosen = getattr(estimator, name, None)
+            counts.append(
+                _countable(
+                    fallback if chosen is None else chosen,
+                    columns,
+                    treatment,
+                    indicators=indicators,
+                )
+            )
     return max((count for count in counts if count is not None), default=None)
 
 

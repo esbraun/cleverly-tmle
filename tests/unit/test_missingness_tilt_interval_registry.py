@@ -154,6 +154,10 @@ def test_each_study_fit_reads_its_interval_scope(scenario: str) -> None:
     [
         {"in_sample_adaptive": True},
         {"n": 999},
+        {"covariates_per_row": 3 / 1000},
+        {"n": 5000, "covariates_per_row": 5 / 5000},
+        {"fitted_columns": 6.0},
+        {"fitted_columns": float("inf")},
         {"cross_fitting": "folds=5"},
         {"arms": 3},
         {"outcome_family": "gaussian"},
@@ -166,6 +170,10 @@ def test_each_study_fit_reads_its_interval_scope(scenario: str) -> None:
     ids=[
         "in-sample adaptive",
         "n",
+        "covariates",
+        "squared covariates",
+        "squared columns",
+        "uncounted columns",
         "folds",
         "arms",
         "family",
@@ -330,16 +338,31 @@ def test_the_width_of_an_in_sample_outcome_model_withdraws_every_gamma(width: st
     for _, _, reading in tilt.readings:
         assert reading.rung == "L0" and reading.evidence is not None
         assert reading.sentence.startswith(opening[width])
-    # Controls: the study's own learner in sample, and the same learner out of fold.
-    for control in (_width_fit("narrow"), _width_fit(width, study.CROSS_FIT)):
-        assert _labels(control) == {"supported"}
-        assert missingness_tilt(control, gammas).descriptive == ()
+    # Control: the study's own learner.
+    assert _labels(_width_fit("narrow")) == {"supported"}
+    assert missingness_tilt(_width_fit("narrow"), gammas).descriptive == ()
+    # Out of fold no training residual is too small, so the label states no width. The square of
+    # the columns still drives the bias of a tilt, and withdraws the interval on its own (X328).
+    out_of_fold = _width_fit(width, study.CROSS_FIT)
+    assert _labels(out_of_fold) == {"supported"}
+    crowded = missingness_tilt(out_of_fold, gammas)
+    assert crowded.descriptive == _pairs(out_of_fold, gammas)
+    causes = dict(crowded.studied)["ate"].causes(gammas, 0.95)
+    assert causes == interpretation.TiltCauses(
+        crowding={"wide": "columns", "unread": "uncounted"}[width]
+    )
 
 
 def test_dropping_the_width_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mutation control: without the width, the label's rule alone licenses the measured gammas."""
+    """Mutation control: without the width, the label's rule alone licenses the measured gammas.
+
+    The cap on squared columns withdraws the same fit, so the control drops it too.
+    """
     monkeypatch.setattr(interpretation, "width_fault", lambda support: None)
     gammas = (*BETWEEN, *study.GAMMAS)
+    assert _descriptive_gammas(_width_fit("wide"), gammas) == set(gammas)
+    without = _without("columns_squared_per_row_max")
+    monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", without)
     assert _descriptive_gammas(_width_fit("wide"), gammas) == set(BETWEEN)
 
 
@@ -370,12 +393,12 @@ def test_the_studied_events_answer_no_wider_fit(
     columns: int, events: str, expected: str | None
 ) -> None:
     text = _arm_events_text(columns, events)
-    assert interpretation._tilt_width(Support("experimental", text)) == expected
+    assert interpretation.tilt_width(Support("experimental", text)) == expected
     # A sentence on another unit beside it is not answered, nor is a lower bound.
     other = "The outcome model fits 3 columns to 100 effective rows."
-    assert interpretation._tilt_width(Support("experimental", f"{text} {other}")) == "wide"
+    assert interpretation.tilt_width(Support("experimental", f"{text} {other}")) == "wide"
     least = text.replace("fits ", "fits at least ")
-    assert interpretation._tilt_width(Support("experimental", least)) == "wide"
+    assert interpretation.tilt_width(Support("experimental", least)) == "wide"
 
 
 def test_a_second_ratio_past_its_limit_withdraws_the_licence(
