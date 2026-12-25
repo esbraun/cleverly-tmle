@@ -586,9 +586,12 @@ def residual_se(estimate: ParameterEstimate) -> float:
 
     ``|P_n IC| / se`` on the scale the estimate is inferred on.  It is the bias that an
     unsolved score equation leaves, expressed so that it compares with an interval's half
-    width.  ``nan`` when the standard error is zero or not finite.
+    width.  The standard error is the curve's own
+    (:attr:`~cleverly.ParameterEstimate.curve_std_error`), so the covariance between folds of a
+    learned rule does not make a residual look smaller.  ``nan`` when the standard error is
+    zero or not finite.
     """
-    error = estimate.plugin_std_error
+    error = estimate.curve_std_error
     if not (np.isfinite(error) and error > 0.0):
         return float("nan")
     return float(abs(estimate.score) / error)

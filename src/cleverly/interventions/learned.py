@@ -1830,7 +1830,9 @@ def mean_over_splits(
     The variance is ``variance(phibar)``, the split's own rule applied to the averaged
     curve: :math:`n^{-2}\sum_i \bar\phi_i^2` for the fold-evaluated report, and
     :func:`~cleverly.inference.influence_variance`, the centred rule, for the
-    stacked report.  The median of
+    stacked report.  A split that carries the covariance between its folds adds it, and the
+    mean adds the average of the splits' terms when that is positive
+    (:func:`~cleverly.inference.fold_covariance.mean_folds`).  The median of
     the split estimates estimates no defined parameter, so it is never used here.
 
     A parameter status of one split passes to the mean, as it passes to the median
@@ -1861,6 +1863,7 @@ def mean_over_splits(
         estimate on a ratio or transformed scale, or an estimate that carries a validation
         partition (a clustered split).  No declaration or data reaches it.
     """
+    from ..inference.fold_covariance import mean_folds
     from ..inference.influence import restamp_parameter_statuses
 
     per_repeat = restamp_parameter_statuses(per_repeat)
@@ -1898,11 +1901,17 @@ def mean_over_splits(
                 f"combine. {defect}"
             )
         curve = np.mean([np.asarray(part.influence_curve, dtype=float) for part in parts], axis=0)
+        spread = float(variance(curve))
+        folds = mean_folds([part.folds for part in parts])
+        if folds is not None:
+            folds = folds.at(spread)
+            spread = folds.variance
         out[name] = replace(
             first,
             psi=float(np.mean([part.psi for part in parts])),
             influence_curve=curve,
-            variance=float(variance(curve)),
+            variance=spread,
+            folds=folds,
         )
     return out
 

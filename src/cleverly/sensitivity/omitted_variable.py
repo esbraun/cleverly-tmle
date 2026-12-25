@@ -3848,8 +3848,13 @@ def _bound_std_error(
     result: TMLEResult,
     draw: _Draw,
     centring: FloatArray | None,
+    added: float = 0.0,
 ) -> float:
     """Apply the draw's variance rule to the estimate curve plus the signed bias curve.
+
+    ``added`` is the covariance between folds of a learned rule
+    (:attr:`~cleverly.inference.fold_covariance.FoldTransfer.added`), which belongs to every
+    standard error that holds the estimate and not to the bias curve's own.
 
     Both curves represent full-sample means. For each partition undo the fold
     scaling on the combined curve and sum second moments by fold, including
@@ -3864,13 +3869,14 @@ def _bound_std_error(
         n = combined.size
         cluster = result.data.cluster
         if _split_mean_fit(result):
-            return float(np.sqrt(np.sum(combined**2) / n**2))
+            return float(np.sqrt(np.sum(combined**2) / n**2 + added))
         fold_curve = np.empty(n)
         for test in draw.tests:
             fold_curve[test] = combined[test] * len(draw.tests) * test.size / n
         variance = cross_validated_variance(fold_curve, draw.tests, cluster, centring=draw.mass)
-        return float(np.sqrt(variance))
-    return float(np.sqrt(variance_operator(result.data).variance(combined, centring=centring)))
+        return float(np.sqrt(variance + added))
+    variance = variance_operator(result.data).variance(combined, centring=centring)
+    return float(np.sqrt(variance + added))
 
 
 def _limit_scale(elements: SensitivityElements, side: float) -> tuple[float, FloatArray | None]:
@@ -3995,6 +4001,9 @@ def _clamped_limit(
         estimate.interval_scale == "range_logit"
         and estimate.inference not in UNREPORTED_INTERVAL_STATUSES
     )
+    # The rules of the folds move with the sample at every strength. The bias curve reads them
+    # too, but the covariance of its own fold means is not estimated.
+    between = 0.0 if estimate.folds is None else estimate.folds.added
     points, errors = [], []
     own_errors, biases, bias_errors = [], [], []
     margin = estimate.residual_margin if estimate.covariance_rule == "fold_evaluated" else 0.0
@@ -4005,12 +4014,14 @@ def _clamped_limit(
         bias_curve = signed_strength * np.asarray(psi_bias, dtype=float)
         still = np.zeros_like(bias_curve)
 
-        def spread(own: FloatArray, bias: FloatArray, draw: _Draw = draw) -> float:
-            return _bound_std_error(own, bias, result, draw, estimate.centring)
+        def spread(
+            own: FloatArray, bias: FloatArray, added: float = 0.0, draw: _Draw = draw
+        ) -> float:
+            return _bound_std_error(own, bias, result, draw, estimate.centring, added)
 
-        errors.append(spread(draw.curve, bias_curve))
+        errors.append(spread(draw.curve, bias_curve, between))
         if moved_mean:
-            own_errors.append(spread(draw.curve, still))
+            own_errors.append(spread(draw.curve, still, between))
             biases.append(strength * scale)
             bias_errors.append(spread(still, bias_curve))
         if draw.widened and draw.covariance_rule != "fold_evaluated":

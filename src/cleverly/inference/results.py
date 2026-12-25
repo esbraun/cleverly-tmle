@@ -67,6 +67,7 @@ from .delta import (
     log_odds_ratio_influence,
     log_ratio_influence,
 )
+from .fold_covariance import combine_folds, fold_covariance_matrix, shared_folds
 from .influence import (
     _SECOND_MOMENT_CLUSTER_REFUSAL,
     BootstrapSummary,
@@ -736,11 +737,21 @@ def estimate_covariance(
     An estimate under the arm leverage correction scales its row and column by the square root
     of its multiplier (:func:`leverage_scaled`), so the diagonal stays its stored variance.
 
+    Estimates of a cross-fitted learned rule add the positive part of their joint covariance
+    between folds (:func:`~cleverly.inference.fold_covariance.fold_covariance_matrix`). With one
+    learned value the diagonal stays the stored variance. With several, such as two strata, a
+    diagonal entry can exceed it and depends on the selection: read ``std_error`` for one
+    estimate. Estimates whose rules come from different folds are refused.
+
     Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
     clusters than rows.
     """
     chosen = select_estimates(estimates, names)
-    return leverage_scaled(_rule_covariance(estimates, chosen, cluster=cluster), estimates, chosen)
+    covariance = _rule_covariance(estimates, chosen, cluster=cluster)
+    records = [estimates[name].folds for name in chosen]
+    if shared_folds(records, chosen):
+        covariance = covariance + fold_covariance_matrix(records)
+    return leverage_scaled(covariance, estimates, chosen)
 
 
 def leverage_scaled(
@@ -1030,11 +1041,19 @@ def smooth_contrast(
     if reference_of is not None and supplies_inference(status):
         withheld, reference_df = reference_of([float(slope) for slope in slopes], curve)
         status = withheld or status
+    folds = combine_folds(
+        [
+            (outer * float(slope) * _reported_slope(item), item)
+            for slope, item in zip(slopes, inputs, strict=True)
+        ],
+        chosen,
+    )
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
         curve,
         **carried,
+        folds=folds,
         n=n,
         cluster=cluster,
         scale=scale,
@@ -1238,6 +1257,8 @@ def transform_estimate(
     )
     if estimate.node is not None:
         carried.update(node=estimate.node.loadings, node_gradient=slope * estimate.node.gradient)
+    if estimate.folds is not None:
+        carried["folds"] = estimate.folds.scaled(slope)
     if estimate.jackknife is not None:
         carried.update(
             jackknife=estimate.jackknife.covariance,
@@ -1927,11 +1948,19 @@ def ratio_contrast(
         quantity="risk ratio" if kind == "rr" and not complement else None,
         arm_ratio=arm_ratio if arm_ratio == kind and not complement else None,
     )
+    # The log-ratio's gradient in each input's reported value, which the arms' shares read.
+    sign = -1.0 if complement else 1.0
+    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
+    slopes[1] = -slopes[1]
+    slopes = [
+        slope * _reported_slope(item) for slope, item in zip(slopes, (top, bottom), strict=True)
+    ]
     estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
         curve,
         **carried,
+        folds=combine_folds(list(zip(slopes, (top, bottom), strict=True)), chosen),
         n=n,
         cluster=cluster,
         scale="ratio",
@@ -1948,15 +1977,11 @@ def ratio_contrast(
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
-    # The log-ratio's gradient in each input's reported value, which the arms' shares read.
-    sign = -1.0 if complement else 1.0
-    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
-    slopes[1] = -slopes[1]
     return with_leverage(
         replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters([top, bottom])),
         shared_leverage(
             [top, bottom],
-            [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
+            slopes,
             total_variance=float(estimate.variance),
             cluster=cluster,
         ),

@@ -252,6 +252,7 @@ from ..inference.cluster_jackknife import (
     positive_mass_clusters,
     refit_folds,
 )
+from ..inference.fold_covariance import FoldTransfer, fold_transfer
 from ..inference.influence import (
     ArmMean,
     ClusterReference,
@@ -350,6 +351,8 @@ from ..interventions.learned import (
     mean_over_splits,
     natural_course_of,
     optimal_rule_requested,
+    pair_rules,
+    realized_arms,
     refuse_learned_rule_composition,
     stacked_fold_estimates,
     whole_pair_rules,
@@ -9834,6 +9837,9 @@ class TMLE:
                         data, nuisance, submodel, targeting_submodel, fluctuation
                     )
                 continue
+            transfers = self._learned_transfers(
+                data, nuisance, group, bounds, intermediate_value, missingness, nuisance_bound
+            )
             # Each name comes from exactly one group. Under strata= on the log ratio the
             # unstratified group reports only the marginal names and the stratified group only
             # the stratum names; every other group reports both from one fluctuation.
@@ -9852,6 +9858,7 @@ class TMLE:
                     natural_course=natural_course if group == "mean" else None,
                     raw_submodel=None if raw is None else raw[0],
                     align_folds=_alignment_groups(fluctuation, data),
+                    fold_transfer=None if transfers is None else transfers[0],
                 )
             )
             _claim_names(pooled, pooled_report, group)
@@ -9877,6 +9884,7 @@ class TMLE:
                     natural_course=natural_course_strata if group == "mean" else None,
                     raw=raw,
                     align_folds=_alignment_groups(fluctuation, data),
+                    fold_transfers=None if transfers is None else transfers[1:],
                 )
                 stratum_of.update(codes)
                 if raw is not None:
@@ -9916,6 +9924,8 @@ class TMLE:
                 fold_epsilon[group] = tuple(
                     tuple(record.epsilon.tolist()) for record in fluctuation.folds
                 )
+            # The fold average weighs every fold 1/V, and the stacked report by its mass.
+            equal = _equal_fold_weights(data, pooled, indices, stratum_of)
             # The *targets* to rebuild per fold, not the parameter names the pooled fit
             # produced: a target reports one parameter per arm, and `targets_for` selects
             # by target name. A target that a fold cannot evaluate is dropped there by
@@ -9937,6 +9947,7 @@ class TMLE:
                     indices,
                     marginal_names,
                     raw=raw,
+                    folds=equal,
                 )
                 fold_evaluated = _carry_cell_status(fold_evaluated, pooled)
                 fold_evaluated_report.update(fold_evaluated)
@@ -9966,6 +9977,7 @@ class TMLE:
                     cluster=data.cluster,
                     alpha=level,
                     centring=_fold_centring(self, data, pooled, reference),
+                    folds=equal,
                 ),
                 pooled,
             )
@@ -11191,6 +11203,7 @@ class TMLE:
         cell_rows: IntArray | None = None,
         raw_submodel: Submodel | None = None,
         align_folds: Sequence[IntArray] | None = None,
+        fold_transfer: FoldTransfer | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Build every estimand that this fluctuation supports.
 
@@ -11218,6 +11231,9 @@ class TMLE:
         of the same curve on it (:attr:`~cleverly.targets.base.TargetContext.raw_submodel`),
         within each of ``align_folds`` (the targeting folds of a fold-targeted fit, as
         whole-sample rows) when given.
+
+        ``fold_transfer`` is the covariance between folds of the learned rule's value on the
+        rows ``index`` selects (:meth:`_learned_transfers`), or ``None``.
         """
         scaler = nuisance.scaler
         scaled = scaler.scale(data.outcome)
@@ -11335,6 +11351,7 @@ class TMLE:
                 else str(natural.name)
             ),
             natural_course_flip=self._natural_course_flip(),
+            fold_transfer=fold_transfer,
         )
         # One context per fluctuation, shared by every target in the group: the
         # mean-group estimands are different functionals of the same targeted
@@ -11501,6 +11518,68 @@ class TMLE:
             positions=positions,
         )
 
+    def _learned_transfers(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        group: TargetGroup,
+        bounds: tuple[float, float],
+        intermediate_value: float | None,
+        missingness: FloatArray | None,
+        nuisance_bound: float | None,
+    ) -> list[FoldTransfer] | None:
+        r"""The covariance between folds of the learned rule's value, or ``None`` without one.
+
+        Entry 0 reads every row and entry ``1 + s`` the rows of baseline stratum ``s``, each
+        with the fold weights of the stacked report. The uncentred curve of the regime that
+        gives every row arm ``k`` is :math:`D(k) = H_k (Y - \bar Q_v) + \bar Q_v(k, W)`, at the
+        initial outcome regression and the mechanism of the row's own fold. Its covariate is
+        read from the regime builder at the uniform regime, whose density :math:`1 / K` at the
+        observed arm is divided out, so every bound and every observation factor is the
+        fluctuation's own.
+        """
+        pairs = pair_rules(nuisance) if group == "regime" else None
+        if pairs is None:
+            return None
+        regimes = nuisance.regimes
+        assert regimes is not None
+        n_arms = regimes.n_arms
+        uniform = RegimeSet(("uniform",), np.full((data.n, n_arms, 1), 1.0 / n_arms))
+        inverse = n_arms * np.asarray(
+            self._submodel(
+                data,
+                replace(nuisance, regimes=uniform),
+                group,
+                bounds,
+                intermediate_value,
+                missingness,
+                nuisance_bound,
+            ).observed[:, 0],
+            dtype=float,
+        )
+        observed = np.asarray(data.observed, dtype=bool)
+        scaled = np.where(observed, nuisance.scaler.scale(data.outcome), 0.0)
+        blocks = np.empty((data.n, n_arms), dtype=float)
+        for column, level in enumerate(nuisance.outcome.levels):
+            fitted = np.asarray(nuisance.outcome.arms[level], dtype=float)
+            follows = observed & (np.asarray(data.treatment) == level)
+            blocks[:, column] = np.where(follows, inverse * (scaled - fitted), 0.0) + fitted
+        blocks = nuisance.scaler.unscale_influence(blocks)
+        rows: list[IntArray | None] = [None]
+        if data.has_strata:
+            rows += [np.flatnonzero(data.strata == code) for code in range(data.n_strata)]
+        return [
+            fold_transfer(
+                blocks,
+                realized_arms(regimes),
+                pairs,
+                data.weights,
+                nuisance.folds.assignment,
+                rows=index,
+            )
+            for index in rows
+        ]
+
     def _stratum_estimates(
         self,
         data: CausalData,
@@ -11515,6 +11594,7 @@ class TMLE:
         natural_course: Mapping[int, ArmMean] | None = None,
         raw: tuple[Submodel, Submodel | None] | None = None,
         align_folds: Sequence[IntArray] | None = None,
+        fold_transfers: Sequence[FoldTransfer] | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, int]]:
         """Conditional plug-ins and full-sample influence curves for every stratum.
 
@@ -11524,6 +11604,9 @@ class TMLE:
         ``raw`` holds the fitted mechanism's marginal and targeting submodels when the two
         submodels given are the calibrated variance propensity's (X151-F18); each stratum's
         curves are then shifted to the means of the same curves on the raw block.
+
+        ``fold_transfers`` holds the learned rule's covariance between folds in each stratum,
+        by stratum code (:meth:`_learned_transfers`).
 
         The second mapping gives the stratum code of each estimate, which is the row set
         it reads. :meth:`_retarget_detailed` passes it to the stamp, which sets the Student
@@ -11561,6 +11644,7 @@ class TMLE:
                 cell_rows=index,
                 raw_submodel=_raw_block(raw, group, block, probability),
                 align_folds=align_folds,
+                fold_transfer=None if fold_transfers is None else fold_transfers[code],
             )
             label = data.stratum_label(code)
 
@@ -11587,6 +11671,8 @@ class TMLE:
                     # The embedding keeps the curve's mean, so the mean it carries by
                     # construction is the stratum's own.
                     score_offset=estimate.score_offset,
+                    # The record holds the stratum's own fold weights, so it embeds unchanged.
+                    folds=estimate.folds,
                 )
 
             for estimate in estimates.values():
@@ -11616,6 +11702,7 @@ class TMLE:
         indices: Sequence[IntArray],
         marginal_names: Sequence[str],
         raw: tuple[Submodel, Submodel | None] | None = None,
+        folds: Mapping[str, FoldTransfer] | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, tuple[float, ...]]]:
         r"""The fold-evaluated report of a stratified fit (X28), and its fold values.
 
@@ -11630,6 +11717,9 @@ class TMLE:
         estimate is the share mixture of its stratum estimates
         (:func:`~cleverly.estimators._strata.stratum_mixture`), not the fold average of the
         marginal plug-ins, whose score the stratum weights leave unsolved.
+
+        ``folds`` holds the covariance between folds of each stratum's learned-rule estimates
+        (:func:`_equal_fold_weights`), which the mixture combines by the same shares.
 
         Every whitelisted target is defined in every fold and stratum that
         :func:`~cleverly.estimators._strata.refuse_empty_stratum_folds` admits, so each
@@ -11685,7 +11775,13 @@ class TMLE:
                         estimate, name=name, influence_curve=curve, n=int(index.size)
                     )
         stratum_report = _average_over_folds(
-            per_fold, tuple(names), indices, n=data.n, cluster=None, alpha=alpha_sig
+            per_fold,
+            tuple(names),
+            indices,
+            n=data.n,
+            cluster=None,
+            alpha=alpha_sig,
+            folds=folds,
         )
         values = {name: tuple(fold[name].psi for fold in per_fold) for name in stratum_report}
         report: dict[str, ParameterEstimate] = {}
@@ -11700,7 +11796,7 @@ class TMLE:
                 raise RuntimeError(
                     f"the fold-evaluated mixture {marginal!r} has no stratum estimate {missing}"
                 )
-            estimate, folds = stratum_mixture(
+            estimate, mixed = stratum_mixture(
                 data,
                 marginal,
                 [stratum_report[name] for name in labels],
@@ -11708,7 +11804,7 @@ class TMLE:
                 alpha=alpha_sig,
             )
             report[marginal] = estimate
-            values[marginal] = folds
+            values[marginal] = mixed
         report.update(stratum_report)
         return report, values
 
@@ -12429,6 +12525,33 @@ def _fold_centring(
     return {**weights, **_conditional_centring(data, names, reference, known_score)}
 
 
+def _equal_fold_weights(
+    data: CausalData,
+    pooled: Mapping[str, ParameterEstimate],
+    indices: Sequence[IntArray],
+    stratum_of: Mapping[str, int],
+) -> dict[str, FoldTransfer]:
+    """The covariance between folds of each learned-rule estimate, with every fold at ``1/V``.
+
+    The stacked report's record weighs fold ``v`` by its share of the weight of the rows the
+    estimate reads, the stratum's rows for a stratum estimate, so each record is divided by that
+    share and multiplied by ``1/V``.
+    """
+    out: dict[str, FoldTransfer] = {}
+    weights = np.asarray(data.weights, dtype=float)
+    for name, estimate in pooled.items():
+        if estimate.folds is None:
+            continue
+        read = weights
+        if name in stratum_of:
+            read = np.where(np.asarray(data.strata) == stratum_of[name], weights, 0.0)
+        mass = np.array([read[index].sum() for index in indices])
+        # A fold without a row to read holds a zero record, which any factor keeps.
+        share = np.where(mass > 0.0, mass, np.inf) / mass.sum()
+        out[name] = estimate.folds.reweighted(1.0 / (len(indices) * share))
+    return out
+
+
 def _average_over_folds(
     per_fold: Sequence[Mapping[str, ParameterEstimate]],
     supported: Sequence[str],
@@ -12438,6 +12561,7 @@ def _average_over_folds(
     cluster: IntArray | None,
     alpha: float,
     centring: Mapping[str, FloatArray] | None = None,
+    folds: Mapping[str, FoldTransfer] | None = None,
 ) -> dict[str, ParameterEstimate]:
     """Assemble the original fold-evaluated CV-TMLE from its fold-wise pieces.
 
@@ -12459,6 +12583,9 @@ def _average_over_folds(
     name, one per row for a name it leaves out. The estimate carries its per-cluster terms
     (:func:`~cleverly.inference.cluster.fold_cluster_terms`), so the joint covariance and a
     contrast read the same mass.
+
+    ``folds`` holds the covariance between folds of each learned-rule estimate, under the equal
+    fold weights of this average. The variance then adds it.
 
     A clustered fit without a learned rule with unequal cluster masses never reaches
     this average: its request refuses first (:func:`fold_evaluated_cluster_refusal`). The
@@ -12501,11 +12628,17 @@ def _average_over_folds(
             psi = float(np.mean([part.psi for part in parts]))
 
         mass = None if centring is None else centring.get(name)
+        variance = cross_validated_variance(fold_curve, indices, cluster, centring=mass)
+        record = None if folds is None else folds.get(name)
+        if record is not None:
+            record = record.at(variance)
+            variance = record.variance
         out[name] = ParameterEstimate(
             name=name,
             psi=psi,
             influence_curve=influence_curve,
-            variance=cross_validated_variance(fold_curve, indices, cluster, centring=mass),
+            variance=variance,
+            folds=record,
             n=n,
             n_clusters=n_clusters,
             scale=scale,

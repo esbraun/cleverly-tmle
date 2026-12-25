@@ -61,6 +61,7 @@ from .._summary._estimates import (
 )
 from .._summary._learners import is_parametric, learner_name
 from ..data.treatment_covariates import treatment_mechanism_restriction
+from ..fluctuation._score import residual_se
 from ..inference.cluster import (
     cluster_sizes,
     cluster_weight_mass,
@@ -941,14 +942,14 @@ def _score_notes(result: TMLEResult) -> list[Note]:
     verdict = result.score_verdict
     notes: list[Note] = []
     if verdict.declared:
-        # The remainder in the standard error the interval itself uses, which can be
-        # cluster-robust, cross-validated or the median over splits.
+        # The remainder in the standard error of the curve, which can be cluster-robust,
+        # cross-validated or the median over splits: the number score_check() prints.
         remainders = {
-            name: abs(float(estimate.score)) / float(estimate.std_error)
+            name: residual_se(estimate)
             for name, estimate in result.estimates.items()
             if estimate.supplies_inference
             and np.isfinite(estimate.score)
-            and float(estimate.std_error) > 0.0
+            and estimate.curve_std_error > 0.0
         }
         if remainders:
             name, b = max(remainders.items(), key=lambda item: item[1])

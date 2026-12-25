@@ -189,7 +189,7 @@ from __future__ import annotations
 import math
 import sys
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -475,6 +475,11 @@ class SimultaneousBands:
     critical_values : dict of str to float, default={}
         Under ``reference="t"``, the critical value :math:`c_j` each estimand's band used.
         Empty under ``"normal"``, where every band uses :attr:`critical_value`.
+    critical_rule : {"multiplier", "sidak"}, default="multiplier"
+        How :attr:`critical_value` was found. ``"sidak"`` when an estimate adds the covariance
+        between folds of a learned rule (:attr:`~cleverly.ParameterEstimate.folds`): the
+        multiplier draws do not hold that part, so the band takes the critical value of as many
+        independent normal estimates, and :attr:`n_replicates` and :attr:`kind` are not read.
     """
 
     critical_value: float
@@ -489,6 +494,7 @@ class SimultaneousBands:
     reference: str = "normal"
     reference_df: dict[str, float] = field(default_factory=dict)
     critical_values: dict[str, float] = field(default_factory=dict)
+    critical_rule: str = "multiplier"
 
     @property
     def pointwise_critical_value(self) -> float:
@@ -971,6 +977,11 @@ def simultaneous_bands(
     max-t statistic is invariant to rescaling one column of the curves together with its
     standard error.
 
+    When an estimate adds the covariance between folds of a learned rule, the draws do not hold
+    that part. The band then takes the critical value of :func:`sidak_critical_value`, which is
+    at least that of any jointly normal family of the same size, and reports
+    ``critical_rule="sidak"``.
+
     Parameters
     ----------
     estimates : mapping or sequence of ParameterEstimate
@@ -1045,6 +1056,17 @@ def simultaneous_bands(
     _refuse_out_of_range(items, band_scale)
     n = items[0][1].n
     ic = np.column_stack([estimate.influence_curve for _, estimate in items])
+    if _carries_folds(items):
+        _check_cluster_codes(items, cluster)
+        return _sidak_bands(
+            items,
+            cluster=cluster,
+            band_scale=band_scale,
+            band_reference=band_reference,
+            alpha=alpha,
+            n_replicates=n_replicates,
+            kind=kind,
+        )
     se = np.array([_critical_std_error(estimate) for _, estimate in items])
     units = _replicate_units(items)
     if units is not None:
@@ -1093,6 +1115,78 @@ def simultaneous_bands(
         alpha=alpha,
         n_replicates=n_replicates,
         kind=kind,
+    )
+
+
+def _carries_folds(items: Sequence[tuple[str, ParameterEstimate]]) -> bool:
+    """Whether an estimate adds the covariance between folds of a learned rule."""
+    from .fold_covariance import shared_folds
+
+    return shared_folds([estimate.folds for _, estimate in items], [name for name, _ in items])
+
+
+def sidak_critical_value(size: int, alpha: float) -> float:
+    r"""The two-sided critical value of ``size`` independent normal estimates.
+
+    :math:`\Phi^{-1}\{(1 + (1 - \alpha)^{1/k}) / 2\}`. For jointly normal estimates of any
+    correlation it is at least the critical value of their largest absolute statistic (Sidak
+    1967).
+
+    Parameters
+    ----------
+    size : int
+        The number of estimates.
+    alpha : float
+        Joint significance level.
+
+    Returns
+    -------
+    float
+        The critical value.
+    """
+    from scipy import stats
+
+    return float(stats.norm.ppf((1.0 + (1.0 - alpha) ** (1.0 / size)) / 2.0))
+
+
+def _sidak_bands(
+    items: Sequence[tuple[str, ParameterEstimate]],
+    *,
+    cluster: IntArray | None,
+    band_scale: str,
+    band_reference: str,
+    alpha: float,
+    n_replicates: int,
+    kind: str,
+    n_draws: int = 0,
+) -> SimultaneousBands:
+    """The bands of a family that holds a covariance between folds, at Sidak's critical value."""
+    critical = sidak_critical_value(len(items), alpha)
+    own = (critical,) * n_draws
+    if band_reference == "t":
+        band = _t_bands(
+            items,
+            critical,
+            np.column_stack([estimate.influence_curve for _, estimate in items]),
+            cluster=cluster,
+            band_scale=band_scale,
+            alpha=alpha,
+            n_replicates=n_replicates,
+            kind=kind,
+            draw_critical_values=own,
+        )
+        return replace(band, critical_rule="sidak")
+    bands, scales = _band_endpoints(items, critical, band_scale)
+    return SimultaneousBands(
+        critical_value=critical,
+        bands=bands,
+        alpha=alpha,
+        n_replicates=n_replicates,
+        kind=kind,
+        draw_critical_values=own,
+        band_scale=band_scale,
+        scales=scales,
+        critical_rule="sidak",
     )
 
 
@@ -1777,6 +1871,20 @@ def median_bands(
     _refuse_out_of_range(items, band_scale)
     names = [name for name, _ in items]
     stamped = with_precedent_status([{name: draw[name] for name in names} for draw in per_draw])
+    if _carries_folds(items):
+        for draw in stamped:
+            _checked_items(draw)
+        _check_cluster_codes(items, cluster)
+        return _sidak_bands(
+            items,
+            cluster=cluster,
+            band_scale=band_scale,
+            band_reference=band_reference,
+            alpha=alpha,
+            n_replicates=n_replicates,
+            kind=kind,
+            n_draws=len(stamped),
+        )
     if _replicate_units(items) is not None:
         # Each draw's critical value from its own replicate covariance, never the cluster
         # multiplier, and the t reference on each estimate's design df (X2).

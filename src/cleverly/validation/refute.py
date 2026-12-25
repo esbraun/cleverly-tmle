@@ -7108,6 +7108,9 @@ def _refute_fit(
     # The standard error on the inference scale (log for a ratio). The plug-in accessor
     # answers on a selector-path collaborative fit too, and the reading then says so.
     std_error = result[estimand].plugin_std_error
+    # A subset refit holds the learned rules, and so does the placebo's rounding floor, so both
+    # read the curve's own standard error: fixed rules have no covariance between folds.
+    curve_se = result[estimand].curve_std_error
     # Every refit reruns this estimator, so each test's standard errors carry the fit's
     # own inference status. ``RefutationTest.to_frame`` names its column from it, and a
     # detail below names the unit it counts in from it.
@@ -7298,7 +7301,7 @@ def _refute_fit(
                         psi - placebo_null if direct else _no_effect_difference(psi, placebo_null)
                         for psi in values
                     ],
-                    std_error=std_error,
+                    std_error=curve_se,
                     plugin_std_errors=[se for _, se in fits],
                     scale=original,
                 )
@@ -7557,7 +7560,7 @@ def _refute_fit(
                     estimand=estimand,
                     original=original,
                     fits=fits,
-                    reading=_subset_scatter(fits, std_error, units, size, is_ratio),
+                    reading=_subset_scatter(fits, curve_se, units, size, is_ratio),
                     resolution=_resolve("subset", "rho", fit, replicate_count),
                     is_ratio=is_ratio,
                     units=units,
@@ -7569,7 +7572,7 @@ def _refute_fit(
                             (
                                 fraction,
                                 size,
-                                _subset_scatter(rung, std_error, units, size, is_ratio),
+                                _subset_scatter(rung, curve_se, units, size, is_ratio),
                             )
                             for fraction, rung, units, size in rungs
                         )

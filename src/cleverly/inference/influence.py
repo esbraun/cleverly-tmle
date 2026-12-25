@@ -144,6 +144,7 @@ from .delta import (
     wald_ci,
     wald_statistic,
 )
+from .fold_covariance import FoldTransfer
 from .node_variance import NodeLoadings, NodeVariance
 from .policy import PolicyCovariance, PolicyVariance, VarianceSource
 from .replicate import (
@@ -995,12 +996,13 @@ def _restamped_variance(
     reads its parent's, because its own name is not one the report holds.
 
     ``None`` keeps the stored variance: an estimate whose variance is not the plain centred
-    curve variance (a node, jackknife, replicate, policy or switched record, or another rule),
+    curve variance (a node, fold, jackknife, replicate, policy or switched record, or another rule),
     and one whose centring is one per row, which its builder already used.
     """
     if (
         estimate.covariance_rule != "centered"
         or estimate.node is not None
+        or estimate.folds is not None
         or estimate.jackknife is not None
         or estimate.replicate is not None
         or estimate.policy is not None
@@ -2124,6 +2126,12 @@ class ParameterEstimate:
         node supplement with the fit's shared per-unit loadings
         (:class:`~cleverly.inference.node_variance.NodeVariance`). :attr:`variance` is then
         their sum, and the interval and test read it. ``None`` on every other estimate.
+    folds : FoldTransfer or None
+        On an estimate of a cross-fitted learned rule, the curve's variance and what each
+        fold's report moves by when another fold leaves the learning of its rule
+        (:class:`~cleverly.inference.fold_covariance.FoldTransfer`). :attr:`variance` is then
+        the curve's plus the estimated covariance between folds, when that is positive, and
+        the interval and test read the sum. ``None`` on every other estimate.
     jackknife : JackknifeVariance or None
         On an estimate of a fit with ``cluster_variance="jackknife"``, the delete-one-cluster
         jackknife record: the fit's shared covariance of its reported estimates, this
@@ -2316,6 +2324,7 @@ class ParameterEstimate:
     bounds: tuple[float, float] | None = None
     policy: PolicyVariance | None = None
     node: NodeVariance | None = None
+    folds: FoldTransfer | None = field(default=None, compare=False, repr=False)
     jackknife: JackknifeVariance | None = None
     replicate: ReplicateVariance | None = None
     rule_widened: bool = False
@@ -2351,6 +2360,8 @@ class ParameterEstimate:
         variation is usable and larger than its centred variance. ``"boundary_node"`` when the
         estimate carries the boundary-node supplement (:attr:`node`). ``"jackknife"`` when it
         carries a jackknife record (:attr:`jackknife`), with or without the supplement.
+        ``"fold_covariance"`` when it carries the covariance between folds of a learned rule
+        (:attr:`folds`), also where that adds 0.
         ``"replicate"`` when it carries a replicate record (:attr:`replicate`), first of all.
         ``"influence_curve"`` otherwise.
         """
@@ -2360,6 +2371,8 @@ class ParameterEstimate:
             return "jackknife"
         if self.node is not None:
             return "boundary_node"
+        if self.folds is not None:
+            return "fold_covariance"
         if self.policy is not None:
             return self.policy.source
         return "influence_curve" if self.switched is None else self.switched.source
@@ -2631,8 +2644,14 @@ class ParameterEstimate:
         each takes the difference's multiplier, as the difference's own variance does. A
         component that carries its own record (the corrected means a user contrast reads)
         already holds its multiplier and keeps its variance.
+
+        When the learned rule equals the comparator on every row, the difference drops the
+        covariance between folds (:attr:`~cleverly.inference.fold_covariance.FoldTransfer.dropped`),
+        and so does each mean here: the three variances must come from one curve.
         """
         variance = arm._default_variance()
+        if self.folds is not None and self.folds.dropped and arm.folds is not None:
+            variance = float(arm.folds.influence_variance)
         if arm.leverage is None and self.leverage is not None and self.leverage.scales_variance:
             variance *= self.leverage.multiplier
         return variance
@@ -3100,6 +3119,19 @@ class ParameterEstimate:
         return self._plugin_std_error()
 
     @property
+    def curve_std_error(self) -> float:
+        """Plug-in standard error of the influence curve, without the covariance between folds.
+
+        :attr:`plugin_std_error` on every estimate but one that carries :attr:`folds`. A
+        numerical tolerance, and a test that holds the learned rules fixed, reads this one:
+        fixed rules have no covariance between folds, and a longer interval must not loosen a
+        tolerance.
+        """
+        if self.folds is None:
+            return self._plugin_std_error()
+        return _root(self.folds.influence_variance)
+
+    @property
     def plugin_std_error(self) -> float:
         """Plug-in standard error of the reported curve, at every inference status.
 
@@ -3271,7 +3303,10 @@ class ParameterEstimate:
         ``propensity_calibration_max_weight``, its largest weight over the auto bound's ceiling.
         An estimate under a
         declared stopping rule adds ``rule_widened`` (``True``) and ``residual_margin``, so a
-        consumer can tell that ``ci_lower`` and ``ci_upper`` include the margin. An estimate
+        consumer can tell that ``ci_lower`` and ``ci_upper`` include the margin. An estimate of
+        a cross-fitted learned rule adds ``variance_source`` (``"fold_covariance"``),
+        ``influence_curve_std_err`` and ``fold_covariance_std_err``, the square root of what
+        the covariance between folds adds to the variance (:attr:`folds`). An estimate
         under the ``"switched"`` rule adds ``variance_source``, both standard errors
         (``influence_curve_std_err`` and ``predictable_variation_std_err``) and
         ``variance_rel_sd``, the relative standard deviation that the switch reads.
@@ -3333,6 +3368,10 @@ class ParameterEstimate:
             row["variance_source"] = self.variance_source
             row["influence_curve_std_err"] = float(np.sqrt(max(self.node.influence_variance, 0.0)))
             row["boundary_node_std_err"] = float(np.sqrt(self.node.node_variance))
+        if self.folds is not None:
+            row["variance_source"] = self.variance_source
+            row["influence_curve_std_err"] = _root(self.folds.influence_variance)
+            row["fold_covariance_std_err"] = _root(self.folds.added)
         if self.jackknife is not None:
             row["variance_source"] = self.variance_source
             row["influence_curve_std_err"] = float(
@@ -4476,6 +4515,7 @@ def make_estimate(
     gradient: FloatArray | None = None,
     node: NodeLoadings | None = None,
     node_gradient: FloatArray | None = None,
+    folds: FoldTransfer | None = None,
     jackknife: JackknifeCovariance | None = None,
     jackknife_gradient: FloatArray | None = None,
     jackknife_failed: Sequence[int] = (),
@@ -4573,6 +4613,11 @@ def make_estimate(
     node_gradient : ndarray or None, default=None
         ``(L,)`` the estimate's gradient on its inference scale with respect to the levels
         of ``node``, given with ``node``.
+    folds : FoldTransfer or None, default=None
+        The covariance between folds of a learned rule, on the estimate's inference scale. The
+        stored variance is then the rule's curve variance plus
+        :attr:`~cleverly.inference.fold_covariance.FoldTransfer.added`. Only the
+        ``"centered"`` and ``"fold_evaluated"`` rules take it, with no other added variance.
     jackknife : JackknifeCovariance or None, default=None
         The fit's jackknife covariance of its reported estimates, for an estimate derived from
         estimates of a ``cluster_variance="jackknife"`` fit. The stored variance is then
@@ -4770,6 +4815,17 @@ def make_estimate(
                 if replicate_record.failed_replicates
                 else replicate_record.refit_variance
             ) + node_part
+    if folds is not None:
+        replaced = (record, switched, supplement, jackknife_record, replicate_record)
+        if covariance_rule not in ("centered", "fold_evaluated") or any(
+            item is not None for item in replaced
+        ):
+            raise ValueError(
+                "the covariance between folds of a learned rule adds to the curve variance only; "
+                f"got covariance_rule={covariance_rule!r}"
+            )
+        folds = folds.at(variance)
+        variance = folds.variance
     n_clusters = n if cluster is None else int(np.unique(cluster).size)
     inference = bounded_status(inference, float(psi), bounds)
     return ParameterEstimate(
@@ -4789,6 +4845,7 @@ def make_estimate(
         bounds=bounds,
         policy=record,
         node=supplement,
+        folds=folds,
         jackknife=jackknife_record,
         replicate=replicate_record,
         rule_widened=rule_widened,
