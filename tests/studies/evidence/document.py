@@ -431,9 +431,16 @@ _ISOTONIC_SHARE_PREFIXES = (
 )
 
 
-#: The families of ``ovb-limit-default-level``: one limit read at four levels.
+#: The families of ``ovb-limit-default-level`` and ``ovb-limit-plain``: one limit read at four
+#: levels, and in the second study the limit of the rule before X326.
 _LEVEL_FAMILIES = frozenset(
-    {"default_level_coverage", "upper_level_coverage", "level_control", "wide_level_control"}
+    {
+        "default_level_coverage",
+        "upper_level_coverage",
+        "level_control",
+        "wide_level_control",
+        "moved_logit_control",
+    }
 )
 
 

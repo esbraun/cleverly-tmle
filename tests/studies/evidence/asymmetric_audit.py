@@ -232,6 +232,7 @@ CURRENT: dict[str, str] = {
     "; the limits of a binary mean changed in #1310, see recorded-before.md",
     "ovb-limit-default-level": "run under the intervals shipped at 3c19a0c6 (X321 declared run)"
     "; the limits of a binary mean changed in #1310, see recorded-before.md",
+    "ovb-limit-plain": "run under the shipped intervals (X326 declared run at d533fa17)",
     "few-cluster-point-estimands": "run under the shipped intervals (X54 (l) S-l1 declared runs: "
     "the primary at fda49c30c reads each estimate's shipped interval; the property cells read "
     "the study's own reference intervals from the moments)",
@@ -305,6 +306,7 @@ BOUND_END_STUDIES = frozenset(
         "marginal-bound-limit-coverage",
         "learned-rule-ovb-limits",
         "ovb-limit-default-level",
+        "ovb-limit-plain",
     }
 )
 
