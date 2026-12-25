@@ -13,6 +13,12 @@ the scope under test, the limits of the row, or a label. It comes from one of th
 - one fit of the cell, run by the study's own property loop (:func:`study_fits`). No artifact holds
   the key of a fit, so this is the only source for the row that a cell reads.
 
+Other modules check what is left out here: the arms, reference and stacking of a ratio
+(``test_point_ratio_evidence.py``), the multiplier, scale and draws of a band
+(``test_band_cell_mapping.py``), and the targets of a row (``test_measured_target_inventory.py``).
+The ``derived`` kind of a longitudinal row is not compared: a longitudinal ratio is a target of its
+own, which that inventory reads.
+
 :data:`KNOWN` holds the differences that exist, each with its two values and its reason. A check
 fails when a difference appears, changes or goes away.
 """
@@ -197,12 +203,11 @@ def watching() -> Iterator[Callable[[], Seen]]:
 
 
 def _loop(
-    module: Any, wanted: frozenset[str], restart: Callable[[], Seen], *, answer: bool
-) -> dict[str, Seen]:
+    module: Any, wanted: frozenset[str], restart: Callable[[], Seen]
+) -> tuple[dict[str, Seen], Exception | None]:
     """Run a study's property phase, with one fit of each group of cells that is wanted.
 
-    A loop with no wanted cell returns no replicate, or one when ``answer`` is set. A study that
-    builds a table between two loops needs that one.
+    A loop with no wanted cell returns no replicate.
     """
     found: dict[str, Seen] = {}
 
@@ -220,11 +225,11 @@ def _loop(
             names = cell_of(key) if scenarios_of is None else scenarios_of(key)
             names = names.split(";") if isinstance(names, str) else map(str, names)
             groups.setdefault(frozenset(names), key)
-        hits = {names: key for names, key in groups.items() if names & wanted}
+        hits = {names & wanted: key for names, key in groups.items() if names & wanted}
         kept, values = [], []
-        for names, key in (hits or (groups if answer else {})).items():
-            missing = names & wanted - found.keys()
-            if hits and not missing:
+        for names, key in hits.items():
+            missing = names - found.keys()
+            if not missing:
                 continue
             seen = restart()
             values.append(fit_one(key, None if draw is None else draw(key)))
@@ -232,8 +237,6 @@ def _loop(
             found.update(dict.fromkeys(missing, seen))
             if wanted <= found.keys():
                 raise _Complete
-            if not hits:
-                break
         return replication.Outcomes(
             keys=kept,
             fitted=values,
@@ -248,10 +251,11 @@ def _loop(
             module.generate_property_rows(n_jobs=1)
         except _Complete:
             pass
-        except (ValueError, KeyError, IndexError):
-            # A table of so few replicates can lack a cell. :func:`study_fits` checks what is found.
-            pass
-    return found
+        except (ValueError, KeyError, IndexError, RuntimeError) as error:
+            # A table of so few replicates can lack a cell. :func:`study_fits` needs every cell, and
+            # shows this error when one is missing.
+            return found, error
+    return found, None
 
 
 @functools.cache
@@ -259,10 +263,9 @@ def study_fits(slug: str, wanted: frozenset[str]) -> Mapping[str, Seen]:
     """One fit of each wanted ``property/cell`` of a study, by the study's own code."""
     module = importlib.import_module(str(STUDIES[slug].properties_module))
     with watching() as restart:
-        found = _loop(module, wanted, restart, answer=False)
-        if wanted - found.keys():
-            found |= _loop(module, wanted - found.keys(), restart, answer=True)
-    assert found.keys() == wanted, (slug, sorted(wanted - found.keys()))
+        found, error = _loop(module, wanted, restart)
+    if found.keys() != wanted:
+        raise LookupError(f"{slug} fitted no {sorted(wanted - found.keys())}") from error
     return found
 
 
@@ -366,12 +369,17 @@ def unlisted_bands(*tables: Cells) -> Differences:
     return dict.fromkeys(sorted(published - named), (None, "passes"))
 
 
+#: The longitudinal rows with a default band that declare no targets: their bands hold the
+#: coefficients of a working model.
+UNDECLARED = frozenset({"G20", "G44.law_m", "G60.survival"})
+
+
 def measured_bands(rows: Mapping[str, SupportRow]) -> Differences:
     """The bands with a member that no cell scored alone, against ``measured_bands``.
 
     A member counts as scored between two scored visits of the same target, as a declared range of
-    visits does. The rows that declare no targets are left out, because no member of theirs is
-    checked. The studentized band of ``G46.tmle.categorical_k5`` is another kind, which
+    visits does. The rows that declare no targets are left out (:data:`UNDECLARED`), because no
+    member of theirs is checked. The studentized band of ``G46.tmle.categorical_k5`` is another kind, which
     ``test_measured_targets.py`` checks.
     """
     from tests.unit import test_measured_target_inventory as inventory
@@ -380,8 +388,9 @@ def measured_bands(rows: Mapping[str, SupportRow]) -> Differences:
     for bands in band_fits().values():
         for band in bands:
             row = row_of(band.classification)
-            if row not in inventory.DECLARED:
+            if row is None or band.classification.key.kind == "point" or row in UNDECLARED:
                 continue
+            assert row in inventory.DECLARED, row
             visits: dict[Any, set[int]] = defaultdict(set)
             for target, interval, _, passed in inventory._scored(row):
                 if passed and interval == "wald" and target.visit is not None:
@@ -434,11 +443,12 @@ def band_families(rows: Mapping[str, SupportRow]) -> Differences:
     """The families of the ``band`` kind, against the fits that license each reference of a row.
 
     The default band and the ``t`` band have cells of their own, and each licence covers every
-    family of the kind. The projection rows have one family.
+    family of the kind. The projection rows are left out, because each has one family.
     """
     stated: dict[str, Any] = {}
     measured: dict[str, Any] = {}
     scope = _stated_families(rows, "band")
+    assert all(len(scope[row]) == 1 for row in _support_rows.PROJECTION_BAND_CELLS)
     for reference, fits in (("normal", band_fits()), ("t", t_band_fits())):
         found = _families(
             band.classification
@@ -458,11 +468,9 @@ def band_families(rows: Mapping[str, SupportRow]) -> Differences:
 
 @functools.cache
 def bootstrap_fits() -> Mapping[str, tuple[Classification, ...]]:
-    """The fits of the passing percentile cells of each study that a bootstrap row cites."""
+    """The fits of the passing percentile cells of each study that a row cites."""
     found: dict[str, tuple[Classification, ...]] = {}
-    for slug in sorted(
-        {s for row in ROWS.values() if "bootstrap" in row.kinds for s in row.evidence}
-    ):
+    for slug in sorted(CITED):
         names = passing(slug, r"__percentile$|/boot_|__boot_")
         if names:
             for cell, seen in study_fits(slug, names).items():
@@ -479,19 +487,40 @@ def bootstrap_families(rows: Mapping[str, SupportRow]) -> Differences:
 # ------------------------------------------------------------------------------------ the ratios
 
 
-def _ratio_rows(rows: Mapping[str, SupportRow]) -> dict[str, SupportRow]:
-    """The point rows with derived contrasts of a binary outcome.
+def _interval_rows(rows: Mapping[str, SupportRow]) -> dict[str, SupportRow]:
+    """The point rows of a binary outcome that license an interval.
 
-    ``T01.continuous``, ``T02.continuous`` and ``T05.continuous`` hold the kind too. They share
-    the cells of their binary twins, and no ratio of a continuous outcome is licensed.
+    A row that licenses the point estimate alone, such as ``C02.greedy``, has a scored ratio too,
+    and its interval is withheld for every estimate. ``T01.continuous``, ``T02.continuous`` and
+    ``T05.continuous`` hold the ``derived`` kind and share the cells of their binary twins, and no
+    ratio of a continuous outcome is licensed.
     """
     return {
         name: row
         for name, row in rows.items()
         if row.key.kind == "point"
-        and "derived" in row.kinds
+        and row.kinds & {"wald", "wald_t"}
         and row.key.outcome == _support_rows.BINARY
     }
+
+
+def _scorers(slug: str, cell: str, fits: Iterable[Classification]) -> dict[str, frozenset[str]]:
+    """The rows that a ratio cell scored, with the families of their fits.
+
+    One key can fit several rows of a study, such as the targeted and the one-step estimator. Then
+    the cell belongs to the rows that name it, by the risk ratio for both ratios.
+    """
+    rows = _interval_rows(ROWS)
+    found = {
+        row: held
+        for row, held in _families(fits).items()
+        if row in rows and slug in rows[row].evidence and "P2" in held
+    }
+    if len(found) > 1:
+        named = re.sub(r"(^|[/_-])or_", r"\1rr_", cell)
+        found = {row: held for row, held in found.items() if named in rows[row].cells}
+        assert found, (slug, cell)
+    return found
 
 
 @functools.cache
@@ -502,7 +531,7 @@ def ratio_fits() -> Mapping[tuple[str, str], frozenset[str]]:
     the estimands of the fit. A calibration cell belongs to the row that its own fit reads.
     """
     found: dict[tuple[str, str], frozenset[str]] = {}
-    ratios = _ratio_rows(ROWS)
+    ratios = _interval_rows(ROWS)
     for name, row in ratios.items():
         for slug in row.evidence:
             for scenario in row.cells:
@@ -516,22 +545,32 @@ def ratio_fits() -> Mapping[tuple[str, str], frozenset[str]]:
                 held = frozenset(
                     _support._ARM_FAMILIES[stem] for stem in stems & _support._ARM_FAMILIES.keys()
                 )
+                red = [
+                    line["estimand"]
+                    for line in artifact(slug, "performance-tests.csv")
+                    if line["scenario"] == scenario
+                    and line["implementation"].startswith("cleverly")
+                    and line["estimand"].split("[")[0] in ("rr", "or")
+                    and line["passed"] == "False"
+                ]
+                assert not red or row.limits, (name, scenario, red)
                 for kind in stems & {"rr", "or"}:
                     found[name, kind] = found.get((name, kind), frozenset()) | held
     for slug in sorted({slug for row in ratios.values() for slug in row.evidence}):
-        # Coverage counts here and not the verdict: a row states the limit of its red cell.
-        names = frozenset(
-            f"{line['property']}/{line['cell']}"
+        # Coverage counts here and not the verdict, but a red cell needs a row with a limit.
+        verdicts = {
+            f"{line['property']}/{line['cell']}": line["passed"] == "True"
             for line in artifact(slug, "properties.csv")
             if line["role"] == "positive"
             and line["property"] in ("interval_calibration", "few_cluster_reference")
             and re.search(r"(^|[_-])(rr|or)_", line["cell"])
-        )
+        }
+        names = frozenset(verdicts)
         for cell, seen in (study_fits(slug, names) if names else {}).items():
             kind = str(re.search(r"(?:^|[/_-])(rr|or)_", cell).group(1))  # type: ignore[union-attr]
-            for row_id, held in _families(seen.fits).items():
-                if row_id in ratios and slug in ratios[row_id].evidence and "P2" in held:
-                    found[row_id, kind] = found.get((row_id, kind), frozenset()) | held
+            for row_id, held in _scorers(slug, cell, seen.fits).items():
+                assert verdicts[cell] or ratios[row_id].limits, (row_id, cell)
+                found[row_id, kind] = found.get((row_id, kind), frozenset()) | held
     return found
 
 
@@ -544,11 +583,11 @@ def ratio_kinds(table: Mapping[str, _support_rows.RatioCell]) -> Differences:
 
 
 def derived_families(rows: Mapping[str, SupportRow]) -> Differences:
-    """The families of the ``derived`` kind, against the fits that scored a ratio."""
+    """The families of the ``derived`` kind of a point row, against the fits that scored a ratio."""
     measured: dict[str, frozenset[str]] = {}
     for (row, _), held in ratio_fits().items():
         measured[row] = measured.get(row, frozenset()) | held
-    return differences(_stated_families(_ratio_rows(rows), "derived"), measured)
+    return differences(_stated_families(_interval_rows(rows), "derived"), measured)
 
 
 # -------------------------------------------------------------------- the other calibration cells
@@ -565,16 +604,23 @@ def policy_cells(table: Cells) -> Differences:
 
 
 def restricted_means(table: Mapping[tuple[str, str, str], Any]) -> Differences:
-    """``RESTRICTED_CALIBRATIONS``, against the passing restricted-mean cells of cited studies."""
-    stated: dict[str, set[str]] = defaultdict(set)
-    for (row, _, _), cell in table.items():
+    """``RESTRICTED_CALIBRATIONS``, against the passing restricted-mean cells of cited studies.
+
+    ``test_restricted_mean_estimand.py`` compares the grid, the arms and the horizon.
+    """
+    stated: dict[str, set[tuple[str, str, str]]] = defaultdict(set)
+    for entry, cell in table.items():
         name = f"interval_calibration/{cell.cell}__correctly_specified"
-        stated[f"{cell.evidence}:{name}"].add(row)
+        stated[f"{cell.evidence}:{name}"].add(entry)
     measured = {}
     for slug in sorted(CITED):
         names = passing(slug, r"^interval_calibration/(.*_)?rmst_")
-        for cell, seen in (study_fits(slug, names) if names else {}).items():
-            measured[f"{slug}:{cell}"] = {row_of(fit) for fit in seen.fits}
+        for name, seen in (study_fits(slug, names) if names else {}).items():
+            interval = "percentile" if "/boot_" in name else "wald"
+            # ``rmst_5`` is the difference between the arms of the point survival law.
+            difference = "_contrast_" in name or "/rmst_5__" in name
+            statistic = "difference" if difference else "level"
+            measured[f"{slug}:{name}"] = {(row_of(fit), interval, statistic) for fit in seen.fits}
     return differences(stated, measured)
 
 
@@ -675,9 +721,12 @@ def _own_maps(row: str) -> frozenset[str]:
 def policy_maps(table: Mapping[str, frozenset[str]]) -> Differences:
     """``STUDIED_POLICY_MAPS``, against the maps that the studies' own policies apply.
 
-    ``test_policy_map_label.py`` lists the rows that have no entry, each with its reason.
+    Every row with a density ratio of a modified policy needs an entry, but for the ones that
+    ``test_policy_map_label.py`` exempts, each with its reason.
     """
-    rows = table.keys() | _support_rows.STUDIED_POLICY_MAPS.keys()
+    from tests.unit import test_policy_map_label as labels
+
+    rows = {row.id for row in labels._mtp_rows()} - labels.EXEMPT.keys()
     return differences(table, {row: _own_maps(row) for row in rows})
 
 
@@ -848,7 +897,7 @@ KNOWN: Mapping[str, Mapping[str, tuple[Any, Any, str]]] = {
             frozenset({"P1", "P2", "P3"}),
             frozenset({"P1"}),
             "The registry is wider: the percentile cell scored the ATE alone. The interval that a "
-            "fit reports is restricted to it by cleverly.inference.results.",
+            "fit reports is restricted to it by _ATE_ONLY_PERCENTILE_ROWS of cleverly.inference.results.",
         ),
         "G05.in_sample": (
             None,
@@ -984,6 +1033,19 @@ WIDER: Sequence[tuple[Check, tuple[Any, ...], str]] = (
         ),
         "point-treatment-survival:interval_calibration/rmst_5__correctly_specified",
     ),
+    (
+        restricted_means,
+        (
+            {
+                **_RESTRICTED,
+                ("G11.nodes4", "percentile", "difference"): _RESTRICTED[
+                    "G11.nodes4", "percentile", "level"
+                ],
+            },
+        ),
+        "full-refit-bootstrap-and-derived-contrasts:"
+        "interval_calibration/boot_rmst_survival__correctly_specified",
+    ),
     *((tilts, (_options(row, tilt_ratio=4.0),), row) for row in ("T23", *_G33)),
     (tilts, (_options("G10.rr_tilt", rr_delta=(0.25, 2.0)),), "G10.rr_tilt"),
     (policy_maps, ({**_MAPS, "T21": frozenset({"shift", "scale"})},), "T21"),
@@ -1092,6 +1154,12 @@ def test_a_scope_on_one_side_only_is_found(
     found = check(*tables)
     assert name in found
     assert found[name] != check(*CHECKS[check]).get(name)
+
+
+def test_a_lost_kind_is_found() -> None:
+    """The measured rows come from the studies, and not from the rows that hold the kind."""
+    lost = {name: replace(row, kinds=row.kinds - {"derived"}) for name, row in ROWS.items()}
+    assert "T08" in derived_families(lost)
 
 
 def test_every_check_has_a_mutation_in_each_direction() -> None:
