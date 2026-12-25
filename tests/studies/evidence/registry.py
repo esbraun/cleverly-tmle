@@ -846,6 +846,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.few_cluster_longitudinal_designs import (
         STUDY as FEW_CLUSTER_LONGITUDINAL_DESIGNS,
     )
+    from tests.studies.few_cluster_longitudinal_msm import STUDY as FEW_CLUSTER_LONGITUDINAL_MSM
     from tests.studies.few_cluster_point_estimands import STUDY as FEW_CLUSTER_POINT_ESTIMANDS
     from tests.studies.fold_evaluated_cvtmle import STUDY as FOLD_EVALUATED_CVTMLE
     from tests.studies.fold_evaluated_strata import STUDY as FOLD_EVALUATED_STRATA
@@ -1115,6 +1116,7 @@ def registered() -> tuple[StudyRecord, ...]:
         FEW_CLUSTER_ARM_MEANS_LTMLE,
         FEW_CLUSTER_POINT_ESTIMANDS,
         FEW_CLUSTER_LONGITUDINAL_DESIGNS,
+        FEW_CLUSTER_LONGITUDINAL_MSM,
         FEW_CLUSTER_ADAPTIVE_LEARNERS,
         POINT_SURVIVAL,
         POINT_SURVIVAL_CROSSFIT,

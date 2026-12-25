@@ -63,6 +63,7 @@ __all__ = [
     "MEASURED_CONTRASTS",
     "MEASURED_DESIGNS",
     "MEASURED_FOLLOW_SHARES",
+    "MEASURED_MODEL_PLANS",
     "MEASURED_POINT_ESTIMAND",
     "MEASURED_SHIFT_BOUNDS",
     "MINIMUM_FOLD_TRAINING_CLUSTERS",
@@ -438,6 +439,30 @@ def _longitudinal_kinds(design: _longitudinal_floors.Design) -> tuple[str, ...]:
     return _longitudinal_floors.CATEGORICAL_KINDS
 
 
+def _model_floor(family: str, design: _longitudinal_floors.Design, kind: str, measured: int) -> int:
+    """A working-model entry: the measured floor, raised after the run by
+    ``_longitudinal_floors.MODEL_ENTRY_RAISES``, and raised where a coefficient can equal a plan's
+    mean or a contrast whose own entry is higher.
+
+    Under the identity link the coefficients of a model saturated in its plans are those means and
+    contrasts, with nearly the same standard error, so the entry is at least the largest of the
+    design. On one binary node the intercept of the measured model is the never mean under every
+    link. In sample ``few-cluster-arm-means`` read that mean red at 11 clusters on a law the
+    working-model study did not run, so there every link takes the mean's entry.
+    """
+    for name, key, raised in _longitudinal_floors.MODEL_ENTRY_RAISES:
+        if (name, key) == (family, design):
+            after_run = raised[_longitudinal_floors.MODEL_KINDS.index(kind)]
+            measured = max(measured, after_run or 0)
+    rows = {(name, key): floors for name, key, floors in _longitudinal_floors.FLOORS}
+    entries = dict(zip(_longitudinal_kinds(design), rows[(family, design)], strict=True))
+    if kind == "msm_identity":
+        return max(measured, *(floor for floor in entries.values() if floor is not None))
+    if PanelDesign(*design) == IN_SAMPLE_LTMLE_DESIGN:
+        return max(measured, entries["arm_mean_always_never"] or 0)
+    return measured
+
+
 #: The estimate kinds of a point-treatment fit (X54 (l) plan 1.2 item 2). A kind is one floor,
 #: and it covers only estimates that a study measures together.
 POINT_ESTIMAND_KINDS: Final[frozenset[str]] = frozenset(
@@ -514,6 +539,12 @@ KIND_RANGES: Final[Mapping[str, object]] = MappingProxyType(
         "projection_terms": 2,
         "end_msm_terms": 5,
         "curve_msm_terms": 6,
+        # The least share of the fit's effective clusters that decides a coefficient. The study's
+        # own coefficients stay above it on about 99% of draws at every measured count.
+        "msm_cluster_share": 0.75,
+        # The same share of the clusters that follow a curve model's plans, whose rows fall out
+        # of a plan at an event. About the lowest hundredth of the study's draws with an entry.
+        "msm_curve_follower_share": 0.4,
     }
 )
 
@@ -576,6 +607,34 @@ MEASURED_FOLLOW_SHARES: Final[Mapping[tuple[object, ...], float]] = MappingProxy
             )
             for effect in ("contrast", "mean")
         },
+    }
+)
+
+#: The magnitude bounds of the plans inside an ``LTMLE`` working model, by family, design and the
+#: plan's class: the smallest follow share of a rule or a stochastic plan, and the largest
+#: :math:`\max_k |\delta_k| / \mathrm{sd}(A_k)` of a shift. ``few-cluster-longitudinal-msm``'s pilot
+#: declared them as the two tables above were, and the stricter of its bound and the one of the
+#: plan means holds, so a plan outside the measured range of a mean is outside it here too. A model
+#: that holds a plan outside its bound, or of a class without one, reads no entry.
+MEASURED_MODEL_PLANS: Final[Mapping[tuple[str, PanelDesign, str], float]] = MappingProxyType(
+    {
+        (family, PanelDesign(*design), regimen): max(bound, mean)
+        for family, design, _ in _longitudinal_floors.MODEL_FLOORS
+        if design in _longitudinal_floors.MODEL_FOLLOW_BOUNDS
+        for regimen, bound, mean in zip(
+            ("rule", "stochastic"),
+            _longitudinal_floors.MODEL_FOLLOW_BOUNDS[design],
+            _longitudinal_floors.FOLLOW_BOUNDS[design],
+            strict=True,
+        )
+    }
+    | {
+        (family, PanelDesign(*design), "policy"): min(
+            _longitudinal_floors.MODEL_SHIFT_BOUNDS[design],
+            _longitudinal_floors.SHIFT_BOUNDS[design],
+        )
+        for family, design, _ in _longitudinal_floors.MODEL_FLOORS
+        if design in _longitudinal_floors.MODEL_SHIFT_BOUNDS
     }
 )
 
@@ -717,13 +776,19 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
 #: ``point-floors.csv``; :mod:`cleverly._longitudinal_floors` holds the rows). Four keys were
 #: measured before it, by ``few-cluster-floor-tmle``, ``few-cluster-floor-cross-fitted-ltmle``
 #: and the two arm-mean studies, and keep the larger of the two floors. No entry lies below its
-#: family's floor (:data:`CLUSTER_INTERVAL_FLOORS`).
+#: family's floor (:data:`CLUSTER_INTERVAL_FLOORS`). The ``msm_*`` entries are
+#: ``few-cluster-longitudinal-msm``'s, some of them raised by :func:`_model_floor`.
 LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] = MappingProxyType(
     {
         (family, PanelDesign(*design), kind): floor
         for family, design, floors in _longitudinal_floors.FLOORS
         for kind, floor in zip(_longitudinal_kinds(design), floors, strict=True)
         if floor is not None
+    }
+    | {
+        (family, PanelDesign(*design), kind): _model_floor(family, design, kind, floor)
+        for family, design, floors in _longitudinal_floors.MODEL_FLOORS
+        for kind, floor in zip(_longitudinal_floors.MODEL_KINDS, floors, strict=True)
     }
 )
 
@@ -1687,22 +1752,21 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "measured range, whose panel lies outside the measured designs, or that was "
                 "derived after the fit. A registered study may have measured such an estimate "
                 "at one cluster count, which sets no floor. The estimate records its reason, "
-                "one of UNMEASURED_REASONS, in estimand_floor_reasons. X54 in docs/roadmap.md "
-                "holds the cells that would measure a floor, few-cluster-longitudinal-msm among "
-                "them."
+                "one of UNMEASURED_REASONS, in estimand_floor_reasons. F28 in docs/roadmap.md "
+                "records the studies that set the floors."
             ),
             assessment_note=(
                 "the reported interval is experimental: no registered study sets an interval "
                 f"floor for this estimate of the fit below {FEW_CLUSTER_THRESHOLD} clusters, and "
-                "the estimate records why; X54 in the roadmap holds the cells that would "
-                "measure one"
+                "the estimate records why; F28 in the roadmap records the studies that set the "
+                "floors"
             ),
             bootstrap_note=(
                 "a diagnostic; no result validates the bootstrap coverage of this estimate at so "
                 "few clusters"
             ),
             diagnostic_noun="unmeasured-estimate few-cluster interval",
-            reopened_by="X54",
+            reopened_by="F28",
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
@@ -1710,8 +1774,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "for J clusters: the df column of the summary, or in a frame the smaller of "
                 "reference_df and leverage_df. No registered study sets an interval floor for "
                 f"this estimate below {FEW_CLUSTER_THRESHOLD} clusters, and a study at one "
-                "cluster count does not set one; the estimate's floor reason says why. X54 in "
-                "docs/roadmap.md holds the cells that would measure one."
+                "cluster count does not set one; the estimate's floor reason says why. F28 in "
+                "docs/roadmap.md records the studies that set the floors."
             ),
         ),
         "few_cluster_estimand_plugin": StatusRecord(
@@ -1730,22 +1794,23 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "the estimate kind's entry in "
                 "POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS: the smallest count from "
                 "which every count its registered study measured passes "
-                "(few-cluster-point-estimands, few-cluster-longitudinal-designs and the two "
-                "few-cluster-arm-means studies). A fit outside "
-                f"every floor family takes the default floor of its kind ({floor_table()}). X54 "
+                "(few-cluster-point-estimands, few-cluster-longitudinal-designs, "
+                "few-cluster-longitudinal-msm and the two few-cluster-arm-means studies). A fit "
+                "outside "
+                f"every floor family takes the default floor of its kind ({floor_table()}). F28 "
                 "in docs/roadmap.md records the floors."
             ),
             assessment_note=(
                 "the reported interval is experimental: no registered study supports this "
                 "estimate of the fit below its own floor (POINT_ESTIMAND_FLOORS or "
-                "LONGITUDINAL_ESTIMAND_FLOORS); X54 in the roadmap records the floors"
+                "LONGITUDINAL_ESTIMAND_FLOORS); F28 in the roadmap records the floors"
             ),
             bootstrap_note=(
                 "a diagnostic; no result validates the bootstrap coverage of this estimate at so "
                 "few clusters"
             ),
             diagnostic_noun="estimate-floor few-cluster interval",
-            reopened_by="X54",
+            reopened_by="F28",
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
@@ -1753,7 +1818,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "for J clusters: the df column of the summary, or in a frame the smaller of "
                 "reference_df and leverage_df. No registered study supports this estimate's "
                 "interval below its own floor (POINT_ESTIMAND_FLOORS or "
-                "LONGITUDINAL_ESTIMAND_FLOORS), and the estimate reads fewer clusters. X54 in "
+                "LONGITUDINAL_ESTIMAND_FLOORS), and the estimate reads fewer clusters. F28 in "
                 "docs/roadmap.md records the floors."
             ),
         ),

@@ -964,6 +964,15 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "few-cluster-longitudinal-designs",
         "property",
         *_longitudinal_floor_keys(transfer=False),
+    )
+    # The LTMLE working models' floor study (X54 (l) S-l3), likewise.
+    + _keys(
+        "few-cluster-longitudinal-msm",
+        "property",
+        *moment_floor_keys(
+            ROOT / "tests" / "canonical" / "few_cluster_longitudinal_msm" / MOMENT_FLOOR_TABLE,
+            raised=False,
+        ),
     ),
     "X41-negative-control": _keys(
         "sequential-baselines",

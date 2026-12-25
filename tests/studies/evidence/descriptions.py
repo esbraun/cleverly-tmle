@@ -14713,6 +14713,19 @@ STUDY_ESTIMANDS[(_LONGITUDINAL_DESIGNS_SLUG, "ate_regimen[rule vs never]")] = (
     'difference in mean outcome between a plan that follows the covariates and "never treat"'
 )
 
+#: ``few-cluster-longitudinal-msm`` (X54 part (l)): the primary of S-l3, likewise.
+_LONGITUDINAL_MSM_SLUG = "few-cluster-longitudinal-msm"
+STUDY_SCENARIOS[(_LONGITUDINAL_MSM_SLUG, "longitudinal_msm_k2_l2_censored_end_j10")] = (
+    "10 clusters of 40, two binary treatment nodes with censoring and an end-of-study outcome, "
+    "whose cluster latent moves the outcome of the units treated first against the others, a "
+    "cross-fitted LTMLE of a five-term identity-link working model over five treatment plans, with "
+    "learners that return the true treatment and censoring probabilities, the shipped report (a "
+    "withheld interval counts as a miss)"
+)
+STUDY_ESTIMANDS[(_LONGITUDINAL_MSM_SLUG, "msm_regimen[s]")] = (
+    "slope of the mean outcome in the share of nodes a fixed plan treats, at a covariate of zero"
+)
+
 #: The one-node in-sample ``LTMLE`` primaries of ``clustered-few-cluster-tmle`` and
 #: ``few-cluster-floor-tmle`` assign one treatment, so their plans read as one decision, not
 #: as "both times" and "neither time" of the two-node panels (X54 implementation review m3).

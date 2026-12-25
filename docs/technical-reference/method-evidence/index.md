@@ -112,6 +112,7 @@ few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
 few-cluster-longitudinal-designs
+few-cluster-longitudinal-msm
 few-cluster-point-estimands
 ```
 

@@ -1,11 +1,12 @@
 """The measured few-cluster floors of ``LTMLE`` estimates, as plain rows.
 
-``few-cluster-longitudinal-designs`` (X54 (l)) measured each row.
+``few-cluster-longitudinal-designs`` (X54 (l)) measured the rows of the plan means and their
+contrasts, and ``few-cluster-longitudinal-msm`` those of the working-model coefficients.
 :mod:`cleverly._inference_status` builds
 :data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS` and its magnitude bounds from
 them, and every reader uses those tables. A design is ``(nodes, levels, censoring, outcome)``, the
-fields of :class:`~cleverly._inference_status.PanelDesign`. The tables are the study's
-``point-floors.csv`` and the bounds its pilot's
+fields of :class:`~cleverly._inference_status.PanelDesign`. The tables are the studies'
+``point-floors.csv`` and the bounds their pilots'
 (``tests/unit/test_few_cluster_longitudinal_committed_record.py``).
 """
 
@@ -13,7 +14,18 @@ from __future__ import annotations
 
 from typing import Final, Literal
 
-__all__ = ["CATEGORICAL_KINDS", "FLOORS", "FOLLOW_BOUNDS", "POLICY_KINDS", "SHIFT_BOUNDS"]
+__all__ = [
+    "CATEGORICAL_KINDS",
+    "FLOORS",
+    "FOLLOW_BOUNDS",
+    "MODEL_ENTRY_RAISES",
+    "MODEL_FLOORS",
+    "MODEL_FOLLOW_BOUNDS",
+    "MODEL_KINDS",
+    "MODEL_SHIFT_BOUNDS",
+    "POLICY_KINDS",
+    "SHIFT_BOUNDS",
+]
 
 Design = tuple[
     int,
@@ -142,4 +154,146 @@ FOLLOW_BOUNDS: Final[dict[Design, tuple[float, float]]] = {
 SHIFT_BOUNDS: Final[dict[Design, float]] = {
     (1, "continuous", "none", "end"): 0.4782572359956551,
     (2, "continuous", "censored", "end"): 0.4785038025744964,
+}
+
+#: The kinds of a working model's row, in column order: one per link.
+MODEL_KINDS: Final[tuple[str, ...]] = ("msm_identity", "msm_log", "msm_logit")
+
+#: Each family's measured floors of a working model's coefficients on each design, one per link
+#: (:data:`MODEL_KINDS`). ``_inference_status`` raises seven of them where another study measured a
+#: higher floor for an estimate that a coefficient can equal.
+MODEL_FLOORS: Final[tuple[tuple[str, Design, tuple[int, int, int]], ...]] = (
+    ("ltmle_in_sample", (1, 2, "none", "end"), (6, 6, 6)),
+    ("ltmle_in_sample", (1, 2, "censored", "end"), (6, 6, 7)),
+    ("ltmle_in_sample", (1, 3, "none", "end"), (6, 6, 6)),
+    ("ltmle_in_sample", (1, 3, "censored", "end"), (6, 6, 6)),
+    ("ltmle_in_sample", (2, 2, "none", "end"), (6, 6, 6)),
+    ("ltmle_in_sample", (2, 2, "censored", "end"), (6, 6, 6)),
+    ("ltmle_in_sample", (2, 3, "none", "end"), (30, 30, 11)),
+    ("ltmle_in_sample", (2, 3, "censored", "end"), (30, 30, 20)),
+    ("ltmle_in_sample", (3, 2, "none", "end"), (20, 17, 9)),
+    ("ltmle_in_sample", (3, 2, "censored", "end"), (30, 19, 14)),
+    ("ltmle_in_sample", (3, 3, "none", "end"), (40, 40, 40)),
+    ("ltmle_in_sample", (3, 3, "censored", "end"), (40, 40, 40)),
+    ("ltmle_in_sample", (2, 2, "none", "survival"), (12, 12, 11)),
+    ("ltmle_in_sample", (2, 2, "censored", "survival"), (12, 12, 12)),
+    ("ltmle_in_sample", (2, 3, "none", "survival"), (30, 20, 20)),
+    ("ltmle_in_sample", (2, 3, "censored", "survival"), (30, 30, 30)),
+    ("ltmle_in_sample", (3, 2, "none", "survival"), (30, 30, 30)),
+    ("ltmle_in_sample", (3, 2, "censored", "survival"), (30, 30, 30)),
+    ("ltmle_in_sample", (3, 3, "none", "survival"), (40, 40, 40)),
+    ("ltmle_in_sample", (3, 3, "censored", "survival"), (40, 40, 40)),
+    ("ltmle_in_sample", (2, 2, "none", "competing"), (30, 30, 30)),
+    ("ltmle_in_sample", (2, 2, "censored", "competing"), (39, 30, 30)),
+    ("ltmle_in_sample", (2, 3, "none", "competing"), (40, 40, 40)),
+    ("ltmle_in_sample", (2, 3, "censored", "competing"), (40, 40, 40)),
+    ("ltmle_in_sample", (3, 2, "none", "competing"), (40, 40, 40)),
+    ("ltmle_in_sample", (3, 2, "censored", "competing"), (40, 40, 40)),
+    ("ltmle_in_sample", (3, 3, "none", "competing"), (40, 40, 40)),
+    ("ltmle_in_sample", (3, 3, "censored", "competing"), (40, 40, 40)),
+    ("ltmle_in_sample", (1, "continuous", "none", "end"), (6, 7, 6)),
+    ("ltmle_in_sample", (2, "continuous", "censored", "end"), (6, 6, 6)),
+    ("ltmle_cross_fitted", (1, 2, "none", "end"), (5, 5, 6)),
+    ("ltmle_cross_fitted", (1, 2, "censored", "end"), (5, 5, 6)),
+    ("ltmle_cross_fitted", (1, 3, "none", "end"), (5, 5, 5)),
+    ("ltmle_cross_fitted", (1, 3, "censored", "end"), (5, 5, 5)),
+    ("ltmle_cross_fitted", (2, 2, "none", "end"), (5, 5, 5)),
+    ("ltmle_cross_fitted", (2, 2, "censored", "end"), (5, 6, 6)),
+    ("ltmle_cross_fitted", (2, 3, "none", "end"), (19, 15, 8)),
+    ("ltmle_cross_fitted", (2, 3, "censored", "end"), (20, 16, 8)),
+    ("ltmle_cross_fitted", (3, 2, "none", "end"), (15, 10, 10)),
+    ("ltmle_cross_fitted", (3, 2, "censored", "end"), (15, 8, 13)),
+    ("ltmle_cross_fitted", (3, 3, "none", "end"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (3, 3, "censored", "end"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (2, 2, "none", "survival"), (11, 12, 11)),
+    ("ltmle_cross_fitted", (2, 2, "censored", "survival"), (12, 12, 12)),
+    ("ltmle_cross_fitted", (2, 3, "none", "survival"), (20, 20, 20)),
+    ("ltmle_cross_fitted", (2, 3, "censored", "survival"), (30, 30, 30)),
+    ("ltmle_cross_fitted", (3, 2, "none", "survival"), (30, 30, 30)),
+    ("ltmle_cross_fitted", (3, 2, "censored", "survival"), (30, 30, 30)),
+    ("ltmle_cross_fitted", (3, 3, "none", "survival"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (3, 3, "censored", "survival"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (2, 2, "none", "competing"), (30, 30, 30)),
+    ("ltmle_cross_fitted", (2, 2, "censored", "competing"), (39, 30, 30)),
+    ("ltmle_cross_fitted", (2, 3, "none", "competing"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (2, 3, "censored", "competing"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (3, 2, "none", "competing"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (3, 2, "censored", "competing"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (3, 3, "none", "competing"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (3, 3, "censored", "competing"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (1, "continuous", "none", "end"), (5, 6, 5)),
+    ("ltmle_cross_fitted", (2, "continuous", "censored", "end"), (5, 5, 5)),
+)
+
+#: Working-model entries raised above their measured floor after the run, in the layout of
+#: :data:`MODEL_FLOORS`, ``None`` where the measured floor stands. The run predates the rule that
+#: withholds the interval of a coefficient that fewer than three clusters decide, which it counts
+#: as a miss. 100 committed draws of each affected count were refitted on the shipped code, and the
+#: entry is the smallest count from which every later count still passes. They stand until the
+#: affected counts are read again in full (``tests/canonical/reruns-pending.md``).
+MODEL_ENTRY_RAISES: Final[tuple[tuple[str, Design, tuple[int | None, ...]], ...]] = (
+    ("ltmle_in_sample", (1, 3, "none", "end"), (8, 8, 8)),
+    ("ltmle_in_sample", (1, 3, "censored", "end"), (9, 9, 9)),
+    ("ltmle_in_sample", (2, 2, "none", "end"), (8, 8, 8)),
+    ("ltmle_in_sample", (2, 2, "censored", "end"), (14, 13, 14)),
+    ("ltmle_in_sample", (2, 3, "none", "end"), (40, 40, 40)),
+    ("ltmle_in_sample", (2, 3, "censored", "end"), (39, 39, 40)),
+    ("ltmle_in_sample", (3, 2, "none", "end"), (None, None, 17)),
+    ("ltmle_in_sample", (3, 2, "censored", "end"), (None, 20, 39)),
+    ("ltmle_in_sample", (1, "continuous", "none", "end"), (7, None, 7)),
+    ("ltmle_in_sample", (2, "continuous", "censored", "end"), (8, 8, 8)),
+    ("ltmle_cross_fitted", (1, 2, "none", "end"), (8, 8, 8)),
+    ("ltmle_cross_fitted", (1, 2, "censored", "end"), (10, 7, 8)),
+    ("ltmle_cross_fitted", (1, 3, "none", "end"), (11, 11, 11)),
+    ("ltmle_cross_fitted", (1, 3, "censored", "end"), (14, 16, 9)),
+    ("ltmle_cross_fitted", (2, 2, "none", "end"), (14, 14, 9)),
+    ("ltmle_cross_fitted", (2, 2, "censored", "end"), (19, 15, 12)),
+    ("ltmle_cross_fitted", (2, 3, "none", "end"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (2, 3, "censored", "end"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (3, 2, "none", "end"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (3, 2, "censored", "end"), (39, 40, 39)),
+    ("ltmle_cross_fitted", (2, 2, "censored", "survival"), (13, 13, 13)),
+    ("ltmle_cross_fitted", (1, "continuous", "none", "end"), (7, 8, 7)),
+    ("ltmle_cross_fitted", (2, "continuous", "censored", "end"), (13, 15, 12)),
+)
+
+#: Each categorical design's follow-share bounds of a rule and of a stochastic plan inside a
+#: working model, read as :data:`FOLLOW_BOUNDS` over the plans of the measured model: one rule,
+#: which works with the treatment mechanism, and one density.
+MODEL_FOLLOW_BOUNDS: Final[dict[Design, tuple[float, float]]] = {
+    (1, 2, "none", "end"): (0.47692307692307695, 0.4956829469477083),
+    (1, 2, "censored", "end"): (0.43899454849204256, 0.4529049483772843),
+    (1, 3, "none", "end"): (0.3211538461538462, 0.33103570718660186),
+    (1, 3, "censored", "end"): (0.29633134474300893, 0.3040370907830757),
+    (2, 2, "none", "end"): (0.2653525641025641, 0.262239457981167),
+    (2, 2, "censored", "end"): (0.2176576659498448, 0.21701956244227477),
+    (2, 3, "none", "end"): (0.1343954891161815, 0.1271751590532694),
+    (2, 3, "censored", "end"): (0.11085043988269795, 0.10534714472320661),
+    (3, 2, "none", "end"): (0.1435576923076923, 0.13992066907032175),
+    (3, 2, "censored", "end"): (0.10700012123359849, 0.10490639557190264),
+    (3, 3, "none", "end"): (0.05576923076923077, 0.04999163500023959),
+    (3, 3, "censored", "end"): (0.039719742422607, 0.0370421929967661),
+    (2, 2, "none", "survival"): (0.3595833333333333, 0.36551819690984394),
+    (2, 2, "censored", "survival"): (0.3121474358974359, 0.32274554243736864),
+    (2, 3, "none", "survival"): (0.2173076923076923, 0.22029650003703422),
+    (2, 3, "censored", "survival"): (0.18985696960570508, 0.1957268743943971),
+    (3, 2, "none", "survival"): (0.2942640547403283, 0.3068297840453799),
+    (3, 2, "censored", "survival"): (0.25681014333046415, 0.2692978752486447),
+    (3, 3, "none", "survival"): (0.17745275596347085, 0.18369949331162197),
+    (3, 3, "censored", "survival"): (0.15547230590929748, 0.16189438570038714),
+    (2, 2, "none", "competing"): (0.3546151443583199, 0.3647349998400741),
+    (2, 2, "censored", "competing"): (0.3152042760575247, 0.3250209474015681),
+    (2, 3, "none", "competing"): (0.21634910290325648, 0.2197163668449179),
+    (2, 3, "censored", "competing"): (0.18974358974358974, 0.1960053001902916),
+    (3, 2, "none", "competing"): (0.2942908024303373, 0.3053032361856856),
+    (3, 2, "censored", "competing"): (0.2564248164666575, 0.2690769357755675),
+    (3, 3, "none", "competing"): (0.17668293409827515, 0.18235310184597073),
+    (3, 3, "censored", "competing"): (0.15565099033136204, 0.16207042589212534),
+}
+
+#: Each continuous design's bound on the shifts inside a working model, read as
+#: :data:`SHIFT_BOUNDS`.
+MODEL_SHIFT_BOUNDS: Final[dict[Design, float]] = {
+    (1, "continuous", "none", "end"): 0.4782671054091784,
+    (2, "continuous", "censored", "end"): 0.4787776025391269,
 }
