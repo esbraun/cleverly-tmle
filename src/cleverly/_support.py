@@ -547,7 +547,6 @@ def stated_support(support: Any) -> tuple[tuple[str, ...], str]:
     return apart, reason
 
 
-@under_width
 def with_cluster_condition(support: Support) -> Support:
     """``support`` with the cluster condition stated once, before a closing rate sentence."""
     return _with_condition(support, CLUSTER_POPULATION)
@@ -558,7 +557,6 @@ def rule_conditions(reason: str) -> tuple[str, ...]:
     return tuple(text for text in RULE_CONDITIONS if text in reason)
 
 
-@under_width
 def with_rule_condition(support: Support, text: str) -> Support:
     """``support`` with ``text``, one of :data:`RULE_CONDITIONS`, stated once.
 
@@ -568,6 +566,7 @@ def with_rule_condition(support: Support, text: str) -> Support:
     return _with_condition(support, text)
 
 
+@under_width
 def _with_condition(support: Support, text: str) -> Support:
     """``support`` with ``text`` stated once, before a closing rate sentence."""
     if text in support.reason:
