@@ -148,6 +148,11 @@ SPARSE_ARM_UNCORRECTED: Final = (
     "no validation study supports it there. Its standard error carries no correction for the "
     "leverage of those rows."
 )
+SPARSE_RULE_UNCORRECTED: Final = (
+    "The inverse-propensity weights behind this estimate sit on few effective rows of those that "
+    "follow the treatment rule, so cleverly marks its interval experimental: no validation study "
+    "supports it there. Its standard error carries no correction for the leverage of those rows."
+)
 SPARSE_ARM_OWN_VARIANCE: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
@@ -433,6 +438,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "experimental": "note",
         "outcome_assumption": "note",
         "cluster_population": "note",
+        "one_sided_rule": "warning",
+        "one_treatment_rule": "note",
         "in_sample_flexible": "warning",
         "wide_design": "warning",
         "weights_capped": "note",
@@ -679,7 +686,7 @@ RARE_CLUSTER_READING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "rare": "10%",
         "level": "95%",
-        "coverage": "87.6%",
+        "coverage": "86.6%",
         "design": "26 clusters of unequal size",
     }
 )
@@ -810,6 +817,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "The interval of {names} is built from a t distribution whose degrees of freedom "
             "fall as fewer rows carry the estimate's uncertainty (the df column shows them below "
             "{df_floor}), so it is wider than a normal interval where events are few."
+        ),
+        "curve_t_clusters": (
+            "The interval of {names} is built from a t distribution whose degrees of freedom "
+            "fall as fewer clusters carry the estimate's uncertainty (the df column shows them "
+            "below {df_floor}), so it is wider than a normal interval where few clusters hold a "
+            "treatment group."
         ),
         "mover": (
             "The interval of {names}, a difference of two proportions, is built from the two "

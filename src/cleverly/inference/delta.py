@@ -866,7 +866,7 @@ def _delta_gradient(
     Raises
     ------
     ValueError
-        If the gradient's length differs from the estimates'.
+        If the gradient's length differs from the estimates', or it is not finite.
     """
     psi = np.asarray(estimates, dtype=float)
     if gradient is not None:
@@ -884,4 +884,6 @@ def _delta_gradient(
             grad[j] = (float(upper) - float(lower)) / (2.0 * h)
     if grad.shape[0] != psi.shape[0]:
         raise ValueError(f"gradient has length {grad.shape[0]}, expected {psi.shape[0]}")
+    if not np.all(np.isfinite(grad)):
+        raise ValueError(f"the gradient {grad.tolist()} must be finite for the delta method")
     return grad

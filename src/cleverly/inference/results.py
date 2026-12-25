@@ -80,6 +80,7 @@ from .influence import (
     median_estimates,
     minimum_reference_df,
     same_centring,
+    scaled_leverage,
     shared_leverage,
     spread_name,
     supplies_inference,
@@ -1000,15 +1001,19 @@ def smooth_contrast(
         gradient=gradient,
     )
     log_psi: float | None = None
+    # The slope of the inference scale in the function's value, which the arms' gradients follow.
+    outer = 1.0
     if scale == "ratio":
         if not (np.isfinite(value) and value > 0.0):
             raise ValueError(f"a ratio-scale contrast needs a positive value; got {value:.6g}")
         log_psi = float(np.log(value))
         # The same arithmetic as ``Transform.log()`` below, so the two routes agree bit for
         # bit.
-        curve = (1.0 / value) * curve
+        outer = 1.0 / value
+        curve = outer * curve
     if transform is not None:
-        curve = _transform_slope(value, transform) * curve
+        outer = _transform_slope(value, transform)
+        curve = outer * curve
     carried: dict[str, Any] = {}
     if stacked:
         curve, carried = _split_stack(curve, policy, node, jackknife, refit, n_terms)
@@ -1051,12 +1056,17 @@ def smooth_contrast(
     )
     estimate = with_leverage(
         replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters(inputs)),
-        shared_leverage(
-            inputs,
-            [
-                float(slope) * _reported_slope(item)
-                for slope, item in zip(slopes, inputs, strict=True)
-            ],
+        scaled_leverage(
+            shared_leverage(
+                inputs,
+                [
+                    float(slope) * _reported_slope(item)
+                    for slope, item in zip(slopes, inputs, strict=True)
+                ],
+                cluster=cluster,
+            ),
+            outer,
+            float(estimate.variance),
         ),
     )
     if transform is not None:
@@ -1272,7 +1282,7 @@ def transform_estimate(
         else slope**2 * estimate.switched.predictable_variance,
     )
     return replace(
-        with_leverage(mapped, estimate.leverage),
+        with_leverage(mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))),
         transform=transform,
         # The slope is one constant, so the variance ratio is the source estimate's.
         propensity_calibration=estimate.propensity_calibration,
@@ -1947,6 +1957,8 @@ def ratio_contrast(
         shared_leverage(
             [top, bottom],
             [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
+            total_variance=float(estimate.variance),
+            cluster=cluster,
         ),
     )
 

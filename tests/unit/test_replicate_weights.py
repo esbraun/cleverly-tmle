@@ -1822,7 +1822,7 @@ def test_t11_both_replicate_routes_take_the_leverage_cap_only(
     """X151-F5: a replicate variance, linearized or refit, keeps its value and takes only the
     arm leverage df cap. The linearized route reads a t at the design df, and the replicate-weight
     study measured it calibrated without the multiplier, which widened it 12% to 29%. Mutation
-    control: the variance with the multiplier applied is another number."""
+    control: the variance with the arms' largest factor applied is another number."""
     frame, design = _brr_frame()
     result = _fit(_tmle(), _data(frame, replicates=design))
     rw = result.data.replicates
@@ -1833,8 +1833,10 @@ def test_t11_both_replicate_routes_take_the_leverage_cap_only(
         assert estimate.variance_source == "replicate", name
         linearized = float(replicate_covariance(estimate.influence_curve[:, None], rw)[0, 0])
         assert estimate.std_error**2 == pytest.approx(linearized, rel=1e-10)
-        # The mutation: the variance with the multiplier applied is another number.
-        assert _relative(linearized * record.multiplier, estimate.std_error**2) > MUTATION_FLOOR
+        assert record.multiplier == 1.0, name
+        # The mutation: the variance with an arm's factor applied is another number.
+        factor = max(arm.factor(record.allowance) for arm in record.arms)
+        assert _relative(linearized * factor, estimate.std_error**2) > MUTATION_FLOOR
         assert estimate.effective_df == pytest.approx(min(16.0, record.df), rel=1e-12), name
     refit, _ = jk1_refit
     record = refit["ate"].leverage

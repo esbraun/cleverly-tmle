@@ -31,8 +31,6 @@ from cleverly._inference_status import (
     ARM_SUPPORT_FLOOR,
     ARM_SUPPORT_FLOOR_IN_SAMPLE,
     ATT_ARM_FLOOR,
-    CLUSTER_ARM_ALLOWANCE,
-    CLUSTER_ARM_SHAPE,
     SPARSE_ARM_STATUS,
     STATUS_RECORDS,
 )
@@ -42,7 +40,6 @@ from cleverly.estimators._arm_leverage import (
     UNCORRECTED_ARM_REASON,
     ArmCount,
     arm_counts,
-    cluster_arm_allowance,
     estimand_floor,
     sparse_arm_floor,
     with_arm_leverage,
@@ -131,10 +128,8 @@ def test_the_constants_are_the_d5_selection() -> None:
     assert sparse_arm_floor(True) == ARM_SUPPORT_FLOOR
     assert sparse_arm_floor(False) == ARM_SUPPORT_FLOOR_IN_SAMPLE
     # The 0.2.12 selection (X151-F5 0.2.12, step 5e; the corrected rule v3 of diagnosis-5c.md,
-    # results-v3.md): no clustered term, the weighted scope, the derived factor. The shape is
+    # results-v3.md): the weighted scope, the derived factor. The shape is
     # inert at kappa 0 and stays the bracket.
-    assert CLUSTER_ARM_ALLOWANCE == 0.0
-    assert CLUSTER_ARM_SHAPE == "bracket"
     assert ARM_DF_CAP_SCOPE == "weighted"
     assert ARM_LEVERAGE_EXACT is True
 
@@ -157,7 +152,7 @@ def test_the_att_floor_labels_an_att_the_arm_floor_would_not(
     """A label count between the two floors labels the ATT and leaves the ATE (the mutation:
     the arm floor alone, which X151-F15 found under its coverage bar)."""
     estimate = _difference()
-    count = ArmCount(22.0, 22.0, 22.0, False)
+    count = ArmCount(22.0, 22.0, 22.0)
     out = with_arm_leverage(
         {"att": estimate, "ate": estimate},
         [{"att": count, "ate": count}],
@@ -402,7 +397,6 @@ def test_the_counts_read_each_estimands_weight_at_its_bounds() -> None:
     for name, pair in expected.items():
         assert counts[name][:2] == pytest.approx(pair, rel=1e-12), name
         assert counts[name].row_factor_count == counts[name].factor_count, name
-        assert not counts[name].varies_within_clusters, name
     # Each component is a witness: the bound binds, the weights and the observation
     # probability vary, and the ATT reads the reference rows at the conditional bounds.
     wrong = {
@@ -526,7 +520,7 @@ def test_the_att_label_reads_the_pooled_contrast_column(monkeypatch: pytest.Monk
     estimate = _difference()
     pooled = with_arm_leverage(
         {"att": estimate},
-        [{"att": ArmCount(factor, label, factor, False)}],
+        [{"att": ArmCount(factor, label, factor)}],
         cross_fit=True,
         classification=None,
     )["att"]
@@ -539,7 +533,7 @@ def test_the_att_label_reads_the_pooled_contrast_column(monkeypatch: pytest.Monk
     # The mutation: the control-only label count.
     control_only = with_arm_leverage(
         {"att": estimate},
-        [{"att": ArmCount(factor, factor, factor, False)}],
+        [{"att": ArmCount(factor, factor, factor)}],
         cross_fit=True,
         classification=None,
     )["att"]
@@ -859,8 +853,9 @@ def test_a_weighted_fit_reproduces_the_selection_emulation(
     _assert_fit_reproduces_the_emulation(result, seen)
 
 
-@pytest.mark.parametrize("exact", [False, True], ids=["first_order", "derived"])
-def test_a_clustered_fit_reproduces_the_selection_emulation(exact: bool) -> None:
+def test_a_clustered_fit_reproduces_the_selection_emulation() -> None:
+    """The replay switch keeps the first-order rule the selection studies ran. The reported rule
+    of a clustered fit is checked in ``test_clustered_leverage.py``."""
     seen: dict[str, Any] = {}
     original = TMLE_MODULE.with_arm_leverage
 
@@ -870,7 +865,7 @@ def test_a_clustered_fit_reproduces_the_selection_emulation(exact: bool) -> None
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(TMLE_MODULE, "with_arm_leverage", recording)
-        patch.setattr(_arm_leverage, "ARM_LEVERAGE_EXACT", exact)
+        patch.setattr(_arm_leverage, "ARM_LEVERAGE_EXACT", False)
         result = (
             _estimator()
             .fit(
@@ -880,135 +875,6 @@ def test_a_clustered_fit_reproduces_the_selection_emulation(exact: bool) -> None
         )
     assert all(e.n_clusters < e.n for e in result.estimates.values())
     _assert_fit_reproduces_the_emulation(result, seen)
-
-
-# ---------------------------------------------------------------- the clustered arm term
-
-#: ``(z^2 + 1) / 2`` at the 95% level, the coefficient of the first-order Student t term.
-KAPPA = (stats.norm.ppf(0.975) ** 2 + 1.0) / 2.0
-
-#: The D6 candidate arms of rows/X151/fixes/F5/d6 (``d6cells.ARMS``) that set the term, as
-#: ``(CLUSTER_ARM_ALLOWANCE, CLUSTER_ARM_SHAPE)``: the transfer, the bracket at ``kappa``, and
-#: the bracket at 4, the top of the D5 allowance grid.
-D6_TERM_ARMS = {"A1": (KAPPA, "transfer"), "A2": (KAPPA, "bracket"), "A3": (4.0, "bracket")}
-
-
-def test_the_cluster_arm_term_reads_its_shape_and_the_within_cluster_treatment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The transfer, the bracket, and the two conditions that zero the term."""
-    count = ArmCount(12.0, 30.0, 30.0, True)
-    assert cluster_arm_allowance(count, KAPPA, "transfer") == pytest.approx(KAPPA * (1 - 12 / 30))
-    assert cluster_arm_allowance(count, KAPPA, "bracket") == KAPPA
-    assert cluster_arm_allowance(count, 4.0, "bracket") == 4.0
-    # In the factor the transfer adds kappa (1/c - 1/r) to the HC3 term.
-    record = LeverageCorrection(12.0, 30.0, cluster_arm_allowance(count, KAPPA, "transfer"))
-    assert record.multiplier == pytest.approx(1 + 2 / 12 + KAPPA * (1 / 12 - 1 / 30), rel=1e-14)
-    # Treatment assigned by cluster, an unclustered count, and the term off.
-    off = count._replace(varies_within_clusters=False)
-    assert cluster_arm_allowance(off, KAPPA, "bracket") == 0
-    assert cluster_arm_allowance(ArmCount(30.0, 30.0, 30.0, False), KAPPA, "transfer") == 0
-    assert cluster_arm_allowance(ArmCount(30.0, 30.0, 30.0, True), KAPPA, "transfer") == 0
-    assert cluster_arm_allowance(count, 0.0, "bracket") == 0
-    with pytest.raises(ValueError, match="shape"):
-        cluster_arm_allowance(count, KAPPA, "row")
-    # The defaults read the module constants at call time. The shipped kappa is 0 (the 0.2.12
-    # selection), so a nonzero value witnesses that the default reads the constant.
-    assert cluster_arm_allowance(count) == CLUSTER_ARM_ALLOWANCE == 0.0
-    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_ALLOWANCE", 4.0)
-    assert cluster_arm_allowance(count) == 4.0
-    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_SHAPE", "transfer")
-    assert cluster_arm_allowance(count) == pytest.approx(4.0 * (1 - 12 / 30))
-
-
-def test_the_counts_flag_a_treatment_that_varies_within_a_cluster() -> None:
-    """``_binary_frame``'s clusters of six hold both arms; a cluster-level copy of ``a`` none."""
-    frame = _binary_frame()
-    p1 = frame["p1"].to_numpy()
-    varying = CausalData.from_frame(frame, outcome="y", treatment="a", covariates=["x"], id="id")
-    counts = arm_counts(_stub(p1), varying, CONFIG, reference=0.0)  # type: ignore[arg-type]
-    assert counts is not None
-    assert all(count.varies_within_clusters for count in counts.values())
-    by_cluster = frame.assign(a=(frame["id"] % 2).astype(int))
-    constant = CausalData.from_frame(
-        by_cluster, outcome="y", treatment="a", covariates=["x"], id="id"
-    )
-    counts = arm_counts(_stub(p1), constant, CONFIG, reference=0.0)  # type: ignore[arg-type]
-    assert counts is not None
-    assert not any(count.varies_within_clusters for count in counts.values())
-    # The ATT's row factor reads the control block alone, not the pooled label.
-    att = counts["att"]
-    assert att.factor_count <= att.row_factor_count != att.label_count
-
-
-def _clustered_fit(
-    monkeypatch: pytest.MonkeyPatch, kappa: float, shape: str, cluster: str | None = "g"
-) -> tuple[Any, dict[str, Any]]:
-    seen: dict[str, Any] = {}
-    original = TMLE_MODULE.with_arm_leverage
-
-    def recording(estimates: Any, counts: Any, **options: Any) -> Any:
-        seen.update(estimates=dict(estimates), counts=list(counts))
-        return original(estimates, counts, **options)
-
-    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_ALLOWANCE", kappa)
-    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_SHAPE", shape)
-    # The D6 witness reads the first-order factor, on which D6 selected.
-    monkeypatch.setattr(_arm_leverage, "ARM_LEVERAGE_EXACT", False)
-    monkeypatch.setattr(TMLE_MODULE, "with_arm_leverage", recording)
-    options = {} if cluster is None else {"id": cluster}
-    fitted = _estimator().fit(
-        _known_frame(seed=7), outcome="y", treatment="a", covariates=["x"], **options, **KNOWN
-    )
-    return fitted.single(), seen
-
-
-@pytest.mark.parametrize("arm", sorted(D6_TERM_ARMS))
-def test_a_clustered_fit_adds_the_cluster_arm_term(
-    monkeypatch: pytest.MonkeyPatch, arm: str
-) -> None:
-    """A nonzero witness on a real fit, against the reading that drops the term (the mutation).
-
-    The fit of ``_known_frame`` on clusters of ten varies its treatment within clusters, so at
-    each D6 candidate's coefficient every arm estimate's factor gains the term and its interval
-    widens exactly as ``apply_leverage`` at that term; the label and the degrees-of-freedom cap
-    stay on the row count.
-    """
-    kappa, shape = D6_TERM_ARMS[arm]
-    result, seen = _clustered_fit(monkeypatch, kappa, shape)
-    counts = seen["counts"]
-    assert len(counts) == 1
-    for name in BINARY_NAMES:
-        count = counts[0][name]
-        assert count.varies_within_clusters, name
-        assert count.factor_count < count.row_factor_count, name
-        # The transfer reads the label count c_lab (X151-F5 0.2.12 plan, section 4.2).
-        transfer = kappa * (1 - count.factor_count / count.label_count)
-        term = transfer if shape == "transfer" else kappa
-        estimate = result.estimates[name]
-        assert estimate.leverage is not None, name
-        assert estimate.leverage.allowance == pytest.approx(ARM_LEVERAGE_ALLOWANCE + term), name
-        assert estimate.leverage.label_count == count.label_count, name
-        exact = apply_leverage(
-            seen["estimates"][name],
-            LeverageCorrection(
-                count.factor_count, count.label_count, ARM_LEVERAGE_ALLOWANCE + term
-            ),
-        )
-        assert estimate.ci == exact.ci, name
-        dropped = apply_leverage(
-            seen["estimates"][name],
-            LeverageCorrection(count.factor_count, count.label_count, ARM_LEVERAGE_ALLOWANCE),
-        )
-        assert estimate.ci[1] - estimate.ci[0] > dropped.ci[1] - dropped.ci[0], name
-
-
-def test_an_unclustered_fit_ignores_the_cluster_arm_term(monkeypatch: pytest.MonkeyPatch) -> None:
-    off, _ = _clustered_fit(monkeypatch, 0.0, "bracket", cluster=None)
-    on, seen = _clustered_fit(monkeypatch, KAPPA, "bracket", cluster=None)
-    assert not any(count.varies_within_clusters for count in seen["counts"][0].values())
-    for name in BINARY_NAMES:
-        assert on.estimates[name].ci == off.estimates[name].ci, name
 
 
 def _floor_between(counts: Any) -> float:
@@ -1075,9 +941,9 @@ def test_a_clustered_fit_caps_the_cluster_reference() -> None:
     assert estimate.leverage.factor_count == pytest.approx(_vs_cl(h, cluster), rel=1e-10)
     assert estimate.leverage.factor_count < estimate.leverage.label_count
     reference = math.inf if estimate.reference_df is None else estimate.reference_df
-    assert estimate.effective_df == pytest.approx(
-        min(reference, estimate.leverage.label_count - 1.0), rel=1e-12
-    )
+    assert estimate.leverage.cluster_df is not None
+    capped = min(estimate.leverage.label_count - 1.0, estimate.leverage.cluster_df)
+    assert estimate.effective_df == pytest.approx(min(reference, max(capped, 1.0)), rel=1e-12)
 
 
 def test_a_three_arm_fit_takes_the_smaller_arm_count() -> None:

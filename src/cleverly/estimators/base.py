@@ -64,14 +64,18 @@ from ..inference.cluster import (
 from ..inference.delta import Transform, log_odds_ratio_influence, log_ratio_influence
 from ..inference.influence import (
     ClusterReference,
+    LeverageCorrection,
     ParameterEstimate,
     Scale,
+    apply_leverage,
+    combined_leverage,
     make_estimate,
     median_estimates,
     minimum_reference_df,
     spread_name,
     stamp_inference,
     with_precedent_status,
+    without_leverage,
 )
 from ..inference.multiplier import SimultaneousBands, band_columns
 from ..inference.results import (
@@ -153,6 +157,53 @@ DEFAULT_ESTIMANDS: tuple[str, ...] = tuple(
 
 #: The two summaries of the ATT and ATC after targeting (``TMLE(conditional_form=)``).
 CONDITIONAL_FORMS: tuple[str, ...] = ("arm_mean", "known_score")
+
+
+class _DrawCorrection:
+    """The arm leverage correction of an estimate derived after repeated splits.
+
+    A repeated fit corrects its median report, and its stored draws carry no correction. Each
+    draw's inputs take theirs at that draw's own counts, so the derived estimate reads its arms,
+    the draw enters the median at its uncorrected variance, and the median takes one correction
+    over the draws, as a fitted estimate does. The methods run in the order the draws do. A
+    case-control fit, which maps its curves after the correction, refuses repeated splits.
+    """
+
+    def __init__(self, result: Any) -> None:
+        self._counts = result.estimator._correction_counts(result)
+        self._reference = result.estimator._leverage_reference(result.data, result.estimates)
+        self._started = 0
+        self._records: list[LeverageCorrection] = []
+
+    def corrected(
+        self, estimates: Mapping[str, ParameterEstimate]
+    ) -> Mapping[str, ParameterEstimate]:
+        """The next draw's estimates under the correction at its own counts."""
+        from ._arm_leverage import with_draw_leverage
+
+        index = self._started
+        self._started += 1
+        return (
+            estimates
+            if self._counts is None
+            else with_draw_leverage(estimates, self._counts[index], self._reference)
+        )
+
+    def uncorrected(self, estimate: ParameterEstimate) -> ParameterEstimate:
+        """A draw's derived estimate at its uncorrected variance; its record is kept."""
+        raw, record = without_leverage(estimate)
+        if record is not None:
+            self._records.append(record)
+        return raw
+
+    def applied(self, median: ParameterEstimate) -> ParameterEstimate:
+        """The median under the one correction of its draws."""
+        if self._records:
+            record = replace(
+                combined_leverage(self._records), total_variance=float(median.variance)
+            )
+            median = apply_leverage(median, record)
+        return median
 
 
 def _same_log_interval(
@@ -1251,10 +1302,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # the function of it is a different estimator.
             check_transform_scale(scale, transform)
             chosen = select_estimates(self.estimates, names)
+            correction = _DrawCorrection(self)
 
             def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
-                return smooth_contrast(
-                    estimates,
+                draw = smooth_contrast(
+                    correction.corrected(estimates),
                     function,
                     chosen,
                     n=self.n,
@@ -1265,6 +1317,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     gradient=gradient,
                     own_target=False,
                 )
+                return correction.uncorrected(draw)
 
             median = median_derived(
                 self._draws_of(chosen, "contrast()"),
@@ -1272,6 +1325,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                 transform=transform,
                 cluster=self.data.cluster,
             )
+            median = correction.applied(median)
             return self._target_checked(self._point_callback(median, chosen), chosen)
         derived = smooth_contrast(
             self.estimates,
@@ -1426,10 +1480,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # Per draw, then the median rule, as contrast() does; no bootstrap is attached.
             select_estimates(self.estimates, (numerator, denominator))
             verified: list[bool] = []
+            correction = _DrawCorrection(self)
 
             def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
-                draw = ratio_contrast(
-                    estimates,
+                corrected = ratio_contrast(
+                    correction.corrected(estimates),
                     numerator,
                     denominator,
                     kind=kind,
@@ -1440,6 +1495,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     name=label,
                     own_target=True,
                 )
+                draw = correction.uncorrected(corrected)
 
                 # Keep a common provisional record for median_estimates. A failed check
                 # in any split rules out a claim even when the median is unchanged.
@@ -1453,6 +1509,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                 per_draw,
                 cluster=self.data.cluster,
             )
+            median = correction.applied(median)
             if all(verified):
                 median = self._point_ratio(median, numerator, denominator, kind)
             return self._target_checked(median, (numerator, denominator), kind)
@@ -1647,7 +1704,12 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             for draw in self.repeats
         ]
         corrected = with_arm_leverage(
-            combined, counts, cross_fit=config.cross_fit, classification=None
+            combined,
+            counts,
+            cross_fit=config.cross_fit,
+            classification=None,
+            draws=draws,
+            reference=reference,
         )
         if data.case_control is not None:
             # Saved draws precede the case-control curve map. The native report

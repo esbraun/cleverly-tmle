@@ -511,8 +511,9 @@ variance is $\operatorname{var}(D_a)/n$ with the $n-1$ denominator. `covariance(
 [covariance rules](inference.md#covariance-rules). The stacked natural-course mean keeps the
 `"second_moment"` rule. The two rules agree to first order. The reported standard error and the
 interval then take the [arm leverage correction](inference.md#arm-leverage-correction), which
-widens the variance by a multiplier set by the smallest arm and reads the interval from a $t$ at
-the correction's degrees of freedom. `covariance()` scales each estimate's row and column by the
+widens the variance by a multiplier (set by the smallest arm on independent rows, and
+[arm by arm](inference.md#clustered-arm-estimates) on a clustered fit) and reads the interval from
+a $t$ at the correction's degrees of freedom. `covariance()` scales each estimate's row and column by the
 square root of its multiplier.
 
 A band is built by default: `Inference(simultaneous=None)` asks for one wherever the fit defines
@@ -696,7 +697,9 @@ change the estimand. The estimand is the row-weighted mean $\mu_I$ of Wang, Park
 cluster size to estimate the cluster-average mean $\mu_C$. Below 40 effective clusters
 ([the effective number of clusters](inference.md#the-effective-number-of-clusters)) the interval
 uses a Student $t$ reference, a fold-evaluated estimate uses $t_{J-V}$ at every
-cluster count, and below 3 clusters the fit withholds the interval ([clusters](inference.md#clusters)).
+cluster count, an estimate of inverse-propensity arms also reads the
+[degrees of freedom of its arms](inference.md#clustered-arm-estimates), and below 3 clusters the
+fit withholds the interval ([clusters](inference.md#clusters)).
 
 Without a learned rule, `cv_evaluation=True` checks the denominator mass across clusters
 of positive total weight before fitting any learner. The means and the ATE use total weight,
