@@ -72,8 +72,11 @@ The influence curve, and so the standard error, takes the residual at the initia
 regression, $Y-\bar Q$, with the integral term at $\bar Q^*$, as the
 [dose-response curve's](dose-response.md#the-estimator) does. The initial regression is the
 out-of-fold prediction when the fit is cross-fitted, the full-sample fit otherwise, and the
-fold's own held-out prediction under `targeting_scheme="fold"`, bounded as the fluctuation
-bounds it.
+fold's own held-out prediction under `targeting_scheme="fold"`, started inside the
+[outcome floor](point-treatment-tmle.md#the-outcome-floor)
+as the fluctuation starts it. A group of that floor is an arm, or an arm within each
+level of a design column that takes at most 20 values. When the columns of the model separate the outcomes, the fluctuation
+has no solution and every coefficient withholds its interval under `separated_score_plugin`.
 
 The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weights
 $1/g$ concentrate on a few rows, so they run low exactly where those rows decide the variance.

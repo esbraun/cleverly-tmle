@@ -975,6 +975,11 @@ against `tolerance * se / sqrt(n)`. A fit of a treatment over time bounds each n
 error, the same quantity its step-by-step correction loop checks, so the tolerance can only make the
 fit's own convergence check stricter.
 
+For a logistic correction the table also shows the limits that its starting predictions were held
+to, on a scale from 0 to 1 (`outcome_lower`, `outcome_upper`), the share of predictions that the
+limits moved (`share_floored`), and the fewest events behind any reported mean (`effective_events`).
+Fewer than about ten events with predictions near a limit make the result experimental.
+
 ### The checks in the tutorials
 
 | tutorial | what it runs |

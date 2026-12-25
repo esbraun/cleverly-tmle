@@ -250,7 +250,7 @@ binary outcome their intervals stay on the identity scale. `StructuralNestedMean
 On an independent binary outcome its estimates read a Student $t$ at $\max(\nu, 5)$ on the identity scale
 ([the leverage correction](structural-dynamic-effects.md#the-leverage-correction)).
 
-Two cases report no interval, no p-value and no standard error
+Three cases report no interval, no p-value and no standard error
 ([Inference status](#inference-status)):
 
 - `"constant_arm_cell_plugin"`: a treatment arm the estimate reads holds a single observed outcome
@@ -260,6 +260,12 @@ Two cases report no interval, no p-value and no standard error
   repair it. A difference or ratio that reads such a mean takes the status, `rr`, `or` and `paf`
   included, though its own interval stays on its own scale, and the fit builds no simultaneous
   band.
+- `"separated_score_plugin"`: the targeting step has no finite solution, although every arm the
+  estimate reads has two outcome values or more. Some combination of arms, strata or design columns
+  separates the outcomes, the fitted values of its rows run to an end of the range, and the
+  plug-in standard error leaves their variance out. The solver tests whether a solution
+  exists ([the outcome floor](point-treatment-tmle.md#the-outcome-floor)). Every estimate that the step
+  serves takes the status, and the fit builds no simultaneous band.
 - `"out_of_range_plugin"`: the estimate lies on or outside its range in float arithmetic. There
   the logit of an unclustered mean is not defined, and the identity interval of a difference or of
   a clustered estimate would reach past the range. A contrast or ratio of such a mean takes the
@@ -1561,7 +1567,8 @@ A parameter status can sit beside the fit status on some estimates.
 `"constant_node_plugin"` on a parameter whose recursion read a constant node regression, which is
 a fitted quantity. `CTMLE` stamps `"stack_failure_plugin"` on each
 estimate that reads a failed arm stack. The builder of a bounded mean stamps
-`"constant_arm_cell_plugin"` or `"out_of_range_plugin"` ([Small-sample scale](#small-sample-scale)).
+`"constant_arm_cell_plugin"` or `"out_of_range_plugin"`, and a fit whose targeting step has no finite
+solution stamps `"separated_score_plugin"` ([Small-sample scale](#small-sample-scale)).
 A `TMLE` report stamps `"sparse_arm_plugin"` on an arm estimate below the arm support floor
 ([Arm leverage correction](#arm-leverage-correction)), and `TMLE`, `LTMLE`, `SDR`, `IPSI` and
 `BlipProjection` stamp `"sparse_arm_plugin"` or `"few_deciding_units_plugin"` on a coefficient that
@@ -2760,10 +2767,10 @@ licenses no row.
 A band is built over every estimate that supplies inference, with two status rules. An estimate
 whose status is `"out_of_range_plugin"` stays in the family at its plug-in standard error. An
 estimate whose status is `"constant_arm_cell_plugin"` (a treatment arm whose observed outcomes in
-its stratum take one value) refuses the whole band with an `inference_gap` refusal, which the summary names:
+its stratum take one value) or `"separated_score_plugin"` (a targeting step without a finite
+solution) refuses the whole band with an `inference_gap` refusal, which the summary names:
 no band covers such an estimate, and a band over the remaining members would describe a family
-the data chose. The builder of a bounded mean sets both statuses
-([Small-sample scale](#small-sample-scale)).
+the data chose. [Small-sample scale](#small-sample-scale) states what sets each status.
 
 The pointwise interval of a band member is its own `ci`, and the band is symmetric on its scale
 with half-width $\hat c\,\widehat{se}$. The two share the centre and the standard error, so the band

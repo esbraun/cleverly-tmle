@@ -277,6 +277,28 @@ Before evaluating the requested grid, replay at the fitted pair must reproduce e
 estimate, regimen fit, and MSM fit exactly. This preflight also runs when the grid omits that pair.
 A mismatch makes the operation unavailable instead of reporting a different fitted procedure.
 
+### The outcome floor over time
+
+`alpha="auto"` (`submodel_alpha` on a study method) resolves the interval of each solve by the rule of
+[the point-treatment outcome floor](point-treatment-tmle.md#the-outcome-floor), whose formula $r(y)$, cap,
+solution test and few-event label apply here. This section states what differs.
+
+**Backward recursion.** Each node's fluctuation resolves its own interval. A group is the followers of
+one regimen at that node, a stochastic policy's followers weighted by the probability that the policy draws
+the observed path, and each of these within a baseline stratum of the target or a level of a working model's
+modifier. The clip touches the start alone. A `prefix` pooled fit keeps the fixed pair at 0.9995.
+
+**Hazard walks.** The walk resolves one interval per reported horizon. The rows of a group are its
+person-visits up to that horizon, so a rare early risk sets its own floor. The one-step walk serves
+every horizon together and takes the lowest floor and the highest ceiling. The floor is the smallest $r(y)$ over the groups
+and causes. The ceiling uses only the first term of the minimum. A rare hazard has small
+residuals, so the second term would move the ceiling toward one in almost every fit, where a walk that
+overshoots finds a false root.
+
+The walks clip after every step at every setting. They also refuse a step that takes the loss above that of
+the initial hazards ([targeting the hazards](#hazard-based-survival-targeting)). Both algorithms apply the
+check, also under a fixed number.
+
 ### Targeting options at each node
 
 `LTMLE` accepts the four targeting options of [point-treatment TMLE](point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate):
@@ -1434,7 +1456,7 @@ node, and $t$ is a reported horizon.
 | influence curve | $D_{r,j,t} = \sum_{k \le t} \sum_l h^{r,j,t}_l(k, A, W)\,R_k\,(dN_l(k) - \lambda_l(k \mid A, W)) + \sum_a q_r(a \mid W) F_j(t \mid a, W) - \psi_{r,j}(t)$. $R_k$ indicates a unit uncensored through $k$ and event-free before $k$ |
 | clever covariate | $h^{r,j,t}_l(k, a, W) = \frac{q_r(a \mid W)}{g(a \mid W)\,G_k(a, W)}\,1\{k \le t\}\bigl[1\{l = j\} - \frac{F_j(t \mid a, W) - F_j(k \mid a, W)}{S(k \mid a, W)}\bigr]$, with the retention $G_k = \prod_{s \le k} c_s$. Moore and van der Laan (2009), (11) to (16), at one cause. Rytgaard and van der Laan (2024), Section 3.1 |
 | submodel | the multinomial logistic fluctuation $\eta_l(\epsilon) = \eta_l + \sum_m \epsilon_m h^m_l$ of the softmax logits $\eta_l = \log(\lambda_l / \lambda_0)$. $\lambda_0$ is the probability of no event. In a full cell (a cell whose followers all have an event), $\lambda_0 = 0$ and the softmax runs over the causes alone, $\lambda_l = e^{\eta_l} / \sum_m e^{\eta_m}$. At one cause the submodel is (10) of Moore and van der Laan (2009) |
-| bound | the fit clips the logits into $[\operatorname{logit}(1 - \alpha), \operatorname{logit}(\alpha)]$ after every update, with `alpha=`. When a unit's largest logit at a node passes the upper end, every cause logit of that unit and node first moves down by the same amount, so the largest sits at the bound and each ratio $\lambda_j / \lambda_l$ is kept. Each logit is then clipped from below. With one cause this is the plain clip. So $\sum_l \lambda_l < 1$ holds, and no renormalization follows a clip |
+| bound | the fit clips the logits into $[\operatorname{logit}(f), \operatorname{logit}(c)]$ after every update, with $f$ and $c$ the [outcome floor and ceiling](#the-outcome-floor-over-time) of `alpha=`. When a unit's largest logit at a node passes the upper end, every cause logit of that unit and node first moves down by the same amount, so the largest sits at the bound and each ratio $\lambda_j / \lambda_l$ is kept. Each logit is then clipped from below. With one cause this is the plain clip. So $\sum_l \lambda_l < 1$ holds, and no renormalization follows a clip |
 | inference | the influence-curve variance and the multiplier band over the reported parameters, as on an iterated-mean fit. With `id=`, the cluster sums and the fit statuses of [clusters](#clusters) apply |
 | cross-fitting | with `n_folds > 1`, the hazards, $g$ and $G$ are out of fold. One pooled targeting then runs over every row |
 
@@ -1471,12 +1493,16 @@ Both algorithms take the targeting rules of point-treatment TMLE.
 | --- | --- | --- |
 | source | Moore and van der Laan (2009), Section 4.1. Benkeser, Carone and Gilbert (2018), Appendix. `survtmle` `method = "hazard"` | Cai and van der Laan (2020), Section 5, Algorithm 2. Rytgaard and van der Laan (2024), Sections 3.3 and 3.4 |
 | targets | every regimen and cause at one horizon | every regimen, cause and reported horizon together |
-| one update | a finite-difference Newton step on the target scores along the current clever covariates. This step departs from the source. When the step does not reduce the scores, the fit falls back to the maximum-likelihood fluctuation with $h$ held fixed (Moore and van der Laan 2009, (13)) | a step of length `step_size` along $\Sigma^{-1} s / \lVert s \rVert_\Sigma$, with $s = P_n D^{(1)}$. A step that raises $\lVert s \rVert_\Sigma$ is halved |
+| one update | a finite-difference Newton step on the target scores along the current clever covariates. This step departs from the source. When the step does not reduce the scores, or takes the walk loss above that of the initial hazards, the fit falls back to the maximum-likelihood fluctuation with $h$ held fixed (Moore and van der Laan 2009, (13)) | a step of length `step_size` along $\Sigma^{-1} s / \lVert s \rVert_\Sigma$, with $s = P_n D^{(1)}$. A step that raises $\lVert s \rVert_\Sigma$, or takes the walk loss above that of the initial hazards, is halved |
 | after each update | the fit rebuilds $h$ | the fit rebuilds $h$ |
 | metric | none | $\Sigma = \operatorname{diag}(\max(P_n D_m^2, 10^{-12}))$ at the initial fit, fixed for the whole walk (Rytgaard and van der Laan 2024, Remark 2) |
 | stop | every relative score at most `tol` or the declared `stopping=` rule met, or `max_iter` outer iterations | every relative score at most `tol` or the declared `stopping=` rule met, 20,000 accepted steps, or a step below $10^{-14}$ |
 | next horizon | restarts from the initial hazards, as `survtmle` refits for each `t0` | not applicable. Every horizon reads the one set of hazards |
 | ignored settings | `step_size` is accepted and unused, as on point `TMLE` | `max_iter` |
+
+The loss condition picks the root. A hazard driven to one also has a small score, at a loss far
+above that of the start. In `tests/unit/test_outcome_floor_hazard.py` a tree-learner draw without the
+condition reports a risk of one where the truth is below 0.11.
 
 A fit that stops short sets `converged` to false and raises `ConvergenceWarning`. Its record names
 the failure class. A walk that stops with a score unsolved reads experimental
@@ -1610,17 +1636,17 @@ maximum-likelihood value, and no fluctuation moves it.
 
 The hold replaces the learner's prediction for every unit in the cell, whatever the learner.
 A zero that holds only within a stratum of $W$ is not a held cell. The fit clips its logit to the
-floor $\operatorname{logit}(1 - \alpha)$, and the fluctuation then moves it. That floor is a
-hazard of about $5 \times 10^{-4}$ at the default $\alpha$, so it biases a fit whose true
-per-node hazards lie below it.
+[floor](#the-outcome-floor-over-time), and the fluctuation then moves it. At the default the
+floor falls with the event rate. A fixed `alpha=0.9995` holds every hazard above $5 \times 10^{-4}$, which
+biases a fit whose true per-node hazards lie below it.
 
 A cell whose followers all have an event is *full*. The fit holds the all-cause hazard of a full
 cell at exactly one, its maximum-likelihood value. The survival after a full cell is zero, and each ratio over that survival is zero there.
 
 The hold fixes only the sum of the cause hazards. With competing causes, each unit's logits in a
-full cell are $\log(\lambda_j / \max_l \lambda_l) + \operatorname{logit}(\alpha)$, so the largest
+full cell are $\log(\lambda_j / \max_l \lambda_l) + \operatorname{logit}(c)$, with $c$ the ceiling, so the largest
 cause sits at the upper clip. The fit keeps the learner's split of the event among the causes,
-down to a share $(\alpha / (1 - \alpha))^2$ of the largest, where the lower clip binds, and the fluctuation moves that split while the sum
+down to a share $f(1 - c) / (c(1 - f))$ of the largest, where the lower clip binds, and the fluctuation moves that split while the sum
 stays at one. In the witness of `test_a_correct_cause_split_survives_a_wrong_treatment_mechanism`, every
 unit has one of two causes at the one node, the fitted split is correct, and the treatment model is
 wrong. Both algorithms return the true risk of 0.5 for each cause and arm. Before the fix, the
@@ -1662,11 +1688,11 @@ logits of the [contract table](#hazard-based-survival-targeting).
 | --- | --- |
 | declaration | a grid time maps to $(l_j, u_j)$ on the hazard scale, inside $[0, 1]$. A competing-risk fit names each cause. A named node bounds every cause (R-i6), and its upper bounds sum to at most one (R-i2). A width $u_j - l_j$ below $10^{-4}$ warns |
 | scale | the fixed scale $s_j = u_j - l_j$ |
-| parameter | cause $j$ holds $\theta_j = \operatorname{logit}((\lambda_j - l_j) / s_j)$, clipped into $[\operatorname{logit}(1 - \alpha), \operatorname{logit}(\alpha)]$ |
+| parameter | cause $j$ holds $\theta_j = \operatorname{logit}((\lambda_j - l_j) / s_j)$, clipped into $[\operatorname{logit}(f), \operatorname{logit}(c)]$ with the floor and ceiling of the walk |
 | submodel | the fluctuation adds $s_j \sum_m \epsilon_m h^m_j$ to $\theta_j$. The one-step walk moves $\theta_j$ along $s_j\, h \cdot d$ |
 | loss | the quasi-binomial loss of $(dN_j - l_j) / s_j$ with mean $\operatorname{expit}(\theta_j)$. Its derivative in $\epsilon_m$ is $h^m_j (dN_j - \lambda_j)$, the hazard score of the influence curve. So both algorithms solve the shipped score equations |
 | information | $\sum_j (s_j h_j)^2 p_j (1 - p_j)$ at a bounded node, with $p_j = \operatorname{expit}(\theta_j)$ and no cross-cause term |
-| initial hazards | the shipped pseudo-hazards, clipped into $[l_j + (1 - \alpha) s_j, u_j - (1 - \alpha) s_j]$. `HazardFit.share_clipped` holds the clipped share of `(unit, level)` cells per bounded node and cause |
+| initial hazards | the shipped pseudo-hazards, clipped into $[l_j + f s_j, l_j + c s_j]$. `HazardFit.share_clipped` holds the clipped share of `(unit, level)` cells per bounded node and cause |
 | held cells | an empty cell is held at zero only when $l_j = 0$. Any other empty cell, and every full cell, is an ordinary cell that the clip pins. `HazardFit.bound_excludes_data` lists such cells, the fit warns with `ConvergenceWarning`, and the cells take no `constant_node_plugin` status. An unconverged horizon reports `failure="bound_excludes_data"` only when such a cell lies at a node at or before the horizon. Otherwise the failure reads the step count |
 | report | `res.summary(detail="full")` prints the declared bounds on the hazard scale under Settings, and the largest clipped share |
 
@@ -2604,7 +2630,7 @@ prefix. A control at `g_bounds=(0.05, 1)` checks that the bound leaves each unit
 | `msm=` | a working model over the regimen and horizon cells, in sample or cross-fitted. See [MSM projections](msm-projections.md) |
 | four learner slots | `outcome_learner`, `pseudo_learner`, `treatment_learner`, `censoring_learner`. The pseudo learner fits the intermediate regressions. Under `LTMLE` their outcome is a bounded prediction. Under [`SDR`](#the-sequentially-doubly-robust-estimator) it is a transform that can leave $[0, 1]$, so the pseudo learner must fit a real-valued target |
 | `n_folds=`, `learner_folds=` | one outer split serves every node and regimen. The split is unstratified: `random_partition` draws it from the row count and the seed, and it balances no treatment node. Each fold fits the mechanism and an untargeted backward regression sequence on its training rows. One pooled fluctuation per node then targets the out-of-fold predictions, as [cross-fitting the recursion](#cross-fitting-the-recursion) states. The mechanism keeps the out-of-fold probabilities only, so its memory does not grow with $K$ |
-| `g_bounds=`, `q_bounds=`, `alpha=` | cumulative truncation, outcome scaling, and the logistic shrink. Above one fold, a continuous outcome must declare `q_bounds` |
+| `g_bounds=`, `q_bounds=`, `alpha=` | cumulative truncation, outcome scaling, and the [outcome floor](#the-outcome-floor-over-time). Above one fold, a continuous outcome must declare `q_bounds` |
 | `alpha_sig=`, `simultaneous=`, `n_multiplier=`, `multiplier_kind=`, `band_scale=`, `band_reference=` | interval level, and the simultaneous bands across the reported regimens. [Simultaneous bands](inference.md#simultaneous-bands) states each band option and the rows that license it |
 | `n_bootstrap=`, `bootstrap_resampling=` | the full-refit bootstrap. [The bootstrap contract](#the-full-refit-bootstrap) states what each replicate resamples and refits |
 | `cluster_variance=` | `"jackknife"` replaces the cluster influence-curve variance with the delete-one-cluster jackknife on a clustered fit with parametric nuisances, keeping the $t_{J-2}$ reference, under the `experimental` label. [Cluster jackknife](inference.md#cluster-jackknife) states its conditions and refusals. `SDR` and `IPSI` take no such argument |

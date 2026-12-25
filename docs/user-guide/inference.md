@@ -15,7 +15,8 @@ interval each estimate carries](#which-interval-each-estimate-carries) lists the
 The summary adds a `df` column, the degrees of freedom of a t distribution, when the interval uses
 one with fewer than 250 of them, which widens it. A treatment group that shows only one outcome
 value, or an estimate at exactly 0 or 100 percent, gets no interval, and neither do the effects that
-use it. [Small-sample scale](../technical-reference/inference.md#small-sample-scale) gives each
+use it. The same holds when the correction step has no solution, for example when one group in a
+stratum has no events. [Small-sample scale](../technical-reference/inference.md#small-sample-scale) gives each
 formula and every case.
 
 A fit that reports several estimates also prints a band that covers them all at once, wider than
@@ -44,6 +45,8 @@ among the treated or untreated.
   If the measurement fixes the range independently of the sample, pass those limits as
   `q_bounds` to `estimate()`. The summary then notes that even true limits can leave rare
   values unseen. Never use the sample minimum and maximum to justify the range.
+- True limits far above every value in the sample do not pull the estimate toward them
+  ([`submodel_alpha`](settings.md)).
 
 Check independent records for extreme values and how often they occur. The warning leaves
 the estimate and interval unchanged. [Rare outcomes in point TMLE](../technical-reference/inference.md#rare-outcomes-in-point-tmle)

@@ -1299,10 +1299,14 @@ the fit experimental. Such a bound truncates the propensity inside the range of 
 which leaves a first-order remainder that the interval does not include, so the estimate is no
 longer doubly robust. The support label names the bound.
 
-For ordinary point-treatment TMLE, keep `submodel_alpha=0.9995` to match the study. The logistic
-correction keeps outcome predictions between 0.0005 and 0.9995 on a scale from 0 to 1.
-The linear correction ignores this setting. [Derivative C-TMLE](../technical-reference/method-evidence/ctmle-derivative.md#what-was-compared)
-used `submodel_alpha=0.995`, so leaving the default makes that result experimental.
+Keep `submodel_alpha="auto"`. The logistic correction works on a scale from 0 to 1 and needs
+starting predictions away from both ends. The default reads how far away from the observed
+outcomes: at most 0.0005, and less when events are rare or when `q_bounds` is wide against
+the outcomes. So you can declare the largest cost that could occur without moving the estimate.
+
+When fewer than about ten events support such predictions, the result reads experimental. A number
+sets a fixed limit, as the R package `tmle` does, and also makes the result experimental. The
+linear correction ignores this setting.
 Use `g_bounds` to limit treatment probabilities and `alpha` to choose the confidence level.
 
 Five of the `Targeting` settings choose how the targeting step runs or how its result is

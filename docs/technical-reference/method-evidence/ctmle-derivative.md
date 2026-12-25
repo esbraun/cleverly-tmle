@@ -39,7 +39,7 @@ ordinary TMLE on the same initial fit sits next to every result as a descriptive
 | cross-fitting | disabled for the comparison | not applicable |
 | variance | `std_error`, the standard error of the TMLE status | `var.psi`, which divides by $n - 1$ |
 
-Omitting `submodel_alpha` selects 0.9995 and makes a logistic derivative fit experimental.
+Omitting `submodel_alpha` selects `"auto"` and makes a logistic derivative fit experimental.
 The [sequence fits](c-tmle-candidate-sequences.md) used 0.9995 in Python,
 even though their R comparator and fixed replay used 0.995.
 

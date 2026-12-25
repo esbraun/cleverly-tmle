@@ -159,6 +159,8 @@ inputs are the canonical gradient and the second-order remainder above.
    of step 2. The submodel is one function of $(a, W)$ read at the nodes, so the score equation
    $P_n D(\hat P^*) = 0$ holds once the fluctuation is solved. `result.scores` records each pair's
    score at its solution.
+   On the logistic path the initial predictions start inside the
+   [outcome floor](point-treatment-tmle.md#the-outcome-floor), which this curve caps at $10^{-5}$ instead of $5 \times 10^{-4}$.
 5. Form each pair's interval from its cross-fitted influence curve
    $H\{Y - \bar Q(A, W)\} + \int_D w_{h,a_0}\bar Q^*(\cdot, W) - \hat\theta_h(a_0)$, whose residual is
    the initial out-of-fold regression's. The interval is the skew-widened $t$ of

@@ -287,7 +287,9 @@ alone would make `truncation_curve()` refuse.
 
 A parameter status sits beside the fit status. `PARAMETER_STATUSES` in
 `src/cleverly/_inference_status.py` names the statuses that one parameter takes, and today it
-holds `constant_node_plugin`, `constant_arm_cell_plugin` and `out_of_range_plugin`. The last two
+holds `constant_node_plugin`, `constant_arm_cell_plugin`, `separated_score_plugin` and
+`out_of_range_plugin`. The estimate builders set `separated_score_plugin` when a fluctuation of the fit is
+not `rooted` and no constant arm cell explains it. `constant_arm_cell_plugin` and `out_of_range_plugin`
 are set by `bounded_status` in `cleverly.inference.influence` and described after the table.
 `_estimates` stamps `constant_node_plugin` through `_parameter_status`, in the fit
 and in `_refit_bound` alike, on a fit outside the reach of the node-variance supplement. `_parameter_status` reads one fitted quantity, `constant_nodes(fit)`:
@@ -327,7 +329,7 @@ inherit them through `inference_status`.
 | a longitudinal parameter | `_parameter_status` in `_estimates`: `constant_node_plugin` when `constant_nodes` of its fit, or of its reference fit for a contrast, is not empty and the fit's `boundary_reach` names a kind outside the supplement's reach. Inside the reach the estimate keeps the fit status and carries `node` (`boundary_loadings`). `_msm_estimates` never meets it, because `msm=` refuses a constant cell in the backward pass |
 | a longitudinal parameter, or a point-treatment projection coefficient, under `repeats` above 1 | `with_precedent_status` over the draws, then `median_estimates`. Each draw's estimate of a name takes `precedent_status` of that name's draws, so a `constant_node_plugin` in one draw reaches the report. `median_derived`, `median_covariance` and `median_bands` apply the same stamp before they combine draws. The median takes the smallest count of deciding units over the draws, and the support record of the draw that has it. `result.repeats[r].estimates` keep their own statuses |
 | `incidence_total()` | each total's own status, through `inference_status` over the incidences it sums |
-| a band | none. `LTMLE._bands` and `CausalStudy`'s `_narrow_bands` build the band over the estimates that supply inference, and below two of them they build none. Two status rules: a member under `constant_arm_cell_plugin` refuses the whole band (`constant_arm_members`, an `inference_gap` refusal of `simultaneous_bands()`; the fit skips its default band and `summary()` names the reason), and a member under `out_of_range_plugin` stays in the family at its plug-in standard error and keeps the band it had before the status, as `band_member` decides: the logit band refuses it and the identity band covers it. An estimate with a `reference_df` stops the default band, and one with a `deciding_df` stops the band on the normal reference (`bars_default_band`). Under `repeats` above 1 both use `median_bands`, which stamps each draw with the precedent status first |
+| a band | none. `LTMLE._bands` and `CausalStudy`'s `_narrow_bands` build the band over the estimates that supply inference, and below two of them they build none. Two status rules: a member under `constant_arm_cell_plugin` or `separated_score_plugin` refuses the whole band (`constant_arm_members`, an `inference_gap` refusal of `simultaneous_bands()`; the fit skips its default band and `summary()` names the reason), and a member under `out_of_range_plugin` stays in the family at its plug-in standard error and keeps the band it had before the status, as `band_member` decides: the logit band refuses it and the identity band covers it. An estimate with a `reference_df` stops the default band, and one with a `deciding_df` stops the band on the normal reference (`bars_default_band`). Under `repeats` above 1 both use `median_bands`, which stamps each draw with the precedent status first |
 
 The same stamp sets the Student $t$ reference of a clustered fit. A builder records the rows an
 estimate reads, and not its degrees of freedom: `_stratum_estimates` returns the stratum code of
@@ -406,7 +408,9 @@ Configuration groups are immutable and normalized before engine construction. Co
 keywords may map into `ModelSpec`, `CrossFitting`, `Targeting`, `Inference`, and `Runtime`, but may
 not bypass them or reassign design roles. A shortcut whose name is a configuration field sets that
 field; in particular `alpha` is the interval significance level and `submodel_alpha` is the
-logistic-submodel bound.
+logistic-submodel bound. At `"auto"` one resolved `OutcomeFloor` travels from the first solve to every
+later call and every reader (the diagnostics, the label, the variance stack). No route keeps a private
+floor, and a refit receives `"auto"`, not the resolved pair.
 
 A supplied `SplitPlan` fixes outer validation assignments by input row position, and a plan read
 off a result binds to that fit's data fingerprint. It does not fix inner learner or

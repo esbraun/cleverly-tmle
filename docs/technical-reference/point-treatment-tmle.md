@@ -920,7 +920,7 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics. A fixed bound narrower than the one the fit's studies ran, and than `"auto"` at the fit's sample size, makes the fit experimental: a bound inside the range of the true propensity leaves a first-order remainder that the interval does not include, and the estimate is no longer doubly robust |
 | `nuisance_bound=` | the lower bound on the fitted outcome-missingness, treatment-missingness and intermediate mechanisms | it changes the finite-sample procedure. Every study ran 0.01. A higher floor on a fit with one of these mechanisms makes the fit experimental: a floor inside the range of the true probability leaves a first-order remainder that the interval does not include |
 | `q_bounds=` | the outcome scaling | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
-| `submodel_alpha=` | clips logistic outcome predictions on the unit scale between `1 - submodel_alpha` and `submodel_alpha` | it can change the initial offset and the updated predictions. The linear update ignores this bound |
+| `submodel_alpha=` | the interval that holds the starting predictions of a logistic update on the unit scale. `"auto"` resolves it from the outcomes. See [the outcome floor](#the-outcome-floor) | no at `"auto"`, whose clip of the start vanishes faster than the standard error. A fixed number leaves a bias where a mean lies below it. The linear update ignores this bound |
 | `screen_treatment=`, `min_retain=` | keeps the treatment-mechanism covariates that predict the outcome with the treatment held fixed. See [covariate screening](#covariate-screening) | no. It changes the treatment-mechanism estimator |
 | `stopping=` | the rule that decides the score equation is solved. `"relative"` is the shipped test | it changes when the targeting stops and how the result judges the residual. See [stopping rules](#stopping-rules-step-bound-and-best-iterate) |
 | `step_bound=`, `step_search=` | the longest step of one iteration, and whether a line search sets its length | it changes the path of the iteration. The score equation is the same |
@@ -931,15 +931,69 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `cross_fit=`, `n_folds=`, `repeats=` | sample splitting for the nuisances | **yes.** See [CV-TMLE](cv-tmle.md). `cross_fit=True` with fewer than two folds is refused at construction |
 | `cluster_variance=` | `"jackknife"` replaces the cluster influence-curve variance with the delete-one-cluster jackknife. `TMLE` takes it on a stacked cross-fitted fit from 10 positive-mass clusters, under the experimental label, and refuses it before any learner in sample and below 10 ([cluster jackknife](inference.md#cluster-jackknife)) | no. It changes the variance estimator only |
 
-Support requires the exact logistic bound studied for the procedure, even when no prediction
-reaches it in this sample. Ordinary logistic TMLE used `submodel_alpha=0.9995` for binary and
-scaled continuous outcomes. [Derivative C-TMLE](collaborative-tmle.md#c-tmle0-the-derivative-covariate)
-used `0.995`. A different bound makes the result experimental. The method's `alpha` sets the
-interval's significance level independently.
+The method's `alpha` sets the interval's significance level, independently of `submodel_alpha`.
 
 The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
 states when an unclustered estimate takes the logit interval, correlated MOVER or the skew-widened
 $t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
+
+### The outcome floor
+
+A logistic update starts at $\operatorname{logit}\hat Q$, so $\hat Q$ must lie inside $(0, 1)$. R `tmle`
+clips it into $[1 - \alpha, \alpha]$ with $\alpha = 0.9995$. A fixed floor of 0.0005 is large when an event
+is rarer than that, or when `q_bounds` is wide: at `q_bounds=(0, 1_000_000)` it is a cost of 500.
+The clip then changes a correct $\hat Q$, and with a wrong propensity model nothing removes the
+change. `submodel_alpha="auto"` resolves the floor from the sample.
+
+**The rule.** Let $y$ be the outcome on the unit scale, $w$ the observation weights and $Q$ the
+initial prediction before any clip. A *group* is a set of scored rows that carries one reported
+mean: an arm, the followers of a rule or a policy (weighted by its probability of the received
+arm), and each of these within a baseline stratum. In a working model a group is also an arm within
+each level of a design column that takes at most 20 values. Per group, with
+$E(y) = (\sum w y)^2 / \sum w^2 y^2$ the effective number of events,
+
+$$
+r(y) = \frac{\min\bigl\{\sqrt{\sum w^2 y^2},\; \sqrt{\sum w^2 (y - Q)^2}\bigr\}}
+            {\sum w \;\max\{1, \log E(y)\}}.
+$$
+
+The floor is the smallest $r(y)$ over the groups and at most 0.0005. The distance of the ceiling from
+one is the smallest $r(1 - y)$ and at most 0.0005. A group without an event is skipped. No inverse
+probability enters.
+
+**Why this rate.** A clip at $f$ moves a group's plug-in mean by at most $f$. The first term of the
+minimum is the group mean over $\sqrt{E}$, about the standard error of a rare mean, and the second
+covers an outcome that the covariates nearly fix. Dividing by $\log E$ makes the clip small
+against the standard error as events accumulate. A smaller floor would let a learner that
+memorizes start at a logit that a few contrary rows drag back over a long way.
+
+**What is clipped.** `"auto"` clips the start of the first update and nothing after it. A later
+update of the same fit (a round of DR-TMLE or of a tilt, a later C-TMLE candidate) starts at a
+targeted fit and keeps its predictions. A number clips the start and every step, as R `tmle` does.
+
+**A solution must exist.** The update has a finite solution unless some combination of its columns
+separates the outcomes. Without a clip after each step a separated fit would drift to 0 or 1 while
+its score goes to zero, so the solver tests for a solution and not for a small score. A fit without
+one reports `converged=False` and `failure="separation_suspected"`, and its estimates withhold the
+interval ([`constant_arm_cell_plugin` or `separated_score_plugin`](inference.md#inference-status)). A
+Riesz stage raises a `CleverlyError` instead.
+
+**Few events.** The rate argument needs events. A fit reads experimental when a group has an initial
+prediction within 0.0005 of an end of the range and fewer than ten effective events at that end, or
+fewer than ten effective residuals. A small score does not lift this label.
+
+**A number.** `submodel_alpha=0.9995` gives the fixed pair of R `tmle`, for a comparison with it. The
+registered comparisons with R passed that number and cover it alone. Every number
+makes the result experimental.
+
+`diagnostics.score_equations()` shows the resolved pair as `outcome_lower` and `outcome_upper`, the
+smallest `effective_events` of a group, and `share_floored`, the share of scored predictions that the
+clip moved.
+
+`tests/unit/test_outcome_floor.py` checks the rule, and the solution test against a linear program.
+`test_outcome_floor_fits.py`, `test_outcome_floor_groups.py` and `test_outcome_floor_hazard.py` fit laws
+with a true outcome model and a wrong propensity. On each law a floor of 0.0005, or a floor that
+pools the group with its arm, fails.
 
 ### Stopping rules, step bound and best iterate
 
@@ -990,7 +1044,7 @@ clustered continuous fixture.
 
 The rule decides the outer test of the solver. The inner Newton step keeps `tol=min(tol, 1e-12)`.
 On an unbounded iterative fit the rule therefore changes `converged`, `failure`, `n_iter` and the
-warning. It moves the estimate when the shrink binds after the first step, under `step_bound=`,
+warning. It moves the estimate when a fixed `submodel_alpha` binds after the first step, under `step_bound=`,
 and under `algorithm="one_step"`. The witnesses are in `tests/unit/test_stopping_rule.py`.
 
 | fit | what the witness shows |
@@ -1260,7 +1314,8 @@ more than the default `max_iter`.
 The `tmle3` pairing is therefore a declared rule with a larger `max_iter`. A bounded walk that stops
 short of its rule warns, reports `converged=False` and `failure="max_iter_reached"`, and fails
 `score_check()`. On a binary outcome with a linear learner the label is `bounds_pinned` when more
-than 1% of the predictions sit at the shrink bounds. The Newton path reports the same label.
+than 1% of the predictions sit at the bounds of a fixed `submodel_alpha`, or within $10^{-12}$ of 0 or 1
+under `"auto"`. The Newton path reports the same label.
 
 #### The best iterate
 

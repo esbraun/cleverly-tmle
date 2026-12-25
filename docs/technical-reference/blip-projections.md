@@ -170,7 +170,8 @@ nodes $1, \dots, t-1$, and a second targeting stage (stage B, in
 4. **Pooled targeting.** One logistic fluctuation per earlier node, stacked over the components
    and fitted on every row, with the component indicators as the design and loss weight
    $w^{\mathrm{obs}}/\hat{\bar\pi}_s$. A fluctuation per fold would leave the pooled score
-   unsolved.
+   unsolved. The components are moments scaled by their own range, not event probabilities, so
+   this fluctuation keeps the fixed interval $[0.0005, 0.9995]$ under `alpha="auto"`.
 5. **The coefficients.** $b$ and $M$ are the $w^{\mathrm{obs}}$-weighted means of the targeted
    first-node values, and $\hat\beta_t = M^{-1}b$ per level.
 
