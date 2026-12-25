@@ -405,7 +405,7 @@ def _calibration_rows(
             row("single_draw_reading", f"{label}__draw_0", DIAGNOSTIC_ROLE, first[name], name)
         )
         draws = np.array([float(draw.estimates[name].psi) for draw in result.repeats])
-        share = float(np.median((draws - median.psi) ** 2) / median.std_error**2)
+        share = float(np.median((draws - median.psi) ** 2) / median.plugin_std_error**2)
         rows.append(
             {
                 "property": "split_displacement",
@@ -417,7 +417,7 @@ def _calibration_rows(
                 "failed_replicates": 0,
                 "truth": 0.0,
                 "estimate": share,
-                "std_error": float(median.std_error),
+                "std_error": float(median.plugin_std_error),
                 "covered": 0,
                 "rejected": 0,
             }

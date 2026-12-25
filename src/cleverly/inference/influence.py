@@ -54,7 +54,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, cast
 
 import numpy as np
 from scipy.linalg.lapack import dgetrf, dgetrs
@@ -207,6 +207,7 @@ __all__ = [
     "missing_outcome_correction_parts",
     "msm_coefficients",
     "natural_course_mean",
+    "omitted_ratio",
     "parameter_bounds",
     "policy_means",
     "ratio_estimates",
@@ -2473,6 +2474,21 @@ class ParameterEstimate:
     design_status : str or None
         On an estimate that too few units decide, the :attr:`inference` it had before that rule
         withheld it. A contrast that more units decide reads it. ``None`` on every other estimate.
+    omitted_curve : ndarray or None
+        On an estimate of a longitudinal fit whose cumulative bound clips a row that the
+        estimate reads, what the bound leaves out of :attr:`influence_curve`, on its scale: the
+        curve at the raw weights with the same residuals is the sum of the two. A derived
+        estimate combines the omitted curves of its inputs as it combines their curves.
+        ``None`` on every other estimate.
+    bound_ratio : float or None
+        The estimate's own :func:`omitted_ratio`: its standard error, over the error that the
+        same residuals give at the raw weights. It is 1 when the cumulative bound clips no row
+        that the estimate reads, and 0 when a unit that it reads has a raw probability of
+        exactly 0. An estimate below :data:`BOUND_RATIO_CUT` takes the
+        ``"truncated_cumulative_plugin"`` status. One above it can still take that status, from
+        a level that it reads or from a few large weights under ``g_bounds="auto"``. A fit with
+        ``repeats`` above 1 holds the smallest ratio of its draws. ``None`` where the rule does
+        not run.
 
     Attributes
     ----------
@@ -2599,6 +2615,8 @@ class ParameterEstimate:
     deciding_df: float | None = None
     design_df: float | None = None
     design_status: InferenceStatus | None = None
+    omitted_curve: FloatArray | None = field(default=None, compare=False, repr=False)
+    bound_ratio: float | None = None
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
@@ -4750,6 +4768,51 @@ def _policy_record(
     )
 
 
+#: An estimate whose :func:`omitted_ratio` lies below this reports no interval.  With a
+#: shortfall that is all variance, or all bias, an interval at the cut covers .937, the smallest
+#: two-decimal cut that keeps the .935 the default cumulative bound is held to.
+BOUND_RATIO_CUT: Final = 0.95
+
+
+def omitted_ratio(
+    curve: FloatArray, omitted: FloatArray | None, cluster: IntArray | None = None
+) -> float:
+    r"""The standard error of an estimate over its error at the unclipped weights.
+
+    .. math::
+
+        R = \frac{\widehat{SE}(D_b)}{\sqrt{\widehat{SE}(D_b + O)^2 + \bar O^2}},
+
+    with :math:`D_b` the influence curve at the cumulative bound and :math:`O` what the bound
+    leaves out of it.  The mean of :math:`O` estimates minus the bias that the clipping leaves
+    in the estimate, and :math:`D_b + O` has the variance that the clipping hides.
+
+    Parameters
+    ----------
+    curve : ndarray
+        ``(n,)`` influence curve.
+    omitted : ndarray or None
+        ``(n,)`` omitted curve on the same scale, ``None`` when nothing was clipped.
+    cluster : ndarray or None, default=None
+        ``(n,)`` cluster codes, whose sums the standard errors then read.
+
+    Returns
+    -------
+    float
+        The ratio: 1 without an omitted curve, and 0 when the omitted curve is not finite.
+    """
+    if omitted is None:
+        return 1.0
+    left_out = np.asarray(omitted, dtype=float)
+    if not bool(np.all(np.isfinite(left_out))):
+        return 0.0
+    whole = influence_variance(np.asarray(curve, dtype=float) + left_out, cluster)
+    error = whole + float(np.mean(left_out)) ** 2
+    if not error > 0.0:
+        return 1.0
+    return float(np.sqrt(influence_variance(curve, cluster) / error))
+
+
 def make_estimate(
     name: str,
     psi: float,
@@ -4784,6 +4847,8 @@ def make_estimate(
     centring: FloatArray | None = None,
     cluster_terms: ClusterTerms | None = None,
     score_offset: float = 0.0,
+    omitted_curve: FloatArray | None = None,
+    bound_ratio: float | None = None,
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
 
@@ -4910,6 +4975,11 @@ def make_estimate(
         given beside them.
     score_offset : float, default=0.0
         The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
+    omitted_curve : ndarray or None, default=None
+        What a cumulative bound leaves out of the curve
+        (:attr:`ParameterEstimate.omitted_curve`).
+    bound_ratio : float or None, default=None
+        The ratio the caller's status read (:attr:`ParameterEstimate.bound_ratio`).
 
     Returns
     -------
@@ -5100,6 +5170,8 @@ def make_estimate(
         centring=None if cluster is None or centring is None else np.asarray(centring, dtype=float),
         cluster_terms=cluster_terms,
         score_offset=float(score_offset),
+        omitted_curve=omitted_curve,
+        bound_ratio=bound_ratio,
     )
 
 
@@ -5470,6 +5542,8 @@ def median_estimates(
         score_offset = float(np.mean([parts[int(index)].score_offset for index in central]))
         variance = _median_adjusted_variance(points, [part.variance for part in parts])
         centring, terms = _central_mass([parts[int(index)] for index in central])
+        omitted = [parts[int(index)].omitted_curve for index in central]
+        ratios = [part.bound_ratio for part in parts if part.bound_ratio is not None]
         # Too few units in one split withhold the median, which then has no reference.
         undecided = parts[0].inference == FEW_DECIDING_UNITS_STATUS
         out[name] = ParameterEstimate(
@@ -5518,6 +5592,14 @@ def median_estimates(
             cluster_terms=terms,
             propensity_calibration=_median_calibration(parts),
             sampled_clusters=parts[0].sampled_clusters,
+            omitted_curve=None
+            if all(curve is None for curve in omitted)
+            else np.mean(
+                [np.zeros_like(influence_curve) if curve is None else curve for curve in omitted],
+                axis=0,
+            ),
+            # The draw with the smallest ratio decides the status of the median.
+            bound_ratio=min(ratios, default=None),
         )
     return out
 

@@ -9,6 +9,13 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the [bound
+ratio](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). It
+withholds between 0.026 and 0.129 of the 1,600 draws of `three_arm` at t = 3, by estimate, and 3 of
+20 replayed draws of `three_arm_t3`, because a cross-fitted cell mean is exactly 0 for a held-out
+row. The coverage gates read the plug-in interval of every draw, which the change leaves alone, so
+the result stands. The `three_arm` intervals still shown cover between 0.950 and 0.966.
+
 This study validates cross-fitted longitudinal TMLE on the held point-treatment design of
 [point-treatment survival](point-treatment-survival.md). The fit uses five outer folds. Each fold
 runs an untargeted backward recursion on its training rows. One pooled fluctuation for each node

@@ -24,6 +24,7 @@ from .._inference_status import (
     FEW_DECIDING_UNITS_STATUS,
     PARAMETER_STATUSES,
     SPARSE_ARM_STATUS,
+    TRUNCATED_CUMULATIVE_STATUS,
     UNMEASURED_ESTIMAND_STATUS,
     InferenceStatus,
     cluster_interval_floor,
@@ -72,6 +73,7 @@ from .delta import (
 )
 from .influence import (
     _SECOND_MOMENT_CLUSTER_REFUSAL,
+    BOUND_RATIO_CUT,
     BootstrapSummary,
     CovarianceRule,
     OutcomeFamily,
@@ -83,6 +85,7 @@ from .influence import (
     make_estimate,
     median_estimates,
     minimum_reference_df,
+    omitted_ratio,
     same_centring,
     scaled_leverage,
     shared_leverage,
@@ -1068,13 +1071,17 @@ def smooth_contrast(
         curve, carried = _split_stack(curve, policy, node, jackknife, refit, n_terms)
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
     carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
+    inputs = [estimates[key] for key in chosen]
+    slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
+    # The support and the reference read the status, so the bound's omission decides first.
+    omission, status = _derived_omission(
+        inputs, [outer * float(slope) for slope in slopes], curve, status, cluster
+    )
     parents = _input_records((estimates[key].support for key in chosen), bool(own_target))
     support = _derived_support(
         estimates, chosen, own_target, _shown_interval(status, rule), kind=support_kind
     )
     support = point_contrast_gap(support, parents, custom=True)
-    inputs = [estimates[key] for key in chosen]
-    slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
     status, reference_df, decided, support = _decided(
         inputs, [float(slope) for slope in slopes], status, support
     )
@@ -1096,6 +1103,7 @@ def smooth_contrast(
         value,
         curve,
         **carried,
+        **omission,
         n=n,
         cluster=cluster,
         scale=scale,
@@ -1139,6 +1147,52 @@ def smooth_contrast(
     if transform is not None:
         return replace(estimate, transform=transform)
     return _difference_of_means(estimate, [estimates[key] for key in chosen])
+
+
+def _derived_omission(
+    inputs: Sequence[ParameterEstimate],
+    slopes: Sequence[float],
+    curve: FloatArray,
+    status: InferenceStatus,
+    cluster: Any,
+) -> tuple[dict[str, Any], InferenceStatus]:
+    """What a cumulative bound leaves out of a derived estimate, and the status it then has.
+
+    The omitted curve combines by the gradient, as the influence curve does, so two levels
+    that both keep their interval can have a difference that does not: a covariate that
+    drives both omissions cancels in neither.
+
+    Parameters
+    ----------
+    inputs : sequence of ParameterEstimate
+        The estimates it is a function of.
+    slopes : sequence of float
+        The derivative of the result, on its inference scale, in each input's reported value.
+    curve : ndarray
+        The result's influence curve.
+    status : str
+        The status the inputs give.
+    cluster : ndarray or None
+        The cluster codes of the fit.
+
+    Returns
+    -------
+    tuple
+        The ``omitted_curve`` and ``bound_ratio`` of the result, and its status.  Both are
+        ``None`` when the rule does not run for some input.
+    """
+    if any(item.bound_ratio is None for item in inputs):
+        return {}, status
+    parts = [
+        slope * _reported_slope(item) * item.omitted_curve
+        for slope, item in zip(slopes, inputs, strict=True)
+        if item.omitted_curve is not None and slope != 0.0
+    ]
+    omitted = np.sum(parts, axis=0) if parts else None
+    ratio = omitted_ratio(curve, omitted, cluster)
+    if ratio < BOUND_RATIO_CUT:
+        status = precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
+    return {"omitted_curve": omitted, "bound_ratio": ratio}, status
 
 
 def _shown_interval(status: str, rule: str) -> TargetInterval:
@@ -1343,6 +1397,9 @@ def transform_estimate(
         outcome_family=estimate.outcome_family,
         curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
+        # The ratio does not move with the scale of the curve.
+        omitted_curve=None if estimate.omitted_curve is None else slope * estimate.omitted_curve,
+        bound_ratio=estimate.bound_ratio,
         # The delta method carries the predictable variation by the same slope as the curve.
         predictable_variance=None
         if estimate.switched is None
@@ -2013,6 +2070,11 @@ def ratio_contrast(
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
     # A replicate fit's ratio reads the replicate records, as smooth_contrast's (X2).
     carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
+    # The log-ratio's gradient in each input's reported value.
+    sign = -1.0 if complement else 1.0
+    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
+    slopes[1] = -slopes[1]
+    omission, status = _derived_omission([top, bottom], slopes, curve, status, cluster)
     parents = _input_records((estimates[key].support for key in chosen), bool(own_target))
     support = _derived_support(
         estimates,
@@ -2023,16 +2085,13 @@ def ratio_contrast(
         quantity="risk ratio" if kind == "rr" and not complement else None,
         arm_ratio=arm_ratio if arm_ratio == kind and not complement else None,
     )
-    # The log-ratio's gradient in each input's reported value.
-    sign = -1.0 if complement else 1.0
-    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
-    slopes[1] = -slopes[1]
     status, reference_df, decided, support = _decided([top, bottom], slopes, status, support)
     estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
         curve,
         **carried,
+        **omission,
         n=n,
         cluster=cluster,
         scale="ratio",

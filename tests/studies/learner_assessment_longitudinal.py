@@ -544,7 +544,7 @@ def cleverly_rows(
     estimate = result.contrast(
         lambda v: float(v[0] - v[1]), ["ey_regimen[always]", "ey_regimen[never]"]
     )
-    low, high = (float(value) for value in estimate.ci)
+    low, high = (float(value) for value in estimate.plugin_interval)
     reference = float(truth_map["always_vs_never"])
     return [
         {
@@ -556,7 +556,7 @@ def cleverly_rows(
             "truth": reference,
             "estimate": float(estimate.psi),
             "inference_estimate": float(estimate.psi),
-            "std_error": float(estimate.std_error),
+            "std_error": float(estimate.plugin_std_error),
             "ci_lower": low,
             "ci_upper": high,
             "inference_scale": "identity",

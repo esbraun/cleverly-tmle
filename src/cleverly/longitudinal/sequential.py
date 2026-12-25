@@ -1308,6 +1308,12 @@ class RegimenFit:
     #: On a fold-average plan, each outer fold's estimate on its own held-out rows, on the
     #: ``[0, 1]`` scale.  :attr:`psi_scaled` is their equal average.  Empty elsewhere.
     fold_estimates: tuple[float, ...] = ()
+    #: ``(n,)`` what the cumulative bound leaves out of :attr:`influence_curve_scaled`, on its
+    #: scale: the sum over the scored rows that the bound clips of the residual times the raw
+    #: weight minus the bounded one (:func:`omitted_curve`).  Added to the curve it gives the
+    #: curve at the raw weights with the same residuals.  ``None`` when the bound clips no
+    #: scored row.
+    omitted_curve_scaled: FloatArray | None = None
     #: On an inverse probability weighted fit, the nodes whose term read a constant event
     #: indicator or outcome among the followers, which :func:`constant_nodes` returns.  Such
     #: a fit has no node regression to read.  ``None`` on every other fit.
@@ -5268,6 +5274,57 @@ def constant_target(target: FloatArray, fitted_on: BoolArray) -> float | None:
     return None
 
 
+def omitted_curve(
+    steps: Sequence[SequentialStep],
+    unbounded: FloatArray,
+    bounded: FloatArray,
+    factor: FloatArray,
+) -> FloatArray | None:
+    r"""What the cumulative bound leaves out of an iterated-mean influence curve.
+
+    :math:`\sum_t I_t\, e_t\, (1 / g_t - 1 / g_{b,t})` over the scored rows that the bound
+    clips, with :math:`e_t` the node's residual.  On a policy node :attr:`SequentialStep.clever`
+    holds the ratio's numerator, so the same sum serves it.
+
+    Parameters
+    ----------
+    steps : sequence of SequentialStep
+        The retained steps.
+    unbounded : FloatArray
+        ``(n, T)`` raw cumulative probabilities.
+    bounded : FloatArray
+        ``(n, T)`` the same after the bound, which the clever covariates divide by.
+    factor : FloatArray
+        ``(n,)`` what multiplies a residual term in the influence curve: the weights, and
+        the fold factor on a fold-average plan.
+
+    Returns
+    -------
+    FloatArray or None
+        The ``(n,)`` curve, ``None`` when no scored row is clipped.  It is infinite on a row
+        of nonzero factor whose raw probability is 0, whatever its residual.  A learner that
+        never saw the arm in a cell of its training rows predicts 0 there, and the raw weight
+        of a held-out row that took it does not exist.
+    """
+    total: FloatArray | None = None
+    unknown = np.zeros(unbounded.shape[0], dtype=bool)
+    for step in steps:
+        column = step.time - 1
+        # Two comparisons, so that the missing mechanism of a direct Riesz fit is not clipped.
+        raw, limited = unbounded[:, column], bounded[:, column]
+        clipped = np.asarray(step.trained_on, dtype=bool) & ((raw < limited) | (raw > limited))
+        if not clipped.any():
+            continue
+        total = np.zeros(clipped.size) if total is None else total
+        weight = factor * step.clever
+        unknown |= clipped & (raw <= 0.0) & (weight != 0.0)
+        rows = clipped & (raw > 0.0)
+        term = weight[rows] * (step.pseudo_outcome - step.targeted)[rows]
+        total[rows] += term * (limited[rows] / raw[rows] - 1.0)
+    # Set once and last, because the terms of two visits could be infinite with opposite signs.
+    return None if total is None else np.where(unknown, np.inf, total)
+
+
 def _finish_regimen_fit(
     data: LongitudinalData,
     plan: Plan,
@@ -5325,6 +5382,9 @@ def _finish_regimen_fit(
         cumulative_numerator=numerator,
         tuning_term=term,
         tuning_derivatives=derivatives,
+        omitted_curve_scaled=omitted_curve(
+            retained, cumulative_unbounded, cumulative, data.weights
+        ),
     )
 
 
@@ -5446,9 +5506,11 @@ def _finish_fold_average(
         raw = raw + step.clever * (step.pseudo_outcome - step.targeted)
     estimates = []
     influence = np.zeros(data.n)
+    factor = np.zeros(data.n)
     for k in range(n_folds):
         rows = owner == k
         mass = float(np.sum(data.weights[rows]))
+        factor = np.where(rows, data.n * data.weights / (n_folds * mass), factor)
         psi_k = float(np.average(steps[0].value[rows], weights=data.weights[rows]))
         estimates.append(psi_k)
         influence = np.where(
@@ -5470,6 +5532,7 @@ def _finish_fold_average(
         policy=plan.policy,
         cumulative_numerator=numerator,
         fold_estimates=tuple(estimates),
+        omitted_curve_scaled=omitted_curve(steps, cumulative_unbounded, cumulative, factor),
     )
 
 

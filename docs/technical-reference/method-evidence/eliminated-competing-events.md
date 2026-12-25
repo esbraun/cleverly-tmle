@@ -13,6 +13,13 @@ The run also predates the row-block [`GLM`](../nuisance-learners.md) and the clo
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
 within 1e-13 relative, so the result stands.
 
+The run also predates the [bound
+ratio](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). It
+withholds the interval of `ltmle_time_varying_crossfit` in 0.104 of the 2,800 draws, because a
+cross-fitted cell mean is exactly 0 for a held-out row. The coverage gates read the plug-in
+interval of every draw, which the change leaves alone, so the result stands. The intervals still
+shown cover 0.945 for `always` and 0.943 for the contrast.
+
 This study validates `LTMLE` in `cleverly.longitudinal` with `eliminate=["death"]`: the risk of
 relapse had death been prevented. Young, Stensrud, Tchetgen Tchetgen and Hernán (2020) define
 the estimand and identify it by their g-formula (23), which treats a prevented death as
@@ -40,7 +47,9 @@ on `tests/discrete_law_competing.py` and `tests/discrete_law_point_survival.py`.
 closed-form g-formula (23) written as quotients of cell masses, and each efficiency bound is the
 exact efficient influence curve, a complex-step Gateaux derivative. Every nuisance is a
 saturated cell mean, the nonparametric model on these supports, so the one-fold intervals rest
-on a finite-dimensional class. The cumulative bounds, 0.001, never bind on these laws.
+on a finite-dimensional class. The true probabilities of these laws lie above the cumulative
+bound, 0.001. A cross-fitted cell mean can be exactly 0 for a held-out row, and the bound then
+replaces it.
 
 `SDR` is not measured. With saturated nuisances it returns the iterated `LTMLE` estimate and
 standard error on every sample (`tests/unit/test_eliminated_competing_events_design.py`), so its

@@ -420,7 +420,7 @@ A longitudinal Riesz key names the representer, submodel, dictionary, tuning and
 a regimen fit on any other configuration reads experimental. The analytic weighted fit is the
 exact twin of `LTMLE` and takes the shipped row, and with it the
 [`truncated_cumulative_plugin`](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm)
-status when its cumulative bound clips or its admitted weights are sparse. A direct fit divides by
+status when its cumulative bound leaves too much out or its admitted weights are sparse. A direct fit divides by
 no cumulative mechanism and never takes that status.
 
 On point and regimen keys alike, the default tuning means `penalty="cv"`, `c2=0.1` and

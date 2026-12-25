@@ -95,6 +95,7 @@ from .sequential import (
     _pseudo_outcome,
     constant_target,
     fit_mechanism,
+    omitted_curve,
     seed_carried,
     tuning_term,
 )
@@ -921,6 +922,7 @@ def _finish(
         cumulative_numerator=plan.cumulative_numerator(data),
         tuning_term=term,
         tuning_derivatives=derivatives,
+        omitted_curve_scaled=omitted_curve(steps, unbounded, bounded, data.weights),
     )
 
 
@@ -944,9 +946,11 @@ def _fold_average_sdr(
     n_folds = plan.folds.n_folds
     estimates = []
     influence = np.zeros(data.n)
+    factor = np.zeros(data.n)
     for k in range(n_folds):
         rows = owner == k
         mass = float(np.sum(data.weights[rows]))
+        factor = np.where(rows, data.n * data.weights / (n_folds * mass), factor)
         psi_k = float(np.average(first[rows], weights=data.weights[rows]))
         estimates.append(psi_k)
         influence = np.where(
@@ -966,4 +970,5 @@ def _fold_average_sdr(
         policy=plan.policy,
         cumulative_numerator=plan.cumulative_numerator(data),
         fold_estimates=tuple(estimates),
+        omitted_curve_scaled=omitted_curve(steps, unbounded, bounded, factor),
     )
