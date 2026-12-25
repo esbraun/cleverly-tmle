@@ -393,6 +393,17 @@ ROUTES: dict[
         _dose,
         DOSE_COLUMNS,
     ),
+    # The default plug-in rule is learned again without each pair of folds.
+    "learned_rule_plug_in": (
+        lambda: _plain(learned_rule=LearnedRule()),
+        lambda: _rule_frame(300),
+        RULE_COLUMNS,
+    ),
+    "learned_rule_plug_in_no_fold_covariance": (
+        lambda: _plain(learned_rule=LearnedRule(fold_covariance=False)),
+        lambda: _rule_frame(300),
+        RULE_COLUMNS,
+    ),
     "learned_rule_blip": (
         lambda: _plain(
             learned_rule=LearnedRule(loss="blip", learner=support.linear("learned_rule"))

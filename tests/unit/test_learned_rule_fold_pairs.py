@@ -210,7 +210,7 @@ def test_a_pair_without_an_arm_is_found_before_any_pair_is_fitted(
 def test_one_split_without_its_pairs_takes_them_from_the_whole_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    original = nuisance_module._check_pair_support
+    original = nuisance_module.check_pair_support
     calls: list[int] = []
 
     def second_fails(data: Any, folds: Any) -> None:
@@ -220,7 +220,7 @@ def test_one_split_without_its_pairs_takes_them_from_the_whole_result(
                 raise DataError("planted")
         original(data, folds)
 
-    monkeypatch.setattr(nuisance_module, "_check_pair_support", second_fails)
+    monkeypatch.setattr(nuisance_module, "check_pair_support", second_fails)
     with pytest.warns(UserWarning, match="planted"):
         result = fit(law_frame(300, 11), n_folds=3, repeats=3)
     assert len(calls) == 3

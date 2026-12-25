@@ -109,7 +109,7 @@ from .._inference_status import (
     estimand_interval_floor,
     supplies_inference,
 )
-from .._planned_fits import FitCounter, PlanBuilder, PlanItem, PlannedFits, point_shapes
+from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem, PlannedFits, point_shapes
 from .._ratio_route import (
     REQUESTED,
     RatioRoute,
@@ -451,6 +451,7 @@ from ._nuisance import (
     Propensity,
     RepeatFit,
     _refuse_by_arm_dose,
+    check_pair_support,
     classifier_branches,
     design_row_units,
     fit_nuisances,
@@ -3346,11 +3347,63 @@ class TMLE:
     ) -> list[PlanItem]:
         """The fits a variant's :meth:`_nuisances` and targeting make beyond the nuisances.
 
-        The base estimator makes none.  ``counter`` counts at the realized rows, or at
-        nominal counts in a bootstrap replicate; ``builder`` takes searches and notes.
+        The base estimator makes the outcome regressions of a plug-in learned rule without
+        each pair of outer folds (:meth:`_plug_in_pairs`), and no other.  ``counter`` counts
+        at the realized rows, or at nominal counts in a bootstrap replicate; ``builder`` takes
+        searches and notes.
         """
-        del data, folds, seed, counter, builder, config, level
-        return []
+        del builder, config, level
+        if not self._fits_rule_pairs(folds) or not self._reads_fold_plug_in_rules():
+            return []
+        if not counter.nominal:
+            try:
+                check_pair_support(data, folds)
+            except PairFitError:
+                return []
+        return [
+            PlanItem(
+                "outcome_learner",
+                "learned rule's outcome regression, per pair of outer folds",
+                learner_name(self.outcome_learner),
+                self._plan_outcome_pairs(data, folds, seed, counter),
+            )
+        ]
+
+    def _fits_rule_pairs(self, folds: Folds) -> bool:
+        """Whether the fit learns its rule without each pair of ``folds``."""
+        rule = self.learned_rule
+        return (
+            rule is not None
+            and rule.fold_covariance
+            and not isinstance(rule, FrozenLearnedRule)
+            and folds.n_folds >= 3
+        )
+
+    def _plan_outcome_pairs(
+        self, data: CausalData, folds: Folds, seed: int | None, counter: FitCounter
+    ) -> Count:
+        """The outcome regressions fitted once per unordered pair of outer folds."""
+        assignment = np.asarray(folds.assignment)
+        observed = np.asarray(data.observed, dtype=bool)
+        treatment = np.asarray(data.treatment, dtype=float)
+        weights = np.asarray(data.weights, dtype=float)
+        target = np.asarray(data.outcome, dtype=float)
+        task: Task = "classification" if data.family == "binomial" else "regression"
+        learner = self._resolve_learner(self.outcome_learner, task=task, seed=seed)
+        count = Count()
+        for first in range(folds.n_folds - 1):
+            for second in range(first + 1, folds.n_folds):
+                rows = observed & (assignment != first) & (assignment != second)
+                for arm in data.arm_codes if self.outcome_by_arm else (None,):
+                    index = np.flatnonzero(rows if arm is None else rows & (treatment == arm))
+                    if (
+                        task == "classification"
+                        and not counter.nominal
+                        and np.unique(target[index[weights[index] > 0.0]]).size == 1
+                    ):
+                        continue
+                    count.add(counter.one(learner, target, index, task=task))
+        return count
 
     def _plan_multipliers(
         self, data: CausalData, draws: Sequence[tuple[Folds, int]], builder: PlanBuilder
@@ -3565,15 +3618,55 @@ class TMLE:
     ) -> None:
         """The fits of a rule learner's :func:`rule_learner_treat` in one draw.
 
+        With the covariance between folds it also counts the rules learned without each pair
+        of outer folds (:func:`rule_learner_pairs`), unless some pair cannot be fitted.
+
         ``nominal`` counts a refit of drawn rows, whose inner support this data cannot
         check, so the inner-support refusal is left to the refit (X106 part G2).
         """
-        from .._planned_fits import Count, count_learner, count_nominal, needs_target
-        from ..interventions._rule_learners import (
-            INNER_FOLDS,
-            inner_seed,
-            inner_support_refusal,
-        )
+        from ..interventions._rule_learners import inner_seed, pair_seed
+
+        for fold, (train, _) in enumerate(folds):
+            rows = np.arange(data.n) if folds.is_single else np.asarray(train)
+            self._plan_one_rule(
+                data, rows, inner_seed(seed, fold), builder, state, nominal, fold, "outer fold"
+            )
+        if not self._fits_rule_pairs(folds):
+            return
+        assignment = np.asarray(folds.assignment)
+        pairs = PlanBuilder()
+        try:
+            for first in range(folds.n_folds - 1):
+                for second in range(first + 1, folds.n_folds):
+                    self._plan_one_rule(
+                        data,
+                        np.flatnonzero((assignment != first) & (assignment != second)),
+                        pair_seed(seed, first, second),
+                        pairs,
+                        state,
+                        nominal,
+                        None,
+                        "pair of outer folds",
+                    )
+        except (DataError, CapabilityError):
+            # The fit then keeps its interval without the covariance between folds.
+            return
+        builder.absorb_rows(pairs)
+
+    def _plan_one_rule(
+        self,
+        data: CausalData,
+        rows: IntArray,
+        fold_seed: int,
+        builder: PlanBuilder,
+        state: str,
+        nominal: bool,
+        fold: int | None,
+        unit: str,
+    ) -> None:
+        """The fits of one :func:`fit_fold_rule` on ``rows``; ``unit`` names what repeats it."""
+        from .._planned_fits import count_learner, count_nominal, needs_target
+        from ..interventions._rule_learners import INNER_FOLDS, inner_support_refusal
         from ..learners._fitting import accepts_groups
 
         rule = self.learned_rule
@@ -3582,87 +3675,82 @@ class TMLE:
         labels = self._plan_labels()
         rule_label = learner_name(rule.learner)
         task: Task = "regression" if rule.loss == "blip" else "classification"
-        for fold, (train, _) in enumerate(folds):
-            rows = np.arange(data.n) if folds.is_single else np.asarray(train)
-            inner = data.subset(rows)
-            fold_seed = inner_seed(seed, fold)
-            inner_folds = random_partition(
-                inner.n, INNER_FOLDS, cluster=inner.cluster, seed=fold_seed
+        inner = data.subset(rows)
+        inner_folds = random_partition(inner.n, INNER_FOLDS, cluster=inner.cluster, seed=fold_seed)
+        refusal = (
+            None
+            if nominal
+            else inner_support_refusal(inner, inner_folds, loss=rule.loss, fold=fold)
+        )
+        if refusal is not None:
+            raise DataError(refusal)
+        learners = self._plan_learners(inner, fold_seed)
+        roles = plan_nuisances(
+            inner,
+            outcome_learner=cast("Learner", learners["outcome_learner"]),
+            treatment_learner=cast("Learner", learners["treatment_learner"]),
+            missingness_learner=None,
+            intermediate_learner=None,
+            folds=inner_folds if fixed else None,
+            screen_treatment=self.screen_treatment,
+            min_retain=self.min_retain,
+            outcome_by_arm=self.outcome_by_arm,
+            nominal_folds=None if fixed else inner_folds.n_folds,
+        )
+        drawn = (
+            None
+            if fixed
+            else "the learned rule's inner folds are drawn from a seed drawn afresh on "
+            "every fit, so they are counted at their nominal counts"
+        )
+        for item in roles:
+            builder.add(
+                item.role,
+                f"{item.what}, learned rule's inner cross-fit, per inner fold, {unit} and repeat",
+                labels[item.role],
+                item.count,
+                upper=drawn,
+                min_fits=None if drawn is None or item.continuous else 0,
             )
-            refusal = (
-                None
-                if nominal
-                else inner_support_refusal(inner, inner_folds, loss=rule.loss, fold=fold)
-            )
-            if refusal is not None:
-                raise DataError(refusal)
-            learners = self._plan_learners(inner, fold_seed)
-            roles = plan_nuisances(
-                inner,
-                outcome_learner=cast("Learner", learners["outcome_learner"]),
-                treatment_learner=cast("Learner", learners["treatment_learner"]),
-                missingness_learner=None,
-                intermediate_learner=None,
-                folds=inner_folds if fixed else None,
-                screen_treatment=self.screen_treatment,
-                min_retain=self.min_retain,
-                outcome_by_arm=self.outcome_by_arm,
-                nominal_folds=None if fixed else inner_folds.n_folds,
-            )
-            drawn = (
-                None
-                if fixed
-                else "the learned rule's inner folds are drawn from a seed drawn afresh on "
-                "every fit, so they are counted at their nominal counts"
-            )
-            for item in roles:
-                builder.add(
-                    item.role,
-                    f"{item.what}, learned rule's inner cross-fit, per inner fold, outer fold "
-                    "and repeat",
-                    labels[item.role],
-                    item.count,
-                    upper=drawn,
-                    min_fits=None if drawn is None or item.continuous else 0,
-                )
-            if rule.loss == "ep":
-                self._plan_ep_rule(inner, inner_folds, fold_seed, fold, builder, fixed)
-                continue
-            model = resolve_learner(rule.learner, task=task, random_state=fold_seed)
-            groups = inner.cluster if inner.cluster is not None and accepts_groups(model) else None
-            if rule.loss == "blip":
-                # The pseudo-outcome is continuous, so only its row count and clusters matter.
-                target = np.linspace(0.0, 1.0, inner.n) if needs_target(model) else None
-                builder.add(
-                    "learned_rule",
-                    "rule learner, per outer fold and repeat",
-                    rule_label,
-                    count_learner(model, target, groups=groups, seed_fixed=fixed),
-                )
-                continue
-            count = (
-                count_nominal(model, np.array([0.0, 1.0]), 1, task="classification")
-                if needs_target(model)
-                else Count(fits=1, candidates=count_learner(model, None).candidates)
-            )
+        if rule.loss == "ep":
+            self._plan_ep_rule(inner, inner_folds, fold_seed, fold, builder, fixed, unit)
+            return
+        model = resolve_learner(rule.learner, task=task, random_state=fold_seed)
+        groups = inner.cluster if inner.cluster is not None and accepts_groups(model) else None
+        if rule.loss == "blip":
+            # The pseudo-outcome is continuous, so only its row count and clusters matter.
+            target = np.linspace(0.0, 1.0, inner.n) if needs_target(model) else None
             builder.add(
                 "learned_rule",
-                "rule classifier, per outer fold and repeat",
+                f"rule learner, per {unit} and repeat",
                 rule_label,
-                count,
-                upper="a fold whose pseudo-outcomes share one sign fits no classifier, and the "
-                "classes a Super Learner caps its folds at are the signs of fitted values",
-                min_fits=0,
+                count_learner(model, target, groups=groups, seed_fixed=fixed),
             )
+            return
+        count = (
+            count_nominal(model, np.array([0.0, 1.0]), 1, task="classification")
+            if needs_target(model)
+            else Count(fits=1, candidates=count_learner(model, None).candidates)
+        )
+        builder.add(
+            "learned_rule",
+            f"rule classifier, per {unit} and repeat",
+            rule_label,
+            count,
+            upper="a fold whose pseudo-outcomes share one sign fits no classifier, and the "
+            "classes a Super Learner caps its folds at are the signs of fitted values",
+            min_fits=0,
+        )
 
     def _plan_ep_rule(
         self,
         inner: CausalData,
         inner_folds: Folds,
         seed: int,
-        fold: int,
+        fold: int | None,
         builder: PlanBuilder,
         fixed: bool,
+        unit: str,
     ) -> None:
         """The fits of :func:`~cleverly.interventions._rule_learners.ep_fold_curve` in one fold.
 
@@ -3697,7 +3785,7 @@ class TMLE:
                 return
             builder.add(
                 "learned_rule",
-                "EP rule curve's final learner, per outer fold and repeat",
+                f"EP rule curve's final learner, per {unit} and repeat",
                 label,
                 count_learner(final, np.linspace(0.0, 1.0, n), seed_fixed=fixed).scaled(times),
             )
@@ -8750,12 +8838,7 @@ class TMLE:
         be fitted gives its :class:`~cleverly.estimators._nuisance.PairFitError` at every
         level, since the levels share every model.
         """
-        if (
-            self.learned_rule is None
-            or not self._reads_fold_plug_in_rules()
-            or not self.learned_rule.fold_covariance
-            or estimates.folds.n_folds < 3
-        ):
+        if not self._fits_rule_pairs(estimates.folds) or not self._reads_fold_plug_in_rules():
             return {}
         levels: tuple[float | None, ...] = (
             tuple(estimates.outcome_by_level) if data.has_intermediate else (None,)

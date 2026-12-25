@@ -1829,6 +1829,20 @@ class PlanBuilder:
         for serial in plan.serial_work:
             self.serial(serial)
 
+    def absorb_rows(self, other: PlanBuilder) -> None:
+        """Add every row another builder collected, under its own scope.
+
+        Parameters
+        ----------
+        other : PlanBuilder
+            A builder of rows that count only when none of them met a refusal.
+        """
+        for (role, scope), entry in other._entries.items():
+            self.add(role, scope, entry.learner, entry.count, min_fits=entry.min_fits)
+            own = self._entries.get((role, scope))
+            if own is not None:
+                own.upper.extend(why for why in entry.upper if why not in own.upper)
+
     def defer(self, *names: str) -> None:
         """Name checks ``estimate`` runs after the point where the preview stops.
 

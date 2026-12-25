@@ -90,6 +90,7 @@ __all__ = [
     "Truncation",
     "UnfittedOutcome",
     "UnfittedPropensity",
+    "check_pair_support",
     "cross_fit_companion",
     "cross_fit_predictions",
     "fit_fold_mechanisms",
@@ -4513,10 +4514,22 @@ def pair_errors(fold: int, others: Sequence[int]) -> Iterator[None]:
         raise PairFitError(f"without fold {fold} and {second}: {error}") from error
 
 
-def _check_pair_support(data: CausalData, folds: Folds) -> None:
+def check_pair_support(data: CausalData, folds: Folds) -> None:
     """Refuse a pair of folds whose complement lacks an arm or an outcome class.
 
     It reads the rows of positive weight and runs before any learner.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    folds : Folds
+        The outer split.
+
+    Raises
+    ------
+    PairFitError
+        For the first such pair.
     """
     assignment = np.asarray(folds.assignment)
     keep = np.asarray(data.weights, dtype=float) > 0.0
@@ -4585,7 +4598,7 @@ def fit_pair_rules(
     """
     if folds.n_folds < 3:
         raise ValueError(f"a rule without two folds needs at least three; got {folds.n_folds}")
-    _check_pair_support(data, folds)
+    check_pair_support(data, folds)
     arms = data.arm_codes
     names = {(arm, level): _rule_key(arm, level) for level in levels for arm in arms}
     queries: Any = {

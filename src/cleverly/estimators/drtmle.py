@@ -1392,39 +1392,16 @@ class DRTMLE(TMLE):
     ) -> list[PlanItem]:
         """The fits of :func:`fit_inner_designs`: one per unordered pair of outer folds."""
         assignment = np.asarray(folds.assignment)
-        observed = np.asarray(data.observed, dtype=bool)
-        treatment_values = np.asarray(data.treatment, dtype=float)
-        outcome_task: Task = "classification" if data.family == "binomial" else "regression"
-        outcome = self._resolve_learner(self.outcome_learner, task=outcome_task, seed=seed)
         mechanism = self._resolve_learner(self.treatment_learner, task="classification", seed=seed)
         # The screen selects columns and fits no learner, so the count reads the bare one.
-        weights = np.asarray(data.weights, dtype=float)
-        target = np.asarray(data.outcome, dtype=float)
-        known = data.known_treatment is not None
         treatment_count = Count()
-        outcome_count = Count()
-        for first in range(folds.n_folds - 1):
-            for second in range(first + 1, folds.n_folds):
-                rows = (assignment != first) & (assignment != second)
-                if not known:
+        if data.known_treatment is None:
+            for first in range(folds.n_folds - 1):
+                for second in range(first + 1, folds.n_folds):
+                    rows = np.flatnonzero((assignment != first) & (assignment != second))
                     treatment_count.add(
-                        counter.one(
-                            mechanism, data.treatment, np.flatnonzero(rows), task="classification"
-                        )
+                        counter.one(mechanism, data.treatment, rows, task="classification")
                     )
-                arms = data.arm_codes if self.outcome_by_arm else (None,)
-                for arm in arms:
-                    fit = rows & observed
-                    if arm is not None:
-                        fit &= treatment_values == arm
-                    index = np.flatnonzero(fit)
-                    if (
-                        outcome_task == "classification"
-                        and not counter.nominal
-                        and np.unique(target[index[weights[index] > 0.0]]).size == 1
-                    ):
-                        continue
-                    outcome_count.add(counter.one(outcome, target, index, task=outcome_task))
         return [
             PlanItem(
                 "treatment_learner",
@@ -1436,7 +1413,7 @@ class DRTMLE(TMLE):
                 "outcome_learner",
                 "leave-two-out outcome regression, per pair of outer folds",
                 learner_name(self.outcome_learner),
-                outcome_count,
+                self._plan_outcome_pairs(data, folds, seed, counter),
             ),
         ]
 
