@@ -22,6 +22,7 @@ from scipy import stats
 from cleverly.exceptions import CleverlyError
 from cleverly.inference import _projection_leverage as leverage
 from cleverly.inference.replicate import replicate_variance
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import property_differential
 from tests.canonical.replicate_thin_projections import regenerate
 from tests.studies import projection_thin_cells as thin
@@ -56,7 +57,8 @@ def test_the_cells_sizes_and_bands_are_the_declared_ones() -> None:
         "dense_jkn": ("one", "V"),
     }
     for name, cell in study.CELLS.items():
-        assert cell.kept == (60_000 if name in gated else 2_000)
+        sized = {"ltmle_jkn": 160_000, "score_brr": 240_000}
+        assert cell.kept == sized.get(name, 60_000 if name in gated else 2_000)
         assert cell.joint == cell.joint_control == cell.unmatched == (name == "proj_fill")
         assert cell.control == (cell.kind == "thin")
         for target in cell.gated:
@@ -89,7 +91,7 @@ def test_the_roles_follow_the_gates() -> None:
 
 def test_a_smoke_and_the_pilot_never_draw_a_declared_sample() -> None:
     whole, smoke = properties.payloads(), properties.payloads(2)
-    assert len(whole) == len(set(whole)) == 7 * 60_000 + 2 * 2_000
+    assert len(whole) == len(set(whole)) == 5 * 60_000 + 160_000 + 240_000 + 2 * 2_000
     assert {key[3] for key in whole} == {study.PROPERTY_SEED}
     assert {key[3] for key in smoke} == {study.SMOKE_SEED}
     assert sorted(cell.code for cell in study.CELLS.values()) == list(range(1, 10))
@@ -150,6 +152,64 @@ def test_the_size_gives_the_gates_the_stated_power() -> None:
     # 0.91, and the test on the first-order curves rejects 0.1.
     assert _pass_probability(0.91, study.KEPT, *band) < 1e-100
     assert _pass_probability(0.1, study.KEPT, *thin.JOINT_BAND) < 1e-100
+
+
+#: The covering intervals among the 20,000 pilot fits of each cell, and the SE ratio with the ends of its
+#: 99% bootstrap interval.
+PILOT = {
+    ("proj_jkn", "V"): (19_029, 0.9937, 0.9797, 1.0079),
+    ("proj_fill", "V"): (19_139, 1.0025, 0.9880, 1.0178),
+    ("proj_brr", "V"): (19_043, 1.0090, 0.9951, 1.0227),
+    ("msm_boot", "V"): (19_050, 1.0064, 0.9925, 1.0213),
+    ("msm_boot", "a_V"): (19_036, 1.0116, 0.9973, 1.0262),
+    ("ltmle_jkn", "V"): (18_921, 1.0046, 0.9902, 1.0198),
+    ("ltmle_jkn", "d_V"): (18_988, 1.0102, 0.9963, 1.0247),
+    ("score_brr", "V"): (19_114, 1.0186, 1.0048, 1.0328),
+    ("score_brr", "risk"): (18_778, 1.0116, 0.9986, 1.0252),
+    ("dense_jkn", "one"): (18_958, 0.9971, 0.9845, 1.0101),
+    ("dense_jkn", "V"): (18_974, 0.9922, 0.9797, 1.0052),
+}
+#: The rejections of the joint test at 0.05 among them.
+PILOT_JOINT = 999
+PILOT_FITS = 20_000
+
+
+def _predicted_miss(hits: int, size: int, band: tuple[float, float]) -> float:
+    """The chance that ``size`` new fits miss a gate on a share, under a flat prior and the pilot."""
+    counts = np.arange(size + 1)
+    lower = beta_quantile(0.005, counts, size - counts + 1)
+    upper = beta_quantile(0.995, counts + 1, size - counts)
+    passes = counts[(lower >= band[0]) & (upper <= band[1])]
+    law = stats.betabinom(size, hits + 1, PILOT_FITS - hits + 1)
+    return float(1.0 - (law.cdf(passes[-1]) - law.cdf(passes[0] - 1)))
+
+
+def _predicted_se_miss(ratio: float, low: float, high: float, size: int) -> float:
+    """The same for the SE ratio, by the normal law of the pilot's bootstrap."""
+    z = stats.norm.ppf(0.995)
+    pilot = (high - low) / (2.0 * z)
+    run = pilot * np.sqrt(PILOT_FITS / size)
+    spread = np.hypot(pilot, run)
+    ends = (thin.SE_RATIO_BAND[0] + z * run, thin.SE_RATIO_BAND[1] - z * run)
+    return float(stats.norm.cdf(ends[0], ratio, spread) + stats.norm.sf(ends[1], ratio, spread))
+
+
+def _predicted(sizes: Mapping[str, int]) -> float:
+    miss = _predicted_miss(PILOT_JOINT, sizes["proj_fill"], thin.JOINT_BAND)
+    for (name, target), (covered, *ratio) in PILOT.items():
+        size, band = sizes[name], study.CELLS[name].band(target)
+        miss += _predicted_miss(covered, size, band) + _predicted_se_miss(*ratio, size)
+    return miss
+
+
+def test_all_gates_pass_together_at_the_declared_sizes() -> None:
+    """The predicted misses sum below 0.10. At 60,000 fits a cell, and at 160,000 for both, they do not."""
+    gated = [(name, target) for name, cell in study.CELLS.items() for target in cell.gated]
+    assert set(PILOT) == set(gated)
+    sizes = {name: cell.kept for name, cell in study.CELLS.items()}
+    assert _predicted(sizes) < 0.09
+    assert _predicted(sizes | dict.fromkeys(study.SIZED, study.KEPT)) > 0.25
+    assert _predicted(sizes | dict.fromkeys(study.SIZED, 160_000)) > 0.10
 
 
 # ---- the laws ------------------------------------------------------------------------------------
@@ -481,7 +541,7 @@ def test_every_gate_passes_on_calibrated_rows_and_fails_on_its_defect(
         rows.loc[hit, f"lost_{reason}"] = 1
         assert _verdicts(rows)["withheld"] == {False}
     # The risk difference reads the dense band, and the calibration beside it the thin one.
-    table = study.gate_table(_rows(study.CELLS["score_brr"], scale=0.965))
+    table = study.gate_table(_rows(study.CELLS["score_brr"], scale=0.96))
     passed = table[table["gate"] == "coverage"].set_index("cell")["passed"]
     assert passed.to_dict() == {
         "score_brr__risk__corrected": True,

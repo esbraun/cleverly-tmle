@@ -19,9 +19,9 @@ the other thin estimates by 3 to 6%, inside the band. No gate sees the
 leverage correction of this piece alone, which moves a standard error by at most 0.4%: the exact tests of
 ``tests/unit/test_replicate_projection_leverage.py`` settle it.
 
-==============  ================================  =============================  ======
+==============  ================================  =============================  =======
 cell            design and estimator              gated                          kept
-==============  ================================  =============================  ======
+==============  ================================  =============================  =======
 ``proj_jkn``    JKn, lognormal weights,           V                              60,000
                 difference projection
 ``proj_fill``   JKn, lognormal weights, the thin  V; the joint test of V and X   60,000
@@ -29,14 +29,14 @@ cell            design and estimator              gated                         
 ``proj_brr``    balanced repeated replication     V                              60,000
 ``msm_boot``    bootstrap, 200 replicates,        V, A V                         60,000
                 ``TMLE(msm=)``
-``ltmle_jkn``   JKn, ``LTMLE(msm=)``              V, regimen times V             60,000
-``score_brr``   BRR, score assessment of V        calibration of V; the risk     60,000
+``ltmle_jkn``   JKn, ``LTMLE(msm=)``              V, regimen times V             160,000
+``score_brr``   BRR, score assessment of V        calibration of V; the risk     240,000
                                                   difference, at the dense band
 ``dense_jkn``   JKn, lognormal weights, V on 12   every coefficient              60,000
                 of the 25 rows of each unit
 ``jack_msm``    cluster jackknife                 none, reported                 2,000
 ``refit_msm``   JK1, replicates refitted          none, reported                 2,000
-==============  ================================  =============================  ======
+==============  ================================  =============================  =======
 
 The thin units hold 55 rows (10, 10, 9, 8, 7, 6 and 5), 54 in ``proj_fill`` (9 in each of six) and 90 in ``ltmle_jkn``. A
 variance from refitted estimates holds the leverage already, so ``jack_msm`` and ``refit_msm`` change their
@@ -44,7 +44,9 @@ reference alone.
 
 **Fits.** One split of five folds that keeps a sampling unit whole, with a declared treatment mechanism
 and outcome regressions that hold every term of the law; ``refit_msm`` fits in sample, as that variance
-asks. Kept fits, attempts and shards are those of ``projection-thin-cells``.
+asks. Kept fits, attempts and shards are those of ``projection-thin-cells``. A sizing pilot of 20,000 fits a
+cell on its own seed set the two larger sizes (:data:`SIZED`), so that the predicted misses of all gates sum
+below 0.10. In it the risk difference covered 0.9389 (0.0017) and V of ``ltmle_jkn`` 0.9460 (0.0016).
 
 **Readings.** ``corrected`` is the shipped interval or p-value. ``first_order`` is the same estimate of the
 same fit on the curve without the correction, at the design's degrees of freedom: what the library
@@ -129,6 +131,8 @@ FAMILY: Final[str] = "replicate_projection_calibration"
 
 KEPT: Final[int] = 60_000
 REPORTED: Final[int] = 2_000
+#: The cells that keep more fits, because the pilot put a true coverage near the edge of a band.
+SIZED: Final[Mapping[str, int]] = {"ltmle_jkn": 160_000, "score_brr": 240_000}
 #: The correction of a clustered fit under the design's variance, which counts the leverage twice.
 UNMATCHED: Final[str] = "unmatched"
 #: The score's risk difference, which rests on every row and reads the dense band.
@@ -206,7 +210,9 @@ def _cells() -> dict[str, Cell]:
             Law("msm", "JK1", laws.SEVEN, variance="refit"), reported=msm,
         ),
     ]  # fmt: skip
-    return {cell.name: cell for cell in cells}
+    return {
+        cell.name: dataclasses.replace(cell, kept=SIZED.get(cell.name, cell.kept)) for cell in cells
+    }
 
 
 CELLS: Final[Mapping[str, Cell]] = _cells()
