@@ -8510,11 +8510,15 @@ def _survival_dr_tmle_rows() -> tuple[SupportRow, ...]:
     """
     slug = ["survival-dr-tmle"]
     shared = (
-        "Law L-S: two normal covariates, a binary baseline treatment, censoring and five grid "
-        "times, the risk at t = 5. Per-node logistic models, ten outer folds, n = 1,000 to "
-        "16,000; another law, a flexible learner or an in-sample fit rests on the theory alone "
-        "(an in-sample gradient-boosting mechanism read a standardized bias near -4). One event "
-        "type, baseline covariates only; no weights, clusters or comparator (none was located)."
+        "Law L-S used two normal baseline covariates, binary baseline treatment held over five "
+        "visits, one event type and right censoring. The primary checks covered both arm risks "
+        "and their difference at visit five only, with ten outer folds and 6,000 draws per size "
+        "at n = 1,000, 4,000 and 16,000. Reversing the difference uses the same evidence. "
+        "The study recorded symmetric Wald intervals. Rechecking range-logit levels preserved "
+        "passing verdicts. MOVER and skew-t had no separate primary runs. No weights, clusters "
+        "or external comparator. You choose and validate your nuisance learners using the tools "
+        "in the user guide under 'Choosing and checking learners'. A similar setup does not "
+        "guarantee coverage on your data."
     )
     common: dict[str, Any] = {
         "outcome_kind": "survival",
@@ -8530,11 +8534,16 @@ def _survival_dr_tmle_rows() -> tuple[SupportRow, ...]:
             slug,
             cells=["both_1k", "both_4k", "both_16k", "a1_t5", "both_rd"],
             limits=[
-                "Every nuisance estimated. The primary rows read coverage 0.942 to 0.953 over "
-                "6,000 draws per size, and the risk difference's calibration cell reads SE ratio "
-                "0.995 and coverage 0.946 over 3,600 draws. The drift loop stops at max_iter in "
-                "10.7% of the fits at n = 1,000 and 2.8% at 16,000, with a warning; those fits are "
-                "kept in every row.",
+                "The observational study estimated every nuisance with per-node logistic models "
+                "correctly specified before bounding. Primary coverage ranged from 0.9415 to "
+                "0.9525. The difference calibration check at n = 16,000 gave SE ratio 0.995 and "
+                "coverage 0.946 over 3,600 draws. The study kept fits that warned at max_iter "
+                "(10.7% at n = 1,000 and 2.8% at 16,000). Fixed bounds can leave first-order "
+                "error even with correct models. No verified bound shows this error is negligible "
+                "for the estimated fits. With any mechanism estimated, guard=() uses ordinary "
+                "hazard LTMLE evidence.",
+                "In a separate descriptive check, an in-sample gradient-boosting mechanism "
+                "with a wrong hazard model gave standardized bias near -4.",
                 shared,
             ],
             **common,
@@ -8551,11 +8560,14 @@ def _survival_dr_tmle_rows() -> tuple[SupportRow, ...]:
             ),
             cells=["known_1k", "known_4k", "known_16k"],
             limits=[
-                "The treatment and retention probabilities declared on a randomized law, with "
-                "the hazard model wrong. The arm rows read coverage 0.946 to 0.955 over 6,000 "
-                "draws per size. With every factor declared the correction subtracts nothing and "
-                "the fit solves the score equation of hazard LTMLE, so a fit with guard=() reads "
-                "this row too.",
+                "The randomized study declared assignment at visit one and retention at visits "
+                "two through five. The logistic hazard model omitted W2. Arm coverage ranged "
+                "from 0.9457 to 0.9550 and difference coverage from 0.9485 to 0.9560. A binding "
+                "floor can leave persistent drift with a wrong hazard. For a matching fully "
+                "declared fit, guard=() shares this evidence because the correction vanishes and "
+                "both guards target the same bounded hazard score. Stopping rules differ. Only "
+                "the corrected fit faced primary checks. Hazard LTMLE was a paired reference "
+                "without a separate coverage gate.",
                 shared,
             ],
             **common,

@@ -217,6 +217,17 @@ def test_an_empty_guard_reads_the_evidence_and_statuses_of_hazard_ltmle(
     assert_native(empty, reference)
 
 
+def visit_five_limits(result: Any) -> str:
+    """Both arms and the contrast must carry the same study qualifications."""
+    (limits,) = {" ".join(result[name].support.limits) for name in law.ESTIMANDS}
+    assert "visit five only" in limits
+    assert "n = 1,000, 4,000 and 16,000" in limits
+    assert "symmetric Wald" in limits
+    assert "MOVER and skew-t had no separate primary runs" in limits
+    assert "choose and validate your nuisance learners" in limits
+    return limits
+
+
 @pytest.mark.parametrize("case", ["crossfit_1k", "crossfit_4k"])
 def test_the_two_guards_cite_different_studies(triple: Any, case: str) -> None:
     """The labels literally, so a change to the native ones cannot pass unseen."""
@@ -228,6 +239,11 @@ def test_the_two_guards_cite_different_studies(triple: Any, case: str) -> None:
     }
     assert empty[DIFFERENCE].support.evidence == ("point-survival-curve-crossfit",)
     assert labels(corrected) == dict.fromkeys(law.ESTIMANDS, ("supported", "G51.estimated"))
+    limits = visit_five_limits(corrected)
+    assert "kept fits that warned at max_iter" in limits
+    assert "first-order error" in limits
+    assert "No verified bound" in limits
+    assert "guard=() uses ordinary hazard LTMLE evidence" in limits
     assert corrected.drift
     # Two algorithms: the correction moves the estimates.
     assert max(abs(corrected[n].psi - reference[n].psi) for n in law.ESTIMANDS) > 1e-4
@@ -274,6 +290,11 @@ def test_both_guards_read_the_declared_row_when_every_factor_is_declared(n: int)
     empty, corrected = guarded(data, **chosen), guarded(data, CORRECTED, **chosen)
     expected = dict.fromkeys(law.ESTIMANDS, ("supported", "G51.declared"))
     assert labels(empty) == labels(corrected) == expected
+    limits = visit_five_limits(corrected)
+    assert visit_five_limits(empty) == limits
+    assert "persistent drift" in limits
+    assert "Stopping rules differ" in limits
+    assert "paired reference without a separate coverage gate" in limits
     assert empty.config.support_key == corrected.config.support_key
     assert {label for label, _ in labels(reference).values()} == {"experimental"}
     for name in law.ESTIMANDS:
