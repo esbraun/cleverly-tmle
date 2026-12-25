@@ -1,9 +1,0 @@
-== fitted bounds
-ltmle_continuous_tablefree {'n': (2000, 100000), 'T': (2, 8), 'plans': (1, 4), 'causes': (1, 1), 'folds': (1, 10), 'width': (4, 100), 'bins': (12, 394), 'paths': (0, 0), 'horizons': (1, 1), 'repeats': (1, 1), 'bootstrap': (0, 0), 'levels': (2, 2), 'censored': (0, 0), 'msm': (0, 0)}
-sdr_continuous_tablefree {'n': (2000, 100000), 'T': (2, 8), 'plans': (1, 4), 'causes': (1, 1), 'folds': (1, 10), 'width': (4, 100), 'bins': (12, 394), 'paths': (0, 0), 'horizons': (1, 1), 'repeats': (1, 1), 'bootstrap': (0, 0), 'levels': (2, 2), 'censored': (0, 0), 'msm': (0, 0)}
-
-== checked extensions (box of the checked cells, ratio >= 1.32)
-ltmle_continuous_tablefree ('n',) {'n': 1000000, 'T': 4, 'plans': 2, 'causes': 1, 'folds': 10, 'width': 60, 'bins': 290, 'paths': 0, 'horizons': 1, 'repeats': 1, 'bootstrap': 0, 'levels': 2, 'censored': 0, 'msm': 0, 'cells': 6, 'min_ratio': 2.06}
-sdr_continuous_tablefree ('n',) {'n': 500000, 'T': 4, 'plans': 2, 'causes': 1, 'folds': 3, 'width': 17, 'bins': 92, 'paths': 0, 'horizons': 1, 'repeats': 1, 'bootstrap': 0, 'levels': 2, 'censored': 0, 'msm': 0, 'cells': 3, 'min_ratio': 1.61}
-
-== floor check (checked cells inside the range below 1.32): none
