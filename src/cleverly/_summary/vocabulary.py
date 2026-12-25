@@ -554,6 +554,9 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "unbalanced_psu_folds": (
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
+        "no_fold_covariance": (
+            "a standard error without the covariance between the folds that learned the rule"
+        ),
         "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
         "raw_propensity_variance": (
             "a standard error read at the fitted treatment probabilities, not the calibrated ones"

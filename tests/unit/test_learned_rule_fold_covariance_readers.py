@@ -407,3 +407,30 @@ def test_the_forest_plot_draws_the_reported_interval() -> None:
             assert np.min(np.abs(drawn - limit)) < 1e-9
     bare = result[VALUE].folds.influence_variance
     assert np.min(np.abs(drawn - (result[VALUE].psi - 1.96 * np.sqrt(bare)))) > 1e-4
+
+
+# ------------------------------------------------------------------------ the support key
+
+
+def _qualifier(result: Any) -> bool:
+    return "no_fold_covariance" in result.config.support_key.qualifiers
+
+
+def test_a_fit_without_the_term_reads_experimental() -> None:
+    ours, today = _pair()
+    assert not _qualifier(ours) and _qualifier(today)
+    assert today[NAME].support.label == "experimental"
+    assert "no_fold_covariance" in today[NAME].support.reason
+    two = fit(effect_frame(), n_folds=2)
+    assert _qualifier(two) and two[NAME].support.label == "experimental"
+    # No key holds it in sample, where there are no folds.
+    whole = fit(effect_frame(), cross_fit=False, cv_evaluation=False)
+    assert not _qualifier(whole)
+
+
+def test_a_replay_on_other_folds_reads_experimental() -> None:
+    result = fit(effect_frame())
+    frozen = freeze_learned_rule(result)
+    assert not _qualifier(fit(effect_frame(), learned_rule=frozen))
+    other = fit(effect_frame(), learned_rule=frozen, random_state=1)
+    assert _qualifier(other) and other[NAME].support.label == "experimental"

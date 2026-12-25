@@ -136,6 +136,7 @@ from .._support import (
     point_splitting,
     record_fit,
     record_refusal_site,
+    resolved_fold_covariance,
     resolved_policy_maps,
     score_reason,
     support_for,
@@ -5161,6 +5162,7 @@ class TMLE:
             classification = without_truncation(classification)
         # A fitted policy classified as declared before its fold maps were fitted.
         classification = resolved_policy_maps(classification, self, nuisances, estimands)
+        classification = resolved_fold_covariance(classification, nuisances)
         # The construction this fit ran, which every reader of the result branches on.
         extra = {**extra, "missing_data": self._missing_data_route(data, estimands)}
         self._warn_on_positivity(
@@ -9467,7 +9469,8 @@ class TMLE:
         )
         if _reads_no_bounded_probability(nuisance):
             classification = without_truncation(classification)
-        return resolved_policy_maps(classification, self, (nuisance,), estimands)
+        classification = resolved_policy_maps(classification, self, (nuisance,), estimands)
+        return resolved_fold_covariance(classification, (nuisance,))
 
     def _retarget_detailed(
         self,

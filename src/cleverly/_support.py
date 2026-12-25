@@ -84,6 +84,7 @@ __all__ = [
     "IN_SAMPLE_ADAPTIVE_REASON",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
+    "NO_FOLD_COVARIANCE",
     "NUISANCE_FLOOR_ALTERNATIVE",
     "NUISANCE_FLOOR_OPENING",
     "POLICY_BREAKPOINT_REASON",
@@ -177,6 +178,7 @@ __all__ = [
     "regimen_tilt_measures",
     "registered_rows",
     "replay_support",
+    "resolved_fold_covariance",
     "resolved_policy_maps",
     "riesz_options",
     "riesz_policy_form",
@@ -2025,6 +2027,11 @@ def learner_family(learner: Any) -> Literal["parametric", "adaptive"]:
 #: changes a label only through :func:`adaptive_nuisance_shortfall`.
 ADAPTIVE_NUISANCE: Final[str] = "adaptive_nuisance"
 
+#: The qualifier of a cross-fitted learned-rule fit whose variance leaves out the covariance
+#: between folds (X332): ``fold_covariance=False``, fewer than three folds, a pair of folds without
+#: which no rule can be fitted, or frozen rules replayed on other folds. No row declares it.
+NO_FOLD_COVARIANCE: Final[str] = "no_fold_covariance"
+
 #: The qualifier of an in-sample fit whose nuisance learners include one outside the Donsker
 #: classes (:func:`donsker`), on any dependence tier (X129, B2). A row that does not declare it
 #: still covers the fit (:data:`SOFT_QUALIFIERS`), so the qualifier changes a label only
@@ -2787,6 +2794,9 @@ def point_key(
         # classification learner or the EP curve sets (X11 (g), P1 (c)): each loss has its own
         # rows, T39.<loss> and T51.
         qualifiers.add(f"rule_learner_{loss}")
+
+    if _declines_fold_covariance(estimator, scheme):
+        qualifiers.add(NO_FOLD_COVARIANCE)
 
     options: dict[str, Any] = {
         "fluctuation": estimator.fluctuation,
@@ -5816,6 +5826,53 @@ def _shift_support(
                         eligible.add(parameter_name("ate_policy", arm=arm.name, versus=ref.name))
         targets = frozenset(eligible)
     return replace(classification, density_gaps=tuple(gaps), t21_targets=targets)
+
+
+def _declines_fold_covariance(estimator: Any, scheme: str) -> bool:
+    """Whether the declaration alone leaves out the covariance between folds of a learned rule.
+
+    :func:`resolved_fold_covariance` reads what only the fitted nuisances can tell.
+    """
+    rule = getattr(estimator, "learned_rule", None)
+    if rule is None or scheme == "in_sample":
+        return False
+    return not rule.fold_covariance or (estimator.split_plan is None and estimator.n_folds < 3)
+
+
+def resolved_fold_covariance(
+    classification: Classification | None, nuisances: Iterable[Any]
+) -> Classification | None:
+    """``classification`` with :data:`NO_FOLD_COVARIANCE` when the fit holds no pair rules.
+
+    A learned-rule fit classifies before its rules are fitted, and calls this once the nuisances
+    exist.
+
+    Parameters
+    ----------
+    classification : Classification or None
+        The fit's classification.
+    nuisances : iterable of NuisanceEstimates
+        The fit's nuisances, one per draw.
+
+    Returns
+    -------
+    Classification or None
+        The classification, or ``None``.
+    """
+    if (
+        classification is None
+        or not classification.key.family & {"P11", OPTIMAL_RULE_FAMILY}
+        or "in_sample" in classification.key.splitting
+        or NO_FOLD_COVARIANCE in classification.key.qualifiers
+        or all(getattr(nuisance.regimes, "pair_rules", None) is not None for nuisance in nuisances)
+    ):
+        return classification
+    key = replace(
+        classification.key,
+        qualifiers=classification.key.qualifiers | {NO_FOLD_COVARIANCE},
+    )
+    matched = classify_key(key, classification.learners, classification.conditions)
+    return replace(classification, key=key, row=matched.row, nearest=matched.nearest)
 
 
 def resolved_policy_maps(

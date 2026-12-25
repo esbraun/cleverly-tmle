@@ -204,7 +204,9 @@ def test_a_pair_without_an_arm_is_found_before_any_pair_is_fitted(
     with pytest.warns(UserWarning, match=r"without fold 1 and fold 2: .*treatment arm 1"):
         result = fit(rare_class_frame(), n_folds=4)
     assert pair_rules(result.repeats[0].nuisance) is None
-    assert np.isfinite(result.estimates["ey_learned_rule[learned rule]"].std_error)
+    value = result.estimates["ey_learned_rule[learned rule]"]
+    assert np.isfinite(value.std_error) and value.support.label == "experimental"
+    assert "no_fold_covariance" in result.config.support_key.qualifiers
 
 
 def test_one_split_without_its_pairs_takes_them_from_the_whole_result(
