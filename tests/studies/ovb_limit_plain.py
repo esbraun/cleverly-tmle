@@ -708,10 +708,12 @@ def read_estimand(
     }
     bounds = _bounds(result, estimand, asked)
     if bounds is None:
-        nothing = (math.nan, math.nan)
+        # No end exists. The estimate stands in for it: the shared row check loses the whole draw
+        # when an ``estimate`` is not finite, and every summary leaves a withheld row out.
+        nothing, psi = (math.nan, math.nan), float(result[estimand].psi)
         withheld = {
             (estimand, end, strength): End(
-                target(cell, estimand, end, strength), math.nan, math.nan, {}, nothing, math.nan
+                target(cell, estimand, end, strength), psi, math.nan, {}, nothing, math.nan
             )
             for end, read in plan.items()
             for strength in read

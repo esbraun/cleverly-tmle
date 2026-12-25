@@ -326,10 +326,17 @@ def test_a_negative_second_moment_withholds_its_estimand_alone(
     rows = pd.DataFrame(properties.rows_of("B0", 0, 1, study.measured("B0", frame, 5)))
     gone = rows["cell"].str.startswith("B0_att_")
     assert set(rows.loc[gone, "refusal"]) == {study.NEGATIVE_SECOND_MOMENT}
-    assert (rows["withheld"] == gone).all() and rows.loc[gone, "estimate"].isna().all()
+    assert (rows["withheld"] == gone).all() and rows.loc[gone, "std_error"].isna().all()
     assert set(properties.reported_rows(rows)["cell"]) == set(rows.loc[~gone, "cell"])
     with pytest.raises(study.rules.LimitRefused):
         study._primary(("B0", 0, study.PRIMARY_N), frame)
+
+    # The shared loop of the declared run keeps the draw, so the refusal gate counts it.
+    kept = properties._fit([("B0", 0, 2), ("B0", 1, 2)], 1)
+    assert kept.groupby("replicate").size().tolist() == [len(rows)] * 2
+    assert (kept["failed_replicates"] == 0).all() and kept["estimate"].notna().all()
+    held = properties.withheld(kept)
+    assert (held == kept["cell"].str.startswith("B0_att_")).all()
 
     # The control: another refusal of the package is a defect of the harness and stops the run.
     def other(*args: Any, **kwargs: Any) -> Any:
