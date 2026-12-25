@@ -311,7 +311,10 @@ def phases(counts: BlipCounts) -> dict[str, dict[str, float]]:
     return out
 
 
-#: Each term's constant, fitted by ``blip_fit.py`` to the records in ``blip.jsonl``.
+#: Each term's constant, fitted by ``blip_fit.py`` to the records in ``blip.jsonl``.  The records
+#: precede the leverage correction, which keeps ``q (q + 1) / 2`` doubles a row for the ``q``
+#: coefficients of a node and cause.  No phase needs a term for them: ``A_msm`` with its
+#: constant is larger in the node's own stage A, for up to 17 features at any number of levels.
 BLIP: dict[str, float] = {
     "fixed": 14560225.78,
     "panel": 0.0,

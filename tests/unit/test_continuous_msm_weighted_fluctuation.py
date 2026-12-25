@@ -40,6 +40,9 @@ from cleverly.fluctuation.submodel import FittingForm, Submodel, restrict, stitc
 from cleverly.learners.density import bin_edges, default_density_bins
 from cleverly.msm import MSM
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: The library's default bound on targeted predictions.
 ALPHA = 0.9995
 #: The tail interval of the alarm law, where the old covariate saturated the logistic.

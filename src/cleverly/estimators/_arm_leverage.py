@@ -50,6 +50,7 @@ from .._support import (
     UNCLASSIFIED,
     Classification,
     Support,
+    experimental_for,
     support_conditions,
     support_for,
     under_width,
@@ -57,6 +58,7 @@ from .._support import (
 from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData
 from ..fluctuation.iterative import InitialFit
+from ..inference._projection_leverage import sparse_rows_note
 from ..inference.cluster import ArmTotals
 from ..inference.influence import (
     ARM_LEVERAGE_COUNT_FLOOR,
@@ -85,6 +87,7 @@ __all__ = [
     "estimand_floor",
     "is_weighted",
     "label_sparse_arms",
+    "label_sparse_rows",
     "regime_counts",
     "sparse_arm_floor",
     "uncorrected_arm_note",
@@ -889,20 +892,25 @@ def _sparse_support(
     note: str | None,
     counted: bool = True,
     completed: bool = False,
+    shown: str | None = None,
 ) -> Support:
     """The support of an estimate under the sparse-arm label, with ``note`` appended.
 
     ``counted`` says whether the fit has a count of the arm's rows. Without one the label states
     :data:`~cleverly._inference_status.ARM_COUNT_UNAVAILABLE_REASON`, not a measured shortfall.
+    ``shown`` replaces both where the arms hold enough rows and the coefficient does not.
     """
-    shown = (
-        STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason if counted else ARM_COUNT_UNAVAILABLE_REASON
-    )
+    if shown is None:
+        shown = (
+            STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason
+            if counted
+            else ARM_COUNT_UNAVAILABLE_REASON
+        )
     assert shown is not None
     support = support_for(
         classification,
         status,
-        estimate.reference_df,
+        estimate.stamped_df,
         estimand=estimate.name,
         completed_estimate=estimate if completed else None,
         shown_reasons={SPARSE_ARM_STATUS: shown},
@@ -937,6 +945,7 @@ def _labelled(
     *,
     counted: bool = True,
     completed: bool = False,
+    shown: str | None = None,
 ) -> ParameterEstimate:
     """``estimate`` under the sparse-arm label, unless a withheld status already rules it."""
     status = precedent_status([estimate.inference, SPARSE_ARM_STATUS])
@@ -946,7 +955,7 @@ def _labelled(
         estimate,
         inference=status,
         support=_sparse_support(
-            estimate, status, classification, note, counted, completed=completed
+            estimate, status, classification, note, counted, completed=completed, shown=shown
         ),
     )
 
@@ -1191,7 +1200,9 @@ def with_draw_leverage(
     }
 
 
-def uncorrected_arm_note(count: float, floor: float, what: str) -> str | None:
+def uncorrected_arm_note(
+    count: float, floor: float, what: str, *, corrected: bool = False
+) -> str | None:
     """Why a composition of ``count`` takes the sparse-arm label, or ``None`` at the floor or above.
 
     Parameters
@@ -1202,20 +1213,21 @@ def uncorrected_arm_note(count: float, floor: float, what: str) -> str | None:
         The floor it is read against.
     what : str
         What the count counts.
+    corrected : bool, default False
+        Whether the estimate carries the leverage correction of a projection's coefficients
+        (:mod:`cleverly.inference._projection_leverage`), so its interval is widened.
 
     Returns
     -------
     str or None
         The reason text, or ``None`` when the estimate takes no label.
     """
+    opening = "" if corrected else f"{UNCORRECTED_ARM_REASON} "
     if math.isnan(count):
-        return f"{UNCORRECTED_ARM_REASON} No count of {what} can be read."
+        return f"{opening}No count of {what} can be read."
     if count < floor:
         held, needed = distinct_texts(count, floor, spec=".0f")
-        return (
-            f"{UNCORRECTED_ARM_REASON} The smallest count of {what} is about {held} "
-            f"(floor {needed})."
-        )
+        return f"{opening}The smallest count of {what} is about {held} (floor {needed})."
     return None
 
 
@@ -1282,14 +1294,16 @@ def label_sparse_arms(
     *,
     what: str,
 ) -> dict[str, ParameterEstimate]:
-    """Label ``names`` of a report whose arm count is under ``floor``, without a correction.
+    """Label ``names`` of a report whose arm count is under ``floor``, or that few rows decide.
 
     The rule for a composition whose clever covariate is not an arm indicator over a propensity
     (X151-F5 0.2.12 plan, section 2.1): the arm-mean derivation does not apply, so its estimates
     take no factor; they take :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` where the
     smallest count among the arms its clever covariate divides by, or the count of all rows that
     follow a rule for the value of one rule, is under the floor, and a well-supported fit is
-    unchanged.
+    unchanged. A coefficient of a projection or a working model carries a correction of its own,
+    and takes the label too when the rows that decide it are under the floor of
+    :attr:`~cleverly.inference._projection_leverage.DecidingDesign.row_floor`.
 
     Parameters
     ----------
@@ -1315,12 +1329,63 @@ def label_sparse_arms(
         The report, labelled where the count is under the floor.
     """
     out = dict(estimates)
-    note = uncorrected_arm_note(count, floor, what)
-    if note is None:
-        return out
     for name in names:
-        if name in out and supplies_inference(out[name].inference):
-            out[name] = _labelled(out[name], classification, note, counted=not math.isnan(count))
+        if name not in out:
+            continue
+        parts = out[name].deciding
+        arm = uncorrected_arm_note(count, floor, what, corrected=bool(parts))
+        if not supplies_inference(out[name].inference):
+            before = out[name].design_status
+            if before is not None and arm is not None:
+                # A contrast that more units decide reads the arms of the fit too.
+                before = precedent_status([before, SPARSE_ARM_STATUS])
+                out[name] = replace(out[name], design_status=before)
+            continue
+        rows = sparse_rows_note(parts)
+        if arm is None and rows is None:
+            continue
+        out[name] = _labelled(
+            out[name],
+            classification,
+            None if arm is None else " ".join(filter(None, (arm, rows))),
+            counted=not math.isnan(count),
+            shown=rows if arm is None else None,
+        )
+    return out
+
+
+def label_sparse_rows(
+    estimates: Mapping[str, ParameterEstimate], classification: Classification | None = None
+) -> dict[str, ParameterEstimate]:
+    """Label the projection coefficients of a report that few rows decide.
+
+    The rule for a fit that reports no arm count: :func:`label_sparse_arms` without one.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The report.
+    classification : Classification or None, default None
+        The fit's classification.  Without one a labelled estimate keeps the support it carries,
+        made experimental.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        The report, labelled where the rows are under the floor.
+    """
+    out = dict(estimates)
+    for name, estimate in estimates.items():
+        rows = sparse_rows_note(estimate.deciding)
+        status = precedent_status([estimate.inference, SPARSE_ARM_STATUS])
+        if rows is None or not supplies_inference(status):
+            continue
+        support = (
+            experimental_for(estimate.support, rows)
+            if classification is None
+            else _sparse_support(estimate, status, classification, None, shown=rows)
+        )
+        out[name] = replace(estimate, inference=status, support=support)
     return out
 
 

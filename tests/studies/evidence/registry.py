@@ -915,6 +915,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.projection_compositions import STUDY as PROJECTION_COMPOSITIONS
     from tests.studies.projection_evidence import STUDY as PROJECTION_EVIDENCE
     from tests.studies.projection_methods import STUDY as PROJECTION_METHODS
+    from tests.studies.projection_thin_cells import STUDY as PROJECTION_THIN_CELLS
     from tests.studies.refuter_calibration_band import STUDY as REFUTER_CALIBRATION_BAND
     from tests.studies.refuter_calibration_continuous_survival import (
         STUDY as REFUTER_CALIBRATION_CONTINUOUS_SURVIVAL,
@@ -1020,6 +1021,7 @@ def registered() -> tuple[StudyRecord, ...]:
         PROJECTION_COMPOSITIONS,
         PROJECTION_EVIDENCE,
         PROJECTION_METHODS,
+        PROJECTION_THIN_CELLS,
         EP_CATE,
         EP_CRR,
         EP_OUTCOME_TYPES,

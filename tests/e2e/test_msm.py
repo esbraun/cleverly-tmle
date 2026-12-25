@@ -31,6 +31,10 @@ from cleverly.interventions import Shift, Static
 from cleverly.msm import MSM
 from tests.conftest import FAST_KWARGS, IN_SAMPLE
 
+# The module compares a model's curve with the arms' curves, which the leverage correction of the
+# coefficients does not touch.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: ``make_multi_arm`` labels its arms, so the dose has to be declared rather than read off
 #: the labels -- which is the refusal ``MSM.linear`` makes, taken up.
 DOSE = {"low": 0.0, "medium": 1.0, "high": 2.0}

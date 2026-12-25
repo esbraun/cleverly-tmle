@@ -446,7 +446,10 @@ refuses.
 A plan that few people followed from start to finish rests on those few. When the weights of its
 followers amount to fewer than 20 equally weighted people, an `LTMLE`, `SDR` or `IPSI` estimate that
 reads the plan keeps its interval and reads `experimental`
-([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). Without
+([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). A coefficient of
+a working model (`msm=`) rests on the people who share its modifier values, and its interval widens
+when they are few ([how they are
+counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). Without
 cross-fitting, the outcome model also needs
 [enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 

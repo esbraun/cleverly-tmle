@@ -107,7 +107,7 @@ def test_the_test_inverts_the_interval(curve: np.ndarray, side: int) -> None:
         ),
         (
             ParameterEstimate,
-            "effective_df",
+            "_unclustered_df",
             ("return max(self.small_sample_df, 5.0)", "return self.small_sample_df"),
         ),
     ],
@@ -121,24 +121,8 @@ def test_each_mutation_of_the_rule_breaks_the_hand_computation(
     expected = by_hand(curve, 0.4)
     assert flagged(curve).small_sample_df < 5.0
     assert flagged(curve).ci == pytest.approx(expected, rel=1e-12)
-    if name == "effective_df":
-        source = _property_source(name)
-        assert source.count(edit[0]) == 1
-        namespace: dict[str, Any] = {}
-        code = "from __future__ import annotations\n" + source.replace(*edit)
-        exec(compile(code, "<mutated>", "exec"), vars(influence_module), namespace)
-        monkeypatch.setattr(owner, name, namespace[name])
-    else:
-        mutate(monkeypatch, influence_module, owner, name, [edit])
+    mutate(monkeypatch, influence_module, owner, name, [edit])
     assert flagged(curve).ci != pytest.approx(expected, rel=1e-6)
-
-
-def _property_source(name: str) -> str:
-    """A property's source: ``inspect.getsource`` refuses a property object."""
-    import inspect
-    import textwrap
-
-    return textwrap.dedent(inspect.getsource(getattr(ParameterEstimate, name).fget))
 
 
 # ------------------------------------------------------------------------ the exclusions

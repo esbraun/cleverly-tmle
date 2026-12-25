@@ -1,5 +1,13 @@
 # Sequentially doubly robust longitudinal estimation
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the working-model coefficients (X319). A paired probe of the committed draws at both versions
+(400 intervals) moves the median standard error of a cell by at most 0.03 percent, moves no point
+estimate and changes the coverage of no interval. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `SDR`, the sequentially doubly robust estimator of Díaz, Williams, Hoffman
 and Schenck (2023), Equation (4) and Section 5.3. The
 [sequentially doubly robust estimator](../longitudinal-tmle.md#the-sequentially-doubly-robust-estimator)

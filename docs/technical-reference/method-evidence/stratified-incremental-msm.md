@@ -1,5 +1,14 @@
 # Stratified incremental and MSM targeting
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the working-model coefficients (X319). A paired probe of the committed draws at both versions
+(19,584 intervals) moves the median standard error of a cell by at most 0.8 percent, moves no
+point estimate and changes whether 9 intervals cover. Rescaling the committed standard error
+ratios by that shift leaves every verdict as it is, so the result stands. Some of these fits now
+carry the `sparse_arm_plugin` label. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates three stratified targets of ordinary point-treatment TMLE with baseline strata,
 `strata=["V"]`: incremental propensity-score interventions, marginal structural models (MSMs) with
 a logit link or a continuous dose, and the cross-fitted natural-course mean with a missing

@@ -96,6 +96,7 @@ from .._inference_status import (
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     KIND_RANGES,
     PARAMETER_STATUSES,
+    SPARSE_ARM_STATUS,
     TRIMMED_RATIO_STATUS,
     TRUNCATED_CUMULATIVE_STATUS,
     InferenceStatus,
@@ -178,6 +179,8 @@ from ..data.known_mechanism import (
 from ..estimators import _arm_leverage
 from ..estimators._arm_leverage import (
     label_sparse_arms,
+    label_sparse_rows,
+    sparse_rows_note,
     uncorrected_arm_note,
     with_sparse_note,
 )
@@ -240,6 +243,7 @@ from ..inference.influence import (
     ClusterReference,
     ParameterEstimate,
     Scale,
+    bars_default_band,
     bounded_status,
     carry_support,
     family_of,
@@ -4665,6 +4669,7 @@ def _run_hazard(
     iterate: str = "last",
     separable: Sequence[SeparablePlan] = (),
     msm: RegimenMSM | None = None,
+    cross_fitted: bool = False,
 ) -> tuple[dict[str, RegimenFit], tuple[MSMRegimenFit, ...]]:
     """Target the initial hazards, and file the fits and any working-model projections.
 
@@ -4716,6 +4721,8 @@ def _run_hazard(
     msm : RegimenMSM or None, default None
         The evaluated working model.  With one, the walk targets its coefficient scores
         (:func:`~cleverly.longitudinal.hazard.target_hazard_msm`).
+    cross_fitted : bool, default False
+        Whether the initial hazards are out of fold.  Read only beside ``msm``.
 
     Returns
     -------
@@ -4883,6 +4890,7 @@ def _run_hazard(
             stop=stop,
             iterate=iterate,
             trimmed=trimmed,
+            cross_fitted=cross_fitted,
         )
         keyed = {
             _fit_key(label, cause, horizon, True): fit
@@ -5184,6 +5192,7 @@ def _run_sdr(
             [by_cell[(cell.label, cause, cell.horizon)] for cell in msm.cells],
             scaler,
             cause=cause,
+            cross_fitted=not folds.is_single,
         )
         for cause in causes
     )
@@ -5249,6 +5258,7 @@ def _run_ipsi(
             scaler,
             cause=cause,
             estimator="ipsi",
+            cross_fitted=not folds.is_single,
         )
         for cause in causes
     )
@@ -6570,7 +6580,7 @@ def _with_score_verdict(
             )
         return replace(
             estimate,
-            support=_support_of(updated, estimate.inference, estimate.reference_df, policy=policy),
+            support=_support_of(updated, estimate.inference, estimate.stamped_df, policy=policy),
             components=components,
         )
 
@@ -6774,8 +6784,8 @@ def _warn_parameter_statuses(
             continue
         shown = ", ".join(names[:_WARNED_NAMES])
         more = f", and {len(names) - _WARNED_NAMES} more" if len(names) > _WARNED_NAMES else ""
-        if status == TRUNCATED_CUMULATIVE_STATUS:
-            # The bound, not the data's outcome values, withholds this interval, so the
+        if status != CONSTANT_NODE_STATUS:
+            # Something other than the data's outcome values withholds this interval, so the
             # warning ends with the record's own alternative.
             _warn(
                 f"{len(names)} reported parameter(s) take the {status!r} status: "
@@ -6783,16 +6793,12 @@ def _warn_parameter_statuses(
                 + status_record(status).reason
                 + " "
                 + status_record(status).alternative,
-                PositivityWarning,
+                PositivityWarning if status == TRUNCATED_CUMULATIVE_STATUS else DataWarning,
                 stacklevel=3,
             )
             continue
         kind = ""
-        if (
-            status == CONSTANT_NODE_STATUS
-            and boundary_reach is not None
-            and boundary_reach in BOUNDARY_NODE_OUT_OF_REACH
-        ):
+        if boundary_reach is not None and boundary_reach in BOUNDARY_NODE_OUT_OF_REACH:
             what, why = BOUNDARY_NODE_OUT_OF_REACH[boundary_reach]
             kind = f" This fit is {what}: {why}."
         _warn(
@@ -6892,6 +6898,7 @@ def _msm_estimates(
     classification: Classification | None = None,
     design: PanelDesign | None = None,
     family: str | None = None,
+    corrected: bool = True,
 ) -> _Reported:
     """One estimate per working-model term per cause, and no contrasts.
 
@@ -6925,6 +6932,11 @@ def _msm_estimates(
         The fit's floor family, as in :func:`_estimates`. A coefficient reads
         ``msm_<link>`` when the working model has the measured term count on ``design``
         (:data:`~cleverly._inference_status.KIND_RANGES`), and no kind otherwise.
+    corrected : bool, default True
+        Whether the coefficients take the leverage correction
+        (:mod:`cleverly.inference._projection_leverage`).  ``False`` under a cluster jackknife,
+        which prices leverage itself.  A replicate design and a status that withholds inference
+        switch it off too.
 
     Returns
     -------
@@ -6937,6 +6949,7 @@ def _msm_estimates(
     reference_df = _reference_df(data, inference)
     fit_status = inference
     floor_records: dict[str, tuple[int | None, str | None]] = {}
+    corrected = corrected and data.replicates is None and supplies_inference(fit_status)
     for msm_fit in msm_fits:
         terms = len(msm_fit.model.terms)
         measured_terms = KIND_RANGES[
@@ -6966,10 +6979,13 @@ def _msm_estimates(
             # Every cell of this cause, because the projection is pooled across them: no
             # coefficient is a statement about one regimen or one horizon alone.
             contributors[name] = tuple(msm_fit.fits)
-            estimates[name] = make_estimate(
+            first_order = msm_fit.influence_curves[:, column]
+            record = msm_fit.corrected if corrected else None
+            position = msm_fit.corrected_from + column
+            estimate = make_estimate(
                 name,
                 float(msm_fit.beta[column]),
-                msm_fit.influence_curves[:, column],
+                first_order if record is None else np.ascontiguousarray(record.curve[:, position]),
                 n=data.n,
                 cluster=data.cluster,
                 scale="level",
@@ -6979,6 +6995,11 @@ def _msm_estimates(
                 support=_support_of(classification, inference, reference_df),
                 outcome_family=family_of(data),
                 rule_widened=any(_rule_widened(fit) for fit in msm_fit.fits),
+            )
+            estimates[name] = (
+                estimate
+                if record is None
+                else replace(estimate, **record.coefficient(position, first_order))
             )
     estimates = restamp_cluster_reference(
         estimates,
@@ -10216,6 +10237,7 @@ class _SequentialEstimator:
             iterate=targeting["iterate"],
             separable=separable,
             msm=msm,
+            cross_fitted=not folds.is_single,
         )
         return _HazardBlock(mechanism, fits, initial, replay_recipe, plans, parametric, msm_fits)
 
@@ -10578,6 +10600,7 @@ class _SequentialEstimator:
                     classification=classification,
                     design=design,
                     family=floor_family,
+                    corrected=self.cluster_variance != "jackknife",
                 )
             )
             # The band is built at the unprojected levels, and each curve's limits are then
@@ -11619,7 +11642,7 @@ class _SequentialEstimator:
             return None
         # No source gives a t-calibrated joint band, so a fit whose estimates carry a
         # Student t reference builds none either, and the summary says so.
-        if has_t_reference(estimates):
+        if bars_default_band(estimates, self.band_reference):
             return None
         # A logit band needs every bounded estimate strictly inside its range; the summary
         # names the ones that are not.
@@ -14879,6 +14902,7 @@ def _refit_bound(
             iterate=recipe.iterate,
             separable=recipe.hazard.separable,
             msm=result.msm,
+            cross_fitted=not draw.folds.is_single,
         )
     else:
         if recipe.outcome_learner is None or recipe.pseudo_learner is None:
@@ -14960,7 +14984,11 @@ def _refit_bound(
         )
     else:
         reported = _msm_estimates(
-            result.data, msm_fits, alpha_sig=result.config.alpha_sig, inference=status
+            result.data,
+            msm_fits,
+            alpha_sig=result.config.alpha_sig,
+            inference=status,
+            corrected=all(item.jackknife is None for item in result.estimates.values()),
         )
     replayed = dict(reported.estimates)
     contributors = dict(reported.contributors)
@@ -15027,8 +15055,8 @@ def _replayed_history_labels(
 ) -> dict[str, ParameterEstimate]:
     """:func:`sparse_history_labels` of a replay, from the row counts of the replayed fits.
 
-    The label of a curve point is its own bound's: a bound that moves a history's count across
-    the floor adds or removes the label.
+    The label of a curve point is its own bound's: a bound that moves a history's count, or the
+    rows that decide a coefficient, across the floor adds or removes the label.
     """
     out = dict(estimates)
     if engine not in _SPARSE_HISTORY_ENGINES:
@@ -15037,9 +15065,22 @@ def _replayed_history_labels(
         count = _history_count(fit for draw in contributors for fit in draw.get(name, ()))
         if count is None:
             continue
-        note = uncorrected_arm_note(count, _arm_leverage.ARM_SUPPORT_FLOOR, _HISTORY_ROWS)
-        if note is not None:
-            out[name] = with_sparse_note(estimate, note, counted=not math.isnan(count))
+        note = uncorrected_arm_note(
+            count,
+            _arm_leverage.ARM_SUPPORT_FLOOR,
+            _HISTORY_ROWS,
+            corrected=bool(estimate.deciding),
+        )
+        if not supplies_inference(estimate.inference):
+            if estimate.design_status is not None and note is not None:
+                before = precedent_status([estimate.design_status, SPARSE_ARM_STATUS])
+                out[name] = replace(estimate, design_status=before)
+        elif note is not None:
+            rows = sparse_rows_note(estimate.deciding)
+            joined = " ".join(filter(None, (note, rows)))
+            out[name] = with_sparse_note(estimate, joined, counted=not math.isnan(count))
+        else:
+            out[name] = label_sparse_rows({name: estimate})[name]
     return out
 
 

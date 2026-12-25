@@ -154,7 +154,8 @@ def reference(estimate: ParameterEstimate) -> float | None:
 
     Without arm leverage it is :attr:`reference_df`. Under leverage the record's df caps it:
     ``min(reference_df, df)`` when there is a reference, and otherwise ``max(df, 5)``, or
-    ``max(min(small_sample_df, df), 5)`` on a curve t reference.
+    ``max(min(small_sample_df, df), 5)`` on a curve t reference. A :attr:`deciding_df` caps
+    every one of them with no floor.
     """
     leverage = estimate.leverage
     if leverage is None:
@@ -168,7 +169,10 @@ def reference(estimate: ParameterEstimate) -> float | None:
         if estimate.curve_t_reference and estimate.small_sample_df is not None:
             cap = min(float(estimate.small_sample_df), cap)
         df = max(cap, 5.0)
-    return df
+    deciding = estimate.deciding_df
+    if deciding is None:
+        return df
+    return deciding if df is None else min(float(df), deciding)
 
 
 def critical(estimate: ParameterEstimate) -> float:
@@ -196,7 +200,8 @@ def assert_widened(estimate: ParameterEstimate) -> None:
         assert_asymmetric_widened(estimate)
         return
     expected = interval_slope(estimate) * (
-        critical(estimate) * estimate.std_error + abs(float(np.mean(estimate.influence_curve)))
+        critical(estimate) * estimate.std_error
+        + abs(float(np.mean(estimate.influence_curve)) - estimate.score_offset)
     )
     below, above = half_widths(estimate, estimate.ci)
     assert below == pytest.approx(expected, rel=0.0, abs=EXACT)
@@ -990,7 +995,7 @@ def assert_band_widened(fit: Any) -> None:
 
 
 def assert_heterogeneity_read_at_the_residual(fit: Any) -> None:
-    """One tested term: the test reads ``(|psi| - |s|)^2 / se^2`` on one df."""
+    """One tested term: the test is the coefficient's own, read at ``(|psi| - |s|) / se``."""
     test = fit.heterogeneity_test()
     slope = list(fit.estimates.values())[1]
     margin = abs(slope.score) * np.sqrt(test.statistic) / abs(slope.psi)
@@ -1006,6 +1011,7 @@ def assert_two_term_margin(fit: Any) -> None:
     A margin that ignores the correlation of the coefficients, ``sqrt(sum s_j^2 / Sigma_jj)``,
     differs from it, so this check fails a diagonal-only margin.
     """
+    from cleverly.inference._joint_reference import joint_p_value
     from cleverly.inference.results import estimate_covariance
 
     test = fit.heterogeneity_test()
@@ -1016,7 +1022,11 @@ def assert_two_term_margin(fit: Any) -> None:
     assert test.df == 2
     assert test.residual_margin == pytest.approx(margin, rel=1e-10)
     read = max(0.0, np.sqrt(test.statistic) - margin) ** 2
-    assert test.p_value == pytest.approx(float(stats.chi2.sf(read, 2)), rel=1e-10)
+    parts = [fit.estimates[name].deciding[0] for name in names]
+    own = joint_p_value(read, parts[0].design, np.stack([part.coefficients for part in parts]))
+    assert not test.p_value_is_bound
+    assert test.p_value == pytest.approx(own.value, rel=1e-10)
+    assert test.p_value >= float(stats.chi2.sf(read, 2))
 
 
 def assert_fitted_means_widened(fit: Any) -> None:
@@ -1126,7 +1136,7 @@ class TestWidenedConsumers:
             [("np.sqrt(statistic) - margin", "np.sqrt(statistic)")],
         )
         with pytest.raises(AssertionError):
-            assert_heterogeneity_read_at_the_residual(ruled_curve())
+            assert_two_term_margin(ruled_two_term_curve())
 
     def test_the_mutation_that_reads_a_diagonal_margin_fails(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1155,7 +1165,12 @@ class TestWidenedConsumers:
             msm_module,
             msm_module,
             "working_model_means",
-            [("if any(estimate.rule_widened for estimate in estimates):", "if False:")],
+            [
+                (
+                    "            ),\n            alpha=level,",
+                    "            ),\n            alpha=level,\n            rule_widened=False,",
+                )
+            ],
         )
         with pytest.raises(AssertionError):
             assert_fitted_means_widened(ruled_msm())

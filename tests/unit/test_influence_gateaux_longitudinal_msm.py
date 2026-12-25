@@ -34,6 +34,9 @@ from cleverly.msm import MSM
 from .. import discrete_law_longitudinal as law
 from ..studies.canonical_ltmle import declared_regimens
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: Wide enough that no factor is truncated: the law's conditionals all sit in
 #: ``[0.25, 0.75]``, so a bound this loose cannot bind and the estimator runs on the
 #: unmodified mechanism.
@@ -356,13 +359,10 @@ def test_the_printed_appendix_index_fails_the_gateaux_check(
     )
     fit = oracle_fit("identity")
     rows = law.first_row_of()
+    # The fit's own first-order curve: the leverage pieces do not read the mutated function.
+    curves = fit.msm_fits[0].influence_curves
     gaps = [
-        np.max(
-            np.abs(
-                fit.influence_curves[name.replace("msm_regimen_identity[", "msm_regimen[")][rows]
-                - law.eif(name)
-            )
-        )
-        for name in law.MSM_NAMES["identity"]
+        np.max(np.abs(curves[rows, column] - law.eif(name)))
+        for column, name in enumerate(law.MSM_NAMES["identity"])
     ]
     assert max(gaps) > 1e-3

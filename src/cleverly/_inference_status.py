@@ -44,12 +44,13 @@ __all__ = [
     "CONSTANT_NODE_STATUS",
     "COUNTED_RULE_ROWS",
     "CROSS_FITTED_LTMLE_DESIGN",
+    "DECIDING_ROWS_NOTE",
     "DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS",
     "DEFAULT_POINT_INTERVAL_CLUSTERS",
     "ESTIMAND_FLOOR_STATUSES",
     "FEW_CLUSTER_ESTIMAND_STATUS",
     "FEW_CLUSTER_THRESHOLD",
-    "FEW_DECIDING_CLUSTERS_STATUS",
+    "FEW_DECIDING_UNITS_STATUS",
     "FLOOR_FAMILY_NAMES",
     "HELD_OUT_SCALE",
     "IN_SAMPLE_LTMLE_DESIGN",
@@ -80,6 +81,7 @@ __all__ = [
     "REPLICATE_REFIT_FLOOR_STATUS",
     "REPLICATE_REFIT_STATUS",
     "SPARSE_ARM_STATUS",
+    "SPARSE_ROWS_REASON",
     "STACKED_MEASURED_G_BOUNDS",
     "STACK_FAILURE_STATUS",
     "STATUS_RECORDS",
@@ -121,7 +123,7 @@ InferenceStatus = Literal[
     "truncated_cumulative_plugin",
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
-    "few_deciding_clusters_plugin",
+    "few_deciding_units_plugin",
     "few_cluster_plugin",
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
@@ -970,10 +972,10 @@ T_REFERENCE_NOTE: Final[str] = (
     "fewer when the mass is concentrated in some clusters or the treated rows in few of them "
     "(Nugent et al. (2024), Section 2.2's J - 2, carried to the effective count). Where the "
     "influence curve is correlated within clusters and a few clusters carry its variance, the "
-    "degrees of freedom are smaller still, at least 1, and the interval is wider. An estimate of "
-    "a clustered structural nested mean model can rest on a few of the fit's clusters: when "
-    f"fewer than {FEW_CLUSTER_THRESHOLD} clusters decide it, its degrees of freedom are at most "
-    "that number less one. An estimate "
+    "degrees of freedom are smaller still, at least 1, and the interval is wider. A coefficient "
+    "of a projection, a marginal structural model or a structural nested mean model can rest on "
+    f"a few of the fit's clusters: when fewer than {FEW_CLUSTER_THRESHOLD} clusters decide it, "
+    "its degrees of freedom are at most that number less one. An estimate "
     "averaged over V cross-fitting folds takes J - V at every cluster count, or less below "
     f"{FEW_CLUSTER_THRESHOLD} effective clusters. "
     "The fit has {clusters} clusters with positive weight "
@@ -991,6 +993,14 @@ T_REFERENCE_NOTE: Final[str] = (
 #: The clause :data:`T_REFERENCE_NOTE` adds on a fit with strata.
 T_REFERENCE_STRATUM: Final[str] = ", and the fewest in one reported stratum is {fewest}"
 
+#: What a result summary says when a few rows decide a coefficient of a fit with no clusters.
+DECIDING_ROWS_NOTE: Final[str] = (
+    "A coefficient of a projection or a marginal structural model can rest on a few of the fit's "
+    f"rows. When fewer than {FEW_CLUSTER_THRESHOLD} rows decide it, its interval and p-value use a "
+    "Student t reference whose degrees of freedom are at most that number less one. The df "
+    "column gives each estimate's degrees of freedom."
+)
+
 #: Where ``q_bounds=None`` takes the scale of a continuous outcome from. Both outcome-scale
 #: refusals of :class:`~cleverly.TMLE` say it, so the two name one fact in one wording.
 HELD_OUT_SCALE: Final[str] = "from every observed outcome, held-out rows included"
@@ -1007,10 +1017,9 @@ NO_SIMULTANEOUS_BANDS: Final[str] = (
 #: carries a Student t reference.
 NO_T_REFERENCE_BANDS: Final[str] = (
     "No simultaneous bands: an estimate of this fit uses a t reference, because it is based on "
-    f"fewer than {FEW_CLUSTER_THRESHOLD} effective clusters, because fewer than that decide it, "
-    "or because it is "
-    "averaged over cross-fitting folds, and no source gives a band calibrated to a t "
-    "reference, so the fit reports one-at-a-time intervals only."
+    f"fewer than {FEW_CLUSTER_THRESHOLD} effective clusters, because fewer clusters or rows than "
+    "that decide it, or because it is averaged over cross-fitting folds, and no source gives a "
+    "band calibrated to a t reference, so the fit reports one-at-a-time intervals only."
 )
 
 #: The line a result summary prints when a replicate-weight fit has no simultaneous band: its
@@ -1503,44 +1512,58 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             reopened_by="F28",
             alternative=NO_ALTERNATIVE,
         ),
-        "few_deciding_clusters_plugin": StatusRecord(
+        "few_deciding_units_plugin": StatusRecord(
             plain_reason=(
-                f"Fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters decide this estimate, "
-                "although the fit holds more. One or two clusters carry most of what "
-                "identifies it, so its variance cannot be estimated and no interval is reported. "
-                "The thin-cell check of the fit names the rows. Dropping the blip feature, or "
-                "merging treatment levels, can give an estimate that more clusters decide."
+                f"Fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters (rows, on data without "
+                "clusters) decide this estimate, although the fit holds more, or one of them "
+                "alone sets a coefficient that it reads, or no row of one treatment group holds a "
+                "feature that it reads, or every outcome of such a group is the same, as with no "
+                "event. The variance of the estimate cannot be "
+                "read from so few, so no interval is reported. "
+                "Dropping the feature that rests on them, or merging its levels with others, can "
+                "give an estimate that more of the data decide."
             ),
             reason=(
-                "An estimate of a clustered structural nested mean model reports no confidence "
+                "A coefficient of a projection, a marginal structural model or a structural "
+                "nested mean model, or a function of such coefficients, reports no confidence "
                 "interval, no p-value and no standard error when fewer than "
-                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters decide it. The number of clusters that "
-                "decide an estimate is the Bell-McCaffrey degrees of freedom of its variance "
-                "plus one, read from each cluster's share of the working variance "
-                "(cleverly.inference.cluster.deciding_clusters_df). A blip coefficient can rest "
-                "on the rows of a few clusters in a fit that holds many, and the clusters that "
-                "do not inform it add nothing to its variance estimate. The point estimate "
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} units decide it. The unit is the cluster, and "
+                "the row on data without clusters. The number of units that decide an estimate "
+                "is the Bell-McCaffrey degrees of freedom of its variance plus one, read from "
+                "each unit's share of the working variance "
+                "(cleverly.inference.cluster.deciding_clusters_df). A coefficient can rest "
+                "on the rows of a few units in a fit that holds many, and the units that "
+                "do not inform it add nothing to its variance estimate. The interval is withheld "
+                "too when more than 1% of the working variance lies where one unit alone sets a "
+                "coefficient, such as a level with one row: the residual there is 0 whatever the "
+                "outcome is, so its variance cannot be read. It is withheld too when the estimate "
+                "reads a cell of the modifiers in which no row received one of the arms, because "
+                "no outcome shows how far the fitted mean there is from the truth. A coefficient "
+                "of a longitudinal working model that only cells of one outcome value set, such as "
+                "cells with no event, is withheld for the same reason: the residuals there are 0. "
+                "The point "
+                "estimate "
                 "stands, and so do the intervals of the fit's other estimates. The plug-in "
                 "standard error of the reported curve remains as a diagnostic under "
-                "plugin_std_error and plugin_interval. "
+                "plugin_std_error and plugin_interval. On a structural nested mean model "
                 "structural_diagnostics.limiting_cell names the thinnest cell of each node and "
                 "the estimates that rest on it. F28 in docs/roadmap.md holds estimates that "
-                f"fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters decide."
+                f"fewer than {MINIMUM_T_REFERENCE_CLUSTERS} units decide."
             ),
             assessment_note=(
                 "the reported curve is a diagnostic: no confidence interval or p-value is "
                 f"available for an estimate that fewer than {MINIMUM_T_REFERENCE_CLUSTERS} "
-                "clusters decide, and F28 in the roadmap is the condition that reopens it"
+                "clusters or rows decide, and F28 in the roadmap is the condition that reopens it"
             ),
             bootstrap_note=(
                 "a diagnostic; no result validates the bootstrap of an estimate that fewer than "
-                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters decide"
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters or rows decide"
             ),
-            diagnostic_noun="few-deciding-clusters plug-in diagnostic",
+            diagnostic_noun="few-deciding-units plug-in diagnostic",
             reopened_by="F28",
             alternative=(
-                "Drop the blip feature that rests on those clusters, or merge treatment levels, "
-                "so that more clusters decide the estimate."
+                "Drop the feature that rests on those clusters or rows, or merge its levels or "
+                "the treatment levels, so that more of them decide the estimate."
             ),
         ),
         "few_cluster_plugin": StatusRecord(
@@ -2186,6 +2209,15 @@ ARM_COUNT_UNAVAILABLE_REASON: Final[str] = (
     "docs/roadmap.md holds the measurements by count."
 )
 
+#: What the experimental label of :data:`SPARSE_ARM_STATUS` says when few rows decide a
+#: coefficient of a projection or a working model, whatever its arms hold. A reader of
+#: ``support.reason`` recognizes the case by this text.
+SPARSE_ROWS_REASON: Final[str] = (
+    "Few rows decide this estimate. Its interval carries the leverage correction of those rows "
+    "and reads a t distribution on their number, and no registered study supports it there. F44 "
+    "in docs/roadmap.md holds the open question."
+)
+
 #: What the count of a :data:`SPARSE_ARM_STATUS` estimate counts when it is the value of one
 #: treatment rule: the rows that follow the rule, in whichever arm. A reader of
 #: ``support.reason`` recognizes the case by this text.
@@ -2283,7 +2315,7 @@ UNMEASURED_ESTIMAND_STATUS: Final[InferenceStatus] = "unmeasured_estimand_plugin
 #: fit that fewer than :data:`MINIMUM_T_REFERENCE_CLUSTERS` clusters decide
 #: (:func:`~cleverly.inference.cluster.deciding_clusters_df`), whatever the fit's own count is. A
 #: parameter status: the other estimates of the fit keep their intervals.
-FEW_DECIDING_CLUSTERS_STATUS: Final[InferenceStatus] = "few_deciding_clusters_plugin"
+FEW_DECIDING_UNITS_STATUS: Final[InferenceStatus] = "few_deciding_units_plugin"
 
 #: The parameter statuses of an estimate below its own floor rather than its fit's: a measured
 #: estimate below its kind's entry, or one no study gives a floor below 40 clusters. A reader that
@@ -2304,7 +2336,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         TRUNCATED_CUMULATIVE_STATUS,
         FEW_CLUSTER_ESTIMAND_STATUS,
         UNMEASURED_ESTIMAND_STATUS,
-        FEW_DECIDING_CLUSTERS_STATUS,
+        FEW_DECIDING_UNITS_STATUS,
         "stack_failure_plugin",
         "jackknife_refit_plugin",
         "replicate_refit_plugin",

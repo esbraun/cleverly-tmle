@@ -32,11 +32,12 @@ from .._summary import (
     pvalue_text,
     vocabulary,
 )
-from .._summary._estimates import additional_support_reason, estimates_table, plain_support_reason
+from .._summary._estimates import estimates_table, experimental_reason_lines, plain_support_reason
 from .._summary._learners import is_parametric, learner_name
 from .._summary._render import decimals_for
 from ..estimators._point_summary import _bands, _decimals_of, _warning_notes
 from ..inference.cluster import clusters_text
+from ..inference.influence import has_t_reference
 from ..inference.multiplier import band_member, constant_arm_members, out_of_range
 from ._record_summary import _rows_text
 from ._summary import _covariates, _time_points, estimates_repr, population_facts
@@ -283,7 +284,7 @@ def _settings(result: StructuralNestedMeanResult) -> SummarySection:
             )
         )
     estimates = result.estimates
-    t_reference = any(estimate.reference_df is not None for estimate in estimates.values())
+    t_reference = has_t_reference(estimates)
     if result.simultaneous is None and len(estimates) > 1:
         if not supplies_inference(result.inference_status):
             lines.append(NO_SIMULTANEOUS_BANDS)
@@ -307,15 +308,7 @@ def _settings(result: StructuralNestedMeanResult) -> SummarySection:
                 stratum="",
             )
         )
-    reasons = list(
-        dict.fromkeys(
-            estimate.support.reason
-            for estimate in estimates.values()
-            if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason
-        )
-    )
-    for reason in reasons:
-        lines.append(f"Why the rows are experimental: {additional_support_reason(reason)}")
+    lines.extend(experimental_reason_lines(estimates))
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 

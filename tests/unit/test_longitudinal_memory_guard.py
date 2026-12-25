@@ -1758,8 +1758,11 @@ def test_a_working_model_adds_exactly_its_term() -> None:
     without = _previewed(LTMLE(regimens, **_learners()), frame, **ROLES)
     assert (with_msm.msm, without.msm) == (True, False)
     term = 8 * with_msm.n * _memory_guard.CONSTANTS["ltmle"]["RS_msm"]
+    # Two coefficients keep two corrected curves and the triangle of a 2 x 2 matrix a row.
+    assert (with_msm.coefficients, without.coefficients) == (2, 0)
+    record = 8 * with_msm.n * (2 + 3)
     assert _memory_guard.draw_bytes(with_msm) - _memory_guard.draw_bytes(without) == (
-        pytest.approx(term * with_msm.plans * with_msm.steps, rel=1e-12)
+        pytest.approx(term * with_msm.plans * with_msm.steps + record, rel=1e-12)
     )
 
 

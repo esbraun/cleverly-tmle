@@ -317,6 +317,8 @@ class FitCounts:
         (:func:`refined_bins`), 0 without them or on the classifier route.
     msm : bool
         Whether the fit projects on a regimen working model.
+    coefficients : int
+        The coefficients of that model, over the causes; 0 without one.
     repeats : int
         Draws, every one kept by the result.
     bootstrap : int
@@ -412,6 +414,7 @@ class FitCounts:
     drift: int = 0
     joint: JointCounts | None = None
     table_free_density: bool = False
+    coefficients: int = 0
 
     @property
     def steps(self) -> int:
@@ -1530,6 +1533,10 @@ def draw_bytes(counts: FitCounts) -> float:
     total = constants.get("c0", 0.0) + 8.0 * counts.n * sum(
         constants.get(name, 0.0) * term(counts) for name, term in TERMS.items()
     )
+    # A working model keeps a corrected curve for each coefficient, and the triangle of a
+    # ``p x p`` matrix a row that records which rows decide them.
+    p = counts.coefficients
+    total += 8.0 * counts.n * (p + p * (p + 1) / 2.0)
     if counts.paths is not None:
         from .hazard import path_peak
 
@@ -2886,6 +2893,8 @@ def fit_counts(
         width=width,
         bins=bins,
         msm=getattr(estimator, "msm", None) is not None,
+        coefficients=len(getattr(getattr(estimator, "msm", None), "terms", ()))
+        * (len(data.cause_labels) if data.cause_labels else 1),
         repeats=int(repeats),
         bootstrap=int(getattr(estimator, "n_bootstrap", 0) or 0),
         jobs=effective_jobs(getattr(estimator, "n_jobs", 1)),

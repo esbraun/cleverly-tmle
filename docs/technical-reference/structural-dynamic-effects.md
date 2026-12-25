@@ -213,6 +213,10 @@ laws and the mutation controls that keep a nonzero witness for each.
 
 ### The leverage correction
 
+The [correction of projection coefficients](inference.md#leverage-of-a-projection-coefficient) extends this one
+to unequal weights and to a working covariance that differs over rows. At equal weights the two are
+the same root.
+
 The equations are linear in $\psi$, so each unit pulls the fit toward itself and its fitted
 residual is too small by its own leverage. Where a coefficient rests on $K$ exchangeable rows, the
 sandwich is low by the factor $(K - 1)/K$, whatever $n$ is. Let $A_i$ stack $\bar w_i \tilde Z_{t,t}$ in
@@ -303,7 +307,7 @@ residual cannot move the count much.
 
 | $K_e$ | what the estimate reports |
 | --- | --- |
-| below 3 | no interval: `few_deciding_clusters_plugin`, for this estimate alone |
+| below 3 | no interval: `few_deciding_units_plugin`, for this estimate alone |
 | 3 or more, and rounding below 40 | a Student $t$ at $d$ degrees of freedom, or at the [degrees of freedom of the whole fit](inference.md#few-clusters) when those are fewer |
 | rounding to 40 or more | the reference of the whole fit |
 
@@ -343,7 +347,7 @@ interval inside $[0.94, 0.97]$. The rule has four limits:
 | `weights_estimated=True` | `estimated_weight_plugin` | the plug-in interval with the weights held fixed, under the experimental label |
 | 3 to 19 clusters | `few_cluster_plugin` | the plug-in interval on a Student t reference with $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal cluster masses), under the experimental label, as for `LTMLE` |
 | fewer than 3 clusters | `no_cluster_variance_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
-| fewer than 3 clusters decide one estimate | `few_deciding_clusters_plugin`, on that estimate | its point estimate, and a diagnostic curve under `plugin_std_error`. The other estimates keep their intervals |
+| fewer than 3 clusters decide one estimate | `few_deciding_units_plugin`, on that estimate | its point estimate, and a diagnostic curve under `plugin_std_error`. The other estimates keep their intervals |
 
 The `influence_curve` status for a cross-fitted fit rests on Lewis and Syrgkanis (2021),
 supplement Theorem 8. It asks that each nuisance converge faster than $n^{-1/4}$ and that average

@@ -266,7 +266,8 @@ estimators it covers.
 A `StructuralNestedMean` fit also counts the clusters behind each estimate. If only 6 of 250 clinics
 have patients who stopped treatment, the effect of stopping rests on those 6, and its interval uses
 a t distribution sized for them. The count gives less credit when one clinic holds most of those
-patients, so three uneven clinics can count as fewer than 3. Below 3, that estimate reports no
+patients, so three uneven clinics can count as fewer than 3. The coefficients of an effect curve or a
+working model use the same count, of rows where the data have no clusters. Below 3, that estimate reports no
 interval, and the other estimates of the fit keep theirs ([how the clusters are
 counted](../technical-reference/structural-dynamic-effects.md#clusters)).
 
@@ -310,13 +311,18 @@ When the model of who receives each treatment (the propensity model) puts a trea
 weight on a few rows, a TMLE interval for that group's mean, or for an effect that reads it, is
 widened for the leverage of those rows and read from a t distribution. Below a floor of effective
 rows the estimate is labelled `experimental` (`sparse_arm_plugin`), and the note under the table
-says so. An estimate whose weight is not one treatment group's, such as a learned rule, a
-stochastic policy, a marginal structural model, or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is
-not widened, but it takes the same label below the floor. For the value of a learned rule on a
-cross-fitted fit, the rows counted are all those whose treatment agrees with the rule. When a
-learned rule gives nearly every row the same treatment, the summary warns that its value may be too
-high. A fit with no count of those rows, such as one that estimates the weights directly
-(`DirectRiesz`), takes the label too, and its note says that the count is missing.
+says so.
+
+An estimate whose weight is not one treatment group's, such as a learned rule, a stochastic policy,
+or a plan's mean from an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is not widened, but it takes the
+same label below the floor. For the value of a learned rule on a cross-fitted fit, the rows counted
+are all those whose treatment agrees with the rule. When a learned rule gives nearly every row the
+same treatment, the summary warns that its value may be too high.
+
+A coefficient of an effect curve or of a marginal structural model has
+[a widening of its own](conditional-effects.md#a-modifier-value-that-few-rows-have), for the rows
+that share its modifier values. A fit with no count of those rows, such as one that estimates the
+weights directly (`DirectRiesz`), takes the label too, and its note says that the count is missing.
 
 TMLE also corrects for a treatment model that overstates a small chance of treatment. In a large
 part of the sample where few people were treated, a penalized model tends to do that, and the

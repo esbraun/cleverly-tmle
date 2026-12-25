@@ -228,8 +228,10 @@ An estimate that reads a regimen few rows follow through every time takes the `s
 label and keeps its interval. The count is the Kish count of the followers' weights $w/\prod g$
 at the final node, the smallest over the regimens the estimate reads and the draws, against
 `ARM_SUPPORT_FLOOR` (20) with or without cross-fitting. The leverage factor of the point-treatment
-fit is not applied, because it is not derived for a sequential recursion ([arm
-leverage correction](inference.md#arm-leverage-correction)).
+fit is not applied to a regimen mean, because it is not derived for a sequential recursion ([arm
+leverage correction](inference.md#arm-leverage-correction)). A coefficient of a working model (`msm=`)
+does carry a [leverage correction](inference.md#leverage-of-a-projection-coefficient), derived for
+the solved scores of each node, and a reference for the rows or clusters that decide it.
 
 You choose and validate the nuisance learners for your data. A support label does not certify
 them. The [learner checks](nuisance-learners.md#checks-of-one-fits-learners) help locate errors
@@ -4219,7 +4221,9 @@ Each family has its own constants. The family is `hazard_separable` for a hazard
 separable arm, `hazard_one_node`, `hazard_backward` or `hazard_paths` for any other hazard fit (one
 treatment node; several nodes with covariates after baseline; several nodes without them), `ipsi`
 for `IPSI`, and `ltmle` or `sdr`, with `_continuous` when a node is continuous or mixed, for the
-rest. A continuous family also names the route its density step takes, as [the density
+rest. For a working model with $p$ coefficients over its causes the prediction of a draw then adds
+$8n\,(p + p(p+1)/2)$ bytes, the corrected curves and the record of the rows that decide each
+[coefficient](inference.md#leverage-of-a-projection-coefficient). A continuous family also names the route its density step takes, as [the density
 route](#the-density-route) describes. Fixed term in MiB, the others in units of $8n$ bytes per count:
 
 | count | `ltmle` | `ltmle_continuous` | `sdr` | `sdr_continuous` | `ipsi` | `hazard_one_node` | `hazard_backward` | `hazard_paths` | `hazard_separable` |
