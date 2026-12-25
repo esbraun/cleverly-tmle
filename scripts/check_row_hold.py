@@ -123,7 +123,8 @@ def check(repo: str, number: int, call: Api) -> int:
         print(f"  https://github.com/{PLANS}/blob/main/rows/{row}/row.md")
     if held:
         print(
-            "Do not merge. When the hold is cleared, re-run this job, or wait for the hourly one."
+            "Do not merge. When the hold is cleared, re-run this job. An edit of the description "
+            "starts it too."
         )
         return 1
     print(f"No hold on {', '.join(rows) or 'this pull request, which belongs to no row'}.")
