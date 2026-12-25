@@ -223,10 +223,10 @@ search settings:
 
 | rows | covariate columns | horizons fitted | pairs per search | targeting solves, all searches | time |
 | --- | --- | --- | --- | --- | --- |
-| 2,000 | 7 | 1 | 121 | 1,764 | 100 s |
-| 2,000 | 7 | 2 | 121 | 3,376 | 173 s |
-| 2,000 | 20 | 1 | 862 | 10,763 | 11 min |
-| 8,000 | 7 | 1 | 121 | 1,765 | 6.5 min |
+| 2,000 | 7 | 1 | 121 | 2,066 | 23 s |
+| 2,000 | 7 | 2 | 121 | 3,668 | 53 s |
+| 2,000 | 20 | 1 | 862 | 13,774 | 2.6 min |
+| 8,000 | 7 | 1 | 121 | 2,138 | 90 s |
 | 10,000 | 100 | 1 | 20,302 | | priced at about 23 h (11 to 71 h) |
 | 100,000 | 100 | 1 | 20,302 | | priced at about 10 days (5 to 31 days) |
 
