@@ -6,14 +6,17 @@ itself is not run here.
 
 from __future__ import annotations
 
+import json
 import math
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.optimize import minimize_scalar
-from scipy.stats import binom, norm
+from scipy.stats import beta, binom, norm
 
 from cleverly.longitudinal import sequential as sequential_module
 from tests.studies import _cumulative_bound_omission_law as law
@@ -119,12 +122,12 @@ def _verdicts(cell: str, **given: Any) -> dict[str, str]:
 
 
 GOOD: dict[str, dict[str, Any]] = {
-    "c1": {"covered": 0.8, "withheld": 1.0, "clipped": 0.02},
-    "z1": {"covered": 0.8, "withheld": 1.0, "clipped": 0.02},
+    "c1": {"covered": 0.8, "withheld": 1.0, "ratio": 0.5, "clipped": 0.02},
+    "z1": {"covered": 0.8, "withheld": 1.0, "ratio": 0.0, "clipped": 0.02},
     "k1": {"clipped": 0.7},
     "e1": {"withheld": 0.5},
     "a1_8k_never": {"withheld": 1.0, "ratio": 0.5},
-    "d1": {"covered": 0.8, "withheld": 1.0},
+    "d1": {"covered": 0.8, "withheld": 1.0, "ratio": 0.5},
 }
 
 
@@ -140,6 +143,7 @@ def test_every_gate_passes_on_a_cell_that_behaves(cell: str) -> None:
         ("c1", {"open": 0.92}, "reference"),
         ("c1", {"covered": 0.90}, "control"),
         ("c1", {"withheld": 0.95}, "withheld"),
+        ("c1", {"ratio": 1.0}, "withheld"),
         ("c1", {"clipped": 0.06}, "old_line"),
         ("z1", {"withheld": 0.05}, "withheld"),
         ("k1", {"withheld": 0.1}, "kept"),
@@ -150,7 +154,9 @@ def test_every_gate_passes_on_a_cell_that_behaves(cell: str) -> None:
         ("a1_8k_never", {"ratio": 1.0}, "withheld"),
         ("a1_8k_never", {"withheld": 0.8}, "withheld"),
         ("d1", {"withheld": 0.9}, "derived"),
+        ("d1", {"ratio": 1.0}, "derived"),
         ("d1", {"covered": 0.95}, "derived_control"),
+        ("d1", {"open": 0.8}, "derived_control"),
     ],
 )
 def test_each_gate_turns_red_for_the_reason_it_names(
@@ -187,7 +193,8 @@ def test_the_pilot_never_declares_a_cell_whose_gate_reads_a_wrong_share() -> Non
     for cell, change, want in (
         ("c1", {"withheld": 0.5}, "design review"),
         ("c1", {"covered": 0.95}, "design review"),
-        ("c1", {"open": 0.94}, "more rows"),
+        ("c1", {"open": 0.93}, "more rows"),
+        ("c1", {"open": 0.93, "withheld": 0.5}, "more rows, design review"),
         ("k1", {"withheld": 0.5}, "design review"),
         ("k1", {"covered": 0.90}, "reopen the plan"),
         ("e1", {"withheld": 0.99}, "design review"),
@@ -217,19 +224,86 @@ def _loses_little(draws: int, loss: float, discordant: float) -> float:
     return float(np.mean(passed))
 
 
-def test_the_study_passes_with_probability_at_least_nine_tenths_when_its_claim_holds() -> None:
-    """Every coverage gate at once, with each reference at the floor that the pilot asks for.
+#: The true coverage of each open fit.  ``c1``, ``c3``, ``c4``, ``c6``, ``k1`` to ``k3`` and ``e1``
+#: come from 100,000 or more simulated draws of the cell counts, on which these fits depend
+#: alone.  ``c2`` is taken as ``c1``, and ``c5``, ``z1`` and ``e2`` come from fits (design review).
+OPEN = {"c1": 0.946, "c2": 0.946, "c3": 0.946, "c4": 0.947, "c5": 0.945, "c6": 0.946, "z1": 0.95}
+OPEN |= {"k1": 0.950, "k2": 0.947, "k3": 0.950, "e1": 0.948, "e2": 0.947}
+#: The clipped fit's coverage, which its control reads.
+CLIPPED = {"c1": 0.57, "c2": 0.60, "c3": 0.57, "c4": 0.832, "c5": 0.39, "c6": 0.594, "z1": 0.85}
+CLIPPED |= {"d1": 0.795}
+#: The share shown, the coverage of the shown intervals, and what they lose to the open fit.
+SHOWN = {"k1": (0.990, 0.947, 0.003), "k2": (0.986, 0.944, 0.003), "k3": (0.996, 0.947, 0.003)}
+SHOWN |= {"e1": (0.412, 0.9373, 0.008), "e2": (0.54, 0.9373, 0.008)}
 
-    The shares and the controls sit far from their lines and take no probability.  In the edge
-    cells .41 and .54 of the draws are shown, the shown intervals cover .94, and they lose .005
-    to the open fit with .013 discordant pairs, as 1,128 shown probe draws did.
+
+def _misses(draws: int, coverage: float) -> float:
+    """The probability that the upper limit of a clipped fit's coverage stays under the ceiling."""
+    hits = np.arange(draws + 1)
+    high = beta.ppf(0.5 + study.LEVEL / 2.0, hits + 1, np.maximum(draws - hits, 1))
+    last = int(np.flatnonzero(high < study.CONTROL_CEILING)[-1])
+    return float(binom.cdf(last, draws, coverage))
+
+
+def test_the_study_passes_with_probability_at_least_nine_tenths_when_its_claim_holds() -> None:
+    """Every coverage, control and share gate at once, at the coverages above.
+
+    The withheld shares of the clipped, automatic and derived cells were 1 on every draw tried.
+    The paired limits of the controls lie far beyond their line, a loss of .03.
     """
-    shown = {"k1": 0.91, "k2": 1.0, "k3": 0.95, "e1": 0.41, "e2": 0.54}
     probability = 1.0
-    for cell in study.CELLS.values():
-        if cell.role in ("clipped", "kept", "edge"):
-            probability *= _covers(cell.replicates, pilot.REFERENCE_FLOOR)
-        if cell.role in ("kept", "edge"):
-            draws = round(shown[cell.name] * cell.replicates)
-            probability *= _covers(draws, 0.94) * _loses_little(draws, 0.005, 0.013)
+    for name, open_covers in OPEN.items():
+        probability *= _covers(study.CELLS[name].replicates, open_covers)
+    for name, clipped_covers in CLIPPED.items():
+        assert clipped_covers < OPEN.get(name, 0.93) - 0.08
+        probability *= _misses(study.CELLS[name].replicates, clipped_covers)
+    for name, (share, covered, loss) in SHOWN.items():
+        cell = study.CELLS[name]
+        draws = round(share * cell.replicates)
+        probability *= _covers(draws, covered) * _loses_little(draws, loss, 0.014)
+        if cell.role == "kept":
+            need = math.ceil(study.KEPT_FLOOR * cell.replicates)
+            probability *= float(binom.sf(need - 1, cell.replicates, share))
+        else:
+            assert study.EDGE_BAND[0] + 0.1 < share < study.EDGE_BAND[1] - 0.1
+    assert set(OPEN) == {
+        cell.name for cell in study.CELLS.values() if cell.role in ("clipped", "kept", "edge")
+    }
     assert probability >= 0.90
+
+
+def test_a_pilot_block_belongs_to_one_design(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Another size or stream reads no old block, and a fit that raises is recorded."""
+    monkeypatch.setattr(pilot, "DRAWS", {**pilot.DRAWS, "reported": 2})
+    cell = study.CELLS["r1"]
+    first, failures = pilot.fit(tmp_path, ["r1"], 1)
+    assert failures.empty and set(first["n"]) == {cell.n}
+    again, _ = pilot.fit(tmp_path, ["r1"], 1)
+    pd.testing.assert_frame_equal(first, again)
+    other, _ = pilot.fit(tmp_path, ["r1"], 1, "another stream")
+    assert not np.isin(other["psi"], first["psi"]).any()
+    monkeypatch.setattr(study, "CELLS", {**study.CELLS, "r1": replace(cell, n=1_000)})
+    (tmp_path / "blocks").mkdir(exist_ok=True)
+    assert not pilot._path("r1", 0, 2, pilot.STREAM, tmp_path).exists()
+
+
+def test_a_draw_whose_fit_raises_is_recorded_and_sends_its_cell_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    shipped = study.key_records
+
+    def failing(cell: Any, index: int, *rest: Any) -> Any:
+        if index == 0:
+            raise ValueError("no fit")
+        return shipped(cell, index, *rest)
+
+    monkeypatch.setattr(study, "key_records", failing)
+    (tmp_path / "blocks").mkdir()
+    pilot._block("r1", 0, 2, "design", tmp_path)
+    path = pilot._path("r1", 0, 2, "design", tmp_path)
+    failures = pd.DataFrame(json.loads(path.with_suffix(".failures.json").read_text()))
+    rows = pd.read_parquet(path)
+    assert set(rows["replicate"]) == {1} and failures["error"].tolist() == ["ValueError: no fit"]
+    assert pilot.decisions(rows, failures)["decision"].tolist() == ["design review"]

@@ -27,7 +27,8 @@ gate             role of the cell            statement
 ``control``      clipped                     the bounded fit covers under .90 (upper limit) and
                                              at least .03 less than the open fit (paired limit)
 ``withheld``     clipped, auto               the share of draws withheld is at least .99, or .90
-                                             on ``auto``
+                                             on ``auto``, and so is the share whose own ratio
+                                             is below .95
 ``old_line``     clipped, kept               the 5% rule shows at least .99 of a clipped cell,
                                              and withholds at least .90 of ``k1``
 ``kept``         kept                        the share of draws shown is at least .95
@@ -36,8 +37,8 @@ gate             role of the cell            statement
                                              the same draws (paired limit)
 ``selection``    edge                        between .15 and .85 of the draws are shown
 ``derived``      derived                     where both levels have a ratio of .95 or more, the
-                                             bounded contrast covers under .90 (upper limit) and
-                                             is withheld in at least .99
+                                             bounded contrast covers as in ``control``, and its
+                                             own ratio withholds at least .99
 ===============  ==========================  ==================================================
 """
 
@@ -65,7 +66,6 @@ ARMS: Final = ("bounded", "open")
 #: The cut of the shipped rule and the clipped share of the former one, restated.
 CUT: Final = 0.95
 OLD_LINE: Final = 0.05
-WITHHELD_STATUS: Final = "truncated_cumulative_plugin"
 
 #: The lines of the gates.
 COVERAGE_FLOOR: Final = 0.925
@@ -121,14 +121,14 @@ def _square(name: str, intercept: float, slope: float, square: float, **rest: An
     return Cell(name, law="square", parameters=given, **rest)
 
 
-_THIN_CLIPPED: Final[dict[str, Any]] = {"role": "clipped", "n": 64_000, "bound": 0.05}
+_THIN_CLIPPED: Final[dict[str, Any]] = {"role": "clipped", "n": 96_000, "bound": 0.05}
 
 CELLS: Final[Mapping[str, Cell]] = {
     cell.name: cell
     for cell in (
-        _thin("c1", 0.05, 0.1, old_line=True, **_THIN_CLIPPED),
-        _thin("c2", 0.05, 0.1, old_line=True, folds=5, **_THIN_CLIPPED),
-        _thin("c3", 0.05, 0.1, old_line=True, engine="sdr", **_THIN_CLIPPED),
+        _thin("c1", 0.2, 0.1, old_line=True, **_THIN_CLIPPED),
+        _thin("c2", 0.2, 0.1, old_line=True, folds=5, **_THIN_CLIPPED),
+        _thin("c3", 0.2, 0.1, old_line=True, engine="sdr", **_THIN_CLIPPED),
         _grid("c4", role="clipped", bound=0.25, estimate="contrast"),
         _square(
             "c5",
@@ -141,11 +141,11 @@ CELLS: Final[Mapping[str, Cell]] = {
             estimate="never",
             old_line=True,
         ),
-        _thin("c6", 0.05, 0.1, **{**_THIN_CLIPPED, "law": "hazard"}),
+        _thin("c6", 0.2, 0.1, **{**_THIN_CLIPPED, "law": "hazard"}),
         _thin("k1", 0.2, 0.7, role="kept", replicates=9_000, n=12_000, bound=0.37, old_line=True),
         _grid("k2", role="kept", replicates=9_000, bound=0.08, estimate="contrast"),
         _thin("k3", 0.2, 0.7, role="kept", replicates=9_000, n=12_000, bound=0.37, law="hazard"),
-        _grid("e1", role="edge", bound=0.12, estimate="never", replicates=15_000),
+        _grid("e1", role="edge", bound=0.12, estimate="never", replicates=30_000),
         _square(
             "e2",
             0.0,
@@ -155,7 +155,7 @@ CELLS: Final[Mapping[str, Cell]] = {
             n=8_000,
             bound=0.10,
             estimate="always",
-            replicates=15_000,
+            replicates=30_000,
         ),
         *(
             Cell(f"a1_{size}k_{estimate}", "auto", "law5_nv", 1_000 * size, "auto", estimate, 2_000)
@@ -333,7 +333,8 @@ def arm_record(cell: Cell, result: Any) -> dict[str, Any]:
         "high": float(high),
         "ratio": math.nan if ratio is None else float(ratio),
         "level_ratio": min((float(r) for r in levels if r is not None), default=math.nan),
-        "withheld": int(estimate.inference == WITHHELD_STATUS),
+        "withheld": int(not estimate.supplies_inference),
+        "status": str(estimate.inference),
         "clipped": max(float(result._max_truncated(f)[0]) for f in fits),
         "zero": int(zero),
     }
@@ -462,17 +463,19 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
             }
         )
 
-    def covers_less(name: str, chosen: pd.DataFrame, *, against_open: bool) -> None:
+    def covers_less(name: str, chosen: pd.DataFrame) -> None:
         bounded = _coverage("bounded", chosen["covered"])
-        passed = bounded["bounded_high"] < CONTROL_CEILING
-        line = f"bounded_high < {CONTROL_CEILING}"
-        values = {key: bounded[key] for key in ("bounded", "bounded_high")}
-        if against_open:
-            difference, _, high = _loss(chosen)
-            passed = passed and high <= -CONTROL_LOSS
-            line += f", difference_high <= -{CONTROL_LOSS}"
-            values.update(difference=difference, difference_high=high)
-        gate(name, passed and len(chosen) > 0, line, len(chosen), **values)
+        difference, _, high = _loss(chosen)
+        gate(
+            name,
+            len(chosen) > 0 and bounded["bounded_high"] < CONTROL_CEILING and high <= -CONTROL_LOSS,
+            f"bounded_high < {CONTROL_CEILING}, difference_high <= -{CONTROL_LOSS}",
+            len(chosen),
+            bounded=bounded["bounded"],
+            bounded_high=bounded["bounded_high"],
+            difference=difference,
+            difference_high=high,
+        )
 
     def covers_alike(name: str, chosen: pd.DataFrame) -> None:
         shown = _coverage("shown", chosen["covered"])
@@ -503,16 +506,16 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
             open_low=reference["open_low"],
         )
     if role == "clipped":
-        covers_less("control", frame, against_open=True)
+        covers_less("control", frame)
     if role in WITHHELD_FLOOR:
         floor = WITHHELD_FLOOR[role]
-        values = {"withheld": withheld_share}
-        line = f"withheld >= {floor}"
-        if role == "auto":
-            # The sparse-weight trigger alone withholds nearly every draw here, so the ratio
-            # must reach the floor by itself.
-            values["below_cut"] = float((frame["ratio"] < CUT).mean())
-            line += f", below_cut >= {floor}"
+        # A withheld level or the sparse-weight trigger can give the status alone, so the
+        # estimate's own ratio must reach the floor by itself.
+        values = {
+            "withheld": withheld_share,
+            "below_cut": float((frame["ratio"] < CUT).mean()),
+        }
+        line = f"withheld >= {floor}, below_cut >= {floor}"
         gate("withheld", min(values.values()) >= floor, line, draws, **values)
     if cell.old_line:
         old = float(_old_withheld(frame).mean())
@@ -533,10 +536,14 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
              shown=1.0 - withheld_share)  # fmt: skip
     if role == "derived":
         both = frame.loc[frame["level_ratio"] >= CUT]
-        covers_less("derived_control", both, against_open=False)
-        share = float(both["withheld"].mean()) if len(both) else 0.0
+        covers_less("derived_control", both)
         floor = WITHHELD_FLOOR["clipped"]
-        gate("derived", share >= floor, f"withheld >= {floor}", len(both), withheld=share)
+        values = {
+            "withheld": float(both["withheld"].mean()) if len(both) else 0.0,
+            "below_cut": float((both["ratio"] < CUT).mean()) if len(both) else 0.0,
+        }
+        line = f"withheld >= {floor}, below_cut >= {floor}"
+        gate("derived", min(values.values()) >= floor, line, len(both), **values)
     return out
 
 
