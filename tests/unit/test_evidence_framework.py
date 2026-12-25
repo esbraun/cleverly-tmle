@@ -12,6 +12,7 @@ import itertools
 import math
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -19,7 +20,8 @@ import pytest
 from scipy.stats import binom, norm
 
 from cleverly.validation import ReplicationRecord, summarize_replications
-from tests.studies.evidence import claims
+from tests.studies import clustered_arm_reference, snmm_near_floor
+from tests.studies.evidence import claims, inference
 from tests.studies.evidence.claims import matches
 from tests.studies.evidence.document import render
 from tests.studies.evidence.inference import (
@@ -28,6 +30,7 @@ from tests.studies.evidence.inference import (
     clopper_pearson,
     coverage_for_se_ratio,
     lower_bound,
+    once_per_input,
     percentile_interval,
     se_ratio_for_coverage,
     standardized_bias_verdict,
@@ -37,9 +40,13 @@ from tests.studies.evidence.inference import (
 from tests.studies.evidence.pairing import paired_wide
 from tests.studies.evidence.properties import (
     Rate,
+    bootstrap_draw_blocks,
     cell_groups,
     cell_summary,
+    mean_difference_interval,
+    paired_se_ratio_interval,
     rate,
+    ratio_intervals,
     require_accounted,
     summarize_cells,
 )
@@ -577,6 +584,136 @@ class TestBootstrapEngine:
         assert lower_bound(samples, confidence_level=0.99) == pytest.approx(9.99)
         interval = percentile_interval(samples, confidence_level=0.99)
         assert (interval.low, interval.high) == pytest.approx((4.995, 994.005))
+
+    def test_the_block_size_moves_no_draw(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Blocks of any size read one stream, so the size is a matter of speed alone."""
+        arrays = self._arrays()
+        values = np.column_stack([arrays["left"], arrays["left"] ** 2])
+        whole = np.take(
+            values, np.random.default_rng(5).integers(0, len(values), size=(300, len(values))), 0
+        )
+        statistic = {"mean": lambda draw: draw["left"].mean(axis=1)}
+        expected = bootstrap(arrays, statistic, replicates=300, seed=5, batch_size=300)["mean"]
+        for size in (1, 1_000, 1 << 17):
+            monkeypatch.setattr("tests.studies.evidence.properties.BOOTSTRAP_BLOCK_ELEMENTS", size)
+            monkeypatch.setattr(inference, "BOOTSTRAP_BLOCK_ELEMENTS", size)
+            rng = np.random.default_rng(5)
+            blocks = list(bootstrap_draw_blocks(values, replicates=300, rng=rng))
+            assert np.array_equal(np.concatenate(blocks), whole)
+            assert np.array_equal(
+                bootstrap(arrays, statistic, replicates=300, seed=5)["mean"], expected
+            )
+
+
+def _arm(values: np.ndarray, std_errors: np.ndarray, truth: float = 0.0) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "replicate": np.arange(len(values)),
+            "n": 100,
+            "estimate": values,
+            "std_error": std_errors,
+            "truth": truth + np.arange(len(values)) / 100.0,
+            "requested_replicates": len(values),
+            "failed_replicates": 0,
+        }
+    )
+
+
+class TestOncePerInput:
+    """A remembered interval is the interval a fresh draw gives, whichever input moves."""
+
+    DRAWS: ClassVar = {"replicates": 200, "confidence_level": 0.99, "seed": 7}
+
+    def test_a_repeated_input_is_computed_once_and_a_changed_one_again(self) -> None:
+        calls: list[int] = []
+        values = np.arange(6.0)
+
+        def ask(array: np.ndarray, *settings: int) -> int:
+            return once_per_input("probe", [array], settings, lambda: calls.append(0) or len(calls))
+
+        assert ask(values, 1) == ask(values.copy(), 1) == 1
+        changed = values.copy()
+        changed[3] = np.nextafter(changed[3], 9.0)
+        assert [ask(changed, 1), ask(values, 2), ask(values.reshape(2, 3), 1)] == [2, 3, 4]
+        assert ask(values, 1) == 1
+
+    def test_every_input_of_each_remembered_interval_is_in_its_key(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Move one input at a time: the remembered answer must equal the one of an empty memory.
+
+        An input left out of a key would return the interval of the call before it.
+        """
+        rng = np.random.default_rng(3)
+        a, b, se, other = rng.normal(size=(4, 50))
+        se, other = np.exp(se), np.exp(other)
+        margins = dataclasses.replace(
+            clustered_arm_reference.STUDY.margins, bootstrap_replicates=200
+        )
+        short = dataclasses.replace(margins, bootstrap_replicates=100)
+        level = dataclasses.replace(margins, confidence_level=0.9)
+        base, options = _arm(a, se), self.DRAWS
+
+        def with_margins(module, function, chosen, *arrays, seed=7):
+            def call():
+                with monkeypatch.context() as patch:
+                    patch.setattr(
+                        module, "STUDY", dataclasses.replace(module.STUDY, margins=chosen)
+                    )
+                    return function(*arrays, seed=seed)
+
+            return call
+
+        moved = [
+            options,
+            *(
+                {**options, name: value}
+                for name, value in (("replicates", 100), ("confidence_level", 0.9), ("seed", 8))
+            ),
+        ]
+        families = [
+            [lambda o=o: mean_difference_interval(a, **o) for o in moved]
+            + [lambda: mean_difference_interval(b, **options)],
+            [lambda o=o: ratio_intervals(base, **o) for o in moved]
+            + [
+                lambda: ratio_intervals(_arm(b, se), **options),
+                lambda: ratio_intervals(_arm(a, other), **options),
+                lambda: ratio_intervals(base, truth_varies=True, **options),
+                lambda: ratio_intervals(base, bound=0.8, **options),
+                lambda: ratio_intervals(base, bound=0.9, **options),
+                lambda: ratio_intervals(base.assign(n=400), bound=0.9, **options),
+            ],
+            [lambda o=o: paired_se_ratio_interval(base, _arm(a, other), **o) for o in moved]
+            + [
+                lambda: paired_se_ratio_interval(_arm(a, other), base, **options),
+                lambda: paired_se_ratio_interval(base, _arm(a, other * se), **options),
+            ],
+        ]
+        for module, function in (
+            (clustered_arm_reference, clustered_arm_reference.rms_ratio_interval),
+            (clustered_arm_reference, clustered_arm_reference.median_ratio_interval),
+            (snmm_near_floor, snmm_near_floor.rms_ratio_interval),
+        ):
+            families.append(
+                [
+                    with_margins(module, function, margins, a, se),
+                    with_margins(module, function, short, a, se),
+                    with_margins(module, function, level, a, se),
+                    with_margins(module, function, margins, a, se, seed=8),
+                    with_margins(module, function, margins, b, se),
+                    with_margins(module, function, margins, a, other),
+                ]
+            )
+        for calls in families:
+            fresh = []
+            for call in calls:
+                monkeypatch.setattr(inference, "_REMEMBERED", {})
+                fresh.append(call())
+            # Each input moves its own answer, so an omitted one could not pass unseen.
+            assert all(x != y for x, y in itertools.combinations(fresh, 2))
+            monkeypatch.setattr(inference, "_REMEMBERED", {})
+            assert [call() for call in calls] == fresh
+            assert [call() for call in calls] == fresh
 
 
 class TestPairing:

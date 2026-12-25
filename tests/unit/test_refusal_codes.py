@@ -846,7 +846,11 @@ class TestTheRecord:
 
 
 def _error_classes() -> list[type[CleverlyError]]:
-    """``CleverlyError`` and every subclass, after every module of the package is imported."""
+    """``CleverlyError`` and every subclass in the package, after all of it is imported.
+
+    A study's own subclass is in the process only when that study is, so it is left out here, and
+    the study's design test checks it.
+    """
     import pkgutil
 
     import cleverly
@@ -861,6 +865,7 @@ def _error_classes() -> list[type[CleverlyError]]:
         if cls not in found:
             found.append(cls)
             stack.extend(cls.__subclasses__())
+    found = [cls for cls in found if cls.__module__.split(".")[0] == "cleverly"]
     return sorted(found, key=lambda cls: cls.__name__)
 
 
