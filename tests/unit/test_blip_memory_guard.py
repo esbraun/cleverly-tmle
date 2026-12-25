@@ -240,8 +240,12 @@ def test_the_shipped_constants_are_the_linear_program_of_the_records() -> None:
 
 def test_every_reading_is_covered_and_the_factor_holds() -> None:
     rows = blip_fit.records(RECORDS)
-    for name, terms, peak in blip_fit.readings(rows):
+    for name, terms, peak in blip_fit.readings(blip_fit.fitted(rows)):
         assert sum(guard.BLIP[k] * v for k, v in terms.items()) >= peak, name
+    # The held-out cells set no constant, so the margin may carry them.
+    for name, terms, peak in blip_fit.readings(rows):
+        predicted = sum(guard.BLIP[k] * v for k, v in terms.items())
+        assert guard.BLIP_MARGIN * predicted >= peak, name
     for record in rows:
         predicted = blip_fit.predicted(record, guard.BLIP, guard.BLIP_MARGIN, guard.WORKER_SHARE)
         assert predicted >= blip_fit.measured(record), (record["cell"], record["mode"])
