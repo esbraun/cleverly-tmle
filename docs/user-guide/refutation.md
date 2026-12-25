@@ -77,6 +77,10 @@ long as one fit on a large one.
   is a reason to look further
   ([refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
 
+  On a [learned treatment rule](learned-rules.md) each refit keeps the rules the full fit learned, so
+  the test checks the standard error of those fixed rules. It leaves out
+  [what learning the rule adds](learned-rules.md#what-the-interval-allows-for).
+
   A tuple such as `subset_fraction=(0.7, 0.2)` refits at each share and prints the same reading at
   each one, with no pass or fail on any fit. On a fit over time each refit keeps whole people
   across every time point. On a two-phase or case-control sample, and on a mediation,
