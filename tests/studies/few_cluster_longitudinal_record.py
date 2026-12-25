@@ -49,7 +49,9 @@ from typing import Any, Final
 
 import numpy as np
 import pandas as pd
-from pyarrow import dataset
+import pyarrow as pa
+import pyarrow.compute as compute
+from pyarrow import parquet
 
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_longitudinal_designs as designs
@@ -842,17 +844,33 @@ def write_record(
 # ------------------------------------------------------------------------------ the record test
 
 
-def _by_key(frame: pd.DataFrame, cells: str | None) -> dict[tuple[str, str, int], pd.DataFrame]:
-    """``frame`` split by draw key, read off its ``cells`` column or its own key columns."""
+def _by_key(
+    frame: pd.DataFrame,
+    cells: str | None,
+    keys: Iterable[tuple[str, str, int]] | None = None,
+) -> dict[tuple[str, str, int], pd.DataFrame]:
+    """``frame`` split by draw key, read off its ``cells`` column or its own key columns. ``keys``
+    names the ones to keep, every one by default."""
     if cells is None:
         names = [frame["design"], frame["sizes"], frame["clusters"]]
     else:
-        parts = frame[cells].str.rsplit("__", n=2, expand=True)
+        # A cell has a row per block or look, so its name is split once.
+        codes, cell_names = pd.factorize(frame[cells])
+        parts = pd.Series(cell_names, dtype=object).str.rsplit("__", n=2, expand=True)
         names = [
-            parts[0].str.split("-", n=2).str[1],
-            parts[1],
-            parts[2].str.removeprefix("j").astype(int),
+            pd.Series(column.to_numpy()[codes], index=frame.index)
+            for column in (
+                parts[0].str.split("-", n=2).str[1],
+                parts[1],
+                parts[2].str.removeprefix("j").astype(int),
+            )
         ]
+    if keys is not None:  # grouping copies the frame, so drop the other keys first
+        wanted = set(keys)
+        mine = np.fromiter(
+            ((str(d), str(s), int(c)) in wanted for d, s, c in zip(*names, strict=True)), bool
+        )
+        frame, names = frame.loc[mine], [name.loc[mine] for name in names]
     return {
         (str(d), str(s), int(c)): part.reset_index(drop=True)
         for (d, s, c), part in frame.groupby([n.rename(i) for i, n in enumerate(names)])
@@ -947,6 +965,7 @@ def record_differences(
         out.append(f"the run's g_bounds is {stamp.get('g_bounds')}")
     lost = read_rows(here / LOST)
     lost = lost.assign(estimand=lost["estimand"].fillna(""))
+    chosen = everything if replayed is None else list(replayed)
     moments = read_rows(here / MOMENTS)
     split = {
         PROPERTIES: _by_key(
@@ -954,10 +973,9 @@ def record_differences(
         ),
         LOOKS: _by_key(all_looks, "cell"),
         LOST: _by_key(lost, None) if len(lost) else {},
-        MOMENTS: _by_key(moments, "cell"),
+        MOMENTS: _by_key(moments, "cell", chosen),
         TIMING: _by_key(timing, None),
     }
-    chosen = everything if replayed is None else list(replayed)
     for key in chosen:
         files = looks_.KeyFiles(
             looks=split[LOOKS].get(key, all_looks.iloc[:0]),
@@ -977,6 +995,7 @@ def record_differences(
     verdicts = verdict_differences(summary)
     out += verdicts
     out += _audit_differences(here / AUDIT, moments.loc[moments["block"] == 0], chosen)
+    del moments, split, all_looks  # the floors below need the memory and none of these
     unreadable = pd.read_csv(here / UNREADABLE)
     out += [
         f"{UNREADABLE}: {text}"
@@ -1033,22 +1052,29 @@ def _audit_differences(
 ) -> list[str]:
     """What the audit rows do not support of ``block``, the moments of the first draws: the cells,
     and each moment of ``keys`` recomputed from every arm row the audit rows rebuild. The file is
-    read in batches, since S-l2's holds about 15 million rows."""
-    rows = dataset.dataset([str(part) for part in row_parts(path)], format="parquet")
+    read in batches and once, keeping the rows of ``keys``: S-l2's holds about 12 million rows, and a
+    dataset scan reads gigabytes of them ahead."""
+    by_key = _by_key(block, "cell", keys)
+    mine = pa.array([cell for part in by_key.values() for cell in part["cell"]], pa.string())
     audited: set[str] = set()
-    for batch in rows.to_batches(columns=["estimate_cell"]):
-        audited.update(batch.column(0).unique().to_pylist())
+    kept = []
+    for part in row_parts(path):
+        file = parquet.ParquetFile(part, pre_buffer=False)
+        for batch in file.iter_batches(batch_size=1 << 17):
+            cells = batch.column("estimate_cell")
+            audited.update(cells.unique().to_pylist())
+            kept.append(batch.filter(compute.is_in(cells, value_set=mine)))
     if audited != set(block["cell"]):
         gap = audited ^ set(block["cell"])
         return [f"{len(gap)} cells differ between the audit rows and block 0"]
-    by_key = _by_key(block, "cell")
+    rows = pa.Table.from_batches(kept)
     out = []
     for key in keys:
         if key not in by_key:
             continue
         stored = by_key[key].set_index("cell").sort_index()
-        mine = dataset.field("estimate_cell").isin(list(stored.index))
-        rebuilt = designs.rebuild_rows(rows.to_table(filter=mine).to_pandas())
+        own = compute.is_in(rows["estimate_cell"], value_set=pa.array(stored.index, pa.string()))
+        rebuilt = designs.rebuild_rows(rows.filter(own).to_pandas())
         again = fm.from_rows(rebuilt, arms=looks_.ARM_NAMES, audit=designs.AUDIT_REPLICATES)
         # Every audit draw is block 0's, so a cell has one row.
         if sorted(again["cell"]) != list(stored.index):
@@ -1075,7 +1101,9 @@ def verdict_differences(summary: pd.DataFrame) -> list[str]:
     if blank := _blank_verdicts(summary):
         return [f"{len(blank)} rows have no verdict, e.g. {blank[:3]}"]
     wrong = []
-    for row in summary.to_dict("records"):
+    # In pieces, since the rows as dictionaries take several times the table's memory.
+    pieces = (summary.iloc[start : start + 10_000] for start in range(0, len(summary), 10_000))
+    for row in (row for piece in pieces for row in piece.to_dict("records")):
         clauses = [c for c in SEQUENTIAL_RULE.clauses if c.applies(None, row)]  # type: ignore[arg-type]
         reading = all(c.read(None, row).passed for c in clauses)  # type: ignore[arg-type]
         if not (reading == bool(row["passed"]) == bool(row["property_passed"])):
