@@ -2547,9 +2547,9 @@ def score_assessment(
             w * ((augmented_1 - augmented_2) - psi),
         )
     # A row of the first arm has a weight there, and any other row that informs the pooled
-    # fluctuation is of the reference arm.
+    # fluctuation is of the reference arm.  A row without an outcome has neither weight.
     received = pooled.weight_t > 0.0
-    informs = np.asarray(data.observed, dtype=bool) & (received | (pooled.weight_r > 0.0))
+    informs = received | (pooled.weight_r > 0.0)
     arm = np.where(informs, received.astype(float), np.nan)
     record = (
         _corrected_scores(fit, data, pooled, w, loadings, arm)
