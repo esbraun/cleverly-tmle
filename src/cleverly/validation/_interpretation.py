@@ -2457,10 +2457,16 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
 
 
 def _crowding_of_a_test(covariates: int, rows: int) -> str:
-    """The clause of a global calibration test whose false alarms grow with the covariates."""
+    """The clause of a global calibration test whose false alarms grow with its models' columns.
+
+    The covariates are capped and the columns are not counted, so the clause says what a model with
+    many columns for the rows does to the test.
+    """
     return (
         f"It covers at most {covariates} covariates at n = {rows:,}, and more only as the square "
-        "root of n: with many covariates for the rows this test rejects a correct model more often."
+        "root of n: with many covariates for the rows this test rejects a correct model more "
+        "often. The columns that a model builds from them are not counted, and a model with many "
+        "of them, such as product terms, can fail this test while it is correct."
     )
 
 
@@ -2969,7 +2975,7 @@ def _ovb_coverage(rule: str) -> str:
     )
 
 
-def _crowding(covariates: int, rows: int, *, optimal: bool = False) -> str:
+def _crowding(covariates: int, rows: int, *, optimal: bool = False, counted: bool = True) -> str:
     """The clause of a row whose reading drifts as the covariates grow against the rows.
 
     Parameters
@@ -2978,14 +2984,20 @@ def _crowding(covariates: int, rows: int, *, optimal: bool = False) -> str:
         The adjustment covariates and the rows of the row's cells.
     optimal : bool, default False
         Whether the row reads the value of the optimal rule, whose learned rule falls short.
+    counted : bool, default True
+        Whether the row caps the columns that a nuisance model builds too.
     """
     return (
         f"It covers at most {covariates} adjustment covariates at n = {rows:,}, and more only as "
-        "the square root of n, because the bias that the standard error leaves out grows with them"
+        "the square root of n, because the bias that the standard error leaves out grows with "
+        "them. "
+        + ("So does the loss of the learned rule against the optimal one. " if optimal else "")
         + (
-            ", and the loss of the learned rule against the optimal one with it."
-            if optimal
-            else "."
+            "A model with more columns than its rows allow, such as one with many product terms, "
+            "is not covered, and one whose columns cannot be counted is not either."
+            if counted
+            else "The columns that a model builds from them are not counted, and the bias grows "
+            "with those too."
         )
     )
 
@@ -3111,7 +3123,7 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                     "is not covered. Another "
                     "learner in the Donsker classes is covered under the rate "
                     "condition, which no cell measured; another law is not covered. "
-                    + _crowding(2, 2000)
+                    + _crowding(2, 2000, counted=_SG_COLUMNS[cell] is not None)
                 ),
                 studies=(
                     StudyCells(

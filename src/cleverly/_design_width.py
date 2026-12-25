@@ -489,26 +489,23 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
             getattr(estimator, "outcome_learner", None), columns, treatment, indicators=indicators
         )
     ]
+    # Only the outcome model reads the intermediate variable.
+    covariates = columns - treatment - bool(data.has_intermediate)
     if not known_mechanism:
-        covariates = columns - treatment
         counts.append(_countable(getattr(estimator, "treatment_learner", None), covariates, 0))
-    fallback = getattr(estimator, "treatment_learner", None)
-    # These two read the treatment beside the covariates.
-    columns, treatment = _input_columns(data, by_arm=False)
-    for name, runs in (
-        ("missingness_learner", data.has_missing_outcome or data.has_missing_treatment),
-        ("intermediate_learner", data.has_intermediate),
+    # The models of a seen outcome and of the intermediate read the treatment beside the
+    # covariates; the model of a recorded treatment reads the covariates alone.
+    block = _input_columns(data, by_arm=False)[1]
+    for name, runs, held in (
+        ("missingness_learner", data.has_missing_outcome, block),
+        ("missingness_learner", data.has_missing_treatment, 0),
+        ("intermediate_learner", data.has_intermediate, block),
     ):
         if runs:
             chosen = getattr(estimator, name, None)
-            counts.append(
-                _countable(
-                    fallback if chosen is None else chosen,
-                    columns,
-                    treatment,
-                    indicators=indicators,
-                )
-            )
+            if chosen is None:
+                chosen = getattr(estimator, "treatment_learner", None)
+            counts.append(_countable(chosen, covariates + held, held, indicators=indicators))
     return max((count for count in counts if count is not None), default=None)
 
 

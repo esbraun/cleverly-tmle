@@ -60,7 +60,8 @@ sampling variability of a tilted estimate, and can understate it badly.  On an o
 standard error and interval of that targeted tilt.  A registered study measured those
 intervals at 95% and :math:`\gamma` = -1, 1 and 2, so a row outside that range, at another
 level, or beside an in-sample outcome model past the width limit and wider than
-the study ran reads descriptive
+the study ran reads descriptive.  So does every row of a fit with more covariates for its
+rows, or a nuisance model with more columns for them, than the study ran
 (:func:`missingness_tilt`).  A regime mean, an MSM coefficient,
 and every parameter of a fit the targeted tilt excludes keep the plug-in point, and
 report the MAR standard error on its inference scale, centred on the tilted point, under
@@ -547,7 +548,10 @@ def missingness_tilt(
     ``gamma``, so -2 and -1.5 of the default grid, any other level and any ``arm_gamma``
     keeps its numbers and reads descriptive.  So does every nonzero ``gamma`` of an in-sample
     fit whose support label says that the outcome model has too many columns, or that they
-    could not be counted, because the tilt's standard error reads the same residuals.
+    could not be counted, because the tilt's standard error reads the same residuals.  So does
+    every nonzero ``gamma`` of a fit with more covariates for its rows than the study ran, or
+    with a nuisance model that builds more columns for them or columns that cannot be counted,
+    because the bias of a tilted interval grows with both.
     :attr:`~cleverly.sensitivity.MissingnessTilt.descriptive` lists those rows, and the
     summary and the figure say why.
 

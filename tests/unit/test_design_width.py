@@ -1420,7 +1420,10 @@ def test_a_regression_per_arm_reads_no_treatment_column() -> None:
 
 
 def test_the_response_and_intermediate_models_count_too() -> None:
-    """Both read the treatment beside the covariates, and default to the treatment learner."""
+    """Both read the treatment beside the covariates, and default to the treatment learner.
+
+    Neither reads the intermediate variable, and nor does the treatment model.
+    """
     frame = frame_of(200, 4).assign(Z=lambda f: (f.index % 2).astype(float))
     frame["Seen"] = (np.arange(len(frame)) % 10 != 0).astype(float)
     frame.loc[frame["Seen"] == 0.0, "Y"] = np.nan
@@ -1433,16 +1436,26 @@ def test_the_response_and_intermediate_models_count_too() -> None:
     held = CausalData.from_frame(
         frame_of(200, 4).assign(Z=frame["Z"]), outcome="Y", treatment="A", intermediate="Z"
     )
-    for data, name, narrow in (
-        (missing, "missingness_learner", 4.0),
-        (held, "intermediate_learner", 5.0),
+    unread = frame_of(200, 4).assign(DeltaA=lambda f: (f.index % 10 != 0).astype(float))
+    unread.loc[unread.index % 10 == 0, "A"] = np.nan
+    recorded = CausalData.from_frame(unread, outcome="Y", treatment="A", treatment_delta="DeltaA")
+    # Four covariates give 14 columns with squares and products, and 4 products with the treatment.
+    for data, name, narrow, built in (
+        (missing, "missingness_learner", 4.0, 18.0),
+        (held, "intermediate_learner", 5.0, 18.0),
+        (recorded, "missingness_learner", 4.0, 14.0),
     ):
         assert fitted_columns(SimpleNamespace(**plain), data) == narrow
         chosen = SimpleNamespace(**plain, **{name: wide})
-        assert fitted_columns(chosen, data) > narrow
+        assert fitted_columns(chosen, data) == built
         # A declared treatment mechanism leaves the learner that the other model falls back to.
         fallback = SimpleNamespace(**{**plain, "treatment_learner": wide})
-        assert fitted_columns(fallback, data, known_mechanism=True) > narrow
+        assert fitted_columns(fallback, data, known_mechanism=True) == built
+        # The treatment model reads the covariates alone, and the other learner stays narrow.
+        assert (
+            fitted_columns(SimpleNamespace(**vars(fallback), **{name: LogisticRegression()}), data)
+            == 14.0
+        )
         # Control: a fit that runs no such model does not count its learner.
         assert fitted_columns(chosen, whole) == 4.0
 

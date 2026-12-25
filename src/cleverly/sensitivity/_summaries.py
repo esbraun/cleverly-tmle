@@ -1416,7 +1416,9 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
     An estimand outside every study gets one note. Otherwise the level, the outcome model's
     width, the covariates or columns past the study's, the gammas outside the studied range, and
     the unmeasured gammas beside an estimate that is not supported each get their own, and every
-    cause that holds prints. Estimands with the same cause and gammas share a note.
+    cause that holds prints. Too many covariates stand for the columns that come with them, and a
+    width stands for the columns of the other models. Estimands with the same cause and gammas
+    share a note.
     """
     from ..validation._interpretation import (
         CROWDING_CLAUSES,

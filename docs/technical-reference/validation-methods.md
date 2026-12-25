@@ -2147,7 +2147,8 @@ study of plain fits](method-evidence/ovb-limit-plain.md#result) name each end th
 [width limit](inference.md#width-of-an-in-sample-outcome-model), or one in the Donsker classes whose
 columns could not be counted, withdraws the license of the limits at every level and strength. Its
 training residuals are too small, and the limits of the bound read them as the estimate's own
-interval does. A cross-fitted fit has no such limit.
+interval does. A cross-fitted fit has no such limit, but most rows [cap its columns against the
+rows](#covariates-and-columns-against-the-rows) for another reason.
 
 Where a row covers the rest of the fit, a descriptive reading names each cause that holds: the
 level, the strength, the width, or an experimental estimate under a learned rule or a bound with no
@@ -2243,11 +2244,11 @@ keeps its `covariates` argument. `TestTheBenchmarkRowResolvesEachRequest` in
 
 ### Covariates and columns against the rows
 
-An end of a bound, the value of the optimal rule, a tilted interval and a global calibration test each carry a bias of second order in the nuisance
-errors, which their standard error leaves out. For a correct parametric model with $d$ columns the
+An end of a bound, the value of the optimal rule, a tilted interval and a global calibration test
+each carry a bias of second order in the nuisance errors, which their standard error leaves out. For a correct parametric model with $d$ columns the
 squared error is of order $d/n$, so the bias is of order $d/\sqrt{n}$ standard errors. A cap on $p/n$
-alone lets it grow with $n$. The caps on $p^2/n$ and $d^2/n$ hold it at the size it had in the cells
-whose coverage was measured.
+alone lets it grow with $n$. The caps on $p^2/n$ and $d^2/n$ stop that growth, at the values of the
+cells whose coverage was measured. The size of the bias also depends on which model holds the columns.
 
 - An end of a bound moves by
   $\tfrac{s}{2}\{(\nu/\sigma)\lVert\hat{Q} - Q\rVert^2 - (\sigma/\nu)\lVert\hat{\alpha} - \alpha\rVert^2\}$
@@ -2262,6 +2263,13 @@ A learner known to build no columns, such as a tree, answers to $p^2/n$ alone, u
 condition. A model whose columns cannot be counted is outside these rows. The caps were checked by
 simulation up to 100,000 rows, with main terms and with all pairwise products. There the bias was
 about that of the cells or smaller.
+
+Two kinds of row cap $p^2/n$ and count no columns, because the count is defined for a treatment with
+arms. They are the bound of a dose shift and the global calibration tests. There a model with many
+columns for its rows can still bring the bias back. In simulations with 3 covariates at
+$n = 2{,}000$, correct Cox models with 45 columns failed the global test in 15% (survival) and 18%
+(censoring) of 387 fits, against a nominal 5%. So a failed global test beside a wide hazard model does
+not show that the model is wrong.
 
 ### Standard error of the omitted-variable bound
 

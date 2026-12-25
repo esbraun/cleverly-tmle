@@ -39,6 +39,7 @@ from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
     CalibrationScope,
     FitConfiguration,
+    StudiedTilts,
     VerdictEvidence,
     fit_configuration,
     plain_mismatches,
@@ -479,3 +480,29 @@ def test_the_optimal_rule_needs_few_covariates_for_its_rows(
     _uncapped(monkeypatch, SQUARES[1])
     assert _optimal_licences(_optimal(4, products=True)) == (True, True, True)
     assert _optimal_licences(_optimal(5)) == (False, False, False)
+
+
+@pytest.mark.parametrize(
+    ("width", "crowding", "stated"),
+    [
+        (None, "columns", "columns"),
+        ("wide", "columns", None),
+        ("unread", "uncounted", None),
+        ("wide", "covariates", "covariates"),
+    ],
+)
+def test_a_width_hides_the_columns_and_not_the_covariates(
+    width: Any, crowding: Any, stated: str | None
+) -> None:
+    """The width already says that a model has too many columns."""
+    studied = StudiedTilts((-1.0, 1.0), (0.95,), True, width, crowding)
+    causes = studied.causes((1.0,), 0.95)
+    assert (causes.width, causes.crowding) == (width, stated)
+
+
+def test_a_capped_row_says_which_models_it_leaves_out() -> None:
+    """A sentence that covers another learner names the columns that its cap refuses."""
+    for row in ROWS:
+        counted = row.scope.columns_squared_per_row_max is not None
+        assert ("cannot be counted is not" in row.sentence) == counted, _name(row)
+        assert ("are not counted" in row.sentence) == (not counted), _name(row)

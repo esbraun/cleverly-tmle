@@ -236,7 +236,9 @@ size cell and a passing power cell:
 | `ContinuousLongitudinalTMLE` | censoring | global | the same, $n \ge 8000$ (CF5c's $n$), at most 0.000375 covariates per row and a squared count over $n$ of at most 0.001125 |
 
 The squared counts are a precaution for the global readings, whose false alarms can grow with the
-covariates over the square root of $n$. More nuisance error makes a per-step reading reject less.
+covariates over the square root of $n$. They grow with the columns of a hazard model too, and these
+rows do not count them ([what that does](../validation-methods.md#covariates-and-columns-against-the-rows)).
+More nuisance error makes a per-step reading reject less.
 
 Every row covers only ten-fold cross-fitted fits with unit weights, no clusters and no declared
 censoring node. The share ranges are those of the fitted size cells. The learners are a record,

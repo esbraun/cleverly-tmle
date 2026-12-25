@@ -750,7 +750,8 @@ Each rule covers ten-fold cross-fitted fits with one or two causes, $n \ge 2000$
 covariates per row, a squared covariate count over $n$ of at most 0.0045 (3 covariates at 2,000 rows
 and 6 at 8,000), and a censoring burden inside its size cells' range: the run's observed
 occurrences at or before $u_M$ over $n$ lie in 0.1725 to 0.5705 for the survival run and in 0.236
-to 0.6375 for the censoring run. A covered reading prints `passed=False` on a rejection at 5%. Otherwise
+to 0.6375 for the censoring run. The columns of a hazard model are not counted, and [a correct model
+with many of them can fail](validation-methods.md#covariates-and-columns-against-the-rows). A covered reading prints `passed=False` on a rejection at 5%. Otherwise
 it prints `passed=None` with the row's sentence in `scope_sentence`, since a non-rejection certifies
 nothing; every other reading prints its p-value with `passed=None`, and `reason` names how the fit
 differs.
