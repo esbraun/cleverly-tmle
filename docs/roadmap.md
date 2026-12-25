@@ -1076,20 +1076,21 @@ depends on $g_n$. Its key's family is `P12`.
 The
 [optimal-value study](technical-reference/method-evidence/learned-rule-optimal-value.md)
 calibrates the fold-evaluated report on rows with known $g$ at n = 2,000 with ten folds, on one
-law where a correct parametric outcome model meets the three conditions, so such a fit reads
-supported (row `T46`). The interval covers $\Psi_{d_0}$ only up to the regret, which is
-$O_P(1/n)$ there (mean 0.00138, about 0.09 estimate SDs), and a learner whose limit rule is not
-the optimal rule misses $\Psi_{d_0}$ (coverage 0.09 at n = 2,500). An estimated $g$, a rule
-learner, clusters, several splits, fold targeting, the stacked report and more than two arms
-read experimental, and the study reports the estimated-$g$ cell and a partially exceptional law
-with no claim.
+law where a correct parametric outcome model meets the three conditions. The estimate falls short
+of $\Psi_{d_0}$ by the regret, which is $O_P(1/n)$ there (mean 0.00138, about 0.09 estimate SDs),
+and a learner whose limit rule is not the optimal rule misses $\Psi_{d_0}$ (coverage 0.09 at
+n = 2,500). The study also reports an estimated-$g$ cell and a partially exceptional law, with no
+claim. The interval now adds an
+[allowance for the regret](technical-reference/point-treatment-tmle.md#learned-rules).
+Every fit of the optimal value reads experimental, because no diagnostic of the package can tell
+whether the learned rules converge to the optimal one, and the interval fails when they do not.
 
 Weights (the optimal value of the weighted population), strata (each stratum's
 optimal value), known regimes (the contrasts `ate_optimal_rule`), the in-sample fit and an
 intermediate held at a level run too. The
 [optimal-compositions study](technical-reference/method-evidence/learned-rule-optimal-compositions.md)
-calibrates each with known $g$ at n = 2,000, so those fits read supported (rows `T57`); the
-weighted row needs the weighted population's own mechanism supplied. The
+calibrates each with known $g$ at n = 2,000, under weights with the weighted population's own
+mechanism supplied. The
 [omitted-variable bound](technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 of the optimal value is an asymmetric point bound, whose lower side is the learned-rule bound and
 whose upper side adds the bound over every rule, and its `simulated_confounding` relearns the rule

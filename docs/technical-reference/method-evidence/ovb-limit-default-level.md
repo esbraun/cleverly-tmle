@@ -476,7 +476,9 @@ bias.
 - *The standard error.* S6's contrast with the natural course has the lowest SE ratio of the
   gated property cells, 0.986.
 
-The other two are finite-sample effects at $n = 2000$, not coding defects.
+The other two are finite-sample effects at $n = 2000$, not coding defects. The interval of the
+optimal value now adds an allowance for the regret, which moves that upper limit outward. The
+estimate behind S7 also reads experimental now, so its row licenses no limit.
 
 **Inside the scope of the row.** The gates read every reported limit, and a row speaks only for the
 fits inside its scope. Among those fits the coverage of the gated 95% limits is between

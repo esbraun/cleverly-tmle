@@ -207,10 +207,10 @@ def pilot_draws() -> dict[str, law.Measured]:
 def test_each_cells_estimate_reads_the_label_its_role_needs(
     pilot_draws: dict[str, law.Measured],
 ) -> None:
-    """Plan 4.9: S1 to S7 and the gap laws bound supported estimates, S8 to S10 experimental
-    ones."""
+    """Plan 4.9: S1 to S6 and the gap laws bound supported estimates, S7 to S10 experimental
+    ones (S7 since X331)."""
     for scenario, measured in pilot_draws.items():
-        expected = "supported" if _cell(scenario) in law.GATED else "experimental"
+        expected = "supported" if _cell(scenario) in law.SUPPORTED else "experimental"
         assert set(law.configurations(measured.readings).values()) == {expected}, scenario
         study.check_support(scenario, measured)
 

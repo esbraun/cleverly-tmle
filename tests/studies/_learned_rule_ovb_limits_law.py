@@ -86,7 +86,7 @@ from __future__ import annotations
 import contextlib
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from typing import Any
 
@@ -180,6 +180,9 @@ STRATA_SETTING = "unweighted"
 #: Scenario names, gated first.
 GATED = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
 REPORTING = ("S8", "S9", "S10")
+#: The cells whose estimates read ``supported``. S7 bounds the value of the optimal rule, which
+#: read ``supported`` when the study ran and reads ``experimental`` since X331.
+SUPPORTED = tuple(cell for cell in GATED if cell != "S7")
 SCENARIOS = (*GATED, *REPORTING)
 
 #: The variance rule of each scenario's estimate (plan section 2.3), declared here rather than
@@ -1010,6 +1013,8 @@ def end_reading(
     its point end. The gate requires the flag only where the end reads a non-point scale and
     the point end lies beyond the rebuilt read, and requires the reported limit to equal the
     point end where it is set and the limit read at the rebuilt standard error where it is not.
+    The optimal value's allowance for the regret of its learned rules moves the finished limit
+    outward (X331), so both comparisons add it after the clamp.
 
     Raises
     ------
@@ -1018,6 +1023,10 @@ def end_reading(
     """
     side = ENDS[end]
     estimate = result[parameter.name]
+    allowance = 0.0
+    if estimate.regret is not None:
+        allowance = side * (estimate.regret.below if side < 0 else estimate.regret.above)
+        estimate = replace(estimate, regret=None)
     scale, bias_curve, point_scale, reads_limit_scale = _end_scales(elements, side)
     if bias_curve is None:
         raise HarnessMismatch(f"{scenario} {parameter.label}: the {end} end has no curve")
@@ -1068,24 +1077,25 @@ def end_reading(
         own = center - below if side < 0 else center + above
         moved = clamp(side, own, point_end, reads_limit_scale)
         if side < 0:
-            return moved, center + above, own
-        return center - below, moved, own
+            return moved + allowance, center + above, own
+        return center - below, moved + allowance, own
 
     lower, upper, unclamped = interval(1.0)
     rebuilt = lower if side < 0 else upper
     flagged = clamp_flag(bounds, side)
     tie = abs(point_end - unclamped) <= LIMIT_TOLERANCE * max(1.0, abs(point_end))
-    if flagged != (rebuilt != unclamped) and not tie:
+    if flagged != (rebuilt != unclamped + allowance) and not tie:
         raise HarnessMismatch(
             f"{scenario} {parameter.label}: the bound's {end} clamp flag is {flagged}, but the "
             f"rebuilt read {unclamped!r} against the point end {point_end!r} says "
-            f"{rebuilt != unclamped}"
+            f"{rebuilt != unclamped + allowance}"
         )
     reported = float(bounds.ci_lower if side < 0 else bounds.ci_upper)
     if not abs(rebuilt - reported) <= LIMIT_TOLERANCE * max(1.0, abs(reported)):
         raise HarnessMismatch(
             f"{scenario} {parameter.label}: the {end} limit at the rebuilt standard error is "
-            f"{rebuilt!r} (read {unclamped!r}, point end {point_end!r}), not the reported "
+            f"{rebuilt!r} (read {unclamped!r}, point end {point_end!r}, allowance "
+            f"{allowance!r}), not the reported "
             f"{reported!r}"
         )
     inflated_lower, inflated_upper, _ = interval(INFLATED_SE_FACTOR)

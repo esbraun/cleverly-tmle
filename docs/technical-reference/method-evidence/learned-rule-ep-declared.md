@@ -151,8 +151,9 @@ is below 0.01 SE at this size (`tests/unit/test_learned_rule_ep_declared_design.
 
 With the declared learner the cell has no verdict. It reads an SE ratio of 0.9844 (99% interval
 0.9489 to 1.0211) and coverage 0.9492 on 2,400 draws, with a mean regret of 0.00030. The reading
-is good at this law, but no limit is claimed for a final learner, so the optimal value with a
-declared final learner reads experimental.
+is good at this law, but no limit is claimed for a final learner. The value of the optimal rule
+reads experimental with either curve
+([its label](../point-treatment-tmle.md#learned-rules)).
 
 ### What the controls show
 
@@ -166,7 +167,7 @@ W-c3 in `tests/unit/test_learned_rule_ep.py`.
 
 The readings do not show the items in this list.
 
-- A declared final learner for the value of the optimal rule. It reads experimental.
+- A declared final learner for the value of the optimal rule.
 - Another sieve family or size, or another final learner, beyond the two measured. The key holds
   neither, so such a fit reads supported and rests on condition C3, which the user judges.
 - Weights, clusters, fold targeting, or `repeats` above 1 with the EP rule.
@@ -282,7 +283,7 @@ from the committed results and checked at the precision printed.
 | There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of the value of an EP rule. The rows rest on accuracy against the replication truth and on the theory properties |
 | The interval is calibrated at n = 16,000 only | At n = 2,000 all four primary cells pass the screens, but three SE-ratio intervals lie wholly below 1, and with the declared sieve at `non_exceptional` the SE is about 7% small. The support key holds no sample size, so a smaller fit also reads supported |
 | One declared sieve and one declared learner | The study fits a fixed-size B-spline sieve and a shallow gradient-boosting final learner. The key holds neither, so another sieve or learner reads supported and rests on condition C3, that the fold rules converge to a fixed rule, which the package cannot check. A more variable learner may need a larger n |
-| The optimal value with a declared learner is not claimed | No limit is claimed for a final learner, so `optimal__L` states no verdict and such a fit reads experimental |
+| The optimal value with a declared learner is not claimed | No limit is claimed for a final learner, so `optimal__L` states no verdict |
 | Two laws and two modifiers | The study fits RM30 `non_exceptional` and `misspecified_limit` with both adjustment columns as modifiers. The exceptional law is not refitted here; the EP rule-learner study reads it under-covering with the default sieve |
 | The fold-locality control resolves a gross violation only | The subtle leaks rest on the unit witnesses EP2, W-c2 and W-c3 |
 | Rows only, pooled targeting, one split | A fit with weights, fold targeting, clusters or `repeats` above 1 reads experimental |

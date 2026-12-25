@@ -195,16 +195,18 @@ The estimate sits below the best value, because the learned rules are a little w
 rule. The gap was about a tenth of a standard error in that study. It grows with the number of
 covariates the rule can read and shrinks as the data grow. With two treatment options and
 cross-fitting, `cleverly` estimates the gap from how much the folds disagree about each unit's
-benefit, and adds it to the upper end of the interval. A note under the table gives the amount. The
-amount is far too small when the outcome model chooses its own variables, because the folds then
-tend to make the same choice. With many covariates, `LearnedRuleValue()` asks an easier question: how good
-are the rules these data can teach.
+benefit, and adds it to the upper end of the interval. A note under the table gives the amount.
 
-`cleverly` marks every answer to this question experimental. When the treatment changes the outcome
-by about as much as the standard error or less, the interval can miss the best value more often than
-5% of the time, and nothing in the output shows that this is so. The note also gives the share of unsettled rows, where the
-rule could go either way. A large share is a reason for caution, and a small one is no proof
-that the interval is right.
+The amount is far too small when the outcome model chooses its own variables, because the folds then
+tend to make the same choice. With many covariates, `LearnedRuleValue()` asks an easier question:
+how good are the rules these data can teach.
+
+`cleverly` always marks the value of the best rule experimental
+([its label](../technical-reference/point-treatment-tmle.md#learned-rules)). When the treatment
+changes the outcome by about as much as the standard error or less, the interval can miss the best
+value more often than 5% of the time, and nothing in the output shows that this is so. The note also
+gives the share of unsettled rows, where the rule could go either way. A large share is a reason for
+caution, and a small one is no proof that the interval is right.
 
 No setting tells cleverly whether the outcome model learned the true pattern of benefit, or whether
 the benefit is zero for many people. In the study, an outcome model that missed the pattern gave

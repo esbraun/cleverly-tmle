@@ -642,7 +642,9 @@ class TestTheSupportKey:
             assert ("known_mechanism" in key.qualifiers) == (name == "known_g"), name
             assert optimal.estimates[OPTIMAL].support.label == "experimental", name
             assert optimal.estimates[OPTIMAL].support.row is None, name
-            assert optimal.estimates[OPTIMAL].support.reason == OPTIMAL_RULE_REASON, name
+            # A clustered fit adds a sentence on how few clusters it has.
+            reason = optimal.estimates[OPTIMAL].support.reason
+            assert reason.startswith(OPTIMAL_RULE_REASON), name
 
     def test_a_row_for_the_family_would_change_the_label(
         self, monkeypatch: pytest.MonkeyPatch

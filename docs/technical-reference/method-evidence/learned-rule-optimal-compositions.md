@@ -6,8 +6,8 @@ in-sample fit and an intermediate held at each level. The estimator is
 `TMLE(learned_rule=LearnedRule(), estimands=["ey_optimal_rule"], n_folds=10, cv_evaluation=True,
 targeting_scheme="pooled", g_bounds="auto")` with the known treatment mechanism passed as
 `treatment_probabilities=`, and each composition adds its own setting. Under every composition
-the point, variance and interval are the learned-rule fit's with the same setting, bit for bit;
-only the target differs. [The value of the optimal rule](../point-treatment-tmle.md#learned-rules)
+the point and variance are the learned-rule fit's with the same setting, bit for bit; only the
+target differs. The recorded intervals were that fit's too, with no allowance for the regret. [The value of the optimal rule](../point-treatment-tmle.md#learned-rules)
 gives the construction, the conditions C3f, C7 and C8 and where each composition reads them.
 
 Each label's target is a fixed parameter at the setting's optimal rule. With
@@ -165,11 +165,11 @@ interval inside its band. Every control fails as declared.
 
 The support rows were declared before the run: one P12 row per composition with the qualifier
 `known_mechanism`. Each needed its setting's primary tests, every calibration verdict of its
-labels and, for the weighted row, both target controls to pass. They did, so the registered rows
-`T57.weighted`, `T57.strata`, `T57.known_regimes`, `T57.in_sample` and `T57.intermediate`
-cover these compositions on rows with the known treatment mechanism. An estimated $g$, estimated
-weights, a rule learner, clusters, several splits, fold targeting, the stacked report and more
-than two arms stay experimental.
+labels and, for the weighted row, both target controls to pass. They did, and the rows
+`T57.weighted`, `T57.strata`, `T57.known_regimes`, `T57.in_sample` and `T57.intermediate` were
+registered. They were later withdrawn with the row of the
+[optimal-value study](learned-rule-optimal-value.md#result), for the reason it gives, and every fit
+of the value of the optimal rule now reads experimental.
 
 ### The regret
 
@@ -215,7 +215,7 @@ bind.
 
 ### What no cell sees
 
-The weighted row covers fixed weights with the weighted population's mechanism supplied.
+The weighted cells read fixed weights with the weighted population's mechanism supplied.
 Supplying the design mechanism $g_0$ beside weights that depend on the treatment or the outcome
 is the Fix-16 defect: the support key cannot see it and no cell measures it.
 
@@ -325,13 +325,13 @@ the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of the value of the optimal rule under these compositions. The rows rest on accuracy against the truth and on the theory properties |
-| One law per setting, one size and one learner per role | The study fits n = 2,000 with a binary treatment and outcome, ten equal folds, pooled targeting, the plug-in rule, `repeats=1` and iid rows. The outcome model is a correctly specified parametric logistic model, so its limit rule is the setting's optimal rule, and each blip has no tie set. The key holds neither the learner, the law nor n, so a misspecified or flexible learner, a law with ties, a steeper margin or another n reads supported and was not measured. The in-sample row is narrower: fewer than 2,000 rows, more than 6 outcome-model columns or an adaptive learner reads experimental ([width](../inference.md#width-of-an-in-sample-outcome-model)) |
-| One composition at a time, each in one form | The weighted row measures one weight, $1 + AY$; the stratum row strata of one binary column; the known-regimes row `Static(1)` and `Static(0)`, not `reference=`; the intermediate row one binary intermediate. Two compositions together, such as known regimes with strata, have no row |
+| There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of the value of the optimal rule under these compositions. The results rest on accuracy against the truth and on the theory properties |
+| One law per setting, one size and one learner per role | The study fits n = 2,000 with a binary treatment and outcome, ten equal folds, pooled targeting, the plug-in rule, `repeats=1` and iid rows. The outcome model is a correctly specified parametric logistic model, so its limit rule is the setting's optimal rule, and each blip has no tie set. A misspecified or flexible learner, a law with ties, a steeper margin or another n was not measured |
+| One composition at a time, each in one form | The weighted setting measures one weight, $1 + AY$; the stratum setting strata of one binary column; the known-regimes setting `Static(1)` and `Static(0)`, not `reference=`; the intermediate setting one binary intermediate. Two compositions together, such as known regimes with strata, were not measured |
 | The interval covers the optimal value up to the regret | The mean regret is 0.0012 to 0.0028 across the labels at n = 2,000, and the primary bias intervals exclude zero because of it. One n is measured, so the rate is not shown |
 | Two SEs read slightly small | The weighted label's SE ratio is 0.972 (99% interval 0.955 to 0.990) and the contrast against `Static(1)` 0.977 (0.960 to 0.995), inside the band but excluding 1 |
-| The in-sample fit leans | Against the value of the one rule it learned the in-sample label reads a standardized bias of +0.179, and +0.096 against the optimal value. The row needs a parametric outcome learner, which keys condition C5a |
-| Known treatment mechanism only, and the weighted population's for weights | Every row needs `treatment_probabilities=`, which keys `known_mechanism`; an estimated $g$ reads experimental. Under weights the probabilities must be $g_w$; the design $g_0$ beside a weight in $A$ or $Y$ is the Fix-16 defect, which the key cannot see and no cell measures |
+| The in-sample fit leans | Against the value of the one rule it learned the in-sample label reads a standardized bias of +0.179, and +0.096 against the optimal value. The cell has a parametric outcome learner, which meets condition C5a |
+| Known treatment mechanism only, and the weighted population's for weights | Every cell passes `treatment_probabilities=`; an estimated $g$ was not measured. Under weights the probabilities must be $g_w$; the design $g_0$ beside a weight in $A$ or $Y$ is the Fix-16 defect, which the key cannot see and no cell measures |
 | Blind spots of the intermediate and stratum cells | The intermediate cells cannot tell a fit that ignores $Z$, and the stratum control resolves a gross normalisation error only; both rest on the unit witnesses and on W-f3-id |
 | Pointwise intervals | The study reads the pointwise interval of each label. A fit with known regimes or strata builds no band over the optimal value |
 

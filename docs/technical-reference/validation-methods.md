@@ -1788,7 +1788,8 @@ estimator.
   $\hat\sigma\hat{\bar\nu}$ and of the wide side's scale equal their Gateaux derivatives in one
   row's weight, the fitted nuisances held fixed. Dropping the $\sigma^2$ term of the delta method
   or the stratum share term of the upper curve misses them.
-- At zero strength and matched levels the limits recover the interval on fold-evaluated fits with
+- At zero strength and matched levels the limits recover the interval, with its allowance for the
+  regret on the optimal value, on fold-evaluated fits with
   equal and unequal folds, and on stacked, repeated and clustered fits; the row rule in place of
   the cluster rule misses the clustered interval. The in-sample fit reads the point scale.
 - A fold rule that treats every row, beside the comparator that treats everyone, refuses the
@@ -2064,8 +2065,10 @@ $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, on the bound and in `robustnes
 `SensitivityBounds.rva_reading` holds that resolution, `rva_descriptive` is true when it is
 unlicensed, and `to_dict()` adds `rva_limit_licensed` and `rva_limit_sentence`.
 
-The `learned_rule+optimal_rule` row covers a known treatment mechanism only, and a limit whose
-estimate is not `supported` stays unlicensed under every row. The `learned_rule+split_mean` row
+A limit whose estimate is not `supported` stays unlicensed under every row. The value of the optimal
+rule always reads experimental ([its label](point-treatment-tmle.md#learned-rules)), so the
+`learned_rule+optimal_rule` row, which covers a known treatment mechanism only, licenses no limit
+now. It keeps what its cells measured, and the printed reading names the estimate as the cause. The `learned_rule+split_mean` row
 covers `repeats=5` only. The law of the data and $n$ above 2,000 are not keyed;
 [the study's page](method-evidence/learned-rule-ovb-limits.md#limitations) states why.
 `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a declared fit of
@@ -2079,8 +2082,8 @@ at 97.5% and miss at 95%.
 
 **What a licensed limit covers.** The study's band for a 95% limit is 0.92 to 0.98, so a licensed
 limit can cover a little less than its level. Each row's sentence gives the lowest coverage its cells
-measured. That is 93.4% for the upper limit of the value of the optimal rule, 93.8% for that of a
-learned-rule value at a level of an intermediate variable, and about 94.2% or more for every other rule.
+measured. That is 93.8% for the upper limit of a learned-rule value at a level of an intermediate
+variable, and about 94.2% or more for every other rule that licenses a limit.
 [The study's page](method-evidence/ovb-limit-default-level.md#result) names each end that falls short
 and says why.
 

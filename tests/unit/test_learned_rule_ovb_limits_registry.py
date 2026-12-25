@@ -183,11 +183,23 @@ def test_the_declared_fit_prints_licensed_limits(row: VerdictEvidence) -> None:
         bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0, level=LEVEL)
         if bounds.limit_refusal is not None:
             continue
-        assert bounds.limit_reading is not None and bounds.limit_reading.licensed, (
-            scenario,
-            label,
-        )
-        assert bounds.limit_reading.sentence == row.sentence
+        reading = bounds.limit_reading
+        assert reading is not None, (scenario, label)
+        if scenario not in law.SUPPORTED:
+            # The row covers the fit, and the estimate's own label withholds the license (X331).
+            assert result[name].support.label == "experimental"
+            assert not reading.licensed and reading.causes is not None
+            assert reading.causes.estimate and not reading.causes.configuration
+            assert reading.causes.width is None
+            continue
+        assert reading.licensed, (scenario, label)
+        assert reading.sentence == row.sentence
+
+
+def test_only_the_optimal_rows_limits_wait_on_the_estimates_label() -> None:
+    # A cell added to the exception above would hide a lost license of another row.
+    withheld = {row.rule for row in _rows() for s, _ in _cells(row) if s not in law.SUPPORTED}
+    assert withheld == {"learned_rule+optimal_rule"}
 
 
 def test_every_binary_outcome_row_has_an_event_floor() -> None:
