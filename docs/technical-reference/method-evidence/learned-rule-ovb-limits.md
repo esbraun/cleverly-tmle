@@ -1,5 +1,16 @@
 # Learned-rule omitted-variable bound limits
 
+**Recorded before** #1310 (X326), which changed the confidence limits of the bound of a binary mean. The
+committed run read them on the logit scale at the moved end of the bound; the shipped rule moves the
+estimate and the bias term each on its own scale
+([small-sample scale](../inference.md#small-sample-scale)). A refit of 1,000 committed draws of each
+cell with such a limit moves its two-sided coverage by -0.004 to +0.008, and the 99% interval of every
+gated cell stays inside its band, so the result stands. The [paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x326_moved_mean_limits/paired-learned-rule-families.csv)
+give each cell with its gains, losses and gate. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 The study measures the one-sided confidence limits of the omitted-variable bound of a learned-rule
 value, of its strata, levels and contrasts, and of the value of the optimal rule.
 [The bound of a learned-rule value](../validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
@@ -11,8 +22,8 @@ Each row reads
 one end of one bound as an estimate of its per-draw target, with the standard error of that end's
 own curve, as [omitted-variable bound limit coverage](ovb-limit-coverage.md) does. Its interval is
 the one the package reports: both one-sided limits about the end at that standard error under the
-estimate's interval rule (range logit for a bounded mean, the skew-widened $t$ for S4's
-continuous outcome, identity for the S6 contrasts). A limit read on a scale other than the
+estimate's interval rule (in the recorded run, range logit at the end for a bounded mean, the
+skew-widened $t$ for S4's continuous outcome, identity for the S6 contrasts). A limit read on a scale other than the
 point scale is clamped at its point end $\psi \pm S\,\widehat{\max}$, which only moves a limit
 outward. The harness reads which limits moved from `SensitivityBounds.limit_clamped`, and
 each row publishes its clamp rate. The limit read this way must reproduce the reported one-sided
@@ -33,7 +44,7 @@ model's ATE and ATTE, not a regime value.
 | --- | --- |
 | n | 2,000 in every cell |
 | strengths | calibration: $c_Y = 0.3$, $c_D = 0.2$, $\rho = 1$, so $S = \lvert\rho\rvert\sqrt{c_Y c_D/(1 - c_D)} = 0.274$; necessity: $c_Y = c_D = 0.5$, $\rho = 1$, $S = 0.707$ |
-| level | `omitted_variable_bounds(..., level=0.975)`: each one-sided limit is one end of the two-sided 95% interval a row writes. Every verdict was read at this level; a licence at the default `level=0.95` rests on the same center, standard error and interval rule |
+| level | `omitted_variable_bounds(..., level=0.975)`: each one-sided limit is one end of the two-sided 95% interval a row writes. Every verdict was read at this level. [Another study](ovb-limit-default-level.md) measured the default `level=0.95` |
 | outcome and treatment learners | each reused law module's declared learners: logistic regressions on the pairwise products of the covariates and the treatment, correct models of their laws |
 | truth | per draw: refit every fold rule with the package's `fit_on_rows` on the fit's training rows, require the stored fold rule on every row, and integrate $\theta_n$, $\sigma_0$ and each fold rule's representer norm on the law module's own trapezoid grid |
 | policy | `gated` for S1 to S7; S8 to S10 report |
@@ -104,7 +115,7 @@ computation and stops the run.
 
 | family | rows | rule |
 | --- | --- | --- |
-| `interval_calibration` | each gated end, and its `inflated_se_control` (the SE times 1.5, with the reported interval rule at that SE) | a positive passes when the 99% bootstrap interval of its SE ratio lies in [0.93, 1.07], the 99% Clopper-Pearson interval of its coverage in [0.92, 0.98], and the 99% Student interval of its standardized bias in $\pm 0.25$ empirical SDs; the control passes when its SE-ratio interval lies above the band. Each positive also publishes its clamp rate and the one-sided coverage of its reported limit against the same target |
+| `interval_calibration` | each gated end, and its `inflated_se_control` (the SE times 1.5, with the interval rule of the recorded run at that SE) | a positive passes when the 99% bootstrap interval of its SE ratio lies in [0.93, 1.07], the 99% Clopper-Pearson interval of its coverage in [0.92, 0.98], and the 99% Student interval of its standardized bias in $\pm 0.25$ empirical SDs; the control passes when its SE-ratio interval lies above the band. Each positive also publishes its clamp rate and the one-sided coverage of its reported limit against the same target |
 | `rule_bound_necessity` | the 5 controls below, paired with their positive ends on 15 (end, parameter) pairs, at the necessity strengths | the positive's bias is equivalent, the control's is discriminated, and the least displacement over the 15 pairs is at least 0.25 positive-arm SDs |
 | `reporting_necessity` | `upper_scale` at S9 | diagnostic, its displacement published |
 | `exact_endpoint_coverage` | all 32 ends | diagnostic: the one-sided coverage of the exact endpoint $\theta_n \pm S\sigma_0\nu_n$ (and $\theta_s + S\sigma_0\nu_{\sup}$ on an optimal upper side) at level 0.975 |
@@ -327,17 +338,24 @@ The registry gains one `ovb_limit` row for each feature rule a gated cell reads:
 `learned_rule+split_mean` (S3), `learned_rule+stratum+fold_evaluated_strata` and
 `learned_rule+fold_evaluated_strata` (S4), `intermediate+learned_rule` (S5),
 `learned_rule+rule_contrast` (S6's two contrasts) and `learned_rule+optimal_rule` (S7, with the
-treatment mechanism known). Each row keys what its cells ran: TMLE at $n \ge 2000$ on two arms,
+treatment mechanism known).
+
+Each row keys what its cells ran: TMLE at $n \ge 2000$ on two arms,
 the cell's estimand names, outcome and treatment learners and fold count, the plug-in rule, the
 intermediate's learner at S5 and none elsewhere, unweighted rows, pooled targeting,
 influence-curve inference and the cell's covariates per row. A binary outcome also needs at
 least 390 outcomes of each kind in each arm, or 420 at S5. The bias multiplier
 $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed the cells' 0.274 (cf_y 0.3, cf_d 0.2, rho 1).
+Each cell read its limits at one-sided 97.5%, and its gate judged the two limits of an end together.
+The package default is a one-sided 95% limit, which no gated cell measured. [Omitted-variable bound
+limits at the default level](ovb-limit-default-level.md) measured both levels one side at a time, and
+the rows cover both.
 
-A weaker confounder is licensed too, but only two strengths carry evidence. The cells measured
-0.274, and at zero strength the limits equal the estimate's own interval at the matching level
+A weaker confounder is licensed too, but only some strengths carry evidence. The cells measured
+0.274, and the study at the default level also measured 0.030. At zero strength the limits equal the
+estimate's own interval at the matching level
 (checked exactly in `tests/unit/test_learned_rule_bound_limits.py`), which the estimate cap
-licenses only when it reads `supported`. Strengths in between rest on the pointwise theory,
+licenses only when it reads `supported`. Other strengths up to 0.274 rest on the pointwise theory,
 whose Theorem 4 holds at every fixed strength, and were not measured. Coverage need not be
 monotone in the strength. The confidence-limit robustness value is read at its own strength,
 $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, so it can print descriptive beside licensed
@@ -361,10 +379,12 @@ therefore licenses limits where the package reports them, at that refusal rate.
 
 The exact endpoint of a learned-rule end lies inward of its target, since $\nu_n \le \bar\nu_n$,
 so most `exact_endpoint_coverage` rows read about 0.97 to 0.99. Two rows read below 0.96 at their
-99% lower bound: S7's upper end (0.961) and S10's lower end (0.964). On both the exact endpoint is
-the declared target, and the shortfall below 0.975 is an inward second-order bias plus the
-range-logit interval's narrowing on that side, with no sign of a defect. At S7 the committed
-draws split the bias, and it is mostly the regret $\theta_s - \theta_n$. At S10 it is 0.17 SD,
+99% lower bound: S7's upper end (0.961) and S10's lower end (0.964).
+
+On both the exact endpoint is the declared target, and the shortfall below 0.975 has two parts. The recorded run read the logit
+scale at the moved end, which narrowed the limit on that side: a defect that X326 repaired. The
+rest is an inward second-order bias. At S7 the committed draws split it, and it is mostly the
+regret $\theta_s - \theta_n$. At S10 it is 0.17 SD,
 which matches the in-sample fit's published optimism, and the committed columns do not split it
 into point and scale.
 

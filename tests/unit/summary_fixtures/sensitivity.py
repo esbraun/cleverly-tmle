@@ -234,6 +234,15 @@ def _missing_wide() -> Any:
 
 
 @functools.cache
+def _missing_studied() -> Any:
+    """The declared fit of a cell that the bound's limits are licensed on."""
+    from tests.studies import ovb_limit_coverage as study
+
+    frame, _ = study.draw_scenario("O1", study.PRIMARY_N, 3)
+    return study.parameter_result("O1", study.fit("O1", frame), "ate")[0]
+
+
+@functools.cache
 def _missing_regime() -> Any:
     """A regime mean with missing outcomes, whose tilt keeps the diagnostic off MAR."""
     import numpy as np
@@ -305,6 +314,18 @@ FIXTURES = {
     # joint_strength, limits_descriptive: a weight that also reads the response model.
     "bounds_missing": Case(
         lambda: _missing().sensitivity.omitted_confounding(cf_y=0.05, cf_d=0.05),
+        names=NAMES,
+        fidelity=read.bounds,
+    ),
+    # limits_descriptive_strength: a studied fit, with a confounder stronger than the study's.
+    "bounds_strong": Case(
+        lambda: _missing_studied().sensitivity.omitted_confounding("ate", cf_y=0.5, cf_d=0.5),
+        names=NAMES,
+        fidelity=read.bounds,
+    ),
+    # limits_descriptive_width: an outcome model past the width limit.
+    "bounds_wide": Case(
+        lambda: _missing_wide().sensitivity.omitted_confounding("ate", cf_y=0.03, cf_d=0.03),
         names=NAMES,
         fidelity=read.bounds,
     ),

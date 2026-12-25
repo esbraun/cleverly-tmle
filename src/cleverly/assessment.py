@@ -32,6 +32,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         SimulatedConfoundingResult,
     )
     from .sensitivity.missingness import TippingClaim
+    from .validation._interpretation import LimitCauses
 
 from ._assessment_cache import (
     _EVICTION_RULE,
@@ -5795,6 +5796,16 @@ def _omitted_item(
     )
 
 
+def _limit_reason(causes: LimitCauses | None, instrument: str, level: float) -> str:
+    """Why a sensitivity limit is descriptive, as one clause that names every cause."""
+    from .validation._interpretation import limit_cause_clauses
+
+    clauses = [] if causes is None else limit_cause_clauses(causes, instrument, level)
+    if causes is None or causes.configuration or not clauses:
+        clauses.insert(0, "no coverage evidence covers this configuration")
+    return "; ".join(clauses)
+
+
 def _robustness_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
@@ -5820,11 +5831,14 @@ def _robustness_item(
     limit_detail = (
         f"unavailable: {_UNREACHABLE_RV}" if limit_value is None else f"{limit_value:.4g}"
     )
-    return AssessmentItem(
-        "robustness_value",
-        AssessmentStatus.COMPLETED,
-        f"{point}; {spread_name('confidence-limit value', status)} {limit_detail}",
-    )
+    noun = spread_name("confidence-limit value", status)
+    detail = f"{point}; {noun} {limit_detail}"
+    if report.get("limit_licensed") is False:
+        detail += (
+            f"; the {noun} is descriptive: "
+            f"{_limit_reason(report.causes, 'ovb_limit', report.level)}"
+        )
+    return AssessmentItem("robustness_value", AssessmentStatus.COMPLETED, detail)
 
 
 def _elements_item(
@@ -5989,7 +6003,9 @@ def _evalue_item(
     if getattr(report, "bias_factor", "single") == "per_arm_product":
         detail += "; a bounding factor per arm, so both E-values invert sqrt(RR)"
     if getattr(report, "limit_descriptive", False):
-        detail += "; the limit is descriptive: no coverage evidence covers this configuration"
+        reading = report.limit_reading
+        reason = _limit_reason(reading.causes, "evalue_limit", report.level)
+        detail += f"; the limit is descriptive: {reason}"
     truncated = getattr(report, "truncated_bound", None)
     if truncated is not None:
         # The reported lower bound is the boundary of the parameter space, not a converted
@@ -6064,7 +6080,7 @@ def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
         )
         return f"; {follows} descriptive: no coverage evidence covers this configuration"
     from ._summary import distinct_texts
-    from .validation._interpretation import TILT_WIDTH_CLAUSES, level_texts
+    from .validation._interpretation import TILT_NARROW, WIDTH_CLAUSES, level_texts
 
     studied, causes = claim.studied, claim.causes
     gammas = studied.gammas or ()
@@ -6078,7 +6094,7 @@ def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
             f"{level_texts([claim.level], beside=levels)}"
         )
     if causes.width is not None:
-        reasons.append(TILT_WIDTH_CLAUSES[causes.width])
+        reasons.append(WIDTH_CLAUSES[causes.width].format(narrow=TILT_NARROW))
     if causes.outside:
         reasons.append(f"it covers no gamma outside {texts[gammas[0]]} to {texts[gammas[-1]]}")
     if causes.between:

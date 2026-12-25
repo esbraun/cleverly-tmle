@@ -36,6 +36,7 @@ from cleverly.validation import refute
 from cleverly.validation._interpretation import (
     DESCRIPTIVE_SENTENCE,
     CalibrationScope,
+    StudyCells,
     VerdictEvidence,
     continuous_survival_configuration,
 )
@@ -612,7 +613,7 @@ def _placebo_row(fit: Any, share: tuple[float, float]) -> VerdictEvidence:
             event_share_range=share,
         ),
         "a licensed sentence",
-        study=("study", "s1", "p1"),
+        studies=(StudyCells("study", ("s1", "p1")),),
     )
 
 

@@ -49,6 +49,8 @@ T4_CODES = {
     "limits_withheld",
     "limits_descriptive",
     "limits_descriptive_level",
+    "limits_descriptive_strength",
+    "limits_descriptive_width",
     "tilt_descriptive_gamma",
     "tilt_descriptive_between",
     "tilt_descriptive_width",
@@ -404,7 +406,7 @@ def test_the_tilt_names_every_cause_of_a_descriptive_interval(
     names = ", ".join(tilt.estimands)
     expected = {
         LEVEL: TEXTS[LEVEL].format(
-            what=f"interval off a gamma of zero for {names}", level="80%", measured="95%"
+            what=f"interval off a gamma of zero for {names}", level="80%", measured="95% intervals"
         ),
         **{
             code: TEXTS[code].format(names=names, gammas=f"{gamma:g}", measured="-1, 1, 2")
@@ -420,13 +422,15 @@ def test_a_wide_outcome_model_is_named_once_for_the_whole_tilt() -> None:
 
     from cleverly import plotting
     from cleverly.sensitivity.missingness import missingness_tilt
-    from cleverly.validation._interpretation import TILT_WIDTH_CLAUSES
+    from cleverly.validation._interpretation import TILT_NARROW, WIDTH_CLAUSES
     from tests.unit.summary_fixtures.sensitivity import _missing_wide
 
     tilt = built("tilt_wide")
     assert tilt.descriptive == (("ate", 0.5), ("ate", 1.0))
     warned = [item for item in tilt.summary().notes if item.kind == "warning"]
-    text = TEXTS["tilt_descriptive_width"].format(names="ate", cause=TILT_WIDTH_CLAUSES["wide"])
+    text = TEXTS["tilt_descriptive_width"].format(
+        names="ate", cause=WIDTH_CLAUSES["wide"].format(narrow=TILT_NARROW)
+    )
     assert [(item.code, item.text) for item in warned] == [("tilt_descriptive_width", text)]
     full = " ".join(tilt.summary(detail="full").as_text().split())
     assert "Evidence for the interval of ate at gamma 0.5, 1: The outcome model has too" in full

@@ -67,14 +67,20 @@ Every primary test and every property cell passed. The registry gains two `evalu
 
 | rule | covered configuration |
 | --- | --- |
-| `stratum` | `rr[V=0]`, `rr[V=1]` or `rr[V=2]`, in-sample TMLE, logistic learners with `C = 1e6`, binary outcome, unweighted rows, two arms, a smallest event count of 200 |
+| `stratum` | `rr[V=0]` or `rr[V=1]`, in-sample TMLE, logistic learners with `C = 1e6`, binary outcome, unweighted rows, two arms, a smallest event count of 200 |
 | `time_to_event` | the ratio of two static regimen risks of an in-sample hazard LTMLE at the last of five nodes, with one treatment held from baseline, iterative targeting, a hazard per node, estimated censoring, no `isotonic=`, no `node_bounds=` narrower than 0 to 1, the default `alpha=`, targeting no looser than the default, unweighted rows, two arms, a smallest event count of 100. The cell ran unpenalized logistic hazards |
 
-Both rows also require influence-curve inference, no declared mechanism, $n \ge 2000$, and at most
-0.001 adjustment columns per row. On the E3 draw recorded in `cells.csv`, the weights in
-`rr[V=2]` concentrate on too few effective rows in one arm. Its inference status is
-`sparse_arm_plugin`, so its E-value limit stays descriptive. Coverage across the full set
-of draws does not establish coverage conditional on sparse arms.
+Both rows also require influence-curve inference, no declared mechanism, $n \ge 2000$, at most
+0.001 adjustment columns per row, and the two-sided 95% interval that the cells read. An in-sample
+outcome model past its
+[width limit](../inference.md#width-of-an-in-sample-outcome-model) withdraws the
+license.
+
+The `stratum` row does not cite the passing `rr[V=2]` cells. In that stratum the weights concentrate
+on too few effective rows in one arm. The arm-count floor came after this run and marks the
+estimate's interval experimental on nearly every draw (`sparse_arm_plugin`), so its E-value limit
+stays descriptive. `tests/unit/test_sensitivity_limit_coverage_registry.py` checks a fresh draw. Coverage
+across the full set of draws does not establish coverage conditional on sparse arms.
 
 ## Measured values
 

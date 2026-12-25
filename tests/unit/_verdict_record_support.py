@@ -35,6 +35,7 @@ from tests.studies import learner_assessment_reassignment as reassignment_study
 from tests.studies import marginal_bound_coverage as marginal_study
 from tests.studies import missingness_tilt_inference as tilt_study
 from tests.studies import ovb_limit_coverage as ovb_study
+from tests.studies import ovb_limit_default_level as level_study
 from tests.studies import refuter_calibration_band as band_study
 from tests.studies import refuter_calibration_continuous_survival as survival_study
 from tests.studies import refuter_calibration_longitudinal as panel_study
@@ -101,6 +102,13 @@ def _reassigned(cell: str) -> Any:
     return reassignment_study.fit(arm.law, arm.pipeline, frame, 7)
 
 
+def _measured_by(slug: str, cell: str) -> str:
+    """The study whose fit a cell runs: the default-level study imports those of two others."""
+    if slug != level_study.STUDY.slug:
+        return slug
+    return (learned_study if cell in level_study.RULE_CELLS else ovb_study).STUDY.slug
+
+
 #: The study's own fit of one cell, by the study's slug.
 FITS: Final[Mapping[str, Callable[[str], Any]]] = {
     point_study.STUDY.slug: _point,
@@ -130,6 +138,7 @@ def read(slug: str, cell: str, label: str | None = None) -> tuple[Any, str]:
     ``label`` is the study's own name of a parameter: ``"ate"`` or ``"cde_z0"`` in the
     omitted-variable study, an estimand alias in the tilt study.
     """
+    slug = _measured_by(slug, cell)
     # One continuous-time fit reports every estimand of its study.
     result = fitted(slug, "size" if slug == survival_study.STUDY.slug else cell)
     if slug == ovb_study.STUDY.slug:

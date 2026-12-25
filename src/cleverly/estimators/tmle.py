@@ -1207,16 +1207,18 @@ def _default_treatment_kind(policies: Sequence[object]) -> Literal["discrete", "
 #: The alternative of :func:`fold_evaluated_cluster_refusal`.
 _CLUSTER_FOLD_ALTERNATIVE: Final[str] = (
     "Use the default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). "
-    "It estimates the same effect from all folds at once, avoids this bias, and its interval "
-    "still accounts for the clustering."
+    "It estimates the same effect from all folds at once, avoids this amplification, and its "
+    "interval still accounts for the clustering."
 )
 
 
-def _mass_text(value: float, rows: bool) -> str:
-    """A per-cluster mass for a refusal: a row count, or a weight to three significant digits."""
+def _mass_text(value: float, rows: bool, precision: int = 3) -> str:
+    """Format a cluster row count or round a mass to the requested significant digits."""
     if rows:
         return str(round(value))
-    return np.format_float_positional(value, precision=3, unique=False, fractional=False, trim="-")
+    return np.format_float_positional(
+        value, precision=precision, unique=False, fractional=False, trim="-"
+    )
 
 
 def fold_evaluated_cluster_refusal(
@@ -1225,42 +1227,41 @@ def fold_evaluated_cluster_refusal(
     estimands: Sequence[str],
     reference: float,
 ) -> CapabilityError | None:
-    r"""The refusal of a fold-evaluated clustered fit whose fold denominators are random.
+    r"""The refusal of a fold-evaluated clustered fit with unequal cluster masses.
 
     ``cv_evaluation=True`` averages the validation-fold estimates with equal weight
     :math:`1/V`. Each fold estimate is a ratio :math:`A_v/M_v` of two sums over the fold's
     clusters: the targeted contribution and the estimand's denominator mass. The mass is the
     total weight for the arm means, the ATE and every other admitted stem; the mass of each
-    non-reference arm for ``att``; and the reference arm's mass for ``atc``. When that mass
-    differs across the clusters with positive total weight, :math:`M_v` is random and each
-    fold estimate carries a ratio bias of order :math:`1/J_v`, so the equal average carries
-    about :math:`V` times the bias of the pooled ratio. Relative to the standard error that
-    shrinks only as :math:`V/\sqrt{J}`. The bias vanishes to first order when the cluster
-    effect is unrelated to the mass, which few clusters per fold cannot confirm. The only
-    fold aggregation without it is the ratio of the pooled sums, the stacked report, which
-    estimates the same parameter. So the fit refuses and redirects there, before any learner,
-    for the first requested estimand in report order whose mass differs.
+    non-reference arm for ``att``; and the reference arm's mass for ``atc``. Arm mass sums
+    observation weights times the observed arm indicator under ``arm_mean`` or the declared
+    arm probability under ``known_score``. A declaration alone keeps the indicator.
+
+    With iid clusters and random folds of about :math:`J/V` clusters each, a nonzero
+    leading ratio bias of order :math:`1/J` in the pooled estimate can be amplified by
+    about :math:`V` in the equal average. Unequal cluster masses alone imply neither
+    unequal fold totals nor nonzero bias. The guard checks the masses of clusters with
+    positive total weight before any learner. It redirects the first failing target in
+    report order to the stacked estimate of the same parameter.
 
     Weighted masses print on the scale of the weights as supplied (``data.weight_spec.scale``
     times the stored mean-one weights).
 
-    A learned-rule fit is not refused, although every fold estimate it reports carries the
-    same ratio term at unequal masses: the learned-rule value averages the values of ``V``
-    different fold rules with equal weight, and the pooled ratio would weight those rules by
-    fold mass, a different target, so no fold aggregation avoids the term. The known-regime
+    A learned-rule fit is exempt. Pooling would weight its different rules by fold
+    mass and could change the target, which weights the rules equally. The known-regime
     value (``ey_known_regime``) is reported on the same folds so that the contrast
     (``ate_learned_rule``) differences two estimates of one fold set. All three stay
     experimental at unequal sizes (the ``unequal_clusters`` support qualifier), and a regime
     fit without ``learned_rule=`` and with ``cv_evaluation=False`` estimates the known-regime
-    value without the term. An unclustered fit keeps the equal average, whose ratio term is
-    :math:`O(V/\sqrt{n})` over :math:`n/V` independent rows per fold.
+    value using a pooled ratio. An unclustered fit keeps the equal average.
 
     Parameters
     ----------
     data : CausalData
         The prepared data.
     estimator : TMLE
-        The estimator, read for ``cv_evaluation``, ``cross_fit`` and ``learned_rule``.
+        The estimator, read for ``cv_evaluation``, ``cross_fit``, ``learned_rule`` and
+        ``conditional_form``.
     estimands : sequence of str
         The resolved target names, in report order.
     reference : float
@@ -1281,8 +1282,7 @@ def fold_evaluated_cluster_refusal(
     weighted = data.is_weighted
     total = np.asarray(data.weights, dtype=float) if weighted else np.ones(data.n)
     binary = data.n_arms == 2 and reference == data.arm_codes[0]
-    treatment = np.asarray(data.treatment)
-    triggered: list[tuple[str, float | None, tuple[float, float, int]]] = []
+    triggered: list[tuple[str, float | None, tuple[float, float, int], bool]] = []
     for name in estimands:
         stem = parameter_stem(name)
         arms: list[float | None]
@@ -1292,30 +1292,32 @@ def fold_evaluated_cluster_refusal(
             arms = [reference]
         else:
             arms = [None]
+        known = estimator._known_score(data, stem)
         for arm in arms:
-            mass = total if arm is None else total * (treatment == arm)
+            mass = total if arm is None else conditional_mass(data, arm, known_score=known)
             spread = unequal_positive_cluster_mass(data.cluster, mass, total)
             if spread is not None:
-                triggered.append((stem, arm, spread))
+                triggered.append((stem, arm, spread, known is not None))
     if not triggered:
         return None
-    stem, arm, spread = triggered[0]
+    stem, arm, spread, declared = triggered[0]
     # The stored weights average one; the message speaks in the weights the user supplied.
     scale = float(data.weight_spec.scale) if weighted else 1.0
-    low, high, clusters = (
-        _mass_text(spread[0] * scale, not weighted),
-        _mass_text(spread[1] * scale, not weighted),
-        spread[2],
-    )
+    minimum, maximum, clusters = spread
+    for precision in range(3, 18):
+        low = _mass_text(minimum * scale, not weighted and not declared, precision)
+        high = _mass_text(maximum * scale, not weighted and not declared, precision)
+        if low != high:
+            break
     span = f"from {low} to {high}"
     if arm is None:
         target = ""
         if weighted:
             differs = f"their total weight differs ({span} across {clusters} clusters)"
-            kind, larger = "clusters of different total weight", "heavier clusters"
+            quantity = "total cluster weight"
         else:
             differs = f"their sizes differ ({span} rows across {clusters} clusters)"
-            kind, larger = "clusters of different sizes", "bigger clusters"
+            quantity = "cluster size"
     else:
         rows = (
             ("treated rows" if stem == "att" else "control rows")
@@ -1326,14 +1328,24 @@ def fold_evaluated_cluster_refusal(
         if stem == "att" and not binary:
             label, versus = data.arm_label(arm), data.arm_label(reference)
             target = f" for {parameter_name(stem, arm=label, versus=versus)}"
-        noun = f"total weight of {rows}" if weighted else f"number of {rows}"
-        differs = f"the {noun} per cluster differs ({span} across {clusters} clusters)"
-        kind = f"clusters that differ in their {noun}"
-        larger = (
-            f"clusters with more {rows}" if not weighted else f"clusters with more weight in {rows}"
-        )
+        if declared:
+            probabilities = (
+                ("treatment probabilities" if stem == "att" else "control probabilities")
+                if binary
+                else f"probabilities of arm {data.arm_label(arm)}"
+            )
+            noun = "weighted sum" if weighted else "sum"
+            differs = (
+                f"the {noun} of the declared {probabilities} per cluster differs "
+                f"({span} across {clusters} clusters)"
+            )
+            quantity = "this sum"
+        else:
+            noun = f"total weight of {rows}" if weighted else f"number of {rows}"
+            differs = f"the {noun} per cluster differs ({span} across {clusters} clusters)"
+            quantity = f"the {noun} per cluster"
     alternative = _CLUSTER_FOLD_ALTERNATIVE
-    if unequal_positive_cluster_mass(data.cluster, total, total) is None:
+    if not declared and unequal_positive_cluster_mass(data.cluster, total, total) is None:
         # Only att or atc triggered: name every one of them, so the hint does not lead to a
         # second refusal.
         stems = " and ".join(dict.fromkeys(item[0] for item in triggered))
@@ -1346,8 +1358,8 @@ def fold_evaluated_cluster_refusal(
         Refusal(
             RefusalReason.API_REDIRECTION,
             f"cv_evaluation=True cannot be used with these clusters{target}: {differs}. "
-            f"With {kind}, giving every fold the same weight can bias the estimate, and the "
-            f"bias is largest when {larger} have different outcomes.",
+            "Equal fold weights can amplify ratio bias when the mean or effect varies "
+            f"with {quantity}.",
             alternative=alternative,
         )
     )
@@ -1557,10 +1569,13 @@ class TMLE:
         With ``id=`` and no learned rule, a request refuses before any learner when the
         clusters differ in a requested estimand's denominator mass: total weight (row count
         when unweighted) for the means and the ATE, the treated arm's mass for ``att`` and
-        the reference arm's for ``atc``. Each fold estimate is then a ratio of sums over
-        a few clusters, and the equal average carries a ratio bias; the stacked report
-        estimates the same parameter without it (:func:`fold_evaluated_cluster_refusal`).
-        ``estimands="all"`` drops such an ``att`` or ``atc`` instead.
+        the reference arm's for ``atc``. Arm mass counts observed assignments under
+        ``arm_mean`` and sums declared probabilities under ``known_score``, in both cases
+        applying observation weights. Equal fold weights can amplify ratio bias
+        when the mean or effect varies with cluster mass. The stacked report avoids
+        this amplification (:func:`fold_evaluated_cluster_refusal`).
+        ``estimands="all"`` drops such an ``att`` or ``atc`` unless this would leave
+        ``known_score`` without a conditional target, in which case the fit refuses.
 
         When this setting is true, ``result.cv_targeting`` holds the fold-evaluated
         report and the whole-sample plug-in at the same fold-reweighted fluctuation.
@@ -4700,18 +4715,28 @@ class TMLE:
         self._refuse_known_score(data, estimands)
         reference = self._reference_arm(data)
         if self.cv_evaluation and data.cluster is not None:
+            first_refusal = None
             if self.estimands == "all":
                 # An ``all`` request drops what this fit cannot report, as it drops
                 # ``ey_obs``, ``par`` and ``paf`` above; a default or explicit request refuses.
-                estimands = tuple(
-                    name
-                    for name in estimands
-                    if parameter_stem(name) not in {"att", "atc"}
-                    or fold_evaluated_cluster_refusal(data, self, (name,), reference) is None
-                )
+                kept = []
+                for name in estimands:
+                    if parameter_stem(name) in {"att", "atc"}:
+                        error = fold_evaluated_cluster_refusal(data, self, (name,), reference)
+                        if error is not None:
+                            first_refusal = first_refusal or error
+                            continue
+                    kept.append(name)
+                estimands = tuple(kept)
             refusal = fold_evaluated_cluster_refusal(data, self, estimands, reference)
             if refusal is not None:
                 raise refusal
+            if (
+                first_refusal is not None
+                and self._conditional_form() == "known_score"
+                and not any(parameter_stem(name) in {"att", "atc"} for name in estimands)
+            ):
+                raise first_refusal
         return Preflight(estimands, resolved.conditions)
 
     def _refuse_vector_compositions(self, data: CausalData) -> None:
@@ -12170,7 +12195,7 @@ def _average_over_folds(
     (:func:`~cleverly.inference.cluster.fold_cluster_terms`), so the joint covariance and a
     contrast read the same mass.
 
-    A clustered fit without a learned rule whose fold denominators are random never reaches
+    A clustered fit without a learned rule with unequal cluster masses never reaches
     this average: its request refuses first (:func:`fold_evaluated_cluster_refusal`). The
     ``cv_targeting`` diagnostic of a fold-targeted fit with ``cv_evaluation=False`` still
     averages here.

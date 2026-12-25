@@ -39,6 +39,7 @@ from cleverly._support import (
 from cleverly._support_rows import LONGITUDINAL_ROWS, STUDIED_PLANS
 from cleverly.longitudinal._target_descriptors import plan_descriptors
 from tests import end_of_study_targets as end
+from tests import structural_targets as snmm
 from tests.documents import ROOT
 from tests.studies.evidence.registry import registered
 from tests.studies.support_cases import CASES, PLAN_CASES, resolved_plans
@@ -559,21 +560,6 @@ NAMED_PLANS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-#: The structural nested mean rows, whose means are linear in fitted blips. What a check of a
-#: coefficient says about such a mean is open, so nothing checks the target of their estimates.
-UNDECLARED = frozenset(
-    f"G42.{name}"
-    for name in (
-        "two_nodes",
-        "three_nodes",
-        "categorical",
-        "dose",
-        "weighted",
-        "clustered",
-        "repeated",
-    )
-)
-
 # The end-of-study rows add their tables to those of the curves.
 PRIMARIES |= end.PRIMARIES
 CELLS |= end.CELLS
@@ -685,8 +671,42 @@ def _studies() -> set[str]:
 
 
 @functools.cache
+def _structural_scores() -> dict[str, list[tuple[Target, TargetInterval, str, bool]]]:
+    return snmm.scored(ROWS, _artifact)
+
+
+def test_structural_study_plans_resolve_to_the_expected_codes_and_references() -> None:
+    snmm.check_resolution()
+
+
+def _check_structural_targets(row: SupportRow) -> None:
+    assert row.targets is not None
+    expected = {
+        MeasuredTarget(
+            target.statistic,
+            target.regimens,
+            (target.visit, target.visit),
+            (target.cause,),
+            interval,
+        )
+        for target, interval, _, _ in _structural_scores()[row.id]
+        if target.visit is not None
+    }
+    assert set(row.targets) == expected, ("structural targets", row.id)
+    assert len(row.targets) == len(expected)
+
+
+def test_structural_targets_match_the_gated_records_in_both_directions() -> None:
+    assert set(_structural_scores()) == {row for row in DECLARED if row.startswith("G42.")}
+    for row in _structural_scores():
+        _check_structural_targets(DECLARED[row])
+
+
+@functools.cache
 def _scored(row: str) -> list[tuple[Target, TargetInterval, str, bool]]:
     """Every check of a row: its target, its interval, its name and whether it passed."""
+    if row.startswith("G42."):
+        return _structural_scores()[row]
     found: list[tuple[Target, TargetInterval, str, bool]] = []
     primary: TargetInterval = "point" if row in POINT_ROWS else "wald"
     for slug, scenario in PRIMARIES.get(row, ()):
@@ -851,8 +871,7 @@ def test_a_red_check_supports_a_target_only_where_the_row_states_its_shortfall()
 
 def test_every_regimen_row_declares_its_targets_and_the_others_are_pinned() -> None:
     regimens = {row.id for row in LONGITUDINAL_ROWS if "regimens" in row.key.family}
-    assert regimens - set(DECLARED) == UNDECLARED
-    assert set(DECLARED) <= regimens
+    assert regimens == set(DECLARED)
     elsewhere = {row.id for row in registered_rows() if row.targets is not None} - set(DECLARED)
     assert elsewhere == set(POINT_SCORED)
 
@@ -882,6 +901,78 @@ def test_a_row_that_measured_a_class_of_plans_names_the_member_studied() -> None
     for name, phrases in NAMED_PLANS.items():
         stated = " ".join(ROWS[name].limits)
         assert [phrase for phrase in phrases if phrase not in stated] == [], name
+
+
+def test_structural_inventory_rejects_wrong_and_missing_targets() -> None:
+    def rejected(row: SupportRow, targets: tuple[MeasuredTarget, ...]) -> None:
+        with pytest.raises(AssertionError, match="structural targets"):
+            _check_structural_targets(replace(row, targets=targets))
+
+    three = DECLARED["G42.three_nodes"]
+    assert three.targets is not None
+    rejected(three, (*three.targets, MeasuredTarget("level", ("1",), (3, 3))))
+    rejected(three, tuple(t for t in three.targets if t.statistic != "level"))
+    rejected(three, tuple(t for t in three.targets if t.regimens[0] != ("1", "0", "1")))
+    for row_id, path in (
+        ("G42.categorical", ("2", "1")),
+        ("G42.dose", ("dose=0.5", "dose=0.25000000000000006")),
+    ):
+        row = DECLARED[row_id]
+        assert row.targets is not None
+        level = next(t for t in row.targets if t.statistic == "level")
+        for wrong in (
+            replace(level, regimens=(path,)),
+            replace(level, visits=(3, 3)),
+            replace(level, causes=(1,)),
+            replace(level, interval="point"),
+        ):
+            rejected(row, tuple(wrong if t == level else t for t in row.targets))
+
+
+def test_structural_inventory_rejects_a_five_fold_cell_on_the_repeated_row() -> None:
+    single, repeated = ROWS["G42.two_nodes"], ROWS["G42.repeated"]
+    cell = f"{snmm.REPEATED}:interval_calibration/s2_ate_r11_k5__correctly_specified"
+    changed = {
+        **ROWS,
+        single.id: replace(single, cells=tuple(c for c in single.cells if c != cell)),
+        repeated.id: replace(repeated, cells=(*repeated.cells, cell)),
+    }
+    with pytest.raises(AssertionError, match="calibration citations"):
+        snmm.scored(changed, _artifact)
+
+
+@pytest.mark.parametrize("substitute", ["spread0__contrast", "spread1__level_n"])
+def test_structural_inventory_rejects_width_and_diagnostic_citations(substitute: str) -> None:
+    row = ROWS["G42.clustered"]
+    cells = tuple(c.replace("spread1__contrast", substitute) for c in row.cells)
+    with pytest.raises(AssertionError, match="calibration citations"):
+        snmm.scored({**ROWS, row.id: replace(row, cells=cells)}, _artifact)
+
+
+@pytest.mark.parametrize(
+    ("column", "error"),
+    [
+        ("passed", "calibration failed"),
+        ("duplicate", "calibration multiplicity"),
+        ("truth", "s2_ate_r11_k5"),
+    ],
+)
+def test_structural_inventory_checks_each_record_even_when_targets_repeat(
+    column: str, error: str
+) -> None:
+    def mutated(slug: str, name: str) -> pd.DataFrame:
+        table = _artifact(slug, name)
+        if slug != snmm.REPEATED or name != "properties.csv":
+            return table
+        selected = table["cell"] == "s2_ate_r11_k5__correctly_specified"
+        if column == "duplicate":
+            return pd.concat([table, table[selected]], ignore_index=True)
+        changed = table.copy()
+        changed.loc[selected, column] = False if column == "passed" else 0.0
+        return changed
+
+    with pytest.raises(AssertionError, match=error):
+        snmm.scored(ROWS, mutated)
 
 
 def test_the_inventory_fails_on_a_declaration_no_check_scored() -> None:

@@ -154,6 +154,7 @@ def test_the_cited_cells_are_the_gated_arms() -> None:
 def test_rows_on_the_registered_scope_would_pass_containment(family: str) -> None:
     from cleverly.validation._interpretation import (
         CalibrationCell,
+        StudyCells,
         VerdictEvidence,
         check_scope_containment,
     )
@@ -170,7 +171,7 @@ def test_rows_on_the_registered_scope_would_pass_containment(family: str) -> Non
         theory="declared",
         scope=study.REGISTERED_SCOPE[family],
         sentence="declared",
-        study=("learner-assessment-reassignment", *cells),
+        studies=(StudyCells("learner-assessment-reassignment", tuple(cells)),),
         exact=False,
     )
     assert check_scope_containment(row, cells) == []
