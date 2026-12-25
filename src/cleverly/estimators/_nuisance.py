@@ -25,7 +25,8 @@ sensitivity analyses can re-truncate and re-target without refitting anything.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, cast
 
@@ -82,6 +83,7 @@ __all__ = [
     "InnerDesigns",
     "KnownPropensity",
     "NuisanceEstimates",
+    "PairFitError",
     "Propensity",
     "RepeatFit",
     "TiltedPropensity",
@@ -94,6 +96,8 @@ __all__ = [
     "fit_inner_designs",
     "fit_nuisances",
     "fit_on_rows",
+    "fit_pair_rules",
+    "pair_errors",
     "tilt_missingness",
 ]
 
@@ -4378,6 +4382,248 @@ def _check_companion(data: CausalData, companion: CausalData) -> None:
         )
 
 
+def _outcome_without_pairs(
+    learner: Learner,
+    data: CausalData,
+    scaled: FloatArray,
+    folds: Folds,
+    fold: int,
+    *,
+    task: Task,
+    design: Design,
+    queries: Mapping[str, Design] | Mapping[str, ArmQuery],
+    n_jobs: int,
+    constant_folds: list[int] | None,
+) -> tuple[dict[str, FloatArray], dict[str, np.ndarray]]:
+    """The outcome regressions fitted without ``fold`` and each later fold.
+
+    One model per later fold ``m``, trained on the rows outside both folds, evaluated at fold
+    ``m``'s rows and at ``fold``'s own.  :func:`fit_inner_designs` and
+    :func:`fit_pair_rules` both loop over it, so each pair of folds is fitted once.
+
+    Parameters
+    ----------
+    learner : Learner
+        The resolved outcome learner.
+    data : CausalData
+        The prepared data.
+    scaled : ndarray
+        The outcome on the fitted scale.
+    folds : Folds
+        The outer split.
+    fold : int
+        The first fold of every pair.
+    task : {"classification", "regression"}
+        The outcome learner's task.
+    design : Design
+        The observed treatment design a pooled regression trains on.
+    queries : mapping
+        What to predict, by name: a design of every row for a pooled regression, or an
+        :class:`ArmQuery` for each name with one regression per arm.
+    n_jobs : int
+        Parallel jobs of the fold loop.
+    constant_folds : list of int or None
+        As :func:`cross_fit_companion` takes it.
+
+    Returns
+    -------
+    tuple of dict
+        By name, the ``(n,)`` predictions, filled at the rows of the later folds, and the
+        ``(M, n_fold)`` predictions of the ``M`` later folds' models at ``fold``'s rows.
+    """
+    own = folds.test_index(fold)
+    mask = np.asarray(data.observed, dtype=bool) & (np.asarray(folds.assignment) != fold)
+    later = tuple(range(fold + 1, folds.n_folds))
+    by_arm = isinstance(next(iter(queries.values())), ArmQuery)
+    with kept_as(nuisance="outcome", role="outcome_learner"), held_out(fold, folds):
+        if by_arm:
+            arm_queries = cast("Mapping[str, ArmQuery]", queries)
+            predictions, at_own, _ = _fit_outcome_by_arm(
+                learner,
+                data,
+                scaled,
+                folds,
+                task=task,
+                queries=arm_queries,
+                fit_mask=mask,
+                companion_queries={
+                    name: replace(query, arm=query.arm[own])
+                    if isinstance(query.arm, np.ndarray)
+                    else query
+                    for name, query in arm_queries.items()
+                },
+                n_jobs=n_jobs,
+                left_out=fold,
+                only=later,
+                companion_rows=own,
+                constant_folds=constant_folds,
+            )
+        else:
+            row_queries = cast("Mapping[str, Design]", queries)
+            predictions, at_own, _ = cross_fit_companion(
+                learner,
+                design,
+                scaled,
+                data.weights,
+                folds,
+                task=task,
+                predict_designs=row_queries,
+                companion_designs={
+                    name: _design_rows(matrix, own) for name, matrix in row_queries.items()
+                },
+                fit_mask=mask,
+                groups=data.cluster,
+                clip=(0.0, 1.0),
+                n_jobs=n_jobs,
+                constant_folds=constant_folds,
+                only=later,
+                units=design_row_units(data),
+            )
+    return predictions, at_own
+
+
+class PairFitError(Exception):
+    """A rule that cannot be fitted without a pair of folds, with the pair and the cause.
+
+    The learned-rule fit catches it: the fit keeps its estimate and drops the covariance
+    between folds.
+    """
+
+
+@contextmanager
+def pair_errors(fold: int, others: Sequence[int]) -> Iterator[None]:
+    """Turn a data or capability error of a pair's fit into a :class:`PairFitError`.
+
+    Parameters
+    ----------
+    fold : int
+        The first fold of the pair, counted from 0.
+    others : sequence of int
+        The second fold, or the second folds of the pairs fitted together.
+
+    Yields
+    ------
+    None
+        Nothing.
+    """
+    try:
+        yield
+    except (DataError, CapabilityError) as error:
+        second = f"fold {others[0]}" if len(others) == 1 else f"one of folds {list(others)}"
+        raise PairFitError(f"without fold {fold} and {second}: {error}") from error
+
+
+def _check_pair_support(data: CausalData, folds: Folds) -> None:
+    """Refuse a pair of folds whose complement lacks an arm or an outcome class.
+
+    It reads the rows of positive weight and runs before any learner.
+    """
+    assignment = np.asarray(folds.assignment)
+    keep = np.asarray(data.weights, dtype=float) > 0.0
+    treatment = np.asarray(data.treatment, dtype=float)
+    support = [("treatment arm", treatment, tuple(data.arm_codes))]
+    if data.family == "binomial":
+        support.append(("outcome", np.asarray(data.outcome, dtype=float), (0.0, 1.0)))
+    for fold in range(folds.n_folds - 1):
+        for other in range(fold + 1, folds.n_folds):
+            rows = keep & (assignment != fold) & (assignment != other)
+            for what, values, needed in support:
+                missing = np.setdiff1d(needed, values[rows])
+                if missing.size:
+                    value = missing[0] if what == "outcome" else data.arm_label(missing[0])
+                    with pair_errors(fold, (other,)):
+                        raise DataError(f"the other folds hold no row with {what} {value}.")
+
+
+def fit_pair_rules(
+    data: CausalData,
+    folds: Folds,
+    scaler: OutcomeScaler,
+    *,
+    outcome_learner: Learner,
+    levels: Sequence[float | None] = (None,),
+    outcome_by_arm: bool = False,
+    n_jobs: int = 1,
+) -> dict[float | None, np.ndarray]:
+    r"""The plug-in rule fitted without each pair of folds, at the rows of the two folds.
+
+    The rule of the pair :math:`\{u, v\}` is :math:`\arg\max_a \bar Q_{uv}(a, w)`, with
+    :math:`\bar Q_{uv}` fitted on the rows outside both folds, a tie going to the lowest arm
+    code (:func:`plug_in_arm`).  One model serves both folds of the pair, so the cost is
+    ``V (V - 1) / 2`` more fits of the outcome learner.  With an intermediate the same models
+    give the rule at every level.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    folds : Folds
+        The outer split, of at least three folds.
+    scaler : OutcomeScaler
+        The fit's outcome scaler.
+    outcome_learner : Learner
+        The resolved outcome learner of the split.
+    levels : sequence of float or None
+        The intermediate levels, or ``(None,)`` without an intermediate.
+    outcome_by_arm : bool
+        Whether the outcome regression is fitted per arm.
+    n_jobs : int
+        Parallel jobs per fold loop.
+
+    Returns
+    -------
+    dict
+        By level, ``(n, V)`` ``int8`` arm indices: entry ``[i, u]`` of a row of fold ``v`` is
+        the rule fitted without ``u`` and ``v``.  The entries at ``u = v`` are ``-1``: that
+        rule is the fold's own.
+
+    Raises
+    ------
+    PairFitError
+        If the rows outside a pair lack an arm or an outcome class, which is checked before
+        any learner, or if a pair's fit raises a data or capability error.
+    """
+    if folds.n_folds < 3:
+        raise ValueError(f"a rule without two folds needs at least three; got {folds.n_folds}")
+    _check_pair_support(data, folds)
+    arms = data.arm_codes
+    names = {(arm, level): _rule_key(arm, level) for level in levels for arm in arms}
+    queries: Any = {
+        name: ArmQuery(arm, level)
+        if outcome_by_arm
+        else data.counterfactual_rows(arm, intermediate_value=level)
+        for (arm, level), name in names.items()
+    }
+    design = data.observed_rows(include_intermediate=data.has_intermediate)
+    scaled = scaler.scale(data.outcome)
+    binomial = data.family == "binomial"
+    held = [folds.test_index(fold) for fold in range(folds.n_folds)]
+    out = {level: np.full((data.n, folds.n_folds), -1, dtype=np.int8) for level in levels}
+    for fold in range(folds.n_folds - 1):
+        own = held[fold]
+        later = range(fold + 1, folds.n_folds)
+        with pair_errors(fold, later):
+            predictions, at_own = _outcome_without_pairs(
+                outcome_learner,
+                data,
+                scaled,
+                folds,
+                fold,
+                task="classification" if binomial else "regression",
+                design=design,
+                queries=queries,
+                n_jobs=n_jobs,
+                constant_folds=[] if binomial else None,
+            )
+        for position, other in enumerate(later):
+            rows = held[other]
+            for level, rules in out.items():
+                keys = [names[arm, level] for arm in arms]
+                rules[rows, fold] = plug_in_arm([predictions[key][rows] for key in keys])
+                rules[own, other] = plug_in_arm([at_own[key][position] for key in keys])
+    return out
+
+
 def fit_inner_designs(
     data: CausalData,
     nuisance: NuisanceEstimates,
@@ -4445,7 +4691,6 @@ def fit_inner_designs(
         designs[f"arm{arm}"] = data.counterfactual_rows(arm)
     scaled = nuisance.scaler.scale(data.outcome)
     assignment = np.asarray(folds.assignment)
-    observed = np.asarray(data.observed, dtype=bool)
     held = [folds.test_index(fold) for fold in range(folds.n_folds)]
 
     # A tilted mechanism is an estimate that read the declaration, and DRTMLE refuses it
@@ -4496,50 +4741,25 @@ def fit_inner_designs(
             for position, other in enumerate(later):
                 mechanism_slabs[fold][held[other]] = mechanism["g"][held[other]]
                 mechanism_slabs[other][own] = at_fold["g"][position]
-        if outcome_by_arm:
-            with kept_as(nuisance="outcome", role="outcome_learner"), held_out(fold, folds):
-                regression, at_own, _ = _fit_outcome_by_arm(
-                    outcome_learner,
-                    data,
-                    scaled,
-                    folds,
-                    task=nuisance.outcome_task,
-                    queries={
-                        "observed": ArmQuery(by_row),
-                        **{f"arm{arm}": ArmQuery(arm) for arm in arms},
-                    },
-                    fit_mask=observed & without,
-                    companion_queries={
-                        "observed": ArmQuery(by_row[own]),
-                        **{f"arm{arm}": ArmQuery(arm) for arm in arms},
-                    },
-                    n_jobs=n_jobs,
-                    left_out=fold,
-                    only=later,
-                    companion_rows=own,
-                    constant_folds=constant,
-                )
-        else:
-            with kept_as(nuisance="outcome", role="outcome_learner"), held_out(fold, folds):
-                regression, at_own, _ = cross_fit_companion(
-                    outcome_learner,
-                    outcome_design,
-                    scaled,
-                    data.weights,
-                    folds,
-                    task=nuisance.outcome_task,
-                    predict_designs=designs,
-                    companion_designs={
-                        name: _design_rows(matrix, own) for name, matrix in designs.items()
-                    },
-                    fit_mask=observed & without,
-                    groups=data.cluster,
-                    clip=(0.0, 1.0),
-                    n_jobs=n_jobs,
-                    constant_folds=constant,
-                    only=later,
-                    units=design_row_units(data),
-                )
+        regression, at_own = _outcome_without_pairs(
+            outcome_learner,
+            data,
+            scaled,
+            folds,
+            fold,
+            task=nuisance.outcome_task,
+            design=outcome_design,
+            queries=(
+                {
+                    "observed": ArmQuery(by_row),
+                    **{f"arm{arm}": ArmQuery(arm) for arm in arms},
+                }
+                if outcome_by_arm
+                else designs
+            ),
+            n_jobs=n_jobs,
+            constant_folds=constant,
+        )
         for position, other in enumerate(later):
             for name, values in regression.items():
                 outcome_slabs[fold][name][held[other]] = values[held[other]]

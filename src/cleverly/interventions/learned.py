@@ -52,12 +52,12 @@ import numpy as np
 
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..learners.crossfit import LEARNED_RULE_IN_SAMPLE
-from ._rule_learners import InnerFit, inner_seed, rule_learner_treat
+from ._rule_learners import InnerFit, inner_seed, rule_learner_pairs, rule_learner_treat
 from .base import RegimeSet
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..data.causal_data import CausalData
-    from ..estimators._nuisance import NuisanceEstimates
+    from ..estimators._nuisance import NuisanceEstimates, PairFitError
     from ..inference.influence import ParameterEstimate
     from ..learners.crossfit import Folds
 
@@ -88,6 +88,7 @@ __all__ = [
     "adjustment_columns",
     "check_ep_rule_sieve",
     "check_fold_rules",
+    "check_pair_rules",
     "ep_rule_condition",
     "fold_rules",
     "freeze_learned_rule",
@@ -100,6 +101,7 @@ __all__ = [
     "learned_rule_benchmark_refusal",
     "learned_rule_configuration_refusal",
     "learned_rule_estimands",
+    "learned_rule_pairs",
     "learned_rule_record",
     "learned_rule_retarget_refusal",
     "learned_rule_scheme_refusal",
@@ -110,11 +112,13 @@ __all__ = [
     "natural_course_intermediate_refusal",
     "natural_course_of",
     "optimal_rule_requested",
+    "pair_rules",
     "realized_arms",
     "refuse_learned_rule_composition",
     "reports_optimal_rule",
     "rule_inputs",
     "stacked_fold_estimates",
+    "whole_pair_rules",
 ]
 
 #: The loss of each rule learner, the ``loss=`` of :class:`LearnedRule`.
@@ -436,11 +440,18 @@ class LearnedRule:
         For ``loss="ep"``, the declared sieve (:class:`cleverly.bases.Sieve`), or ``None``
         for ``Sieve.default(modifiers)``, whose size is chosen by cross-validation.  Every
         other loss refuses it.
+    fold_covariance : bool
+        Whether a cross-fitted fit of at least three folds also learns the rule without each
+        pair of folds, ``V (V - 1) / 2`` more fits, and adds the covariance between folds to
+        the variance.  The rule of one fold is learned on the rows of every other fold, so
+        the folds are not independent, and where effects are small the variance without that
+        covariance is too small.  ``False`` skips the fits and leaves the covariance out.
 
     Raises
     ------
     DataError
-        If ``name`` is empty or ``loss`` is not one of the four.
+        If ``name`` is empty, ``loss`` is not one of the four, or ``fold_covariance`` is not
+        a boolean.
     CapabilityError
         If ``learner`` does not suit ``loss``: a learner for the plug-in rule, no learner
         for the blip or weighted classification, a classifier for the blip or the EP curve, a
@@ -479,12 +490,17 @@ class LearnedRule:
     learner: Any = field(default=None, kw_only=True)
     modifiers: Any = field(default=None, kw_only=True)
     sieve: Any = field(default=None, kw_only=True)
+    fold_covariance: bool = field(default=True, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
             raise DataError(f"LearnedRule name= must be a non-empty string; got {self.name!r}")
         if self.loss not in LOSSES:
             raise DataError(f"LearnedRule loss= must be one of {list(LOSSES)}; got {self.loss!r}")
+        if not isinstance(self.fold_covariance, bool):
+            raise DataError(
+                f"LearnedRule fold_covariance= must be True or False; got {self.fold_covariance!r}"
+            )
         refusal = _ep_declaration_refusal(self.loss, self.modifiers, self.sieve)
         if refusal is None:
             refusal = _learner_refusal(self.loss, self.learner)
@@ -683,6 +699,14 @@ class FrozenLearnedRule(LearnedRule):
         selected rows (:meth:`rows`), and the replays that ``refute``,
         ``simulated_confounding`` and ``benchmark`` build on the fit's own rows, in place,
         with perturbed values.
+    pair_rules : tuple of numpy.ndarray or None
+        The rules learned without each pair of folds, one ``(n, V)`` ``int8`` matrix per
+        split (:func:`pair_rules`), or ``None``.  A replay on the same folds reads the
+        covariance between folds from them.  :func:`freeze_learned_rule` sets them.  The
+        replays on perturbed values or on selected rows hold the rules fixed, so theirs is
+        ``None``.
+    pair_folds : tuple of Folds
+        The outer folds of each split of ``pair_rules``.  Empty without it.
     """
 
     treat: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int8), compare=False)
@@ -691,6 +715,8 @@ class FrozenLearnedRule(LearnedRule):
     fold_rules: tuple[np.ndarray, ...] | None = field(default=None, compare=False)
     folds: tuple[Folds, ...] = field(default=(), compare=False)
     source_fingerprint: str | None = field(default=None, compare=False)
+    pair_rules: tuple[np.ndarray, ...] | None = field(default=None, compare=False)
+    pair_folds: tuple[Folds, ...] = field(default=(), compare=False)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -700,6 +726,20 @@ class FrozenLearnedRule(LearnedRule):
         object.__setattr__(self, "treat", values.copy())
         object.__setattr__(self, "levels", tuple(self.levels))
         object.__setattr__(self, "folds", tuple(self.folds))
+        object.__setattr__(self, "pair_folds", tuple(self.pair_folds))
+        if (self.pair_rules is None) != (not self.pair_folds):
+            raise DataError("FrozenLearnedRule pair_rules= and pair_folds= go together")
+        if self.pair_rules is not None:
+            pairs = tuple(np.asarray(matrix).copy() for matrix in self.pair_rules)
+            if len(pairs) != len(self.pair_folds) or any(
+                matrix.dtype != np.int8 or matrix.shape != (values.size, int(folds.n_folds))
+                for matrix, folds in zip(pairs, self.pair_folds, strict=False)
+            ):
+                raise DataError(
+                    "FrozenLearnedRule pair_rules= holds one int8 matrix per split of "
+                    "pair_folds=, with one row per row of treat= and one column per fold"
+                )
+            object.__setattr__(self, "pair_rules", pairs)
         if self.fold_rules is None:
             if self.folds:
                 raise DataError("FrozenLearnedRule folds= goes with fold_rules= only")
@@ -718,6 +758,24 @@ class FrozenLearnedRule(LearnedRule):
                     f"per row of treat= and one column per fold: shape {shape}"
                 )
         object.__setattr__(self, "fold_rules", matrices)
+
+    def unbound(self, **changes: Any) -> FrozenLearnedRule:
+        """Return the rule bound to no data and no folds, with ``changes`` applied.
+
+        The refits on perturbed values or on selected rows hold the rules fixed: the rules
+        did not read those values, so the covariance between folds is not theirs.
+
+        Parameters
+        ----------
+        **changes : Any
+            Fields to replace.
+
+        Returns
+        -------
+        FrozenLearnedRule
+            The rule without ``source_fingerprint``, ``pair_rules`` and ``pair_folds``.
+        """
+        return replace(self, **changes, source_fingerprint=None, pair_rules=None, pair_folds=())
 
     def rows(self, rows: np.ndarray) -> FrozenLearnedRule:
         """Return the frozen rule of the rows ``rows`` of the original fit, in that order.
@@ -745,7 +803,7 @@ class FrozenLearnedRule(LearnedRule):
             )
         # The caller names each refit row's source row, so the positions are explicit and the
         # rule binds to no data fingerprint.
-        return replace(self, treat=self.treat[np.asarray(rows, dtype=int)], source_fingerprint=None)
+        return self.unbound(treat=self.treat[np.asarray(rows, dtype=int)])
 
 
 def learned_rule_splits_refusal(
@@ -815,7 +873,8 @@ def freeze_learned_rule(result: Any, *, fold_rules: bool = False) -> FrozenLearn
     Returns
     -------
     FrozenLearnedRule
-        The rule of :func:`frozen_rules_in_place`, with ``source_fingerprint`` set.
+        The rule of :func:`frozen_rules_in_place`, with ``source_fingerprint`` set, and with
+        the rules learned without each pair of folds when the fit holds them.
 
     Raises
     ------
@@ -825,7 +884,15 @@ def freeze_learned_rule(result: Any, *, fold_rules: bool = False) -> FrozenLearn
     from ..provenance import data_fingerprint
 
     rule = frozen_rules_in_place(result, fold_rules=fold_rules)
-    return replace(rule, source_fingerprint=data_fingerprint(result.data))
+    pairs = [_stored_pair_rules(repeat.nuisance) for repeat in result.repeats]
+    held = tuple(matrix for matrix in pairs if matrix is not None)
+    whole = len(held) == len(pairs)
+    return replace(
+        rule,
+        source_fingerprint=data_fingerprint(result.data),
+        pair_rules=held if whole else None,
+        pair_folds=tuple(repeat.nuisance.folds for repeat in result.repeats) if whole else (),
+    )
 
 
 def frozen_data_refusal(rule: LearnedRule | None, data: CausalData) -> DataError | None:
@@ -920,6 +987,7 @@ def frozen_rules_in_place(result: Any, *, fold_rules: bool = False) -> FrozenLea
         learner=rule.learner,
         modifiers=rule.modifiers,
         sieve=rule.sieve,
+        fold_covariance=rule.fold_covariance,
     )
 
 
@@ -1099,6 +1167,101 @@ def learned_rule_treat(
         sieve=rule.sieve,
         alpha=alpha,
     )
+
+
+def learned_rule_pairs(
+    data: CausalData,
+    nuisance: NuisanceEstimates,
+    rule: LearnedRule,
+    treat: np.ndarray,
+    *,
+    plug_in: np.ndarray | PairFitError | None,
+    fit_inner: InnerFit,
+    g_bounds: tuple[float, float],
+    seed: int,
+    alpha: float | None = None,
+) -> tuple[np.ndarray | None, str | None]:
+    """Return the rule learned without each pair of folds, at the rows of the two folds.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data of the fit.
+    nuisance : NuisanceEstimates
+        The split's cross-fitted nuisances, whose folds and scaler the rules read.
+    rule : LearnedRule
+        The declared rule.
+    treat : numpy.ndarray
+        The realized rule of every row (:func:`learned_rule_treat`).
+    plug_in : numpy.ndarray or PairFitError or None
+        For the plug-in rule, the matrix of
+        :func:`~cleverly.estimators._nuisance.fit_pair_rules` or its failure.
+    fit_inner : callable
+        The inner nuisance fit of a pseudo-outcome loss.
+    g_bounds : tuple of float
+        The fit's truncation bounds of the treatment mechanism.
+    seed : int
+        The split's seed.
+    alpha : float or None
+        The fit's outcome shrinkage, which ``loss="ep"`` reads.
+
+    Returns
+    -------
+    rules : numpy.ndarray or None
+        ``(n, V)`` ``int8`` arm codes: entry ``[i, u]`` of a row of fold ``v`` is the rule
+        learned without ``u`` and ``v``, and at ``u = v`` the row's realized rule.  ``None``
+        when the fit has none: ``fold_covariance=False``, fewer than three folds, a frozen
+        rule without them, or a pair that cannot be fitted.
+    gap : str or None
+        Why a fit that asked for the pairs has none, for the warning.  ``None`` otherwise.
+    """
+    from ..estimators._nuisance import PairFitError
+
+    if not rule.fold_covariance:
+        return None, None
+    if isinstance(rule, FrozenLearnedRule):
+        if rule.pair_rules is None:
+            return None, None
+        assignment = np.asarray(nuisance.folds.assignment)
+        for matrix, folds in zip(rule.pair_rules, rule.pair_folds, strict=True):
+            if folds.n_folds == nuisance.folds.n_folds and np.array_equal(
+                np.asarray(folds.assignment), assignment
+            ):
+                return check_pair_rules(matrix, treat, nuisance.folds, n_arms=data.n_arms), None
+        return None, (
+            "the frozen rule was learned on other folds than this replay's. Replay it with "
+            "the seed and the folds of the fit it was frozen from"
+        )
+    if nuisance.folds.n_folds < 3:
+        return None, None
+    if rule.loss == "plug_in":
+        if isinstance(plug_in, PairFitError):
+            return None, f"the rule cannot be learned {plug_in}"
+        if plug_in is None:
+            raise RuntimeError(
+                "a plug-in learned-rule fit reached its rule without the rules of its fold "
+                "pairs. This is a defect in cleverly: TMLE fits them."
+            )
+        matrix = np.array(plug_in, dtype=np.int8)
+    else:
+        try:
+            matrix = rule_learner_pairs(
+                data,
+                nuisance.folds,
+                loss=rule.loss,
+                learner=rule.learner,
+                fit_inner=fit_inner,
+                scaler=nuisance.scaler,
+                g_bounds=g_bounds,
+                seed=seed,
+                modifiers=rule.modifiers,
+                sieve=rule.sieve,
+                alpha=alpha,
+            )
+        except PairFitError as error:
+            return None, f"the rule cannot be learned {error}"
+    matrix[np.arange(data.n), np.asarray(nuisance.folds.assignment, dtype=int)] = treat
+    return check_pair_rules(matrix, treat, nuisance.folds, n_arms=data.n_arms), None
 
 
 def _frozen_fold_rules(
@@ -1815,10 +1978,15 @@ class _LearnedRuleRegimes(RegimeSet):
         ``None`` for a frozen rule.  Row ``i``'s entry at its own fold is its realized rule,
         the arm of the 1 in ``values[i, :, 0]``.  The omitted-variable bound reads every
         column (:func:`fold_rules`).
+    pair_rules : numpy.ndarray or None
+        ``(n, V)`` ``int8`` arm codes: entry ``[i, u]`` of a row of fold ``v`` is the rule
+        learned without ``u`` and ``v`` (:func:`learned_rule_pairs`), or ``None`` when the
+        fit adds no covariance between folds.
     """
 
     margin: np.ndarray | None = None
     fold_rules: np.ndarray | None = None
+    pair_rules: np.ndarray | None = None
 
 
 def fold_rules(nuisance: NuisanceEstimates) -> np.ndarray | None:
@@ -1854,6 +2022,109 @@ def fold_rules(nuisance: NuisanceEstimates) -> np.ndarray | None:
 #: :func:`fold_rules` under a name that the ``fold_rules=`` keyword of
 #: :func:`freeze_learned_rule` does not shadow.
 _stored_fold_rules = fold_rules
+
+
+def pair_rules(nuisance: NuisanceEstimates) -> np.ndarray | None:
+    """Return the rules learned without each pair of folds of one split.
+
+    Parameters
+    ----------
+    nuisance : NuisanceEstimates
+        The nuisances of one split, whose regime set the fit built.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        ``(n, V)`` ``int8`` arm codes, entry ``[i, u]`` of a row of fold ``v`` the rule
+        learned without ``u`` and ``v``, or ``None`` when the split holds none.
+
+    Raises
+    ------
+    RuntimeError
+        If the matrix does not match the split (:func:`check_pair_rules`).
+    """
+    regimes = nuisance.regimes
+    rules = getattr(regimes, "pair_rules", None)
+    if regimes is None or rules is None:
+        return None
+    n_arms = int(np.asarray(regimes.values).shape[1])
+    return check_pair_rules(rules, realized_arms(regimes), nuisance.folds, n_arms=n_arms)
+
+
+def whole_pair_rules(nuisances: Sequence[NuisanceEstimates]) -> list[NuisanceEstimates]:
+    """Drop the rules of the fold pairs from every split when some split holds none.
+
+    One result adds the covariance between folds to every estimate or to none, so a pair that
+    one split cannot fit takes it from the whole result.
+
+    Parameters
+    ----------
+    nuisances : sequence of NuisanceEstimates
+        The nuisances of every split.
+
+    Returns
+    -------
+    list of NuisanceEstimates
+        The same nuisances, with or without their pair rules.
+    """
+    held = [getattr(item.regimes, "pair_rules", None) is not None for item in nuisances]
+    if all(held) or not any(held):
+        return list(nuisances)
+
+    def dropped(regimes: RegimeSet) -> RegimeSet:
+        if not isinstance(regimes, _LearnedRuleRegimes):
+            return regimes
+        return replace(regimes, pair_rules=None)
+
+    return [
+        replace(
+            item,
+            regimes=None if item.regimes is None else dropped(item.regimes),
+            regimes_by_level={
+                level: dropped(value) for level, value in item.regimes_by_level.items()
+            },
+        )
+        for item in nuisances
+    ]
+
+
+#: :func:`pair_rules` under a name that the ``pair_rules=`` keywords do not shadow.
+_stored_pair_rules = pair_rules
+
+
+def check_pair_rules(
+    rules: np.ndarray, realized: np.ndarray, folds: Folds, *, n_arms: int | None = None
+) -> np.ndarray:
+    """Check the rules of the fold pairs against the split and each row's realized rule.
+
+    Parameters
+    ----------
+    rules : numpy.ndarray
+        ``(n, V)`` ``int8`` arm codes, as :func:`learned_rule_pairs` returns them.
+    realized : numpy.ndarray
+        ``(n,)`` ``int8`` arm codes, the rule of each row's own fold.
+    folds : Folds
+        The split whose folds the columns follow, of at least three folds.
+    n_arms : int or None
+        The number of arms, which every code must stay below, or ``None`` to skip that
+        check.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``rules``.
+
+    Raises
+    ------
+    RuntimeError
+        If the split has fewer than three folds, or as :func:`check_fold_rules`.
+    """
+    if folds.n_folds < 3:
+        raise RuntimeError(
+            f"a split of {folds.n_folds} folds stores rules of fold pairs. This is a defect in "
+            "cleverly."
+        )
+    return check_fold_rules(rules, realized, folds, n_arms=n_arms)
 
 
 def check_fold_rules(
@@ -1921,6 +2192,7 @@ def _learned_rule_regimes(
     reference: float = 0.0,
     *,
     n_arms: int = 2,
+    pair_rules: np.ndarray | None = None,
 ) -> RegimeSet:
     """The fold-local rule of every row, then any known regimes, as a :class:`RegimeSet`.
 
@@ -1951,6 +2223,9 @@ def _learned_rule_regimes(
         reads as "the learned rule minus each known regime".
     n_arms : int
         The number of arms of the treatment.
+    pair_rules : numpy.ndarray or None
+        The rules learned without each pair of folds (:func:`learned_rule_pairs`), or
+        ``None``.
 
     Returns
     -------
@@ -1964,7 +2239,7 @@ def _learned_rule_regimes(
     if known is not None:
         values = np.concatenate([values, np.asarray(known.values, dtype=float)], axis=2)
         names = (name, *known.names)
-    if margin is None and fold_rules is None:
+    if margin is None and fold_rules is None and pair_rules is None:
         return RegimeSet(names, values, float(reference))
     return _LearnedRuleRegimes(
         names,
@@ -1972,6 +2247,7 @@ def _learned_rule_regimes(
         float(reference),
         None if margin is None else np.asarray(margin, dtype=float),
         None if fold_rules is None else np.asarray(fold_rules, dtype=np.int8),
+        pair_rules,
     )
 
 

@@ -341,6 +341,7 @@ from ..interventions.learned import (
     in_sample_learner_condition,
     learned_rule_configuration_refusal,
     learned_rule_estimands,
+    learned_rule_pairs,
     learned_rule_record,
     learned_rule_retarget_refusal,
     learned_rule_scheme_refusal,
@@ -351,6 +352,7 @@ from ..interventions.learned import (
     optimal_rule_requested,
     refuse_learned_rule_composition,
     stacked_fold_estimates,
+    whole_pair_rules,
 )
 from ..interventions.policy import (
     JointPolicy,
@@ -445,12 +447,14 @@ from ._nuisance import (
     DrawInference,
     KnownPropensity,
     NuisanceEstimates,
+    PairFitError,
     Propensity,
     RepeatFit,
     _refuse_by_arm_dose,
     classifier_branches,
     design_row_units,
     fit_nuisances,
+    fit_pair_rules,
     plan_nuisances,
     screened_learner,
 )
@@ -5059,6 +5063,8 @@ class TMLE:
                 if index == 0:
                     extra = draw_extra
 
+        if self.learned_rule is not None:
+            nuisances = whole_pair_rules(nuisances)
         if _reads_no_bounded_probability(nuisances[0]):
             # A policy fit classified as bounded before its policies were built.
             classification = without_truncation(classification)
@@ -8658,6 +8664,7 @@ class TMLE:
         # caller's rules or its design.
         # A plug-in learned rule moves the fold rules into its regime set, so the nuisances
         # do not carry a second copy.
+        plug_in_pairs = self._plug_in_pairs(data, estimates, seed)
         regimes_by_level: dict[float, RegimeSet] = {}
         regimes: RegimeSet | None
         if self.learned_rule is not None and data.has_intermediate:
@@ -8667,12 +8674,17 @@ class TMLE:
             for level in estimates.outcome_by_level:
                 at_level = estimates.at_level(level)
                 regimes_by_level[level] = cast(
-                    "RegimeSet", self._regimes(data, at_level, seed=seed)
+                    "RegimeSet",
+                    self._regimes(
+                        data, at_level, seed=seed, plug_in_pairs=plug_in_pairs.get(level)
+                    ),
                 )
             primary = check_level(cast("float", intermediate_value))
             regimes = regimes_by_level[primary]
         else:
-            regimes = self._regimes(data, estimates, seed=seed)
+            regimes = self._regimes(
+                data, estimates, seed=seed, plug_in_pairs=plug_in_pairs.get(None)
+            )
         working_model = estimates.msm
         if working_model is not None and working_model.continuous and estimates.density is not None:
             # The rule is a pure function of the declaration and the bins the density reads:
@@ -8728,6 +8740,44 @@ class TMLE:
             rule is not None and rule.loss == "plug_in" and not isinstance(rule, FrozenLearnedRule)
         )
 
+    def _plug_in_pairs(
+        self, data: CausalData, estimates: NuisanceEstimates, seed: int | None
+    ) -> dict[float | None, np.ndarray | PairFitError]:
+        """The plug-in rule fitted without each pair of folds, by intermediate level.
+
+        Empty on a fit that needs none: no plug-in rule to learn,
+        ``LearnedRule(fold_covariance=False)``, or fewer than three folds.  A pair that cannot
+        be fitted gives its :class:`~cleverly.estimators._nuisance.PairFitError` at every
+        level, since the levels share every model.
+        """
+        if (
+            self.learned_rule is None
+            or not self._reads_fold_plug_in_rules()
+            or not self.learned_rule.fold_covariance
+            or estimates.folds.n_folds < 3
+        ):
+            return {}
+        levels: tuple[float | None, ...] = (
+            tuple(estimates.outcome_by_level) if data.has_intermediate else (None,)
+        )
+        task: Task = "classification" if data.family == "binomial" else "regression"
+        try:
+            return dict(
+                fit_pair_rules(
+                    data,
+                    estimates.folds,
+                    estimates.scaler,
+                    outcome_learner=self._resolve_learner(
+                        self.outcome_learner, task=task, seed=seed
+                    ),
+                    levels=levels,
+                    outcome_by_arm=self.outcome_by_arm,
+                    n_jobs=self.n_jobs,
+                )
+            )
+        except PairFitError as error:
+            return dict.fromkeys(levels, error)
+
     def _msm(self, data: CausalData) -> MSMSet | None:
         """The declared working model evaluated on ``data``, or ``None`` if none was."""
         if self.msm is None:
@@ -8754,7 +8804,12 @@ class TMLE:
         return cast("Callable[[], MSMSet]", partial(self._msm, data))
 
     def _regimes(
-        self, data: CausalData, estimates: NuisanceEstimates, *, seed: int | None = None
+        self,
+        data: CausalData,
+        estimates: NuisanceEstimates,
+        *,
+        seed: int | None = None,
+        plug_in_pairs: np.ndarray | PairFitError | None = None,
     ) -> RegimeSet | None:
         """The regimes of this fit on ``data``, or ``None`` for an arm-indexed fit.
 
@@ -8765,6 +8820,7 @@ class TMLE:
         loss fits its rule learner inside each training fold, from an inner cross-fit
         (:meth:`_inner_rule_nuisances`) seeded from the draw's ``seed``.  Every other fit
         evaluates its declared regimes on ``data`` and ignores ``estimates``.
+        ``plug_in_pairs`` is the entry of :meth:`_plug_in_pairs` at the level of ``estimates``.
         """
         if self.learned_rule is not None:
             if seed is None:
@@ -8774,18 +8830,29 @@ class TMLE:
                     "a learned-rule fit with a rule learner reached its rule without a draw "
                     "seed. This is a defect in cleverly: every draw of TMLE carries one."
                 )
+            learning: Any = {
+                "fit_inner": partial(self._inner_rule_nuisances, scaler=estimates.scaler),
+                "g_bounds": self._rule_g_bounds(data),
+                "seed": 0 if seed is None else int(seed),
+                "alpha": self.alpha,
+            }
             treat, margin, fold_rules = learned_rule_treat(
-                data,
-                estimates,
-                self.learned_rule,
-                fit_inner=partial(self._inner_rule_nuisances, scaler=estimates.scaler),
-                g_bounds=self._rule_g_bounds(data),
-                seed=0 if seed is None else int(seed),
-                alpha=self.alpha,
+                data, estimates, self.learned_rule, **learning
             )
             if fold_rules is not None:
                 # The diagonal at fit time, so a defect surfaces here and not at the bound.
                 check_fold_rules(fold_rules, treat, estimates.folds, n_arms=data.n_arms)
+            pairs, gap = learned_rule_pairs(
+                data, estimates, self.learned_rule, treat, plug_in=plug_in_pairs, **learning
+            )
+            if gap is not None:
+                _warn(
+                    "The variance of the learned rule's value leaves out the covariance "
+                    f"between folds: {gap}. The interval can be too short where effects are "
+                    "small.",
+                    UserWarning,
+                    stacklevel=2,
+                )
             # Known regimes beside the rule (X11 (c)) are more columns of the same set, on
             # the same folds; the fold rules and the margin stay on the learned column 0.
             known = RegimeSet.evaluate(self.interventions, data) if self.interventions else None
@@ -8797,6 +8864,7 @@ class TMLE:
                 known=known,
                 reference=self._reference_learned(),
                 n_arms=data.n_arms,
+                pair_rules=pairs,
             )
         if not self.interventions:
             return None

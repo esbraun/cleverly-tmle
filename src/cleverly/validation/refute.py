@@ -5589,22 +5589,25 @@ def _bandless(result: Any) -> Any:
 
 
 def _in_place_replay(estimator: Any) -> Any:
-    """``estimator`` with a frozen learned rule unbound from its source data (X161-F5).
+    """``estimator`` with a frozen learned rule unbound from its data and folds (X161-F5).
 
     A replay of a rule frozen by :func:`~cleverly.interventions.freeze_learned_rule` refuses
     data that differ from the fit's. The refutations that refit through this estimator keep
     every row in place and change only treatment or outcome values, which is the in-place
     replay :func:`~cleverly.interventions.learned.frozen_rules_in_place` allows; a refit on a
     subset or resample places the rule by its rows instead (:func:`frozen_rule_replay`), or meets
-    the replay's length check.
+    the replay's length check. The rule also drops the rules of its fold pairs: it did not read
+    the changed values, so the covariance between folds is not the refit's.
     """
     from ..interventions.learned import FrozenLearnedRule
 
     rule = getattr(estimator, "learned_rule", None)
-    if not isinstance(rule, FrozenLearnedRule) or rule.source_fingerprint is None:
+    if not isinstance(rule, FrozenLearnedRule) or (
+        rule.source_fingerprint is None and rule.pair_rules is None
+    ):
         return estimator
     unbound = copy.copy(estimator)
-    unbound.learned_rule = replace(rule, source_fingerprint=None)
+    unbound.learned_rule = rule.unbound()
     return unbound
 
 

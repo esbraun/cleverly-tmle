@@ -47,6 +47,7 @@ fold :math:`v`'s validation rows.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -72,7 +73,9 @@ __all__ = [
     "fit_fold_rule",
     "inner_seed",
     "inner_support_refusal",
+    "pair_seed",
     "pseudo_outcome",
+    "rule_learner_pairs",
     "rule_learner_treat",
 ]
 
@@ -103,6 +106,33 @@ def inner_seed(seed: int, fold: int) -> int:
         A seed in ``[0, 2**32 - 1]``.
     """
     state = np.random.SeedSequence([int(seed), int(fold)]).generate_state(1, dtype=np.uint32)
+    return int(state[0])
+
+
+def pair_seed(seed: int, fold: int, other: int) -> int:
+    """Return the seed of the rule fitted without the outer folds ``fold`` and ``other``.
+
+    The larger fold comes last.  A seed sequence pads its entropy with zeros, so a pair that
+    ended in fold 0 would repeat the stream of a fold's own :func:`inner_seed`.
+
+    Parameters
+    ----------
+    seed : int
+        The split's seed.
+    fold : int
+        One outer fold, counted from 0.
+    other : int
+        Another outer fold.
+
+    Returns
+    -------
+    int
+        A seed in ``[0, 2**32 - 1]``, the same for either order of the two folds.
+    """
+    low, high = sorted((int(fold), int(other)))
+    if low == high:
+        raise ValueError(f"a pair names two folds; got {fold} twice")
+    state = np.random.SeedSequence([int(seed), low, high]).generate_state(1, dtype=np.uint32)
     return int(state[0])
 
 
@@ -748,3 +778,104 @@ def rule_learner_treat(
     # The arm index of the plug-in rule's convention (:func:`~cleverly.estimators.
     # _nuisance.plug_in_arm`): at two arms, index 1 is the higher arm code.
     return treat.astype(np.int8), margin, fold_rules.astype(np.int8)
+
+
+def rule_learner_pairs(
+    data: CausalData,
+    folds: Folds,
+    *,
+    loss: str,
+    learner: Any,
+    fit_inner: InnerFit,
+    scaler: OutcomeScaler,
+    g_bounds: tuple[float, float],
+    seed: int,
+    modifiers: Modifiers | None = None,
+    sieve: Sieve | None = None,
+    alpha: float | None = None,
+) -> np.ndarray:
+    """Return the rule learned without each pair of outer folds, at the rows of the two folds.
+
+    Every pair's inner support is checked before the first learner.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data of the fit.
+    folds : Folds
+        The outer split, of at least three folds.
+    loss : str
+        ``"blip"``, ``"weighted_classification"`` or ``"ep"``.
+    learner : object
+        The declared rule learner, or the EP curve's final learner.
+    fit_inner : callable
+        The inner nuisance fit (:data:`InnerFit`).
+    scaler : OutcomeScaler
+        The fit's outcome scaler.
+    g_bounds : tuple of float
+        The fit's truncation bounds of the treatment mechanism.
+    seed : int
+        The split's seed.  The pair ``u < v`` uses ``pair_seed(seed, u, v)``.
+    modifiers : Modifiers or None
+        For ``loss="ep"``, the declared modifiers.
+    sieve : Sieve or None
+        For ``loss="ep"``, the declared sieve, or ``None`` for the default.
+    alpha : float or None
+        For ``loss="ep"``, the fit's outcome shrinkage.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``(n, V)`` ``int8`` arm indices: entry ``[i, u]`` of a row of fold ``v`` is the rule
+        learned without ``u`` and ``v``.  The entries at ``u = v`` are ``-1``.
+
+    Raises
+    ------
+    PairFitError
+        If the rule of a pair cannot be fitted.
+    """
+    from ..estimators._nuisance import pair_errors
+    from ..exceptions import DataError
+    from ..learners.crossfit import random_partition
+
+    assignment = np.asarray(folds.assignment, dtype=int)
+    pairs = [(u, v) for u in range(folds.n_folds) for v in range(u + 1, folds.n_folds)]
+    trains = {pair: np.flatnonzero(~np.isin(assignment, pair)) for pair in pairs}
+    with warnings.catch_warnings():
+        # The fit of each pair repeats the partition and its warnings.
+        warnings.simplefilter("ignore")
+        for u, v in pairs:
+            inner = data.subset(trains[u, v])
+            split = random_partition(
+                inner.n, INNER_FOLDS, cluster=inner.cluster, seed=pair_seed(seed, u, v)
+            )
+            refusal = inner_support_refusal(inner, split, loss=loss, fold=None)
+            if refusal is not None:
+                with pair_errors(u, (v,)):
+                    raise DataError(refusal)
+    covariates = np.asarray(data.covariates, dtype=float)
+    out = np.full((data.n, folds.n_folds), -1, dtype=np.int8)
+    for u, v in pairs:
+        with (
+            pair_errors(u, (v,)),
+            kept_as(nuisance="rule", role="learned_rule"),
+            held_out(u, folds),
+            held_out(v, folds),
+        ):
+            rule = fit_fold_rule(
+                data,
+                trains[u, v],
+                loss=loss,
+                learner=learner,
+                fit_inner=fit_inner,
+                scaler=scaler,
+                g_bounds=g_bounds,
+                seed=pair_seed(seed, u, v),
+                modifiers=modifiers,
+                sieve=sieve,
+                alpha=alpha,
+            )
+        for own, other in ((u, v), (v, u)):
+            rows = folds.test_index(own)
+            out[rows, other] = rule.treat(covariates[rows])
+    return out
