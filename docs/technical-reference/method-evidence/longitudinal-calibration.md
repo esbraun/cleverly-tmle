@@ -229,10 +229,14 @@ size cell and a passing power cell:
 
 | method | clock | readings | covered fits |
 | --- | --- | --- | --- |
-| `LTMLE` with a hazard model | event, censoring | global, per-step | six-node survival panels with a treatment decided at baseline, at most 0.0035 covariates per row, $n \ge 2000$, events in 0.4075 to 0.48 or censorings in 0.2505 to 0.3245 of the units |
+| `LTMLE` with a hazard model | event, censoring | per-step | six-node survival panels with a treatment decided at baseline, at most 0.0035 covariates per row, $n \ge 2000$, events in 0.4075 to 0.48 or censorings in 0.2505 to 0.3245 of the units |
+| `LTMLE` with a hazard model | event, censoring | global | as above, and a squared covariate count over $n$ of at most 0.0245 |
 | `ContinuousLongitudinalTMLE` | death, censoring, visits | per-step | two causes, $n \ge 2000$, at most 0.0015 covariates per row, deaths in 0.3095 to 0.381 of the units, censorings in 0.095 to 0.1535, a visit ending 0.5027 to 0.5552 of the gaps |
-| `ContinuousLongitudinalTMLE` | death | global | as above, $n \ge 4000$ (CF5d's $n$) |
-| `ContinuousLongitudinalTMLE` | censoring | global | as above, $n \ge 8000$ (CF5c's $n$) |
+| `ContinuousLongitudinalTMLE` | death | global | as for its per-step row, $n \ge 4000$ (CF5d's $n$), at most 0.00075 covariates per row and a squared count over $n$ of at most 0.00225 |
+| `ContinuousLongitudinalTMLE` | censoring | global | the same, $n \ge 8000$ (CF5c's $n$), at most 0.000375 covariates per row and a squared count over $n$ of at most 0.001125 |
+
+The squared counts are a precaution for the global readings, whose false alarms can grow with the
+covariates over the square root of $n$. More nuisance error makes a per-step reading reject less.
 
 Every row covers only ten-fold cross-fitted fits with unit weights, no clusters and no declared
 censoring node. The share ranges are those of the fitted size cells. The learners are a record,
