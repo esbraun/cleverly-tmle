@@ -892,7 +892,7 @@ def test_a_licensed_rejection_warns_in_the_assessment(
     assert survival.passed is False and censoring.passed is None
     item = next(i for i in result.assess().validation.items if i.name == "nuisance_models")
     assert item.status.value == "warning"
-    assert "survival curve p = " in item.detail and "(rejected)" in item.detail
+    assert "survival curve p = " in item.detail and "(rejected; see its scope_sentence)" in item.detail
 
 
 def test_a_licensed_non_rejection_points_to_its_evidence(monkeypatch: pytest.MonkeyPatch) -> None:

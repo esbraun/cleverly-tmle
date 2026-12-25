@@ -2264,8 +2264,8 @@ condition. A model whose columns cannot be counted is outside these rows. The ca
 simulation up to 100,000 rows, with main terms and with all pairwise products. There the bias was
 about that of the cells or smaller.
 
-Two kinds of row cap $p^2/n$ and count no columns, because the count is defined for a treatment with
-arms. They are the bound of a dose shift and the global calibration tests. There a model with many
+Two kinds of row cap $p^2/n$ and count no columns, because the count covers only the models of a
+point-treatment fit with arms. They are the bound of a dose shift and the global calibration tests. There a model with many
 columns for its rows can still bring the bias back. In simulations with 3 covariates at
 $n = 2{,}000$, correct Cox models with 45 columns failed the global test in 15% (survival) and 18%
 (censoring) of 387 fits, against a nominal 5%. So a failed global test beside a wide hazard model does

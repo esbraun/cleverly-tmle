@@ -5122,7 +5122,7 @@ def _continuous_survival_item(operation: str, report: Any) -> AssessmentItem:
             # Fail-only: a licensed non-rejection prints passed=None and certifies nothing; the
             # detail names where its evidence is.
             if reading.passed is False:
-                verdict = "rejected"
+                verdict = "rejected; see its scope_sentence"
             elif reading.scope_sentence is not None:
                 verdict = "not rejected; see its scope_sentence and caveats"
             else:

@@ -2508,7 +2508,11 @@ def _censored_pit_rows() -> tuple[VerdictEvidence, ...]:
                     targets=frozenset({None}),
                     weighted=frozenset({False}),
                 ),
-                sentence=f"{sentence} {_crowding_of_a_test(3, 2000)}",
+                sentence=(
+                    f"{sentence} {_crowding_of_a_test(3, 2000)} In simulations at n = 2,000, "
+                    "correct Cox models with 45 columns of 3 covariates failed it in 15% "
+                    "(survival) and 18% (censoring) of fits."
+                ),
                 studies=(
                     StudyCells(_CENSORED_PIT_STUDY, tuple(f"{cell}/{curve}" for cell in cells)),
                 ),
