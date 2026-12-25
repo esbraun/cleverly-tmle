@@ -1269,12 +1269,15 @@ def _glm_one_worker_traced(readings: list[tuple[float, float, dict[str, Any]]]) 
 def test_the_glm_records_hold_every_declared_set() -> None:
     sets = {(cell["set"], cell["kind"]) for cell in _GLM_CELLS}
     assert sets == {(s, k) for s in ("base", "check", "final") for k in ("traced", "rss")}
-    # X166-F8's 93 cells and X142 part H's 32 width cells.  X166-F8's four sealed final cells
-    # were read against the constants they were sealed for and now enter the fit; part H's two
-    # sealed cells are the final set.
-    assert len(_GLM_CELLS) == 125
+    # X166-F8's 93 cells, X142 part H's 32 width cells and X137's two.  The sealed cells of the
+    # first two were read against the constants they were sealed for and now enter the fit;
+    # X137's two sealed cells are the final set.
+    assert len(_GLM_CELLS) == 127
     final = [cell["source"] for cell in _GLM_CELLS if cell["set"] == "final"]
-    assert sorted(final) == ["a-glm-mtp-w60-B40-n5000-rss", "a-glm-sdr_mtp-w60-B40-n5000-traced"]
+    assert sorted(final) == [
+        "x137-mtp-n10000-T3-R3-F2-P27-B50-traced",
+        "x137-sdr_mtp-n8000-T2-R4-F3-P37-B60-rss",
+    ]
     assert {cell["counts"].estimator for cell in _GLM_CELLS} == {"LTMLE", "SDR"}
     assert all(cell["counts"].glm_density for cell in _GLM_CELLS)
     assert not any(cell["counts"].adaptive_density for cell in _GLM_CELLS)

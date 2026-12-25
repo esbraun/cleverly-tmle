@@ -170,33 +170,34 @@ peak memory.
 the peak memory of the whole fit before any learner. They refuse a fit whose prediction exceeds
 `max_memory_bytes=`, or the memory available when it is `None`, with `LongitudinalMemoryError`
 ([its message](scope-and-refusals.md#the-sequential-baselines-memory-guard)). The check changes no
-value, and a bootstrap replicate does not repeat it. `planned_fits` reports the same figure.
+value, and a bootstrap replicate does not repeat it. A refit that `refute()` runs does, at the same
+budget. `planned_fits` reports the same figure.
 
 A fit runs its phases one after another, so its peak is the largest of them.
 
 | phase | what it holds beside the panel and the fitted mechanism |
 | --- | --- |
 | the model fits | the widest history design, one row block of a `GLM`'s design, and its square information matrix |
-| the simulated histories (`ParametricGFormula` only) | one chunk of simulated histories, and its derivatives by cause and horizon |
-| the regimens' cells | one regimen, cause and horizon at a time: its regressions, its curve, and the node records of the cells before it |
+| the simulated histories (`ParametricGFormula` only) | one chunk of simulated histories with its derivatives by cause and horizon, and the reference regimen's copies (units by derivative draws by causes by horizons) |
+| the regimens' cells | one regimen, cause and horizon at a time: its regressions, its curve, and the node records of the cells before it; g-computation keeps its predictions at each level of a policy node |
 | the simultaneous band | the multiplier buffer, with every cell's records |
 | the bootstrap | a replicate's largest phase, with every cell's records |
 
-Each phase is a sum of array sizes times fitted constants, and the prediction is 1.4 times the
+Each phase is a sum of array sizes times fitted constants, and the prediction is 1.35 times the
 largest phase. A bootstrap with `n_jobs` above 1 adds every started worker process and one replicate
 per busy worker. `src/cleverly/longitudinal/_baseline_memory.py` holds the terms and the constants.
 
-The constants were fitted to 101 runs of fits with `GLM` learners and checked on 91 runs of other
+The constants were fitted to 109 runs of fits with `GLM` learners and checked on 115 runs of other
 fits (`tests/diagnostics/x137_baseline_memory/`, records in `records.jsonl`). Each run is a fresh
 process that records the traced allocations of each phase, or the resident set with its workers. The
-prediction reads 1.01 to 1.77 times the resident peaks of the fitted runs and 1.07 to 1.76 times
+prediction reads 1.00 to 1.62 times the resident peaks of the fitted runs and 1.05 to 1.71 times
 those of the checked ones. `tests/unit/test_baseline_memory_guard.py` recomputes the constants and
 the bounds from the records.
 
 The fitted runs span 5,000 to 60,000 units, 2 to 5 nodes, 33 to 113 history columns, 34 to 562
-coefficients in one model, 2 to 6 regimens, 1 or 2 causes, 1 to 5 horizons and up to 4 workers. For
-`ParametricGFormula` they also span 5 to 40 draws and 5 to 20 derivative draws. Outside that range
-the refusal says that the prediction is an extrapolation.
+coefficients in one model, 2 to 6 regimens, 2 to 6 treatment levels, 1 or 2 causes, 1 to 5 horizons
+and up to 4 workers. For `ParametricGFormula` they also span 5 to 40 draws and 5 to 20 derivative
+draws. Outside that range the refusal says that the prediction is an extrapolation.
 
 No run had a continuous treatment. The guard counts the density ratio of such a node at the size
 the density itself predicts, and says that it was not measured. It does not count the density of a

@@ -8,14 +8,14 @@ Only the :data:`.cases.FIT` cells set a number:
 
 - ``CONSTANTS``: for each estimator and phase, the linear program of
   :func:`tests.diagnostics.x141_p3_memory.structural_fit.fit_phase` over the phase's own traced
-  peaks. A term that carries less than 1% of every cell's prediction is dropped and the program
+  peaks. A cell's largest phase also covers its resident peak over the margin, which holds the
+  memory that LAPACK allocates outside the trace. A term that carries less than 1% of every cell's prediction is dropped and the program
   run again. Each kept term prints with the cell that sets it: the active constraint to which it
   contributes most.
 - ``BOOTSTRAP_SHARE``: the least multiple of 0.05 of a replicate's largest phase that, beside the
   kept records, covers the traced peak of the bootstrap in this process.
 - ``WORKER_SHARE``: the least multiple of 0.05 of a replicate's largest phase that a busy worker
   holds, beside the idle baselines, on the records with workers.
-- ``MARGIN``: the least multiple of 0.05, at least 1.35, that lifts every resident peak.
 
 ``FACTOR`` is the largest prediction over a resident peak of at least :data:`GATE` bytes, over
 every cell, rounded up to a quarter.
@@ -34,7 +34,7 @@ import numpy as np
 
 from cleverly.estimators._memory import HELPER_BYTES, WORKER_BYTES
 from cleverly.longitudinal import _baseline_memory as guard
-from tests.diagnostics.x141_p3_memory.structural_fit import FLOOR, fit_phase
+from tests.diagnostics.x141_p3_memory.structural_fit import fit_phase
 
 from .cases import CHECK, ESTIMATORS, FIT
 
@@ -68,14 +68,23 @@ def counts(record: dict[str, Any]) -> guard.BaselineCounts:
 def readings(
     rows: Iterable[dict[str, Any]], estimator: str, phase: str
 ) -> list[tuple[str, dict[str, float], float]]:
-    """Each traced peak of one estimator's phase: the cell, the phase's terms, the bytes."""
+    """Each peak of one estimator's phase: the cell, the phase's terms, the bytes.
+
+    The bytes are the traced peak, or on the cell's largest phase the resident peak over
+    :data:`~cleverly.longitudinal._baseline_memory.BASELINE_MARGIN` where that is more.
+    """
+    rows = list(rows)
+    resident = {
+        r["cell"]: r["whole"] / guard.BASELINE_MARGIN for r in rows if r["mode"] == "resident"
+    }
     out = []
     for record in rows:
-        c = counts(record)
-        if record["mode"] == "traced" and c.estimator == estimator and phase in record["phases"]:
-            out.append(
-                (record["cell"], guard.phase_terms(c, phase), float(record["phases"][phase]))
-            )
+        c, phases = counts(record), record["phases"]
+        if record["mode"] == "traced" and c.estimator == estimator and phase in phases:
+            peak = float(phases[phase])
+            if phase == max(phases, key=lambda name: phases[name]):
+                peak = max(peak, resident.get(record["cell"], 0.0))
+            out.append((record["cell"], guard.phase_terms(c, phase), peak))
     return out
 
 
@@ -145,18 +154,6 @@ def measured(record: dict[str, Any]) -> float:
     return float(record["whole"] + record["children"])
 
 
-def margin(rows: Iterable[dict[str, Any]]) -> float:
-    """The least margin that lifts every resident peak of this process to its prediction."""
-    return max(
-        [FLOOR]
-        + [
-            _up(record["whole"] / max(guard.baseline_prediction(counts(record)).phases.values()))
-            for record in rows
-            if record["mode"] == "resident"
-        ]
-    )
-
-
 def ratio(record: dict[str, Any]) -> float:
     """The guard's prediction over the record's peak."""
     return guard.baseline_prediction(counts(record)).predicted / measured(record)
@@ -172,7 +169,10 @@ def worst(rows: Iterable[dict[str, Any]]) -> float:
 
 
 #: The counts the refusal states the measured bounds of.
-RANGE = ("n", "n_times", "width", "parameters", "regimens", "causes", "n_horizons", "jobs")
+RANGE = (
+    *("n", "n_times", "width", "parameters", "regimens", "levels", "policies"),
+    *("causes", "n_horizons", "cells", "jobs"),
+)
 DRAWS = ("n_draws", "n_derivative_draws")
 
 
@@ -207,7 +207,6 @@ def main() -> None:
     guard.CONSTANTS = constants
     guard.BOOTSTRAP_SHARE = bootstrap_share(rows)
     guard.WORKER_SHARE = worker_share(rows)
-    guard.BASELINE_MARGIN = margin(rows)
     for record in sorted(every, key=lambda row: (row["cell"] in CHECK, row["cell"])):
         c = counts(record)
         phases = guard.baseline_prediction(c).phases

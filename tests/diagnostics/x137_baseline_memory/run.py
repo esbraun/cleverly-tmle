@@ -119,9 +119,7 @@ def main() -> None:
         "wall": round(time.perf_counter() - start, 2),
         "estimates": len(result.estimates),
         "status": str(result.inference_status),
-        "band": result.simultaneous_bands is not None
-        if hasattr(result, "simultaneous_bands")
-        else None,
+        "band": result.simultaneous is not None,
         "rss_entry": _status("VmRSS"),
         "machine": {"cpus": os.cpu_count(), "python": platform.python_version()},
         "threads": os.environ.get("OPENBLAS_NUM_THREADS"),

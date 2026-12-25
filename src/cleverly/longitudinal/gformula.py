@@ -2380,6 +2380,7 @@ def _simulate_plan(
         paths = estimate.simulate(units, m, path_weight)
         values = functional.evaluate(paths.table, span=estimate._span)
         phi[units] = values.reshape(units.size, m, n_cells).mean(axis=1)
+        del paths, values  # one chunk at a time
     _refuse_aliased(plan, book, estimate)
     # Stream 1: the copies behind the derivatives, with the leave-one-copy-out baseline.
     m_d = settings.n_derivative_draws
@@ -2409,6 +2410,7 @@ def _simulate_plan(
                 draw.tilt,
                 draw.offset,
             )
+        del paths, values, per_unit, totals, adjusted  # one chunk at a time
     _refuse_aliased(plan, book, derivative)
     support = _support_rows(book, plan, estimate)
     return _PlanResult(phi, derivatives, copy_values, support)
@@ -2821,6 +2823,8 @@ def run_gformula(
                 contrast,
             )
         )
+        del result
+    del reference_copies
     stacked = {model.key for model in book.stacked}
     for plan, result, *_ in simulated:
         unknown = sorted(str(key) for key in result.derivatives if key not in stacked)

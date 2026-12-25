@@ -5,8 +5,7 @@ has five nodes with a binary treatment and a retention indicator each, ``width``
 columns, one Gaussian and one binary covariate at every later node, and a binary end-of-study
 outcome. Two static regimens are fitted with GLM learners.
 
-:data:`FIT` cells set the constants. :data:`CHECK` cells, declared with them before any run, set
-none: they test the prediction between and beside the fitted settings, and with scikit-learn's
+:data:`FIT` cells set the constants. :data:`CHECK` cells set none: they test the prediction between and beside the fitted settings, and with scikit-learn's
 logistic and linear learners.
 """
 
@@ -107,6 +106,7 @@ _FIT: dict[str, dict[str, Any]] = {
     "b20j4": {"width": 20, "bootstrap": 20, "jobs": 4},
     "m0": {"width": 20, "n_multiplier": 0},
     "m20k": {"width": 20, "n_multiplier": 20_000},
+    "p6h5c2": {"width": 20, "levels": 6, "policy": True, "horizons": ALL, "causes": 2},
 }
 
 #: The settings that test the constants.
@@ -126,6 +126,23 @@ _CHECK: dict[str, dict[str, Any]] = {
     "m5k": {"width": 20, "n_multiplier": 5_000},
     "sk-n20w100": {"learner": "sklearn"},
     "sk-n60w100": {"n": 60_000, "learner": "sklearn"},
+    "sk-n20w20": {"width": 20, "learner": "sklearn"},
+    "n40p4r3h5c2": {
+        "n": 40_000,
+        "width": 20,
+        "levels": 4,
+        "policy": True,
+        "regimens": 3,
+        "horizons": ALL,
+        "causes": 2,
+    },
+    "T8p4h8": {
+        "width": 20,
+        "nodes": 8,
+        "levels": 4,
+        "policy": True,
+        "horizons": (1, 2, 3, 4, 5, 6, 7, 8),
+    },
 }
 
 #: The g-formula's own settings; the other two have neither.
@@ -134,10 +151,40 @@ _FIT_DRAWS: dict[str, dict[str, Any]] = {
     "d40": {"width": 20, "draws": 40, "derivative_draws": 10},
     "dd5": {"width": 20, "derivative_draws": 5},
     "dd20": {"width": 20, "derivative_draws": 20},
+    "n60h5c2dd20": {
+        "n": 60_000,
+        "width": 20,
+        "horizons": ALL,
+        "causes": 2,
+        "derivative_draws": 20,
+    },
 }
 _CHECK_DRAWS: dict[str, dict[str, Any]] = {
     "d20": {"width": 20, "draws": 20, "derivative_draws": 10},
     "dd10": {"width": 20, "derivative_draws": 10},
+    "n60l3r3h5c2dd20": {
+        "n": 60_000,
+        "width": 20,
+        "levels": 3,
+        "regimens": 3,
+        "horizons": ALL,
+        "causes": 2,
+        "derivative_draws": 20,
+    },
+    "n100w10h5c2dd20": {
+        "n": 100_000,
+        "width": 10,
+        "horizons": ALL,
+        "causes": 2,
+        "derivative_draws": 20,
+    },
+    "l4h5g200dd5": {
+        "width": 50,
+        "levels": 4,
+        "horizons": ALL,
+        "clusters": 200,
+        "derivative_draws": 5,
+    },
 }
 
 

@@ -86,16 +86,23 @@ class BaselineCounts:
     mechanism : int
         The ``n``-vectors of the fitted mechanism: each treatment node's class probabilities,
         each retention probability, and both at each regimen.
+    levels : int
+        The most levels of a treatment node; 2 at a dose, whose branches are two.
     policies : int
         The ``n``-vectors of the regimens' policy densities.
+    arms : int
+        The ``n``-vectors the g-computation cells keep: the predictions at each level of each
+        policy node up to the cell's horizon.
     models : int
         The fitted models: the mechanism's, and the g-formula's conditional models.
     density : int
         Bytes of the density ratio's fit at a continuous treatment node; 0 without one.
+    density_kept : int
+        The bytes of it that every later phase holds: each node's fitted density or ratios.
     panel : int
         Bytes of the prepared panel's arrays.
     simultaneous : bool
-        Whether the fit builds a simultaneous band.
+        Whether the fit can build a simultaneous band (:func:`_builds_band`).
     n_multiplier : int
         The band's multiplier draws.
     clusters : int
@@ -122,9 +129,12 @@ class BaselineCounts:
     causes: int
     horizons: tuple[int, ...]
     mechanism: int
+    levels: int
     policies: int
+    arms: int
     models: int
     density: int
+    density_kept: int
     panel: int
     simultaneous: bool
     n_multiplier: int
@@ -141,8 +151,8 @@ class BaselineCounts:
         return self.causes * len(self.horizons)
 
 
-def _density_bytes(estimator: Any, data: Any) -> int:
-    """The density ratio's largest node fit, beside what every node's fit keeps."""
+def _density_bytes(estimator: Any, data: Any) -> tuple[int, int]:
+    """The density ratio's largest node fit beside what every node's fit keeps, and the latter."""
     from ..learners.density import density_fit_memory
     from ..learners.density_ratio import classifier_fit_memory
     from .sequential import Folds
@@ -176,13 +186,39 @@ def _density_bytes(estimator: Any, data: Any) -> int:
             mask=rows,
         )
         largest, kept = max(largest, fit, reading), kept + density
-    return largest + kept
+    return largest + kept, kept
 
 
 def _glm_columns(learners: Sequence[Any], width: int) -> int:
     """The columns of the widest GLM design, or of a main-terms one without a GLM."""
     glms = [learner for learner in learners if isinstance(learner, GLM)]
     return max([1 + width, *(learner._n_columns(width) for learner in glms)])
+
+
+def _other_learner(learner: Any) -> bool:
+    """Whether a declared learner is not a GLM; ``None`` is the default one."""
+    return learner is not None and not isinstance(learner, GLM)
+
+
+def _builds_band(estimator: Any, data: Any, *, estimates: int, last: int) -> bool:
+    """Whether the fit can build a simultaneous band.
+
+    One estimate has none, and neither has a fit whose estimate reads a learner other than a GLM,
+    which licenses no interval. A learner counts here only where the estimate surely reads it.
+    """
+    if not estimator.simultaneous or estimates < 2:
+        return False
+    kind = estimator._estimator
+    if kind == "gcomp":
+        read = [estimator.outcome_learner, *([estimator.pseudo_learner] if last > 1 else [])]
+    elif kind == "parametric_gformula":
+        read = [estimator.hazard_learner if data.is_survival else estimator.outcome_learner]
+    elif data.known_mechanisms is None:
+        censored = bool(data.censoring_names)
+        read = [estimator.treatment_learner, *([estimator.censoring_learner] if censored else [])]
+    else:
+        read = []
+    return not any(_other_learner(learner) for learner in read)
 
 
 def baseline_counts(
@@ -231,6 +267,8 @@ def baseline_counts(
             {t: int(plan.policy_at(t).shape[1]) for t in nodes if plan.is_policy_node(t)}
             for plan in plans
         ]
+    arms = causes * sum(k for p in policy for h in reported for t, k in p.items() if t <= h)
+    density, density_kept = _density_bytes(estimator, data)
     factors = len(levels) + n_times * (len(data.censoring_names) > 0)
     factors += n_times * bool(data.eliminated)
     width = max(int(data.history_width(t, include_current=True)) for t in nodes)
@@ -264,11 +302,16 @@ def baseline_counts(
         causes=causes,
         horizons=reported,
         mechanism=sum(levels.values()) + n_times + 2 * regimens * n_times,
+        levels=max([2, *levels.values()]),
         policies=sum(k for p in policy for k in p.values()),
+        arms=arms if kind == "gcomp" else 0,
         models=models,
-        density=_density_bytes(estimator, data),
+        density=density,
+        density_kept=density_kept,
         panel=panel_bytes(data),
-        simultaneous=bool(estimator.simultaneous),
+        simultaneous=_builds_band(
+            estimator, data, estimates=regimens * causes * len(reported), last=max(reported)
+        ),
         n_multiplier=int(estimator.n_multiplier),
         clusters=0 if data.cluster is None else int(np.unique(data.cluster).size),
         bootstrap=int(estimator.n_bootstrap),
@@ -286,9 +329,11 @@ def _buffer_bytes(counts: BaselineCounts) -> float:
 
 
 def _record_terms(counts: BaselineCounts) -> dict[str, float]:
-    """What the cells keep: one vector per node of each regimen, cause and horizon."""
+    """What the cells keep: ``steps`` one vector per node of each regimen, cause and horizon, and
+    ``arms`` the predictions at each level of a policy node."""
     c = counts
-    return {"steps": 8.0 * c.n * c.regimens * c.causes * sum(c.horizons)}
+    vector = 8.0 * c.n
+    return {"steps": vector * c.regimens * c.causes * sum(c.horizons), "arms": vector * c.arms}
 
 
 def _resident_terms(counts: BaselineCounts) -> dict[str, float]:
@@ -307,7 +352,9 @@ def _resident_terms(counts: BaselineCounts) -> dict[str, float]:
 
 def _simulation_terms(counts: BaselineCounts) -> dict[str, float]:
     """The simulation's own terms: one chunk of simulated histories, whose rows
-    :func:`~.gformula._chunk_units` bounds, and its derivatives by cell."""
+    :func:`~.gformula._chunk_units` bounds, with a policy's density at each node
+    (``chunk_policies``) and the outcome's cells (``chunk_cells``); and ``copies``, the
+    derivative draws of every unit by cell, which the reference regimen keeps for the others."""
     from .gformula import _chunk_units
 
     c = counts
@@ -317,7 +364,9 @@ def _simulation_terms(counts: BaselineCounts) -> dict[str, float]:
     chunk = max(estimate, derivative)
     return {
         "chunk_table": chunk * c.width,
-        "chunk_cells": derivative * c.cells * (c.causes + 1),
+        "chunk_policies": chunk * c.policies / c.regimens,
+        "chunk_cells": derivative * c.cells,
+        "copies": 8.0 * c.n * c.n_derivative_draws * c.cells,
     }
 
 
@@ -326,7 +375,7 @@ def phase_terms(counts: BaselineCounts, phase: str) -> dict[str, float]:
 
     ``design`` is the widest history design; ``buffers`` one row block of the largest GLM's design
     and its information; ``models`` one vector per fitted model; ``density`` a continuous node's
-    density ratio fit; ``band`` the multiplier buffer
+    density ratio fit, and in the later phases what it keeps; ``band`` the multiplier buffer
     (:func:`cleverly.estimators._memory.band_bytes`) over the rows or the clusters; the rest as
     :func:`_resident_terms`, :func:`_record_terms` and :func:`_simulation_terms`.
 
@@ -348,6 +397,7 @@ def phase_terms(counts: BaselineCounts, phase: str) -> dict[str, float]:
     terms = _resident_terms(c)
     if phase == "models":
         return {**terms, **design, "buffers": _buffer_bytes(c), "density": float(c.density)}
+    terms["density"] = float(c.density_kept)
     if phase == "simulation":
         return {**terms, **design, "buffers": _buffer_bytes(c), **_simulation_terms(c)}
     if phase == "cells":
@@ -368,90 +418,88 @@ PHASES: dict[str, tuple[str, ...]] = {
 }
 
 #: Each term's constant, by estimator and phase: the linear program's fit of the traced peaks of
-#: the fit cells, rounded up. A term that carries less than 1% of every fit cell's
-#: prediction is absent.
+#: the fit cells, and of their resident peaks over the margin, rounded up. A term that
+#: carries less than 1% of every fit cell's prediction is absent.
 CONSTANTS: dict[str, dict[str, dict[str, float]]] = {
     "gcomp": {
         "models": {
-            "fixed": 1693703.09,
-            "rows": 6.74,
-            "mechanism": 1.21,
-            "policies": 3.12,
-            "design": 2.09,
-            "buffers": 4.51,
+            "fixed": 1566010.78,
+            "panel": 2.07,
+            "mechanism": 1.18,
+            "policies": 3.67,
+            "models": 0.26,
+            "buffers": 3.69,
         },
         "cells": {
-            "panel": 2.61,
-            "mechanism": 1.71,
-            "policies": 10.38,
-            "buffers": 2.83,
-            "steps": 3.04,
+            "fixed": 181750.05,
+            "panel": 2.4,
+            "mechanism": 2.23,
+            "policies": 6.79,
+            "buffers": 2.1,
+            "steps": 3.08,
+            "arms": 0.67,
         },
-        "band": {"panel": 0.98, "mechanism": 2.13, "policies": 4.48, "steps": 4.54, "band": 0.86},
+        "band": {
+            "panel": 0.95,
+            "mechanism": 2.17,
+            "policies": 3.53,
+            "steps": 4.55,
+            "arms": 0.95,
+            "band": 0.86,
+        },
     },
     "ipw": {
         "models": {
-            "fixed": 1762881.17,
-            "rows": 6.34,
-            "mechanism": 1.21,
-            "policies": 3.12,
-            "design": 2.09,
-            "buffers": 4.51,
+            "fixed": 1104714.81,
+            "panel": 1.98,
+            "rows": 2.16,
+            "mechanism": 1.18,
+            "policies": 3.62,
+            "models": 0.35,
+            "buffers": 4.1,
         },
         "cells": {
-            "fixed": 280181.02,
-            "panel": 2.03,
-            "mechanism": 2.74,
-            "policies": 3.62,
-            "design": 0.04,
-            "buffers": 2.02,
-            "steps": 3.92,
+            "panel": 2.07,
+            "mechanism": 2.89,
+            "policies": 3.58,
+            "buffers": 2.03,
+            "steps": 3.57,
         },
         "band": {
-            "fixed": 259158.98,
+            "fixed": 251755.5,
             "panel": 1.1,
-            "mechanism": 1.98,
+            "mechanism": 1.99,
             "policies": 3.26,
-            "steps": 5.51,
+            "steps": 5.48,
             "band": 0.85,
         },
     },
     "parametric_gformula": {
         "models": {
-            "fixed": 1877928.3,
-            "panel": 0.56,
-            "rows": 8.7,
-            "mechanism": 1.5,
-            "policies": 3.12,
-            "design": 2.52,
-            "buffers": 4.89,
+            "fixed": 1770217.65,
+            "panel": 2.05,
+            "rows": 5.27,
+            "mechanism": 1.49,
+            "policies": 3.55,
+            "design": 1.02,
+            "buffers": 4.01,
         },
         "simulation": {
-            "fixed": 2552943.14,
-            "panel": 3.75,
-            "mechanism": 1.53,
-            "design": 1.05,
-            "buffers": 0.24,
-            "chunk_table": 4.34,
-            "chunk_cells": 3.49,
+            "design": 5.03,
+            "buffers": 0.94,
+            "chunk_table": 3.0,
+            "chunk_policies": 0.52,
+            "chunk_cells": 7.37,
+            "copies": 3.12,
         },
         "cells": {
-            "panel": 1.79,
-            "rows": 31.99,
-            "mechanism": 1.05,
-            "policies": 3.77,
-            "models": 0.99,
-            "buffers": 1.5,
-            "steps": 7.35,
+            "rows": 169.64,
+            "policies": 2.45,
+            "design": 0.56,
+            "buffers": 0.66,
+            "steps": 13.63,
         },
-        "band": {
-            "fixed": 256262.43,
-            "panel": 1.09,
-            "mechanism": 1.91,
-            "policies": 3.28,
-            "steps": 6.06,
-            "band": 0.85,
-        },
+        "band": {"panel": 0.99, "mechanism": 2.13, "policies": 3.23, "steps": 5.9, "band": 0.86},
     },
 }
 
@@ -464,8 +512,11 @@ BASELINE_RANGE: dict[str, dict[str, tuple[int, int]]] = {
         "width": (33, 113),
         "parameters": (34, 562),
         "regimens": (2, 6),
+        "levels": (2, 6),
+        "policies": (0, 60),
         "causes": (1, 2),
         "n_horizons": (1, 5),
+        "cells": (1, 10),
         "jobs": (1, 4),
     },
     "ipw": {
@@ -474,8 +525,11 @@ BASELINE_RANGE: dict[str, dict[str, tuple[int, int]]] = {
         "width": (33, 113),
         "parameters": (34, 562),
         "regimens": (2, 6),
+        "levels": (2, 6),
+        "policies": (0, 60),
         "causes": (1, 2),
         "n_horizons": (1, 5),
+        "cells": (1, 10),
         "jobs": (1, 4),
     },
     "parametric_gformula": {
@@ -484,8 +538,11 @@ BASELINE_RANGE: dict[str, dict[str, tuple[int, int]]] = {
         "width": (33, 113),
         "parameters": (34, 562),
         "regimens": (2, 6),
+        "levels": (2, 6),
+        "policies": (0, 60),
         "causes": (1, 2),
         "n_horizons": (1, 5),
+        "cells": (1, 10),
         "jobs": (1, 4),
         "n_draws": (5, 40),
         "n_derivative_draws": (5, 20),
@@ -494,17 +551,17 @@ BASELINE_RANGE: dict[str, dict[str, tuple[int, int]]] = {
 
 #: The share of a replicate's largest phase that a bootstrap in this process adds to the records
 #: the fit keeps.
-BOOTSTRAP_SHARE = 1.0
+BOOTSTRAP_SHARE = 0.95
 
 #: The share of a replicate's largest phase that a busy bootstrap worker holds.
-WORKER_SHARE = 1.05
+WORKER_SHARE = 0.85
 
-#: The margin on the largest phase: it lifts every resident peak of the fit cells.
-BASELINE_MARGIN = 1.4
+#: The margin on the largest phase, the longitudinal guards' own.
+BASELINE_MARGIN = 1.35
 
-#: The refusal's bound on how far the prediction can exceed the measured peak: the largest ratio
-#: over a resident peak of at least 64 MiB, over every cell, rounded up to a quarter.
-BASELINE_FACTOR = 2.0
+#: How far the prediction exceeded a resident peak of at least 64 MiB, at most over every cell,
+#: rounded up to a quarter. The refusal states it.
+BASELINE_FACTOR = 1.75
 
 
 @dataclass(frozen=True)
@@ -652,6 +709,9 @@ _RANGE_NAMES = {
     "parameters": "coefficients of one model",
     "regimens": "regimens",
     "causes": "causes",
+    "levels": "treatment levels",
+    "policies": "policy density columns",
+    "cells": "causes by horizons",
     "n_horizons": "horizons",
     "jobs": "workers",
     "n_draws": "draws",
@@ -737,8 +797,8 @@ def _tail(counts: BaselineCounts) -> str:
     return (
         "The prediction counts the arrays the estimator holds, calibrated with GLM learners; a "
         "learner's own working memory beyond its design and predictions is not counted, nor "
-        "are the learners keep_learners=True keeps. It can exceed the measured peak by up "
-        f"to {BASELINE_FACTOR:g} times.{extrapolated}"
+        "are the learners keep_learners=True keeps. Over the calibration fits of at least "
+        f"64 MiB it exceeded the measured peak by up to {BASELINE_FACTOR:g} times.{extrapolated}"
     )
 
 

@@ -229,7 +229,7 @@ def test_the_guard_runs_after_the_refusals_and_before_the_first_learner() -> Non
 
 
 def test_the_shipped_constants_are_the_linear_program_of_the_records() -> None:
-    rows = blip_fit.records(RECORDS)
+    rows = blip_fit.fitted(blip_fit.records(RECORDS))
     names = list(guard.BLIP)
     fitted = blip_fit.fit(blip_fit.readings(rows), names)
     assert np.allclose(fitted, [guard.BLIP[name] for name in names], rtol=1e-9, atol=1e-9)

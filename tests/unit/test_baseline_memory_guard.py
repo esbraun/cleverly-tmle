@@ -24,6 +24,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
 from cleverly.datasets import make_longitudinal
@@ -33,7 +34,7 @@ from cleverly.interventions import Shift, Stochastic
 from cleverly.learners import GLM
 from cleverly.longitudinal import ParametricGFormula, SequentialGComputation, SequentialIPW
 from cleverly.longitudinal import _baseline_memory as guard
-from cleverly.longitudinal._memory_guard import LongitudinalMemoryError
+from cleverly.longitudinal._memory_guard import MARGIN, LongitudinalMemoryError
 from tests.diagnostics.x137_baseline_memory import cases, fit
 
 RECORDS = Path(fit.__file__).parent / "records.jsonl"
@@ -158,7 +159,7 @@ def test_the_counts_read_the_panel_and_the_regimens() -> None:
     assert counts.horizons == (2,)
     # Two treatment and two retention models.
     assert counts.models == 4
-    assert (counts.policies, counts.density) == (0, 0)
+    assert (counts.policies, counts.arms, counts.density) == (0, 0, 0)
     gformula = _counts(_estimator("parametric_gformula"), _frame(), **COLUMNS)
     # And the models of L2 and of the outcome.
     assert gformula.models == 6
@@ -189,6 +190,40 @@ def test_the_counts_read_the_causes_and_the_horizons() -> None:
         assert counts.parameters == counts.columns * (3 if kind == "parametric_gformula" else 1)
 
 
+@pytest.mark.parametrize("setting", ["n5w20", "p6h5c2", "c3", "g200", "l4", "i2w20", "b20j4"])
+@pytest.mark.parametrize("kind", ENGINES)
+def test_the_preflight_reads_the_counts_the_records_hold(kind: str, setting: str) -> None:
+    """The calibration reads recorded counts, so a count the fit reads wrongly shows only here."""
+    name = f"{kind}-{setting}"
+    record = next(row for row in _records() if row["cell"] == name)
+    data, keywords = cases.frame(cases.CELLS[name])
+    assert _counts(cases.estimator(cases.CELLS[name]), data, **keywords) == fit.counts(record)
+
+
+def test_the_band_counts_only_where_the_fit_can_build_one() -> None:
+    """One estimate has no band, and a learner that licenses no interval gives none."""
+    tree = LogisticRegression()
+    cell = dataclasses.replace(cases.CELLS["gcomp-n5w20"], n=600, width=5)
+    data, keywords = cases.frame(cell)
+    regimens = {"always": 1, "never": 0}
+
+    def builds(engine: Any, **settings: Any) -> bool:
+        return _counts(
+            engine(settings.pop("regimens", regimens), **settings), data, **keywords
+        ).simultaneous
+
+    assert builds(SequentialGComputation) and builds(SequentialIPW)
+    assert not builds(SequentialGComputation, regimens={"always": 1})
+    assert not builds(SequentialGComputation, simultaneous=False)
+    line = LinearRegression()
+    assert not builds(SequentialGComputation, outcome_learner=tree, pseudo_learner=line)
+    assert not builds(SequentialGComputation, pseudo_learner=line)
+    # The mechanism of g-computation is a diagnostic, and the estimate of IPW.
+    assert builds(SequentialGComputation, treatment_learner=tree)
+    assert not builds(SequentialIPW, treatment_learner=tree)
+    assert not builds(SequentialIPW, censoring_learner=tree)
+
+
 def test_a_dose_counts_its_density_fit_and_leaves_the_range() -> None:
     rng = np.random.default_rng(0)
     frame = _frame()
@@ -199,8 +234,9 @@ def test_a_dose_counts_its_density_fit_and_leaves_the_range() -> None:
     )
     keywords = {**COLUMNS, "continuous_treatment": ["A1", "A2"]}
     counts = _counts(model, frame, **keywords)
-    # At least the bin probabilities of both nodes.
-    assert counts.density > 2 * 8 * len(frame)
+    # At least the bin probabilities of both nodes, which the later phases hold too.
+    assert counts.density > counts.density_kept > 2 * 8 * len(frame)
+    assert guard.phase_terms(counts, "cells")["density"] == counts.density_kept
     assert "continuous treatment node" in str(guard.outside_range(counts))
     binary = _counts(_estimator("gcomp"), _frame(), **COLUMNS)
     without = guard.baseline_prediction(dataclasses.replace(counts, density=0)).predicted
@@ -236,7 +272,7 @@ def test_the_shipped_constants_are_the_program_of_the_fit_cells() -> None:
         assert fit.measured_range(rows, estimator) == guard.BASELINE_RANGE[estimator]
     assert fit.bootstrap_share(rows) == guard.BOOTSTRAP_SHARE
     assert fit.worker_share(rows) == guard.WORKER_SHARE
-    assert fit.margin(rows) == guard.BASELINE_MARGIN
+    assert guard.BASELINE_MARGIN == MARGIN
 
 
 def test_every_cell_lies_between_its_peak_and_the_factor() -> None:
