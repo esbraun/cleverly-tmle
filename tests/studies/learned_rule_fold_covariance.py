@@ -281,7 +281,7 @@ CONFIGURATION = {
         "default; treatment_probabilities=<the law's> except in estimated_mechanism"
     ),
     "settings": {name: repr(cell) for name, cell in law.CELLS.items()},
-    "replicates": dict(CELL_REPLICATES),
+    "cell_replicates": dict(CELL_REPLICATES),
     "truth": (
         "per replication: refit each fold's rule through the package, require the stored fold "
         "rule on every row, integrate its value by the trapezoid rule on 4001 points of W1 for "
