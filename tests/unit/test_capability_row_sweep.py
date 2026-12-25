@@ -192,4 +192,4 @@ def test_a_floor_fit_bounds_the_ate_and_refuses_an_arm_mean() -> None:
         )
         assert row.available is runs
         if not runs:
-            assert row.refusal is not None and row.refusal.roadmap == "X54"
+            assert row.refusal is not None and row.refusal.roadmap == "F28"

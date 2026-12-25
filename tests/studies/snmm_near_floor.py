@@ -103,7 +103,12 @@ from cleverly.longitudinal import StructuralNestedMean
 from tests.parallel import STUDY_JOBS
 from tests.studies import snmm_cell_floor as floor
 from tests.studies.evidence import replication
-from tests.studies.evidence.inference import Interval, clopper_pearson, percentile_interval
+from tests.studies.evidence.inference import (
+    Interval,
+    clopper_pearson,
+    once_per_input,
+    percentile_interval,
+)
 from tests.studies.evidence.properties import bootstrap_index_blocks
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference, reported_pvalue
@@ -637,17 +642,22 @@ def rms_ratio(estimate: np.ndarray, std_error: np.ndarray) -> float:
 
 def rms_ratio_interval(estimate: np.ndarray, std_error: np.ndarray, *, seed: int) -> Interval:
     """The percentile bootstrap interval of :func:`rms_ratio`, resampling fits."""
-    margins = STUDY.margins
-    centred, squared = estimate - estimate.mean(), std_error**2
-    second = centred**2
-    size = len(centred)
-    draws = []
-    rng = np.random.default_rng(seed)
-    for index in bootstrap_index_blocks(size, 3, replicates=margins.bootstrap_replicates, rng=rng):
-        mean = np.take(centred, index).mean(axis=1)
-        spread = (np.take(second, index).mean(axis=1) - mean**2) * size / (size - 1)
-        draws.append(np.sqrt(np.take(squared, index).mean(axis=1) / spread))
-    return percentile_interval(np.concatenate(draws), confidence_level=margins.confidence_level)
+    replicates, level = STUDY.margins.bootstrap_replicates, STUDY.margins.confidence_level
+
+    def interval() -> Interval:
+        centred, squared = estimate - estimate.mean(), std_error**2
+        second = centred**2
+        size = len(centred)
+        draws = []
+        rng = np.random.default_rng(seed)
+        for index in bootstrap_index_blocks(size, 3, replicates=replicates, rng=rng):
+            mean = np.take(centred, index).mean(axis=1)
+            spread = (np.take(second, index).mean(axis=1) - mean**2) * size / (size - 1)
+            draws.append(np.sqrt(np.take(squared, index).mean(axis=1) / spread))
+        return percentile_interval(np.concatenate(draws), confidence_level=level)
+
+    settings = (replicates, level, seed)
+    return once_per_input("RMS SE ratio", [estimate, std_error], settings, interval)
 
 
 GATE_COLUMNS: Final[tuple[str, ...]] = (

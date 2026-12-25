@@ -846,7 +846,12 @@ class TestTheRecord:
 
 
 def _error_classes() -> list[type[CleverlyError]]:
-    """``CleverlyError`` and every subclass, after every module of the package is imported."""
+    """``CleverlyError`` and every subclass in the package, after all of it is imported.
+
+    A subclass that test code declares is in the process only when its module is, so it is left
+    out here and checked where it is raised: ``HeldCellError`` and ``LimitRefused`` in their
+    studies' design tests, and ``L1ConvergenceError`` in ``test_l1_solver.py``.
+    """
     import pkgutil
 
     import cleverly
@@ -861,6 +866,7 @@ def _error_classes() -> list[type[CleverlyError]]:
         if cls not in found:
             found.append(cls)
             stack.extend(cls.__subclasses__())
+    found = [cls for cls in found if cls.__module__.split(".")[0] == "cleverly"]
     return sorted(found, key=lambda cls: cls.__name__)
 
 
@@ -882,19 +888,10 @@ def _forbidden_read() -> CleverlyError:
     return ForbiddenRead("D2")
 
 
-def _limit_refused() -> CleverlyError:
-    # The study harness's refusal of a primary draw, a DataError of its own whose constructor
-    # takes the scenario and the refused limits (tests/studies/_learned_rule_ovb_limits_law.py).
-    from tests.studies._learned_rule_ovb_limits_law import LimitRefused
-
-    return LimitRefused("S5", {"z0_lower": "fold_norm_precision"})
-
-
 #: How to build a class whose constructor takes more than the record's parts.
 _ERROR_BUILDERS = {
     "_EValueRefusal": _evalue_refusal,
     "ForbiddenRead": _forbidden_read,
-    "LimitRefused": _limit_refused,
 }
 
 

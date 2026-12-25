@@ -319,6 +319,9 @@ def test_a_smaller_fit_or_an_in_sample_adaptive_learner_stays_descriptive(
     assert row.scope.mismatch(other) is None
     adaptive = replace(configuration, in_sample_adaptive=True)
     assert row.scope.mismatch(adaptive) == "in-sample learner outside the Donsker classes"
+    if row.instrument == "ovb_limit":
+        crowded = replace(configuration, n=20_000, covariates_per_row=20 / 20_000)
+        assert row.scope.mismatch(crowded) == "squared covariates per row 0.02"
     folded = replace(configuration, cross_fitting="folds=5")
     assert row.scope.mismatch(folded) == "cross-fitting 'folds=5'"
 
