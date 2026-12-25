@@ -172,3 +172,27 @@ def test_the_primary_reads_the_property_fit() -> None:
     assert row["n"] == designs.PRIMARY_N
     for name in ("truth", "estimate", "std_error", "covered"):
         assert row[name] == pytest.approx(own[name], rel=1e-12), name
+
+
+def test_the_page_tables_are_the_package_tables() -> None:
+    """The two floor grids of the evidence page hold every ``LTMLE`` entry of the package."""
+    page = (designs.ROOT / designs.STUDY.document).read_text(encoding="utf-8")
+    sections = {
+        "ltmle_in_sample": "### In-sample `LTMLE`",
+        "ltmle_cross_fitted": "### Cross-fitted `LTMLE`",
+    }
+    printed: dict[tuple[str, status.PanelDesign, str], int] = {}
+    for family, heading in sections.items():
+        kinds: list[str] = []
+        for line in page.split(heading, 1)[1].split("\n#", 1)[0].splitlines():
+            cells = [cell.strip().strip("`") for cell in line.strip("|").split("|")]
+            if cells[0] == "design":
+                kinds = cells[1:]
+            elif cells[0] in law.DESIGNS_BY_NAME:
+                design = law.DESIGNS_BY_NAME[cells[0]].package
+                printed |= {
+                    (family, design, kind): int(entry)
+                    for kind, entry in zip(kinds, cells[1:], strict=True)
+                    if entry != "none"
+                }
+    assert printed == dict(status.LONGITUDINAL_ESTIMAND_FLOORS)

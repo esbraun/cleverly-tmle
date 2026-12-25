@@ -1692,8 +1692,8 @@ study measured it below 40 clusters. A fit outside the families keeps the defaul
 | stacked cross-fitted `TMLE` | ATE, 9 | 15 | its kind's entry, 9 to 40 |
 | fold-evaluated `TMLE` (`cv_evaluation=True`) | ATE, 8 | 8 | its kind's entry, 8 to 40 |
 | cross-fitted foldwise `DRTMLE` with a declared treatment mechanism | ATE, 9 | 15 | its kind's entry, 9 to 20 |
-| in-sample `LTMLE`, one binary treatment node, no censoring | always against never, 6 | 12 | 40 |
-| cross-fitted `LTMLE`, two binary treatment nodes, censoring | always against never, 5 | 5 | 40 |
+| in-sample `LTMLE` | always against never, 6 on one binary node without censoring | 12 on that design | its design and kind's entry, 6 to 40 |
+| cross-fitted `LTMLE` | always against never, 5 on two binary nodes with censoring | 5 on that design | its design and kind's entry, 5 to 40 |
 
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) gives each point
 kind's entry by family. The ones at 40 are measured failures, not missing studies: in-sample and
@@ -1757,7 +1757,9 @@ below each floor.
 #### Floors of `LTMLE` estimates
 
 An `LTMLE` entry is keyed on the fit family, the panel design and the estimate's kind. The
-[study page](method-evidence/few-cluster-longitudinal-designs.md#the-floors) lists all 448.
+[study page](method-evidence/few-cluster-longitudinal-designs.md#the-floors) lists all 448. The entries
+of 40 are all on panels of three nodes with three levels each, where few rows follow a plan at every
+node. They are measured failures, not missing studies.
 
 `panel_design` names the design from the prepared data: the number of treatment nodes (1 to 3), the
 number of levels (2 or 3 at every node, or a continuous dose at one uncensored node or two censored
