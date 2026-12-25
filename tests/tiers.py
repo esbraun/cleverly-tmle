@@ -389,6 +389,7 @@ ONCE: frozenset[str] = frozenset(
         "support_measurement",
         "support_row_citations",
         "support_rows",
+        "support_scope_sources",
         "survival_calibration_continuous_design",
         "survival_calibration_continuous_registry",
         "survival_calibration_local_design",
