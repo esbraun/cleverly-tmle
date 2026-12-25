@@ -144,6 +144,10 @@ HEAVY: dict[str, int] = {
     # 4-core cloud machine.
     "tests/unit/test_projection_thin_cells_design.py::"
     "test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute": 1877,
+    # The longitudinal floor study's summary, looks and moments, read whole, and its audit rows in
+    # batches; 1,681 MiB on a 4-core cloud machine.
+    "tests/unit/test_few_cluster_longitudinal_committed_record.py::"
+    "test_a_committed_record_is_its_moments[s-l2]": 1681,
     # The S1 design test's exact quadrature readings of both families.
     "tests/unit/test_two_phase_tmle_design.py::test_the_exact_readings": 1717,
     "tests/unit/test_mtp_pricing_design.py::test_the_derived_controls_expected_ratio[dose_quantile]": (
