@@ -146,13 +146,43 @@ def test_a_halved_step_and_a_deviance_that_is_never_finite_keep_their_bits(
     monkeypatch.setattr(np.linalg, "solve", long_first)
     fit = _fits(_cut(x, 40), active, target, weights)
     assert sum(first) == 2 and np.all(np.isfinite(fit.coef)) and np.any(fit.coef != 0.0)
+    asked = _sums(monkeypatch)
     with np.errstate(over="raise", invalid="raise"):
         module._newton_passes(_cut(x, 40), active, target, weights)
+    # The last step makes no score.  A rejected step is as long as the coefficient it reaches,
+    # which no convergence test passes, so it asks for the sums while its deviance is finite.
+    assert asked[0] == "all" and asked[-1] == "none" and set(asked[1:-1]) == {"finite"}
     monkeypatch.undo()
     # An infinite weight leaves no finite deviance: the fit stays at zero, unconverged.
     weights[3] = np.inf
     fit = _fits(_cut(x, 40), active, target, weights)
     assert not fit.converged and np.array_equal(fit.coef, np.zeros(2))
+
+
+def _sums(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record which sums each sweep that follows is asked for."""
+    asked: list[str] = []
+    sweep = module._sweep
+
+    def spy(*args: Any, sums: Any = "all") -> Any:
+        asked.append(sums)
+        out = sweep(*args, sums=sums)
+        if sums == "none" or not np.isfinite(out.deviance):
+            # One block, so a rejected step sums nothing either.
+            assert not out.score.any() and not out.information.any()
+        return out
+
+    monkeypatch.setattr(module, "_sweep", spy)
+    return asked
+
+
+def test_the_step_at_the_iteration_limit_makes_no_score(monkeypatch: pytest.MonkeyPatch) -> None:
+    x = np.column_stack([np.ones(40), np.linspace(-1.0, 1.0, 40)])
+    target = (np.arange(40) % 3 == 0).astype(float)
+    monkeypatch.setattr(module, "_GLM_MAX_ITER", 2)
+    asked = _sums(monkeypatch)
+    fit = module._newton_passes(_cut(x, 40), np.ones(2, dtype=bool), target, np.ones(40))
+    assert not fit.converged and asked == ["all", "finite", "none"]
 
 
 def test_a_newton_step_reads_its_design_once() -> None:

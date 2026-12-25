@@ -808,7 +808,7 @@ def _sweep(
 
     ``sums`` says which blocks enter the score and the information: ``"all"``, those read while
     the deviance is ``"finite"``, or ``"none"``.  A step with a deviance that is not finite is
-    rejected, and nothing reads its sums.  So no step warns about a sum that no step uses.
+    rejected, and nothing reads its sums, so they stop at the first block that shows it.
     """
     total = 0.0
     score = np.zeros(coef.size)
@@ -819,7 +819,7 @@ def _sweep(
         with np.errstate(all="ignore"):
             eta = x @ coef
             total += _deviance_sum(eta, y, w)
-        if sums == "all" or (sums == "finite" and np.isfinite(total)):
+        if sums == "all" or (sums == "finite" and np.isfinite(_finite_deviance(total))):
             mu = expit(eta)
             score += x.T @ (w * (y - mu))
             information += (x * (w * mu * (1.0 - mu))[:, None]).T @ x
