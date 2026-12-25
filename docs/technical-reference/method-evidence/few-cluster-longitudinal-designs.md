@@ -2,10 +2,12 @@
 
 This study sets the clustered interval floor of the estimates that a longitudinal `LTMLE` fit reports,
 on each of 30 panel designs. A floor is the smallest cluster count from which an estimate's interval
-carries no few-cluster label. The study counts clusters. A fit compares its rounded effective number of
-clusters with the floor, and its reference is $t$ on $\max(K_{df}-2, 1)$ degrees of freedom, which is
-$J-2$ for equal clusters. With unequal clusters the effective number is smaller, so a fit needs more
-clusters than the floor ([few clusters](../inference.md#few-clusters)). This is part (l) of X54, study S-l2.
+carries no few-cluster label. This is part (l) of X54, study S-l2.
+
+The study counts clusters. A fit compares its rounded effective number of clusters with the floor. Its
+reference is $t$ on $\max(K_{df}-2, 1)$ degrees of freedom, which is $J-2$ for equal clusters, and normal
+when both rounded effective counts reach 40. With unequal clusters the effective number is smaller, so a
+fit can need more clusters than the floor ([few clusters](../inference.md#few-clusters)).
 
 The estimates are the static, rule, stochastic and shift means and their contrasts. The designs have 1
 to 3 treatment nodes, two or three treatment levels or a continuous dose, no censoring or monotone
@@ -210,7 +212,7 @@ A verdict comes from the first look that decides the cell (`decision_look` in `p
 come from the configuration's last look (`replicates`), because a figure read at the deciding look is
 pulled away from the threshold it crossed:
 
-| true coverage | mean error of the figure at a deciding look of 1,000 draws |
+| true coverage | mean error of the figure when the coverage test clears its bound at 1,000 draws, the cell's other tests aside |
 | --- | --- |
 | 0.925 | +0.0142, 1.7 Monte Carlo standard errors |
 | 0.95 | +0.0004 |
@@ -810,8 +812,8 @@ from the committed results and checked at the precision printed.
 - **Two truncation settings.** An estimated mechanism was fitted under `g_bounds="auto"` alone. A smaller fixed bound
   reads 40 unless every mechanism factor is declared known.
 - **One stochastic plan.** The study ran one density. A density that assigns any probability above its largest
-  (0.77), or that rows follow less often, reads 40. Within those two conditions the variance of the weights can
-  still exceed the measured one. A plan that gives everyone 0.77 is the clearest case.
+  ($\mathrm{expit}(1.2) \approx 0.7685$), or that rows follow less often, reads 40. Within those two conditions
+  the variance of the weights can still exceed the measured one. A plan that gives everyone 0.768 is the clearest case.
 - **Rules and static plans have separate floors.** A rule's floor can lie below a static plan's on the same
   design, such as 20 against 40 for the cross-fitted `k3_l3_none_end` means. A rule that is nearly constant is
   then closer to the static plan than its floor says.

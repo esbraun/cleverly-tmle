@@ -1789,17 +1789,24 @@ works against the treatment mechanism. On the six designs with three nodes of th
 covers only the rule that works with the mechanism, because the pilot removed the other one there.
 
 For a stochastic plan the claim is narrow: the study measured one density, which gives the top
-level with probability 0.60, or 0.77 where the node's covariate is 1, and the bottom level
-otherwise. A density that assigns any probability above 0.77, a node with one fixed level included,
-therefore reads 40 with the reason `"outside the measured magnitudes"`. The two conditions bound
-the claim and do not prove that coverage carries over to every plan inside them.
+level with probability $\mathrm{expit}(0.4) \approx 0.599$, or $\mathrm{expit}(1.2) \approx 0.7685$
+where the node's covariate is 1, and the bottom level otherwise. A density that assigns any probability
+above $\mathrm{expit}(1.2)$, up to a rounding tolerance of $10^{-9}$, reads 40 with the reason
+`"outside the measured magnitudes"`, and so does one beside a node with one fixed level. The two
+conditions bound the claim and do not prove that coverage carries over to every plan inside them.
 
-The follow share is the inverse of the average inverse probability over the rows that follow the plan.
-It does not order the variance of the weights, so it does not bound a rule by the static plans it
-tends to.
+No floor covers a law in which a rare kind of cluster decides the estimate. If a tenth of the clusters
+carry a feature that moves the outcome or the plan, about half of all draws of 6 clusters hold none of
+them, and no interval from such a draw can show it. This holds for static plans and rules too.
+
+In the population, the inverse of the follow share is the average inverse probability of treatment and
+retention over the rows that follow the plan, each counted by the plan's probability of its treatments.
+In one sample the two can differ. The follow share does not order the variance of the weights, so it
+does not bound a rule by the static plans it tends to.
 
 The kind is the one of the plan that the fit ran. A callable or a density that gives every row the same
-level reads the static plan's entry, and a density with only zeros and ones reads the rule's.
+level reads the static plan's entry, and any other density with only zeros and ones reads the rule's.
+The limit on the probabilities applies to the densities that remain.
 
 A policy kind needs the classifier ratio route (`LTMLE.ratio_route`) and a largest
 $|\delta_k|/\mathrm{sd}(A_k)$ over the nodes of at most its bound in `MEASURED_SHIFT_BOUNDS`, 0.478.

@@ -10,6 +10,7 @@ route, whether the study of its design fitted its recursion, and whether a study
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
@@ -17,7 +18,7 @@ import numpy as np
 
 from .. import _inference_status
 from .._inference_status import KIND_RANGES, MEASURED_DESIGNS, PanelDesign
-from ..data.known_mechanism import tilts_node_declarations
+from ..data.known_mechanism import divided_censoring_at, divided_treatment_at
 from ..data.weighting import MIN_EFFECTIVE_SAMPLE_SIZE
 from ..inference.cluster import follow_share
 from ..utils.bounds import resolve_cumulative_g_bounds
@@ -194,19 +195,23 @@ def measured_cumulative_bounds(data: Any, g_bounds: tuple[float, float]) -> bool
     -------
     bool
         ``True`` for a lower bound of at least the one ``"auto"`` resolves to on this panel, and
-        for a panel whose every treatment and censoring factor is declared and read as declared. A
+        for a panel whose every treatment and censoring factor the fit divides by is declared. A
         ``mechanism_law="sample"`` declaration beside weights has an estimated tilt and does not
-        count. ``False`` on a panel too small for ``"auto"``.
+        count, and neither does a retention declared beside an estimated treatment. ``False`` on
+        a panel too small for ``"auto"``, declared or not.
     """
-    known = data.known_mechanisms
-    if known is not None and not tilts_node_declarations(data):
-        # An undeclared censoring mechanism is ``()``, not one ``None`` per node.
-        retention = (known.censoring or (None,)) if data.has_censoring else ()
-        if all(values is not None for values in (*known.treatment, *retention)):
-            return True
     size = data.effective_n
     if size < MIN_EFFECTIVE_SAMPLE_SIZE:
         return False
+    known = data.known_mechanisms
+    if known is not None:
+        # An undeclared mechanism is ``()``, and a held treatment has one entry. The retention of
+        # a panel that lost no row is one, whatever was declared.
+        factors = [[divided_treatment_at(data, k + 1) for k in range(len(known.treatment))]]
+        if data.has_censoring:
+            factors.append([divided_censoring_at(data, k + 1) for k in range(len(known.censoring))])
+        if all(nodes and all(values is not None for values in nodes) for nodes in factors):
+            return True
     return g_bounds[0] >= resolve_cumulative_g_bounds("auto", size)[0]
 
 
@@ -250,8 +255,12 @@ def _static_class(regimen: Any, design: PanelDesign | None, data: Any) -> Regime
         # A panel outside the measured designs, a mixed node included, reads no level set.
         return "static"
     values = regimen.values if isinstance(regimen, Regimen) else regimen.plan
-    codes = [_code(data, time, value) for time, value in enumerate(values, start=1)]
-    if None in codes:
+    return _codes_class([_code(data, time, value) for time, value in enumerate(values, 1)], design)
+
+
+def _codes_class(codes: Sequence[int | None], design: PanelDesign | None) -> RegimenClass:
+    """The class of the plan that sets one level code per node (a dose has no code)."""
+    if design is None or design.levels == "continuous" or None in codes:
         return "static"
     top = int(design.levels) - 1
     if all(code == top for code in codes):
@@ -315,6 +324,7 @@ def _largest_probability(fit: Any, data: Any) -> float:
 def _constant_plan(fit: Any, data: Any) -> tuple[int, ...] | None:
     """The one level code per node that a fit assigned every row it reaches, or ``None``.
 
+    On a dose node the entry is the truncated dose, which :func:`_codes_class` does not read.
     A constant rule and a point-mass density are then the static plan of those codes: the fit
     collapsed the density (``Plan.collapsed``), so its estimate and interval are the static plan's.
     """
@@ -393,8 +403,7 @@ def regimen_kind(
         return None, NO_STUDY, None
     constant = _constant_plan(fit, data)
     if constant is not None:
-        levels = tuple(data.treatment_levels[k][code] for k, code in enumerate(constant))
-        return _static_class(Regimen("", levels), design, data), None, None
+        return _codes_class(constant, design), None, None
     follow = None if fit is None else _follow(fit, data)
     # The fit runs a one-hot density as the rule it equals, so only a kept density is stochastic.
     kept = fit is None or any(density is not None for density in fit.policy or ())

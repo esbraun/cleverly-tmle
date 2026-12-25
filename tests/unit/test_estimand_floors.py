@@ -741,6 +741,8 @@ class TestAFitReadsItsOwnScope:
         ("top", "measured"),
         [
             (0.5, True),
+            (0.768, True),
+            (0.769, False),
             (lambda h: law.stochastic_top(np.ones(len(h))), True),
             (0.78, False),
             (0.05, False),
@@ -832,6 +834,7 @@ class TestAFitReadsItsOwnScope:
         [
             ((1, 1), (1, 1), True),
             ((1, 1), (), False),
+            ((), (1, 1), False),
             ((1, None), (1, 1), False),
             ((1, 1), (1, None), False),
         ],
@@ -847,12 +850,69 @@ class TestAFitReadsItsOwnScope:
         panel.weights = np.ones(400)
         assert measured_cumulative_bounds(panel, (1e-8, 1.0)) is measured
         panel.has_censoring = False
-        assert measured_cumulative_bounds(panel, (1e-8, 1.0)) is (None not in treatment)
+        assert measured_cumulative_bounds(panel, (1e-8, 1.0)) is (treatment == (1, 1))
 
-    def test_a_panel_too_small_for_the_default_bound_is_unmeasured(self) -> None:
-        """An explicit bound never resolves ``"auto"`` where that raises."""
-        panel = SimpleNamespace(known_mechanisms=None, has_censoring=False, effective_n=2.2)
+    @pytest.mark.parametrize("known", [None, KnownNodeMechanisms((1, 1), (1, 1))])
+    def test_a_panel_too_small_for_the_default_bound_is_unmeasured(self, known: Any) -> None:
+        """An explicit bound never resolves ``"auto"`` where that raises, declared or not."""
+        panel = SimpleNamespace(
+            known_mechanisms=known, has_censoring=True, effective_n=2.2, weights=None
+        )
         assert not measured_cumulative_bounds(panel, (0.02, 1.0))
+
+    @pytest.mark.parametrize(("leaves", "measured"), [(False, True), (True, False)])
+    def test_a_retention_tilt_counts_only_where_a_row_leaves(
+        self, monkeypatch: pytest.MonkeyPatch, leaves: bool, measured: bool
+    ) -> None:
+        """A sample-law retention beside weights is estimated, except on a panel that lost no row,
+        where the fit divides by one. The declared treatment is the rule itself, so it has no tilt."""
+        for name in ("k2_l2_none_end", "k2_l2_censored_end"):
+            self.ship(monkeypatch, name)
+        design = law.DESIGNS_BY_NAME["k2_l2_censored_end"]
+        frame = law.draw(law.DESIGNS_BY_NAME["k2_l2_none_end"], 12, "equal40", 3)
+        frame["A1"] = (frame["W1"] > 0).astype(float)
+        frame["A2"] = (frame["L2"] == 1).astype(float)
+        frame["C1"] = frame["C2"] = 1.0
+        if leaves:
+            frame.loc[::20, "C2"] = 0.0
+            frame.loc[::20, "Y"] = np.nan
+        frame["w"] = np.where(np.arange(len(frame)) % 2 == 0, 0.8, 1.2)
+        done = np.stack([frame["A1"], frame["A2"]], axis=1)
+        rule = next(r for r in law.regimens(design) if r.name == "rule")
+        cut = DynamicRegimen(
+            "rule",
+            (lambda h: (h["W1"] > 0).astype(float), designs.plan(design, rule).plan[1]),
+            rule_kind="known",
+        )
+        result = self.fit(
+            design.name,
+            plans={"rule": cut},
+            frame=frame,
+            g_bounds=(1e-8, 1.0),
+            reference=None,
+            declared={
+                "weights": "w",
+                "treatment_probabilities": np.stack([1.0 - done, done], axis=2),
+                "censoring_probabilities": np.full((len(frame), 2), 0.95),
+                "mechanism_law": "sample",
+            },
+        )
+        assert result.data.has_censoring is leaves
+        floor = KIND_FLOORS["rule_mean"] if measured else FEW_CLUSTER_THRESHOLD
+        assert result.estimand_floors == {"ey_regimen[rule]": floor}
+
+    def test_a_declared_retention_leaves_the_treatment_estimated(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A declaration of the retention alone does not cover the treatment factor."""
+        name = "k2_l2_censored_end"
+        self.ship(monkeypatch, name)
+        result = self.fit(
+            name,
+            g_bounds=(1e-8, 1.0),
+            declared={"censoring_probabilities": np.full((12 * law.CLUSTER_SIZE, 2), 0.95)},
+        )
+        assert set(result.estimand_floors.values()) == {FEW_CLUSTER_THRESHOLD}
 
 
 # ------------------------------------------------------------- test 2, no fallback
