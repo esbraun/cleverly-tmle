@@ -480,6 +480,12 @@ SCREEN_REASONS: dict[str, str] = {
         "root_n_and_efficiency/n_2000 and n_4000 read the marginal ate, a difference, which this "
         "screen does not model; asymmetric_audit reads it under MOVER"
     ),
+    "clustered-arm-reference": (
+        "the flagged rows are arm means (ey0, ey1, bounded means) of clustered fits: every fit of "
+        "the study is clustered (id=), and a clustered mean keeps the identity interval on its t "
+        "reference; the range-logit scale applies to an unclustered mean only "
+        "(ParameterEstimate.interval_scale)"
+    ),
     "few-cluster-arm-means": (
         "the flagged rows are arm means (ey0, ey1, ey_regimen[...]) of clustered fits: every fit "
         "of the arm-mean study is clustered (id=), and a clustered mean keeps the identity "
@@ -513,6 +519,11 @@ SCREEN_REASONS: dict[str, str] = {
     "option-patience": (
         "late_confounder_stop/lc3_ordered reads an exclusion share in its covered column, not an "
         "interval; the selector path withholds its interval (the study module states it)"
+    ),
+    "projection-thin-cells": (
+        "the flagged cells are the slope of V in an identity-scale working model (msm=), whose "
+        "estimates happen to lie in [0, 1]; a coefficient is not a mean, and it keeps the identity "
+        "interval"
     ),
     "score-assessment": (
         "the flagged cell is a calibration slope of a CATE score, not a package interval of a mean"

@@ -50,6 +50,9 @@ __all__ = [
     "DOMINANCE_INFLATION",
     "WEIGHT_MASS_RTOL",
     "WITHIN_TEST_LEVEL",
+    "ArmTotals",
+    "ClusterForm",
+    "ClusterInput",
     "ClusterTerms",
     "EffectiveClusters",
     "FoldPartition",
@@ -58,6 +61,7 @@ __all__ = [
     "arms_vary_by_cluster",
     "band_scores",
     "cluster_inference_status",
+    "cluster_reads",
     "cluster_reference_df",
     "cluster_sizes",
     "cluster_sums",
@@ -69,12 +73,15 @@ __all__ = [
     "effective_clusters",
     "fewest_clusters",
     "fold_cluster_terms",
+    "fold_codes",
     "fold_evaluated_covariance",
     "fold_evaluated_reference_df",
     "fold_evaluated_variance",
+    "fold_scales",
     "follow_share",
     "influence_covariance",
     "influence_variance",
+    "level_factor",
     "positive_mass_clause",
     "rounded_clusters",
     "sampled_clusters",
@@ -794,6 +801,497 @@ def fold_evaluated_variance(
     """
     ic = np.asarray(influence_curve, dtype=float).reshape(-1, 1)
     return float(fold_evaluated_covariance(ic, partition)[0, 0])
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class ArmTotals:
+    r"""One inverse-propensity arm of a clustered estimate, cluster by cluster.
+
+    Every vector covers all :math:`J` clusters of the fit, in the order of :func:`cluster_sums`,
+    and is 0 where the arm holds no row.
+
+    Parameters
+    ----------
+    mass : ndarray
+        ``(J,)`` the leverage mass :math:`\ell_g`, the cluster's share of :math:`\sum w h^2`.
+    share : ndarray
+        ``(J,)`` the variance share :math:`q_g`, the cluster's share of :math:`\sum w^2 h^2`.
+    total : ndarray
+        ``(J,)`` the fitted residual total :math:`\sum_{i \in g} w_i h_i \hat e_i` at gradient 1,
+        as the estimate's influence curve holds it. Not finite where the residuals were not read.
+    centring : ndarray or None, default=None
+        ``(J,)`` the cluster's share of the mass the estimate averages over. Before the arm is
+        placed in an estimate it is the mass the residual part divides by.
+    read : ndarray of bool or None, default=None
+        ``(J,)`` the clusters the estimate's variance reads. A control cluster of an ATT has a
+        centring share of 0 and is read.
+    risk : ndarray or None, default=None
+        ``(J,)`` the cluster's part of the natural-course mean :math:`E[Y]`, on the arm of an
+        attributable fraction, whose slope is ``-1 / E[Y]`` in each fold.
+    slope : ndarray or None, default=None
+        ``(J,)`` the arm's slope in the cluster's fold over the mean of its slopes, on an estimate
+        that averages the folds of a ratio. ``None`` where every fold has the same slope.
+    scale : ndarray or None, default=None
+        ``(J,)`` the scale of the arm's residual part in the estimate: the fold weight of the mass
+        that part divides by, times :attr:`slope`. ``None`` reads the fold weight of
+        :attr:`centring`.
+    """
+
+    mass: FloatArray
+    share: FloatArray
+    total: FloatArray
+    centring: FloatArray | None = None
+    read: BoolArray | None = None
+    risk: FloatArray | None = None
+    slope: FloatArray | None = None
+    scale: FloatArray | None = None
+
+    @property
+    def readable(self) -> bool:
+        """Whether the arm is placed in an estimate and its residual totals are finite."""
+        return (
+            self.centring is not None
+            and self.read is not None
+            and bool(np.all(np.isfinite(self.total)))
+        )
+
+    def _cache_token(self) -> str:
+        """A digest of the vectors, so a cache key never reads a truncated array repr."""
+        hasher = hashlib.sha256()
+        for vector in (
+            self.mass,
+            self.share,
+            self.total,
+            self.centring,
+            self.read,
+            self.risk,
+            self.slope,
+            self.scale,
+        ):
+            hasher.update(b"|" if vector is None else np.ascontiguousarray(vector).tobytes())
+        return hasher.hexdigest()
+
+
+def fold_codes(cluster: IntArray, folds: Sequence[IntArray]) -> IntArray:
+    """The validation fold of each cluster, in the order of :func:`cluster_sums`.
+
+    Parameters
+    ----------
+    cluster : ndarray of int
+        ``(n,)`` cluster codes, each cluster whole in one fold.
+    folds : sequence of ndarray
+        The validation row indices of each fold.
+
+    Returns
+    -------
+    ndarray of int
+        ``(J,)`` fold numbers.
+    """
+    labels, codes = np.unique(np.asarray(cluster).reshape(-1), return_inverse=True)
+    out = np.zeros(labels.size, dtype=np.int64)
+    for number, index in enumerate(folds):
+        out[codes[np.asarray(index)]] = number
+    return out
+
+
+def cluster_reads(
+    influence_curve: FloatArray,
+    cluster: IntArray,
+    centring: FloatArray | None,
+    folds: IntArray | None = None,
+) -> tuple[FloatArray, BoolArray]:
+    """Each cluster's centring share over the whole fit, and whether the variance reads it.
+
+    The rule of :func:`influence_variance`, inside each validation fold of a fold-evaluated
+    estimate: a cluster is read when it holds positive centring mass or a row whose curve value
+    is not zero, and every cluster of a block of no mass is read.
+
+    Parameters
+    ----------
+    influence_curve : ndarray
+        ``(n,)`` curve.
+    cluster : ndarray of int
+        ``(n,)`` cluster codes.
+    centring : ndarray or None
+        ``(n,)`` centring mass; ``None`` reads one per row.
+    folds : ndarray of int or None, default=None
+        ``(J,)`` fold numbers (:func:`fold_codes`), or ``None``.
+
+    Returns
+    -------
+    tuple of ndarray
+        The ``(J,)`` shares, which sum to 1, and the ``(J,)`` mask.
+    """
+    curve = np.asarray(influence_curve, dtype=float).reshape(-1)
+    mass = np.ones(curve.size) if centring is None else np.asarray(centring, dtype=float)
+    totals = cluster_sums(mass.reshape(-1), cluster)
+    held = cluster_sums(np.asarray(curve != 0.0, dtype=float), cluster)
+    block = np.zeros(totals.size, dtype=np.int64) if folds is None else folds
+    empty = np.bincount(block, weights=totals)[block] <= 0.0
+    whole = float(totals.sum())
+    shares = totals / whole if whole > 0.0 else np.zeros(totals.size)
+    return shares, np.asarray((totals > 0.0) | (held > 0.0) | empty, dtype=bool)
+
+
+def fold_scales(centring: FloatArray, folds: IntArray | None) -> FloatArray:
+    r"""Each cluster's scale :math:`c_g = 1 / (V S_v)` in a fold-evaluated curve.
+
+    :math:`S_v` is the share of the averaging mass in the cluster's fold. The fold estimates are
+    averaged at :math:`1/V`, so a row of a light fold counts more than its mass. 1 for every
+    cluster without ``folds``.
+
+    Parameters
+    ----------
+    centring : ndarray
+        ``(J,)`` centring shares over the whole fit.
+    folds : ndarray of int or None
+        ``(J,)`` fold numbers (:func:`fold_codes`), or ``None``.
+
+    Returns
+    -------
+    ndarray
+        ``(J,)``.
+    """
+    if folds is None:
+        return np.ones(centring.size, dtype=float)
+    mass = np.bincount(folds, weights=centring)
+    with np.errstate(divide="ignore"):
+        scale = np.where(mass > 0.0, 1.0 / (mass.size * mass), 0.0)
+    return np.asarray(scale[folds], dtype=float)
+
+
+def residual_scales(arm: ArmTotals, folds: IntArray | None) -> FloatArray:
+    """The ``(J,)`` scale of a placed arm's residual part (:attr:`ArmTotals.scale`)."""
+    if arm.scale is not None:
+        return arm.scale
+    assert arm.centring is not None
+    return fold_scales(arm.centring, folds)
+
+
+def fold_slopes(arm: ArmTotals, folds: IntArray | None) -> tuple[float, FloatArray | None]:
+    r"""The mean slope of an attributable fraction's arm over the folds, and each fold's own.
+
+    The fraction :math:`1 - \mu / E[Y]` has slope :math:`-1 / E[Y]` in the arm mean. A
+    fold-evaluated estimate averages the folds' fractions, so fold :math:`v` has slope
+    :math:`-1 / E_v[Y]` and the pooled fit of the arm moves the estimate by the mean slope.
+
+    Parameters
+    ----------
+    arm : ArmTotals
+        The arm before it is placed, with :attr:`ArmTotals.risk` on a fraction.
+    folds : ndarray of int or None
+        ``(J,)`` fold numbers (:func:`fold_codes`), or ``None``.
+
+    Returns
+    -------
+    tuple of float and ndarray or None
+        The mean slope over the slope at the pooled ``E[Y]``, and each cluster's
+        :attr:`ArmTotals.slope`. ``(1.0, None)`` for an arm without a risk or without folds.
+    """
+    if arm.risk is None or folds is None:
+        return 1.0, None
+    assert arm.centring is not None
+    mass = np.bincount(folds, weights=arm.centring)
+    risk = np.bincount(folds, weights=arm.risk)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        slopes = mass / risk
+    mean = float(np.mean(slopes))
+    return mean * float(np.sum(arm.risk)), np.asarray(slopes / mean, dtype=float)[folds]
+
+
+class _Centred:
+    r"""The linear map :math:`H` from one input's cluster totals to its variance terms.
+
+    :math:`H = D_h (I - s 1')` inside each fold block, with
+    :math:`h_g = \sqrt{(J_v - 1)/J_v} / (1 - s_g)` on the :math:`J_v` clusters read there and
+    0 elsewhere, and :math:`s` the centring shares of the block. The sum of squares of
+    :math:`H S` is :func:`influence_variance` times :math:`n^2` on one block, and
+    :func:`cross_validated_variance` times :math:`n^2` on fold blocks.
+    """
+
+    def __init__(self, centring: FloatArray, read: BoolArray, folds: IntArray | None) -> None:
+        self.block = np.zeros(centring.size, dtype=np.int64) if folds is None else folds
+        self.n_blocks = int(self.block.max()) + 1
+        counts = self.sums(read.astype(float))
+        mass = self.sums(centring)[self.block]
+        held = counts[self.block]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            # A block of no mass centres its clusters equally, as _centring_shares does.
+            self.share = np.where(
+                mass > 0.0, centring / mass, np.where(held > 0.0, 1.0 / held, 0.0)
+            )
+            self.scale = np.where(
+                read & (self.share < 1.0 - 1e-12),
+                np.sqrt((held - 1.0) / held) / (1.0 - self.share),
+                np.where(read, np.nan, 0.0),
+            )
+
+    def sums(self, values: FloatArray) -> FloatArray:
+        """The total of ``values`` in each block."""
+        return np.asarray(np.bincount(self.block, weights=values, minlength=self.n_blocks))
+
+    def __call__(self, totals: FloatArray) -> FloatArray:
+        """The variance terms of cluster totals."""
+        centred = totals - self.share * self.sums(totals)[self.block]
+        return np.asarray(self.scale * centred, dtype=float)
+
+
+class _WorkingCovariance:
+    r"""The matrix :math:`W = H C H'` of centred cluster totals, in :math:`O(J)` memory.
+
+    :math:`C = \operatorname{diag}(\kappa) - x y' - y x' + y y'` is the working covariance of
+    the uncentred totals: :math:`\kappa = c^2 q`, :math:`x = c q` and :math:`y = c \ell` for an
+    arm, whose fitted totals are :math:`c_g (U_g - \ell_g \sum_h U_h)`, and :math:`y = 0` for the
+    plug-in part. Then :math:`W` is a diagonal, a rank-two part inside each fold block (from
+    centring the diagonal) and a rank-two part across the blocks (from the arm's pooled fit).
+    """
+
+    def __init__(self, centred: _Centred, kappa: FloatArray, x: FloatArray, y: FloatArray) -> None:
+        self.centred = centred
+        scale, share = centred.scale, centred.share
+        self.diagonal = scale**2 * kappa
+        self.within = np.column_stack([scale * share, scale * kappa])
+        spread = centred.sums(kappa)
+        self.within_core = np.zeros((centred.n_blocks, 2, 2))
+        self.within_core[:, 0, 0] = spread
+        self.within_core[:, 0, 1] = self.within_core[:, 1, 0] = -1.0
+        self.across = np.column_stack([centred(x), centred(y)])
+        self.across_core = np.array([[0.0, -1.0], [-1.0, 1.0]])
+        # The diagonal of the two low-rank parts.
+        self.low = np.einsum(
+            "gi,gij,gj->g", self.within, self.within_core[centred.block], self.within
+        ) + np.einsum("gi,ij,gj->g", self.across, self.across_core, self.across)
+
+    @property
+    def trace(self) -> float:
+        """:math:`\\operatorname{tr}(W)`."""
+        return float(np.sum(self.diagonal + self.low))
+
+    def _gram(self, first: FloatArray, second: FloatArray) -> FloatArray:
+        """``first' second`` inside each block."""
+        return np.stack(
+            [
+                np.stack([self.centred.sums(first[:, i] * second[:, j]) for j in range(2)], axis=-1)
+                for i in range(2)
+            ],
+            axis=1,
+        )
+
+    def product_trace(self, other: _WorkingCovariance) -> float:
+        """:math:`\\operatorname{tr}(W_1 W_2)` of two matrices on the same blocks."""
+        value = float(
+            np.sum(self.diagonal * (other.diagonal + other.low) + self.low * other.diagonal)
+        )
+
+        def pair(gram: FloatArray, left: FloatArray, right: FloatArray) -> float:
+            # tr(A K B' ... ) with gram = A' B: tr(K_left gram K_right gram').
+            return float(np.sum((left @ gram @ right) * gram))
+
+        both = self._gram(self.within, other.within)
+        value += pair(both, self.within_core, other.within_core)
+        value += pair(
+            self._gram(self.within, other.across), self.within_core, other.across_core[None]
+        )
+        value += pair(
+            self._gram(self.across, other.within), self.across_core[None], other.within_core
+        )
+        across = self._gram(self.across, other.across).sum(axis=0)
+        return value + pair(across, self.across_core, other.across_core)
+
+
+@dataclass(frozen=True, eq=False)
+class ClusterInput:
+    """One estimate that a clustered variance reads: a fitted one, or an input of a contrast.
+
+    Parameters
+    ----------
+    gradient : float
+        The derived estimate's gradient in this input; 1 for a fitted estimate.
+    centring : ndarray
+        ``(J,)`` centring shares over the whole fit.
+    read : ndarray of bool
+        ``(J,)`` the clusters its variance reads.
+    totals : ndarray or None, default=None
+        ``(J,)`` the cluster totals of its influence curve.
+    terms : ndarray or None, default=None
+        ``(J,)`` its variance terms (:attr:`ClusterTerms.variance`), given in place of ``totals``
+        for an estimate that carries them.
+    slope : ndarray or None, default=None
+        ``(J,)`` its slope in each cluster's fold over the mean slope (:attr:`ArmTotals.slope`).
+    """
+
+    gradient: float
+    centring: FloatArray
+    read: BoolArray
+    totals: FloatArray | None = None
+    terms: FloatArray | None = None
+    slope: FloatArray | None = None
+
+
+class ClusterForm:
+    r"""The clustered variance of an estimate of inverse-propensity arms, split into its parts.
+
+    The variance :math:`V_0 = |Z|^2 / n^2` reads the terms :math:`Z = \sum_i g_i H_i S_i` of
+    the inputs' cluster totals. Arm :math:`a` adds :math:`\gamma_a H T_a`, with :math:`T_a` its
+    fitted residual totals, and what is left is the plug-in part :math:`Z_P`. The fitted totals sum
+    to zero over the arm, so they understate the variance of the unfitted ones. Under independent
+    rows of one variance :math:`\operatorname{Cov}(T_a) \propto \operatorname{diag}(q) - q \ell'
+    - \ell q' + \ell \ell'`, which gives each arm's level :math:`E_a`, the expectation of its
+    part of :math:`V_0` relative to the variance the arm adds to the estimate. The correction
+    multiplies that part by :math:`m_a = \min(\max(1 / E_a, 1), 2)`, bounded by
+    :math:`\max_a m_a V_0` in total.
+
+    ``docs/technical-reference/inference.md`` ("Arm leverage correction") derives the rule.
+
+    Parameters
+    ----------
+    inputs : sequence of ClusterInput
+        The estimates the variance reads.
+    arms : sequence of tuple
+        ``(gradient, ArmTotals)`` of each arm, with the arm's gradient in the derived estimate.
+    folds : ndarray of int or None, default=None
+        ``(J,)`` the validation fold of each cluster (:func:`fold_codes`) of a fold-evaluated
+        estimate.
+    corrected : bool, default=True
+        Whether the reported variance takes the factors. ``False`` for a jackknife or a replicate
+        variance, which reads the leverage itself, so its degrees of freedom weigh every part at 1.
+
+    Attributes
+    ----------
+    levels : tuple of float
+        :math:`E_a` of each arm.
+    factors : tuple of float
+        :math:`m_a` of each arm.
+    base : float
+        :math:`|Z|^2`, the uncorrected variance times :math:`n^2`.
+    multiplier : float
+        The corrected variance over the uncorrected one, between 1 and 2.
+    reference_df : float
+        The Bell-McCaffrey degrees of freedom of the reported variance under the working
+        covariance.
+    deciding_df : float
+        :func:`deciding_clusters_df` of the working variance of each cluster's total.
+    """
+
+    def __init__(
+        self,
+        inputs: Sequence[ClusterInput],
+        arms: Sequence[tuple[float, ArmTotals]],
+        folds: IntArray | None = None,
+        *,
+        corrected: bool = True,
+    ) -> None:
+        terms = np.zeros(inputs[0].centring.size, dtype=float)
+        for item in inputs:
+            if item.terms is not None:
+                terms = terms + item.gradient * item.terms
+            else:
+                assert item.totals is not None
+                own = _Centred(item.centring, item.read, folds)
+                terms = terms + item.gradient * own(item.totals)
+        self.base = float(np.sum(terms**2))
+        plug_in = terms
+        levels, parts, blocks, weights = [], [], [], []
+        decided = np.zeros(terms.size, dtype=float)
+        for gradient, arm in arms:
+            assert arm.centring is not None and arm.read is not None
+            scale = residual_scales(arm, folds)
+            covariance = _WorkingCovariance(
+                _Centred(arm.centring, arm.read, folds),
+                scale**2 * arm.share,
+                scale * arm.share,
+                scale * arm.mass,
+            )
+            own_terms = gradient * covariance.centred(arm.total)
+            plug_in = plug_in - own_terms
+            level = covariance.trace
+            # The variance of the arm's unfitted totals, off the fitted ones. Its divisor is held
+            # at half where one cluster decides the arm, as the factor is held at 2.
+            shrunk = float(np.sum(scale**2 * (arm.share * (1.0 - 2.0 * arm.mass) + arm.mass**2)))
+            unit = max(shrunk, 0.5 * float(np.sum(scale**2 * arm.share)))
+            variance = gradient**2 * float(np.sum(arm.total**2)) / unit
+            levels.append(level)
+            parts.append(float(np.sum(own_terms**2)))
+            blocks.append(covariance)
+            weights.append(variance)
+            decided += variance * scale**2 * arm.share
+        self.levels = tuple(levels)
+        self.factors = tuple(level_factor(level) for level in levels)
+        self.multiplier = self._bounded(parts)
+
+        # The plug-in part: independent cluster totals whose variance goes with the squared mass.
+        size = np.array([abs(item.gradient) for item in inputs], dtype=float)
+        if not float(size.sum()) > 0.0:
+            size = np.ones(size.size, dtype=float)
+        shares = np.stack([item.centring for item in inputs])
+        centring = np.asarray(size @ shares / size.sum(), dtype=float)
+        read = np.any([item.read for item in inputs], axis=0)
+        placed = fold_scales(centring, folds) * centring
+        if any(item.slope is not None for item in inputs):
+            slopes = [np.ones(terms.size) if i.slope is None else i.slope for i in inputs]
+            placed = placed * (size @ np.stack(slopes) / size.sum())
+        squared = placed**2
+        zero = np.zeros(terms.size, dtype=float)
+        rest = _WorkingCovariance(_Centred(centring, read, folds), squared, zero, zero)
+        spread = rest.trace
+        variance = float(np.sum(plug_in**2)) / spread if spread > 0.0 else 0.0
+        blocks.append(rest)
+        weights.append(variance)
+        decided += variance * squared
+        reported = [*(self.factors if corrected else [1.0] * len(arms)), 1.0]
+        self.reference_df = _moment_df(blocks, weights, reported)
+        self.deciding_df = (
+            deciding_clusters_df(decided) if np.all(np.isfinite(decided)) else float("inf")
+        )
+
+    def _bounded(self, parts: Sequence[float]) -> float:
+        """:math:`\\min(V_0 + \\sum_a (m_a - 1) B_a, \\max_a m_a V_0) / V_0`."""
+        if not parts or not (np.isfinite(self.base) and self.base > 0.0):
+            return 1.0
+        added = sum((factor - 1.0) * part for factor, part in zip(self.factors, parts, strict=True))
+        return float(min(1.0 + added / self.base, max(self.factors)))
+
+
+def level_factor(level: float) -> float:
+    """The factor ``min(max(1 / level, 1), 2)`` of an arm whose base variance reads ``level``.
+
+    It never narrows the base variance, and it is held at 2 where one cluster holds most of the
+    arm and ``1 / level`` grows without bound.
+
+    Parameters
+    ----------
+    level : float
+        :attr:`ClusterForm.levels` of the arm.
+
+    Returns
+    -------
+    float
+        The factor.
+    """
+    return float(min(max(1.0 / level, 1.0), 2.0)) if level > 0.0 else 2.0
+
+
+def _moment_df(
+    blocks: Sequence[_WorkingCovariance], weights: Sequence[float], reported: Sequence[float]
+) -> float:
+    r"""The degrees of freedom of a variance whose parts are reported at different factors.
+
+    :math:`(\sum_i m_i v_i \operatorname{tr} W_i)^2 / (\sum_i m_i^2 v_i^2 \operatorname{tr} W_i^2
+    + \sum_{i \ne j} v_i v_j \operatorname{tr} W_i W_j)`: the two-moment match to a scaled
+    chi-square under normal totals. Part ``i`` has working variance ``weights[i]``, and its own
+    square takes the factor ``reported[i]``, while a product of two parts takes none. ``inf`` when
+    no part varies.
+    """
+    mean = sum(
+        factor * weight * block.trace
+        for factor, weight, block in zip(reported, weights, blocks, strict=True)
+    )
+    spread = 0.0
+    for i, first in enumerate(blocks):
+        spread += (reported[i] * weights[i]) ** 2 * first.product_trace(first)
+        for j in range(i):
+            spread += 2.0 * weights[i] * weights[j] * first.product_trace(blocks[j])
+    return float(mean**2 / spread) if np.isfinite(spread) and spread > 0.0 else float("inf")
 
 
 def influence_covariance(
@@ -1899,10 +2397,10 @@ def follow_share(
     regimen's probability of row :math:`i`'s observed treatment at node :math:`k` (an indicator
     for a rule), :math:`K_i` the last node the row reaches, :math:`U_i` 0 for a row that is not
     counted (censored before its last node, or with an unobserved outcome) and 1 otherwise, and
-    :math:`w_i` the fit's row weights. It orders regimens by the mean weight they put on the fit's
-    rows, and it reads the data and the declared regimen only, never a learner (X54 (l), plan 1.2
-    items 2 and 3). For a learned rule the probabilities are the indicator of the rule the fit
-    realized.
+    :math:`w_i` the fit's row weights. It does not order the variance of the inverse-probability
+    weights. It is a condition for reading a floor, not evidence that coverage carries over. It
+    reads the data and the declared regimen only, never a learner (X54 (l), plan 1.2 items 2 and
+    3). For a learned rule the probabilities are the indicator of the rule the fit realized.
 
     Parameters
     ----------

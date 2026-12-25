@@ -213,6 +213,10 @@ laws and the mutation controls that keep a nonzero witness for each.
 
 ### The leverage correction
 
+The [correction of projection coefficients](inference.md#leverage-of-a-projection-coefficient) extends this one
+to unequal weights and to a working covariance that differs over rows. At equal weights the two are
+the same root.
+
 The equations are linear in $\psi$, so each unit pulls the fit toward itself and its fitted
 residual is too small by its own leverage. Where a coefficient rests on $K$ exchangeable rows, the
 sandwich is low by the factor $(K - 1)/K$, whatever $n$ is. Let $A_i$ stack $\bar w_i \tilde Z_{t,t}$ in
@@ -303,7 +307,7 @@ residual cannot move the count much.
 
 | $K_e$ | what the estimate reports |
 | --- | --- |
-| below 3 | no interval: `few_deciding_clusters_plugin`, for this estimate alone |
+| below 3 | no interval: `few_deciding_units_plugin`, for this estimate alone |
 | 3 or more, and rounding below 40 | a Student $t$ at $d$ degrees of freedom, or at the [degrees of freedom of the whole fit](inference.md#few-clusters) when those are fewer |
 | rounding to 40 or more | the reference of the whole fit |
 
@@ -343,7 +347,7 @@ interval inside $[0.94, 0.97]$. The rule has four limits:
 | `weights_estimated=True` | `estimated_weight_plugin` | the plug-in interval with the weights held fixed, under the experimental label |
 | 3 to 19 clusters | `few_cluster_plugin` | the plug-in interval on a Student t reference with $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal cluster masses), under the experimental label, as for `LTMLE` |
 | fewer than 3 clusters | `no_cluster_variance_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
-| fewer than 3 clusters decide one estimate | `few_deciding_clusters_plugin`, on that estimate | its point estimate, and a diagnostic curve under `plugin_std_error`. The other estimates keep their intervals |
+| fewer than 3 clusters decide one estimate | `few_deciding_units_plugin`, on that estimate | its point estimate, and a diagnostic curve under `plugin_std_error`. The other estimates keep their intervals |
 
 The `influence_curve` status for a cross-fitted fit rests on Lewis and Syrgkanis (2021),
 supplement Theorem 8. It asks that each nuisance converge faster than $n^{-1/4}$ and that average
@@ -779,7 +783,8 @@ The fit runs two phases one after the other, and its peak is the larger:
 
 - **a draw**: the out-of-fold nuisances of every node and their residuals (one vector per node
   and per column of the treatment means over the pairs $t \le j$), the widest history design a
-  learner is handed, the per-fold state of a cross-fit, one block of the leverage correction's per-unit matrices (at
+  learner is handed, one row block of a GLM's design with its information matrix, the per-fold
+  state of a cross-fit, one block of the leverage correction's per-unit matrices (at
   most 64 MiB, or the largest cluster), and the record each earlier draw keeps;
 - **the band**: the multiplier draws of the simultaneous band, and the influence curves it
   covers (one per regimen mean, contrast and blip coefficient), beside the record of every draw. The
@@ -788,9 +793,10 @@ The fit runs two phases one after the other, and its peak is the larger:
 The prepared panel and a fixed allowance are resident in both. Each term is a count the fit fixes
 before any learner (units, nodes, history columns, blip coefficients, folds, repeats and
 regimens) times a constant fitted to 86 measured fits with `GLM` learners
-(`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is 1.35
+(`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is 1.5
 times the larger phase, plus the fold workers at `n_jobs > 1`, and exceeds the measured peaks by
-at most 2 times. The measured fits span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102
+at most 2.25 times. Twelve more fits, at six settings that set no constant (one of them with
+scikit-learn's linear and logistic learners), read 1.18 to 1.99 times their measured peaks. The measured fits span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102
 history columns, 3 to 90 blip coefficients, 1 to 10 folds, 1 to 3 repeats, up to 64 regimens,
 2 or 3 treatment levels and up to 6 workers; outside that range the refusal says the prediction
 is an extrapolation.
@@ -798,15 +804,15 @@ is an extrapolation.
 With `n_jobs > 1` (a negative value counts back from the CPU count), each nuisance regression
 with two or more folds starts all `n_jobs` worker processes, and at most one a fold is busy at
 once. Every started process counts its idle resident set (240 MiB), beside loky's two helper
-processes (64 MiB), and each busy worker 6.75 times the widest history design's $8 n w$ bytes:
+processes (64 MiB), and each busy worker 3.15 times the widest history design's $8 n w$ bytes:
 its fold's design, the learner's copies of it and its predictions. The share was measured on
 eleven fits with 2 to 6 workers from 20,000 to 300,000 units, including 8 nodes, 8 regimens
 with 3 repeats, and more workers than folds. A learner's own working memory beyond the design
 it is handed and its predictions is not counted, nor are the fold learners that `keep_learners=True` keeps.
 With ten history columns the band sets the peak below about 100,000 units, and the draw above;
 `simultaneous=False` removes the band. On a panel of 100,000 units and 100 covariates without
-censoring, a fit with linear and logistic learners and `n_jobs=1` took about 61 s, with a peak
-resident set of 1.24 GB, on a 4-core cloud machine with every library on one thread.
+censoring, a fit with linear and logistic learners and `n_jobs=1` took about 55 s, with a peak
+resident set of 0.53 GB, on a 4-core cloud machine with every library on one thread.
 
 ## Assessment and refutation
 

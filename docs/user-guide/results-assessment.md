@@ -76,7 +76,9 @@ conditions under which a collaborative `"oat"` fit reports one. The property
 `result.inference_status` gives the status of the fit, and `point.supplies_inference` gives it for
 one estimate. On a fit that withholds its interval, `point.plugin_std_error` and
 `point.plugin_interval` give the standard error and interval that the usual formula would report,
-which no theory or study shows to be valid for this fit. Each is a diagnostic, and neither is a
+which no theory or study shows to be valid for this fit. The same holds for one estimate that
+[fewer than 3 rows decide](conditional-effects.md#a-modifier-value-that-few-rows-have) in a fit
+whose other estimates have intervals. Each is a diagnostic, and neither is a
 confidence statement.
 
 `result.parameter_keys` maps each row name to a `ParameterKey`, which holds the parts of the name as

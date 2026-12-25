@@ -566,8 +566,9 @@ class Clause:
         ``S7r``, the S7 gain of a ``t`` band over its ``reference_control`` cell, ``S7g``,
         the paired non-inferiority of a positive cell against its diagnostic GLM reference
         cell under the S7 fill, ``S9m``, the ratio of two paired arms' mean standard errors,
-        ``S10m``, ``S10x`` and ``S10r``, the median, largest and ratio of median IC gaps, and
-        ``S3c``, a count of warned draws.
+        ``S10m``, ``S10x`` and ``S10r``, the median, largest and ratio of median IC gaps,
+        ``S3c``, a count of warned draws, and ``S16``, whether a sequential look may pass a cell
+        at all (its lost share, its finite estimates, its standard errors' tails).
     applies : Callable
         Whether the clause is part of a summary row's verdict.
     read : Callable

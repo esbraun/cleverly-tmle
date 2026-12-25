@@ -149,7 +149,8 @@ shows with its sources.
 
 The step-down max-T refuses weights estimated by an earlier model (`weights_estimated=True`) and
 clustered data with fewer than 40 effective clusters (fewer when a few clusters hold most of the
-weight) before any fit; `adjustment="bh"` runs in both cases.
+weight) before any fit. After the fits it refuses a candidate whose estimate rests on so few rows
+that its test uses a t distribution. `adjustment="bh"` runs in every case.
 The [method reference](../technical-reference/validation-methods.md#exposure-ranking) lists
 every refusal. The intervals and the unadjusted p-values are each candidate's own and are not
 adjusted.

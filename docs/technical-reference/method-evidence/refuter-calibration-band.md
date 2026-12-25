@@ -1,5 +1,11 @@
 # Band-rank placebo verdict rule
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study calibrates the placebo `t` rule that `cleverly.refute` prints on a continuous dose
 whose declared support is a function. On such a dose the placebo draws each dose's position inside
 its band, then maps the position into the receiving unit's band. The

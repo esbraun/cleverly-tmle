@@ -3046,27 +3046,21 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, "
         "past the 1.07 bound",
     ),
-    # X313-few-cluster-width: conservative intervals after the sparse-arm leverage correction.
-    "T10.fold_evaluated": (
-        "X313-few-cluster-width: the fold-evaluated t interval with a cluster covariate is "
-        "conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE "
-        "ratio 1.0184 to 1.0786",
-    ),
     # X238 (2026-12-22): clustered-site-composition, a kind of cluster that is rare.
     "T11.in_sample": (
         "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
-        "of the ATE and ey1 covers 0.9193 and 0.9088 at 26 equal clusters, 0.8977 and 0.8756 at "
-        "26 clusters of 30 to 140 rows, and 0.9165 and 0.9065 at 52 such clusters; not measured "
+        "of the ATE and ey1 covers 0.9133 and 0.9032 at 26 equal clusters, 0.8853 and 0.8662 at "
+        "26 clusters of 30 to 140 rows, and 0.9121 and 0.9005 at 52 such clusters; not measured "
         "at 13 clusters",
     ),
     "T11.stacked": (
         "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
-        "of the ATE and ey1 at 26 clusters covers 0.9178 and 0.9104 at equal sizes, and 0.9038 "
-        "and 0.8840 at 30 to 140 rows a cluster; not measured at 13 clusters",
+        "of the ATE and ey1 at 26 clusters covers 0.9105 and 0.9033 at equal sizes, and 0.8947 "
+        "and 0.8758 at 30 to 140 rows a cluster; not measured at 13 clusters",
     ),
     "T12": (
         "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
-        "of the ATE and ey1 covers 0.9339 and 0.9226 at 52 equal clusters, and 0.9389 and 0.9342 "
+        "of the ATE and ey1 covers 0.9349 and 0.9234 at 52 equal clusters, and 0.9394 and 0.9347 "
         "at 104",
     ),
     "T15": (
@@ -4282,6 +4276,7 @@ def _projection_rows() -> tuple[SupportRow, ...]:
             "trial_2k",
             "type_i_error/heterogeneity__sharp_null",
             "power/heterogeneity__slope_0.10",
+            "thin_projection_calibration/rows_binary__V__corrected",
         ],
         "arms3": ["multi_4k"],
         "weighted": ["weighted_sl_2k"],
@@ -4290,7 +4285,7 @@ def _projection_rows() -> tuple[SupportRow, ...]:
     }
     variants: dict[str, dict[str, Any]] = {
         "": {},
-        "known": {"qualifiers": ("known_mechanism",)},
+        "known": {"qualifiers": ("known_mechanism",), "kinds": _WALD | {"wald_t"}},
         "arms3": {"treatment": ("arms3",)},
         "weighted": {"weighting": "fixed"},
         "clustered": {"dependence": "clustered"},
@@ -4298,7 +4293,18 @@ def _projection_rows() -> tuple[SupportRow, ...]:
     }
     variant_limits = {
         "": [],
-        "known": ["The trial groups declare P(A = 1) = 0.5 through treatment_probabilities=."],
+        "known": [
+            "The trial groups declare P(A = 1) = 0.5 through treatment_probabilities=.",
+            "A coefficient that fewer than 40 rows decide reads a Student t. The study "
+            "projection-thin-cells measures one on a feature that is 1 on 30 of 2,000 rows, with "
+            "P(A = 1) = 0.4, where a median of 26 rows decide it. Its interval covered 0.951, and "
+            "0.961 where 24 or more rows decide it, over the fits that return an interval. Those "
+            "counts ran from 24 to about 28, so counts of 30 to 40 rest on the theory. Below 24 it "
+            "covered 0.79 and reads experimental. A contrast or a curve point that reads this t "
+            "rests on the same cell, and curve points were measured on a continuous outcome only. "
+            "The other rows of T49 and T50 have no such measurement, so there an "
+            "estimate that reads this t reads experimental.",
+        ],
         "arms3": ["The study measures three arms and the contrast of arm 2 with arm 0."],
         "weighted": [
             "The study measures one weight, 0.25 + 1.75 expit(6 W3), which moves the intercept "
@@ -4325,7 +4331,10 @@ def _projection_rows() -> tuple[SupportRow, ...]:
             rows.append(
                 point_row(
                     row_id if not suffix else f"{row_id}.{suffix}",
-                    ["conditional-projection"],
+                    [
+                        "conditional-projection",
+                        *(["projection-thin-cells"] if suffix == "known" else []),
+                    ],
                     families=(family,),
                     splitting=("stacked",),
                     options={"outcome_by_arm": True},
@@ -9986,9 +9995,16 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "few-cluster-fold-variance": (
         "It measures the centred fold cluster variance of cross-fitted TMLE to set "
         "MINIMUM_FOLD_TRAINING_CLUSTERS, below which an estimate takes few_cluster_plugin. Its "
-        "two red rows are deflated controls at 2 training clusters, below the floor, where a "
-        "variance made too small still covers. No support row was declared before the run, so the "
-        "study licenses none and moves no label."
+        "three red rows are positive cells at 2 training clusters, below the floor. No support "
+        "row was declared before the run, so the study licenses none and moves no label."
+    ),
+    "clustered-arm-reference": (
+        "It measures the clustered arm interval of point TMLE where few clusters hold the "
+        "weight of an arm, with the treatment assigned by cluster and by row, at 14 to 150 "
+        "clusters. It licenses no row and moves no label: most of its designs, such as a "
+        "treatment assigned by cluster, lie outside the rows of clustered-few-cluster-tmle and "
+        "clustered-unequal-cvtmle and read experimental, and an ATT of a clustered fit matches "
+        "no row. Its one red cell, held by X313-one-cluster-arm, is such an ATT."
     ),
     "clustered-site-composition": (
         "It measures the clustered interval of in-sample and stacked TMLE when a tenth, half or "
@@ -9999,19 +10015,16 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "few-cluster-floor-tmle": (
         "It measures the clustered interval of point TMLE, DR-TMLE and in-sample LTMLE below the "
         "old floors to set CLUSTER_INTERVAL_FLOORS for the measured contrast, which the t-tier "
-        "rows read. Its red rows, held by X54-cluster-floor, are cells below a family's floor, "
-        "jackknife comparisons, and the five-covariate stacked control at 10 clusters, "
-        "superseded as a study defect (exact-propensity bounds on a fitted mechanism) and "
-        "re-measured by few-cluster-floor-stacked. Seven more, held by "
-        "X313-few-cluster-width, are controls at 9 and 10 clusters whose paired "
-        "interval is slightly too wide. No support row was declared before the run, so the "
+        "rows read. Its red rows, held by X54-cluster-floor, are cells below a family's floor "
+        "and comparisons with other intervals. No support row was declared before the run, so the "
         "study licenses none and moves no label."
     ),
     "few-cluster-floor-cross-fitted-ltmle": (
         "It measures the clustered interval of cross-fitted LTMLE below the old floor to set "
-        "CLUSTER_INTERVAL_FLOORS for the measured contrast, which the t-tier rows read. It has "
-        "no red row. No support row was declared before the run, so the study licenses none and "
-        "moves no label; the cluster jackknife it compares stays experimental."
+        "CLUSTER_INTERVAL_FLOORS for the measured contrast, which the t-tier rows read. Its "
+        "one red row is at 4 clusters, below its floor. No support row was declared before "
+        "the run, so the study licenses none and moves no label; the "
+        "cluster jackknife it compares stays experimental."
     ),
     "few-cluster-floor-stacked": (
         "It re-measures the clustered interval of stacked cross-fitted TMLE at the package's "
@@ -10027,9 +10040,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "LONGITUDINAL_ESTIMAND_FLOORS, which the t-tier rows read for an arm "
         "mean. Its red rows, held by X54-estimand-floor, are cells below a family's arm-mean "
         "floor, IID controls on an ATE law that cannot show the cluster effect, and transfer "
-        "checks that agree with the committed cell they are compared with or lie below its "
-        "floor. No support row was declared before the run, so the study licenses none and moves "
-        "no label."
+        "checks below its floor. No support row was declared before the run, so the study "
+        "licenses none and moves no label."
     ),
     "few-cluster-point-estimands": (
         "It measures the clustered interval of every other estimate of point TMLE and DR-TMLE "
@@ -10040,6 +10052,16 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "rows, held by X54-estimand-floor, are cells below their key's floor and IID controls on "
         "a law that cannot show the cluster effect. No support row was declared before the run, "
         "so the study licenses none and moves no label."
+    ),
+    "few-cluster-longitudinal-designs": (
+        "It measures the clustered interval of every estimate of in-sample and cross-fitted LTMLE "
+        "that is no working-model coefficient (static, rule, stochastic and shift means and "
+        "contrasts), on 30 panel designs, to set their entries in LONGITUDINAL_ESTIMAND_FLOORS, "
+        "which the t-tier rows read. Its red rows, held by X54-estimand-floor and "
+        "X54-cluster-floor, are cells below their key's floor and IID controls on a law that "
+        "cannot show the cluster effect. No support row was declared before the run, so the study "
+        "licenses none. An estimate that a t-tier row covers reads that row's label from the "
+        "larger of its own entry and the fewest clusters the row's studies measured."
     ),
     "few-cluster-arm-means-cross-fitted-ltmle": (
         "It measures the clustered intervals of the always-treat and never-treat means of "
@@ -10205,6 +10227,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures the coverage of the omitted-variable bound limits at the level the package "
         "reports by default. A limit is no estimate, and VERDICT_EVIDENCE, not a support row, "
         "records what the study licenses."
+    ),
+    "ovb-limit-plain": (
+        "It measures the coverage of the omitted-variable bound limits of a complete-data fit of "
+        "two arms. A limit is no estimate, and VERDICT_EVIDENCE, not a support row, records what "
+        "the study licenses."
     ),
     "evalue-limit-coverage": (
         "It measures the coverage of the risk-ratio intervals that two E-value limits map. "

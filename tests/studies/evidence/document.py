@@ -330,12 +330,36 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
 def _moment_key_table(record: StudyRecord) -> list[str]:
     """A moments record's property table (``record_kind="moments"``, X54 (l) plan 5.7): one row
     per floor key of its committed ``point-floors.csv``, not one per cell. Such a study reads
-    tens of thousands of cells; its ``properties.csv`` holds every one."""
+    tens of thousands of cells; its ``properties.csv`` holds every one. An ``LTMLE`` study's keys
+    also name a panel design, and its sequential run leaves cells below a red undecided, which the
+    row counts. Its reds are rows of ``properties.csv``, two to a cell: the interval and its IID
+    control."""
     table = pd.read_csv(record.artifact("point-floors.csv"), keep_default_na=False)
+    designs = "design" in table.columns
     rows = []
     for row in table.itertuples():
         shipped = f", shipped {int(float(row.shipped))}" if str(row.shipped) else ""
         reds = int(row.reds)
+        if designs:
+            open_cells = int(row.not_decided)
+            rows.append(
+                (
+                    "`few_cluster_reference`",
+                    f"`{row.family}/{row.design}/{row.kind}`",
+                    "key",
+                    f"every `{row.kind}` cell of the `{row.package_family}` fits on `{row.design}`",
+                    "every cell from the floor up passes, or is a control its law cannot power",
+                    f"floor {int(row.floor)} ({row.route}{shipped}); "
+                    + (f"{reds} red row{'s' if reds > 1 else ''}" if reds else "no red row")
+                    + (
+                        f", {open_cells} cell{'s' if open_cells > 1 else ''} not decided"
+                        if open_cells
+                        else ""
+                    ),
+                    "reported" if int(row.unowned) == 0 else "**unowned red**",
+                )
+            )
+            continue
         rows.append(
             (
                 "`few_cluster_reference`",
@@ -407,9 +431,16 @@ _ISOTONIC_SHARE_PREFIXES = (
 )
 
 
-#: The families of ``ovb-limit-default-level``: one limit read at four levels.
+#: The families of ``ovb-limit-default-level`` and ``ovb-limit-plain``: one limit read at four
+#: levels, and in the second study the limit of the rule before X326.
 _LEVEL_FAMILIES = frozenset(
-    {"default_level_coverage", "upper_level_coverage", "level_control", "wide_level_control"}
+    {
+        "default_level_coverage",
+        "upper_level_coverage",
+        "level_control",
+        "wide_level_control",
+        "moved_logit_control",
+    }
 )
 
 
@@ -1462,8 +1493,19 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
-    if family in ("near_floor_calibration", "clustered_thin_calibration"):
-        # X231, X318: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
+    if family == "thin_projection_calibration" and str(row.cell).split("__")[1] == "joint":
+        # X319: a joint test has no interval, so its row prints the rate it is gated on.
+        return (
+            f"rejection rate {_interval(row.rejection_ci_lower, row.rejection_ci_upper)} "
+            f"at {render(float(row.nominal_size))}"
+        )
+    if family in (
+        "near_floor_calibration",
+        "clustered_thin_calibration",
+        "clustered_arm_calibration",
+        "thin_projection_calibration",
+    ):
+        # X231, X318, X313, X319: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
         # the coverage it gates and the mean-SE ratio every study publishes.
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "

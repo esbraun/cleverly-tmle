@@ -1835,21 +1835,25 @@ def _limit_reading(
     result: TMLEResult,
     estimand: str,
     features: tuple[str, ...],
+    nu2_estimator: str,
     strength: float | None,
     level: float,
-) -> Resolution | None:
+) -> Resolution:
     """Ask the registry what the confidence limits of a bound may print.
 
     ``strength`` is the bias multiplier the limits are read at, and ``None`` when the limits
-    have no single strength. ``level`` is the coverage of each one-sided limit. A bound with no
-    feature has no registry row, so it returns ``None``, except when the estimate's support
-    label states an in-sample outcome model past its width limit or one that could not be
-    checked. The import is local because :mod:`cleverly.validation` imports this package.
+    have no single strength. ``level`` is the coverage of each one-sided limit. The rule is the
+    bound's features joined. A bound with no feature takes the rule of its resolved
+    ``nu2_estimator``, which no axis of a registry row names, so a study of one estimator never
+    licenses the other. On two arms the mean ``ey[<level>]`` reads as ``ey1`` or ``ey0``, whose
+    curve it shares. The import is local because :mod:`cleverly.validation` imports this
+    package.
     """
     from ..validation._interpretation import (
+        PLAIN_BOUND,
+        PLUGIN_BOUND,
         fit_configuration,
         read_limits,
-        read_plain_limits,
         width_fault,
     )
 
@@ -1858,16 +1862,19 @@ def _limit_reading(
     except (AttributeError, KeyError, TypeError):
         support = None
     width = width_fault(support)
-    if not features:
-        return read_plain_limits(width)
+    rule = "+".join(features) or (PLUGIN_BOUND if nu2_estimator == "plugin" else PLAIN_BOUND)
     try:
         fit = replace(fit_configuration(result, estimand), strength=strength)
+        if not features and fit.arms == 2:
+            parameter = resolve_parameter(result, estimand)
+            if parameter.stem == "ey":
+                fit = replace(fit, estimand_kind="ey1" if parameter.arm == 1.0 else "ey0")
     except (AttributeError, KeyError, TypeError, ValueError):
         # An unreadable configuration licenses only through an unrestricted, exact row.
         fit = None
     return read_limits(
         OVB_LIMIT_INSTRUMENT,
-        "+".join(features),
+        rule,
         fit,
         level,
         width=width,
@@ -3190,10 +3197,8 @@ class SensitivityBounds:
         The X82 part G configurations the bound reads (:func:`bound_features`).  Empty
         for the shipped bound.
     limit_reading : Resolution or None, default=None
-        What the registry licenses for the confidence limits of a part G configuration, at
-        ``level``. ``None`` means "not assessed": the limits refuse, or the bound has no
-        feature and so no registry row. The latter gets a reading only when an in-sample
-        outcome model is too wide for its rows or could not be checked.
+        What the registry licenses for the confidence limits of this bound, at ``level``.
+        ``None`` means "not assessed", because the limits refuse.
     rva_reading : Resolution or None, default=None
         What the registry licenses for ``robustness_value_ci``, read at that value's own
         strength (:func:`robustness_value` reads the same). ``None`` where
@@ -3688,7 +3693,10 @@ def omitted_variable_bounds(
         Which estimator of the Riesz second moment to use.
     benchmark : BenchmarkResult or None
         A benchmark of this fit and this estimand.  Its ``cf_y`` and ``cf_d`` become the
-        assumed strengths, so ``cf_y=`` and ``cf_d=`` must be omitted.
+        assumed strengths, so ``cf_y=`` and ``cf_d=`` must be omitted.  The limits and
+        ``limit_reading`` take the two numbers as fixed.  They leave out the sampling error of
+        the benchmark, so they do not state coverage for a confounder as strong as the
+        covariate is in the population.
     assume_consistent_mechanism : bool
         ``True`` lifts the refusal of a ``DRTMLE`` fit and of a selecting ``CTMLE`` fit, and
         reports a point bound that assumes a consistent treatment mechanism.  The representer
@@ -3713,10 +3721,11 @@ def omitted_variable_bounds(
         refuse when read, unless the mechanism is declared known or is a qualifying
         ``LogisticRegression`` (docs/roadmap.md F26). A zero bias scale also leaves the point
         bounds available but refuses the limits, whose square-root derivative is undefined.
-        An unreachable robustness threshold is ``None``. On a fit with a response mechanism,
-        a missing treatment, an intermediate variable, a stratum parameter, or fold evaluation
-        with baseline strata (X28), ``features`` names them and ``limit_reading`` marks the
-        limits descriptive until a registered study covers them. On a median fit each bound
+        An unreachable robustness threshold is ``None``. ``limit_reading`` says whether a
+        registered study covers the limits of this kind of fit, and marks them descriptive where
+        none does. ``features`` names what the fit adds to the bound of a point treatment, such
+        as a response mechanism, a missing treatment, an intermediate variable, a stratum
+        parameter, or fold evaluation with baseline strata (X28). On a median fit each bound
         is the median of the draws' bounds and ``max_bias`` the median of their bias scales.
 
     Raises
@@ -3798,9 +3807,16 @@ def omitted_variable_bounds(
     # A bound whose limits refuse has nothing for the registry to license.
     reading = rva_reading = None
     if ci_lower is not None:
-        reading = _limit_reading(result, estimand, elements.features, strength, level)
+        reading = _limit_reading(
+            result, estimand, elements.features, elements.nu2_estimator, strength, level
+        )
         rva_reading = _limit_reading(
-            result, estimand, elements.features, _rva_strength(rva, rho), level
+            result,
+            estimand,
+            elements.features,
+            elements.nu2_estimator,
+            _rva_strength(rva, rho),
+            level,
         )
     return SensitivityBounds(
         estimand=estimand,
@@ -5084,12 +5100,9 @@ def robustness_value(
         At a non-inferential status, also the
         status under ``"inference"``. Under the plug-in estimator, ``"nu2_estimator"``, and
         ``"limit_refusal"`` in place of the confidence-limit value when the mechanism does not
-        qualify. Wherever :attr:`SensitivityBounds.limit_reading` is not ``None``, also
-        ``"limit_licensed"`` and ``"limit_sentence"``, which say whether the limit is
-        descriptive and why. That is a fit with a feature, such as a second mechanism, a
-        stratum, a regime, a shift or an MSM coefficient, and an in-sample fit whose outcome
-        model is too wide or could not be checked. Without the two keys the limit was not
-        assessed.
+        qualify. Where the limit is computed, also ``"limit_licensed"`` and
+        ``"limit_sentence"``, which say whether a registered study covers it, and why it is
+        descriptive when none does.
         On a fit of the value of the optimal rule, also ``"side"``, the side of the
         asymmetric bound that faces the null, and ``"max_bias"`` and ``"nu2_estimator"``
         are that side's, as ``contour_data(..., bound=side)`` reports them.
@@ -5167,10 +5180,16 @@ def robustness_value(
         }
         return RobustnessValue(values, **context, refusal=refusal)
     values |= {"rv": rv, spread_name("rva", status): rva, "max_bias": scale}
-    reading = _limit_reading(result, estimand, elements.features, _rva_strength(rva, rho), level)
-    if reading is not None:
-        values |= {"limit_licensed": reading.licensed, "limit_sentence": reading.sentence}
-        context["causes"] = reading.causes
+    reading = _limit_reading(
+        result,
+        estimand,
+        elements.features,
+        elements.nu2_estimator,
+        _rva_strength(rva, rho),
+        level,
+    )
+    values |= {"limit_licensed": reading.licensed, "limit_sentence": reading.sentence}
+    context["causes"] = reading.causes
     return RobustnessValue(values, **context)
 
 

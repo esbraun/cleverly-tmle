@@ -1525,6 +1525,7 @@ class TestPublishedVerdicts:
             "upper_level_coverage",
             "level_control",
             "wide_level_control",
+            "moved_logit_control",
         }
         limits = published.loc[published["property"].isin(limit_levels)]
         for row in limits.itertuples():
@@ -1542,7 +1543,7 @@ class TestPublishedVerdicts:
                 )
             elif row.property == "upper_level_coverage":
                 expected = row.coverage_ci_lower >= declared.UPPER_FLOOR
-            elif row.property == "level_control":
+            elif row.property in ("level_control", "moved_logit_control"):
                 expected = row.coverage_ci_upper < floor
             else:
                 expected = row.coverage_ci_lower > ceiling
@@ -1895,6 +1896,73 @@ class TestPublishedVerdicts:
             for row in gated.itertuples():
                 assert bool(row.passed) is bool(decided[row.cell]), row.cell
             reported = published.loc[clustered_thin & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
+        # ``clustered-arm-reference`` (X313): the same rule on its own family.
+        clustered_arm = published["property"] == "clustered_arm_calibration"
+        if clustered_arm.any():
+            assert study.slug == "clustered-arm-reference", (
+                f"{study.slug} reuses the clustered_arm_calibration family name, which only X313's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            # The columns the gates read: the 5.1 million rows are wider.
+            read = ["cell", "replicate", "covered", "estimate", "std_error", "count", "widening"]
+            read += ["labelled", "row_floor", "count_floor", "fit_attempts"]
+            rows = read_rows(study.artifact("property-replicates.parquet"), columns=read)
+            table = declared.gate_table(rows)
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            # Values, interval ends and limits as well as verdicts: the bootstrap is seeded.
+            pd.testing.assert_frame_equal(table, committed, check_dtype=False, rtol=1e-6)
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[clustered_arm & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[clustered_arm & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
+        # ``projection-thin-cells`` (X319): the same rule on its own family.
+        thin_projection = published["property"] == "thin_projection_calibration"
+        if thin_projection.any():
+            assert study.slug == "projection-thin-cells", (
+                f"{study.slug} reuses the thin_projection_calibration family name, which only X319's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            # The columns the gates read, on the cells the budget verifies: the standard-error gates
+            # of every cell take six minutes of bootstrap draws.
+            read = [
+                "property",
+                "cell",
+                "replicate",
+                "covered",
+                "rejected",
+                "estimate",
+                "std_error",
+                "width",
+            ]
+            read += ["fit_attempts", "lost_withheld", "lost_unclassified"]
+            cells = _verified(study)
+            assert cells is not None
+            path = study.artifact("property-replicates.parquet")
+            table = declared.gate_table(verification.read_cells(path, cells, read))
+            recomputed = table.set_index(["gate", "cell"])["passed"]
+            every = pd.read_csv(study.artifact(declared.GATES_FILE))
+            chosen = every["cell"].isin({name for _, name in cells})
+            committed = every.loc[chosen].reset_index(drop=True)
+            verdicts = committed.set_index(["gate", "cell"])["passed"]
+            assert recomputed.to_dict() == verdicts.to_dict(), (
+                "gates.csv is not the gate table its committed rows render"
+            )
+            values = ["gate", "cell", "value", "ci_lower", "ci_upper"]
+            pd.testing.assert_frame_equal(table[values], committed[values], rtol=1e-6)
+            decided = every.groupby("cell")["passed"].all()
+            gated = published.loc[thin_projection & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[thin_projection & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
 
         gain = published.loc[
@@ -3228,6 +3296,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "upper_level_coverage",
         "level_control",
         "wide_level_control",
+        # ``ovb-limit-plain`` (X326): the same families, and the limit of an older rule.
+        "moved_logit_control",
         # ``mediation-static``: a robustness control read on its declared side, and the
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
@@ -3247,6 +3317,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "near_floor_calibration",
         # ``snmm-clustered-thin`` (X318): the same rule on its own family. Checked above.
         "clustered_thin_calibration",
+        # ``clustered-arm-reference`` (X313): the same rule on its own family. Checked above.
+        "clustered_arm_calibration",
+        # ``projection-thin-cells`` (X319): the same rule on its own family. Checked above.
+        "thin_projection_calibration",
         # ``dose-response-near-floor`` (X290): a gated pair against its coverage floor and a
         # narrowed control against its ceiling.  Checked row by row above.
         "near_floor_binary",
@@ -3405,6 +3479,19 @@ SAME_DRAW_FAMILIES = {
                 "upper_level_coverage",
                 "level_control",
                 "wide_level_control",
+            }
+        ),
+    ),
+    # ``ovb-limit-plain`` (X326): the same four levels, and the 95% limit of the rule before X326
+    # on the same draws.
+    "ovb-limit-plain": (
+        frozenset(
+            {
+                "default_level_coverage",
+                "upper_level_coverage",
+                "level_control",
+                "wide_level_control",
+                "moved_logit_control",
             }
         ),
     ),
@@ -4276,6 +4363,16 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "exact (quadrature) truth; tests/unit/test_cumulative_bound_rate_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
     ),
+    "clustered-arm-reference": (
+        "a declared cell names a law, an estimate and a reading, and its truth is the law's exact "
+        "integral; tests/unit/test_clustered_arm_reference_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
+    "projection-thin-cells": (
+        "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
+        "law; tests/unit/test_projection_thin_cells_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
     "snmm-clustered-thin": (
         "a declared cell names a fit set, an estimate and a reading, and its truth is a coefficient "
         "of the outcome formula; tests/unit/test_snmm_clustered_thin_design.py::"
@@ -4526,6 +4623,13 @@ INERT_REFERENCE_MOVE = 1e-6
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
     # The named test also holds the cell codes distinct; ``SeedSequence`` spawn keys do the rest.
+    "clustered-arm-reference": (
+        "tests/unit/test_clustered_arm_reference_design.py::test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "projection-thin-cells": (
+        "tests/unit/test_projection_thin_cells_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
     "snmm-clustered-thin": (
         "tests/unit/test_snmm_clustered_thin_design.py::"
         "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
@@ -4582,7 +4686,9 @@ class TestTheStudyStillMeasuresTheCode:
         """
         runner = study.runner()
         for scenario in study.scenarios:
-            drawn, _ = runner.draw_scenario(scenario, study.n, 0)
+            # One study declares a size for each law, and its runner refuses any other.
+            n = runner.CELLS[scenario].n if study.slug == "clustered-arm-reference" else study.n
+            drawn, _ = runner.draw_scenario(scenario, n, 0)
             # Rebuilt from the published seed through the law's own sampler rather than
             # through the runner again, which is what makes this a check on the seed and not
             # a restatement of whatever the runner did.
@@ -4590,7 +4696,7 @@ class TestTheStudyStillMeasuresTheCode:
             # Through the runner, never through a law this test picked: a fallback here
             # would audit a study against *this module's* scenarios rather than its own,
             # and a study whose laws differ would pass by being redirected.
-            expected, _ = runner.draw_from_seed(scenario, study.n, seed)
+            expected, _ = runner.draw_from_seed(scenario, n, seed)
             pd.testing.assert_frame_equal(drawn, expected)
 
     def test_the_registered_studies_do_not_share_their_samples(self) -> None:
@@ -6718,6 +6824,14 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # snmm-clustered-thin (X318): the gates pair two references of one fit and bootstrap a root
         # mean square, so a lost fit has no candidate value to defend.
         ("clustered_thin_calibration", "the declared gates of snmm-clustered-thin on the cell"),
+        # clustered-arm-reference (X313): the gates read several rules on one fit, a bootstrapped
+        # root mean square and a paired width, so a lost fit has no candidate value to defend.
+        (
+            "clustered_arm_calibration",
+            "the declared gates of clustered-arm-reference on the cell",
+        ),
+        # projection-thin-cells (X319): the same, with the two curves of one fit.
+        ("thin_projection_calibration", "the declared gates of projection-thin-cells on the cell"),
     }
 )
 

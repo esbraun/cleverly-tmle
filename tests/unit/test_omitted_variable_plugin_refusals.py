@@ -542,6 +542,8 @@ class TestEveryLearnerClauseHasAQualifyingTwin:
             "rv",
             "rva",
             "max_bias",
+            "limit_licensed",
+            "limit_sentence",
         ]
         assert report["nu2_correction"] == row["nu2_correction"]
 

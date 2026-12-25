@@ -1193,6 +1193,7 @@ def _hgb_settings() -> dict[str, Any]:
     return {"outcome_learner": learner, "pseudo_learner": learner}
 
 
+@pytest.mark.usefixtures("first_order_projection")
 @pytest.mark.parametrize("estimator", [LTMLE, SDR])
 @pytest.mark.parametrize("kind", ["quantile", "regression"])
 def test_b1_an_intercept_working_model_over_one_tuned_regimen_is_the_plain_fit(

@@ -91,7 +91,9 @@ $t_{J-V}$ tends to the normal as $J$ grows, so the rule needs no cutoff. When th
 cluster counts of [unequal cluster sizes](inference.md#the-effective-number-of-clusters) round
 below 40, the reference takes $\max(K_{df}-2,1)$ instead when that is smaller, the stacked rule's
 df on concentrated cluster masses (`fold_evaluated_reference_df`). At equal masses $K_{df}=J$ and
-$J-V\le J-2$ for $V\ge2$, so the fold count sets the df.
+$J-V\le J-2$ for $V\ge2$, so the fold count sets the df of the reference. An estimate of
+inverse-propensity arms also reads the
+[degrees of freedom of its arms](inference.md#clustered-arm-estimates), and takes the smaller.
 
 A fold-evaluated fit with `id=` therefore needs at least 2 clusters in every validation fold, and
 so does a fit with `targeting_scheme="fold"`, which builds each fold's estimate with a clustered
@@ -589,25 +591,25 @@ its variance ratio is at least 0.8649. Every cell passes from 4 training cluster
 under the study's conditions: equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and
 5, unpenalized logistic learners, and its two binary-outcome laws.
 
-At 2 training clusters the cells pass too, but a control fails there: with the variance cut by 36
-percent, the interval on the covariate law still covers 0.93, inside the band. So the study cannot
-show that a wrong variance would be seen at 2, and the floor stays at 4. Of the `equal10` draws, 5.5%
-withhold their interval there. The intervals are wide at few training clusters: the ratio of the mean
-squared SE to the variance of the estimates reads 1.7 to 2.6 at 2 training clusters, 1.3 to 1.5 at 4,
-and 1.06 to 1.11 at 24.
+At 2 training clusters three of the four cells fail. 5.5% of the `equal10` draws withhold their
+interval, which leaves all-draw coverage below 0.90. On the covariate law a propensity fitted on 2
+clusters adds variance that the standard error does not read, and the interval covers 0.921. The ratio
+of the mean squared SE to the variance of the estimates reads 0.90 to 1.39 at 2 training clusters,
+0.98 to 1.07 at 4, and 0.98 to 1.02 at 24.
 
 `MINIMUM_FOLD_TRAINING_CLUSTERS` keys the floor by mechanism (4 estimated, 4 known), and a fit
 whose smallest training complement holds fewer positive-mass clusters takes
 `"few_cluster_plugin"`. The whole-fit floor still applies. For the ATE it is 8 effective
-clusters, the count from which
-[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
-and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
+clusters, the larger of the counts from which
+[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) (7) and
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) (8) pass a
+fold-evaluated fit, and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
 ([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
 
 The ATT and the ATC share that floor of 8 too
 ([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
-the pre-X151 readings. The 0.2.12 rerun of `few-cluster-floor-tmle` reads 8 for the ATE again. The
+the pre-X151 readings. The
 X151 regeneration of `few-cluster-point-estimands` reads 15 for the ATT and the ATC, which
 `X313-few-cluster-width` owns.
 
@@ -624,7 +626,9 @@ The package follows Nugent et al., on the effective number of clusters $K$
 ([unequal cluster sizes](inference.md#the-effective-number-of-clusters)). Below 40 effective
 clusters, in the fit or in the stratum an estimate reads, each estimate uses $t$ with
 $\max(K_{df}-2,1)$ degrees of freedom ($J-2$ at equal masses), and a fold-evaluated estimate uses
-$J-V$ at every count, or the stacked df when it is smaller. Below the fit's interval floor the fit takes the
+$J-V$ at every count, or the stacked df when it is smaller. An estimate of inverse-propensity arms
+takes the smaller of that and the [degrees of freedom of its arms](inference.md#clustered-arm-estimates),
+at every count. Below the fit's interval floor the fit takes the
 `"few_cluster_plugin"` status. For the ATE the floor is 9 in sample, 9 stacked and 8
 fold-evaluated, the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
@@ -633,8 +637,7 @@ fold-evaluated, the counts from which
 **Rerun pending** for the few-cluster floors.
 
 The stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least
-as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. These are the studies' pre-X151
-readings ([few clusters](inference.md#few-clusters)).
+as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10 ([few clusters](inference.md#few-clusters)).
 
 Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm

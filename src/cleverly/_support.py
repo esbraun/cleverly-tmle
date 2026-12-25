@@ -50,6 +50,7 @@ from ._inference_status import (
     FEW_CLUSTER_THRESHOLD,
     REPLICATE_DF_FLOOR,
     SPARSE_ARM_STATUS,
+    SPARSE_ROWS_REASON,
     STACKED_MEASURED_G_BOUNDS,
     STATUS_RECORDS,
     cluster_interval_floor,
@@ -4661,7 +4662,7 @@ def _configuration_support(
 
 
 def uncounted_arm_reasons(supports: Iterable[Support]) -> Mapping[str, str] | None:
-    """What :data:`SPARSE_ARM_STATUS` says of a band or a bootstrap over estimates without a count.
+    """What :data:`SPARSE_ARM_STATUS` says of a band or a bootstrap where its record does not fit.
 
     Parameters
     ----------
@@ -4672,10 +4673,13 @@ def uncounted_arm_reasons(supports: Iterable[Support]) -> Mapping[str, str] | No
     -------
     mapping of str to str, or None
         ``shown_reasons`` for :func:`support_for`: the no-count sentence when one of ``supports``
-        states it, and ``None``, the record's own sentence, otherwise.
+        states it, then the sentence of few deciding rows, and ``None``, the record's own
+        sentence, otherwise.
     """
-    if any(ARM_COUNT_UNAVAILABLE_REASON in support.reason for support in supports):
-        return {SPARSE_ARM_STATUS: ARM_COUNT_UNAVAILABLE_REASON}
+    reasons = [support.reason for support in supports]
+    for text in (ARM_COUNT_UNAVAILABLE_REASON, SPARSE_ROWS_REASON):
+        if any(text in reason for reason in reasons):
+            return {SPARSE_ARM_STATUS: text}
     return None
 
 

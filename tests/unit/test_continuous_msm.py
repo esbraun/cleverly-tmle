@@ -11,6 +11,9 @@ from cleverly.estimators import TMLE
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.msm import MSM
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 
 def _fit():  # type: ignore[no-untyped-def]
     rng = np.random.default_rng(11)

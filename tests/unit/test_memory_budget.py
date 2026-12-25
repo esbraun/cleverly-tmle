@@ -42,6 +42,15 @@ def test_a_listed_test_is_known_with_or_without_its_group(nodeid: str, listed: b
     assert budget.heavy(nodeid) is listed
 
 
+def test_a_guarded_test_takes_turns_and_keeps_the_limit() -> None:
+    (guarded, *_) = budget.GUARDED
+    assert budget.takes_turns(guarded) and budget.takes_turns(SINGLE)
+    assert not budget.takes_turns(f"{guarded}_too")
+    # The turn is no exemption: a test over the limit belongs in ``HEAVY``.
+    assert not budget.heavy(guarded)
+    assert all(need <= budget.LIMIT_MIB for need in budget.GUARDED.values())
+
+
 #: The other node ids name no real test: a path under ``tests/`` would read as a reference to
 #: one, which ``test_documentation_links.py`` checks.
 

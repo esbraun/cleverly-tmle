@@ -517,6 +517,26 @@ class UnfittedOutcome(InitialFit):
         return hash(UnfittedOutcome)
 
 
+class WeightedOutcome(UnfittedOutcome):
+    """The outcome record of a clustered fit that weights the observed outcomes.
+
+    :class:`~cleverly.estimators.iptw.AdaptiveIPTW` fits no regression of the outcome on the
+    covariates, so every read of one still raises. The arm leverage correction of a clustered fit
+    needs the residual part of each mean's curve, which this holds.
+
+    Parameters
+    ----------
+    parts : mapping of float to tuple of ndarray
+        For the code of each mean, the ``(n,)`` residual part ``I (T - Q_r) / g`` of its curve
+        and the ``(n,)`` values whose weighted mean is the estimate, both on the ``[0, 1]`` scale.
+    """
+
+    parts: Mapping[float, tuple[FloatArray, FloatArray]]
+
+    def __init__(self, parts: Mapping[float, tuple[FloatArray, FloatArray]]) -> None:
+        object.__setattr__(self, "parts", dict(parts))
+
+
 @dataclass(frozen=True)
 class InnerDesigns:
     r"""One fold-free copy of the primary nuisances per outer fold: **leave two folds out**.

@@ -1393,13 +1393,13 @@ def _limit_reading(
     from ..validation._interpretation import (
         fit_configuration,
         read_limits,
-        read_plain_limits,
+        read_width,
         width_fault,
     )
 
     width = width_fault(support)
     if not selection.features:
-        return read_plain_limits(width)
+        return read_width(width)
     try:
         fit = fit_configuration(result, selection.source)
     except (AttributeError, KeyError, TypeError, ValueError):

@@ -1,22 +1,22 @@
 === clustered-few-cluster-tmle declared run
-command: '<home>\x151-rerun\ltmle_few_cluster\tmle\.venv\Scripts\python.exe' '<home>\x151-rerun\ltmle_few_cluster\tmle\tests\canonical\ltmle_few_cluster\regenerate.py' --output <home>/x151-rerun/ltmle_few_cluster/out1 --jobs 16
-commit: 4940e26bc9fcdb626c9f03544899c95fdf31a680; upstream 4940e26bc9fcdb626c9f03544899c95fdf31a680
+command: '<home>\x313-rerun\tmle\.venv\Scripts\python.exe' '<home>\x313-rerun\tmle\tests\canonical\ltmle_few_cluster\regenerate.py' --output <home>/x313-rerun/out1 --jobs 16
+commit: 837c744627adf2f3361137192ec8e125d960ee1b; upstream 837c744627adf2f3361137192ec8e125d960ee1b
 clean tree: True
-cleverly 0.2.11 from <home>\x151-rerun\ltmle_few_cluster\tmle\src\cleverly\__init__.py
+cleverly 0.2.12 from <home>\x313-rerun\tmle\src\cleverly\__init__.py
 python 3.13.18; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 112, sha256 e99aff32fe6d0454024bd16729317089dff51a010ea3d1e8e315a1582edb9c30
+installed distributions: 112, sha256 0ca02485683abb0643ee835ad284d2eb09b961c2ba872bda43dbdd88e2955097
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 16
-started: 2026-12-23T05:04:54+00:00
-note: resumed from /cache/clustered-few-cluster-tmle/6cc6c22507b9/run_study__reference-results, reused 0 groups
-finished: 2026-12-23T06:09:56+00:00
-wall seconds: 3901.6
+started: 2026-12-24T07:41:52+00:00
+note: resumed from /cache/clustered-few-cluster-tmle/e4f756ba5ea3/run_study__reference-results, reused 0 groups
+finished: 2026-12-24T08:55:10+00:00
+wall seconds: 4397.5
 exit code: 0
 sha256 equivalence.csv: e901060c68712e13c19a1c0c301d195b9c73977d056e390ef3cfa8eb46680b82
-sha256 manifest.json: a7581afa1f8f0e94b8c05925c8d6ce55d13ec11460bb8e490ab5cd1e85bfcbac
+sha256 manifest.json: 4343ebc8ee0375154712df919f2b6b09163600fa1dd163476674194310682926
 sha256 performance-tests.csv: 982f3709855df071458394eee38f54798efcd789b59869da73a3afa845acc48a
-sha256 properties.csv: 7b4cf64fde356ad394d24092b229749b6fd9aaf34ca532e34494c5389e02eacc
-sha256 property-replicates.parquet: a3e3e6afe5871dc9c7739fd7b686fe825830e7419223d5991771aef3a1838716
+sha256 properties.csv: b63cf090088152f0f1257107430351589799696403bc94f4c83375e66c74b338
+sha256 property-replicates.parquet: bcc8b2d587f6c54fa46d6773208f6a112f7e533b6d03119494cca90c4e8596eb
 sha256 replicates.parquet: 30abcd3b12bc2216aaab4a070b30a6639cf8765f64078b1d455937ebd295dd62
 sha256 summary.csv: aa73275ebc5509a5b490e6a3d7774ecb5db2755cf4945592c18708c0bf0b4bb8
 

@@ -77,7 +77,7 @@ chosen from the committed `properties.csv`:
 | --- | --- |
 | every gated cell at its family's floor and one ladder count under it | these cells decide the published floor |
 | every red cell at or above its family's floor | a red cell there is owned, accounted and reported, so a wrong one changes a claim; a red cell further under the floor is sampled by the stride |
-| every seventh remaining group, in the grid's order | a defect in shared code also reaches cells far from the floor; the module docstring explains why seven |
+| one remaining group in every few, in the grid's order: one in seven for `few-cluster-arm-means` | a defect in shared code also reaches cells far from the floor; `VERIFICATION_BUDGETS` gives each study's stride and the reason for it |
 
 A study without a published floor, such as `omitted-variable-bound-plugin-se`, has no window. Its
 subset is every red cell and the stride.
@@ -239,7 +239,8 @@ guarded fit, or the runner dies with no log. `tests/memory_budget.py` keeps the 
 - A test may raise its worker's memory by at most 1.5 GiB over its start. The `tests` job records
   every test's memory and fails when an unlisted test goes over, naming it. Read the rows in
   blocks or load fewer columns. A test that cannot do so goes in `HEAVY` with its measured rise,
-  and the `HEAVY` tests on one machine take turns.
+  and the `HEAVY` tests on one machine take turns. A test whose fit a memory guard refuses
+  beside a `HEAVY` test goes in `GUARDED` and takes the same turns.
 - A module whose module-scoped fixture holds more than a few hundred MB is one `xdist_group`, so
   one worker builds it once.
 

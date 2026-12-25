@@ -9,6 +9,13 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [few-row
+correction](../inference.md#leverage-of-a-projection-coefficient) of the working-model
+coefficients (X319). A paired probe of the committed draws at both versions (15 intervals) moves
+the median standard error of a cell by at most 0.01 percent, moves no point estimate and changes
+the coverage of no interval. Rescaling the committed standard error ratios by that shift leaves
+every verdict as it is, so the result stands.
+
 This study validates `IPSI` in `cleverly.longitudinal` with a censoring mechanism. `IPSI` is the
 one-step estimator of Kim, Kennedy and Naimi (2021), Algorithm 1 and Theorem 5.1. The
 [incremental interventions over time](../longitudinal-tmle.md#incremental-interventions-over-time)

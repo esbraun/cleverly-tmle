@@ -6,8 +6,9 @@ from typing import Any
 
 import numpy as np
 
-from .._support import CLUSTER_POPULATION
-from . import Cell, Summary, SummarySection, SummaryTable, check_detail, note, vocabulary
+from .._inference_status import FEW_CLUSTER_THRESHOLD, FEW_DECIDING_UNITS_STATUS, status_record
+from .._support import CLUSTER_POPULATION, combine_support
+from . import Cell, Note, Summary, SummarySection, SummaryTable, check_detail, note, vocabulary
 from ._estimates import cluster_population_note, reason_kind
 from ._render import count_text, decimals_for, number_text, share_text
 
@@ -56,6 +57,119 @@ def band_coverage(band: Any, *, unmeasured: str = vocabulary.CURVE_BAND_UNMEASUR
     return template.format(kind=band.kind, draws=count_text(int(band.n_replicates)))
 
 
+def few_units_text(names: str, *, clustered: bool) -> str:
+    """The sentences on what fewer than 40 rows or clusters decide.
+
+    Parameters
+    ----------
+    names : str
+        What they decide, as the subject of the sentence.
+    clustered : bool
+        Whether the units are clusters.
+
+    Returns
+    -------
+    str
+        The sentences.
+    """
+    return vocabulary.NOTE_TEXTS["curve_few_units"].format(
+        threshold=FEW_CLUSTER_THRESHOLD, units="clusters" if clustered else "rows", names=names
+    )
+
+
+def coefficients_by_count(curve: Any) -> tuple[list[str], list[str]]:
+    """The terms of a projection curve that few rows or clusters decide, and the withheld ones.
+
+    Parameters
+    ----------
+    curve : ProjectionCurve
+        The curve.
+
+    Returns
+    -------
+    tuple of list of str
+        The terms with an interval that reads their own small count, then the terms without one.
+        A curve below the cluster threshold of its whole design names no term in the first list,
+        because every estimate reads a t reference there.
+    """
+    read = curve._references(np.eye(len(curve.terms)))
+    thin = np.isfinite(read.df) & ~read.withheld & (curve.reference_df is None)
+    return (
+        [term for term, few in zip(curve.terms, thin, strict=True) if few],
+        [term for term, gone in zip(curve.terms, read.withheld, strict=True) if gone],
+    )
+
+
+def configuration_reason(result: Any) -> str:
+    """Why the curve is experimental, apart from coefficients that few units decide.
+
+    Parameters
+    ----------
+    result : EffectCurveResult
+        A projection curve.
+
+    Returns
+    -------
+    str
+        The sentence, or ``""`` when only the counts of its coefficients or grid points make the
+        curve experimental.
+    """
+    if result.status != "experimental":
+        return ""
+    curve = result.model
+    reason = result.status_reason
+    thin, withheld = coefficients_by_count(curve)
+    if thin or withheld or result.band_reason:
+        if len(thin) + len(withheld) == len(curve.terms) or not curve.supports:
+            if reason_kind(reason) != "no_row":
+                return ""
+            # No study covers the fit, so more rows alone would not make it supported.
+            return vocabulary.EXPERIMENTAL_REASONS["no_row"].format(names="the curve")
+        dense = combine_support(curve.supports)
+        if dense.label != "experimental":
+            return ""
+        reason = dense.reason
+    return vocabulary.EXPERIMENTAL_REASONS[reason_kind(reason)].format(names="the curve")
+
+
+def coefficient_count_notes(result: Any) -> list[Note]:
+    """The notes on the coefficients of a curve that few rows or clusters decide.
+
+    Parameters
+    ----------
+    result : EffectCurveResult
+        A projection curve.
+
+    Returns
+    -------
+    list of Note
+        One note on the coefficients with an interval and one on those without.
+    """
+    curve = result.model
+    thin, withheld = coefficients_by_count(curve)
+    notes = []
+    if thin:
+        text = few_units_text(_listed(thin), clustered=curve.cluster is not None)
+        notes.append(note("curve_few_units", text))
+    if withheld:
+        reason = status_record(FEW_DECIDING_UNITS_STATUS).plain_reason
+        notes.append(
+            note(
+                "curve_withheld",
+                vocabulary.NOTE_TEXTS["curve_withheld"].format(
+                    names=_listed(withheld), reason=reason
+                ),
+            )
+        )
+    return notes
+
+
+def _listed(terms: list[str]) -> str:
+    """Terms as the object of a sentence."""
+    word = "the coefficient of" if len(terms) == 1 else "the coefficients of"
+    return f"{word} {', '.join(terms)}"
+
+
 def effect_curve_summary(result: Any, *, detail: str = "short") -> Summary:
     """Build the summary of an effect curve.
 
@@ -96,13 +210,16 @@ def effect_curve_summary(result: Any, *, detail: str = "short") -> Summary:
         title="In-sample predictions",
     )
     se = np.sqrt(np.diag(curve.covariance))
+    withheld = coefficients_by_count(curve)[1]
     coefficients = SummaryTable(
         ("term", "coefficient", "std err"),
         tuple(
             (
                 Cell(term, term),
                 Cell(float(b), number_text(float(b), places)),
-                Cell(float(e), number_text(float(e), places)),
+                Cell(None, "-")
+                if term in withheld
+                else Cell(float(e), number_text(float(e), places)),
             )
             for term, b, e in zip(curve.terms, curve.beta, se, strict=True)
         ),
@@ -116,17 +233,14 @@ def effect_curve_summary(result: Any, *, detail: str = "short") -> Summary:
     ]
     if CLUSTER_POPULATION in result.status_reason:
         notes.append(note("cluster_population", CLUSTER_POPULATION))
-    if result.status == "experimental":
+    if reason := configuration_reason(result):
         notes.append(
             note(
                 "curve_experimental",
-                vocabulary.NOTE_TEXTS["curve_experimental"].format(
-                    reason=vocabulary.EXPERIMENTAL_REASONS[
-                        reason_kind(result.status_reason)
-                    ].format(names="the curve")
-                ),
+                vocabulary.NOTE_TEXTS["curve_experimental"].format(reason=reason),
             )
         )
+    notes.extend(coefficient_count_notes(result))
     if result.outside_share > 0:
         notes.append(
             note(
@@ -138,6 +252,8 @@ def effect_curve_summary(result: Any, *, detail: str = "short") -> Summary:
             )
         )
     sections: list[SummarySection] = []
+    if result.band_reason:
+        notes.append(note("curve_no_band", result.band_reason))
     if result.band is not None:
         band = result.band
         notes.append(

@@ -21,6 +21,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 from .._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
     COUNTED_RULE_ROWS,
+    DECIDING_ROWS_NOTE,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     SPARSE_ARM_STATUS,
@@ -184,8 +185,8 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
 
     They are the ``plain_reason`` of the status's record, except that a ``sparse_arm_plugin``
     estimate says which case it is: its variance carries the leverage correction, it keeps a
-    jackknife or replicate-weight variance, its estimand has no derived correction, or its fit
-    has no count of the arm's rows.
+    jackknife or replicate-weight variance, few rows decide the coefficient, its estimand has no
+    derived correction, or its fit has no count of the arm's rows.
 
     Parameters
     ----------
@@ -200,6 +201,9 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     if estimate.inference == SPARSE_ARM_STATUS:
         if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
             return vocabulary.SPARSE_ARM_UNCOUNTED
+        if estimate.deciding:
+            sparse = any(part.sparse for part in estimate.deciding)
+            return vocabulary.SPARSE_ROWS if sparse else vocabulary.SPARSE_ARM_PROJECTION
         if estimate.jackknife is not None or estimate.replicate is not None:
             return vocabulary.SPARSE_ARM_OWN_VARIANCE
         if estimate.leverage is not None:
@@ -381,6 +385,7 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
         estimate.interval_scale == "skew_t"
         or estimate.curve_t_reference
         or estimate.leverage is not None
+        or estimate.deciding_df is not None
     ) and estimate.effective_df is not None:
         df = float(estimate.effective_df)
         return Cell(df, f"{df:.1f}" if df < DF_SHOWN_BELOW else f"{DF_SHOWN_BELOW:.0f}+")
@@ -468,6 +473,37 @@ def _regret_note(estimates: Mapping[str, Any]) -> Note:
     )
 
 
+def experimental_reason_lines(estimates: Mapping[str, Any]) -> list[str]:
+    """One line for each reason that estimates of a report are experimental.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The report.
+
+    Returns
+    -------
+    list of str
+        The lines. A line names its estimates unless its reason holds for all of them.
+    """
+    reasons: dict[str, list[str]] = {}
+    for name, estimate in estimates.items():
+        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
+            reasons.setdefault(estimate.support.reason, []).append(name)
+    lines = []
+    for reason, names in reasons.items():
+        subject = "the rows are"
+        if len(names) < len(estimates):
+            subject = f"{', '.join(names)} {'is' if len(names) == 1 else 'are'}"
+        lines.append(f"Why {subject} experimental: {additional_support_reason(reason)}")
+    return lines
+
+
+def _reads_clusters(estimate: ParameterEstimate) -> bool:
+    """Whether the clusters, and not the rows, set the degrees of freedom of a leverage record."""
+    return estimate.leverage is not None and estimate.leverage.cluster_df is not None
+
+
 def estimates_table(
     estimates: Mapping[str, Any],
     *,
@@ -501,7 +537,7 @@ def estimates_table(
     items = list(estimates.items())
     inferential = {name: bool(estimate.supplies_inference) for name, estimate in items}
     whole_diagnostic = not any(inferential.values())
-    t_reference = any(estimate.reference_df is not None for _, estimate in items)
+    t_reference = any(estimate.stamped_df is not None for _, estimate in items)
     skewed = [
         name
         for name, estimate in items
@@ -744,14 +780,14 @@ def estimates_table(
             )
         )
     if curve_t and df_column:
-        notes.append(
-            note(
-                "curve_t",
-                vocabulary.NOTE_TEXTS["curve_t"].format(
-                    names=_names(curve_t), df_floor=f"{DF_SHOWN_BELOW:.0f}"
-                ),
-            )
-        )
+        by_cluster = [name for name in curve_t if _reads_clusters(estimates[name])]
+        by_row = [name for name in curve_t if name not in by_cluster]
+        sentences = [
+            vocabulary.NOTE_TEXTS[key].format(names=_names(names), df_floor=f"{DF_SHOWN_BELOW:.0f}")
+            for key, names in (("curve_t", by_row), ("curve_t_clusters", by_cluster))
+            if names
+        ]
+        notes.append(note("curve_t", " ".join(sentences)))
     mover = [
         name for name, estimate in items if inferential[name] and estimate.interval_scale == "mover"
     ]
@@ -788,9 +824,11 @@ def estimates_table(
         notes.append(
             note(
                 "t_reference",
-                vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
-                if replicate is None
-                else replicate,
+                replicate
+                if replicate is not None
+                else vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
+                if any(e.n_clusters < e.n or e.reference_df is not None for _, e in items)
+                else DECIDING_ROWS_NOTE,
             )
         )
     return table, notes

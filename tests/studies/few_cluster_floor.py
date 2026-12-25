@@ -1259,17 +1259,12 @@ CANDIDATE_READING: Final[str] = "candidate not non-inferior"
 #: reading of the arm-mean studies' owner (``X54-estimand-floor``), not of :data:`READINGS`: the
 #: floor studies gate clause 1 on every law, so their routes never return it.
 UNPOWERED_READING: Final[str] = "control unpowered by law"
-#: The one floor-study red a later study re-measures (:data:`SUPERSEDED_REDS`): the cell
-#: measured the exact-propensity bounds on a fitted mechanism, a study defect (X54 plan rev 2.4,
-#: 1.1 and 5.5).
-SUPERSEDED_READING: Final[str] = "superseded (study defect)"
 READINGS: Final[tuple[str, ...]] = (
     AVAILABILITY_READING,
     FINITE_SAMPLE_READING,
     CONTROL_READING,
     CHANCE_READING,
     CANDIDATE_READING,
-    SUPERSEDED_READING,
 )
 #: The withheld-and-lost share above which a red reads as availability.
 AVAILABILITY_SHARE: Final[float] = 0.03
@@ -1378,57 +1373,57 @@ class Counterpart:
 COMMITTED_CELLS: Final[dict[str, Counterpart]] = {
     "drtmle_crossfit__equal10__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6764362518359047,
-        ratio_low=0.6699436473599037,
-        ratio_high=0.6831474334081273,
+        ratio=0.7558874330818597,
+        ratio_low=0.7486233214160966,
+        ratio_high=0.7634090203594337,
     ),
     "drtmle_crossfit__equal10__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3867, draws=4000
+        "clustered-few-cluster-tmle", hits=3801, draws=4000
     ),
     "drtmle_crossfit__equal10__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6891035936497453,
-        ratio_low=0.6852448555292188,
-        ratio_high=0.692877366338278,
+        ratio=0.7283987949167665,
+        ratio_low=0.7243555595482588,
+        ratio_high=0.7323829192790913,
     ),
     "drtmle_crossfit__equal10__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3854, draws=4000
+        "clustered-few-cluster-tmle", hits=3813, draws=4000
     ),
     "drtmle_crossfit__equal10__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6976733144918361,
-        ratio_low=0.6947805427872299,
-        ratio_high=0.7005200002463874,
+        ratio=0.723975227342537,
+        ratio_low=0.7209989746361014,
+        ratio_high=0.7269289557869637,
     ),
     "drtmle_crossfit__equal10__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3836, draws=4000
+        "clustered-few-cluster-tmle", hits=3820, draws=4000
     ),
     "drtmle_crossfit__unequal_informative__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5655246128005733,
-        ratio_low=0.5577672086622442,
-        ratio_high=0.5734919112224987,
+        ratio=0.6547702533534138,
+        ratio_low=0.6459345913819405,
+        ratio_high=0.663748719239653,
     ),
     "drtmle_crossfit__unequal_informative__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3857, draws=4000
+        "clustered-few-cluster-tmle", hits=3789, draws=4000
     ),
     "drtmle_crossfit__unequal_informative__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5676112014897915,
-        ratio_low=0.5638218281721763,
-        ratio_high=0.5713647066962816,
+        ratio=0.6111026012323137,
+        ratio_low=0.6070394596833072,
+        ratio_high=0.6150743752249185,
     ),
     "drtmle_crossfit__unequal_informative__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3862, draws=4000
+        "clustered-few-cluster-tmle", hits=3826, draws=4000
     ),
     "drtmle_crossfit__unequal_informative__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5723444871012937,
-        ratio_low=0.5694910857314344,
-        ratio_high=0.5751769731263883,
+        ratio=0.6013713453448286,
+        ratio_low=0.5983799203838982,
+        ratio_high=0.6043186542876673,
     ),
     "drtmle_crossfit__unequal_informative__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3853, draws=4000
+        "clustered-few-cluster-tmle", hits=3817, draws=4000
     ),
     "ltmle_in_sample__equal10__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
@@ -1468,138 +1463,138 @@ COMMITTED_CELLS: Final[dict[str, Counterpart]] = {
     ),
     "tmle_crossfit__equal10__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.652783702702953,
-        ratio_low=0.6480520879503919,
-        ratio_high=0.6574911504491701,
+        ratio=0.7273615354019998,
+        ratio_low=0.7221320949031496,
+        ratio_high=0.7325265440975309,
     ),
     "tmle_crossfit__equal10__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3831, draws=4000
+        "clustered-few-cluster-tmle", hits=3776, draws=4000
     ),
     "tmle_crossfit__equal10__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6811806563196572,
-        ratio_low=0.6779371734603651,
-        ratio_high=0.6844997515317581,
+        ratio=0.7196688819325235,
+        ratio_low=0.7162636143811794,
+        ratio_high=0.7231667142239174,
     ),
     "tmle_crossfit__equal10__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3819, draws=4000
+        "clustered-few-cluster-tmle", hits=3793, draws=4000
     ),
     "tmle_crossfit__equal10__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.696954427651665,
-        ratio_low=0.6942611429946504,
-        ratio_high=0.6995445025781946,
+        ratio=0.7235013562972225,
+        ratio_low=0.7207160609286352,
+        ratio_high=0.7261737884484517,
     ),
     "tmle_crossfit__equal10__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3839, draws=4000
+        "clustered-few-cluster-tmle", hits=3818, draws=4000
     ),
     "tmle_crossfit__unequal_informative__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5057729283720835,
-        ratio_low=0.5010123575552119,
-        ratio_high=0.5103915216522373,
+        ratio=0.5853786695023961,
+        ratio_low=0.5800630551484536,
+        ratio_high=0.5906023076712056,
     ),
     "tmle_crossfit__unequal_informative__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3856, draws=4000
+        "clustered-few-cluster-tmle", hits=3774, draws=4000
     ),
     "tmle_crossfit__unequal_informative__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5415234042542622,
-        ratio_low=0.5386489181515266,
-        ratio_high=0.5445825953862469,
+        ratio=0.5829571223873944,
+        ratio_low=0.5798910453951525,
+        ratio_high=0.5862082702680524,
     ),
     "tmle_crossfit__unequal_informative__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3859, draws=4000
+        "clustered-few-cluster-tmle", hits=3815, draws=4000
     ),
     "tmle_crossfit__unequal_informative__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5611096769673035,
-        ratio_low=0.5586784890427022,
-        ratio_high=0.5635832318698477,
+        ratio=0.5899940168758381,
+        ratio_low=0.5874738484535461,
+        ratio_high=0.5925663760748653,
     ),
     "tmle_crossfit__unequal_informative__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3851, draws=4000
+        "clustered-few-cluster-tmle", hits=3821, draws=4000
     ),
     "tmle_cv_evaluation__equal10__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6738803173796544,
-        ratio_low=0.6660747409643346,
-        ratio_high=0.6815141401402458,
+        ratio=0.7519281140260147,
+        ratio_low=0.7433168479071555,
+        ratio_high=0.7604207208717086,
     ),
     "tmle_cv_evaluation__equal10__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3839, draws=4000
+        "clustered-few-cluster-tmle", hits=3786, draws=4000
     ),
     "tmle_cv_evaluation__equal10__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6917724736266943,
-        ratio_low=0.6877041601423354,
-        ratio_high=0.6959888876599187,
+        ratio=0.7310533584930171,
+        ratio_low=0.7267829129940272,
+        ratio_high=0.7354966035731395,
     ),
     "tmle_cv_evaluation__equal10__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3820, draws=4000
+        "clustered-few-cluster-tmle", hits=3796, draws=4000
     ),
     "tmle_cv_evaluation__equal10__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7034210392405996,
-        ratio_low=0.7003389079779827,
-        ratio_high=0.7066257868811524,
+        ratio=0.7302850287153446,
+        ratio_low=0.727104468469749,
+        ratio_high=0.7335859182603274,
     ),
     "tmle_cv_evaluation__equal10__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3842, draws=4000
+        "clustered-few-cluster-tmle", hits=3821, draws=4000
     ),
     "tmle_in_sample__equal10__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6371043670182303,
-        ratio_low=0.632517182128678,
-        ratio_high=0.6415955251941988,
+        ratio=0.7104110103812755,
+        ratio_low=0.7053957499478907,
+        ratio_high=0.7153691766676341,
     ),
     "tmle_in_sample__equal10__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3825, draws=4000
+        "clustered-few-cluster-tmle", hits=3756, draws=4000
     ),
     "tmle_in_sample__equal10__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6732814757520817,
-        ratio_low=0.6701216676560381,
-        ratio_high=0.676628706425013,
+        ratio=0.7114454190994849,
+        ratio_low=0.7081372178989147,
+        ratio_high=0.7149677341377771,
     ),
     "tmle_in_sample__equal10__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3816, draws=4000
+        "clustered-few-cluster-tmle", hits=3782, draws=4000
     ),
     "tmle_in_sample__equal10__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6919885114283872,
-        ratio_low=0.689372998617111,
-        ratio_high=0.6945966177737468,
+        ratio=0.7183972394467992,
+        ratio_low=0.7156950861417133,
+        ratio_high=0.7211003110624742,
     ),
     "tmle_in_sample__equal10__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3833, draws=4000
+        "clustered-few-cluster-tmle", hits=3816, draws=4000
     ),
     "tmle_in_sample__unequal_informative__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.49780505043546386,
-        ratio_low=0.49316260169831994,
-        ratio_high=0.5022700751245651,
+        ratio=0.5764198007849384,
+        ratio_low=0.5712604334240357,
+        ratio_high=0.5813515487004525,
     ),
     "tmle_in_sample__unequal_informative__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3843, draws=4000
+        "clustered-few-cluster-tmle", hits=3761, draws=4000
     ),
     "tmle_in_sample__unequal_informative__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5378724182444666,
-        ratio_low=0.5347749398817601,
-        ratio_high=0.5409020235935509,
+        ratio=0.5791053055775035,
+        ratio_low=0.5758640562219409,
+        ratio_high=0.5823234963111182,
     ),
     "tmle_in_sample__unequal_informative__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3850, draws=4000
+        "clustered-few-cluster-tmle", hits=3805, draws=4000
     ),
     "tmle_in_sample__unequal_informative__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5587135714806166,
-        ratio_low=0.5562797719391662,
-        ratio_high=0.5610645565519381,
+        ratio=0.5875325134868576,
+        ratio_low=0.584969587760392,
+        ratio_high=0.5899880919998135,
     ),
     "tmle_in_sample__unequal_informative__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3843, draws=4000
+        "clustered-few-cluster-tmle", hits=3815, draws=4000
     ),
     "ltmle_crossfit__equal40__j20__iid_t_control": Counterpart(
         "few-cluster-cross-fitted-ltmle",
@@ -1726,58 +1721,31 @@ STACKED_REDECLARATION: Final[str] = "few-cluster-floor-stacked"
 #: The route a family takes when a later study re-measures it: ``"redeclared: {slug}"``. Its
 #: shipped floor is compared with that study's outcome.
 REDECLARED: Final[str] = "redeclared"
-#: The reds no declared reading holds that a later study supersedes, by study slug, each with
-#: the superseding study: exactly the d5 estimated IID control at 10 clusters of
-#: ``few-cluster-floor-tmle``, whose positive's shown-only SE-ratio upper end (1.390) exceeds
-#: clause 2's 1.20 through the tail of the exact-propensity bounds on a fitted mechanism (X54
-#: plan rev 2.4, 1.1). It stays red as a standing record, held by :data:`RED_OWNER` under
-#: :data:`SUPERSEDED_READING` (5.5). ``declared_route`` keeps returning no owner for it, and
-#: :data:`NO_DEFECT_DIAGNOSES` stays empty. Any other red with no owner fails :func:`red_owners`.
-SUPERSEDED_REDS: Final[dict[str, dict[str, str]]] = {
-    "few-cluster-floor-tmle": {
-        f"{FAMILY}/tmle_stacked_d5_estimated__unequal_informative__j10__iid_t_control": (
-            STACKED_REDECLARATION
-        )
-    },
-}
 
 
 def red_owners(
-    slug: str,
-    routes: Sequence[Route],
-    candidates: Mapping[str, tuple[str, str]],
-    *,
-    superseded: Mapping[str, Mapping[str, str]] | None = None,
+    routes: Sequence[Route], candidates: Mapping[str, tuple[str, str]]
 ) -> dict[str, tuple[str, str]]:
     """Every red row of one study and its ``(owner, reading)`` (post-run ruling P1).
 
     ``routes`` are the study's :func:`declared_route` results and ``candidates`` its
-    :func:`candidate_owners`. A red no route holds is held by :data:`RED_OWNER` under
-    :data:`SUPERSEDED_READING` only when ``superseded`` (default :data:`SUPERSEDED_REDS`) names
-    it for ``slug``.
+    :func:`candidate_owners`.
 
     Raises
     ------
     ValueError
-        When a red no route holds is not named in ``superseded``, or a named red is not an
-        unowned red.
+        When a route names a red that no declared reading holds.
     """
-    superseded = SUPERSEDED_REDS if superseded is None else superseded
-    named = set(superseded.get(slug, {}))
     out: dict[str, tuple[str, str]] = dict(candidates)
-    unowned = set()
+    unowned = []
     for route in routes:
         for name, owner in route.owners.items():
             if owner is None:
-                unowned.add(name)
+                unowned.append(name)
             else:
                 out[name] = owner
-    if unowned != named:
-        raise ValueError(
-            f"{slug}: unowned reds {sorted(unowned - named)}; named reds that are not "
-            f"unowned {sorted(named - unowned)}"
-        )
-    out.update(dict.fromkeys(sorted(unowned), (RED_OWNER, SUPERSEDED_READING)))
+    if unowned:
+        raise ValueError(f"unowned reds {sorted(unowned)}")
     return out
 
 
@@ -2095,6 +2063,7 @@ def kind_floor(
     prefix: str,
     clause_one_laws: Mapping[str, Iterable[str | tuple[str, str]]] | None = None,
     lost: Collection[str] = frozenset(),
+    undecided: Collection[tuple[str, str, str, int]] = frozenset(),
 ) -> Route:
     """The floor of one estimand kind of one family, its route and its red owners (X54 (l) 3.2).
 
@@ -2114,6 +2083,10 @@ def kind_floor(
     chance: the caller records a diagnosis of every red at or above the anchor before it calls
     this, and a recorded defect keeps the affected cells out of ``cells``.
 
+    ``undecided`` names the gated cells that carry no verdict, by the keys ``cells`` would hold them
+    under (the deferred cells of X54 (l) 5.8). Such a cell is neither a pass nor a red. It needs a
+    red at its own or a larger count, below which the floor cannot fall whatever the cell reads.
+
     Owners, as ``{prefix}/{cell}``: a red control whose only failing condition is clause 1 on a
     law outside ``clause_one_laws`` is held under :data:`UNPOWERED_READING` at every count; every
     other red below :math:`F_m` under ``owner`` with :func:`red_reading` (positive) or
@@ -2124,17 +2097,25 @@ def kind_floor(
     ------
     ValueError
         When ``cells`` misses a ladder count, holds a count off the ladder, or does not hold
-        every ``(configuration, law, estimand)`` at every count; or when no ladder count reaches
-        ``contrast_floor``.
+        every ``(configuration, law, estimand)`` at every count, in ``cells`` or ``undecided`` and
+        not in both; when a row's verdict is blank; when an undecided cell has no red at its own
+        or a larger count; or when no ladder count reaches ``contrast_floor``.
     """
     counts = sorted(set(ladder))
-    arms = {key[:3] for key in cells}
+    open_cells = set(undecided)
+    if both := open_cells & set(cells):
+        raise ValueError(f"{family}: cells both decided and undecided {sorted(both)}")
+    held = open_cells | set(cells)
+    arms = {key[:3] for key in held}
     expected = {(*arm, count) for arm in arms for count in counts}
-    if set(cells) != expected:
+    if held != expected:
         raise ValueError(
-            f"{family}: cells missing {sorted(expected - set(cells))}, off the ladder "
-            f"{sorted(set(cells) - expected)}"
+            f"{family}: cells missing {sorted(expected - held)}, off the ladder "
+            f"{sorted(held - expected)}"
         )
+    # A blank verdict is ``nan``, whose truth value is ``True``.
+    if blank := [row["cell"] for pair in cells.values() for row in pair if pd.isna(row["passed"])]:
+        raise ValueError(f"{family}: rows with no verdict {sorted(blank)}")
     if counts[-1] < contrast_floor:
         raise ValueError(f"{family}: no ladder count reaches the contrast floor {contrast_floor}")
     laws = None if clause_one_laws is None else clause_one_laws.get(kind)
@@ -2147,6 +2128,8 @@ def kind_floor(
         for key, (positive, _) in cells.items()
         if not (bool(positive["passed"]) and controls[key])
     }
+    if loose := sorted(key for key in open_cells if key[3] > max(red, default=0)):
+        raise ValueError(f"{family}: undecided cells with no red at or above them {loose}")
     above = [count for count in counts if count >= contrast_floor and count > max(red, default=0)]
     floor = above[0] if above else FEW_CLUSTER_THRESHOLD
     if floor < anchor:
@@ -2247,6 +2230,7 @@ def transfer_floor(
     prefix: str,
     clause_one_laws: Mapping[str, Iterable[str | tuple[str, str]]] | None = None,
     lost: Collection[str] = frozenset(),
+    undecided: Collection[tuple[str, str, str, int]] = frozenset(),
 ) -> Route:
     """A transfer key's floor (X54 (l) 5.4): ``max(shipped, kind_floor(...))``.
 
@@ -2267,6 +2251,7 @@ def transfer_floor(
         prefix=prefix,
         clause_one_laws=clause_one_laws,
         lost=lost,
+        undecided=undecided,
     )
 
 

@@ -1368,22 +1368,21 @@ def allowance_cells() -> list[dict[str, Any]]:
     return _learner_cells(HERE / "part_d", ALLOWANCE_FILES, "adaptive_density")
 
 
-#: The ``GLM`` density records of X166-F8, ``glm/allowance.jsonl``: the 83 rows of the 2026-12-15
-#: grid (68 base, 11 check, 4 sealed final; traced and resident), measured with
-#: ``treatment_learner=GLM()`` on the binned density route of the X106 D law by plans
-#: ``rows/X166/fixes/F8/run/`` (cleverly-tmle ``85c8b395``), and ``allowance-h.jsonl``, X142 part
-#: H's 32 width cells (plans ``rows/X142/remaining/H/fold/allow.py``).  None records
-#: ``glm_density``.
-GLM_ALLOWANCE_FILES = ("allowance.jsonl", "allowance-h.jsonl")
+#: The ``GLM`` density records, traced and resident, measured with ``treatment_learner=GLM()`` on
+#: the binned density route of the X106 D law: X166-F8's cells (``glm/allowance.jsonl``), X142 part
+#: H's 32 width cells (``allowance-h.jsonl``) and X137's two sealed cells
+#: (``allowance-x137.jsonl``).  X137 ran every cell again after ``GLM`` began to fit by row blocks
+#: (plans ``rows/X137/memory/``); each row holds its ``commit``.
+GLM_ALLOWANCE_FILES = ("allowance.jsonl", "allowance-h.jsonl", "allowance-x137.jsonl")
 
 #: The ``GLM`` record files whose sealed final cells were read once against the constants they
-#: were sealed for (X166-F8's four), and so enter the X142 part H refit as check cells.  The part
-#: H records' two sealed cells are the final set now.
-GLM_SPENT_FILES = ("allowance.jsonl",)
+#: were sealed for (X166-F8's four and X142 part H's two), and so enter X137's refit as check
+#: cells.  X137's two sealed cells are the final set now.
+GLM_SPENT_FILES = ("allowance.jsonl", "allowance-h.jsonl")
 
 
 def glm_allowance_cells() -> list[dict[str, Any]]:
-    """Every ``GLM`` density cell of X166-F8, in the form of :func:`allowance_cells`.
+    """Every ``GLM`` density cell, in the form of :func:`allowance_cells`.
 
     ``counts`` carries ``glm_density``.  Every row names its set.
     """
@@ -1478,7 +1477,8 @@ def _learner_fit(cells: list[dict[str, Any]], flag: str) -> dict[str, tuple[floa
             floor = guard.MARGIN if cell["kind"] == "traced" else guard.LEARNER_RESIDENT_FLOOR
             scale = guard.MARGIN * allowance_processes(counts)
             design = guard.training_rows(counts) * counts.bins * (counts.bins + counts.width + 1)
-            x = np.array([scale, scale * design])
+            size = guard.glm_block_bytes(counts) if counts.glm_density else design
+            x = np.array([scale, scale * size])
             rows.append(-x)
             bounds.append(bare - floor * cell["value"])
             objective += x / cell["value"]

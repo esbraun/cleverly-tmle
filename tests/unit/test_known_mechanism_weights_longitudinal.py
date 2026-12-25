@@ -689,8 +689,8 @@ def test_w10_the_g_formula_draw_score_with_a_declaration_is_the_composed_law_s_s
     """12.7: the variance term of a draw from ``g0 r / sum g0 r`` is that law's score.
 
     A central finite difference of the composed log-likelihood in the GLM coefficients must
-    equal :meth:`FittedModel.draw_score` with the declaration's log probabilities as the
-    offset.  The offset varies over rows and levels, so a score that dropped it, or the
+    equal :meth:`FittedModel.draw_derivative` at identity weights, with the declaration's log
+    probabilities as the offset.  The offset varies over rows and levels, so a score that dropped it, or the
     reference level's term of a binary offset, would read the model's own law and differ.
     """
     from cleverly.learners import GLM
@@ -717,7 +717,7 @@ def test_w10_the_g_formula_draw_score_with_a_declaration_is_the_composed_law_s_s
     declared = rng.dirichlet(np.ones(levels), size=n)
     offset = np.log(declared)
     drawn = rng.integers(0, levels, size=n).astype(float)
-    score = model.draw_score(x, drawn, tilt=tilt, offset=offset)
+    score = model.draw_derivative(x, drawn, np.eye(len(x)), tilt=tilt, offset=offset)
     centre = np.array(glm.coef_, dtype=float, copy=True)
     flat = centre.reshape(-1)
     expected = np.zeros((n, flat.size))
@@ -733,7 +733,7 @@ def test_w10_the_g_formula_draw_score_with_a_declaration_is_the_composed_law_s_s
     glm.coef_ = centre
     np.testing.assert_allclose(score, expected, rtol=0, atol=1e-7)
     # The witness is not trivial: the model's own score differs.
-    own = model.draw_score(x, drawn, tilt=tilt)
+    own = model.draw_derivative(x, drawn, np.eye(len(x)), tilt=tilt)
     assert np.max(np.abs(own - expected)) > MISS
 
 
@@ -754,14 +754,16 @@ def test_w10_a_g_formula_sample_fit_with_glm_matches_the_target_fit_on_the_tilte
     from cleverly.learners import GLM
 
     offsets: list[Any] = []
-    original = gf.FittedModel.draw_score
+    original = gf.FittedModel.draw_derivative
 
-    def spy(self: Any, x: Any, drawn: Any, tilt: Any = None, offset: Any = None) -> Any:
+    def spy(
+        self: Any, x: Any, drawn: Any, weights: Any, tilt: Any = None, offset: Any = None
+    ) -> Any:
         if self.key == "treatment:1":
             offsets.append(offset)
-        return original(self, x, drawn, tilt, offset)
+        return original(self, x, drawn, weights, tilt, offset)
 
-    monkeypatch.setattr(gf.FittedModel, "draw_score", spy)
+    monkeypatch.setattr(gf.FittedModel, "draw_derivative", spy)
     frame = _frame()
     regimens = {"x1": DynamicRegimen("x1", (Incremental(2.0), 1))}
 

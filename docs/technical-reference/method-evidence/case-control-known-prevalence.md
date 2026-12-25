@@ -1,5 +1,11 @@
 # The case-control TMLE with a known prevalence
 
+**Recorded before** X313, the new arm interval of a clustered estimate. A paired probe of 200 draws
+moves the mean standard error of a clustered cell by factors of 0.992 to 1, and the forecast turns no
+interval verdict red, so the result stands. The
+[recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks `TMLE` intervals under two case-control designs with known prevalence.
 Both fits normalise the weights to mean one (van der Laan 2008, Definition 1;
 [two-phase and case-control samples](../point-treatment-tmle.md#two-phase-and-case-control-samples)).

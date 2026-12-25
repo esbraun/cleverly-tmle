@@ -311,31 +311,34 @@ def phases(counts: BlipCounts) -> dict[str, dict[str, float]]:
     return out
 
 
-#: Each term's constant, fitted by ``blip_fit.py`` to the records in ``blip.jsonl``.
+#: Each term's constant, fitted by ``blip_fit.py`` to the records in ``blip.jsonl``.  The records
+#: precede the leverage correction, which keeps ``q (q + 1) / 2`` doubles a row for the ``q``
+#: coefficients of a node and cause.  No phase needs a term for them: ``A_msm`` with its
+#: constant is larger in the node's own stage A, for up to 17 features at any number of levels.
 BLIP: dict[str, float] = {
-    "fixed": 16618984.11,
+    "fixed": 14560225.78,
     "panel": 0.0,
     "rows": 0.0,
-    "E_phi": 1.44,
-    "E_ret": 0.24,
+    "E_phi": 0.68,
+    "E_ret": 3.17,
     "R_slim": 0.02,
-    "R_pref": 1.16,
-    "R_piece": 22.87,
-    "R_cell": 36.77,
+    "R_pref": 1.1,
+    "R_piece": 22.29,
+    "R_cell": 37.04,
     "A_draw": 1.0,
     "A_ff": 0.0,
-    "A_msm": 8.5,
-    "P_cur": 0.89,
+    "A_msm": 8.46,
+    "P_cur": 0.92,
     "P_w": 0.0,
-    "P_slot": 6.67,
+    "P_slot": 6.28,
     "P_tgt": 0.0,
-    "P_q": 11.1,
-    "P_kq": 3.32,
+    "P_q": 11.05,
+    "P_kq": 3.41,
     "P_tq": 0.0,
-    "P_ktq": 2.17,
+    "P_ktq": 2.12,
     "T_ret": 0.0,
-    "T_w": 5.99,
-    "F_curve": 4.97,
+    "T_w": 2.92,
+    "F_curve": 6.74,
     "F_band": 0.27,
 }
 

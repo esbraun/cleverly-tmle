@@ -16,6 +16,8 @@ log. So the suite keeps each worker small:
   the listed tests run one at a time on a machine: each holds a file lock
   (:data:`LOCK_FILE`) through its setup, call and teardown, so two of them never peak together
   in two workers;
+* a test whose fit a memory guard would refuse beside a listed one is in :data:`GUARDED`, and
+  holds the same lock;
 * :func:`check` fails a run in which a test not in :data:`HEAVY` raised its worker's resident
   set by more than :data:`LIMIT_MIB`.
 
@@ -45,6 +47,7 @@ import pytest
 
 __all__ = [
     "ENV",
+    "GUARDED",
     "HEAVY",
     "LIMIT_MIB",
     "LOCK_FILE",
@@ -54,6 +57,7 @@ __all__ = [
     "heavy",
     "read",
     "release_arrow_pool",
+    "takes_turns",
 ]
 
 #: The directory the readings go to; unset, nothing is recorded.
@@ -73,6 +77,9 @@ HEAVY: dict[str, int] = {
     "[few-cluster-floor-tmle]": 5827,
     "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows"
     "[few-cluster-arm-means-cross-fitted-ltmle]": 1699,
+    # The clustered arm study's property rows, on the CI runner.
+    "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows"
+    "[clustered-arm-reference]": 2095,
     # The arm-mean study's property rows: the screen's columns of every verified cell, then the
     # judged groups' rows, read whole. Measured on a 4-core cloud machine.
     "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows"
@@ -103,6 +110,10 @@ HEAVY: dict[str, int] = {
     "test_the_records_explain_every_gap_in_the_property_rows[few-cluster-arm-means]": 1923,
     "tests/unit/test_method_evidence.py::TestPropertyTruthsAreTheDeclaredLawsOwn::"
     "test_each_committed_truth_is_the_declared_laws_integral[few-cluster-arm-means]": 1558,
+    # The clustered arm study's property rows, read whole to recompute its verdicts, on the CI runner.
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
+    "[clustered-arm-reference]": 2696,
     # The 3.2 million property rows of the study, read whole to recompute its verdicts; 1,408
     # MiB on a 4-core cloud machine, 1,551 on the CI runner.
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
@@ -116,12 +127,31 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[ovb-limit-default-level]": 1840,
+    # The 5.4 million property rows of the study, read whole to recompute its verdicts and its
+    # failure accounting, on a 4-core cloud machine.
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
+    "[ovb-limit-plain]": 3498,
+    "tests/unit/test_method_evidence.py::TestPropertyFailures::"
+    "test_each_shared_rule_reproduces_the_committed_verdicts[ovb-limit-plain]": 2136,
+    "tests/unit/test_method_evidence.py::TestPropertyFailures::"
+    "test_each_paired_clause_reads_one_positive_and_one_control[ovb-limit-plain]": 2121,
+    "tests/unit/test_method_evidence.py::TestPropertyFailures::"
+    "test_each_se_ratio_candidate_at_no_loss_reproduces_the_published_ratio[ovb-limit-plain]": 2120,
     # The longitudinal inverse-weight calibration study's rows, read whole and rewritten to check
     # the writer: +1512 MiB on main 21e74e26, +1537 and +1538 on #1010 and #1011, and 1,566 and
     # 1,570 MiB on two later CI runs.
     "tests/unit/test_method_evidence.py::TestArtifacts::"
     "test_the_row_files_are_parquet_and_the_writer_reproduces_them"
     "[inverse-weight-calibration-longitudinal]": 1570,
+    # The 9.6 million property rows of the study, a table's own columns at a time; 1,877 MiB on a
+    # 4-core cloud machine.
+    "tests/unit/test_projection_thin_cells_design.py::"
+    "test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute": 1877,
+    # The longitudinal floor study's summary, looks and moments, read whole, and its audit rows in
+    # batches; 1,681 MiB on a 4-core cloud machine.
+    "tests/unit/test_few_cluster_longitudinal_committed_record.py::"
+    "test_a_committed_record_is_its_moments[s-l2]": 1681,
     # The S1 design test's exact quadrature readings of both families.
     "tests/unit/test_two_phase_tmle_design.py::test_the_exact_readings": 1717,
     "tests/unit/test_mtp_pricing_design.py::test_the_derived_controls_expected_ratio[dose_quantile]": (
@@ -135,18 +165,37 @@ HEAVY: dict[str, int] = {
     "test_the_differential_runs_every_perturbation": 2944,
 }
 
-#: The lock a :data:`HEAVY` test holds while it runs: one per machine, so the workers of a run,
-#: and any other run on the machine, take turns.
+#: The tests that raise their worker by less than :data:`LIMIT_MIB` but whose fit asks a memory
+#: guard for most of a GiB or more, each with the guard's prediction in MiB. Beside a
+#: :data:`HEAVY` test a runner can have less than that free, and the guard then refuses the fit.
+#: So these hold the same lock.
+GUARDED: dict[str, int] = {
+    # Refused with 1,012 and 945 MiB free on two CI runs, beside the clustered arm study's screen.
+    "tests/unit/test_rm18_comparator_density_diagnostic.py::"
+    "test_one_refit_reproduces_its_committed_rows": 1086,
+}
+
+#: The lock a :data:`HEAVY` or :data:`GUARDED` test holds while it runs: one per machine, so the
+#: workers of a run, and any other run on the machine, take turns.
 LOCK_FILE = (
     Path(tempfile.gettempdir())
     / f"cleverly-heavy-tests-{os.getuid() if hasattr(os, 'getuid') else 0}.lock"
 )
 
 
+def _listed(nodeid: str, table: dict[str, int]) -> bool:
+    bare = nodeid.rsplit("@", 1)[0] if nodeid.rfind("@") > nodeid.rfind("]") else nodeid
+    return any(bare == key or (key.endswith("[") and bare.startswith(key)) for key in table)
+
+
 def heavy(nodeid: str) -> bool:
     """Whether ``nodeid`` (with or without its ``@group`` suffix) names a :data:`HEAVY` test."""
-    bare = nodeid.rsplit("@", 1)[0] if nodeid.rfind("@") > nodeid.rfind("]") else nodeid
-    return any(bare == key or (key.endswith("[") and bare.startswith(key)) for key in HEAVY)
+    return _listed(nodeid, HEAVY)
+
+
+def takes_turns(nodeid: str) -> bool:
+    """Whether the test holds :data:`LOCK_FILE`: it is :data:`HEAVY` or :data:`GUARDED`."""
+    return heavy(nodeid) or _listed(nodeid, GUARDED)
 
 
 def release_arrow_pool() -> None:
@@ -202,7 +251,7 @@ class Recorder:
         self, item: pytest.Item, nextitem: pytest.Item | None
     ) -> Iterator[None]:
         """Release the pool after the test, then append its reading."""
-        lock = _lock() if heavy(item.nodeid) else None
+        lock = _lock() if takes_turns(item.nodeid) else None
         try:
             before = None if self.directory is None else _status("VmRSS:")
             if before is not None and not _reset_peak():
