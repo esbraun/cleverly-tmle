@@ -61,12 +61,15 @@ def _tree(
     numbers: tuple[float, ...] = (),
     error: str = "",
     arm: str = "",
+    capped: tuple[str, ...] = (),
+    missed: tuple[str, ...] = (),
+    row_changes: dict[str, Any] | None = None,
 ) -> Path:
     own = root / "toy"
     own.mkdir(parents=True)
     stamp = {
         "arm": arm or root.name, "commit": root.name, "draws": 4, "keys": 4, "cells": 1, "screened": 1,
-        "missed": [], "stopped": "",
+        "capped": list(capped), "missed": list(missed), "stopped": "",
     }  # fmt: skip
     (own / screen.STAMP).write_text(json.dumps(stamp))
     for replicate in range(4):
@@ -79,6 +82,9 @@ def _tree(
             "std_error": 0.1,
             "covered": 1,
             "rejected": 0,
+            "band_covered": 1,
+            "withheld": "",
+            **(row_changes or {}),
         }
         record = {
             "cells": ["property:p/c"],
@@ -151,10 +157,117 @@ def test_a_crash_and_a_missing_study_do_not_read_as_the_same(tmp_path: Path) -> 
     _tree(tmp_path / "base", 0.0, error=crash)
     paths = [str(tmp_path / name) for name in ("head", "base")]
     output = ["--output", str(tmp_path / "out"), "--studies", "toy", "absent"]
-    with pytest.raises(SystemExit, match="2 studies are defective or not measured"):
+    with pytest.raises(SystemExit, match="2 studies are defective or not fully measured"):
         screen.main(["compare", *paths, *output])
     table = pd.read_csv(tmp_path / "out" / "studies.csv").set_index("study")
     assert dict(table["result"]) == {"toy": "defect", "absent": "not measured"}
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"capped": ("property:p/lost",)},
+        {"missed": ("property:p/lost",)},
+        # Both trees refused every fit of the cell, as a study may record.
+        {"error": "PositivityError: no support"},
+    ],
+)
+def test_a_cell_that_was_not_screened_is_named(tmp_path: Path, settings: dict[str, Any]) -> None:
+    for name in ("head", "base"):
+        _tree(tmp_path / name, 0.0, **settings)
+    paths = [str(tmp_path / name) for name in ("head", "base")]
+    with pytest.raises(SystemExit, match="1 studies are defective or not fully measured"):
+        screen.main(["compare", *paths, "--output", str(tmp_path / "out"), "--studies", "toy"])
+    assert list(pd.read_csv(tmp_path / "out" / "studies.csv")["result"]) == ["incomplete"]
+    named = pd.read_csv(tmp_path / "out" / "absent.csv")
+    assert list(named["cell"]) == ["property:p/c" if "error" in settings else "property:p/lost"]
+
+
+def test_a_missed_cell_that_a_key_wrote_is_not_absent(tmp_path: Path) -> None:
+    head, base = (
+        _tree(tmp_path / name, 0.0, missed=("property:p/c",)) for name in ("head", "base")
+    )
+    assert list(screen.compare(head, base, tmp_path / "out", ["toy"])["result"]) == ["same"]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"rejected": 1}, {"covered": 0}, {"band_covered": 0}, {"withheld": "few events"},
+        {"std_error": 0.101}, {"truth": 0.05},
+    ],
+)  # fmt: skip
+def test_any_changed_column_marks_the_cell(tmp_path: Path, changes: dict[str, Any]) -> None:
+    head = _tree(tmp_path / "head", 0.0, row_changes=changes)
+    base = _tree(tmp_path / "base", 0.0)
+    pairs = screen.paired(head, base, "toy")
+    assert list(screen.cell_table(pairs)["probe"]) == [True]
+    assert bool(screen.changed_status(pairs)) == ("withheld" in changes)
+
+
+def test_a_fit_that_one_tree_refused_marks_the_cell(tmp_path: Path) -> None:
+    head = _tree(tmp_path / "head", 0.0, error="PositivityError: no support")
+    base = _tree(tmp_path / "base", 0.0)
+    table = screen.compare(head, base, tmp_path / "out", ["toy"])
+    assert (list(table["result"]), list(table["cells_probe"])) == (["moves"], [1])
+
+
+def test_trees_of_other_selections_or_keys_are_refused(tmp_path: Path) -> None:
+    head, base = _tree(tmp_path / "head", 0.0), _tree(tmp_path / "base", 0.0)
+    stamp, key = base / "toy" / screen.STAMP, base / "toy" / "0-3.json"
+    held, record = json.loads(stamp.read_text()), json.loads(key.read_text())
+    key.write_text(json.dumps({**record, "replicate": 7}))
+    with pytest.raises(SystemExit, match="name different keys"):
+        screen.paired(head, base, "toy")
+    stamp.write_text(json.dumps({**held, "draws": 5}))
+    with pytest.raises(SystemExit, match="different selections"):
+        screen.paired(head, base, "toy")
+    stamp.write_text(json.dumps(held))
+    for root in (head, base):
+        (root / "toy" / "0-3.json").unlink()
+    with pytest.raises(SystemExit, match="lacks some of the 4 keys"):
+        screen.paired(head, base, "toy")
+
+
+def test_a_crash_is_written_as_a_defect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    study = _study()
+
+    def broken(key: Any, _: Any) -> Any:
+        raise KeyError("x")
+
+    study.loops[0].fit_one = broken
+    monkeypatch.setattr(screen, "_held", lambda slug: study)
+    (tmp_path / "toy").mkdir()
+    screen._fit_block(str(tmp_path), "toy", [(0, 1)])
+    record = json.loads((tmp_path / "toy" / "0-00000001.json").read_text())
+    assert record["error"].startswith("DEFECT KeyError")
+
+
+def test_the_committed_cells_that_no_loop_writes_are_missed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = {"property:family/a", "property:family/z", "property:family/control"}
+    monkeypatch.setattr(screen, "committed_cells", lambda record: held)
+    study = _study()
+    study.derived = {"property:family/control"}
+    assert screen.missed(registered()[0], study) == ["property:family/z"]
+
+
+def test_the_old_tree_is_checked_against_the_committed_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows, _ = _committed()
+    monkeypatch.setattr(screen, "read_rows", lambda path: rows.assign(property="p", cell="c"))
+    monkeypatch.setattr(screen, "row_file_exists", lambda path: "property" in path.name)
+    slug = registered()[0].slug
+    pairs = _probe(0.0).assign(se_base=0.1, estimate_base=rows["estimate"].to_numpy()[:DRAWS])
+    assert screen.base_shift(slug, pairs) == (0.0, DRAWS)
+    pairs.loc[2, "estimate_base"] += 0.05
+    assert screen.base_shift(slug, pairs) == (pytest.approx(0.5), DRAWS)
+    pairs.loc[2, "estimate_base"] = np.nan
+    assert screen.base_shift(slug, pairs) == (np.inf, DRAWS)
+    gap, matched = screen.base_shift(slug, pairs.assign(replicate=10**6))
+    assert (np.isnan(gap), matched) == (True, 0)
 
 
 def test_two_folders_of_one_arm_are_refused(tmp_path: Path) -> None:
@@ -221,8 +334,12 @@ def _committed(size: int = 400) -> tuple[pd.DataFrame, pd.Series]:
     return rows, pd.Series("property:p/c", index=rows.index)
 
 
+#: The draws of a toy probe, no fewer than the projection asks for.
+DRAWS = screen.PROBE_LEAST
+
+
 def _probe(shift: float, ratio: float = 1.0, other: str = "{}") -> pd.DataFrame:
-    draws = 30
+    draws = DRAWS
     return pd.DataFrame(
         {
             "cell": "property:p/c",
@@ -231,6 +348,9 @@ def _probe(shift: float, ratio: float = 1.0, other: str = "{}") -> pd.DataFrame:
             "estimate_head": 0.2 * shift,
             "se_base": 0.2,
             "se_head": 0.2 * ratio,
+            "truth_base": np.nan,
+            "truth_head": np.nan,
+            "written": 1,
             "covered_base": 1.0,
             "covered_head": 1.0,
             "rejected_base": 0.0,
@@ -287,6 +407,55 @@ def test_the_projection_keeps_the_relation_of_shift_and_error(
     assert np.mean(ratios) == pytest.approx(expected, abs=0.02)
 
 
+def test_a_truth_that_varies_by_draw_is_taken_out_of_the_rank() -> None:
+    rows, names = _committed(4_000)
+    rng = np.random.default_rng(5)
+    drift = 0.14 * rng.standard_normal(len(rows))
+    rows[["truth", "estimate"]] += drift[:, None]
+    pairs = _correlated(0.9, 0.3, 300)
+    own = 1.0 + 0.28 * rng.standard_normal(len(pairs))
+    pairs = pairs.assign(truth_base=own, truth_head=own)
+    pairs[["estimate_base", "estimate_head"]] += (own - 1.0)[:, None]
+    error = (rows["estimate"] - rows["truth"]).std()
+    ratios = []
+    for seed in range(20):
+        moved = screen.shifted(rows, pairs, names, np.random.default_rng(seed))
+        ratios.append((moved["estimate"] - moved["truth"]).std() / error)
+    assert np.mean(ratios) == pytest.approx(np.sqrt(1.0 + 2.0 * 0.9 * 0.3 + 0.09), abs=0.02)
+
+
+def test_a_moved_truth_moves_the_coverage() -> None:
+    rows, names = _committed()
+    pairs = _probe(0.0).assign(truth_base=0.0, truth_head=-0.6)
+    moved = screen.shifted(rows, pairs, names, np.random.default_rng(0))
+    np.testing.assert_allclose(moved["truth"], 0.7)
+    assert moved["covered"].mean() == pytest.approx(0.149, abs=0.06)
+
+
+def test_a_complement_ratio_moves_on_its_scale() -> None:
+    rows, names = _committed()
+    psi = 1.0 - np.exp(-0.5 - 0.1 * np.random.default_rng(2).standard_normal(len(rows)))
+    rows = rows.assign(estimate=psi, truth=1.0 - np.exp(-0.5))
+    rows["inference_scale"] = "negative_log_complement"
+    pairs = _probe(0.0).assign(
+        estimate_base=1.0 - np.exp(-0.5), estimate_head=1.0 - np.exp(-0.6), se_base=0.1, se_head=0.1
+    )
+    moved = screen.shifted(rows, pairs, names, np.random.default_rng(0))
+    np.testing.assert_allclose(-np.log1p(-moved["estimate"]), -np.log1p(-psi) + 0.1)
+
+
+def test_the_null_of_a_ratio_is_one() -> None:
+    rows, names = _committed()
+    z = np.random.default_rng(2).standard_normal(len(rows)) + 1.96
+    rows = rows.assign(estimate=np.exp(0.1 * z), rejected=(np.abs(z) > 1.96).astype(int))
+    rows["inference_scale"] = "log"
+    pairs = _probe(0.0).assign(
+        estimate_base=1.0, estimate_head=np.exp(0.1), se_base=0.1, se_head=0.1
+    )
+    moved = screen.shifted(rows, pairs, names, np.random.default_rng(0))
+    np.testing.assert_array_equal(moved["rejected"], (np.abs(z + 1.0) > 1.96).astype(int))
+
+
 def test_a_ratio_moves_on_the_scale_of_each_column() -> None:
     rows, names = _committed()
     rows["truth"] = 2.0
@@ -341,6 +510,43 @@ def test_a_verdict_that_no_shift_can_carry_does_not_stand(monkeypatch: pytest.Mo
     still = frozenset({"property:p/derived"})
     table = screen.project(slug, plain, still=still, imputations=2)
     assert list(table["reading"]) == ["stands", "stands"]
+    assert list(table["draws"]) == [DRAWS, 0]
+    # A verdict without rows of its own, such as a rate, reads no better than the cells behind it.
+    rate = pd.Series({"property:p/c": True, "property:p/rate": True})
+    monkeypatch.setattr(screen, "property_verdicts", lambda *_: rate)
+    for pairs, held, reading in (
+        (plain, still, "stands"),
+        (plain, frozenset(), "not projected"),
+        (refused, still, "not projected"),
+    ):
+        table = screen.project(slug, pairs, still=held, imputations=2).set_index("cell")
+        assert table.loc["property:p/rate", "reading"] == reading
+
+
+@pytest.mark.parametrize("fault", ["few draws", "no finite pair", "unnamed truth", "defect"])
+def test_a_probe_that_cannot_carry_the_change_does_not_stand(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    rows, _ = _committed()
+    slug = registered()[0].slug
+    pairs = _probe(0.05).assign(study=slug, difference=0.05)
+    if fault == "few draws":
+        pairs = pairs.head(DRAWS - 1)
+    elif fault == "no finite pair":
+        pairs[["estimate_base", "estimate_head"]] = np.nan
+    elif fault == "unnamed truth":
+        rows["truth"] = np.linspace(0.9, 1.1, len(rows))
+    else:
+        pairs[["error_base", "error_head"]] = "DEFECT KeyError: 'x'"
+    committed = rows.assign(property="p", cell="c")
+    monkeypatch.setattr(screen, "read_rows", lambda path: committed)
+    monkeypatch.setattr(screen, "row_file_exists", lambda path: True)
+    monkeypatch.setattr(screen, "property_verdicts", lambda *_: pd.Series({"property:p/c": True}))
+    if fault == "defect":
+        with pytest.raises(SystemExit, match="holds a defect"):
+            screen.project(slug, pairs, imputations=2)
+        return
+    assert list(screen.project(slug, pairs, imputations=2)["reading"]) == ["not projected"]
 
 
 def test_the_projection_reads_a_lost_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -358,3 +564,10 @@ def test_the_projection_reads_a_lost_verdict(monkeypatch: pytest.MonkeyPatch) ->
         pairs = _probe(shift).assign(study=record.slug, difference=shift)
         table = screen.project(record.slug, pairs, imputations=4)
         assert list(table["reading"]) == [reading]
+    monkeypatch.setattr(
+        screen,
+        "property_verdicts",
+        lambda _, own: pd.Series({"property:p/c": bool(own["covered"].mean() < 0.9)}),
+    )
+    pairs = _probe(3.0).assign(study=record.slug, difference=3.0)
+    assert list(screen.project(record.slug, pairs, imputations=4)["reading"]) == ["mends"]
