@@ -633,13 +633,44 @@ A `TMLE` method without an arm propensity, such as a Riesz representer, takes th
 and keeps its variance. A deterministic regime's clever covariate is an arm indicator over a
 propensity, so a regime mean takes the correction on the rows that follow the regime, and a
 contrast of regimes that no row follows both of takes the contrast factor. A contrast of regimes
-that share rows has no derived cross-term, and a learned rule, a stochastic regime or policy, an
-incremental effect, a working model, an effect modifier, a missing treatment and an intermediate
-level are not arm indicators over a propensity. Those estimates keep their variance and take the
-`sparse_arm_plugin` label, with that reason, where the smallest row count among the arms their
-clever covariate divides by is under the fit's floor: `ARM_SUPPORT_FLOOR` when it is cross-fitted
-and `ARM_SUPPORT_FLOOR_IN_SAMPLE` when it is not. The counts of a stratum's estimate, and the
-correction of a regime mean in it, read the rows of that stratum only.
+that share rows has no derived cross-term. The correction is not derived either for a learned rule,
+a stochastic regime or policy, an incremental effect, a working model, an effect modifier, a missing
+treatment or an intermediate level. Those estimates keep their variance and take the
+`sparse_arm_plugin` label, with that reason, where their row count is under the fit's floor:
+`ARM_SUPPORT_FLOOR` when it is cross-fitted and `ARM_SUPPORT_FLOOR_IN_SAMPLE` when it is not. The
+counts of a stratum's estimate, and the correction of a regime mean in it, read the rows of that
+stratum only.
+
+What the row count reads depends on the estimate:
+
+| estimate | count |
+| --- | --- |
+| the value of a learned rule, of the optimal rule, or of a known deterministic rule beside them, beside a stochastic regime or at an intermediate level, on a cross-fitted fit | all rows that follow the rule, in whichever arm, as one weight. On a fold-evaluated report the weight also divides by the weight mass of the row's fold, and stratum, as the estimate does. With clusters, the count is over clusters |
+| the same values on an in-sample fit | the smaller of the arms' counts, among the rows that follow some rule of the fit |
+| a contrast of a learned rule | the smaller of the arms' counts, among the rows that follow some rule of the fit |
+| a contrast of two known rules that share rows, with no other composition | the smaller of the two rules' counts, each over all its followers |
+| every other composition | the smallest count among the arms the clever covariate divides by |
+
+The value of a rule $d$ has one clever covariate, $1\{A = d(W)\}\,w/g$, so a rule that sends few rows
+to one arm does not by that rest on few rows. Refitting such rules as known ones on fresh samples
+($n = 2000$, 1 to 20 followers in one arm at a level of an intermediate, 896 fits) gave coverage
+0.959 ([S5 of the limit
+study](method-evidence/learned-rule-ovb-limits.md#draws-whose-rule-sends-few-rows-to-one-arm)). The in-sample count stays by arm because that floor guards against nuisances that overfit a
+sparse arm, which a count of weights does not see.
+
+A learned rule that gives nearly every row the same treatment raises another concern. In S5 the
+samples that learned such a rule tended to overstate its value, although the standard error was not
+short in the simulations. On a cross-fitted fit the value of such a rule keeps its label and carries
+a condition, which `summary()` prints: the warning `one_sided_rule` when at most 5% of the rows, by
+weight, get another treatment than the most common one in at least one sample split, and the note
+`one_treatment_rule` when none does. The bounds and the robustness value of omitted confounding read
+that estimate, so they repeat it (`SensitivityBounds.rule_conditions`). The rule's contrasts and
+in-sample fits carry no condition. The linked section gives the measured coverage.
+
+The count reads the weights and not the residuals. When the outcome varies far more in the arm that
+few followers take, the variance can rest on those followers while the count stays large. The count
+of a known regime has the same limit. The counts of arm means, contrasts and fits
+of known regimes alone read the observation weights, without the fold masses.
 
 `LTMLE`, SDR and longitudinal `IPSI` fits are
 labelled the same way where the rows that follow a treatment history through every time,
@@ -1116,7 +1147,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"unmeasured_estimand_plugin"` | an estimate of a measured fit family for which no study sets an interval floor below 40 clusters, on a fit that reads at least the family's floor but fewer than 40 positive-mass clusters: its kind has no entry, its magnitude, follow share or panel lies outside the measured ones, or it was derived after the fit. A study at one cluster count sets no floor. The estimate records the reason in `estimand_floor_reasons`. [Clusters](#clusters) gives the rule | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"few_cluster_estimand_plugin"` | an estimate of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"low_dose_support_plugin"` | a `DoseResponseTMLE` pair whose clever covariate has a node Kish effective size below the declaration's `support_floor` (default 60). The pair stays in the simultaneous band. [Support](dose-response.md#support) gives the reason | shown: return the influence-curve values under the experimental label | `std. error` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) |
-| `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. An estimate that is not an arm mean or contrast takes the label below its fit's floor, and a longitudinal estimate below 20, both without a correction. A fit without an arm propensity takes it with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the reported values, leverage-corrected where the correction applies, under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
+| `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. An estimate that is not an arm mean or contrast takes the label below its fit's floor, where the value of a treatment rule on a cross-fitted fit counts all rows that follow the rule, and a longitudinal estimate below 20, both without a correction. A fit without an arm propensity takes it with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the reported values, leverage-corrected where the correction applies, under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | `"constant_node_plugin"` | a longitudinal parameter whose recursion read a node regression as a constant 0 or 1, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it. An `LTMLE` iterated-mean or hazard fit, or a `SurvivalDRTMLE(guard=())` fit, inside the reach keeps its status and adds the node variance instead. The simultaneous band leaves it out. The other parameters of the fit keep their status | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
 | `"stack_failure_plugin"` | an estimate of an admitted per-arm `CTMLE` fit whose arm stack failed on the sample. The arm mean of a sound arm keeps its status. The fit emits a `DataWarning` that names the arm and the failed condition. [Parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals) gives the three conditions | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome) |
 | `"jackknife_refit_plugin"` | an estimate of a fit with `cluster_variance="jackknife"` whose leave-one-cluster-out refit raised or withheld that estimate's interval on at least one cluster. The fit emits a `DataWarning` that names each cluster and what happened, and the estimate's jackknife record lists them. The other estimates keep their status. [Cluster jackknife](#cluster-jackknife) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |

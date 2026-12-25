@@ -1341,6 +1341,17 @@ class TestTheWidthRule:
             _support.experimental_for(base, "Another condition fails.").reason
         )
 
+    @pytest.mark.parametrize("text", [_support.CLUSTER_POPULATION, *_support.RULE_CONDITIONS])
+    def test_a_standing_condition_is_written_beneath_the_width(
+        self, wide: LongitudinalResult, text: str
+    ) -> None:
+        record = wide.estimates[AT_TWO].support
+        noted = _support._with_condition(record, text)
+        assert noted.reason.count(SENTENCE) == noted.reason.count(text) == 1
+        assert _support.without_width(noted) == _support._with_condition(
+            _support.without_width(record), text
+        )
+
     def test_a_sparse_history_keeps_its_note_beside_the_width(
         self, wide: LongitudinalResult
     ) -> None:
@@ -1426,7 +1437,7 @@ REACHED = (
 BENEATH = {
     "_support.py": {
         "with_width",
-        "with_cluster_condition",
+        "_with_condition",
         "_combined",
         "_combine",
         "experimental_for",

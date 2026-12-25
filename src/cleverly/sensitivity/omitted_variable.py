@@ -151,7 +151,7 @@ from scipy import optimize
 from .._continuous_survival_family import refuse_continuous_survival
 from .._inference_status import UNREPORTED_INTERVAL_STATUSES, InferenceStatus, is_labelled
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
-from .._support import record_refusal_site
+from .._support import record_refusal_site, rule_conditions
 from .._trial_family import refuse_augmented_trial
 from .._typing import FloatArray, IntArray
 from .._warnings import suppressed
@@ -3230,6 +3230,9 @@ class SensitivityBounds:
     limit_clamped : tuple of bool, default=(False, False)
         Whether the lower limit, and whether the upper limit, was moved to its end of the
         point bound, because the limit read from ``limit_scale`` fell inside the point bound.
+    rule_conditions : tuple of str, default=()
+        The conditions the estimate carries on a learned rule that gives nearly every row the
+        same treatment. The bounds and limits read that estimate, so the summary prints them.
     """
 
     estimand: str
@@ -3266,6 +3269,7 @@ class SensitivityBounds:
     nu2_upper_estimator: str = "plugin"
     natural_course: bool = False
     rva_reading: Resolution | None = None
+    rule_conditions: tuple[str, ...] = ()
 
     @_accepts_stored_limit_names
     def __init__(
@@ -3301,6 +3305,7 @@ class SensitivityBounds:
         nu2_upper_estimator: str = "plugin",
         natural_course: bool = False,
         rva_reading: Resolution | None = None,
+        rule_conditions: tuple[str, ...] = (),
     ) -> None:
         # Preserve the public constructor while guarding its inferential values.
         for name, value in (
@@ -3335,6 +3340,7 @@ class SensitivityBounds:
             ("nu2_upper_estimator", nu2_upper_estimator),
             ("natural_course", natural_course),
             ("rva_reading", rva_reading),
+            ("rule_conditions", tuple(rule_conditions)),
         ):
             object.__setattr__(self, name, value)
 
@@ -3826,6 +3832,7 @@ def omitted_variable_bounds(
         features=elements.features,
         limit_reading=reading,
         rva_reading=rva_reading,
+        rule_conditions=rule_conditions(estimate.support.reason),
         assumption=(
             _consistent_mechanism_assumption(result, mechanism_learner)
             if assume_consistent_mechanism
@@ -5121,6 +5128,8 @@ def robustness_value(
     if "learned_rule" in elements.features:
         # The summary prints how a rule's bound reads, and how its limits read their scale.
         values["learned_rule"] = True
+        if conditions := rule_conditions(estimate.support.reason):
+            values["rule_conditions"] = list(conditions)
         if _has_limits(elements) and elements.limit_scale is not None:
             values["rule_limits"] = elements.limit_scale
     if estimator != "doubly_robust":

@@ -48,6 +48,23 @@ def warned_every_category() -> Any:
 
 
 @functools.cache
+def one_sided_learned_rule() -> Any:
+    """A learned rule's value that carries both conditions on a one-sided rule."""
+    from cleverly._support import RULE_CONDITIONS, with_rule_condition
+
+    from . import sensitivity
+
+    fit = sensitivity._learned_rule()
+    name = "ey_learned_rule[learned rule]"
+    value = fit.estimates[name]
+    record = value.support
+    for text in RULE_CONDITIONS:
+        record = with_rule_condition(record, text)
+    marked = dataclasses.replace(value, support=record)
+    return dataclasses.replace(fit, estimates={**fit.estimates, name: marked})
+
+
+@functools.cache
 def natural_course_complete() -> Any:
     """The natural-course mean with every outcome recorded: as treated, needing no model."""
     return setup_fixtures.point_study().identify(NaturalCourseMean())
@@ -377,6 +394,7 @@ def benchmark_clipped() -> Any:
 
 FIXTURES = {
     "warned_every_category": warned_every_category,
+    "one_sided_learned_rule": one_sided_learned_rule,
     "natural_course_complete": Case(
         natural_course_complete, names=("Y", "A", "W1", "W2", "W3", "W4"), fidelity=read_question
     ),
