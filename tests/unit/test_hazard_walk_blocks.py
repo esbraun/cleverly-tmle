@@ -84,10 +84,16 @@ def one_block_fits() -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def loop_walks() -> dict[str, Any]:
-    """The one-block walks with the score scale summed over the nodes, as the golden ones."""
+    """The one-block walks as the golden ones ran.
+
+    Their score scale is summed over the nodes, and no step is refused for its loss.  The
+    golden runs predate that check, and it refuses a step of ``slot_weighted``, whose hazards
+    are random.  ``tests/unit/test_outcome_floor_hazard.py`` tests the check.
+    """
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(hz, "_WALK_BLOCK", ONE_BLOCK)
         patch.setattr(hz, "_scale_is_closed", _never)
+        patch.setattr(hz, "loss_limit", lambda initial: np.inf)
         return _walk_records(support.walks())
 
 
