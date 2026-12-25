@@ -15,7 +15,7 @@ from cleverly import CausalStudy, ConditionalContrast, PointTreatment, Replicate
 from cleverly import _score_cells as cells
 from cleverly import effect_curves as ec
 from cleverly.bases import Modifiers
-from cleverly.exceptions import CapabilityError
+from cleverly.exceptions import CapabilityError, DataError
 from tests.unit.test_replicate_weights import _jk1
 
 FEW = "few_deciding_units_plugin"
@@ -126,13 +126,15 @@ def test_each_curve_is_the_explicit_correction(scale: str, monkeypatch: pytest.M
             e, total = expit(phi @ beta), q.sum(axis=1)
             sign, direction, slope = -1.0, np.where(treated, e - 1.0, e), total * e * (1.0 - e)
             left, jacobian = total * e - q[:, 0], phi.T @ (slope[:, None] * phi) / n
-        if scale == "difference":
-            # The projection's working variance is constant, as its pull is.
-            bracket = direction * residual + left / np.sqrt(1.0 - leverage(phi, slope))
-            expected = sign * np.linalg.solve(jacobian, (phi * bracket[:, None]).T).T
-            for column, label in enumerate(("(intercept)", name)):
-                shown = report[f"calibration[{label}]"].influence_curve
-                np.testing.assert_allclose(shown, expected[:, column], rtol=1e-7, atol=1e-9)
+        # The working variance of the projection is constant, and its pull is the slope.
+        along = np.linalg.solve(phi.T @ (slope[:, None] * phi), phi.T).T
+        fitted = 1.0 - 2.0 * slope * np.sum(phi * along, axis=1)
+        fitted += slope**2 * np.sum((along @ (phi.T @ phi)) * along, axis=1)
+        bracket = direction * residual + left / np.sqrt(fitted)
+        expected = sign * np.linalg.solve(jacobian, (phi * bracket[:, None]).T).T
+        for column, label in enumerate(("(intercept)", name)):
+            shown = report[f"calibration[{label}]"].influence_curve
+            np.testing.assert_allclose(shown, expected[:, column], rtol=1e-7, atol=1e-9)
     paired = found[f"{RISK}[S - Z]"]
     np.testing.assert_allclose(paired.influence_curve, risks[0] - risks[1], rtol=1e-7, atol=1e-9)
     (part,) = paired.deciding
@@ -150,6 +152,27 @@ def test_the_working_variance_of_a_paired_row_reads_the_covariance_of_two_scores
     (paired,), (single,) = (found[name].deciding for name in (f"{RISK}[S - Z]", RISK))
     held = [part.design.units.quadratic(part.coefficients).sum() for part in (paired, single)]
     assert 0.0 < held[0] < 0.01 * held[1]
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_a_paired_row_of_two_scores_that_nearly_agree(scale: str) -> None:
+    """Its variance falls with the square of the distance, down to where no digit is left."""
+    n = 1_200
+    rng = np.random.default_rng(100)
+    s, noise = rng.uniform(size=n), rng.normal(size=n)
+    columns = pd.DataFrame(_jk1(np.arange(n) % 40), columns=[f"r{j}" for j in range(40)])
+    design = ReplicateDesign(tuple(columns), "JK1")
+
+    def row(distance: float) -> Any:
+        data = pd.concat([frame(s, z=s + distance * noise), columns], axis=1)
+        return assess(data, scale, weights="wt", replicates=design)[f"{RISK}[S - Z]"]
+
+    limit = row(1e-3).std_error / 1e-3
+    assert row(1e-5).std_error == pytest.approx(1e-5 * limit, rel=0.01)
+    for distance in (1e-6, 3e-7, 1e-8, 1e-10):
+        found = row(distance)
+        if found.supplies_inference:
+            assert found.std_error == pytest.approx(distance * limit, rel=0.01)
 
 
 def test_a_replicate_design_reads_the_units_of_each_row() -> None:
@@ -231,6 +254,27 @@ def test_a_constant_cell_of_a_binary_score(arm: int) -> None:
     # One other outcome in the cell shows every row again.
     data.loc[cell[0], "Y"] = 0
     assert set(shown(assess(data)).values()) == {None}
+
+
+@pytest.mark.parametrize("unit", [1e-6, 5e-11, 1e10])
+def test_the_unit_of_a_score_moves_no_label_of_its_calibration(unit: float) -> None:
+    data = frame(pattern(1_200, 0.0, 1.0))
+    data.loc[(data["S"] == 0.0) & (data["A"] == 0), "Y"] = 1
+    labels = shown(assess(data))
+    assert labels["calibration[(intercept)]"] == labels["calibration[S]"] == CONSTANT
+    scaled = shown(assess(data.assign(S=unit * data["S"])))
+    assert {k: v for k, v in scaled.items() if k != RISK} == {
+        k: v for k, v in labels.items() if k != RISK
+    }
+
+
+@pytest.mark.parametrize("arm", [0, 1])
+def test_a_constant_cell_of_a_binary_score_stops_a_log_ratio(arm: int) -> None:
+    """Its fluctuation reads the cell alone, so it diverges and no row is reported."""
+    data = frame(pattern(1_200, 0.0, 1.0))
+    data.loc[(data["S"] == 1.0) & (data["A"] == arm), "Y"] = 1
+    with pytest.raises(DataError, match="separation_suspected"):
+        assess(data, "log_ratio")
 
 
 @pytest.mark.parametrize("scale", SCALES)

@@ -601,8 +601,10 @@ def shared_replicates(estimates: Mapping[str, ParameterEstimate], names: Sequenc
     first = present[0]
     for record in present[1:]:
         same = record.design is first.design and record.route == first.route
-        if same and first.covariance is not None:
-            same = record.covariance is not None and first.covariance.same_as(record.covariance)
+        if first.covariance is None or record.covariance is None:
+            same = same and first.covariance is record.covariance
+        elif same:
+            same = first.covariance.same_as(record.covariance)
         if not same:
             raise CapabilityError(
                 f"the selected estimates {list(names)} read the replicate variances of "

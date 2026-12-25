@@ -251,6 +251,7 @@ from ..inference.cluster_jackknife import (
     jackknife_learner_refusal,
     leave_one_cluster_out,
     positive_mass_clusters,
+    reads_refits,
     refit_folds,
 )
 from ..inference.influence import (
@@ -5973,7 +5974,7 @@ class TMLE:
         assert data.cluster is not None
         weights = data.weights if data.is_weighted else None
         codes = positive_mass_clusters(data.cluster, weights)
-        if codes.size < 2 or not any(item.supplies_inference for item in estimates.values()):
+        if codes.size < 2 or not any(reads_refits(item) for item in estimates.values()):
             return estimates
         refitter = copy.copy(self)
         refitter.keep_learners = False
@@ -12176,7 +12177,9 @@ def _coefficients_on_constant_cells(
         inverse = np.linalg.inv(np.vstack(cells))
     except np.linalg.LinAlgError:
         return frozenset()
-    reads = np.abs(inverse) > 1e-10 * np.abs(inverse).max()
+    # Each coefficient against its own largest weight: another one can be in other units.
+    size = np.abs(inverse)
+    reads = size > 1e-10 * size.max(axis=1, keepdims=True)
     hit = np.asarray(flags, dtype=bool)
     return frozenset(float(j) for j in range(terms) if bool(np.any(reads[j] & hit)))
 

@@ -28,8 +28,10 @@ from cleverly.bases import Linear, Modifiers, UserBasis
 from cleverly.data import CausalData
 from cleverly.effect_modification import EffectModification
 from cleverly.estimators import DRTMLE, TMLE
-from cleverly.inference import cluster_jackknife
+from cleverly.exceptions import CapabilityError
+from cleverly.inference import cluster_jackknife, simultaneous_bands
 from cleverly.inference.influence import make_estimate
+from cleverly.inference.multiplier import median_bands
 from cleverly.inference.replicate import (
     replicate_centring_warning,
     replicate_variance,
@@ -222,6 +224,33 @@ def test_a_band_reads_the_smallest_reference_of_its_grid(mixed: Any) -> None:
     assert critical > stats.t.ppf(0.975, PAIRS) + 0.2
 
 
+@pytest.mark.parametrize("repeats", [1, 3])
+def test_a_band_over_coefficients_reads_their_own_references(repeats: int) -> None:
+    folds: dict[str, Any] = {} if repeats == 1 else {"cross_fit": True, "n_folds": 2}
+    result = point(*design(units()), repeats=repeats, **folds)
+    thin = named(result, "V")
+
+    def band(estimates: dict[str, Any], reference: Any) -> Any:
+        if repeats == 1:
+            return simultaneous_bands(estimates, band_reference=reference, random_state=0)
+        draws = [draw.estimates for draw in result.repeats]
+        return median_bands(draws, estimates, band_reference=reference, random_state=0)
+
+    alone = band({thin.name: thin}, "t")
+    assert alone.bands[thin.name] == pytest.approx(thin.ci, rel=1e-9)
+    assert alone.reference_df[thin.name] == thin.reference_df < 10.0
+    joint = band(dict(result.estimates), "t").bands[thin.name]
+    assert joint[0] < thin.ci[0] and joint[1] > thin.ci[1]
+    with pytest.raises(CapabilityError, match="few sampling units"):
+        band({thin.name: thin}, "normal")
+
+
+def test_a_normal_band_stays_where_every_unit_decides_the_terms() -> None:
+    result = point(*design(units(tuple(range(0, 40, 2)))), terms=("V",))
+    assert named(result, "V").reference_df > 17.0
+    assert len(simultaneous_bands(result.estimates, random_state=0).bands) == 2
+
+
 def test_a_point_that_one_unit_decides_is_withheld_in_any_coding() -> None:
     frame, rep = design(units((0,)), "JK1")
 
@@ -351,6 +380,72 @@ def test_a_refit_variance_reads_the_first_order_curve(variance: str) -> None:
         assert linear == pytest.approx(named(spread(THIN, "linearized"), "V").variance, rel=1e-9)
 
 
+def three_levels(variance: str, reference: tuple[int, ...]) -> tuple[Any, pd.DataFrame]:
+    """A working model of three levels: the units ``reference``, the four of ``V``, the others."""
+    held = (6, 9, 12, 15)
+    frame, rep = design(units(held), "JK1")
+    frame["Z"] = (~frame["psu"].isin((*reference, *held))).astype(float)
+    settings = VARIANCES[variance] | {
+        "msm": MSM.linear(modifiers=("V", "Z", "X")),
+        "estimands": ["msm"],
+    }
+    return point(frame, None if variance == "jackknife" else rep, **settings), frame
+
+
+@pytest.mark.parametrize("variance", ["refit", "jackknife"])
+def test_a_contrast_that_cancels_a_thin_level_reads_the_refits(variance: str) -> None:
+    result, frame = three_levels(variance, (0, 3))
+    level, other = (named(result, f"a:{end}") for end in "VZ")
+    assert other.inference == FEW
+    first = result.contrast(lambda t: t[0] - t[1], [level.name, other.name])
+    second = result.contrast(lambda t: t[1] - t[0], [other.name, level.name])
+    assert first.ci == pytest.approx(second.ci, rel=1e-9)
+    assert first.supplies_inference and 2.0 < first.reference_df < 6.0
+    record = first.replicate if variance == "refit" else first.jackknife
+    names = record.covariance.names
+    kept = record.covariance.values if variance == "refit" else record.covariance.leave_one_out
+    gap = kept[:, names.index(level.name)] - kept[:, names.index(other.name)]
+    if variance == "refit":
+        # The values are the estimates of fits on each column of weights.
+        settings = {"msm": MSM.linear(modifiers=("V", "Z", "X")), "estimands": ["msm"]}
+        for column in (0, 6):
+            part = frame.assign(wt=frame[f"r{column}"])
+            refit = point(part, **settings)
+            own = named(refit, "a:V").psi - named(refit, "a:Z").psi
+            assert gap[column] == pytest.approx(own, abs=1e-6)
+    centre = first.psi if variance == "refit" and record.design.mse else gap.mean()
+    expected = 39.0 / 40.0 * np.sum((gap - centre) ** 2)
+    assert first.variance == pytest.approx(expected, rel=1e-9)
+    # The first-order curve of the fit is another number.
+    curve = np.asarray(first.influence_curve)
+    totals = np.bincount(frame["psu"], weights=curve) / len(frame)
+    assert expected > 1.2 * np.sum(totals**2)
+
+
+@pytest.mark.parametrize("variance", ["refit", "jackknife"])
+def test_a_contrast_is_withheld_where_a_refit_loses_the_level(variance: str) -> None:
+    """Without the one unit of the reference level no refit has the coefficients."""
+    result, _ = three_levels(variance, (0,))
+    names = [named(result, f"a:{end}").name for end in "VZ"]
+    assert not any(result.estimates[name].supplies_inference for name in names)
+    for order in (names, names[::-1]):
+        contrast = result.contrast(lambda t: t[0] - t[1], order)
+        assert (
+            contrast.inference == f"{'replicate' if variance == 'refit' else variance}_refit_plugin"
+        )
+
+
+def test_an_estimate_without_refits_has_no_contrast_in_either_order() -> None:
+    result, _ = three_levels("refit", (0, 3))
+    names = [named(result, f"a:{end}").name for end in "VX"]
+    estimate = result.estimates[names[0]]
+    bare = replace(estimate, replicate=replace(estimate.replicate, covariance=None, gradient=None))
+    object.__setattr__(result, "estimates", {**result.estimates, names[0]: bare})
+    for order in (names, names[::-1]):
+        with pytest.raises(CapabilityError, match="different fits"):
+            result.contrast(lambda t: t[0] - t[1], order)
+
+
 def test_a_half_sample_refit_with_thin_units_shows_its_interval() -> None:
     """Half of the eight units leave about three, whose own variance is not read."""
     result = spread(tuple(range(8)), "refit", kind="BRR")
@@ -388,6 +483,35 @@ def test_a_longitudinal_refit_keeps_the_first_order_curve() -> None:
         assert abs(np.mean(estimate.influence_curve)) < 1e-6
 
 
+@pytest.mark.parametrize("variance", ["refit", "jackknife"])
+def test_a_longitudinal_contrast_that_cancels_a_thin_level_reads_the_refits(variance: str) -> None:
+    def leveled(label: Any, horizon: int, data: Any) -> np.ndarray:
+        return np.column_stack([dosed(label, horizon, data), np.asarray(data["Z"], dtype=float)])
+
+    known = MSM(design=leveled, terms=("1", "d", "v", "z"), design_kind="known", link="identity")
+    result = longitudinal(
+        LTMLE,
+        (6, 9, 12, 15),
+        reference=(0, 3),
+        clustered=variance == "jackknife",
+        msm=known,
+        **{key: value for key, value in VARIANCES[variance].items() if key != "cross_fit"},
+    )
+    (v,) = [name for name in result.estimates if name.endswith("[v]")]
+    (z,) = [name for name in result.estimates if name.endswith("[z]")]
+    assert result.estimates[z].inference == FEW
+    first = result.contrast(lambda t: t[0] - t[1], [v, z])
+    second = result.contrast(lambda t: t[1] - t[0], [z, v])
+    assert first.supplies_inference
+    assert first.ci == pytest.approx(second.ci, rel=1e-9)
+    covariance = (first.replicate if variance == "refit" else first.jackknife).covariance
+    values = covariance.values if variance == "refit" else covariance.leave_one_out
+    gap = values[:, covariance.names.index(v)] - values[:, covariance.names.index(z)]
+    centre = first.psi if variance == "refit" and first.replicate.design.mse else gap.mean()
+    spread_of = 39.0 / 40.0 * np.sum((gap - centre) ** 2)
+    assert first.variance == pytest.approx(spread_of, rel=1e-9)
+
+
 # ---- Routes -------------------------------------------------------------------------------------
 
 
@@ -423,15 +547,19 @@ def longitudinal(estimator: Any, thin: tuple[int, ...], **settings: Any) -> Any:
     if hazard:
         settings["targeting"] = "one_step"
     outcome = settings.pop("outcome", "Y")
+    clustered = settings.pop("clustered", False)
+    reference = settings.pop("reference", None)
     frame, rep = panel(thin, events=hazard)
+    if reference is not None:
+        frame["Z"] = (~frame["psu"].isin((*thin, *reference))).astype(float)
     data = LongitudinalData.from_frame(
         frame,
         outcome=["Y1", "Y2"] if hazard else outcome,
         treatment=["A", "A2"],
-        baseline=["W", "V"],
+        baseline=["W", "V"] if reference is None else ["W", "V", "Z"],
         time_varying=None if hazard else [[], ["L"]],
         weights="wt",
-        replicates=rep,
+        **({"id": "psu"} if clustered else {"replicates": rep}),
     )
     binary = hazard or outcome == "B"
     options: dict[str, Any] = {
@@ -492,6 +620,25 @@ def test_each_route_keeps_what_decides_its_terms(route: str) -> None:
             assert all(8.0 < e.reference_df < 12.0 for e in read)
         else:
             assert {e.inference for e in read} == {FEW}
+
+
+@pytest.mark.parametrize("route", ["LTMLE", "hazard", "SDR", "IPSI", "blip"])
+def test_each_sequential_route_reports_the_corrected_variance(route: str) -> None:
+    """A delete-one design gives the clustered variance, which holds the correction."""
+    settings: dict[str, Any] = {
+        "hazard": {"survival_model": "hazard"},
+        "IPSI": {"leading": [Incremental(0.5), Incremental(2.0)]},
+        "blip": {"leading": [2], "features": {2: ["V"]}},
+    }.get(route, {})
+    estimator = {"SDR": SDR, "IPSI": IPSI, "blip": BlipProjection}.get(route, LTMLE)
+    clustered = longitudinal(estimator, THIN, clustered=True, **settings)
+    result = longitudinal(estimator, THIN, **settings)
+    level = [name for name in result.estimates if _of_level(name)]
+    assert level
+    for name in level:
+        estimate, other = result.estimates[name], clustered.estimates[name]
+        assert estimate.psi == pytest.approx(other.psi, rel=1e-9)
+        assert estimate.variance == pytest.approx(other.variance, rel=1e-4)
 
 
 def _of_level(name: str) -> bool:

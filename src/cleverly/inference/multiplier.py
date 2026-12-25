@@ -217,13 +217,19 @@ T_REFERENCE_BAND_REFUSAL = Refusal(
     "simultaneous_bands() has no joint result for an estimate with a Student t reference. "
     f"The estimate reads fewer than {FEW_CLUSTER_THRESHOLD} effective clusters (the count "
     "of clusters with positive weight mass, corrected for how unevenly the mass is spread), "
-    "fewer than that many clusters or rows decide it, "
+    "fewer than that many clusters or rows, or few sampling units of a replicate design, decide "
+    "it, "
     "or it is averaged over cross-fitting folds, and no source read here gives a "
     "simultaneous band calibrated to a t reference.",
     alternative="Report the pointwise intervals, which use the t reference. On a fit with no "
-    "clusters, band_reference='t' gives each estimate its own t critical value.",
+    "clusters, or with replicate weights, band_reference='t' gives each estimate its own t "
+    "critical value.",
     roadmap="F28",
 )
+
+#: The widening of a coefficient's own t quantile over its replicate design's above which a normal
+#: band is refused.  A term that every sampling unit decides stays below 1%.
+_FEW_UNITS_WIDENING = 0.05
 
 #: Why no band covers an estimate of a fit with ``variance="policy_weighted"``.
 POLICY_VARIANCE_BAND_REFUSAL = Refusal(
@@ -1203,7 +1209,7 @@ def _replicate_bands(
 ) -> SimultaneousBands:
     r"""The band of a replicate fit at a normal-reference critical value.
 
-    ``band_reference="t"`` puts each estimate's critical value on its own design df.
+    ``band_reference="t"`` puts each estimate's critical value on its own ``reference_df``.
     """
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
@@ -1217,7 +1223,12 @@ def _replicate_bands(
             scales=scales,
             draw_critical_values=draw_critical_values,
         )
-    nus = [float(estimate.replicate.df) for _, estimate in items if estimate.replicate is not None]
+    # A projection coefficient that few sampling units decide holds their smaller count.
+    nus = [
+        float(estimate.replicate.df if estimate.reference_df is None else estimate.reference_df)
+        for _, estimate in items
+        if estimate.replicate is not None
+    ]
     values = [_t_quantile(critical, nu) for nu in nus]
     bands = {}
     scales = {}
@@ -1643,6 +1654,20 @@ def out_of_range(estimates: Mapping[str, ParameterEstimate], band_scale: str) ->
     return tuple(out)
 
 
+def _few_sampling_units(estimate: ParameterEstimate) -> bool:
+    """Whether few sampling units decide a projection coefficient, for the size of its design.
+
+    A normal band reads no degrees of freedom of a replicate design, so it is refused only where the
+    coefficient's own t quantile is more than :data:`_FEW_UNITS_WIDENING` above the design's.
+    """
+    if estimate.replicate is None or not estimate.deciding or estimate.reference_df is None:
+        return False
+    from scipy import stats
+
+    own, design = stats.t.ppf(0.975, [estimate.reference_df, estimate.replicate.df])
+    return bool(own > (1.0 + _FEW_UNITS_WIDENING) * design)
+
+
 def _refuse_few_deciding(
     items: Sequence[tuple[str, ParameterEstimate]], band_reference: str
 ) -> None:
@@ -1651,7 +1676,9 @@ def _refuse_few_deciding(
     A repeated fit reads only the combined estimates here: a draw that few rows decide lowers
     the df of the combined estimate, which then carries it.
     """
-    if band_reference == "normal" and any(item.deciding_df is not None for _, item in items):
+    if band_reference == "normal" and any(
+        item.deciding_df is not None or _few_sampling_units(item) for _, item in items
+    ):
         raise CapabilityError.from_refusal(T_REFERENCE_BAND_REFUSAL)
 
 

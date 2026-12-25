@@ -235,6 +235,7 @@ from ..inference.cluster_jackknife import (
     jackknife_learner_refusal,
     leave_one_cluster_out,
     positive_mass_clusters,
+    reads_refits,
     refit_folds,
 )
 from ..inference.delta import Transform
@@ -7631,7 +7632,7 @@ class _SequentialEstimator:
         assert data.cluster is not None
         weights = data.weights if data.is_weighted else None
         codes = positive_mass_clusters(data.cluster, weights)
-        if codes.size < 2 or not any(item.supplies_inference for item in estimates.values()):
+        if codes.size < 2 or not any(reads_refits(item) for item in estimates.values()):
             return estimates
         folds, seed = draw
         refitter = copy.copy(self)

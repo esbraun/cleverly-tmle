@@ -1785,7 +1785,8 @@ def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> Non
     bands = median_bands(per_draw, combined, random_state=0, band_reference="t")
     assert bands.kind == "normal" and bands.reference == "t"
     assert bands.support == UNCLASSIFIED
-    assert set(bands.reference_df.values()) == {16.0}
+    assert bands.reference_df == {name: result.estimates[name].reference_df for name in names}
+    assert max(bands.reference_df.values()) < 16.0
     expected = [
         replicate_critical_value(
             _replicate_units([(name, draw[name]) for name in names]),

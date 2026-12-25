@@ -436,6 +436,25 @@ def test_a_design_without_variance_gives_no_degrees_of_freedom() -> None:
     assert level == 0.0 and dense > 15.0
 
 
+def test_a_combination_outside_the_kept_range_is_withheld() -> None:
+    """Two columns that nearly agree leave a difference below the cut, in one unit alone."""
+    count, small = 40, 1e-6
+    noise = np.zeros(count)
+    noise[0] = 1.0
+    x = np.full(count, 1.0 / np.sqrt(count))
+    working = leverage.UnitVariances(count, 2)
+    pairs = np.array([[[a, a], [a, a]] for a in x**2])
+    pairs[:, 1, 1] += small**2 * noise
+    working.add(np.arange(count), pairs)
+    free = np.zeros((count, 2, 2))
+    law = leverage.FormBlock(np.arange(count), free + np.eye(2), pairs, free)
+    columns = np.sqrt((count - 1) / count) * (np.eye(count) * count / (count - 1) - 1 / (count - 1))
+    form = leverage.ReplicateForm(columns, [law], working)
+    read = np.array([[1.0, 0.0], [1.0, -1.0]])
+    shares = form.unseen_shares(read, working)
+    assert shares[0] < 1e-6 and shares[1] > 0.9
+
+
 # ---- The joint test ---------------------------------------------------------------------------
 
 

@@ -62,7 +62,7 @@ from .._inference_status import (
 from .._refusal import Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray
 from ..data.replicates import ReplicateWeights, replicate_df
-from .cluster_jackknife import refit_withheld
+from .cluster_jackknife import keep_withheld, reads_refits, refit_withheld
 
 __all__ = [
     "BOOTSTRAP_REFUSAL",
@@ -1011,13 +1011,15 @@ def refit_estimates(
         reads only finite refits stores its refitted variance and takes its design df. One
         whose refit failed takes ``"replicate_refit_plugin"``, and one below ``floor`` takes
         ``"replicate_refit_floor_plugin"``; both keep the curve's replicate variance as the
-        plug-in diagnostic.
+        plug-in diagnostic. A coefficient that too few units decide stays withheld and carries
+        the record, which its contrasts read
+        (:func:`~cleverly.inference.cluster_jackknife.reads_refits`).
     """
     linear = {
         name: with_linearized(item, rw, weights=weights, psu_floor=psu_floor)
         for name, item in estimates.items()
     }
-    names = tuple(name for name, item in linear.items() if item.supplies_inference)
+    names = tuple(name for name, item in linear.items() if reads_refits(item))
     values = np.full((len(refits), len(names)), np.nan)
     full = np.array([float(linear[name].inference_value) for name in names])
     failed: dict[str, list[int]] = {name: [] for name in names}
@@ -1057,7 +1059,11 @@ def refit_estimates(
             gradient=gradient,
             failed_replicates=tuple(failed[name]),
         )
-        out[name] = with_refit(item, record, support_of=support_of, floor=floor)
+        if item.supplies_inference:
+            out[name] = with_refit(item, record, support_of=support_of, floor=floor)
+            continue
+        before = replace(item, inference=item.design_status or "influence_curve")
+        out[name] = keep_withheld(item, with_refit(before, record, floor=floor), replicate=record)
     return out
 
 

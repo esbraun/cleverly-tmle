@@ -871,7 +871,9 @@ the factor $(1-s_c)\sqrt{J/(J-1)}$ in place of that division.
 **Replicate weights.** A replicate variance is a quadratic form in the totals of the sampling units.
 Let $m_{gr}$ be the multiplier of unit $g$ in replicate $r$, the mean over its rows where they differ,
 and let $c_g$ be the center of the design. With $L_{gr} = \sqrt{\text{scale}\cdot\text{rscale}_r}\,(m_{gr}-c_g)$
-and $A = LL^\top$, the variance is $n^{-2}\sum_{gh}A_{gh}t_gt_h^\top$ for fitted unit totals $t_g$. A form
+and $A = LL^\top$, the variance is $n^{-2}\sum_{gh}A_{gh}t_gt_h^\top$ for fitted unit totals $t_g$. This
+and the expectations below are exact when all rows of a unit have the same multipliers, as in a
+jackknife, BRR or bootstrap of whole units, and approximate otherwise ([limits](#leverage-of-a-projection-coefficient)). A form
 that subtracts stratum means already pays for part of the leverage of units that share a stratum. The
 correction above would count that part twice, so the curve takes one matrix for the whole fit instead.
 
@@ -885,7 +887,7 @@ C = V_A^{1/2}\left(V_A^{-1/2}E_1V_A^{-1/2}\right)^{-1/2}V_A^{-1/2},
 \qquad\text{so that}\qquad CE_1C^\top = V_A .
 $$
 
-The variance of every combination of the coefficients then has the right expectation under the working
+The variance of every combination of the coefficients then has the right expectation under that working
 covariance, and a recoding of the basis changes no fitted value's interval. The degrees of freedom of a
 combination are $\nu = (\operatorname{tr}S)^2/\operatorname{tr}S^2$, where $S = L^\top\Sigma L$ and
 $\Sigma$ holds the covariances of the corrected unit totals of that combination. They count the strata:
@@ -1099,8 +1101,11 @@ $$
 - **A stopping rule.** The test reads $\max(0, T-m)^2$, with $m$ the margin of
   [stopping rules](point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate).
 
-A fit with replicate weights reads the same law through its own design. The unit totals are drawn as
-above, and $S$ is the replicate variance of the corrected totals, scaled to its expectation $V_A$. The
+A fit with replicate weights reads the same law through its own design. It draws $b$ apart from $S$,
+which is right when a unit's pull is proportional to its working variance, as with equal weights, and
+an approximation with unequal weights. In simulated fits with 40 units, lognormal unit weights of log
+standard deviation 0.6 and a level in 8 units, the test rejected 4.5% and 5.4% of samples at 0.05. The
+unit totals are drawn as above, and $S$ is the replicate variance of the corrected totals, scaled to its expectation $V_A$. The
 p-value is the largest of that law's, the chi-square's and Hotelling's at the design's degrees of
 freedom. A refit variance reads the law of its design, and a jackknife the law of its clusters. `tests/unit/test_joint_reference.py`
 checks the size at 0.05 and 0.01 on exact finite designs, dense and thin, on rows and on clusters,
@@ -2386,6 +2391,10 @@ role, in sample, with no df floor; `LTMLE`, `SDR` and `IPSI` read the linearized
 stored curves ([longitudinal fits](replicate-weights.md#longitudinal-and-survival-fits)). A ratio
 or contrast of replicate estimates reads the replicate records of its inputs under either route.
 
+A coefficient that [too few units decide](#leverage-of-a-projection-coefficient) is withheld but keeps the
+refitted values, so a contrast in which the thin level cancels has the refitted variance too. The
+cluster jackknife does the same.
+
 The operator does not re-centre a curve, so $t_0$ is the score the targeting left unsolved. A
 converged fit bounds it: with $\tau_j$ the threshold of score column $j$ (the declared rule's, or
 the tolerance times the column's score scale under `stopping="relative"`) and $\lambda$ the
@@ -2403,7 +2412,8 @@ each interval, and that widening adds to the replicate half-width.
 $B_r=\sqrt{\text{scale}\cdot\text{rscale}_r}\,(t_r-c)$, so $Z$ has covariance $\hat\Sigma$. Two-point
 multipliers over $R$ rows are not Gaussian, so `multiplier_kind` is not read. Under `"refit"` the
 band draws from the refitted covariance through its symmetric square root. `band_reference="t"`
-puts each critical value on the estimate's design df. A fit reports no default band, as a
+puts each critical value on the estimate's `reference_df`, so the band of one estimate is its interval.
+A normal band over a coefficient that few sampling units decide is refused. A fit reports no default band, as a
 clustered fit with a t reference does.
 
 Study [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) supports intervals for point

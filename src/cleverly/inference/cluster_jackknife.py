@@ -87,8 +87,10 @@ __all__ = [
     "jackknife_learner",
     "jackknife_learner_refusal",
     "jackknife_summary_line",
+    "keep_withheld",
     "leave_one_cluster_out",
     "positive_mass_clusters",
+    "reads_refits",
     "refit_folds",
     "refit_withheld",
     "with_jackknife",
@@ -666,6 +668,42 @@ def refit_withheld(estimate: Any) -> bool:
     )
 
 
+def reads_refits(estimate: Any) -> bool:
+    """Whether a full-sample estimate takes a covariance over the refits.
+
+    One that supplies inference does.  So does a coefficient that too few units decide: its own
+    interval stays withheld, but a function of it can rest on many units, and its variance then
+    comes from the refits as every other of the fit does.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The full-sample estimate.
+    """
+    return bool(estimate.supplies_inference) or (
+        estimate.inference == FEW_DECIDING_UNITS_STATUS
+        and bool(estimate.deciding)
+        and supplies_inference(estimate.design_status or "influence_curve")
+    )
+
+
+def keep_withheld(estimate: Any, read: Any, **record: Any) -> Any:
+    """A coefficient that too few units decide, with the ``record`` of its refits.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The withheld coefficient, whose interval stays withheld.
+    read : ParameterEstimate
+        The same one as it would be if enough units decided it.  A status that withholds it is what
+        a function of the coefficient takes.
+    **record : object
+        The field that holds the record of the refits.
+    """
+    status = estimate.design_status if read.supplies_inference else read.inference
+    return replace(estimate, variance=read.variance, design_status=status, **record)
+
+
 def jackknife_estimates(
     estimates: Mapping[str, Any],
     refits: Sequence[tuple[int, Mapping[str, Any] | None, str]],
@@ -691,9 +729,11 @@ def jackknife_estimates(
         The estimates. One that supplies inference and whose every refit gives a finite value
         (:func:`refit_withheld`) carries :class:`JackknifeVariance` and stores its jackknife
         variance. One whose refit failed
-        takes ``"jackknife_refit_plugin"``. One that supplies no inference is unchanged.
+        takes ``"jackknife_refit_plugin"``. A coefficient that too few units decide stays withheld
+        and carries the record, which its contrasts read (:func:`reads_refits`). Any other that
+        supplies no inference is unchanged.
     """
-    names = tuple(name for name, estimate in estimates.items() if estimate.supplies_inference)
+    names = tuple(name for name, estimate in estimates.items() if reads_refits(estimate))
     codes = np.array([code for code, _, _ in refits], dtype=np.int64)
     values = np.full((len(refits), len(names)), np.nan)
     failed: dict[str, list[int]] = {name: [] for name in names}
@@ -743,7 +783,11 @@ def jackknife_estimates(
             ),
             failed_refits=tuple(failed[name]),
         )
-        out[name] = with_jackknife(estimate, record, support_of=support_of)
+        if estimate.supplies_inference:
+            out[name] = with_jackknife(estimate, record, support_of=support_of)
+            continue
+        before = replace(estimate, inference=estimate.design_status or "influence_curve")
+        out[name] = keep_withheld(estimate, with_jackknife(before, record), jackknife=record)
     return out
 
 

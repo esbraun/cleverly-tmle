@@ -709,12 +709,18 @@ class ReplicateForm:
         return out
 
     def unseen_shares(self, coefficients: FloatArray, working: UnitVariances) -> FloatArray:
-        """The share of each combination's variance under the design that :attr:`unseen` holds."""
+        """The share of each combination's variance under the design that the totals do not show.
+
+        It holds :attr:`unseen`, and the part of the variance that is outside :attr:`whole`: a
+        direction below :data:`_OFF_RANGE` can be all that is left of a combination whose large
+        terms cancel, such as the paired row of two scores that nearly agree.
+        """
         a = np.atleast_2d(np.asarray(coefficients, dtype=float))
         total = np.concatenate(
             [self.weight @ working.quadratic(a[at]) for at in _tiles(a.shape[0], working.count)]
         )
         held = np.einsum("mp,pq,mq->m", a, self.unseen, a)
+        held += np.clip(total - np.sum((a @ self.whole) ** 2, axis=1), 0.0, None)
         return np.asarray(np.divide(held, total, out=np.zeros_like(held), where=total > 0.0))
 
 
