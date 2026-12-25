@@ -130,6 +130,14 @@ def test_reject_swapped_side(start):
     p._write(path, block)
     with pytest.raises(ValueError, match="key"):
         r.checkpoint()
+    path.unlink()
+    _write(r, "shard", "base", 1)
+    rebound = p._load(path)
+    path.unlink()
+    rebound["capture"]["catalog"][0]["columns"] = 31
+    p._write(path, rebound)
+    with pytest.raises(ValueError, match="side width"):
+        r.checkpoint()
 
 
 def test_resume_adverse_report_and_verify_all_bytes(start):
@@ -139,6 +147,7 @@ def test_resume_adverse_report_and_verify_all_bytes(start):
     with pytest.raises(ValueError, match="unreceipted"):
         r.prepare()
     r.checkpoint()
+    (r.parts / "shard-head-0001").mkdir()
     r.prepare()
     for i in range(4):
         _write(r, "shard", "head", i)

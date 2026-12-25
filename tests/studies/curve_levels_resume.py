@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
@@ -214,6 +214,10 @@ class Recovery:
         )
         capture = block["capture"]
         require(capture["loss"] is None, "preserved failure")
+        # The envelope binds the header. Check the content too, even on
+        # a previously unreceipted suffix with a freshly computed envelope.
+        widths = {1: 7, 2: 15, 3: 23 if "-base-" in name else 31}
+        require(all(r["columns"] == widths[r["visit"]] for r in capture["catalog"]), "side width")
         checked = self.confidence.check(capture, self.originals[i])
         require(digest(read(path)) == files[rel], "changed during read")
         return capture, checked
@@ -240,6 +244,16 @@ class Recovery:
                 heads += 1
             names.remove(name)
             directory = self.parts / name
+            if (
+                preparing
+                and phase == "shard"
+                and side == "head"
+                and directory.is_dir()
+                and not directory.is_symlink()
+                and not any(directory.iterdir())
+            ):
+                # Interrupted between mkdir and atomic header publication.
+                continue
             present = self.p._inventory(directory, ids, complete=final or phase == "smoke")
             if phase == "shard" and side == "base":
                 base_complete &= len(present) == len(ids)
@@ -357,6 +371,7 @@ class Recovery:
         print(f"receipt {n - 1:06d} {prior}", flush=True)
 
     def initialize(self, raw: Record) -> None:
+        require(not (self.meta / "000000.json").exists(), "already initialized")
         self.root.mkdir(parents=True, exist_ok=True)
         for d in (self.parts, self.meta):
             require(not d.is_symlink(), "linked root")
@@ -383,7 +398,7 @@ class Recovery:
                 self.p._inventory(self.parts / name, ids, complete=True)
             if phase == "shard" and side == "head" and name not in stamps:
                 path = self.parts / name
-                path.mkdir()
+                path.mkdir(exist_ok=True)
                 self.p._write(path / "part.json", self.header(name, ids))
         self.checkpoint()
 
@@ -393,7 +408,7 @@ class Recovery:
         name = p._part("shard", side, j)
         directory = self.parts / name
         with locked(directory, exclusive=True, wait=False):
-            with locked(self.parts, exclusive=True):
+            with snapshot_lock(self.parts, exclusive=True):
                 files, stamps = self.inventory()
                 _, _, saved = self.chain(files)
                 require(
@@ -405,12 +420,19 @@ class Recovery:
                     ),
                     "receipt required before resuming shard",
                 )
+                # Only currently active peer shards may have unpublished suffixes.
+                for peer in {key.split("/")[0] for key in files.keys() - saved.keys()}:
+                    try:
+                        with locked(self.parts / peer, exclusive=True, wait=False):
+                            raise ValueError("receipt required for recovered suffix")
+                    except BlockingIOError:
+                        pass
                 present = p._inventory(directory, ids, complete=False)
             self.scan(files, stamps)
             for i in ids[len(present) :]:
                 dest = directory / f"{i:04d}.json.gz"
                 identity = {"part": stamps[name], "index": i, "seed": p.seed(i)}
-                with locked(self.parts, exclusive=False):
+                with snapshot_lock(self.parts, exclusive=False):
                     require(not dest.exists() and not dest.is_symlink(), "duplicate draw")
                     with p._checkpoint(dest, identity) as log:
                         log.update(p._capture(owner, i, side, log))
@@ -494,6 +516,15 @@ def locked(directory: Path, *, exclusive: bool, wait: bool = True) -> Iterator[N
         os.close(fd)
 
 
+@contextmanager
+def snapshot_lock(parts: Path, *, exclusive: bool) -> Iterator[None]:
+    """Drain active fits for a snapshot without competing with new publications."""
+    with ExitStack() as stack:
+        with locked(parts.parent, exclusive=True):
+            stack.enter_context(locked(parts, exclusive=exclusive))
+        yield
+
+
 def table_hashes(c: Any) -> Record:
     hashes = {}
     for path in (c.counts.CELLS, c.counts.DESIGNS):
@@ -555,10 +586,10 @@ def execute(args: Any) -> list[str]:
         if args.action == "init":
             recovery.initialize(raw)
         elif args.action == "receipt":
-            with locked(recovery.parts, exclusive=True):
+            with snapshot_lock(recovery.parts, exclusive=True):
                 recovery.checkpoint()
         elif args.action == "prepare":
-            with locked(recovery.parts, exclusive=True):
+            with snapshot_lock(recovery.parts, exclusive=True):
                 recovery.prepare()
         elif work:
             recovery.worker(owner, args.side, args.index)
@@ -566,7 +597,7 @@ def execute(args: Any) -> list[str]:
             from tests.studies import curve_levels_recount as c
 
             origins()
-            with locked(recovery.parts, exclusive=True):
+            with snapshot_lock(recovery.parts, exclusive=True):
                 blockers = recovery.finish(c, table_hashes(c), verify=args.action == "verify")
     finally:
         origins()
