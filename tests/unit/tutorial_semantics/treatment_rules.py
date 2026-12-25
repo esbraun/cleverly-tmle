@@ -38,9 +38,9 @@ _EVIDENCE = ROOT / "docs" / "technical-reference" / "method-evidence"
 _PROBE_LINES = {
     "0.0871": "in-sample score minus true value, forest: mean 0.0871",
     "0.0036": "in-sample score minus true value, logistic: mean 0.0036",
-    "0.9475": "coverage 0.9475",
-    "0.9918": "SE over SD 0.9918",
-    "0.9375": "coverage 0.9375",
+    "0.9600": "coverage 0.9600",
+    "1.0138": "SE over SD 1.0138",
+    "0.9325": "coverage 0.9325",
 }
 
 #: The registered-study coverages the readings quote, keyed by the study page that prints them.
@@ -87,9 +87,9 @@ def _check_probe_log() -> None:
     # The learned rule's coverage and SE ratio come from the learned-rule line, and the random
     # offer's coverage from its line, which the committed probe log labels "lottery".
     rule_line = next(line for line in text.splitlines() if line.startswith("learned rule:"))
-    assert "SE over SD 0.9918" in rule_line and "coverage 0.9475" in rule_line
+    assert "SE over SD 1.0138" in rule_line and "coverage 0.9600" in rule_line
     lottery_line = next(line for line in text.splitlines() if line.startswith("lottery minus"))
-    assert "coverage 0.9375" in lottery_line
+    assert "coverage 0.9325" in lottery_line
     # "the forest's in-sample score was too high": in every draw.
     forest_line = next(line for line in text.splitlines() if "forest:" in line)
     assert "share above zero 1.0000" in forest_line
