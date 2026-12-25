@@ -100,8 +100,9 @@ EDGE: Mapping[str, ClusterDesign] = {
     "j110": ClusterDesign("whole", 110, 20, ("fixed", 41)),
 }
 #: The clusters of ``j68`` with 21 columns.  It also differs in the constant propensity and in
-#: drawing once.  Neither is the cause of its low SE ratio: with 3 columns the same clusters read
-#: .96 to .98 under both, in 1,500 to 4,500 draws of the design review.
+#: drawing once.  Neither is the cause of its low SE ratio: with 3 columns and the constant
+#: propensity the same clusters read .96 without redraws and .98 with them, in 1,500 and 4,500
+#: draws of the design review.
 WIDE: Mapping[str, ClusterDesign] = {
     "j68_wide": ClusterDesign(
         "by_row", 68, 20, ("beta", 0.25, 0.25), covariates=20, mechanism="prior"

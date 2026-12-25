@@ -235,7 +235,11 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def design_verdicts(summary: pd.DataFrame) -> dict[str, bool]:
-    """Whether every gated cell of each design passed, as ``studied_clusters`` reads it."""
+    """Whether every gated cell of each design passed, as ``studied_clusters`` reads it.
+
+    ``summary`` is the published ``properties.csv``, whose verdicts already count lost replicates.
+    The output of :func:`summarize_properties` does not.
+    """
     passed = {
         (str(row["property"]), str(row["cell"])): bool(row["passed"])
         for _, row in summary.iterrows()

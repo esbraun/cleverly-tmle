@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -411,6 +412,14 @@ class TestTheVerdicts:
     def test_a_declared_rule_reads_every_gated_family(self) -> None:
         for family in ("interval_calibration", "narrow_past_limit"):
             assert property_failures.rule_for(family, properties) in properties.PROPERTY_RULES
+
+    def test_the_failure_rule_reads_the_ceiling(self) -> None:
+        (clause,) = property_failures.rule_for("narrow_past_limit", properties).clauses
+        for high, held in ((0.94, True), (0.96, False)):
+            row = pd.Series(
+                {"cell": "j68_wide", "se_ratio_ci_lower": 0.7, "se_ratio_ci_upper": high}
+            )
+            assert clause.read(SimpleNamespace(), row).passed is held
 
     def test_the_shrunken_control_moves_only_the_standard_error(self) -> None:
         key = ("j50", 1, 8)
