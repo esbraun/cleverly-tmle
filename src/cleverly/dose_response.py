@@ -44,8 +44,10 @@ from typing import Final, Literal
 import numpy as np
 from scipy.special import expit, logit
 
-from ._typing import FloatArray
+from ._typing import FloatArray, IntArray
 from .exceptions import DataError
+from .fluctuation._score import finite_root
+from .utils.bounds import OutcomeFloor, resolve_outcome_floor
 
 __all__ = [
     "DoseResponse",
@@ -581,32 +583,74 @@ def influence_curve(
     return np.asarray(row_weights * (residual - centre + integral - psi), dtype=float)
 
 
-#: The clip applied to a scaled regression before the logit of the logistic fluctuation.
+#: The largest margin a scaled regression keeps from 0 and 1 before the logit of the logistic
+#: fluctuation.
 BOUND: Final[float] = 1e-5
 
 
+def resolve_dose_floor(
+    y: FloatArray,
+    q_obs: FloatArray,
+    weights: FloatArray,
+    strata: IntArray | None = None,
+) -> OutcomeFloor:
+    """The interval the logistic fluctuation starts in, from the outcomes themselves.
+
+    A fixed margin of :data:`BOUND` is a share of the outcome's declared range.  It is not
+    small when the outcomes fill a small part of that range, so the margin follows them
+    (:func:`~cleverly.utils.bounds.resolve_outcome_floor`).  No dose has a mean of its own, so
+    all rows are one group, or one per stratum.
+
+    Parameters
+    ----------
+    y : ndarray
+        ``(n,)`` outcome on the scaled range.
+    q_obs : ndarray
+        ``(n,)`` initial regression at the observed dose, scaled.
+    weights : ndarray
+        ``(n,)`` observation weights.
+    strata : ndarray or None
+        ``(n,)`` stratum codes.
+
+    Returns
+    -------
+    OutcomeFloor
+        The interval, at most :data:`BOUND` from either end.
+    """
+    groups = (
+        [np.ones(y.size, dtype=bool)]
+        if strata is None
+        else [strata == s for s in np.unique(strata)]
+    )
+    return resolve_outcome_floor("auto", y, q_obs, weights, groups=groups, cap=BOUND)
+
+
 def starting_regression(
-    q: FloatArray, fluctuation: Literal["logistic", "linear"], bound: float = BOUND
+    q: FloatArray, fluctuation: Literal["logistic", "linear"], floor: OutcomeFloor
 ) -> FloatArray:
-    """The regression the fluctuation starts from, clipped to ``[bound, 1 - bound]`` if logistic.
+    """The regression the fluctuation starts from, clipped into ``floor`` if logistic.
 
     The influence curve takes its residual here, so the residual and the score start at the same
     regression.
     """
-    return _fluctuate(q, np.zeros_like(q), 0.0, fluctuation, bound)
+    return _fluctuate(q, np.zeros_like(q), 0.0, fluctuation, floor)
 
 
 def _fluctuate(
-    q: FloatArray, h: FloatArray, epsilon: float, kind: Literal["logistic", "linear"], bound: float
+    q: FloatArray,
+    h: FloatArray,
+    epsilon: float,
+    kind: Literal["logistic", "linear"],
+    floor: OutcomeFloor,
 ) -> FloatArray:
     if kind == "linear":
         return np.asarray(q + epsilon * h, dtype=float)
-    return _fluctuate_from_logit(_clipped_logit(q, bound), h, epsilon)
+    return _fluctuate_from_logit(_clipped_logit(q, floor), h, epsilon)
 
 
-def _clipped_logit(q: FloatArray, bound: float) -> FloatArray:
-    """``logit(clip(q, bound, 1 - bound))``: the logistic fluctuation's offset."""
-    return np.asarray(logit(np.clip(q, bound, 1.0 - bound)), dtype=float)
+def _clipped_logit(q: FloatArray, floor: OutcomeFloor) -> FloatArray:
+    """The logit of ``q`` clipped into ``floor``: the logistic fluctuation's offset."""
+    return np.asarray(logit(np.clip(q, floor.lower, floor.upper)), dtype=float)
 
 
 def _fluctuate_from_logit(offset: FloatArray, h: FloatArray, epsilon: float) -> FloatArray:
@@ -689,8 +733,8 @@ def target_pair(
     pair_weights: FloatArray,
     row_weights: FloatArray,
     *,
+    floor: OutcomeFloor,
     fluctuation: Literal["logistic", "linear"] = "logistic",
-    bound: float = BOUND,
     tol: float = 1e-10,
     max_iter: int = 100,
 ) -> PairTarget:
@@ -726,10 +770,11 @@ def target_pair(
         ``(K,)`` the pair's row of :attr:`QuadratureRule.weights`.
     row_weights : ndarray
         ``(n,)`` observation weights.
+    floor : OutcomeFloor
+        The interval a scaled regression is clipped into before the logit
+        (:func:`resolve_dose_floor`).
     fluctuation : {"logistic", "linear"}
         The submodel.
-    bound : float
-        The clip applied to a scaled regression before the logit.
     tol : float
         Tolerance on the mean weighted score.
     max_iter : int
@@ -749,15 +794,15 @@ def target_pair(
         h_obs,
         w_obs,
         omega,
+        floor=floor,
         fluctuation=fluctuation,
-        bound=bound,
         tol=tol,
         max_iter=max_iter,
     )
-    targeted_nodes = _fluctuate(q_nodes, w_nodes, epsilon, fluctuation, bound)
+    targeted_nodes = _fluctuate(q_nodes, w_nodes, epsilon, fluctuation, floor)
     integral = plug_in(targeted_nodes, pair_weights, omega)
     psi = float(np.mean(omega * integral))
-    initial = starting_regression(q_obs, fluctuation, bound)
+    initial = starting_regression(q_obs, fluctuation, floor)
     curve = influence_curve(y, initial, h_obs, integral, psi, omega)
     return PairTarget(psi, curve, float(epsilon), score, converged)
 
@@ -769,8 +814,8 @@ def solve_fluctuation(
     w_obs: FloatArray,
     omega: FloatArray,
     *,
+    floor: OutcomeFloor,
     fluctuation: Literal["logistic", "linear"] = "logistic",
-    bound: float = BOUND,
     tol: float = 1e-10,
     max_iter: int = 100,
 ) -> tuple[float, float, bool]:
@@ -794,10 +839,11 @@ def solve_fluctuation(
         ``(n,)`` the pair's weight at the observed dose, the covariate.
     omega : ndarray
         ``(n,)`` observation weights normalised to mean one.
+    floor : OutcomeFloor
+        The interval a scaled regression is clipped into before the logit
+        (:func:`resolve_dose_floor`).
     fluctuation : {"logistic", "linear"}
         The submodel.
-    bound : float
-        The clip applied to a scaled regression before the logit.
     tol : float
         Tolerance on the mean weighted score.
     max_iter : int
@@ -810,7 +856,7 @@ def solve_fluctuation(
     """
     epsilon = 0.0
     converged = False
-    initial = h_obs * (y - _fluctuate(q_obs, w_obs, 0.0, fluctuation, bound))
+    initial = h_obs * (y - _fluctuate(q_obs, w_obs, 0.0, fluctuation, floor))
     score = float(np.mean(omega * initial))
     # The score need only be small next to its own standard error; an absolute tolerance
     # alone can sit below float precision when the clever covariate is large (a small h).
@@ -819,12 +865,12 @@ def solve_fluctuation(
     if fluctuation == "linear":
         denominator = float(np.mean(omega * product))
         epsilon = score / denominator if denominator > 0.0 else 0.0
-        fitted = _fluctuate(q_obs, w_obs, epsilon, fluctuation, bound)
+        fitted = _fluctuate(q_obs, w_obs, epsilon, fluctuation, floor)
         score = float(np.mean(omega * h_obs * (y - fitted)))
         converged = denominator > 0.0
     else:
         for _ in range(max_iter):
-            fitted = _fluctuate(q_obs, w_obs, epsilon, fluctuation, bound)
+            fitted = _fluctuate(q_obs, w_obs, epsilon, fluctuation, floor)
             score = float(np.mean(omega * h_obs * (y - fitted)))
             if abs(score) <= tol:
                 converged = True
@@ -835,16 +881,27 @@ def solve_fluctuation(
             step = score / information
             # Halve the step until the absolute score falls, so a far start cannot overshoot.
             for _half in range(40):
-                trial = _fluctuate(q_obs, w_obs, epsilon + step, fluctuation, bound)
+                trial = _fluctuate(q_obs, w_obs, epsilon + step, fluctuation, floor)
                 trial_score = float(np.mean(omega * h_obs * (y - trial)))
                 if abs(trial_score) < abs(score):
                     break
                 step *= 0.5
             epsilon += step
         else:
-            fitted = _fluctuate(q_obs, w_obs, epsilon, fluctuation, bound)
+            fitted = _fluctuate(q_obs, w_obs, epsilon, fluctuation, floor)
             score = float(np.mean(omega * h_obs * (y - fitted)))
             converged = abs(score) <= tol
+        if converged:
+            # The logits carry no clip, so a cell without events can end at a small score.
+            carrying = w_obs != 0.0
+            fitting = np.divide(omega * h_obs, w_obs, out=np.zeros_like(omega), where=carrying)
+            converged = finite_root(
+                w_obs[:, None],
+                y,
+                fitting,
+                _fluctuate(q_obs, w_obs, 0.0, fluctuation, floor),
+                _fluctuate(q_obs, w_obs, epsilon, fluctuation, floor),
+            )
     return float(epsilon), score, converged
 
 

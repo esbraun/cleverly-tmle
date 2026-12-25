@@ -62,7 +62,7 @@ from ..fluctuation._stacked import solve_stacked
 from ..fluctuation.iterative import Fluctuation
 from ..learners.crossfit import Folds
 from ..learners.super_learner import SuperLearnerDiagnostics
-from ..utils.bounds import bound
+from ..utils.bounds import OutcomeFloor, bound
 from ..utils.parallel import map_parallel
 from .data import LongitudinalData
 from .sequential import _retains_every_eligible_unit, _retention_factor
@@ -80,6 +80,9 @@ __all__ = [
 #: The margin of the stage-B scale: the range is padded by ``10 * DELTA`` of its width on
 #: each side, and a scaled initial value is clipped into ``[DELTA, 1 - DELTA]``.
 DELTA = 1e-3
+
+#: The upper edge of the interval that each step of the stage-B targeting clips into.
+SHRINK = 0.9995
 
 #: The value held at a row a node never reads.
 _FILLER = 0.5
@@ -483,7 +486,7 @@ def target_prefix(
     *,
     components: Sequence[str],
     learner: Learner,
-    alpha: float,
+    alpha: float | str,
     max_iter: int,
     tol: float,
     n_jobs: int = 1,
@@ -513,8 +516,10 @@ def target_prefix(
         The name of each component.
     learner : Learner
         The resolved regression learner (``pseudo_learner``).
-    alpha : float
-        The probability shrink before each fluctuation's logit.
+    alpha : float or "auto"
+        The probability shrink before and after each step.  The stage keeps the fixed margin
+        :data:`SHRINK` under ``"auto"``: its scale is padded from the data, so the margin is
+        already small against the target's own range.
     max_iter : int
         The targeting iterations of each node.
     tol : float
@@ -619,7 +624,7 @@ def target_prefix(
                 loss,
                 observed,
                 tuple(f"epsilon[{components[j]}, s={node}]" for j in active),
-                alpha=alpha,
+                floor=OutcomeFloor.fixed(SHRINK if alpha == "auto" else float(alpha)),
                 max_iter=max_iter,
                 tol=tol,
             )

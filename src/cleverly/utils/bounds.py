@@ -152,6 +152,14 @@ class OutcomeFloor:
         return cls(1.0 - alpha, float(alpha), every_step=True)
 
     @property
+    def logits(self) -> tuple[float, float]:
+        """The interval on the logit scale, which is exactly symmetric when the pair is."""
+        high = float(np.log(self.upper / (1.0 - self.upper)))
+        if self.lower == 1.0 - self.upper:
+            return -high, high
+        return float(np.log(self.lower / (1.0 - self.lower))), high
+
+    @property
     def clips_start(self) -> bool:
         """Whether a solve clips the predictions it starts from."""
         return self.clip_start or self.every_step
@@ -177,19 +185,19 @@ class OutcomeFloor:
 
 
 def combined_floor(floors: Sequence[OutcomeFloor], sizes: Sequence[int]) -> OutcomeFloor:
-    """One record of several solves: the widest interval, the fewest events, any warning.
+    """One floor for several sets of rows: the widest interval, the fewest events, any warning.
 
     Parameters
     ----------
     floors : sequence of OutcomeFloor
-        The floor of each solve.
+        The floor of each set.
     sizes : sequence of int
-        The rows of each solve, which weight the share moved.
+        The rows of each set, which weight the share moved.
 
     Returns
     -------
     OutcomeFloor
-        A summary for the diagnostics and the support label.  No solve used it.
+        The floor of one solve over all the sets, or the record of one solve per set.
     """
     known = [floor.events for floor in floors if np.isfinite(floor.events)]
     return replace(
@@ -303,12 +311,123 @@ def _floor_rate(
     y: FloatArray, w: FloatArray, counts: FloatArray, mass: float, spread: float
 ) -> tuple[float, float]:
     """``r(y)`` and the effective number of events of one group; a group without any is skipped."""
-    square = float(np.sum(counts * (w * y) ** 2))
+    return _rate_of(
+        float(np.sum(counts * w * y)), float(np.sum(counts * (w * y) ** 2)), spread, mass
+    )
+
+
+def _rate_of(total: float, square: float, spread: float, mass: float) -> tuple[float, float]:
+    """``r(y)`` and the effective number of events, from the sums of one group."""
     if not square > 0.0:
         return float("inf"), 0.0
-    events = float(np.sum(counts * w * y)) ** 2 / square
+    events = total**2 / square
     rate = float(np.sqrt(min(square, spread))) / (mass * max(1.0, np.log(max(events, 1.0))))
     return rate, events
+
+
+def resolve_hazard_floors(
+    spec: float | str,
+    events: FloatArray,
+    initial: FloatArray,
+    groups: Sequence[FloatArray],
+    ends: Sequence[int],
+    *,
+    cap: float = OUTCOME_FLOOR_CAP,
+) -> tuple[OutcomeFloor, ...]:
+    r"""The interval of a hazard walk at each reported horizon.
+
+    The rows of a group are its person-visits up to the horizon.  The floor is the smallest
+    :math:`r(y)` of :func:`resolve_outcome_floor` over the groups and causes.  The ceiling
+    leaves the residual term out: a rare hazard has small residuals, so that term would raise
+    the ceiling in almost every fit.  The walks clip after every step, so ``every_step`` is
+    true.
+
+    Parameters
+    ----------
+    spec : float or "auto"
+        The ``submodel_alpha`` of the fit.
+    events : ndarray of shape (n, T, J)
+        The event of each cause at each person-visit, a fraction where the outcome is one.
+    initial : ndarray of shape (n, T, J)
+        The initial hazards at the observed treatment, before any clip.
+    groups : sequence of ndarray of shape (n, T)
+        The weight of each person-visit in each group, zero off the risk set.  It never
+        holds an inverse probability.
+    ends : sequence of int
+        The last visit of each horizon, counted from one.
+    cap : float
+        The largest floor.
+
+    Returns
+    -------
+    tuple of OutcomeFloor
+        One interval per horizon.
+    """
+    y = np.asarray(events, dtype=float)
+    q = np.asarray(initial, dtype=float)
+    n_causes = y.shape[2]
+    last = np.asarray([int(end) - 1 for end in ends], dtype=int)
+    fixed = None if spec == "auto" else OutcomeFloor.fixed(float(spec))
+    lower = np.full(last.size, cap)
+    upper = np.full(last.size, cap)
+    smallest = np.full(last.size, np.inf)
+    few = np.zeros(last.size, dtype=bool)
+    counted = np.zeros(y.shape[:2], dtype=bool)
+
+    def through(values: FloatArray) -> FloatArray:
+        """The running sum over the visits, read at each horizon."""
+        return np.asarray(np.cumsum(values.sum(axis=0))[last], dtype=float)
+
+    for group in groups:
+        v = np.asarray(group, dtype=float)
+        scored = v > 0.0
+        counted |= scored
+        mass = through(np.where(scored, v, 0.0))
+        for j in range(n_causes):
+            yy = np.where(scored, y[..., j], 0.0)
+            non = np.where(scored, 1.0 - y[..., j], 0.0)
+            residual = np.where(scored, y[..., j] - q[..., j], 0.0)
+            binary = bool(np.all((yy == 0.0) | (yy == 1.0)))
+            size = residual**2 if binary else np.abs(residual)
+            total, square = through(v * yy), through((v * yy) ** 2)
+            others, others_square = through(v * non), through((v * non) ** 2)
+            spread = through((v * residual) ** 2)
+            carried = through(v * size)
+            below = np.cumsum((scored & (q[..., j] < cap)).any(axis=0))[last] > 0
+            above = np.cumsum((scored & (q[..., j] > 1.0 - cap)).any(axis=0))[last] > 0
+            for h in range(last.size):
+                if not mass[h] > 0.0:
+                    continue
+                low, e_low = _rate_of(total[h], square[h], spread[h], mass[h])
+                high, e_high = _rate_of(others[h], others_square[h], np.inf, mass[h])
+                lower[h], upper[h] = min(lower[h], low), min(upper[h], high)
+                smallest[h] = min(smallest[h], e_low or np.inf, e_high or np.inf)
+                held = carried[h] ** 2 / spread[h] if spread[h] > 0.0 else 0.0
+                few[h] |= (
+                    (below[h] and e_low < FEW_EVENTS)
+                    or (above[h] and e_high < FEW_EVENTS)
+                    or ((below[h] or above[h]) and held < FEW_EVENTS)
+                )
+    out = []
+    for h, end in enumerate(last.tolist()):
+        pair = (
+            (max(float(lower[h]), LOGIT_GUARD), 1.0 - max(float(upper[h]), LOGIT_GUARD))
+            if fixed is None
+            else (fixed.lower, fixed.upper)
+        )
+        visits = counted[:, : end + 1]
+        outside = visits & ((q < pair[0]) | (q > pair[1])).any(axis=2)[:, : end + 1]
+        n_visits = int(np.count_nonzero(visits))
+        out.append(
+            OutcomeFloor(
+                *pair,
+                every_step=True,
+                events=float(smallest[h]) if np.isfinite(smallest[h]) else float("nan"),
+                moved=int(np.count_nonzero(outside)) / n_visits if n_visits else 0.0,
+                few_events=bool(few[h]),
+            )
+        )
+    return tuple(out)
 
 
 def _effective_residuals(

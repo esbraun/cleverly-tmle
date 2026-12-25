@@ -38,7 +38,6 @@ from .._typing import FloatArray, IntArray, Learner
 from .._warnings import FitWarning, records_fit, warn
 from ..data import CausalData
 from ..dose_response import (
-    BOUND,
     DEFAULT_SUPPORT_FLOOR,
     DoseResponse,
     QuadratureRule,
@@ -51,6 +50,7 @@ from ..dose_response import (
     inverse_density,
     node_kish,
     pair_name,
+    resolve_dose_floor,
     solve_fluctuation,
     starting_regression,
     support_from,
@@ -83,7 +83,7 @@ from ..learners.density import (
 from ..learners.kept import FittedLearners
 from ..provenance import record
 from ..utils import memory
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeFloor, OutcomeScaler
 from ..utils.frames import frame_from_dict
 from ..utils.memory import check_max_memory_bytes
 from ..utils.text import distinct_texts
@@ -245,6 +245,7 @@ def _node_pass(
     codes: IntArray,
     n_strata: int,
     *,
+    floor: OutcomeFloor,
     fluctuation: Literal["logistic", "linear"],
     observe: bool,
 ) -> _NodeReading:
@@ -281,7 +282,7 @@ def _node_pass(
                 np.minimum(minimum[s], g_block[chosen].min(axis=0), out=minimum[s])
         inverse_block = inverse_density(g_block)
         # Every solved cell fluctuates the same initial values: one clipped logit per tile.
-        log_odds = _clipped_logit(q_block, BOUND) if fluctuation == "logistic" else None
+        log_odds = _clipped_logit(q_block, floor) if fluctuation == "logistic" else None
         # Pair by pair: the shift at a node is epsilon w(a_k), the same for every row.
         for pair, members in by_pair.items():
             weights = rule.weights[pair]
@@ -295,7 +296,7 @@ def _node_pass(
                 if i not in integral:
                     continue
                 targeted = (
-                    _fluctuate(q_block, node_weight, cells[i].epsilon, fluctuation, BOUND)
+                    _fluctuate(q_block, node_weight, cells[i].epsilon, fluctuation, floor)
                     if log_odds is None
                     else _fluctuate_from_logit(log_odds, node_weight, cells[i].epsilon)
                 )
@@ -2143,7 +2144,8 @@ class DoseResponseTMLE:
         scaler = nuisance.scaler
         y = scaler.scale(data.outcome)
         q_obs = np.asarray(nuisance.outcome.observed, dtype=float)
-        q_start = starting_regression(q_obs, self.fluctuation)
+        floor = resolve_dose_floor(y, q_obs, np.asarray(data.weights, dtype=float), data.strata)
+        q_start = starting_regression(q_obs, self.fluctuation, floor)
         g_obs = density.density_at(data.treatment)
         if data.strata is None:
             labels: list[str | None] = [None]
@@ -2165,7 +2167,13 @@ class DoseResponseTMLE:
                 continue
             score_weight, cell.capped = cap_score_weight(rows.h_obs, rows.omega)
             cell.epsilon, cell.score, cell.converged = solve_fluctuation(
-                y, q_obs, score_weight, rows.weight_obs, rows.omega, fluctuation=self.fluctuation
+                y,
+                q_obs,
+                score_weight,
+                rows.weight_obs,
+                rows.omega,
+                floor=floor,
+                fluctuation=self.fluctuation,
             )
             del rows
         observing = _untargeted_observer is not None
@@ -2179,6 +2187,7 @@ class DoseResponseTMLE:
                 cells,
                 codes,
                 len(labels),
+                floor=floor,
                 fluctuation=self.fluctuation,
                 observe=observing,
             )

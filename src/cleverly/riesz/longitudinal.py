@@ -78,12 +78,13 @@ from ..longitudinal.sequential import (
     _finish_regimen_fit,
     _targeted_step,
     constant_target,
+    node_floor,
     node_ratios,
     pooled_node_inputs,
     seed_carried,
     untargeted_fold_recursions,
 )
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeFloor, OutcomeScaler
 from . import _memory as riesz_memory
 from ._moments import CACHE_BYTES, cache_limit, cache_threshold
 from ._refusals import R_L1, dictionary_size_refusal
@@ -524,7 +525,7 @@ def _target_node(
     stage: StageName,
     form: Literal["covariate", "weighted"],
     kind: Literal["logistic", "linear"],
-    alpha: float,
+    floor: OutcomeFloor,
     max_iter: int,
     tol: float,
 ) -> tuple[Submodel, Fluctuation]:
@@ -547,7 +548,7 @@ def _target_node(
         members=(member,),
         stage=stage,
         kind=kind,
-        alpha=alpha,
+        floor=floor,
     )
     fluctuation = solve_stage(
         node.pseudo_outcome,
@@ -557,7 +558,7 @@ def _target_node(
         node.fitted_on,
         form=form,
         kind=kind,
-        alpha=alpha,
+        floor=floor,
         max_iter=max_iter,
         tol=tol,
     )
@@ -579,7 +580,7 @@ def fit_regimen_riesz(
     strategy: Representer,
     form: Literal["covariate", "weighted"],
     kind: Literal["logistic", "linear"],
-    alpha: float,
+    alpha: float | str,
     max_iter: int,
     tol: float,
     n_jobs: int,
@@ -613,8 +614,8 @@ def fit_regimen_riesz(
         The fluctuation submodel.
     kind : {"logistic", "linear"}
         The fluctuation's link.
-    alpha : float
-        The clip of the logistic submodel.
+    alpha : float or "auto"
+        The ``submodel_alpha`` of the fit.
     max_iter : int
         The most Newton steps of a node.
     tol : float
@@ -663,6 +664,7 @@ def fit_regimen_riesz(
         )
         observed = np.asarray(representer.omega_observed(j), dtype=float)
         plugin = np.asarray(representer.omega_plugin(j), dtype=float)[:, 0]
+        floor = node_floor(alpha, node, weights, plan.drawn_probability(data))
         _, fluctuation = _target_node(
             node,
             observed,
@@ -672,7 +674,7 @@ def fit_regimen_riesz(
             stage=stage,
             form=form,
             kind=kind,
-            alpha=alpha,
+            floor=floor,
             max_iter=max_iter,
             tol=tol,
         )
@@ -698,7 +700,7 @@ def fit_regimen_riesz(
                 folds=fold_ids,
                 strategy="direct" if direct else "analytic",
                 weights=weights,
-                clip=alpha,
+                floor=floor,
                 direct=direct.get(time),
             )
         )
@@ -734,7 +736,7 @@ def _record(
     folds: IntArray,
     strategy: Literal["analytic", "direct"],
     weights: FloatArray,
-    clip: float,
+    floor: OutcomeFloor,
     direct: DirectRepresenter | None,
 ) -> RieszStageFit:
     """The record of one node: its rows, its representer and its targeted arrays."""
@@ -749,7 +751,7 @@ def _record(
         score=float(np.mean(w * np.where(residual_rows, observed, 0.0) * residual)),
         tails=tails(observed, residual_rows, w),
         clipping=clipping(
-            targeted_observed, targeted_plugin, node.pseudo_outcome, residual_rows, clip
+            targeted_observed, targeted_plugin, node.pseudo_outcome, residual_rows, floor
         ),
         direct=None if direct is None else direct_diagnostics(direct, 1.0, w),
     )

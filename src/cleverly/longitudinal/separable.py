@@ -62,7 +62,7 @@ the state; the exact fluctuation fit of the iterative TMLE is damped by its own 
 does not.  Nearly collinear targets leave the iterative TMLE with a residual that only the full
 Jacobian's small directions solve.  Where scores have more than one root, the reported one
 depends on this path.  When the rows of a cell hold no event of a factor, the score of that
-cell is solved only at a hazard of zero, outside the bound set by ``alpha``: the fit then stops
+cell is solved only at a hazard of zero, outside the walk's interval: the fit then stops
 with ``failure="cell_separated"``, as separation stops a logistic fit.
 """
 
@@ -81,9 +81,10 @@ from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, ConvergenceWarning, DataError, RefusalReason
 from ..fluctuation._score import relative_score
 from ..fluctuation.iterative import TargetingFailure
+from ..utils.bounds import OutcomeFloor, combined_floor, resolve_hazard_floors
 from ._fit_cache import frozen
 from .data import LongitudinalData
-from .hazard import SIGMA_FLOOR, HazardFit, event_indicators, is_multinode
+from .hazard import SIGMA_FLOOR, HazardFit, event_indicators, is_multinode, loss_limit
 from .regimen import Plan, Regimen, Separable
 from .sequential import RegimenFit
 
@@ -643,8 +644,8 @@ class SeparableInputs:
         ``g_bounds``.
     weights : FloatArray
         ``(n,)`` observation weights, mean one.
-    alpha : float
-        The probability bound of each factor.
+    floor : OutcomeFloor
+        The interval that each factor is clipped into after every step.
     """
 
     at_risk: BoolArray
@@ -653,7 +654,7 @@ class SeparableInputs:
     observed: IntArray
     inverse: FloatArray
     weights: FloatArray
-    alpha: float
+    floor: OutcomeFloor
 
     @property
     def n(self) -> int:
@@ -663,8 +664,7 @@ class SeparableInputs:
     @property
     def bounds(self) -> tuple[float, float]:
         """The clip interval of every factor logit."""
-        upper = float(np.log(self.alpha / (1.0 - self.alpha)))
-        return -upper, upper
+        return self.floor.logits
 
     @property
     def rows(self) -> IntArray:
@@ -680,7 +680,7 @@ class SeparableInputs:
             observed=self.observed[rows],
             inverse=self.inverse[rows],
             weights=self.weights[rows],
-            alpha=self.alpha,
+            floor=self.floor,
         )
 
     def rows_d(self) -> BoolArray:
@@ -1175,7 +1175,9 @@ def walk_separable(
     The direction is :math:`\\Sigma^{-1} s / \\lVert s \\rVert_\\Sigma` with :math:`s` the
     ``2M`` factor scores and the fixed :math:`\\Sigma = \\operatorname{diag}(P_n D_f^2)` of
     each factor's part of the initial influence curve.  A step is accepted only when the
-    :math:`\\Sigma`-norm of the score does not rise; otherwise it is halved.
+    :math:`\\Sigma`-norm of the score does not rise; otherwise it is halved.  Only a state whose
+    loss is at or below that of the start can be reported
+    (:func:`~cleverly.longitudinal.hazard.loss_limit`).
 
     Parameters
     ----------
@@ -1202,6 +1204,8 @@ def walk_separable(
     """
     bounds = inputs.bounds
     state = initial
+    # The start without its cached arrays: the reported state when the walk ends uphill.
+    origin = SeparableState(initial.beta_d, initial.beta_y)
     del initial
     # One pass gives the initial levels, Sigma and scores: influence and scores read the same
     # terms, scales and plug-ins.
@@ -1219,6 +1223,8 @@ def walk_separable(
     trace = [relative_score(score, scale)]
     norms = [norm]
     losses = [_summed_loss(losses_buffer)]
+    limit = loss_limit(losses[0])
+    begin = (trace[0], origin, score, scale, norm)
     dx = float(step_size)
     steps = 0
     while trace[-1] > tol and steps < max_steps and norm > 0.0:
@@ -1245,8 +1251,10 @@ def walk_separable(
     # score can lead to the root; each keeps the best state and stops after a few steps
     # without a new best.  The record describes the reported (best) state, so the steps of an
     # abandoned tail are dropped.
-    best = (trace[-1], state, score, scale, norm)
-    best_steps = spent = steps
+    # A state whose loss is above that of the start heads for another root of the same scores,
+    # so it is never the best state.
+    best = (trace[-1], state, score, scale, norm) if losses[-1] <= limit else begin
+    best_steps, spent = (steps if losses[-1] <= limit else 0), steps
     phase: Literal["walk", "iterative", "jacobian"] = "walk"
     fallback = False
     fallbacks: tuple[tuple[Literal["iterative", "jacobian"], Any, int], ...] = (
@@ -1275,7 +1283,7 @@ def walk_separable(
             trace.append(relative_score(score, scale))
             norms.append(norm)
             losses.append(_summed_loss(losses_buffer))
-            if trace[-1] < best[0]:
+            if trace[-1] < best[0] and losses[-1] <= limit:
                 best, best_steps, phase = (trace[-1], state, score, scale, norm), steps, name
             if trace[-1] < _PROGRESS * mark:
                 mark, since = trace[-1], 0
@@ -1300,7 +1308,7 @@ def walk_separable(
         advice = {
             "cell_separated": (
                 "A hazard the targets move can solve its score only at zero or one, as when "
-                "one fold's cell holds no event of a cause; the bound set by alpha stops it"
+                "one fold's cell holds no event of a cause; the clip of the walk stops it"
             ),
             "newton_stalled": (
                 "The iterative TMLE and the Newton steps stopped short of the root; check "
@@ -1336,6 +1344,7 @@ def walk_separable(
         failure=failure,
         tol=tol,
         phase=phase,
+        outcome_floor=inputs.floor,
     )
 
 
@@ -1364,6 +1373,46 @@ def _held_cells(
     return empty_d, full_d, empty_y, full_y
 
 
+def _factor_floor(
+    alpha: float | str,
+    hazards: FloatArray,
+    events: FloatArray,
+    visits: FloatArray,
+    observed: IntArray,
+    first: int,
+    levels: Sequence[tuple[int, int]],
+    horizons: Sequence[int],
+) -> OutcomeFloor:
+    """The one interval of a separable walk: the widest over factors, levels and horizons.
+
+    The groups of a factor are the person-visits of its risk set at each treatment level that
+    a regimen reads there, up to each horizon.  The second factor's risk set leaves out the
+    visits at which the first cause occurred.
+    """
+    rows = np.arange(visits.shape[0])
+    at = np.asarray(hazards, dtype=float)[rows, :, observed]
+    lam_d = at[:, :, first]
+    free = visits * (events[:, :, first] == 0.0)
+    factors = (
+        (events[:, :, first], lam_d, visits, {a_d for a_d, _ in levels}),
+        (
+            events[:, :, 1 - first],
+            _per(at[:, :, 1 - first], 1.0 - lam_d),
+            free,
+            {a for _, a in levels},
+        ),
+    )
+    floors: list[OutcomeFloor] = []
+    sizes: list[int] = []
+    for outcome, initial, risk, used in factors:
+        groups = [risk * (observed == level)[:, None] for level in sorted(used)]
+        floors.extend(
+            resolve_hazard_floors(alpha, outcome[:, :, None], initial[:, :, None], groups, horizons)
+        )
+        sizes.extend(int(np.count_nonzero(risk[:, :t])) for t in horizons)
+    return combined_floor(floors, sizes)
+
+
 def target_separable(
     data: LongitudinalData,
     plans: Sequence[Plan],
@@ -1373,7 +1422,7 @@ def target_separable(
     observed_cumulative: tuple[FloatArray, FloatArray],
     *,
     horizons: Sequence[int],
-    alpha: float,
+    alpha: float | str,
     tol: float,
     step_size: float,
 ) -> dict[tuple[str, str | None, int], RegimenFit]:
@@ -1398,7 +1447,7 @@ def target_separable(
         The unbounded and bounded ``(n, T)`` :math:`g G_k` at each unit's observed level.
     horizons : sequence of int
         The reported horizons, counted from one.
-    alpha : float
+    alpha : float or "auto"
         The probability bound of each factor.
     tol : float
         Relative-score tolerance.
@@ -1424,6 +1473,11 @@ def target_separable(
     inverse = np.stack([1.0 / np.asarray(c, dtype=float) for c in cumulative], axis=2)
     observed = np.asarray(np.nan_to_num(data.node_codes(1), nan=0.0), dtype=np.int64)
     weights = np.asarray(data.weights, dtype=float)
+    regimens: list[tuple[str, tuple[int, int], Any]] = [
+        (plan.label, (int(plan.values[0, 0]),) * 2, plan) for plan in plans
+    ]
+    regimens += [(sep.label, sep.levels, sep) for sep in separables]
+    horizons = tuple(horizons)
     inputs = SeparableInputs(
         at_risk=at_risk,
         event_d=events[:, :, first],
@@ -1431,14 +1485,18 @@ def target_separable(
         observed=observed,
         inverse=inverse,
         weights=weights,
-        alpha=alpha,
+        floor=_factor_floor(
+            alpha,
+            hazards,
+            events,
+            np.where(at_risk, weights[:, None], 0.0),
+            observed,
+            first,
+            [levels for _, levels, _ in regimens],
+            horizons,
+        ),
     )
     held = _held_cells(data, at_risk, inputs.event_d, inputs.event_y, inverse.shape[2])
-    regimens: list[tuple[str, tuple[int, int], Any]] = [
-        (plan.label, (int(plan.values[0, 0]),) * 2, plan) for plan in plans
-    ]
-    regimens += [(sep.label, sep.levels, sep) for sep in separables]
-    horizons = tuple(horizons)
     last = max(horizons)
     full_d, full_y = held[1], held[3]
     targets: list[SeparableTarget] = []

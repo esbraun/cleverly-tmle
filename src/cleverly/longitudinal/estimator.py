@@ -1838,7 +1838,8 @@ class _HazardReplay:
     levels: tuple[Plan, ...]
     algorithm: HazardAlgorithm
     step_size: float
-    alpha: float
+    #: The ``alpha`` of the fit, a number or ``"auto"``, resolved again at each replay.
+    alpha: float | str
     max_iter: int
     tol: float
     #: The separable interventions of the fit, empty on a fit without one.
@@ -1853,8 +1854,8 @@ class _LongitudinalReplayRecipe:
     outcome_learner: Learner | None
     pseudo_learner: Learner | None
     #: The targeting settings of a TMLE fit.  ``None`` on an SDR fit, which fits no
-    #: fluctuation.
-    alpha: float | None
+    #: fluctuation.  ``alpha`` is a number or ``"auto"``, which a replay resolves again.
+    alpha: float | str | None
     max_iter: int | None
     tol: float | None
     n_jobs: int
@@ -1970,7 +1971,7 @@ def _replay_recipe(
     outcome_learner: Learner,
     pseudo_learner: Learner,
     *,
-    alpha: float | None,
+    alpha: float | str | None,
     max_iter: int | None,
     tol: float | None,
     n_jobs: int,
@@ -4406,7 +4407,7 @@ def _run_recursion(
     folds: Folds,
     scaler: OutcomeScaler,
     g_bounds: tuple[float, float],
-    alpha: float | None,
+    alpha: float | str | None,
     max_iter: int | None,
     tol: float | None,
     n_jobs: int,
@@ -4657,7 +4658,7 @@ def _run_hazard(
     *,
     horizons: Sequence[int],
     g_bounds: tuple[float, float],
-    alpha: float,
+    alpha: float | str,
     algorithm: HazardAlgorithm,
     max_iter: int,
     tol: float,
@@ -4692,7 +4693,7 @@ def _run_hazard(
         The reported horizons.
     g_bounds : tuple of float
         Truncation applied to each cumulative mechanism probability.
-    alpha : float
+    alpha : float or "auto"
         The probability bound of every hazard.
     algorithm : {"per_horizon", "one_step"}
         The targeting algorithm.
@@ -4827,6 +4828,7 @@ def _run_hazard(
                 cumulative,
                 node_ratio=node_ratios(data, plan, mechanism),
                 horizons=horizons,
+                alpha=alpha,
                 algorithm=algorithm,
                 max_iter=max_iter,
                 tol=tol,
@@ -7200,7 +7202,7 @@ class _SequentialEstimator:
             raise ValueError(
                 f"alpha_sig must lie in (0, 0.5); got {self.alpha_sig}. It is the "
                 "significance level of the reported intervals; alpha= is the "
-                "probability shrink applied before the logit, and defaults to 0.9995"
+                "probability bound of the targeting, and defaults to 'auto'"
             )
         check_band_draws(self.n_multiplier, self.alpha_sig, draws="n_multiplier", level="alpha_sig")
         self._validate_targeting()
@@ -10452,7 +10454,7 @@ class _SequentialEstimator:
                             outcome_learner,
                             pseudo_learner,
                             # Only LTMLE reaches the stack, and it carries ``alpha``.
-                            float(cast(Any, self).alpha),
+                            cast(Any, self).alpha,
                         )
                         if self.joint_initial == "stack"
                         else None
@@ -12566,7 +12568,7 @@ class LTMLE(_SequentialEstimator):
         learner_folds: int = 5,
         g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
-        alpha: float = 0.9995,
+        alpha: float | str = "auto",
         alpha_sig: float = 0.05,
         simultaneous: bool = True,
         n_multiplier: int = DEFAULT_N_REPLICATES,
@@ -12666,9 +12668,11 @@ class LTMLE(_SequentialEstimator):
 
     def _validate_targeting(self) -> None:
         """Refuse a shrink outside ``(0.5, 1)`` and an iteration limit below one."""
-        if not 0.5 < self.alpha < 1.0:
+        if self.alpha != "auto" and not (
+            isinstance(self.alpha, numbers.Real) and 0.5 < float(self.alpha) < 1.0
+        ):
             raise ValueError(
-                f"alpha must lie in (0.5, 1); got {self.alpha}. Predicted probabilities "
+                f"alpha must be 'auto' or lie in (0.5, 1); got {self.alpha!r}. Predicted probabilities "
                 "are bounded into [1 - alpha, alpha]; alpha_sig= is the significance "
                 "level, and defaults to 0.05"
             )

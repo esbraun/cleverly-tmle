@@ -2627,8 +2627,8 @@ class TMLE:
         ):
             raise MethodConfigurationError(
                 f"alpha must be 'auto' or lie in (0.5, 1); got {self.alpha!r}. It is "
-                "Targeting.submodel_alpha (the submodel_alpha= shortcut), which bounds predicted probabilities into "
-                "[1 - alpha, alpha].",
+                "Targeting.submodel_alpha (the submodel_alpha= shortcut), which bounds "
+                "predicted probabilities into [1 - alpha, alpha].",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
         if self.g_bounds is None or (isinstance(self.g_bounds, str) and self.g_bounds != "auto"):

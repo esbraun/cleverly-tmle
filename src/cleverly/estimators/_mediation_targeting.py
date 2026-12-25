@@ -48,7 +48,7 @@ block (mutation M21), the form the declared ``b``-tilt check found under-coverin
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 import numpy as np
@@ -56,10 +56,10 @@ import numpy as np
 from .._typing import FloatArray, IntArray
 from ..data.mediation_data import MediationData
 from ..exceptions import DataError
-from ..fluctuation._score import relative_score, score_columns, score_scale
+from ..fluctuation._score import finite_root, relative_score, score_columns, score_scale
 from ..fluctuation.iterative import _newton_logistic
 from ..learners._fitting import fit_learner, predict_mean
-from ..utils.bounds import expit, logit, shrink_probabilities
+from ..utils.bounds import OUTCOME_FLOOR_CAP, OutcomeFloor, expit, logit, resolve_outcome_floor
 from ._mediation_nuisance import MediationNuisance, NuisanceView, _ArmDesign, out_of_fold
 
 __all__ = [
@@ -116,7 +116,7 @@ class TiltSolve:
         Whether the inner solve met its tolerance.
     failure : str or None
         The inner solve's last code (``singular_hessian``, ``line_search_exhausted``,
-        ``max_iter_reached``, ``nonfinite_step``), or ``None``.
+        ``max_iter_reached``, ``nonfinite_step``, ``separation_suspected``), or ``None``.
     kept : int
         The directions the rank-revealed basis kept.
     score : ndarray
@@ -144,6 +144,7 @@ def solve_tilt(
     *,
     tol: float,
     basis: FloatArray | None = None,
+    check_root: bool = False,
 ) -> TiltSolve:
     """Solve a logistic tilt with no intercept in the rank-revealed basis of its columns.
 
@@ -162,6 +163,11 @@ def solve_tilt(
         ``mean(|w h|)``, the rule the fit refuses by.
     basis : ndarray or None
         A ``(k, r)`` basis to solve in; ``None`` takes :func:`rank_revealed_basis`.
+    check_root : bool
+        Whether a solve must also have a finite solution
+        (:func:`~cleverly.fluctuation._score.finite_root`).  The logits carry no clip after
+        the start, so a score can fall below any tolerance on the way to infinity.  A failed
+        check sets ``converged`` to ``False`` and ``failure`` to ``"separation_suspected"``.
 
     Returns
     -------
@@ -186,14 +192,24 @@ def solve_tilt(
     coefficients = basis @ eps
     fitted = expit(offset + columns @ coefficients)
     score = score_columns(y, fitted, columns, weights, mask)
+    rooted = not check_root or finite_root(reduced, y, weights, expit(offset), fitted)
     return TiltSolve(
         coefficients=coefficients,
-        converged=bool(converged),
-        failure=detail.failure,
+        converged=bool(converged) and rooted,
+        failure=detail.failure if rooted else "separation_suspected",
         kept=int(basis.shape[1]),
         score=score,
         relative=relative_score(score, score_scale(columns, weights, mask)),
         iterations=int(detail.iterations),
+    )
+
+
+def no_solution(names: Sequence[str]) -> str:
+    """The refusal of tilts whose score equation has no finite solution."""
+    return (
+        f"the {', '.join(names)} score equation(s) have no finite solution on this sample: the "
+        "clever covariate separates the outcomes, usually because an arm has too few events. "
+        "Collapse rare levels, or use a sample with more events in each arm"
     )
 
 
@@ -217,6 +233,8 @@ class StaticTargeting:
         recomputed after every tilt at the block's final ``q`` and ``b``; each is solved only
         when the tilts are applied as they were solved and in the order ``q`` then ``b``
         (mutations M5, M6 and M8).
+    floors : MediationFloors
+        The interval each tilt's offsets started in.
     folds_v : tuple
         Each fold's fitted ``v`` regression of each block, for the fold-dependency check.
     v_target : ndarray or None
@@ -233,6 +251,7 @@ class StaticTargeting:
     tilts: dict[str, TiltSolve]
     bound: float
     final: dict[str, float]
+    floors: MediationFloors
     folds_v: tuple[tuple[object, ...], ...] = field(repr=False)
     v_target: FloatArray | None = field(default=None, repr=False)
     v_observed: FloatArray | None = field(default=None, repr=False)
@@ -289,8 +308,51 @@ def _q_direction(du: FloatArray) -> FloatArray:
     return np.sign(du)
 
 
-def _shrunk_logit(p: FloatArray, alpha: float) -> FloatArray:
-    return logit(shrink_probabilities(p, alpha))
+def _shrunk_logit(p: FloatArray, floor: OutcomeFloor) -> FloatArray:
+    return logit(floor.start(p))
+
+
+@dataclass(frozen=True)
+class MediationFloors:
+    """The interval each tilt's offsets start in.  No tilt is clipped after a step.
+
+    Parameters
+    ----------
+    q : OutcomeFloor
+        The interval of the confounder probability, from the confounder.
+    b : OutcomeFloor
+        The interval of the outcome regression, from the outcome.
+    v : tuple of OutcomeFloor
+        The interval of each regression of a pseudo-outcome, from that pseudo-outcome: one
+        per block, or the one of ``ubar`` for incremental effects.
+    """
+
+    q: OutcomeFloor
+    b: OutcomeFloor
+    v: tuple[OutcomeFloor, ...] = ()
+
+    @property
+    def few_events(self) -> bool:
+        """Whether a clipped fit rests on fewer than ten effective events or residuals."""
+        return any(floor.few_events for floor in (self.q, self.b, *self.v))
+
+
+def _arm_floor(
+    alpha: float | str,
+    y: FloatArray,
+    initial: FloatArray,
+    weights: FloatArray,
+    treatment: FloatArray,
+) -> OutcomeFloor:
+    """The interval of one regression, with each observed arm as a group."""
+    return resolve_outcome_floor(
+        alpha, y, initial, weights, groups=[treatment == arm for arm in np.unique(treatment)]
+    )
+
+
+def _mechanism_margin(alpha: float | str) -> OutcomeFloor:
+    """The interval of ``g`` in the incremental loop, which no outcome bears on."""
+    return OutcomeFloor.fixed(1.0 - OUTCOME_FLOOR_CAP if alpha == "auto" else float(alpha))
 
 
 def _weighted_apply(
@@ -299,7 +361,7 @@ def _weighted_apply(
     k: int,
     treated: int,
     beta: tuple[float, float],
-    alpha: float,
+    floors: MediationFloors,
     has_z: bool,
 ) -> _Tilted:
     """Block ``k``'s tilted ``q`` and ``b`` of a view: its two coefficients at arm ``a'_k``."""
@@ -308,10 +370,10 @@ def _weighted_apply(
     if has_z:
         shift = np.zeros_like(q)
         shift[:, treated] = beta_q * _q_direction(du[:, k])
-        q = expit(_shrunk_logit(view.q, alpha) + shift)
+        q = expit(_shrunk_logit(view.q, floors.q) + shift)
     shift_b = np.zeros_like(view.b)
     shift_b[:, treated, :] = beta_b
-    return _Tilted(q=q, b=expit(_shrunk_logit(view.b, alpha) + shift_b))
+    return _Tilted(q=q, b=expit(_shrunk_logit(view.b, floors.b) + shift_b))
 
 
 def _pooled_apply(
@@ -319,7 +381,7 @@ def _pooled_apply(
     blocks: Sequence[tuple[int, int]],
     beta_q: FloatArray,
     beta_b: FloatArray,
-    alpha: float,
+    floors: MediationFloors,
 ) -> _Tilted:
     """The pooled submodel's tilted ``q`` and ``b`` of a view, shared by every block."""
     view = clever.view
@@ -329,14 +391,14 @@ def _pooled_apply(
         for a in range(n_arms):
             arm = np.full(n, float(a))
             columns = np.column_stack([clever.z(k, t, arm) for k, (t, _) in enumerate(blocks)])
-            q[:, a] = expit(_shrunk_logit(view.q[:, a], alpha) + columns @ beta_q)
+            q[:, a] = expit(_shrunk_logit(view.q[:, a], floors.q) + columns @ beta_q)
     b = np.empty_like(view.b)
     for a in range(n_arms):
         arm = np.full(n, float(a))
         for z in range(view.b.shape[2]):
             level = np.full(n, float(z))
             columns = np.column_stack([clever.y(t, c, arm, level, q) for t, c in blocks])
-            b[:, a, z] = expit(_shrunk_logit(view.b[:, a, z], alpha) + columns @ beta_b)
+            b[:, a, z] = expit(_shrunk_logit(view.b[:, a, z], floors.b) + columns @ beta_b)
     return _Tilted(q=q, b=b)
 
 
@@ -402,7 +464,7 @@ def _weighted_tilts(
     obs: _Observed,
     clever: _Clever,
     blocks: Sequence[tuple[int, int]],
-    alpha: float,
+    floors: MediationFloors,
     run: _Solver,
 ) -> tuple[dict[str, TiltSolve], _Applier]:
     """The per-block single-column weighted ``q`` and ``b`` tilts (plan 2.3 steps 3 and 4)."""
@@ -417,20 +479,20 @@ def _weighted_tilts(
         if obs.has_z:
             h_z = clever.z(k, treated, obs.treatment)
             column = indicator * _q_direction(clever.du[:, k])
-            offset = _shrunk_logit(view.q[rows, at_treated], alpha)
+            offset = _shrunk_logit(view.q[rows, at_treated], floors.q)
             tilts[f"q[{k}]"] = run(
                 f"q[{k}]", offset, column[:, None], obs.z, obs.weights * np.abs(h_z)
             )
             beta_q = float(tilts[f"q[{k}]"].coefficients[0])
-        q_k = _weighted_apply(view, clever.du, k, treated, (beta_q, 0.0), alpha, obs.has_z).q
+        q_k = _weighted_apply(view, clever.du, k, treated, (beta_q, 0.0), floors, obs.has_z).q
         h_y = clever.y(treated, control, obs.treatment, obs.z, q_k)
-        offset = _shrunk_logit(view.b[rows, at_treated, obs.z.astype(int)], alpha)
+        offset = _shrunk_logit(view.b[rows, at_treated, obs.z.astype(int)], floors.b)
         weight = obs.weights * h_y
         tilts[f"b[{k}]"] = run(f"b[{k}]", offset, indicator[:, None], obs.outcome, weight)
         beta.append((beta_q, float(tilts[f"b[{k}]"].coefficients[0])))
 
     def apply(k: int, fold_view: NuisanceView, du: FloatArray) -> _Tilted:
-        return _weighted_apply(fold_view, du, k, blocks[k][0], beta[k], alpha, obs.has_z)
+        return _weighted_apply(fold_view, du, k, blocks[k][0], beta[k], floors, obs.has_z)
 
     return tilts, apply
 
@@ -439,7 +501,7 @@ def _pooled_tilts(
     obs: _Observed,
     clever: _Clever,
     blocks: Sequence[tuple[int, int]],
-    alpha: float,
+    floors: MediationFloors,
     run: _Solver,
 ) -> tuple[dict[str, TiltSolve], _Applier]:
     """The pooled multi-column ``q`` and ``b`` tilts, unweighted (mutation M20)."""
@@ -451,19 +513,19 @@ def _pooled_tilts(
         columns = np.column_stack(
             [clever.z(k, t, obs.treatment) for k, (t, _) in enumerate(blocks)]
         )
-        offset = _shrunk_logit(view.q[rows, obs.index], alpha)
+        offset = _shrunk_logit(view.q[rows, obs.index], floors.q)
         tilts["q"] = run("q", offset, columns, obs.z, obs.weights)
         beta_q = tilts["q"].coefficients
-    q_tilde = _pooled_apply(clever, blocks, beta_q, np.zeros(len(blocks)), alpha).q
+    q_tilde = _pooled_apply(clever, blocks, beta_q, np.zeros(len(blocks)), floors).q
     columns = np.column_stack([clever.y(t, c, obs.treatment, obs.z, q_tilde) for t, c in blocks])
-    offset = _shrunk_logit(view.b[rows, obs.index, obs.z.astype(int)], alpha)
+    offset = _shrunk_logit(view.b[rows, obs.index, obs.z.astype(int)], floors.b)
     tilts["b"] = run("b", offset, columns, obs.outcome, obs.weights)
     beta_b = tilts["b"].coefficients
     bound, has_z = clever.bound, clever.has_z
 
     def apply(k: int, fold_view: NuisanceView, du: FloatArray) -> _Tilted:
         del k
-        return _pooled_apply(_Clever(fold_view, du, bound, has_z), blocks, beta_q, beta_b, alpha)
+        return _pooled_apply(_Clever(fold_view, du, bound, has_z), blocks, beta_q, beta_b, floors)
 
     return tilts, apply
 
@@ -475,7 +537,7 @@ def target_static(
     blocks: Sequence[tuple[int, int]],
     *,
     bound: float,
-    alpha: float,
+    alpha: float | str,
     tol: float,
     targeted: bool = True,
     submodel: Literal["weighted", "pooled"] = "weighted",
@@ -495,8 +557,9 @@ def target_static(
         The ``(a', a*)`` arm codes of each block.
     bound : float
         The lower bound of ``g``, ``h`` and ``r``.
-    alpha : float
-        The shrink bound of every offset (``Targeting.submodel_alpha``).
+    alpha : float or "auto"
+        The bound of every offset (``Targeting.submodel_alpha``).  ``"auto"`` resolves an
+        interval for ``q``, for ``b`` and for each ``v`` from its own outcome.
     tol : float
         The tolerance of every inner solve.
     targeted : bool
@@ -535,13 +598,19 @@ def target_static(
             # A zero weighted column: nothing to solve, and the score is identically zero.
             zeros = np.zeros(columns.shape[1])
             return TiltSolve(zeros, True, None, 0, zeros, 0.0)
-        return solve_tilt(offset, columns, y, w, tol=tol)
+        return solve_tilt(offset, columns, y, w, tol=tol, check_root=alpha == "auto")
 
     qb_tilts = _pooled_tilts if submodel == "pooled" else _weighted_tilts
-    tilts, applied = qb_tilts(obs, clever, blocks, alpha, run)
     index = treatment.astype(int)
     level = z_obs.astype(int)
     rows = np.arange(n)
+    # Resolved once, on the out-of-fold rows, and used for every fold's view too.
+    floors = MediationFloors(
+        q=_arm_floor(alpha, z_obs, view.q[rows, index], weights, treatment),
+        b=_arm_floor(alpha, outcome, view.b[rows, index, level], weights, treatment),
+    )
+    v_floors: list[OutcomeFloor] = []
+    tilts, applied = qb_tilts(obs, clever, blocks, floors, run)
     psi = np.empty(len(blocks))
     influence = np.empty((n, len(blocks)))
     final: dict[str, float] = {}
@@ -584,7 +653,11 @@ def target_static(
             )
         v_target[:, k] = out_of_fold(nuisance.folds, targets)
         v_observed[:, k] = out_of_fold(nuisance.folds, observed_predictions)
-        v_initial = shrink_probabilities(out_of_fold(nuisance.folds, predictions), alpha)
+        v_raw = out_of_fold(nuisance.folds, predictions)
+        v_floors.append(
+            resolve_outcome_floor(alpha, pseudo, v_raw, weights, groups=[treatment == control])
+        )
+        v_initial = v_floors[k].start(v_raw)
         clever_v = (treatment == control) / clever.g[:, control]
         if submodel == "pooled":
             tilts[f"v[{k}]"] = run(f"v[{k}]", logit(v_initial), clever_v[:, None], pseudo, weights)
@@ -620,6 +693,7 @@ def target_static(
         tilts=tilts,
         bound=bound,
         final=final,
+        floors=replace(floors, v=tuple(v_floors)),
         folds_v=tuple(tuple(fits) for fits in v_fits),
         v_target=v_target,
         v_observed=v_observed,
@@ -656,6 +730,8 @@ class IncrementalTargeting:
         Each tilt's inner-solve codes over every pass, counted per code.
     bound : float
         The lower bound applied to ``h`` and ``r``; ``g`` is not truncated.
+    floors : MediationFloors
+        The interval the offsets of ``ubar`` (its ``v``), ``q`` and ``b`` started in.
     state : object or None
         The final logits of ``g`` and each slot's :math:`\bar u`, ``q`` and ``b``, kept for
         the tests of the submodel's form.
@@ -671,6 +747,7 @@ class IncrementalTargeting:
     passes: int
     codes: dict[str, dict[str, int]]
     bound: float
+    floors: MediationFloors
     state: object | None = field(default=None, repr=False, compare=False)
     inner: dict[str, int] = field(default_factory=dict, compare=False)
 
@@ -806,7 +883,7 @@ def target_incremental(
     deltas: Sequence[float],
     *,
     bound: float,
-    alpha: float,
+    alpha: float | str,
     tol: float,
     max_passes: int = INCREMENTAL_MAX_PASSES,
     targeted: bool = True,
@@ -854,8 +931,10 @@ def target_incremental(
         block each.
     bound : float
         The lower bound of ``h`` and ``r``.
-    alpha : float
-        The shrink bound of the initial offsets (``Targeting.submodel_alpha``).
+    alpha : float or "auto"
+        The bound of the initial offsets (``Targeting.submodel_alpha``).  ``"auto"`` resolves
+        an interval for ``ubar``, ``q`` and ``b`` from each one's own outcome.  ``g`` then
+        keeps a margin of 0.0005.
     tol : float
         The relative score bar of every column.
     max_passes : int
@@ -916,13 +995,21 @@ def target_incremental(
     def stacked(value: FloatArray) -> FloatArray:
         return np.repeat(value[None], slots, axis=0)
 
-    state = _IncrementalState(
-        g=_shrunk_logit(view.g[:, 1], alpha),
-        ubar=stacked(_shrunk_logit(np.asarray(pseudo["ubar"], dtype=float), alpha)),
-        q=stacked(_shrunk_logit(view.q, alpha)),
-        b=stacked(_shrunk_logit(view.b, alpha)),
+    ubar = np.asarray(pseudo["ubar"], dtype=float)
+    floors = MediationFloors(
+        q=_arm_floor(alpha, z_obs, view.q[rows, a_obs], weights, treatment),
+        b=_arm_floor(alpha, outcome, view.b[rows, a_obs, level], weights, treatment),
     )
-    initial_u = _u_tilde(expit(state.q[0]), expit(state.b[0]))
+    q_start, b_start = _shrunk_logit(view.q, floors.q), _shrunk_logit(view.b, floors.b)
+    initial_u = _u_tilde(expit(q_start), expit(b_start))
+    u_floor = _arm_floor(alpha, initial_u[rows, a_obs], ubar[rows, a_obs], weights, treatment)
+    floors = replace(floors, v=(u_floor,))
+    state = _IncrementalState(
+        g=_shrunk_logit(view.g[:, 1], _mechanism_margin(alpha)),
+        ubar=stacked(_shrunk_logit(ubar, u_floor)),
+        q=stacked(q_start),
+        b=stacked(b_start),
+    )
     codes: dict[str, dict[str, int]] = {}
     inner: dict[str, int] = {}
     tilts: dict[str, TiltSolve] = {}
@@ -1138,6 +1225,16 @@ def target_incremental(
             f"score(s) unsolved after {passes} passes (largest relative score "
             f"{final[worst]:.3g} in {worst}, bar {tol:g}); raise Targeting(max_iter=...)"
         )
+    if targeted and alpha == "auto":
+        # The last pass's solves met the bar; each must also have a finite solution.
+        rootless = [
+            name
+            for name, (offset, columns, y, w, _) in every_problem(state).items()
+            if np.any(columns * w[:, None])
+            and not finite_root(columns @ rank_revealed_basis(columns)[0], y, w, expit(offset))
+        ]
+        if rootless:
+            raise DataError(no_solution(rootless))
     psi, influence = _incremental_estimates(
         state, slot, outcome, treatment, z_obs, h, r_level, dv, ds, q2, deltas, weights, has_z
     )
@@ -1149,6 +1246,7 @@ def target_incremental(
         passes=passes,
         codes=codes,
         bound=bound,
+        floors=floors,
         state=state,
         inner=inner,
     )

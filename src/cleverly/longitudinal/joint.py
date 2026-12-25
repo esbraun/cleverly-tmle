@@ -56,7 +56,7 @@ from ..learners.torch.transformer import (
     outcome_position,
     treatment_position,
 )
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeScaler, combined_floor, resolve_outcome_floor
 from ..utils.parallel import map_parallel
 from ..utils.phases import phase
 from .data import LongitudinalData
@@ -133,14 +133,14 @@ class StackSpec:
         The resolved learner of the horizon regression.
     pseudo_learner : object
         The resolved learner of every earlier node's regression.
-    alpha : float
-        The probability bound of the targeting; both candidates are clipped to
-        ``[1 - alpha, alpha]`` before they are combined.
+    alpha : float or "auto"
+        The ``alpha`` of the targeting, whose interval both candidates are clipped into
+        before they are combined.
     """
 
     outcome_learner: Any
     pseudo_learner: Any
-    alpha: float
+    alpha: float | str
 
 
 @dataclass(frozen=True)
@@ -674,14 +674,14 @@ def stack_cell(
     *,
     folds: Folds,
     scaler: OutcomeScaler,
-    alpha: float,
+    alpha: float | str,
 ) -> tuple[StitchedInitial, StackRecord]:
     r"""One cell's stacked initial: a held-out choice between the network and the recursion.
 
     From the horizon backwards, node ``t``'s initial is
     :math:`\tilde Q_t = \operatorname{expit}(w_t \operatorname{logit} N_t + (1 - w_t)
     \operatorname{logit} S_t)` on the rows at risk at ``t``, with both candidates clipped to
-    ``[1 - alpha, alpha]`` first.  ``w_t`` is the point of :data:`STACK_GRID` with the smallest
+    the targeting's interval first.  ``w_t`` is the point of :data:`STACK_GRID` with the smallest
     observation-weighted binary cross-entropy against the common target
     :math:`\tilde Z_t = Y_t + (1 - Y_t) \tilde Q_{t+1}` (:math:`Y_k` at the horizon) over node
     ``t``'s followers, ties going to the network.  Both candidates are out of fold on every row,
@@ -709,8 +709,9 @@ def stack_cell(
         The outer split, with at least two folds.
     scaler : OutcomeScaler
         The outcome map onto ``[0, 1]``.
-    alpha : float
-        The targeting's probability bound.
+    alpha : float or "auto"
+        The targeting's probability bound.  ``"auto"`` takes the wider of the intervals that
+        the two candidates give against the node's target.
 
     Returns
     -------
@@ -720,7 +721,7 @@ def stack_cell(
     masks = plan.masks(data)
     assignment = np.asarray(folds.assignment)
     weights_all = np.asarray(data.weights, dtype=float)
-    low, high = 1.0 - float(alpha), float(alpha)
+    drawn = plan.drawn_probability(data)
     initial: dict[int, FloatArray] = {}
     record: dict[str, dict[int, Any]] = {
         name: {} for name in ("weights", "network", "recursion", "stacked")
@@ -739,6 +740,22 @@ def stack_cell(
             carried = np.where(masks.at_risk(time + 1), initial[time + 1], _FILLER)
             target = _pseudo_outcome(data, carried, time, None)
         target = np.asarray(target, dtype=float)
+        scored = np.flatnonzero(follows)
+        share = np.ones(scored.size) if drawn is None else drawn[scored, time - 1]
+        floor = combined_floor(
+            [
+                resolve_outcome_floor(
+                    alpha,
+                    target[scored],
+                    candidate.initial[time][scored],
+                    weights_all[scored],
+                    groups=[share],
+                )
+                for candidate in (network, recursion)
+            ],
+            [1, 1],
+        )
+        low, high = floor.lower, floor.upper
         n_logit = np.log(np.clip(network.initial[time], low, high)) - np.log1p(
             -np.clip(network.initial[time], low, high)
         )

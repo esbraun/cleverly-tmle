@@ -63,7 +63,7 @@ from ..inference.multiplier import (
     DEFAULT_N_REPLICATES,
 )
 from ..learners.crossfit import Folds
-from ..utils.bounds import bound
+from ..utils.bounds import OUTCOME_FLOOR_CAP, OutcomeFloor, bound
 from ._fit_cache import frozen
 from ._kernel import SmoothFit, smooth
 from .collaborative import all_censored_nodes, all_censored_refusal, eligible_censoring
@@ -85,9 +85,11 @@ from .hazard import (
     HazardState,
     InitialHazards,
     fit_hazards,
+    hazard_floors,
     hazard_inputs,
     level_label,
     plan_hazards,
+    walk_floor,
 )
 from .msm import RegimenMSM
 from .regimen import DynamicRegimen, Plan, resolve_regimens
@@ -155,6 +157,12 @@ class PaperView:
     held_hazard : BoolArray
         ``(K,)`` whether the hazard cell at level ``a`` and time :math:`t` is held at zero or
         one, so that no fluctuation moves it.
+    margin : float
+        The margin that the fluctuated treatment and censoring probabilities keep from 0 and 1.
+    floors : mapping of int to OutcomeFloor
+        The interval of the event hazard at each horizon.
+    widest : OutcomeFloor
+        The widest of them, which :attr:`h` is clipped into.
     """
 
     arm: FloatArray
@@ -168,6 +176,9 @@ class PaperView:
     held_treatment: bool
     held_censoring: BoolArray
     held_hazard: BoolArray
+    margin: float
+    floors: Mapping[int, OutcomeFloor]
+    widest: OutcomeFloor
 
     @property
     def n(self) -> int:
@@ -186,8 +197,9 @@ def paper_view(
     initial: InitialHazards,
     code: int,
     *,
-    alpha: float,
+    alpha: float | str,
     g_bounds: tuple[float, float],
+    horizons: Sequence[int] | None = None,
 ) -> PaperView:
     """Relabel one arm of a held survival panel into the source's indexing (section 3).
 
@@ -201,10 +213,14 @@ def paper_view(
         The initial hazards.
     code : int
         The level code of the arm.
-    alpha : float
-        The probability bound of every hazard; an estimated :math:`g` is clipped into it too.
+    alpha : float or "auto"
+        The probability bound of every hazard.  An estimated :math:`g` is clipped into it too
+        when it is a number, and into :data:`~cleverly.utils.bounds.OUTCOME_FLOOR_CAP` and its
+        complement otherwise.
     g_bounds : tuple of float
         The cumulative mechanism bounds.
+    horizons : sequence of int, optional
+        The horizons whose intervals :attr:`PaperView.floors` holds; every node without it.
 
     Returns
     -------
@@ -216,12 +232,16 @@ def paper_view(
         mechanism.cumulative(data, _level_plan(data, c), g_bounds) for c in range(len(levels))
     ]
     inputs = hazard_inputs(data, (_level_plan(data, code),), cumulative, alpha=alpha)
+    ends = tuple(range(1, data.n_times + 1)) if horizons is None else tuple(map(int, horizons))
+    floors = hazard_floors(alpha, inputs, initial.hazards, ends)
+    widest = walk_floor(floors, inputs, initial.hazards)
+    inputs = replace(inputs, floor=widest)
     start = HazardState.from_hazards(initial.hazards, inputs.bounds, inputs.empty, inputs.full)
     label = levels[code]
     n, n_times = data.n, data.n_times
     observed = np.asarray(np.nan_to_num(data.treatment[:, 0], nan=0.0), dtype=np.int64)
     arm = (observed == code).astype(float)
-    shrink = 1.0 - alpha
+    shrink = OUTCOME_FLOOR_CAP if alpha == "auto" else 1.0 - float(alpha)
     held_treatment = 1 in mechanism.known_treatment_nodes
     g_a = np.asarray(mechanism.treatment[0][label], dtype=float)
     if not held_treatment:
@@ -251,6 +271,9 @@ def paper_view(
         held_treatment=held_treatment,
         held_censoring=held_censoring,
         held_hazard=np.asarray(inputs.empty[:, code, 0] | inputs.full[:, code], dtype=bool),
+        margin=shrink,
+        floors=floors,
+        widest=widest,
     )
 
 
@@ -749,7 +772,7 @@ def fluctuate_once(
     state: _State,
     covariates: Covariates,
     tau: int,
-    alpha: float,
+    floor: OutcomeFloor,
 ) -> tuple[_State, FloatArray]:
     """Fit the submodels (14) to (16) from ``state`` and apply them.
 
@@ -763,8 +786,8 @@ def fluctuate_once(
         Eq. (9) at ``state``.
     tau : int
         The horizon.
-    alpha : float
-        The probability bound of every fluctuated probability.
+    floor : OutcomeFloor
+        The interval of the event hazard.  The mechanism keeps the margin of ``view``.
 
     Returns
     -------
@@ -772,7 +795,9 @@ def fluctuate_once(
         The new state and :math:`(\\varepsilon_A, \\varepsilon_R, \\varepsilon_{L,1},
         \\varepsilon_{L,2})`.
     """
-    clip = float(logit(alpha))
+    clip = float(logit(1.0 - view.margin))
+    high = float(logit(floor.upper))
+    low = -high if floor.lower == 1.0 - floor.upper else float(logit(floor.lower))
     treated = view.arm > 0.0
     eps = np.zeros(4)
     g_a = state.g_a
@@ -810,7 +835,7 @@ def fluctuate_once(
     h = state.h.copy()
     for t in nodes:
         shift = eps[2] * covariates.h_l[:, t - 1] + eps[3] * covariates.z[:, t - 1]
-        h[:, t - 1] = expit(np.clip(logit(state.h[:, t - 1]) + shift, -clip, clip))
+        h[:, t - 1] = expit(np.clip(logit(state.h[:, t - 1]) + shift, low, high))
     return _State(g_a, g_r, h), eps
 
 
@@ -1073,7 +1098,6 @@ def target_drift(
     *,
     label: str,
     g_bounds: tuple[float, float],
-    alpha: float,
     max_iter: int,
     n_folds: int,
     drift: bool = True,
@@ -1092,8 +1116,6 @@ def target_drift(
         The regimen label, for the record and the warning.
     g_bounds : tuple of float
         The cumulative mechanism bounds.
-    alpha : float
-        The probability bound of every fluctuated probability.
     max_iter : int
         The iteration cap.
     n_folds : int
@@ -1112,7 +1134,12 @@ def target_drift(
     DriftFit
         The targeted state, the curve and the record.
     """
-    state = _State(view.g_a.copy(), view.g_r.copy(), view.h.copy())
+    floor = view.floors[tau]
+    h = view.h.copy()
+    if (floor.lower, floor.upper) != (view.widest.lower, view.widest.upper):
+        moving = ~view.held_hazard
+        h[:, moving] = np.clip(h[:, moving], floor.lower, floor.upper)
+    state = _State(view.g_a.copy(), view.g_r.copy(), h)
     reductions = _Reductions(view, state, tau, g_bounds, regress)
     coefficients = fit_coefficients(reductions, tau, g_bounds[0], drift=drift)
     # The fixed products hold everything the loop reads; the regressions themselves are not
@@ -1126,7 +1153,7 @@ def target_drift(
     converged = False
     for _ in range(max_iter):
         covariates = clever_covariates(state, coefficients, tau, g_bounds)
-        state, eps = fluctuate_once(view, state, covariates, tau, alpha)
+        state, eps = fluctuate_once(view, state, covariates, tau, floor)
         del covariates  # the next iteration's are formed without this one alive
         path.append(eps)
         if not np.all(np.isfinite(eps)):
@@ -1440,7 +1467,9 @@ def drift_design_refusal(data: LongitudinalData, regimens: Any) -> Refusal | Non
 # ------------------------------------------------------------------------ the estimator
 
 
-def _hazard_record(fit: DriftFit, label: str, initial_risk: float) -> HazardFit:
+def _hazard_record(
+    fit: DriftFit, label: str, initial_risk: float, floor: OutcomeFloor
+) -> HazardFit:
     """The targeting record a :class:`RegimenFit` carries, read by the shared diagnostics."""
     record = fit.record
     return HazardFit(
@@ -1455,6 +1484,7 @@ def _hazard_record(fit: DriftFit, label: str, initial_risk: float) -> HazardFit:
         initial_levels=np.array([initial_risk]),
         failure=None if record.converged else "max_iter_reached",
         tol=record.threshold,
+        outcome_floor=floor,
     )
 
 
@@ -1466,7 +1496,7 @@ def run_drift(
     *,
     horizons: Sequence[int],
     g_bounds: tuple[float, float],
-    alpha: float,
+    alpha: float | str,
     max_iter: int,
     n_folds: int,
 ) -> tuple[dict[str, RegimenFit], dict[tuple[str, int], DriftRecord]]:
@@ -1510,7 +1540,9 @@ def run_drift(
     records: dict[tuple[str, int], DriftRecord] = {}
     for plan in plans:
         code = int(np.asarray(plan.values)[0, 0])
-        view = paper_view(data, mechanism, initial, code, alpha=alpha, g_bounds=g_bounds)
+        view = paper_view(
+            data, mechanism, initial, code, alpha=alpha, g_bounds=g_bounds, horizons=horizons
+        )
         initial_survival = np.cumprod(1.0 - view.h, axis=1)
         # One read-only clever weight per arm; each horizon keeps its view.
         base = frozen(np.where(view.at_risk & (view.arm > 0.0)[:, None], 1.0 / bounded, 0.0))
@@ -1520,7 +1552,6 @@ def run_drift(
                 int(t),
                 label=plan.label,
                 g_bounds=g_bounds,
-                alpha=alpha,
                 max_iter=max_iter,
                 n_folds=n_folds,
             )
@@ -1539,7 +1570,10 @@ def run_drift(
                 obs_weights=np.asarray(data.weights, dtype=float),
                 policy=plan.policy,
                 hazard=_hazard_record(
-                    fit, plan.label, 1.0 - float(np.mean(initial_survival[:, int(t) - 1]))
+                    fit,
+                    plan.label,
+                    1.0 - float(np.mean(initial_survival[:, int(t) - 1])),
+                    view.floors[int(t)],
                 ),
                 hazard_clever=clever,
                 hazard_constant_nodes=tuple(k + 1 for k in range(int(t)) if view.held_hazard[k]),
@@ -1591,8 +1625,11 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         The bound of each cumulative mechanism product; its lower end also floors the
         denominators of the drift covariates.  ``"auto"`` resolves at the Kish effective size
         as on :class:`~cleverly.LTMLE`.
-    alpha : float, default=0.9995
-        The probability bound of every fluctuated probability.
+    alpha : float or "auto", default="auto"
+        The probability bound of every fluctuated probability.  ``"auto"`` resolves the bound
+        of the event hazard from the events up to each horizon
+        (:func:`~cleverly.longitudinal.hazard.hazard_floors`), and clips the estimated
+        treatment and censoring probabilities at 0.0005 and 0.9995.
     alpha_sig : float, default=0.05
         The significance level of the intervals.
     guard : tuple of str, default=("Q", "g")
@@ -1695,7 +1732,7 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         n_folds: int = 10,
         learner_folds: int = 5,
         g_bounds: Any = "auto",
-        alpha: float = 0.9995,
+        alpha: float | str = "auto",
         alpha_sig: float = 0.05,
         guard: Sequence[str] = ("Q", "g"),
         max_iter: int = 200,

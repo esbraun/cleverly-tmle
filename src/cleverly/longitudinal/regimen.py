@@ -1049,6 +1049,36 @@ class Plan:
             return None
         return cached("numerator", (self, data), None, lambda: self._numerator(data))
 
+    def drawn_probability(self, data: LongitudinalData) -> FloatArray | None:
+        r"""``(n, T)`` the cumulative probability with which the plan draws the observed path.
+
+        It is :meth:`cumulative_numerator`, except at a continuous or mixed policy node.  The
+        numerator there is a density ratio and holds an inverse propensity.  No arm has a
+        mean of its own there, so each row that the policy keeps counts once.  The outcome
+        floor weights the followers by it.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The panel the plan was resolved against.
+
+        Returns
+        -------
+        FloatArray or None
+            One column per node, or ``None`` without a policy node.
+        """
+        if not self.has_policy:
+            return None
+        return cached("drawn", (self, data), None, lambda: self._drawn(data))
+
+    def _drawn(self, data: LongitudinalData) -> FloatArray:
+        """:meth:`drawn_probability` on a plan with a policy node, computed."""
+        density = self.intervention_density(data)
+        for node, targets in enumerate(self.policy_targets):
+            if targets is not None:
+                density[:, node] = density[:, node] > 0.0
+        return np.asarray(np.cumprod(density, axis=1), dtype=float)
+
     def _numerator(self, data: LongitudinalData) -> FloatArray:
         """:meth:`cumulative_numerator` on a plan with a policy node, computed."""
         density = self.intervention_density(data)

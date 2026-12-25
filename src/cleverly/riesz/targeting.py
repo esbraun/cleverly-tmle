@@ -28,6 +28,7 @@ from ..exceptions import CleverlyError, ConvergenceWarning
 from ..fluctuation import iterative
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.submodel import Submodel
+from ..utils.bounds import OutcomeFloor
 
 __all__ = [
     "RAISED_FAILURES",
@@ -107,19 +108,20 @@ def check_direction(
     members: Sequence[str],
     stage: StageName,
     kind: Literal["logistic", "linear"],
-    alpha: float,
+    floor: OutcomeFloor,
 ) -> None:
     """Raise when a column of ``omega_observed`` gives the solve no direction with a root.
 
     On the residual rows ``R_j``, a column must be finite everywhere and nonzero somewhere.
     Under the logistic fluctuation with an outcome that is not constant on ``R_j``, the
     clipped score of each column must change sign between ``epsilon = -inf`` and
-    ``epsilon = +inf``, where the solver's clip ``[1 - alpha, alpha]`` holds the limits:
+    ``epsilon = +inf``, where the edges ``[l, u]`` of the solve hold the limits (the clip of
+    an explicit ``submodel_alpha``, and the guard of ``logit`` otherwise):
 
     .. code-block:: text
 
-        s(+inf) = sum_{omega>0} w omega (Z - alpha) + sum_{omega<0} w omega (Z - (1 - alpha))
-        s(-inf) = sum_{omega>0} w omega (Z - (1 - alpha)) + sum_{omega<0} w omega (Z - alpha)
+        s(+inf) = sum_{omega>0} w omega (Z - u) + sum_{omega<0} w omega (Z - l)
+        s(-inf) = sum_{omega>0} w omega (Z - l) + sum_{omega<0} w omega (Z - u)
 
     and the column has no root when ``s(+inf) >= 0`` or ``s(-inf) <= 0``. The limits read
     one column with the others held, which is the joint score's limit along that column when
@@ -143,8 +145,8 @@ def check_direction(
         The stage, for the message.
     kind : {"logistic", "linear"}
         The fluctuation's link.
-    alpha : float
-        The solver's clip.
+    floor : OutcomeFloor
+        The interval of the solve, the object :func:`solve_stage` receives.
 
     Raises
     ------
@@ -165,17 +167,18 @@ def check_direction(
     disjoint = bool(np.all(np.count_nonzero(omega, axis=1) <= 1))
     if not disjoint:
         return
+    low, high = floor.edges
     for column, member in enumerate(members):
         values = omega[:, column]
         positive, negative = values > 0.0, values < 0.0
         weighted = w * values
         upper = float(
-            np.sum(weighted[positive] * (z[positive] - alpha))
-            + np.sum(weighted[negative] * (z[negative] - (1.0 - alpha)))
+            np.sum(weighted[positive] * (z[positive] - high))
+            + np.sum(weighted[negative] * (z[negative] - low))
         )
         lower = float(
-            np.sum(weighted[positive] * (z[positive] - (1.0 - alpha)))
-            + np.sum(weighted[negative] * (z[negative] - alpha))
+            np.sum(weighted[positive] * (z[positive] - low))
+            + np.sum(weighted[negative] * (z[negative] - high))
         )
         if upper >= 0.0 or lower <= 0.0:
             side = "+inf" if upper >= 0.0 else "-inf"
@@ -183,7 +186,7 @@ def check_direction(
             raise _degenerate(
                 stage,
                 member,
-                f"its logistic score has no root inside the clip [{1.0 - alpha:g}, {alpha:g}]: "
+                f"its logistic score has no root inside the clip [{low:g}, {high:g}]: "
                 f"the clipped score at epsilon = {side} is {value:.6g}, of the sign it has at "
                 "epsilon = 0 or zero",
             )
@@ -198,7 +201,7 @@ def solve_stage(
     *,
     form: Literal["covariate", "weighted"],
     kind: Literal["logistic", "linear"],
-    alpha: float,
+    floor: OutcomeFloor,
     max_iter: int,
     tol: float,
 ) -> Fluctuation:
@@ -220,8 +223,8 @@ def solve_stage(
         The clever-covariate regression, or its weighted form.
     kind : {"logistic", "linear"}
         The fluctuation's link.
-    alpha : float
-        The clip of the logistic submodel.
+    floor : OutcomeFloor
+        The interval of the logistic submodel.
     max_iter : int
         The most Newton steps.
     tol : float
@@ -241,7 +244,7 @@ def solve_stage(
         rows,
         kind=kind,
         target_weights=form == "weighted",
-        alpha=alpha,
+        floor=floor,
         max_iter=max_iter,
         tol=tol,
         warn=False,

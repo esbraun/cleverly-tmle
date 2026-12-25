@@ -9,6 +9,7 @@ from .bounds import (
     expit,
     logit,
     resolve_g_bounds,
+    resolve_hazard_floors,
     resolve_outcome_floor,
 )
 from .frames import (
@@ -35,6 +36,7 @@ __all__ = [
     "matrix_from_columns",
     "resolve_backend",
     "resolve_g_bounds",
+    "resolve_hazard_floors",
     "resolve_n_jobs",
     "resolve_outcome_floor",
 ]

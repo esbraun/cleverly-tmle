@@ -1008,8 +1008,11 @@ class BlipProjection:
         and a refit use that pair.
     q_bounds : tuple of float or None, default=None
         The known support of a continuous outcome.
-    alpha : float, default=0.9995
-        The probability shrink before each fluctuation's logit.
+    alpha : float or "auto", default="auto"
+        The interval that each fluctuation keeps its predictions in.  ``"auto"`` resolves it
+        at each node from the followers' own outcomes
+        (:func:`~cleverly.utils.bounds.resolve_outcome_floor`).  A number clips into
+        ``[1 - alpha, alpha]`` after every step.
     max_iter : int, default=20
         The targeting iterations of each node's stacked fluctuation.
     tol : float, default=1e-10
@@ -1129,7 +1132,7 @@ class BlipProjection:
         learner_folds: int = 5,
         g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
-        alpha: float = 0.9995,
+        alpha: float | str = "auto",
         max_iter: int = 20,
         tol: float = 1e-10,
         alpha_sig: float = 0.05,

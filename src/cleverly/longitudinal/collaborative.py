@@ -98,6 +98,7 @@ from .hazard import (
     HazardState,
     InitialHazards,
     fit_hazards,
+    hazard_floors,
     hazard_inputs,
     influence,
     level_label,
@@ -547,8 +548,8 @@ def selection_loss(
     risk at :math:`k \\le t`, :func:`~cleverly.longitudinal.hazard.walk_loss` with
     ``last_node=horizon``.  Each hazard at an observed level is clipped into
     ``[eps, 1 - eps]`` first, as point ``CTMLE.loss`` clips.  No hazard reaches the clip in an
-    ordinary fit: a held cell is held from the full data, and every other logit is bounded by
-    ``alpha``.  The clip is a backstop, and the count says how often it acted.
+    ordinary fit: a held cell is held from the full data, and every other logit lies in the
+    walk's interval.  The clip is a backstop, and the count says how often it acted.
 
     Parameters
     ----------
@@ -1302,7 +1303,7 @@ class _HazardSelector:
         outer: Folds,
         selection: Folds,
         bounds: tuple[float, float],
-        alpha: float,
+        alpha: float | str,
         max_iter: int,
         tol: float,
         penalty: bool,
@@ -1330,10 +1331,8 @@ class _HazardSelector:
         }
         #: ``(label, horizon, branch)`` to the solve and candidate counts of each path run.
         self.counts: dict[tuple[str, int, str], _PathCounts] = {}
-        first = next(iter(self.base.values()))
-        self.start = HazardState.from_hazards(
-            initial.hazards, first.bounds, first.empty, first.full
-        )
+        #: The interval and the clipped initial hazards of the branch and horizon in work.
+        self._begun: tuple[tuple[str, int, str], HazardInputs, HazardState] | None = None
 
     # -- one candidate
 
@@ -1341,14 +1340,26 @@ class _HazardSelector:
         """The level code a static plan assigns."""
         return int(np.asarray(plan.values)[0, 0])
 
-    def inputs(
-        self, plan: Plan, candidate: Candidate, weights: FloatArray | None = None
-    ) -> HazardInputs:
-        """The targeting inputs of ``plan`` at a candidate, with ``weights`` when given."""
-        inputs = replace(self.base[plan.label], inverse=candidate.inverse)
-        if weights is not None:
-            inputs = replace(inputs, weights=weights)
-        return inputs
+    def begin(
+        self, plan: Plan, horizon: int, branch: str, train: BoolArray | None
+    ) -> tuple[HazardInputs, HazardState]:
+        """The branch's inputs with their interval, and the initial hazards clipped into it.
+
+        The interval reads the branch's own rows
+        (:func:`~cleverly.longitudinal.hazard.hazard_floors`).  Every candidate of the branch
+        is targeted and scored in it.
+        """
+        key = (plan.label, int(horizon), branch)
+        if self._begun is None or self._begun[0] != key:
+            weights = self.data.weights * (1.0 if train is None else train.astype(float))
+            inputs = replace(self.base[plan.label], weights=weights)
+            floors = hazard_floors(self.alpha, inputs, self.initial.hazards, (horizon,))
+            inputs = replace(inputs, floor=floors[horizon])
+            start = HazardState.from_hazards(
+                self.initial.hazards, inputs.bounds, inputs.empty, inputs.full
+            )
+            self._begun = (key, inputs, start)
+        return self._begun[1], self._begun[2]
 
     def target(
         self,
@@ -1356,10 +1367,10 @@ class _HazardSelector:
         candidate: Candidate,
         start: HazardState,
         horizon: int,
-        weights: FloatArray,
+        begun: HazardInputs,
     ) -> tuple[HazardState, HazardFit, HazardInputs]:
-        """Target arm ``plan`` alone at ``horizon`` from ``start``, fitting on ``weights``."""
-        inputs = self.inputs(plan, candidate, weights)
+        """Target arm ``plan`` alone at ``horizon`` from ``start``, on the rows of ``begun``."""
+        inputs = replace(begun, inverse=candidate.inverse)
         state, record = solve_per_horizon(
             start,
             inputs,
@@ -1378,17 +1389,21 @@ class _HazardSelector:
         state: HazardState,
         horizon: int,
         weights: FloatArray,
+        start: HazardState,
     ) -> tuple[float, float, int]:
-        """``(loss, penalty, clipped)`` of a targeted state on the rows of positive weight."""
-        inputs = self.inputs(plan, candidate, weights)
+        """``(loss, penalty, clipped)`` of a targeted state on the rows of positive weight.
+
+        The penalty reads ``start``, the clipped initial hazards of the branch.
+        """
+        inputs = replace(self.base[plan.label], inverse=candidate.inverse, weights=weights)
         loss, clipped = selection_loss(state, inputs, horizon)
         if not self.penalty:
             return loss, 0.0, clipped
         level = self.arm(plan)
         penalty = source_penalty(
             inputs.inverse[:, :, level],
-            self.start.survival[:, :, level],
-            self.start.hazards[:, :, level, 0],
+            start.survival[:, :, level],
+            start.hazards[:, :, level, 0],
             weights,
             horizon,
         )
@@ -1403,12 +1418,12 @@ class _HazardSelector:
         move: tuple[str, str] | None,
         start: HazardState,
         horizon: int,
-        weights: FloatArray,
         n_steps: int,
     ) -> _Position:
         candidate = self.mechanisms.candidate(branch, train, terms[0], terms[1])
-        state, record, inputs = self.target(plan, candidate, start, horizon, weights)
-        loss, penalty, clipped = self.score(plan, candidate, state, horizon, weights)
+        begun, initial = self.begin(plan, horizon, branch, train)
+        state, record, inputs = self.target(plan, candidate, start, horizon, begun)
+        loss, penalty, clipped = self.score(plan, candidate, state, horizon, begun.weights, initial)
         return _Position(move, candidate, state, record, inputs, n_steps, loss, penalty, clipped)
 
     # -- one path
@@ -1466,7 +1481,6 @@ class _HazardSelector:
                 out.append(position)
 
             visit = keep_all
-        weights = self.data.weights * (1.0 if train is None else train.astype(float))
         origin: _Key = ((), None, 0)
         risks: dict[_Key, float] = {}
         kept: dict[_Key, _Position] = {}
@@ -1474,7 +1488,7 @@ class _HazardSelector:
         visited: list[_Key] = []
         latest: list[_Key] = []
         # The restart count and start state of the pass in progress.
-        steps, start = [0], [self.start]
+        steps, start = [0], [self.begin(plan, horizon, branch, train)[1]]
         built: set[tuple[tuple[str, ...], tuple[str, ...]]] = set()
         tally = {"solves": 0, "rebuilt": 0}
 
@@ -1489,9 +1503,7 @@ class _HazardSelector:
             terms = (self._ordered(0, chosen[0]), self._ordered(1, chosen[1]))
             built.add(terms)
             tally["solves"] += 1
-            return self.position(
-                plan, branch, train, terms, move, start[0], horizon, weights, n_steps
-            )
+            return self.position(plan, branch, train, terms, move, start[0], horizon, n_steps)
 
         def accept(key: _Key) -> None:
             """Hand the accepted ``key`` to ``visit`` and make it the latest accepted."""
@@ -1570,11 +1582,17 @@ class _HazardSelector:
             branch = f"cv{fold}"
             weights = self.data.weights * (~train).astype(float)
 
+            _, initial = self.begin(plan, horizon, branch, train)
+
             def scored(
-                index: int, position: _Position, fold: int = fold, weights: FloatArray = weights
+                index: int,
+                position: _Position,
+                fold: int = fold,
+                weights: FloatArray = weights,
+                initial: HazardState = initial,
             ) -> None:
                 loss, penalty, _ = self.score(
-                    plan, position.candidate, position.state, horizon, weights
+                    plan, position.candidate, position.state, horizon, weights, initial
                 )
                 risk[index] += loss + penalty
                 if index == 0:
@@ -1821,7 +1839,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         The internal folds of a Super Learner outcome learner.
     g_bounds : "auto", float or tuple of float, default="auto"
         The bound of each cumulative mechanism product, resolved as on hazard ``LTMLE``.
-    alpha : float, default=0.9995
+    alpha : float or "auto", default="auto"
         The probability bound of every hazard.
     alpha_sig : float, default=0.05
         The significance level of the plug-in diagnostic interval.
@@ -1944,7 +1962,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         n_folds: int = 1,
         learner_folds: int = 5,
         g_bounds: Any = "auto",
-        alpha: float = 0.9995,
+        alpha: float | str = "auto",
         alpha_sig: float = 0.05,
         max_iter: int = 20,
         tol: float = 1e-10,

@@ -94,6 +94,7 @@ from ._mediation_targeting import (
     INCREMENTAL_MAX_PASSES,
     IncrementalTargeting,
     StaticTargeting,
+    no_solution,
     target_incremental,
     target_static,
 )
@@ -921,8 +922,10 @@ class MediationTMLE:
         The lower bound of ``g``, ``h`` and ``r``; ``"auto"`` is ``5 / (sqrt(n) log n)``.
         Each compared level's probability is bounded below only, so a pair must be
         ``(lower, 1 - lower)``; a pair with a cap of its own is refused.
-    submodel_alpha : float
-        The shrink bound of every offset.
+    submodel_alpha : float or "auto"
+        The bound of every offset.  ``"auto"`` follows the outcome of each regression: a small
+        floor for rare events, and at most 0.0005.  A number ``alpha`` gives the fixed interval
+        ``[1 - alpha, alpha]``.
     q_bounds : tuple of float or None
         The known range of a continuous outcome, which it is rescaled from to ``[0, 1]``.  A
         continuous outcome needs it.
@@ -963,7 +966,7 @@ class MediationTMLE:
         n_folds: int = 10,
         learner_folds: int = 5,
         g_bounds: Any = "auto",
-        submodel_alpha: float = 0.9995,
+        submodel_alpha: float | str = "auto",
         q_bounds: tuple[float, float] | None = None,
         tol: float = 1e-10,
         interventions: Sequence[Incremental] = (),
@@ -1206,6 +1209,13 @@ class MediationTMLE:
             alpha=self.submodel_alpha,
             tol=min(self.tol, 1e-12),
         )
+        rootless = [
+            name
+            for name, solve in targeting.tilts.items()
+            if solve.failure == "separation_suspected"
+        ]
+        if rootless:
+            raise DataError(no_solution(rootless))
         relative = {name: solve.relative for name, solve in targeting.tilts.items()}
         relative.update({f"final {name}": value for name, value in targeting.final.items()})
         unsolved = {name: value for name, value in relative.items() if not value <= self.tol}
