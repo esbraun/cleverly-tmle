@@ -1376,9 +1376,12 @@ PRIMARY_N: Final[int] = law.CLUSTER_SIZE * PRIMARY_CLUSTERS
 PROPERTY_RUN_COMMIT: Final[str] = "3d1c9e1f34ad57aac856ee3ed1c3ccea9b055a21"
 
 
-class _PublishedCells(Mapping[str, tuple[str, ...]]):
-    """The study's ``property_cells``, built on first use: about 300,000 published rows, which an
-    import of the registry must not pay for."""
+class PublishedCells(Mapping[str, tuple[str, ...]]):
+    """A study's ``property_cells``, built on first use: about 300,000 published rows for this one,
+    which an import of the registry must not pay for."""
+
+    def __init__(self, spec: Spec) -> None:
+        self._spec = spec
 
     def __iter__(self) -> Iterator[str]:
         return iter((FAMILY,))
@@ -1391,7 +1394,7 @@ class _PublishedCells(Mapping[str, tuple[str, ...]]):
             raise KeyError(key)
         from tests.studies.few_cluster_longitudinal_record import published_cells
 
-        return published_cells(S_L2)
+        return published_cells(self._spec)
 
 
 STUDY: Final[StudyRecord] = StudyRecord(
@@ -1435,7 +1438,7 @@ STUDY: Final[StudyRecord] = StudyRecord(
     ),
     runner_module="tests.studies.few_cluster_longitudinal_designs",
     properties_module="tests.studies.few_cluster_longitudinal_designs_properties",
-    property_cells=_PublishedCells(),
+    property_cells=PublishedCells(S_L2),
     publication_policy="reporting",
     record_kind="moments",
     # ``few_cluster_longitudinal_record.MOMENT_FILES``, which imports this module.
@@ -1486,42 +1489,36 @@ def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, 
     return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
 
 
-def cleverly_rows(
-    frame: pd.DataFrame, truth: Mapping[str, float], scenario: str, replicate: int
+def primary_row(
+    record: StudyRecord,
+    estimate: Any,
+    n: int,
+    truth: Mapping[str, float],
+    scenario: str,
+    replicate: int,
 ) -> list[dict[str, Any]]:
-    """The primary row of one draw: the package's interval of :data:`PRIMARY_ESTIMAND` from
-    :data:`PRIMARY_FIT`, as a user receives it.
+    """The one row of a primary draw, S-l2's or S-l3's: the shipped interval of ``estimate``.
 
     A draw whose estimate withholds its interval is a miss (plan 5.0). Its row carries the
     degenerate interval at the point, which covers only a truth equal to the point, and the
-    retained plug-in standard error, as ``few-cluster-point-estimands`` publishes one. A draw
-    whose fit had to drop the rule or its reference (:func:`fit_draw`) is a failed one.
+    retained plug-in standard error, as ``few-cluster-point-estimands`` publishes one.
     """
     import types
 
     from tests.studies.canonical_cvtmle import rows_from_result
 
-    result, dropped = fit_draw(
-        law.DESIGNS_BY_NAME[PRIMARY_DESIGN],
-        frame,
-        len(frame) // law.CLUSTER_SIZE,
-        family_of(PRIMARY_FIT),
-        mechanism_of(PRIMARY_FIT),
-    )
-    estimate = result.estimates.get(PRIMARY_ESTIMAND)
-    if estimate is None:
-        raise LongitudinalError(f"the fit dropped {dropped}, which {PRIMARY_ESTIMAND} reads")
+    name = estimate.name
     if estimate.supplies_inference:
-        chosen = types.SimpleNamespace(estimates={PRIMARY_ESTIMAND: estimate}, n=len(frame))
-        return rows_from_result(STUDY, chosen, truth, scenario, replicate)
-    psi, reference = float(estimate.psi), float(truth[PRIMARY_ESTIMAND])
+        chosen = types.SimpleNamespace(estimates={name: estimate}, n=n)
+        return rows_from_result(record, chosen, truth, scenario, replicate)
+    psi, reference = float(estimate.psi), float(truth[name])
     return [
         {
-            "implementation": STUDY.implementation,
+            "implementation": record.implementation,
             "scenario": scenario,
             "replicate": replicate,
-            "n": len(frame),
-            "estimand": PRIMARY_ESTIMAND,
+            "n": n,
+            "estimand": name,
             "truth": reference,
             "estimate": psi,
             "inference_estimate": psi,
@@ -1533,6 +1530,28 @@ def cleverly_rows(
             "initial_estimate": math.nan,
         }
     ]
+
+
+def cleverly_rows(
+    frame: pd.DataFrame, truth: Mapping[str, float], scenario: str, replicate: int
+) -> list[dict[str, Any]]:
+    """The primary row of one draw: the package's interval of :data:`PRIMARY_ESTIMAND` from
+    :data:`PRIMARY_FIT`, as a user receives it.
+
+    A withheld interval is a miss (:func:`primary_row`), and a draw whose fit had to drop the rule
+    or its reference (:func:`fit_draw`) is a failed one.
+    """
+    result, dropped = fit_draw(
+        law.DESIGNS_BY_NAME[PRIMARY_DESIGN],
+        frame,
+        len(frame) // law.CLUSTER_SIZE,
+        family_of(PRIMARY_FIT),
+        mechanism_of(PRIMARY_FIT),
+    )
+    estimate = result.estimates.get(PRIMARY_ESTIMAND)
+    if estimate is None:
+        raise LongitudinalError(f"the fit dropped {dropped}, which {PRIMARY_ESTIMAND} reads")
+    return primary_row(STUDY, estimate, len(frame), truth, scenario, replicate)
 
 
 def draw_and_fit(*, replicates: int, n: int, n_jobs: int = 1) -> replication.PhaseResult:

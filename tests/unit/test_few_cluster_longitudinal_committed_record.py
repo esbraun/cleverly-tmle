@@ -15,6 +15,8 @@ import pytest
 from scipy.stats import binom
 
 from cleverly import _inference_status as status
+from cleverly import _longitudinal_floors as longitudinal_floors
+from cleverly._reruns_pending import RERUNS_PENDING
 from tests.studies import clustered_panel_laws as law
 from tests.studies import few_cluster_longitudinal_designs as designs
 from tests.studies import few_cluster_longitudinal_looks as looks
@@ -25,6 +27,7 @@ from tests.studies import few_cluster_moments as fm
 from tests.studies import few_cluster_sequential as seq
 from tests.studies.evidence import red_cells
 from tests.studies.evidence.inference import clopper_pearson
+from tests.studies.evidence.registry import StudyRecord
 
 
 @pytest.mark.parametrize("spec", [designs.S_L2, msm.S_L3], ids=["s-l2", "s-l3"])
@@ -128,9 +131,11 @@ def test_the_pages_operating_figures_are_exact() -> None:
         assert error == f"{mean:.4f}"
 
 
-def _floors() -> dict[tuple[str, status.PanelDesign, str], int]:
+def _floors(
+    study: StudyRecord = designs.STUDY,
+) -> dict[tuple[str, status.PanelDesign, str], int]:
     """Each package key's recorded floor (``point-floors.csv``)."""
-    table = pd.read_csv(designs.STUDY.artifact(record.FLOORS))
+    table = pd.read_csv(study.artifact(record.FLOORS))
     assert (table["unowned"] == 0).all()
     return {
         (row.package_family, law.DESIGNS_BY_NAME[row.design].package, row.kind): int(row.floor)
@@ -138,8 +143,146 @@ def _floors() -> dict[tuple[str, status.PanelDesign, str], int]:
     }
 
 
+def _is_model(kind: str) -> bool:
+    return kind.startswith("msm_")
+
+
+def _entries(model: bool) -> dict[tuple[str, status.PanelDesign, str], int]:
+    """The package's entries of the working models, or of the means and contrasts."""
+    return {
+        key: floor
+        for key, floor in status.LONGITUDINAL_ESTIMAND_FLOORS.items()
+        if _is_model(key[2]) == model
+    }
+
+
+#: The working-model entries above their recorded floor, as (family, design, kind): (recorded,
+#: shipped). An identity coefficient can equal a plan mean or contrast of its design, and on one
+#: binary node the intercept is the never mean under every link. The other raises are those of
+#: ``MODEL_ENTRY_RAISES``, from refits after the run.
+RAISED_MODEL_ENTRIES: dict[tuple[str, str, str], tuple[int, int]] = {
+    ("ltmle_in_sample", "k1_l2_none_end", "msm_identity"): (6, 12),
+    ("ltmle_in_sample", "k1_l2_none_end", "msm_log"): (6, 12),
+    ("ltmle_in_sample", "k1_l2_none_end", "msm_logit"): (6, 12),
+    ("ltmle_in_sample", "k1_l3_none_end", "msm_identity"): (6, 8),
+    ("ltmle_in_sample", "k1_l3_none_end", "msm_log"): (6, 8),
+    ("ltmle_in_sample", "k1_l3_none_end", "msm_logit"): (6, 8),
+    ("ltmle_in_sample", "k1_l3_censored_end", "msm_identity"): (6, 9),
+    ("ltmle_in_sample", "k1_l3_censored_end", "msm_log"): (6, 9),
+    ("ltmle_in_sample", "k1_l3_censored_end", "msm_logit"): (6, 9),
+    ("ltmle_in_sample", "k2_l2_none_end", "msm_identity"): (6, 8),
+    ("ltmle_in_sample", "k2_l2_none_end", "msm_log"): (6, 8),
+    ("ltmle_in_sample", "k2_l2_none_end", "msm_logit"): (6, 8),
+    ("ltmle_in_sample", "k2_l2_censored_end", "msm_identity"): (6, 14),
+    ("ltmle_in_sample", "k2_l2_censored_end", "msm_log"): (6, 13),
+    ("ltmle_in_sample", "k2_l2_censored_end", "msm_logit"): (6, 14),
+    ("ltmle_in_sample", "k2_l3_none_end", "msm_identity"): (30, 40),
+    ("ltmle_in_sample", "k2_l3_none_end", "msm_log"): (30, 40),
+    ("ltmle_in_sample", "k2_l3_none_end", "msm_logit"): (11, 40),
+    ("ltmle_in_sample", "k2_l3_censored_end", "msm_identity"): (30, 39),
+    ("ltmle_in_sample", "k2_l3_censored_end", "msm_log"): (30, 39),
+    ("ltmle_in_sample", "k2_l3_censored_end", "msm_logit"): (20, 40),
+    ("ltmle_in_sample", "k3_l2_none_end", "msm_logit"): (9, 17),
+    ("ltmle_in_sample", "k3_l2_censored_end", "msm_log"): (19, 20),
+    ("ltmle_in_sample", "k3_l2_censored_end", "msm_logit"): (14, 39),
+    ("ltmle_in_sample", "k1_lc_none_end", "msm_identity"): (6, 7),
+    ("ltmle_in_sample", "k1_lc_none_end", "msm_logit"): (6, 7),
+    ("ltmle_in_sample", "k2_lc_censored_end", "msm_identity"): (6, 8),
+    ("ltmle_in_sample", "k2_lc_censored_end", "msm_log"): (6, 8),
+    ("ltmle_in_sample", "k2_lc_censored_end", "msm_logit"): (6, 8),
+    ("ltmle_cross_fitted", "k1_l2_none_end", "msm_identity"): (5, 8),
+    ("ltmle_cross_fitted", "k1_l2_none_end", "msm_log"): (5, 8),
+    ("ltmle_cross_fitted", "k1_l2_none_end", "msm_logit"): (6, 8),
+    ("ltmle_cross_fitted", "k1_l2_censored_end", "msm_identity"): (5, 10),
+    ("ltmle_cross_fitted", "k1_l2_censored_end", "msm_log"): (5, 7),
+    ("ltmle_cross_fitted", "k1_l2_censored_end", "msm_logit"): (6, 8),
+    ("ltmle_cross_fitted", "k1_l3_none_end", "msm_identity"): (5, 11),
+    ("ltmle_cross_fitted", "k1_l3_none_end", "msm_log"): (5, 11),
+    ("ltmle_cross_fitted", "k1_l3_none_end", "msm_logit"): (5, 11),
+    ("ltmle_cross_fitted", "k1_l3_censored_end", "msm_identity"): (5, 14),
+    ("ltmle_cross_fitted", "k1_l3_censored_end", "msm_log"): (5, 16),
+    ("ltmle_cross_fitted", "k1_l3_censored_end", "msm_logit"): (5, 9),
+    ("ltmle_cross_fitted", "k2_l2_none_end", "msm_identity"): (5, 14),
+    ("ltmle_cross_fitted", "k2_l2_none_end", "msm_log"): (5, 14),
+    ("ltmle_cross_fitted", "k2_l2_none_end", "msm_logit"): (5, 9),
+    ("ltmle_cross_fitted", "k2_l2_censored_end", "msm_identity"): (5, 19),
+    ("ltmle_cross_fitted", "k2_l2_censored_end", "msm_log"): (6, 15),
+    ("ltmle_cross_fitted", "k2_l2_censored_end", "msm_logit"): (6, 12),
+    ("ltmle_cross_fitted", "k2_l3_none_end", "msm_identity"): (19, 40),
+    ("ltmle_cross_fitted", "k2_l3_none_end", "msm_log"): (15, 40),
+    ("ltmle_cross_fitted", "k2_l3_none_end", "msm_logit"): (8, 40),
+    ("ltmle_cross_fitted", "k2_l3_censored_end", "msm_identity"): (20, 40),
+    ("ltmle_cross_fitted", "k2_l3_censored_end", "msm_log"): (16, 40),
+    ("ltmle_cross_fitted", "k2_l3_censored_end", "msm_logit"): (8, 40),
+    ("ltmle_cross_fitted", "k3_l2_none_end", "msm_identity"): (15, 40),
+    ("ltmle_cross_fitted", "k3_l2_none_end", "msm_log"): (10, 40),
+    ("ltmle_cross_fitted", "k3_l2_none_end", "msm_logit"): (10, 40),
+    ("ltmle_cross_fitted", "k3_l2_censored_end", "msm_identity"): (15, 39),
+    ("ltmle_cross_fitted", "k3_l2_censored_end", "msm_log"): (8, 40),
+    ("ltmle_cross_fitted", "k3_l2_censored_end", "msm_logit"): (13, 39),
+    ("ltmle_cross_fitted", "k2_l2_censored_survival", "msm_identity"): (12, 13),
+    ("ltmle_cross_fitted", "k2_l2_censored_survival", "msm_log"): (12, 13),
+    ("ltmle_cross_fitted", "k2_l2_censored_survival", "msm_logit"): (12, 13),
+    ("ltmle_cross_fitted", "k1_lc_none_end", "msm_identity"): (5, 7),
+    ("ltmle_cross_fitted", "k1_lc_none_end", "msm_log"): (6, 8),
+    ("ltmle_cross_fitted", "k1_lc_none_end", "msm_logit"): (5, 7),
+    ("ltmle_cross_fitted", "k2_lc_censored_end", "msm_identity"): (5, 13),
+    ("ltmle_cross_fitted", "k2_lc_censored_end", "msm_log"): (5, 15),
+    ("ltmle_cross_fitted", "k2_lc_censored_end", "msm_logit"): (5, 12),
+}
+
+
+def test_the_working_model_entries_are_the_recorded_floors() -> None:
+    """Every ``msm_*`` entry is its recorded floor, but for the declared raises, and an identity
+    entry is no lower than any mean or contrast entry of its family and design."""
+    recorded, entries = _floors(msm.STUDY), _entries(model=True)
+    names = {design.package: design.name for design in law.DESIGNS}
+    assert set(entries) == set(recorded) and len(recorded) == 180
+    assert {
+        (family, names[design], kind): (recorded[(family, design, kind)], entry)
+        for (family, design, kind), entry in entries.items()
+        if entry != recorded[(family, design, kind)]
+    } == RAISED_MODEL_ENTRIES
+    for (family, design, _), entry in _entries(model=False).items():
+        assert entries[(family, design, "msm_identity")] >= entry
+
+
+def test_the_raises_after_the_run_last_until_its_rerun() -> None:
+    """Every raise lifts its entry above the recorded floor, and the raises stand exactly while the
+    study's rerun is pending. The rerun's registration removes both."""
+    recorded = _floors(msm.STUDY)
+    raises = {
+        (family, status.PanelDesign(*design), kind): entry
+        for family, design, entries in longitudinal_floors.MODEL_ENTRY_RAISES
+        for kind, entry in zip(longitudinal_floors.MODEL_KINDS, entries, strict=True)
+        if entry is not None
+    }
+    assert all(recorded[key] < entry for key, entry in raises.items())
+    assert bool(raises) == (msm.STUDY.slug in RERUNS_PENDING)
+
+
+def test_the_working_model_bounds_are_the_pilots() -> None:
+    """A working model's plans read S-l3's own pilot bounds. The study left the adverse rule out,
+    so a rule's bound reads the measured rule alone. The stricter of it and the plan means' bound ships."""
+    here = msm.STUDY.artifacts
+    follow = pd.read_csv(here / pilot.FOLLOW)
+    without = {(family, design.name): True for family in designs.FAMILIES for design in law.DESIGNS}
+    declared = pilot.follow_bounds(follow, without)
+    expected = {}
+    for (family, name, regimen), bound in declared.items():
+        key = (family, law.DESIGNS_BY_NAME[name].package)
+        if regimen == "policy":
+            mean = status.MEASURED_SHIFT_BOUNDS[(*key, "policy_mean")]
+            expected[(*key, regimen)] = min(bound, mean)
+        else:
+            mean = status.MEASURED_FOLLOW_SHARES[(*key, f"{regimen}_mean")]
+            expected[(*key, regimen)] = max(bound, mean)
+    assert dict(status.MEASURED_MODEL_PLANS) == expected
+    assert msm.EXCLUDED == ("adverse",)
+
+
 def test_the_package_tables_are_the_recorded_floors() -> None:
-    """Every ``LTMLE`` entry is its recorded floor, raised to its family's; a transfer red raises the
+    """Every mean and contrast entry is its recorded floor, raised to its family's; a transfer red raises the
     family's own (plan 5.4), and no entry lacks a measured key."""
     recorded = _floors()
     transfer = {
@@ -150,7 +293,7 @@ def test_the_package_tables_are_the_recorded_floors() -> None:
     for family, before in record.CONTRAST_FLOORS_BEFORE.items():
         own = recorded[(family, transfer[family], "contrast_always_never")]
         assert status.CLUSTER_INTERVAL_FLOORS[family] == max(before, own)
-    assert dict(status.LONGITUDINAL_ESTIMAND_FLOORS) == {
+    assert _entries(model=False) == {
         key: max(floor, status.CLUSTER_INTERVAL_FLOORS[key[0]]) for key, floor in recorded.items()
     }
     # A shipped entry never falls (plan 5.4).
@@ -206,8 +349,9 @@ def test_no_recorded_floor_exceeds_the_package() -> None:
     entry, and each of the two transfer contrasts is a measured key."""
     keys = {f"key/{family}/{design}/{kind}" for family, design, kind in _names()}
     assert keys >= red_cells.TRANSFER_CONTRASTS
-    path = designs.STUDY.artifact(record.FLOORS)
-    assert red_cells.moment_floor_keys(path, raised=True) == []
+    for study in (designs.STUDY, msm.STUDY):
+        path = study.artifact(record.FLOORS)
+        assert red_cells.moment_floor_keys(path, raised=True) == []
 
 
 def _names() -> list[tuple[str, str, str]]:
@@ -218,6 +362,7 @@ def _names() -> list[tuple[str, str, str]]:
 def test_the_moment_files_are_the_records() -> None:
     """The study module spells its files out, because the record module imports it."""
     assert designs.STUDY.moment_files == record.MOMENT_FILES
+    assert msm.STUDY.moment_files == record.MOMENT_FILES
 
 
 def test_the_primary_reads_the_property_fit() -> None:
@@ -239,9 +384,74 @@ def test_the_primary_reads_the_property_fit() -> None:
         assert row[name] == pytest.approx(own[name], rel=1e-12), name
 
 
-def test_the_page_tables_are_the_package_tables() -> None:
-    """The two floor grids of the evidence page hold every ``LTMLE`` entry of the package."""
-    page = (designs.ROOT / designs.STUDY.document).read_text(encoding="utf-8")
+def test_the_working_model_primary_reads_the_property_fit() -> None:
+    """S-l3's primary row is one coefficient of the property run's own fit configuration."""
+    frame, truth = msm.draw_scenario(msm.SCENARIO, msm.PRIMARY_N, 0)
+    (row,) = msm.cleverly_rows(frame, truth, msm.SCENARIO, 0)
+    design = law.DESIGNS_BY_NAME[msm.PRIMARY_DESIGN]
+    rows, lost = msm.fit_rows(msm.PRIMARY_FIT, design, "equal40", 10, 0, frame, requested=1)
+    cell = designs.cell_name(
+        msm.PRIMARY_FIT, design.name, msm.PRIMARY_ESTIMAND, "equal40", 10, "t_reference"
+    )
+    (own,) = [r for r in rows if r["cell"] == cell]
+    assert not lost
+    assert row["n"] == msm.PRIMARY_N
+    for name in ("truth", "estimate", "std_error", "covered"):
+        assert row[name] == pytest.approx(own[name], rel=1e-12), name
+
+
+def test_the_page_names_the_floors_that_rest_on_refused_fits() -> None:
+    """The page's counts of the keys whose floor comes from lost fits: on 90 of the 96 curve keys
+    every red cell at the deciding count, and every red below it, was red for its lost fits. Before
+    the last look that takes a lower bound of the lost share above the limit, not the allowance."""
+    columns = ["cell", "j", "design", "family", "link", "gated_decision", "lost"]
+    table = pd.read_csv(msm.STUDY.artifact(record.PROPERTIES))
+    parts = table["cell"].str.extract(
+        r"^(?P<family>ltmle_(?:in_sample|cross_fitted))_(?:known|estimated)_(?P<link>[a-z]+)-"
+        r"(?P<design>[^-]+)-.*__j(?P<j>\d+)__[a-z_]+$"
+    )
+    draws = table[["decision_lost", "decision_look"]].drop_duplicates().itertuples(index=False)
+    reads = {
+        (lost, look): lost > seq.allowance(look)
+        if look == seq.LOOKS[-1]
+        else look >= seq.FIRST_FAIL_LOOK and seq.lost_bounds(lost, look)[0] > seq.LOST_SHARE
+        for lost, look in draws
+    }
+    pairs = zip(table["decision_lost"], table["decision_look"], strict=True)
+    table = table.assign(**parts, lost=[reads[pair] for pair in pairs])[columns]
+    assert table.notna().all().all()
+    red = table[table["gated_decision"] == "fail"].astype({"j": int})
+    keys = ["family", "design", "link"]
+    top = red["j"] == red.groupby(keys)["j"].transform("max")
+    at_top = red[top].groupby(keys)["lost"].all()
+    ever = red.groupby(keys)["lost"].all()
+    on_curve = at_top.index.get_level_values("design").str.endswith(("_survival", "_competing"))
+    assert (on_curve.sum(), at_top[on_curve].sum(), ever[on_curve].sum()) == (96, 90, 90)
+    assert {(f, d, f"msm_{k}") for f, d, k in at_top.index[on_curve & ~at_top.to_numpy()]} == {
+        ("ltmle_in_sample", "k2_l2_none_survival", "msm_identity"),
+        ("ltmle_in_sample", "k2_l2_none_survival", "msm_log"),
+        ("ltmle_cross_fitted", "k2_l2_none_survival", "msm_log"),
+        ("ltmle_in_sample", "k2_l2_censored_competing", "msm_identity"),
+        ("ltmle_cross_fitted", "k2_l2_censored_competing", "msm_identity"),
+        ("ltmle_in_sample", "k2_l3_none_survival", "msm_identity"),
+    }
+    # No end-of-study floor rests on refusals alone. On the one whose reds all lost more than the
+    # allowance, 8 of the 14 lost 32 draws of 3,000, where a red needs 50.
+    assert not at_top[~on_curve].any()
+    cells = table[
+        (table["family"] == "ltmle_cross_fitted")
+        & (table["design"] == "k2_l2_censored_end")
+        & (table["link"] == "identity")
+        & (table["gated_decision"] == "fail")
+    ]
+    cells = cells.assign(cell=cells["cell"].str.rsplit("__", n=1).str[0]).drop_duplicates("cell")
+    assert (len(cells), int(cells["lost"].sum())) == (14, 6)
+
+
+@pytest.mark.parametrize("study", [designs.STUDY, msm.STUDY], ids=["s-l2", "s-l3"])
+def test_the_page_tables_are_the_package_tables(study: StudyRecord) -> None:
+    """The two floor grids of each evidence page hold every ``LTMLE`` entry of its kinds."""
+    page = (designs.ROOT / study.document).read_text(encoding="utf-8")
     sections = {
         "ltmle_in_sample": "### In-sample `LTMLE`",
         "ltmle_cross_fitted": "### Cross-fitted `LTMLE`",
@@ -260,4 +470,4 @@ def test_the_page_tables_are_the_package_tables() -> None:
                     for kind, entry in zip(kinds, cells[1:], strict=True)
                     if entry != "none"
                 }
-    assert printed == dict(status.LONGITUDINAL_ESTIMAND_FLOORS)
+    assert printed == _entries(model=study is msm.STUDY)

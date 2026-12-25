@@ -429,11 +429,13 @@ estimate reads `experimental`. At or above it the label still needs a study of t
 fit, and many of these fits have none, so read the label and the reason it gives. [Few
 clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
 the [panel design study](../technical-reference/method-evidence/few-cluster-longitudinal-designs.md)
-lists them by design, and the [few-cluster floor
+lists them by design, the [working-model
+study](../technical-reference/method-evidence/few-cluster-longitudinal-msm.md) does so for the
+coefficients of an `msm=` fit, and the [few-cluster floor
 study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md) and the
 [plan-mean
 study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) hold the
-measurements.
+measurements. **Rerun pending** for the smallest counts of the `msm=` coefficients.
 
 The second line uses `cluster_variance="jackknife"`, which refits the whole analysis once for each
 clinic left out, here 12 times, and reads the standard error from the spread of those refits. Its
