@@ -565,6 +565,7 @@ from the committed results and checked at the precision printed.
 | Two strengths | A strength between them, or below the first, rests on the pointwise theory. A stronger confounder is outside every row |
 | The coverage band is 0.92 to 0.98 | A licensed 95% limit may cover as little as the table above says |
 | One law and size per cell | The rows do not check the law of the data. Above 2,000 rows they admit more covariates and columns than the cells had, as the square root of $n$ |
+| Linear and logistic nuisances only | A cross-fitted treatment model with [no column count](../validation-methods.md#learners-with-no-column-count), such as a tree or the default library, reads descriptive. For the value of the optimal rule it is the outcome model |
 | The settings of the two earlier studies | Their pages list what each cell ran and what stays outside |
 
 ## Reproduction

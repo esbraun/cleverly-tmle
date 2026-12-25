@@ -494,6 +494,15 @@ limits](../technical-reference/validation-methods.md#omitted-variable-limits-and
 With more covariates, or more such terms, for the number of rows, the limits can miss the truth more
 often than their level says, so the summary calls them descriptive.
 
+The same holds when the model of who gets treated is a tree, a random forest, boosting, a neural
+network or the default library. With such a model the limits can be too short. In [one
+simulation](../technical-reference/validation-methods.md#learners-with-no-column-count) with boosting at
+2,000 rows, 95% limits for the effect on the untreated held in 85% to 92% of samples. The error of
+these models cannot be read from their size, as it can for a regression, so the summary prints a note and
+leaves the numbers as they are. A flexible model of the outcome alone does not raise this
+note, except for the value of the best rule, where it is the outcome model that counts. You choose
+the models and [check how well they predict](assessment.md).
+
 The studies checked one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` the
 summary calls the limits descriptive. Where a study did check them, `summary(detail="full")` says how often the
 simulated limits held at worst: a 95% limit held in 93.4% to 95.1% of samples, by the kind of fit.
@@ -576,9 +585,11 @@ mean, such as `ey1` or `ey_obs`, has no natural null, so `tipping_gamma()` asks 
 
 A [simulation study](../technical-reference/method-evidence/missingness-tilt.md) backs those
 intervals for a yes/no outcome with two arms and at least 1,000 rows. The study fitted correctly
-specified logistic regressions. Other models are covered only when they predict well enough as
-the sample grows, which no simulation checked, and a wrong outcome model moves the tilted answer
-itself. The summary and the figure call the
+specified logistic regressions. Another model of treatment or of missingness is covered only when it
+predicts well enough as the sample grows, which no simulation checked. A tree, a random forest,
+boosting, a neural network or the default library as the outcome model is not covered, because its
+error can shift the tilted answer by an amount the interval leaves out. A wrong outcome model moves
+that answer itself. The summary and the figure call the
 intervals of every other fit descriptive. That includes a continuous outcome, a declared
 `g_bounds=`, and a weighted fit that is cross-fitted.
 

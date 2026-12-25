@@ -933,7 +933,7 @@ from the committed results and checked at the precision printed.
 | $p^2/n$ at most 0.05 and $n$ at least 2,000 | A cross-fitted fit with more covariates for its rows has a larger bias toward the estimate, and reads descriptive |
 | Main-terms nuisances, and splines of 3 covariates | The rows also cap the columns that a linear or logistic model builds, at $d^2/n$ of 0.05. A fit past it, such as one with all products of 10 covariates at $n = 2{,}000$, reads descriptive. So do the adaptive cells, whose splines build 18 columns |
 | No strength estimated from the same data | A strength that `benchmark()` returned is read as a fixed number, and its sampling error is not covered |
-| No learner that is not linear | A tree or a forest answers to the covariate cap alone, under the rate condition. No cell ran one |
+| No learner that is not linear | A treatment model with [no column count](../validation-methods.md#learners-with-no-column-count), such as a tree, a forest, boosting or the default library, reads descriptive. With boosting, a 95% limit of the ATC covered 0.85 to 0.92 at $n = 2{,}000$ in a separate simulation. Such a learner for the outcome alone is covered under the rate condition. No cell ran one |
 | No two-valued outcome declared continuous | Such a fit reads the continuous row, which has no event floor |
 | No in-sample fit of a continuous outcome | The estimate's own interval is `experimental` there, so its limits read descriptive |
 | Two laws | The rows do not check the law of the data |

@@ -2111,9 +2111,14 @@ these rows below about 112,000 rows.
 Every learner whose columns `cleverly` cannot count is outside them too: a linear model behind a
 `ColumnTransformer` or a kernel approximation, a search over a pipeline that ends in one, and a
 class that `cleverly` does not know. A class of your own that declares its family can state its
-columns with `cleverly_design_columns`. A tree, a forest, boosting, nearest neighbors, a neural
-network and the default library build no such columns. They answer to $p^2/n$ alone, under the rate
-condition of the bound.
+columns with `cleverly_design_columns`.
+
+A tree, a forest, boosting, nearest neighbors, a neural network and the default library have no such
+count. A fit whose treatment model holds one of them is outside every row of a bound in this section,
+because the limits can then cover too little. The bound of a fit with `intermediate=` asks the same
+of the model of the intermediate. The bound of the value of the optimal rule asks it of the outcome
+model instead. For any other model such a learner is covered under the rate condition of the bound.
+[Learners with no column count](#learners-with-no-column-count) gives the reason and what was measured.
 
 The event floor is the smallest count of events, or of non-events, in either arm.
 At zero strength the limits are the estimate's own interval, so a limit whose estimate is not
@@ -2151,8 +2156,8 @@ interval does. A cross-fitted fit has no such limit, but most rows [cap its colu
 rows](#covariates-and-columns-against-the-rows) for another reason.
 
 Where a row covers the rest of the fit, a descriptive reading names each cause that holds: the
-level, the strength, the width, or an experimental estimate under a learned rule or a bound with no
-feature. Where none does,
+level, the strength, the width, too many covariates or columns for the rows, a model with no column
+count, or an experimental estimate under a learned rule or a bound with no feature. Where none does,
 it describes the nearest studied fit of the same rule, if there is one, and names the width if that
 holds too. `Resolution.causes` holds them, and the summary, the combined report and
 `limit_sentence` print them. `tests/unit/test_sensitivity_limit_causes.py`
@@ -2267,8 +2272,7 @@ to 0.967.
   little as it grows. In simulations with 50 covariates at $n = 50{,}000$, a fit inside the old cap
   on $p/n$, the one-sided 95% upper limit covered 0.88.
 
-A learner known to build no columns, such as a tree, answers to $p^2/n$ alone, under the rate
-condition. A model whose columns cannot be counted is outside these rows. The columns are counted
+A model whose columns cannot be counted is outside these rows. The columns are counted
 when the fit runs, so a learner that you change later does not move them. The caps were checked by
 simulation up to 100,000 rows, with main terms and with all pairwise products in the outcome model.
 There the bias was about that of the cells or smaller.
@@ -2279,6 +2283,71 @@ columns for its rows can still bring the bias back. In simulations with 3 covari
 $n = 2{,}000$, correct Cox models with 45 columns failed the global test in 15% (survival) and 18%
 (censoring) of 387 fits, against a nominal 5%. So a failed global test beside a wide hazard model does
 not show that the model is wrong.
+
+#### Learners with no column count
+
+For a tree, a forest, boosting, a neural network or the default library there is no $d$ to cap, and
+the data show neither the error of the model nor its rate. So each row that caps $d^2/n$ names the
+models whose squared error its interval carries in a direction that can lose coverage, and it covers
+a fit only when those models have a count.
+
+| interval | models that need a count | reason |
+| --- | --- | --- |
+| an end of a bound | the treatment model, and the model of the intermediate where one is held | $\lVert\hat{\alpha} - \alpha\rVert^2$ pulls both ends toward the estimate. $\lVert\hat{Q} - Q\rVert^2$ pushes them out |
+| an end of the bound of `ey_optimal_rule` | the outcome model, because the row needs a declared treatment mechanism | the regret of the learned rule is of the order of the squared error of the outcome model |
+| an end of a plug-in bound | the treatment model | the curve of the end corrects its first-order error only for a model with a score |
+| a [tilted interval](#targeted-missingness-tilt) | the outcome model | the remainder squares the error of $\hat{Q}$. The other two models enter it through products |
+
+This condition does not judge how well a learner predicts. You choose and check the learners, with
+the [assessment of the fitted models](../user-guide/assessment.md). A fit outside a row for this reason keeps its
+estimate, bound and limits. The summary prints a note that names the model.
+
+A simulation measured the 95% one-sided limits at $c_y = 0.3$ and $c_d = 0.2$, on the laws of [the
+study of plain fits](method-evidence/ovb-limit-plain.md). Each draw was fitted twice in the same folds, once with
+the learner and once with the true nuisance functions, so the sampling noise cancels in the
+difference. *Shift* is the bias of the ATC estimate. In the last four columns the first number is the
+bias that the bound adds to that of its own estimate, and the second is the coverage. Biases are in standard errors.
+A positive added bias at a lower limit, or a negative one at an upper limit, loses coverage.
+
+| outcome | learner | $n$ | draws | shift | ATC lower | ATC upper | ATE lower | ATE upper |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| continuous | linear and logistic | 2,000 | 2,000 | +0.00 | +0.10, 0.948 | -0.10, 0.936 | +0.02, 0.959 | -0.02, 0.946 |
+| continuous | boosting, both models | 2,000 | 4,000 | +0.03 | +0.39, 0.885 | -0.39, 0.905 | +0.03, 0.933 | -0.04, 0.946 |
+| continuous | boosting, treatment model only | 2,000 | 400 | -0.01 | +0.63, 0.853 | -0.63, 0.853 | +0.29, 0.927 | -0.29, 0.897 |
+| continuous | forest, treatment model only | 2,000 | 400 | -0.01 | +0.34, 0.900 | -0.34, 0.887 | +0.14, 0.940 | -0.14, 0.927 |
+| continuous | boosting, outcome model only | 2,000 | 400 | -0.05 | -0.15, 0.963 | +0.15, 0.975 | -0.24, 0.968 | +0.24, 0.983 |
+| continuous | forest, both models | 2,000 | 500 | +0.48 | -0.09, 0.890 | +0.04, 0.996 | -0.29, 0.934 | +0.26, 0.998 |
+| continuous | default library | 2,000 | 75 | -0.01 | +0.09, 0.947 | -0.09, 0.960 | +0.02, 0.947 | -0.02, 0.960 |
+| continuous | boosting, both models | 8,000 | 400 | +0.23 | +0.08, 0.925 | -0.10, 0.958 | -0.11, 0.940 | +0.09, 0.975 |
+| continuous | forest, both models | 8,000 | 100 | +0.44 | +0.02, 0.920 | -0.06, 0.980 | -0.26, 0.940 | +0.24, 0.980 |
+| continuous | boosting, both models | 32,000 | 60 | +0.54 | -0.04, 0.883 | -0.01, 1.000 | -0.21, 0.950 | +0.18, 1.000 |
+| binary | boosting, both models | 2,000 | 1,000 | -0.04 | +0.50, 0.886 | -0.53, 0.874 | +0.15, 0.931 | -0.16, 0.926 |
+| nonlinear | boosting, both models | 2,000 | 600 | -0.09 | +0.47, 0.921 | -0.46, 0.878 | +0.13, 0.952 | -0.12, 0.940 |
+| nonlinear | forest, both models | 2,000 | 100 | -0.03 | +0.13, 0.970 | -0.13, 0.900 | -0.09, 0.980 | +0.09, 0.980 |
+
+The nonlinear law has 3 covariates and the other two have 10. The standard error of a coverage is
+0.005 at 4,000 draws, 0.010 at 1,000, 0.018 at 400 and 0.03 to 0.04 at 100 or fewer.
+
+- With boosting at $n = 2{,}000$ the ATC limits cover 0.85 to 0.92 and the ATE limits 0.90 to 0.95,
+  against about 0.95 with the true nuisance functions. The treatment model causes this, and a
+  flexible outcome model alone adds coverage.
+- For this booster the added bias of the ATC limits fades as $n$ grows.
+- With forests for both models, and with boosting at 32,000 rows, the lower limits fall short because
+  the estimate itself is off by about half a standard error. That is the product of the two
+  models' errors, the rate condition of every TMLE, and not a fault of the bound.
+- The default library added no more than a linear model did. Its lasso fits a linear law well, so
+  this is its easy case.
+- At the default strengths, $c_y = c_d = 0.03$, the ends stand close to the estimate, and these
+  boosted limits at 2,000 rows cover 0.925 or more.
+- For the value of a learned rule, boosting moved the ends in by 0.15 to 0.26 standard errors. The
+  limits covered 0.945 on the study's own law, and 0.923 and 0.930 on a second one.
+- Tilted intervals at $\gamma = 2$ drifted by 0.09 to 0.38 standard errors with boosting or forests, and
+  covered 0.93 to 0.97 at a two-sided 95%. That is no clear shortfall. The rows leave these fits out
+  because their condition cannot be checked.
+
+The [summary and the scripts](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/x341_uncounted_learners)
+are committed, and `tests/unit/test_x341_uncounted_learners_reading.py` holds this section to them.
+`tests/unit/test_uncounted_learner_limits_registry.py` checks the rule on each row.
 
 ### Standard error of the omitted-variable bound
 
@@ -4187,8 +4256,9 @@ rules of `_tilt_rows()`. The rows cover binary outcomes only, because each scope
 outcome family `binomial`, so the tilt interval of a continuous outcome reads descriptive. They
 also need `TMLE`, two arms and $n \ge 1000$, and they cover the in-sample, stacked cross-fitted,
 fold-evaluated and weighted fits that the study measured. An in-sample fit needs learners in the
-Donsker classes. The study ran correctly specified GLMs, and another learner is covered under the
-product-rate condition, which no cell measured. Every other fit, `atc`, `or` and `paf` among them,
+Donsker classes. The study ran correctly specified GLMs. Another treatment or response model is
+covered under the product-rate condition, which no cell measured. An outcome model with [no column
+count](#learners-with-no-column-count), such as a tree or the default library, is not covered. Every other fit, `atc`, `or` and `paf` among them,
 prints its interval as descriptive.
 
 On a fit that a row covers, each interval has its own reading, by its $\gamma$ and its level.
@@ -4203,6 +4273,7 @@ On a fit that a row covers, each interval has its own reading, by its $\gamma$ a
 | any nonzero $\gamma$ at another level | descriptive |
 | any nonzero $\gamma$, $-1$, 1 and 2 included, on an in-sample fit whose outcome model is past the [width limit](inference.md#width-of-an-in-sample-outcome-model) or could not be checked against it, except the studied design below | descriptive |
 | any nonzero $\gamma$, on a fit with more covariates for its rows than the study ran, or a model with more columns for them, or one whose columns cannot be counted | descriptive |
+| any nonzero $\gamma$, on a fit whose outcome model has [no column count](#learners-with-no-column-count) | descriptive |
 | any `arm_gamma`, with equal multipliers too | descriptive. No cell gave a direction |
 
 *Covariates and columns.* Every row caps $p/n$ at 0.002, $p^2/n$ at 0.004 and $d^2/n$ at 0.025, the

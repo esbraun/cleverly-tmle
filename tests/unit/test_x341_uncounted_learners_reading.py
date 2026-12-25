@@ -1,0 +1,74 @@
+"""What the reference page says about limits with learners that have no column count (X341).
+
+``tests/diagnostics/x341_uncounted_learners`` measured them. The tests hold the table and the
+stated ranges of the page to the committed file.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pandas as pd
+import pytest
+
+from tests.diagnostics import x341_uncounted_learners as diagnostic
+from tests.studies.evidence.registry import ROOT
+
+HEADING = "#### Learners with no column count"
+
+
+@pytest.fixture(scope="module")
+def section() -> str:
+    page = ROOT / "docs" / "technical-reference" / "validation-methods.md"
+    text = page.read_text(encoding="utf-8").split(HEADING)[1]
+    return re.split(r"\n#{2,4} ", text)[0]
+
+
+def _rows(group: str, **values: object) -> pd.DataFrame:
+    rows = diagnostic.summary()
+    rows = rows[rows["group"] == group]
+    for name, value in values.items():
+        rows = rows[rows[name] == value]
+    return rows
+
+
+def test_the_page_holds_the_table(section: str) -> None:
+    _, body = section.split("| ATE upper |\n")
+    table = body.split("\n\n")[0].splitlines()[1:]
+    assert table == diagnostic.table()
+
+
+def test_the_page_states_the_boosted_coverages(section: str) -> None:
+    rows = _rows("plain", n=2000, strength="measured")
+    rows = rows[rows["learner"].isin(["boost", "boost_g"])]
+    ranges = rows.groupby("target")["coverage"].agg(["min", "max"]).round(2)
+    for target in ("atc", "ate"):
+        low, high = ranges.loc[target]
+        assert f"{target.upper()} limits" in section or f"the {target.upper()} limits" in section
+        assert f"{low:.2f} to {high:.2f}" in section, target
+    default = _rows("plain", n=2000, strength="default", learner="boost")
+    assert default["coverage"].min() == pytest.approx(0.925, abs=5e-4)
+
+
+def test_the_page_states_the_other_two_groups(section: str) -> None:
+    rule = _rows("learned_rule", strength="measured").set_index(["law", "end"])
+    moves = rule["shift"].abs()
+    assert f"{moves.min():.2f} to {moves.max():.2f} standard errors" in section
+    for law, stated in (("S1", ("0.945",)), ("constant rule", ("0.923", "0.930"))):
+        found = {f"{value:.3f}" for value in rule.loc[law, "coverage"]}
+        assert found == set(stated) and all(value in section for value in stated)
+    # An end moves toward the estimate: up at the lower one and down at the upper one.
+    assert (rule.xs("lower", level="end")["shift"] > 0).all()
+    assert (rule.xs("upper", level="end")["shift"] < 0).all()
+    tilt = _rows("tilt", strength="gamma 2")
+    assert f"{tilt['shift'].min():.2f} to {tilt['shift'].max():.2f} standard errors" in section
+    assert f"{tilt['coverage'].min():.2f} to {tilt['coverage'].max():.2f}" in section
+
+
+def test_the_treatment_model_alone_pulls_the_ends_in() -> None:
+    """The direction that the rows rest on, for each estimand of the table."""
+    for learner, sign in (("boost_g", 1), ("forest_g", 1), ("boost_q", -1)):
+        rows = _rows("plain", learner=learner, strength="measured")
+        rows = rows[rows["target"].isin(["ate", "atc"])]
+        inward = rows["beyond"].where(rows["end"] == "lower", -rows["beyond"])
+        assert len(rows) == 4 and (sign * inward > 0.1).all(), learner

@@ -186,7 +186,9 @@ tilt interval of a continuous outcome reads descriptive. Every row also requires
 arms, influence-curve inference, no declared treatment mechanism, $n \ge 1000$, and learners in
 the Donsker classes when the fit is in sample. With $p$ covariates and $d$ covariate columns in the
 widest nuisance model, $p^2/n$ may not exceed 0.004 and $d^2/n$ may not exceed 0.025, the cells' values
-at 1,000 rows. Another learner is covered under the product-rate
+at 1,000 rows. The outcome model must have such a count, so a tree, a forest, boosting, a network or the
+[default library](../validation-methods.md#learners-with-no-column-count) there reads descriptive.
+Another treatment or response model is covered under the product-rate
 condition, which no cell measured. No row covers `atc`, `or` or `paf`, so their intervals read descriptive.
 
 Every row covers 95% intervals at $\gamma$ from $-1$ to 2. The three measured values are licensed
@@ -250,7 +252,7 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No published implementation reports the targeted tilt. The row rests on the truth tests and the property cells |
-| Correctly specified GLM learners only | The tilted parameter is not doubly robust in $\bar{Q}$, so a flexible or misspecified outcome regression moves the target even with a correct $g$ and $\pi$. A row covers another learner under the product-rate condition, which needs a consistent $\bar{Q}$, and no cell measured it |
+| Correctly specified GLM learners only | The tilted parameter is not doubly robust in $\bar{Q}$, so a flexible or misspecified outcome regression moves the target even with a correct $g$ and $\pi$. A row covers another treatment or response model under the product-rate condition, which no cell measured. An outcome model with [no column count](../validation-methods.md#learners-with-no-column-count), such as a tree, reads descriptive |
 | One law, $n \ge 1000$ | A smaller fit reads descriptive. The law has two covariates and a rare binary outcome |
 | Two covariates | The rows admit more only as the square root of $n$: 6 at 10,000 rows. The bias of a tilted interval grows with a model's columns over the square root of $n$. On this law with 20 covariates and all pairwise products at $n = 4000$, the cross-fitted 95% interval of `ey1` at $\gamma = 2$ covered 0.90 in a separate simulation, so such a fit reads descriptive. At the caps, with 100,000 rows, the bias was 0.03 standard errors, as in the cell |
 | Three values of $\gamma$ | The cells are at $-1$, 1 and 2. A value between them rests on interpolation and needs a supported estimate. The default grid's $-2$ and $-1.5$ read descriptive |
