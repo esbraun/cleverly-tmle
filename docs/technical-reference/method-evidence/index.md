@@ -269,6 +269,7 @@ replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
 snmm-clustered-thin
+snmm-few-rows
 snmm-near-floor
 structural-nested-mean
 ```

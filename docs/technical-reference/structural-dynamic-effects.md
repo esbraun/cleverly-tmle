@@ -388,13 +388,18 @@ effects of rare outcomes that cover well.
 The rates in this section and in [the model check](#the-model-check) that name no study come from simulations of 400 to
 2,400 fits made while the rule was built. No committed artifact holds them.
 
-**The cost.** With several binary modifiers and a rare outcome an average effect over all rows can lose its
-interval. In 2,000 rows that happened to 17% of the fits with three modifiers and a risk of 0.02, and to 35% with two
-modifiers and a risk of 0.01. With weights of log SD 1 and 20 to 30 rows at the rare level, 9% to 40% of the
-estimates that rest on those rows were withheld. Fewer features or merged levels help.
+**What the study gates.** The [study of few deciding rows](method-evidence/snmm-few-rows.md) checks each decision
+against the outcomes of the decisive rows. No estimate was withheld or shown wrongly over 66,008 samples of five laws.
+The shown intervals of a binary outcome cover 0.996 or more there, because the withheld fits are the ones far from the
+truth. The interval before this rule covered 0.655 to 0.921. A cost that is 0 for nine rows in ten is the exception: with
+12 decisive rows its shown intervals cover 0.906, which skewness explains and no label marks.
 
-The intervals that remain cover too often on such laws, because the withheld fits are the ones far from the
-truth. Three inputs are known to pass both rules although their interval is too short, and
+**The cost.** With several binary modifiers and a rare outcome an average effect over all rows can lose its
+interval. In the study that happened to 20% of the samples with three modifiers and a risk of 0.02 to 0.03, and in
+simulations to 35% with two modifiers and a risk of 0.01. With weights of log SD 1 and 20 to 30 rows at the rare
+level, 8% to 42% of the estimates that rest on those rows were withheld. Fewer features or merged levels help.
+
+Three inputs are known to pass both rules although their interval is too short, and
 `tests/unit/test_structural_few_rows.py` pins each:
 
 - **A continuous dose with few high doses and no event among them**, when events are common at the low
@@ -816,7 +821,11 @@ The [near-floor study](method-evidence/snmm-near-floor.md) then measured the cor
 three laws with six or more rows at the rare level they covered 0.947 to 0.950, and the first-order
 intervals of the same fits 0.932 to 0.935. On the six laws of the cell-floor study in $[5,10)$ they
 covered 0.947 to 0.957. Its gates are exact 99% intervals inside $[0.94, 0.97]$ for the three laws and
-$[0.92, 0.98]$ for the six.
+$[0.92, 0.98]$ for the six. That run predates the Student $t$ of the deciding rows, which adds about 0.01.
+
+The [study of few deciding rows](method-evidence/snmm-few-rows.md) gates the shipped interval. On the same three
+laws it covers 0.957 to 0.960. With a binary outcome and 22 decisive rows it covers 0.946 to 0.951, and under
+lognormal weights 0.958 to 0.977.
 
 **After fitting.** For each coefficient, `result.structural_diagnostics.identification_ratio`
 divides the weighted mean square of its treatment residual by the feature's second moment
@@ -973,7 +982,8 @@ The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. T
 nested mean study](method-evidence/structural-nested-mean.md) gives the repeated-sampling evidence,
 the [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) gives it for two
 folds with 11 splits (no comparator for repeated splits: `DynamicDML` has no repeat option), the
-gated [near-floor study](method-evidence/snmm-near-floor.md) gives it where few rows decide a blip,
+gated [near-floor study](method-evidence/snmm-near-floor.md) and [study of few deciding
+rows](method-evidence/snmm-few-rows.md) give it where few rows or few events decide a blip,
 the gated [study of few deciding clusters](method-evidence/snmm-clustered-thin.md) where few
 clusters do, and the tests below give the exact-law evidence.
 

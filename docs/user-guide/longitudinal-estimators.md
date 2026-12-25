@@ -285,7 +285,8 @@ was 93%. Where one cluster held about half of those people, the standard error w
 small.
 
 Without clusters, 95% intervals for such an estimate contained the truth about 95% of the time in a
-[study of small groups](../technical-reference/method-evidence/snmm-few-rows.md).
+[study of small groups](../technical-reference/method-evidence/snmm-few-rows.md). With a strongly skewed outcome it
+was 93%, and with a cost that is zero for nine people in ten it was 91%.
 
 With a yes/no outcome, look at the events too. If nobody among those 7 people had the event, the data
 cannot show how uncertain the estimate is, and the fit reports it without an interval. With one or a few events

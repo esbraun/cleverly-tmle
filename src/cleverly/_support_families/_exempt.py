@@ -237,6 +237,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures intervals of the G42 fits where few rows decide an estimate. It licenses no "
         "setting of its own, and the limits of those rows carry its numbers."
     ),
+    "snmm-few-rows": (
+        "It measures intervals of structural nested mean fits that few rows or few events decide, "
+        "and the rule that withholds them. Its binary outcomes are thin cells alone, so it "
+        "licenses no setting of its own, and the limits of the G42 rows carry its numbers."
+    ),
     "asymmetric-wald": (
         "It measures the interval constructions the shipped default reads for a bounded "
         "difference (correlated MOVER) and an unclustered continuous-outcome target (the "
