@@ -15,8 +15,8 @@ The run also predates the [allowance for the regret](../point-treatment-tmle.md#
 which X331 added to the upper limit of the optimal value (S7). It averages about 0.10 standard
 errors there ([paired
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
-It never lowers a coverage, and that end, the lowest of the study, stays below its
-ceiling, so the result stands.
+No run measured the limit with it. It never lowers a coverage, and that end has the lowest one of
+the study, so an allowance of that size leaves it short of its ceiling and the result stands.
 
 The study measures the one-sided confidence limits of the omitted-variable bound of a learned-rule
 value, of its strata, levels and contrasts, and of the value of the optimal rule.

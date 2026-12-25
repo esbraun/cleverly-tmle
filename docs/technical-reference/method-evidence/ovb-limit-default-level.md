@@ -15,8 +15,9 @@ The run also predates the [allowance for the regret](../point-treatment-tmle.md#
 which X331 added to the upper limit of the optimal value (S7). It averages about 0.10 standard
 errors there ([paired
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
-That adds about 0.01 to a one-sided coverage of 0.934 to 0.937, and the control read at
-the level 0.85 stays below 0.92, so the result stands.
+No run measured the limits with it. By the normal approximation it adds about 0.01 to a one-sided
+coverage of 0.934 to 0.937 and about 0.02 to that of the control read at the level 0.85, recorded at
+0.83, which is short of its limit of 0.92. So the result stands.
 
 The run also predates X329, which counts all rows that follow a learned
 rule as one weight ([arm leverage correction](../inference.md#arm-leverage-correction)). The committed

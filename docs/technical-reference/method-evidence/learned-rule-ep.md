@@ -13,9 +13,9 @@ The run also predates the [allowance for the regret](../point-treatment-tmle.md#
 which X331 added to the upper end of the interval of the optimal value. On 100 new draws of the
 optimal cell at n = 2,000 the allowance averages 0.35 standard errors ([paired
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
-By the normal approximation that adds about 0.02 to the recorded coverage of 0.947, which is at
-n = 16,000. It never lowers a coverage, and the cell stays below
-its ceiling of 0.98, so the result stands.
+The recorded cell is at n = 16,000, where no run measured the interval with the allowance. It never
+lowers a coverage. By the normal approximation an allowance of that size would add less than 0.02 to
+the recorded coverage of 0.947, which is short of the ceiling of 0.98, so the result stands.
 
 This study validates the interval of `LearnedRuleValue` when the EP curve sets each fold's rule.
 The estimator is `TMLE(learned_rule=LearnedRule(loss="ep", modifiers=Modifiers(["W1", "W2"],

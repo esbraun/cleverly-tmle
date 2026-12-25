@@ -2802,13 +2802,17 @@ share of rows on which a fold's rule could go either way
   range, on every sample. Wherever the interval without it has asymptotic coverage of at least
   $1-\alpha$, so has this one, for any learner. This says nothing where the other fails, as at
   effects of about one standard error.
-- *Accuracy.* Where the true effect has a bounded density at 0 and the fitted effects are close to
-  normal around it, the mean of $\hat R$ is close to the mean regret
-  (`tests/unit/test_optimal_rule_regret.py`, 1,600 simulated fits). At a row whose true effect is
-  0 the regret is 0 and $\hat R$ has mean $.117 s$. A learner that selects variables gives folds
-  that agree with one another, so its $\hat R$ can be far too low. In the same file, a learner that
-  keeps a constant effect only when BIC prefers it gives about 2% of the mean regret at an effect of
-  .05 outcome standard deviations and 1,000 rows, 5% at .1 and 20% at .2.
+- *Accuracy.* Where the density of the true effect is about flat over several $s$ around 0, and the
+  fitted effects are close to normal around the true one with that spread, the mean of $\hat R$ is
+  close to the mean regret (`tests/unit/test_optimal_rule_regret.py`, 1,600 simulated fits). It is
+  not right row by row. With $s$ held fixed, a row whose true effect is 0 has no regret and
+  $\hat R$ has mean $.117 s$ there, and a row whose effect is $s$ has regret $.159 s$ and
+  $\hat R$ has mean $.103 s$. So $\hat R$ runs about a third low when most effects are near one
+  $s$, and high when they are near 0.
+- *Learners that select, and few folds.* A learner that selects variables gives folds that agree
+  with one another, so its $\hat R$ can be far too low. In the same file, a learner that keeps a
+  constant effect only when BIC prefers it gives about 2% of the mean regret at an effect of .05
+  outcome standard deviations and 1,000 rows, 5% at .1 and 20% at .2.
   With 2 or 3 folds the spread is read from too few fits to be reliable, and it can run high or low.
 - *A rule that never uses the treatment.* Where every fold gives an effect of exactly 0, the row adds
   nothing to $\hat R$ and counts in $U$ as unsettled. A contrast with the comparator that every
@@ -2817,17 +2821,22 @@ share of rows on which a fold's rule could go either way
 - *Fits without it.* A regret estimate needs effects from several folds on two arms. An in-sample
   fit, a fit on more than two arms, `loss="weighted_classification"` (whose score is no effect)
   and a frozen-rule replay have none, `estimate.regret` is `None`, and the full summary says why.
-- *Its test.* The p-value inverts the interval. It is the largest p-value without the allowance over
-  the nulls from the tested null minus the upper allowance to the null plus the lower one, so it is
-  1 when that range holds the estimate. A null outside the parameter's range has p-value 0.
+- *Its test.* The p-value is the largest one without the allowance over the nulls from the tested
+  null minus the upper allowance to the null plus the lower one, so it is 1 when that range holds
+  the estimate. It inverts the interval wherever the interval without the allowance grows with its
+  level. A MOVER interval of two nearly equal means with a correlation near 1 can shrink instead.
+  With an allowance above 0, a null outside the parameter's range has p-value 0.
 - *Functions of estimates.* A contrast, a ratio or a transform takes the allowance by its gradient
   on the reported scale, and a negative slope swaps the ends. This is a first-order step. Odds bend
   upward, so an odds ratio with the optimal value on top gains less than the full move of that value
-  would give: .50 for .63 at a value of .90, a comparator of .80 and an allowance of .02. Two inputs
-  that share one regret both add it, even where it would cancel. Strata, folds and splits average it
-  with the weights of the estimate. A simultaneous band and the
+  would give: .50 for .63 at a value of .90, a comparator of .80 and an allowance of .02. Strata, folds
+  and splits average it with the weights of the estimate. A simultaneous band and the
   [omitted-variable limits](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
   add it once at the finished end.
+- *A shared regret.* Two inputs that share one regret both add it, even where it would cancel: the
+  difference of two contrasts with the optimal value gains the allowance at both ends. Write such a
+  comparison from the values themselves in one `result.contrast()` call, where the optimal value
+  drops out.
 
 **The label.** Every fit of the optimal value reads experimental, its contrasts, compositions and the
 in-sample fit included. Where the effects are about one standard error or smaller, the interval can

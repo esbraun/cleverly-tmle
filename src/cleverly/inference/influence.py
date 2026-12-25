@@ -3012,11 +3012,13 @@ class ParameterEstimate:
             and not self.bounds[0] <= null <= self.bounds[1]
         ):
             return away, 0.0
+        if self._plugin_std_error() == 0.0:
+            # The finished ends, and not a moved null: the subtraction can round past the end.
+            low, high = self._with_allowance(low, high)
+            return (0.0, 1.0) if low <= null <= high else (away, 0.0)
         nearest = min(max(self.psi, null - self.regret.above), null + self.regret.below)
         if nearest == self.psi:
             return 0.0, 1.0
-        if self._plugin_std_error() == 0.0:
-            return (0.0, 1.0) if low <= nearest <= high else (away, 0.0)
         return self._test_value(self._null_inference_value(nearest)[1])
 
     def _test_value(self, mapped: float) -> tuple[float, float]:

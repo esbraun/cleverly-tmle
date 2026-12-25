@@ -704,7 +704,7 @@ class TestWf3cTheContrast:
     def test_the_summary_names_the_contrast_target(self) -> None:
         _, optimal = _pairs("known_regimes")
         line = optimal.extra["learned_rule"].describe()
-        assert "Each contrast ate_optimal_rule[...] targets the optimal value minus" in line
+        assert "Each contrast ate_optimal_rule[...] targets the difference, in the order" in line
 
 
 # ===================================================================== W-f3z

@@ -22,6 +22,7 @@ rule that the same assertion must reject:
 from __future__ import annotations
 
 import ast
+import itertools
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
@@ -94,6 +95,14 @@ def _fit(frame: Any = None, fit: dict[str, Any] | None = None, **overrides: Any)
         )
 
 
+def _known() -> Any:
+    """The contrast fit with the treatment probabilities of the law."""
+    frame = support.law_frame(400, 1)
+    treated = expit(0.3 * frame["W1"] - 0.2 * frame["W2"])
+    frame = frame.assign(g1=treated, g0=1.0 - treated)
+    return _fit(frame, {"treatment_probabilities": {0: "g0", 1: "g1"}}, interventions=[Static(1)])
+
+
 FITS: dict[str, Callable[[], Any]] = {
     "contrast": lambda: _fit(interventions=[Static(1)]),
     "reversed": lambda: _fit(interventions=[Static(1)], reference="learned rule"),
@@ -104,6 +113,8 @@ FITS: dict[str, Callable[[], Any]] = {
         interventions=[Static(1), NaturalCourse()], reference="learned rule"
     ),
     "strata": lambda: _fit(fit={"strata": ["W2"]}),
+    "stacked": lambda: _fit(interventions=[Static(1)], cv_evaluation=False),
+    "known": lambda: _known(),
     "repeats": lambda: _fit(interventions=[Static(1)], repeats=3),
 }
 
@@ -206,9 +217,12 @@ class TestTheEstimateByHand:
         assert copied.psi == copied.std_error == 0.0
         assert copied.ci == (0.0, 0.0)
         assert np.isnan(copied.pvalue)
-        codes = [item.code for item in estimates_table(result.estimates, level=0.95)[1]]
-        assert "regret_copied" in codes
-        assert "regret_allowance" not in codes
+        notes = {item.code: item for item in estimates_table(result.estimates, level=0.95)[1]}
+        assert "regret_copied" in notes
+        assert f"{VALUE} 0, unsettled on 100% of the rows" in str(notes["regret_allowance"])
+        alone = _fit(outcome_learner=support.CovariatesOnly(max_iter=1000))
+        assert alone[VALUE].std_error > 0.0
+        assert "unsettled on 100% of the rows" in " ".join(str(alone.summary()).split())
 
 
 class TestTheEstimateAgainstTheRegret:
@@ -537,6 +551,9 @@ class TestThePValue:
         estimate = _scales()[scale]
         low, high = estimate.ci
         today = replace(estimate, regret=None)
+        # The p-value inverts the interval only where the limits are nested in the level.
+        nested = [replace(today, alpha=float(a)).ci for a in np.linspace(0.005, 0.5, 60)]
+        assert all(a[0] <= b[0] and b[1] <= a[1] for a, b in itertools.pairwise(nested))
         width = high - low
         edges = [end + step for end in (*estimate.ci, *today.ci) for step in (-1e-4, 1e-4)]
         nulls = np.array([*np.linspace(low - width, high + width, 60), *edges])
@@ -590,6 +607,27 @@ class TestThePValue:
         assert estimate.wald_test(2.0 * reach).pvalue == 0.0
         assert estimate.wald_test(-0.01).pvalue == 0.0
         assert estimate.wald_test(-0.01).statistic == np.inf
+
+    def test_the_ends_of_an_interval_without_spread_are_inside_it(self) -> None:
+        """``psi + above - above`` can round past ``psi``, so the finished ends are compared."""
+        allowance = RegretAllowance(0.025, 0.05, 0.3)
+        rounded = 0
+        for psi in np.linspace(0.01, 0.99, 99):
+            estimate = make_estimate(
+                CONTRAST,
+                float(psi),
+                np.zeros(8),
+                n=8,
+                scale="difference",
+                rule_widened=False,
+                regret=allowance,
+            )
+            low, high = estimate.ci
+            rounded += high - allowance.above > psi or low + allowance.below < psi
+            assert estimate.wald_test(low).pvalue == estimate.wald_test(high).pvalue == 1.0
+            assert estimate.wald_test(float(np.nextafter(low, -1.0))).pvalue == 0.0
+            assert estimate.wald_test(float(np.nextafter(high, 2.0))).pvalue == 0.0
+        assert rounded > 0
 
 
 # ------------------------------------------------------------------------- how it travels
@@ -707,6 +745,24 @@ class TestPropagation:
         assert estimates[VALUE].regret == result[VALUE].regret
         assert estimates[VALUE].support.label == "experimental"
         assert estimates[VALUE].support.reason == OPTIMAL_RULE_REASON
+
+    @pytest.mark.parametrize("fit", ["contrast", "reversed", "natural", "stacked", "known"])
+    def test_a_retarget_of_one_name_keeps_the_label(self, fit: str) -> None:
+        """The contrast alone, or a comparator alone, is still a part of the optimal rule's fit."""
+        result = _of(fit)
+        for name, reported in result.estimates.items():
+            stem = name.split("[")[0]
+            alone, _ = result.estimator.retarget(
+                result.data,
+                result.nuisance,
+                estimands=(stem,),
+                conditions=result.config.support_conditions,
+            )
+            assert alone[name].support == reported.support
+            assert alone[name].support.label == "experimental"
+            assert alone[name].ci == reported.ci
+            frame = result.diagnostics.truncation_curve(bounds=[0.01], estimands=[name])
+            assert set(frame["support"]) == {"experimental"}
 
     def test_a_model_for_each_arm(self) -> None:
         """``outcome_by_arm=True`` reads the effect of two models, refitted here by hand."""
@@ -906,12 +962,13 @@ class TestTheBandAndTheLimits:
             reference = rule(estimate, **options)
             return replace(reference, upper=reference.upper + record.above)
 
-        monkeypatch.setattr(limits_module, "interval_reference", twice)
-
         def check() -> None:
-            ours = omitted_variable_bounds(_of("contrast"), VALUE, cf_y=0.0, cf_d=0.0)
+            # A one-sided 97.5% limit is the end of the two-sided 95% interval.
+            ours = omitted_variable_bounds(_of("contrast"), VALUE, cf_y=0.0, cf_d=0.0, level=0.975)
             assert ours.ci_upper == pytest.approx(_of("contrast")[VALUE].ci[1], abs=1e-9)
 
+        check()
+        monkeypatch.setattr(limits_module, "interval_reference", twice)
         _rejected(check)
 
 
@@ -963,6 +1020,9 @@ class TestTheFitsWithoutAnAllowance:
         assert f"{VALUE} {value.regret.above:.2g}" in text
         assert "at the upper end" in text
         assert "at the lower end" in text
+        full = " ".join(result.extra["learned_rule"].describe().split())
+        assert "minus the value of a comparator" not in full
+        assert "in the order its name gives" in full
         row = contrast.to_dict()
         assert row["regret_below"] == contrast.regret.below > 0.0
         assert row["regret_above"] == 0.0

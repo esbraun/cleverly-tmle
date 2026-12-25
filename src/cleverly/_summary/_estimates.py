@@ -441,7 +441,7 @@ def _regret_note(estimates: Mapping[str, Any]) -> Note:
     Parameters
     ----------
     estimates : mapping of str to ParameterEstimate
-        The rows with a positive allowance
+        The rows with a positive allowance or an unsettled share above 0
         (:attr:`~cleverly.inference.ParameterEstimate.regret`).
 
     Returns
@@ -462,7 +462,7 @@ def _regret_note(estimates: Mapping[str, Any]) -> Note:
             for end, amount in (("lower", record.below), ("upper", record.above))
             if amount > 0.0
         )
-        parts.append(f"{name} {ends}, unsettled on {record.unsettled:.0%} of the rows")
+        parts.append(f"{name} {ends or '0'}, unsettled on {record.unsettled:.0%} of the rows")
     return note(
         "regret_allowance", vocabulary.NOTE_TEXTS["regret_allowance"].format(rows="; ".join(parts))
     )
@@ -760,7 +760,10 @@ def estimates_table(
     allowed = {
         name: estimate
         for name, estimate in items
-        if inferential[name] and estimate.regret is not None and estimate.regret.total > 0.0
+        if inferential[name]
+        and estimate.regret is not None
+        # An amount of 0 with unsettled rows is the case where the 0 says least.
+        and (estimate.regret.total > 0.0 or estimate.regret.unsettled > 0.0)
     }
     if allowed:
         notes.append(_regret_note(allowed))

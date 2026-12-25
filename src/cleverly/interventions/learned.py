@@ -1644,8 +1644,9 @@ class LearnedRuleRecord:
         )
         if comparators:
             out += (
-                " Each contrast ate_optimal_rule[...] targets the optimal value minus the "
-                f"value of a comparator ({', '.join(comparators)}), and it inherits "
+                " Each contrast ate_optimal_rule[...] targets the difference, in the order its "
+                "name gives, between the optimal value and the value of a comparator "
+                f"({', '.join(comparators)}), and it inherits "
                 "the regret of the learned rules, while the comparator's value carries "
                 "none."
             )

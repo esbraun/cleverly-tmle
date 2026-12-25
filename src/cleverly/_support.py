@@ -2503,13 +2503,18 @@ def _point_families(estimator: Any, estimands: Sequence[str]) -> frozenset[str]:
     """The target families of a point fit: its parameter axis and, on the arm axis, its names.
 
     On the learned-rule axis, a fit of the value of the optimal rule is :data:`OPTIMAL_RULE_FAMILY`.
+    The estimator's own declaration decides it, so a retarget that names only the contrast or a
+    known regime keeps the family of its fit.
     On the effect-modification axis, a log-CRR projection is :data:`LOG_CRR_PROJECTION_FAMILY`.
     """
     axis = str(estimator._axis)
     if axis == "arm":
         return frozenset(_ARM_FAMILIES.get(str(name), f"?{name}") for name in estimands)
-    if axis == "learned_rule" and "ey_optimal_rule" in estimands:
-        return frozenset({OPTIMAL_RULE_FAMILY})
+    if axis == "learned_rule":
+        from .interventions.learned import optimal_rule_requested
+
+        if optimal_rule_requested(estimator) or "ey_optimal_rule" in estimands:
+            return frozenset({OPTIMAL_RULE_FAMILY})
     if axis == "effect_modification" and "log_crr_projection" in estimands:
         return frozenset({LOG_CRR_PROJECTION_FAMILY})
     if axis == "regime" and any(

@@ -153,7 +153,9 @@ out by an estimate of the regret of its fold rules, after the rules above and on
 The end stays in the parameter's range. `ParameterEstimate.regret` holds the amounts, and
 `interval_scale`, `std_error` and `effective_df` do not change. The p-value is the one without the
 allowance at the value of $[h - \hat R_{\rm above},\ h + \hat R_{\rm below}]$ nearest
-$\hat\psi$, with $h$ the null, so it is below $\alpha$ exactly when $h$ lies outside the interval.
+$\hat\psi$, with $h$ the null, so it is below $\alpha$ exactly when $h$ lies outside the interval,
+wherever the interval without the allowance grows with its level. With an allowance above 0, a null
+outside the parameter's range has p-value 0.
 The statistic is the one at that value, and 0 when the range holds $\hat\psi$. `to_dict()` and
 `to_frame()` add `regret_below`, `regret_above` and `unsettled_share`. The median over repeated
 splits refuses such an estimate, because a learned-rule fit combines its splits by the mean.
