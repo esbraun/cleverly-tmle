@@ -320,6 +320,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "_support.py",
             S + "_support_rows.py",
+            S + "_support_families/*",
             S + "_design_width.py",
             S + "longitudinal/_node_widths.py",
             S + "_studied_widths.py",
