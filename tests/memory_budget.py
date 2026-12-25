@@ -122,6 +122,10 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_method_evidence.py::TestArtifacts::"
     "test_the_row_files_are_parquet_and_the_writer_reproduces_them"
     "[inverse-weight-calibration-longitudinal]": 1570,
+    # The 9.6 million property rows of the study, a table's own columns at a time; 1,877 MiB on a
+    # 4-core cloud machine.
+    "tests/unit/test_projection_thin_cells_design.py::"
+    "test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute": 1877,
     # The S1 design test's exact quadrature readings of both families.
     "tests/unit/test_two_phase_tmle_design.py::test_the_exact_readings": 1717,
     "tests/unit/test_mtp_pricing_design.py::test_the_derived_controls_expected_ratio[dose_quantile]": (
