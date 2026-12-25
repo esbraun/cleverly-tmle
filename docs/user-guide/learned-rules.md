@@ -71,13 +71,14 @@ rule and the plan have equal value in a new sample.
 ## Why the result reads experimental
 
 Every value of a learned rule, and every comparison with it, reads `experimental`, however you set up
-the fit. The studies on this page measured fits whose treatment effect was clear, and their
-intervals covered as they should. When the effect is small, the interval can cover less than it says, even with
-the part above added. In the package's simulations a 95% interval then covered:
+the fit. Where the treatment effect was clear, the studies on this page found intervals that covered about as they
+should. When the effect is small, the interval can cover less than it says, even with
+the part above added. In the package's simulations with 2,000 rows, two covariates and little or no effect, a
+95% interval covered:
 
 | outcome model | rule's value | rule compared with treating no one |
 | --- | --- | --- |
-| logistic, with treatment-by-covariate products | about 93% to 94%, and 91% to 93% in one case | about 93% to 94% |
+| logistic, with treatment-by-covariate products | about 94%, 92% in one case, and less when few comparable people got one of the options | about 93% to 94% |
 | logistic, without such products | 88% to 94% | 85% to 92% |
 | picks its own terms by BIC, a score for choosing among models | about 90% | about 90% |
 

@@ -11,7 +11,7 @@ give each cell. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
-The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+The study licensed support rows when it ran. They were withdrawn, and every fit of the learned rule's
 own value now reads `experimental`, whatever this page measured ([the
 label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
 
@@ -290,7 +290,7 @@ the committed results and checked at the precision printed.
 | Unequal cluster sizes at the measured scope only | The cell draws about 200 clusters of size 5 to 15 in 10 folds, the size rising with the outcome effect (size-curve correlation 0.891, curve ICC 0.077), with no weights. The oracle puts the stacked ratio bias at about -0.03 SD at 40 clusters, and the interval was not measured there. |
 | The fold-evaluated report keeps `unequal_clusters` by theory | Its ratio bias grows as $V/\sqrt{J}$ in SDs: -0.11 stacked SDs here and about -0.29 SD at 40 clusters by the oracle. At 200 clusters its interval would pass the same bands, so the reporting row shows the size of that bias, not a failure |
 | The weighted shortfall belongs to the law | The `weighted` SE ratio of 0.986 matches the fold-evaluated compositions cell of the same law, 0.969 |
-| The omitted-variable bound is not measured | The point bound of a stacked fit weights each fold rule by its fold's share of the weight mass, and this study does not measure it. Its limits are licensed by the `learned_rule+stacked_report` row of [learned-rule omitted-variable bound limits](learned-rule-ovb-limits.md) on the fit that study measured, and print as descriptive elsewhere |
+| The omitted-variable bound is not measured | The point bound of a stacked fit weights each fold rule by its fold's share of the weight mass, and this study does not measure it. [Learned-rule omitted-variable bound limits](learned-rule-ovb-limits.md) measured its limits. They print as descriptive, because the estimate reads experimental |
 | Binary treatment and outcome | Every setting has a binary treatment and a binary outcome |
 
 ## Reproduction

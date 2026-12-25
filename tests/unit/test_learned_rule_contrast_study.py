@@ -19,9 +19,9 @@ name.  The witnesses:
   contrast equals the regime fit of that rule minus the comparator, on the same folds.
 - W-d8 (optimal): the optimal contrast reports ``ey_optimal_rule``, each comparator's value and
   ``ate_optimal_rule``, bit for bit with the learned-rule arithmetic.
-- W-d9 (label): a level, a ``Static`` and a known ``Rule`` read ``T44``; a ``Stochastic``, its
-  subclass, a subclass of ``Static`` and a user-written density read ``T58.stochastic`` with
-  ``known_stochastic_regimes``.  The mutation that whitelists by class name lets a user class
+- W-d9 (label): a level, a ``Static`` and a known ``Rule`` key no stochastic regime; a
+  ``Stochastic``, its subclass, a subclass of ``Static`` and a user-written density key
+  ``known_stochastic_regimes``.  Every such fit reads experimental.  The mutation that whitelists by class name lets a user class
   called ``Static`` through, and the whitelist test catches it.
 - W-d10 (refusals): each typed refusal, before any learner.
 """

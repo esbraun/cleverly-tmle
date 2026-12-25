@@ -9,7 +9,7 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
-The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+The study licensed support rows when it ran. They were withdrawn, and every fit of the learned rule's
 own value now reads `experimental`, whatever this page measured ([the
 label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
 
@@ -132,7 +132,7 @@ standardized bias of 7.93 against its own rule's value.
 The support row was declared before the run: a P11 row with `splitting` `in_sample` and both
 learner families `parametric`, if and only if the primary tests of both laws, every
 `interval_calibration` verdict and the `targeting_necessity` verdicts passed. They did, and the
-row `T43` was registered. X332 withdrew it.
+row `T43` was registered. It was withdrawn.
 
 ### The in-sample point leans optimistic
 

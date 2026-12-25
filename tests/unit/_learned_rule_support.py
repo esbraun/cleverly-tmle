@@ -84,7 +84,7 @@ def outcome_learner() -> Pipeline:
     """The outcome learner on the design ``(A, W1, W2)``, with every pairwise interaction.
 
     A fixed basis and an unpenalized logistic model: it reads ``donsker``
-    (:func:`cleverly._support.nuisance_class`), so the in-sample row T43 covers it.
+    (:func:`cleverly._support.nuisance_class`), so an in-sample fit does not warn.
     """
     return Pipeline(
         [

@@ -11,7 +11,7 @@ give each cell. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
-The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+The study licensed support rows when it ran. They were withdrawn, and every fit of the learned rule's
 own value now reads `experimental`, whatever this page measured ([the
 label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
 

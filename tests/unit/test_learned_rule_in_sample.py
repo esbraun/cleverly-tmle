@@ -21,9 +21,8 @@ rev 2.1, section 3), with W-a3 and W-a4 as rev 2 replaced them:
   unsolved by more than 1e-3 and moves the point by more than 0.01 on a fixed draw.
 
 The label is option C: under the in-sample scheme only, the support key reads the learner
-families, and an adaptive learner makes the fit warn.  A wave-1 study fit keeps its row, a fit
-whose outcome and treatment learners both read ``donsker`` reads T43, and a rule learner keeps
-such a fit off that row.
+families, and an adaptive learner makes the fit warn.  Every in-sample fit reads
+experimental whatever its learners.
 """
 
 from __future__ import annotations

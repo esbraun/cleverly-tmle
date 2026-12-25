@@ -512,7 +512,7 @@ def test_a_copied_comparator_gets_a_note(report: str) -> None:
     result = copied(report)
     assert result.summary().note("copied_comparator").text == (
         f"{DIRECT}: The learned rule gave the same treatment as the comparator on every row of "
-        "this fit, so their difference is 0 in this fit."
+        "this fit, so their difference is zero in this fit."
     )
     # Control: a rule that differs in one row gets none, though the difference is near 0.
     assert "copied_comparator" not in _codes(copied(report, 1))

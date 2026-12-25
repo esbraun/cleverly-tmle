@@ -871,11 +871,11 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         ),
         "copied_comparator": (
             "{names}: The learned rule gave the same treatment as the comparator on every row "
-            "of this fit, so their difference is 0 in this fit."
+            "of this fit, so their difference is zero in this fit."
         ),
         "copied_comparator_stratum": (
             "{names}: The learned rule gave the same treatment as the comparator on every row "
-            "of the stratum, so their difference is 0 in this fit."
+            "of the stratum, so their difference is zero in this fit."
         ),
         "repeated_splits_mean_known": (
             "Each row is the mean over {repeats} random splits into folds. Each split learns "

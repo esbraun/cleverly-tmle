@@ -35,8 +35,7 @@ of the stacked regime report, :math:`\{n(n-1)\}^{-1}\sum_i (\phi_i - \bar\phi)^2
   shipped stratified fluctuation solves each stratum's pooled score under that weighting, while
   each fold's own stratum score stays unsolved.
 * The record is built for the stacked report, ``learned_rule_truth`` reads its fold weights, the
-  summary names the report, the fit reads its registered row T42 under its own ``stacked`` key
-  while fold targeting reads experimental, and the omitted-variable bound refuses as an
+  summary names the report, the fit reads experimental under its own ``stacked`` key, and the omitted-variable bound refuses as an
   implementation gap.
 * The stacked record survives ``save``, ``dumps`` and ``retarget``. A blip rule learner builds it,
   and under ``id=`` the stored variance is the cluster-total rule, rebuilt by hand.

@@ -255,6 +255,8 @@ def test_a_summary_has_a_heading_a_table_and_fits_the_width(key: str, detail: st
 #: shipped), whose df column joins a negative difference interval and the support column and
 #: cannot print narrower than 83. Few rows decide the coefficients of the working model and of the
 #: survival blip projection, whose df and support columns cannot print narrower than 80 and 82.
+#: The all-experimental contrast of a learned rule, whose negative interval bound joins the support
+#: column, cannot print narrower than 79.
 WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
     {
         ("longitudinal_records:snmm_in_sample", "short"),
@@ -265,6 +267,8 @@ WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
         ("longitudinal_records:blip_projection_survival", "full"),
         ("longitudinal:working_model", "short"),
         ("longitudinal:working_model", "full"),
+        ("coverage:learned_rule_that_copies", "short"),
+        ("coverage:learned_rule_that_copies", "full"),
         *(
             (f"point_methods:{case}", detail)
             for case in (

@@ -25,10 +25,8 @@ The witnesses are the plan's (``X11-wave2-plan.md`` rev 2.1, section 4):
 - W-c5 (scores): each column's fold-average score is solved by the joint fluctuation.  The
   mutation that targets the learned column alone leaves the known regime's score unsolved.
 
-The label: a qualifier ``known_regimes`` keeps every learned-rule row without it from covering a
-contrast fit.  The ``learned-rule-contrast`` study registers ``T44.fold_evaluated`` and
-``T44.stacked`` for a fit on rows under each report; fold targeting, weights, clusters and strata
-beside known regimes match no row and read experimental.
+The label: a contrast fit keys the qualifier ``known_regimes`` and reads experimental, as every fit
+of a learned rule's value does.
 """
 
 from __future__ import annotations

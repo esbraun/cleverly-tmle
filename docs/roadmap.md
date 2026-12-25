@@ -985,7 +985,9 @@ Its key reads the learner families. The
 [in-sample study](technical-reference/method-evidence/learned-rule-in-sample.md) calibrates the
 plug-in rule with a parametric outcome and treatment learner at n = 2,000. Its point leans +0.16 and +0.21 error SDs optimistic there, and a
 parametric rule that does not settle (C3a) leans further, which no check detects. An adaptive
-learner warns. No cell measures it, or a fit with a rule learner, known treatment
+learner warns.
+
+No cell measures an adaptive learner, or a fit with a rule learner, known treatment
 probabilities, weights, clusters or strata. Every remedy that offers the in-sample fit to a
 learned-rule caller names the change of target.
 
@@ -1091,14 +1093,14 @@ intermediate. The online estimator that holds at an exceptional law is part (f2b
 With `repeats` above 1 on rows the fit reports
 the mean over the splits ([the mean over splits](technical-reference/point-treatment-tmle.md#learned-rules)).
 The [split-mean study](technical-reference/method-evidence/learned-rule-split-mean.md) measures
-it, so an unweighted fit with pooled targeting reads supported. A weighted or fold-targeted fit
-at `repeats` above 1 reads experimental. The median of split estimates estimates no defined
+an unweighted fit with pooled targeting. A weighted or fold-targeted fit
+at `repeats` above 1 was not measured. The median of split estimates estimates no defined
 parameter, so no setting reaches it. Part (i2) is what remains of the splits part.
 
 Weights declared estimated (`weights_estimated=True`, part (k2)) now run with the conditional
 reading that the ordinary TMLE gives them: the target is the value on the population the
 supplied weights describe, the interval treats them as fixed, and every number equals the
-known-weight fit's. No study measures estimated weights, so such a fit reads experimental. A
+known-weight fit's. No study measures estimated weights. A
 variance that credits the weight estimate against the whole population needs the weight model.
 The shipped two-phase design supplies it for the targets it admits
 ([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)),
@@ -1109,9 +1111,9 @@ The rule learners of [learned rules](technical-reference/point-treatment-tmle.md
 `LearnedRule(loss="blip")` and `LearnedRule(loss="weighted_classification")`, learn each fold's
 rule from a doubly robust pseudo-outcome with nuisances cross-fitted inside the training rows.
 Their [study](technical-reference/method-evidence/learned-rule-learners.md) calibrates the
-interval at n = 4,000 and reports a standard error about 3.5% to 5% small at n = 1,000 and 2,000, so
-an unweighted fit with pooled targeting, `repeats=1` and no `id=` reads supported. A fit with
-weights, clusters, fold targeting or `repeats` above 1 reads experimental.
+interval at n = 4,000 and reports a standard error about 3.5% to 5% small at n = 1,000 and 2,000,
+for an unweighted fit with pooled targeting, `repeats=1` and no `id=`. A fit with
+weights, clusters, fold targeting or `repeats` above 1 was not measured.
 
 With `strata=` the fit also reports the value inside each baseline stratum
 ([baseline strata of a learned rule](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -1120,12 +1122,12 @@ construction of [X28](#x28-fold-evaluated-cv-tmle-with-baseline-strata). Known w
 learners and `repeats` above 1 compose with it. The
 [strata study](technical-reference/method-evidence/learned-rule-strata.md) (part (m)) calibrates
 the plug-in rule's value in three strata and marginally at n = 1,000 with five folds, on a
-bounded and a binary outcome, rows only and with a known weight, so such a fit with `repeats=1`
-and pointwise intervals reads supported. Its laws put a margin at the rule boundary, and its
+bounded and a binary outcome, rows only and with a known weight, with `repeats=1`
+and pointwise intervals. Its laws put a margin at the rule boundary, and its
 `weak_margin_diagnostic` cells show that with a weaker margin the interval under-covers in every
 stratum as the unstratified fit does
 ([F27](#f27-learned-policy-value-outside-the-published-conditions)). A stratified fit with a
-rule learner, `repeats` above 1 or the band reads experimental.
+rule learner, `repeats` above 1 or the band was not measured.
 
 Strata with `id=` keep the X28 cluster refusal, and strata with fold targeting keep
 [X61](#x61-fold-targeting-and-fold-evaluation) part (b).
@@ -1197,7 +1199,7 @@ learners, more folds or smaller strata reads supported, and the rows state the m
 as limits.
 
 The learned-rule value of [X11](#x11-learned-policy-follow-ups) with strata has its own gated
-[study](technical-reference/method-evidence/learned-rule-strata.md), whose rows `T41` cover the
+[study](technical-reference/method-evidence/learned-rule-strata.md), which measures the
 plug-in rule on rows and with a known weight, with `repeats=1` and pointwise intervals. Its truth
 refits each fold's rule, its targeting control is the untargeted stratum plug-in with an outcome
 learner that drops $W_1$ (it changes the rule as well as the regression, so it shows repair of a

@@ -242,7 +242,7 @@ from the committed results and checked at the precision printed.
 | Repeats | `repeats=3` with the median rule on stacked cross-fitting, at GLM nuisances, where the split displacement is under 1% of the SE. The median rule's displacement term itself rests on the unit witnesses; another repeat count or a learner whose fold draws differ more reads supported and rests on the theory |
 | The bootstrap | The full-refit percentile bootstrap was measured in sample with 200 replicates. The cross-fitted bootstrap reads experimental: on `boot_stacked_2k` it covers 0.927 to 0.952, published without a verdict |
 | Laws and sizes | n = 2,000 and 4,000 on smooth laws. The in-sample composite and the in-sample log ratio read SE ratios up to 2.4% below 1 at these sizes, closing with n (see the result above); smaller n reads a larger shortfall |
-| Compositions outside the rows | The EP learner (`method="ep"`) refuses a missing treatment and baseline strata. A missing treatment with cross-fitting, an intermediate variable and `model=None` refuse. The EP rule with a declared sieve or final learner reads experimental until the declared `learned-rule-ep-declared` study is registered |
+| Compositions outside the rows | The EP learner (`method="ep"`) refuses a missing treatment and baseline strata. A missing treatment with cross-fitting, an intermediate variable and `model=None` refuse. The value of an EP rule reads experimental, as [every learned rule's value](../point-treatment-tmle.md#the-label-of-a-learned-rules-value) does |
 
 ## Reproduction
 

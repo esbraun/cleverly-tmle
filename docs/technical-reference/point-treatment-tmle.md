@@ -2089,14 +2089,21 @@ stored matrices by hand.
 Every fit that targets the learned rule's own value or its contrast with a known regime reads `experimental`, whichever
 composition below it uses. The studies cited below measured each composition at laws where the rules
 settle, and their intervals covered well there. At small effects the interval covers less, even with the
-covariance between the folds. In the package's simulations at 95%, before the registered study of the
-term, coverage depended on the outcome model:
+covariance between the folds.
 
-| outcome model | coverage at small or zero effects |
-| --- | --- |
-| logistic, with treatment-by-covariate terms | about 0.93 to 0.94, and 0.91 to 0.93 in one case |
-| logistic, main terms only | 0.88 to 0.94 for the value, and 0.85 to 0.92 for the contrast with treating no one |
-| terms chosen by BIC | about 0.90 |
+The package's simulations of the 95% interval with the term show how much. They ran before the registered study
+of the term, on a numpy copy of the fit with a known mechanism, at 2,000 rows, 2 covariates and effects
+from 0 to 0.15 on the logit scale (0.2 for BIC). The folds number 10, or 5 to 10 for the main-terms model.
+
+| outcome model | the value | the contrast with treating no one |
+| --- | --- | --- |
+| logistic, with treatment-by-covariate terms, good overlap | about 0.94 | about 0.93 to 0.94 |
+| the same, no effect for 60% of units | 0.92 | 0.93 |
+| the same, poor overlap and no effect | 0.89 | 0.88 |
+| logistic, main terms only | 0.88 to 0.94 | 0.85 to 0.92 |
+| terms chosen by BIC | 0.89 to 0.90 | 0.89 to 0.91 |
+
+With poor overlap the interval of a known regime alone covers 0.86, so most of that miss is not the rule's.
 
 No number of a fit shows which case it is. A label read from the estimated effect or from the
 agreement of the fold rules would be read from the sample whose interval it judges, and it would be
@@ -3211,7 +3218,7 @@ every arm, and at a level of an intermediate the representer divides by the leve
 A contrast with a known regime or the natural course reads the difference of the two
 representers.
 
-The [learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) study licenses the limits on the fits it measured, and any other fit reads them as descriptive. A `FrozenLearnedRule` replay refuses, because it holds no fold rule.
+The [learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) study measured the limits. They print as descriptive, because a limit cannot read better than its estimate, which reads experimental. A `FrozenLearnedRule` replay refuses, because it holds no fold rule.
 
 A fit of the value of the optimal rule gets an asymmetric bound in the same settings: one side is
 the learned-rule bound above, and the side the rule's value pushes adds the bound over every rule,
