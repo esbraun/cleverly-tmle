@@ -317,7 +317,7 @@ from ..inference.sparse import (
 from ..interventions import RiskRatioTilt
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
-from . import _memory_guard
+from . import _baseline_memory, _memory_guard
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..assessment import AssessmentReport
@@ -2333,6 +2333,23 @@ def _tuner_label(regimens: Sequence[Any]) -> str:
     return learner_name(None)
 
 
+#: What a memory guard of this module predicts, by the guard that ran.
+_MemoryPrediction: TypeAlias = (
+    _memory_guard.Prediction
+    | _memory_guard.SelectionPrediction
+    | _baseline_memory.BaselinePrediction
+)
+
+
+def _memory_note(prediction: _MemoryPrediction) -> str:
+    """The planned-fit preview's note on the prediction its memory guard checks."""
+    if isinstance(prediction, _baseline_memory.BaselinePrediction):
+        return _baseline_memory.baseline_note(prediction)
+    if isinstance(prediction, _memory_guard.SelectionPrediction):
+        return _memory_guard.selection_note(prediction)
+    return _memory_guard.preview_note(prediction)
+
+
 class _Preflight(NamedTuple):
     """What :meth:`_SequentialEstimator._preflight` resolves before the first learner."""
 
@@ -2357,7 +2374,7 @@ class _Preflight(NamedTuple):
     estimator: Any
     #: The memory guard's prediction the call was admitted with (X106 J2d); ``None`` for an
     #: estimator or a bootstrap replicate the guard does not check.
-    memory: _memory_guard.Prediction | _memory_guard.SelectionPrediction | None = None
+    memory: _MemoryPrediction | None = None
     #: The keeping draw the first draw's tuned caps were fitted in, under
     #: ``keep_learners=True``; the draw's fit files into it too.
     first_draw: DrawHandle | None = None
@@ -7044,7 +7061,8 @@ class _SequentialEstimator:
     _reported_rows: _ReportedRows | None = None
     #: Whether this class runs the memory guard of :func:`_memory_guard.check_fit` (X106 J2d):
     #: ``LTMLE``, ``SDR``, ``IPSI`` and ``SurvivalDRTMLE``.  ``SurvivalCTMLE`` overrides
-    #: :meth:`_memory_check` with its own prediction instead (X169-F2).
+    #: :meth:`_memory_check` with its own prediction instead (X169-F2), and so do the baselines
+    #: (:mod:`._baseline_memory`).
     _retention_guard: ClassVar[bool] = False
     #: Whether this fit runs it.  A bootstrap replicate does not: the call that runs the
     #: replicates counted them before its first learner.
@@ -8110,14 +8128,16 @@ class _SequentialEstimator:
             resolve_plans(regimens, prepared, allow_set_dose=self._allow_set_dose)
 
     def _memory_check(
-        self, prepared: LongitudinalData, **counts: Any
-    ) -> _memory_guard.Prediction | _memory_guard.SelectionPrediction | None:
+        self, prepared: LongitudinalData, *, resolved: tuple[Plan, ...] | None = None, **counts: Any
+    ) -> _MemoryPrediction | None:
         """The memory guard's check of the whole call, before any learner (X106 J2d).
 
         Parameters
         ----------
         prepared : LongitudinalData
             The prepared panel.
+        resolved : tuple of Plan or None
+            The resolved plans, or ``None`` when a fitted tuner sets them; the baselines read them.
         **counts : Any
             The keyword arguments of :func:`_memory_guard.fit_counts` after ``data``.
 
@@ -9174,7 +9194,7 @@ class _SequentialEstimator:
                 if len(draws) == 1:
                     raise
                 raise _named_draw(error, index, len(draws)) from error
-        memory: _memory_guard.Prediction | _memory_guard.SelectionPrediction | None = None
+        memory: _MemoryPrediction | None = None
         # The cost check's silent preview leaves the memory guard to the fit it precedes.
         if self._check_memory and not (preview and in_fit()):
             # Before any learner, and after every other preflight: the predicted peak of the
@@ -9190,6 +9210,7 @@ class _SequentialEstimator:
                 later=bool(later_covariates(prepared)),
                 separable=len(separable) if separable else 0,
                 learned_nodes=int(prepared.n_times) if learned is not None else 0,
+                resolved=checked,
             )
         return _Preflight(
             prepared=prepared,
@@ -9551,11 +9572,7 @@ class _SequentialEstimator:
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             self._plan_jackknife(state, plans, unresolved, builder)
         if state.memory is not None:
-            builder.note(
-                _memory_guard.selection_note(state.memory)
-                if isinstance(state.memory, _memory_guard.SelectionPrediction)
-                else _memory_guard.preview_note(state.memory)
-            )
+            builder.note(_memory_note(state.memory))
         return builder.build(fold_state, shape=history_shapes(prepared), threads=fit_threads(self))
 
     def _plan_replicate_refit(
@@ -13498,6 +13515,7 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
         density_bins: int | None = None,
         ratio: str | None = None,
         msm: MSM | None = None,
+        max_memory_bytes: int | None = None,
         **refused: Any,
     ) -> None:
         if "joint_learner" in refused or "joint_initial" in refused:
@@ -13549,6 +13567,42 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
             density_bins=density_bins,
             ratio=ratio,
             **refused,
+        )
+        self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
+
+    def _memory_check(
+        self, prepared: LongitudinalData, *, resolved: tuple[Plan, ...] | None = None, **counts: Any
+    ) -> _baseline_memory.BaselinePrediction:
+        """The baselines' memory guard, before any learner (X137).
+
+        Parameters
+        ----------
+        prepared : LongitudinalData
+            The prepared panel.
+        resolved : tuple of Plan or None
+            The resolved plans, or ``None`` when a fitted tuner sets them.
+        **counts : Any
+            The counts of the call, of which the baselines read ``plans`` and ``horizons``.
+
+        Returns
+        -------
+        BaselinePrediction
+            The prediction the call was admitted with.
+
+        Raises
+        ------
+        LongitudinalMemoryError
+            When the prediction exceeds the budget.
+        """
+        return _baseline_memory.check_baseline(
+            self.max_memory_bytes,
+            _baseline_memory.baseline_counts(
+                self,
+                prepared,
+                plans=resolved,
+                regimens=counts["plans"],
+                horizons=counts["horizons"],
+            ),
         )
 
     def _validate_settings(self) -> None:
@@ -13658,6 +13712,15 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
         An identifier of your own, recorded on :attr:`LongitudinalResult.provenance`.
     n_jobs : int
         Worker count for the parallel fan-out.
+    max_memory_bytes : int or None
+        The budget, in bytes, of the memory guard, which predicts the peak of the whole call
+        before any learner and raises ``LongitudinalMemoryError``, a
+        :class:`~cleverly.exceptions.MethodConfigurationError`, above it.  ``None`` reads the
+        memory available when the fit starts
+        (:func:`~cleverly.utils.memory.available_memory`), and checks nothing where the platform
+        does not report it.  The prediction counts the arrays the estimator holds, measured with
+        ``GLM`` learners; another learner's own working memory is not counted.  The budget
+        changes no reported number.
     keep_learners : bool
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -13902,6 +13965,15 @@ class SequentialIPW(_Baseline):  # numpydoc ignore=PR01,PR02
         An identifier of your own, recorded on :attr:`LongitudinalResult.provenance`.
     n_jobs : int
         Worker count for the parallel fan-out.
+    max_memory_bytes : int or None
+        The budget, in bytes, of the memory guard, which predicts the peak of the whole call
+        before any learner and raises ``LongitudinalMemoryError``, a
+        :class:`~cleverly.exceptions.MethodConfigurationError`, above it.  ``None`` reads the
+        memory available when the fit starts
+        (:func:`~cleverly.utils.memory.available_memory`), and checks nothing where the platform
+        does not report it.  The prediction counts the arrays the estimator holds, measured with
+        ``GLM`` learners; another learner's own working memory is not counted.  The budget
+        changes no reported number.
     keep_learners : bool
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -14186,8 +14258,9 @@ class ParametricGFormula(_Baseline):
         ``horizons``, ``treatment_learner`` (the natural-treatment models and the diagnostic
         mechanism), ``censoring_learner``, ``competing_learner``, ``g_bounds``, ``q_bounds``,
         ``alpha_sig``, ``simultaneous``, ``n_multiplier``, ``multiplier_kind``, ``band_scale``,
-        ``band_reference``, ``random_state``, ``run_id``, ``n_jobs``, ``n_bootstrap``,
-        ``bootstrap_resampling``, ``bootstrap_interval``, ``density_bins`` and ``ratio``.
+        ``band_reference``, ``random_state``, ``run_id``, ``n_jobs``, ``max_memory_bytes``,
+        ``n_bootstrap``, ``bootstrap_resampling``, ``bootstrap_interval``, ``density_bins`` and
+        ``ratio``.
         ``n_folds`` must be ``1``.  ``msm``, ``alpha``, ``max_iter`` and ``tol`` are refused.
         The bootstrap behaves as for :class:`SequentialGComputation`: a percentile interval
         and a sup-t band, labelled ``experimental``, when the fit publishes its

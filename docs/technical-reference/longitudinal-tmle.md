@@ -4126,16 +4126,16 @@ because its call counted the replicates.
 the hazard fit with one treatment node, with a backward pass, with path fits and with separable
 arms), `SDR`, `IPSI`, `SurvivalDRTMLE` ([its drift loop](#the-drift-correction-in-the-guard)),
 and every route that builds them. `SurvivalCTMLE` runs a guard of its own with the same budget
-([the collaborative selection in the guard](#the-collaborative-selection-in-the-guard)). The guard
-does not cover the [sequential baselines](sequential-baselines.md) or `ParametricGFormula`.
+([the collaborative selection in the guard](#the-collaborative-selection-in-the-guard)).
+`SequentialGComputation`, `SequentialIPW` and `ParametricGFormula` run a guard of their own with the
+same budget and the same `LongitudinalMemoryError`
+([the baselines' memory](sequential-baselines.md#memory)).
 `BlipProjection` and `StructuralNestedMean` run guards of their own, each with its own
 phase-by-phase family and the same `LongitudinalMemoryError`
 ([blip projection memory](blip-projections.md#memory),
 [structural nested mean memory](structural-dynamic-effects.md#memory)). `BlipProjection` reads each
 declared node's counts from the inner `LTMLE`'s preview, composes one prediction for the whole
-fit, and turns the inner fits' own guard off, so the budget is checked once. `CausalStudy.planned_fits` still counts the learner
-fits of the baselines and `ParametricGFormula` before they run
-(`tests/unit/test_planned_fits_longitudinal.py`). The guard predicts one call. A caller that runs guarded refits in
+fit, and turns the inner fits' own guard off, so the budget is checked once. The guard predicts one call. A caller that runs guarded refits in
 parallel processes owns their sum.
 
 The guard does not count the fold learners a fit keeps under `keep_learners=True`, which stay on

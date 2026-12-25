@@ -1206,7 +1206,8 @@ class Runtime:
         results are bitwise equal across ``n_jobs`` unless a learner sets its own thread count.
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
-        drift-corrected survival TMLE fit, the continuous-time TMLE and a point-treatment
+        drift-corrected survival TMLE fit, sequential g-computation, longitudinal IPW and the
+        parametric g-formula, the continuous-time TMLE and a point-treatment
         :class:`~cleverly.TMLE` fit of a binary or categorical treatment or of a
         continuous-dose MSM, the Riesz-representer TMLE (:class:`RieszTMLEMethod`), and the
         smoothed dose-response curve (:class:`~cleverly.estimators.DoseResponseTMLE`), run
@@ -1555,15 +1556,13 @@ _BASELINE_JACKKNIFE = Refusal(
 )
 
 
-def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
+def memory_budget_refusal(estimator: str) -> Refusal:
     """The refusal of ``max_memory_bytes=`` on a fit that runs no memory guard.
 
     Parameters
     ----------
     estimator : str
         The fit, as the condition names it, such as ``"A point-treatment fit"``.
-    verb : str
-        ``"runs"``, or ``"run"`` when ``estimator`` names several fits.
 
     Returns
     -------
@@ -1573,12 +1572,13 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
         "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI, "
-        "SurvivalDRTMLE, SurvivalCTMLE and adaptive TMLE fits, of BlipProjection and "
+        "SurvivalDRTMLE, SurvivalCTMLE and adaptive TMLE fits, of the sequential "
+        "g-computation, IPW and parametric g-formula baselines, of BlipProjection and "
         "StructuralNestedMean, of the continuous-time TMLE, "
         "of the TMLE point-treatment fit of a binary or categorical treatment or of a "
         "continuous-dose MSM, of the Riesz-representer TMLE, and of the smoothed "
         "dose-response curve. "
-        f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
+        f"{estimator} runs no memory guard, so the setting would change nothing. The "
         "max_memory_bytes= keyword of targeting_curve() is a separate budget for the "
         "targeting curve.",
         alternative="Remove it.",
@@ -1666,10 +1666,10 @@ def _refuse_mediation_only(method: TMLEMethod) -> None:
         )
 
 
-def _refuse_unguarded_memory(method: TMLEMethod, estimator: str, verb: str = "runs") -> None:
+def _refuse_unguarded_memory(method: TMLEMethod, estimator: str) -> None:
     """Refuse ``max_memory_bytes=`` on an engine that runs no memory guard."""
     if method.runtime.max_memory_bytes is not None:
-        raise MethodConfigurationError.from_refusal(memory_budget_refusal(estimator, verb))
+        raise MethodConfigurationError.from_refusal(memory_budget_refusal(estimator))
 
 
 def _refuse_jackknife(method: TMLEMethod, refusal: Refusal) -> None:
@@ -1696,9 +1696,6 @@ def _refuse_baseline_inference(method: TMLEMethod) -> None:
         raise MethodConfigurationError.from_refusal(BASELINE_POLICY_VARIANCE_REFUSAL)
     if method.inference.bootstrap_interval != "percentile":
         raise MethodConfigurationError.from_refusal(BASELINE_BCA_REFUSAL)
-    _refuse_unguarded_memory(
-        method, "The sequential g-computation, IPW and parametric g-formula baselines", "run"
-    )
 
 
 def _refuse_ipsi_variance(method: TMLEMethod) -> None:
@@ -3557,7 +3554,7 @@ class _BaselineMethod(TMLEMethod):
         # Neither engine parameter exists on a baseline; the refusal above guarantees both are
         # at their defaults. ``variance`` and ``bootstrap_interval`` stay, so the engine's own
         # refusals back this one up.
-        del kwargs["cluster_variance"], kwargs["replicate_variance"], kwargs["max_memory_bytes"]
+        del kwargs["cluster_variance"], kwargs["replicate_variance"]
         for engine_name in (
             "alpha",
             "max_iter",
