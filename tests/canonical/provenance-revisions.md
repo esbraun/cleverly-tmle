@@ -1730,3 +1730,25 @@ Both spellings take the default lbfgs path with zero L2 strength, and
 `test_c_infinity_is_the_penalty_none_fit` in `tests/unit/test_learned_rule_arms_harness.py` compares
 their coefficients at `atol=1e-12`. No cell, seed or published byte moved, so the manifest's
 `study_module_sha256` keeps the bytes that ran.
+
+## The property run of `few-cluster-longitudinal-designs` at `3d1c9e1f` (X54 (l) S-l2)
+
+The sharded property run of `few-cluster-longitudinal-designs` and its resolution run
+ran at `3d1c9e1f`, and the record was combined at `e5c227d3`, before main was merged into the registration branch.
+`property-run.json` names the run commit, and the `configuration` of the manifest repeats it
+(`property_run_commit`). The declared primary ran on the registration branch at `348b2cd9`, so the
+manifest records the module hashes of that commit. Library code differs between the two.
+
+After the merge, draws 0 and 1 of every property key were fitted again at the registration branch
+and compared with the committed audit rows. 1,228 of the 1,379 keys hold audit rows for those draws,
+240,509 rows in all, and the estimate, standard error, IID standard error, degrees of freedom, truth,
+trigger and kind are equal with no tolerance. The other 151 keys held only deferred cells, so they
+never ran. The replay is evidence for the sampled draws, not a proof for the others.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/few_cluster_longitudinal_designs.py` | the study record, the primary's `draw_from_seed`, `draw_scenario`, `cleverly_rows` and `draw_and_fit`, and imports moved to the module head; no property draw, fit, seed or cell changes |
+| `tests/studies/few_cluster_longitudinal_record.py` | `MOMENT_FILES` names the record's files without `properties.csv` |
+| `tests/studies/few_cluster_longitudinal_msm.py` | reads `MOMENT_FILES` and lists three more modules |
+| `tests/studies/clustered_panel_laws.py` | `PanelDesign.package` names a design's package key |
+| `tests/studies/few_cluster_floor.py`, `tests/studies/fractional_glm.py` | edits merged from main, covered by the replay above |

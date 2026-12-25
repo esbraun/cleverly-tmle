@@ -1754,7 +1754,7 @@ cannot be read: the positive's SE-ratio upper end is 1.82, above the ceiling of 
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
 below each floor.
 
-#### Floors of `LTMLE` estimates
+### Floors of `LTMLE` estimates
 
 An `LTMLE` entry is keyed on the fit family, the panel design and the estimate's kind. The
 [study page](method-evidence/few-cluster-longitudinal-designs.md#the-floors) lists all 448. The entries
@@ -1807,7 +1807,7 @@ Working-model coefficients of `LTMLE` read 40.
 [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
 cells that would measure them.
 
-#### How the status is read
+### How the status is read
 
 With fewer than 3 effective clusters (`MINIMUM_T_REFERENCE_CLUSTERS`), a $t$ reference has no
 degree of freedom left. The fit takes `"no_cluster_variance_plugin"` and withholds its interval,
