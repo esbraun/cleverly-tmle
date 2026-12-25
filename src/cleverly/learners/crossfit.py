@@ -1656,8 +1656,8 @@ def few_folds_error(n_folds: int, *, estimator: str, in_sample: str) -> MethodCo
         f"{estimator} cross-fits one split of {n_folds} folds. The standard error of "
         "one split cannot see how far the estimate moves with another split (Chernozhukov et al. "
         "2018, Remark 3.1). In the library's study at n = 500, two-fold intervals covered less "
-        "often than ten-fold ones or were not shown to cover as often, and five-fold intervals "
-        "passed. The rows, the clusters and the rarer stratum cap the folds a request realizes.",
+        "often than ten-fold ones, and five-fold intervals passed. The rows, the clusters and the "
+        "rarer stratum cap the folds a request realizes.",
         alternative=(
             f"Pass n_folds >= {MIN_SINGLE_SPLIT_FOLDS} (the default is 10) with at least "
             f"{MIN_SINGLE_SPLIT_FOLDS} clusters, or {in_sample}."

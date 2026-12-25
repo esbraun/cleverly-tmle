@@ -72,7 +72,7 @@ def packed(
         pinned = root / "pinned.json"
         pinned.write_text(json.dumps(run.record_of(rows, keys[0])))
         out = root / "out"
-        package.pack(argparse.Namespace(inputs=inputs, pinned=pinned, output=out))
+        package.pack(argparse.Namespace(round=1, inputs=inputs, pinned=pinned, output=out))
         yield inputs, out, json.loads((out / "reading.json").read_text())
 
 
@@ -172,7 +172,16 @@ def test_an_undeclared_draw_or_repeat_count_is_refused(
 
 def test_a_package_is_not_written_over_another(packed: Any) -> None:
     with pytest.raises(SystemExit, match="exists; remove it"):
-        package.pack(argparse.Namespace(inputs=[], pinned=Path("none"), output=packed[1]))
+        package.pack(argparse.Namespace(round=1, inputs=[], pinned=Path("none"), output=packed[1]))
+
+
+def test_a_reading_of_the_other_round_is_not_packed(packed: Any, tmp_path: Path) -> None:
+    pinned = tmp_path / "pinned.json"
+    pinned.write_text(json.dumps({**packed[2], "round": 2}))
+    with pytest.raises(SystemExit, match="not a reading of round 1"):
+        package.pack(
+            argparse.Namespace(round=1, inputs=packed[0], pinned=pinned, output=tmp_path / "out")
+        )
 
 
 def test_a_changed_row_fails_the_check(packed: Any, tmp_path: Path) -> None:
@@ -201,7 +210,9 @@ def test_a_pinned_reading_that_the_rows_do_not_give_is_refused(packed: Any, tmp_
     pinned = tmp_path / "other.json"
     pinned.write_text(json.dumps(record))
     with pytest.raises(SystemExit, match="shift"):
-        package.pack(argparse.Namespace(inputs=inputs, pinned=pinned, output=tmp_path / "again"))
+        package.pack(
+            argparse.Namespace(round=1, inputs=inputs, pinned=pinned, output=tmp_path / "again")
+        )
     assert [path.name for path in tmp_path.iterdir()] == ["other.json"]
 
 
@@ -212,12 +223,17 @@ def test_the_page_tables_come_from_the_reading(packed: Any, tmp_path: Path) -> N
         f"<!-- two-fold:{n}:start -->\n<!-- two-fold:{n}:stop -->" for n in ("gates", "calibration")
     ]
     page.write_text("before\n" + "\nbetween\n".join(blocks) + "\nafter\n")
-    assert package.fill(page, record) == ["gates", "calibration"]
+    assert package.fill(page, record) == ["two-fold:gates", "two-fold:calibration"]
     assert package.fill(page, record) == []
     row = next(line for line in page.read_text().splitlines() if line.startswith("| `sdr:cs` |"))
     assert "| **defect** | **lost** |" in row
     page.write_text(page.read_text().replace("**lost**", "within the margin"))
-    assert package.fill(page, record) == ["gates"]
+    assert package.fill(page, record) == ["two-fold:gates"]
+    # Round 2 has blocks of its own, and a round is packed only from its own reading.
+    assert list(package.render({**record, "round": 2})) == [
+        "two-fold-2:gates",
+        "two-fold-2:calibration",
+    ]
 
 
 # ---- the committed package.  These fail until the study is packed, which is what they are for ----
@@ -225,20 +241,24 @@ def test_the_page_tables_come_from_the_reading(packed: Any, tmp_path: Path) -> N
 PAGE = Path(__file__).resolve().parents[2] / "docs" / "technical-reference" / "cv-tmle.md"
 
 
-def _committed() -> dict[str, Any]:
-    path = package.ARTIFACTS / "reading.json"
+def _committed(number: int) -> dict[str, Any]:
+    path = package.directory(number) / "reading.json"
     assert path.is_file(), "the study is not packed: run `python -m tests.studies.two_fold_package`"
     record: dict[str, Any] = json.loads(path.read_text())
     return record
 
 
-def test_the_committed_reading_follows_from_its_numbers() -> None:
-    assert package.contradictions(_committed()) == []
+@pytest.mark.parametrize("number", package.ROUNDS)
+def test_the_committed_reading_follows_from_its_numbers(number: int) -> None:
+    record = _committed(number)
+    assert run.round_of(record) == number
+    assert package.contradictions(record) == []
 
 
-def test_the_page_holds_the_committed_tables(tmp_path: Path) -> None:
+@pytest.mark.parametrize("number", package.ROUNDS)
+def test_the_page_holds_the_committed_tables(number: int, tmp_path: Path) -> None:
     page = Path(shutil.copy(PAGE, tmp_path / "page.md"))
-    assert package.fill(page, _committed()) == []
+    assert package.fill(page, _committed(number)) == []
 
 
 def _five_against_ten(rows: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
@@ -252,11 +272,14 @@ def _five_against_ten(rows: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     return spread["z"][5] / spread["z"][10] - 1.0, gap / np.sqrt(spread["error"][10])
 
 
-@pytest.mark.parametrize("cell", list(study.LOOKS))
-def test_the_five_fold_values_recompute_from_the_committed_rows(cell: str) -> None:
-    found = _committed()["cells"][cell]
+@pytest.mark.parametrize(
+    ("number", "cell"),
+    [*((1, cell) for cell in study.LOOKS), *((2, cell) for cell in study.ROUND_TWO)],
+)
+def test_the_five_fold_values_recompute_from_the_committed_rows(number: int, cell: str) -> None:
+    found = _committed(number)["cells"][cell]
     tables = {
-        name: pd.read_parquet(package._path(package.ARTIFACTS, cell, name))
+        name: pd.read_parquet(package._path(package.directory(number), cell, name))
         for name in ("estimates", "fits", "draws")
     }
     excess, shift = _five_against_ten(package.join_rows(tables))
@@ -278,15 +301,11 @@ def test_the_page_states_the_probe_of_the_present_standard_error() -> None:
 
     two, five, ten = smaller(cs)
     assert f"smaller by {two} on average at two folds, {five} at five and {ten} at ten" in text
-    two, five, ten = smaller(ad)
-    assert f"smaller by {two} on average at two folds, {five} at five and {ten} at ten" in text
     assert cs["present"]["excess_gate"] == {"2": "defect", "5": "pass"}
+    assert f"{cs['draws']:,} first-round draws of `tmle:cs`" in text
     assert f"two-fold excess is then {cs['present']['excess']['2']:.2f}" in text
     covered = cs["present"]["coverage"]
     assert f"coverage is {covered['2']:.3f} against {covered['10']:.3f} at ten folds" in text
     assert (
         f"excess of {cs['present']['excess']['5']:.2f} and coverage of {covered['5']:.3f}" in text
     )
-    moved = {k: ad["present"]["excess"][k] - ad["stored"]["excess"][k] for k in ("2", "5")}
-    assert f"excess rises by {moved['2']:.2f} and the five-fold excess by {moved['5']:.2f}" in text
-    assert f"first {ad['draws']} draws" in text

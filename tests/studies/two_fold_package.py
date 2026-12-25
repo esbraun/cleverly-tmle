@@ -1,12 +1,12 @@
 """The committed rows of the two-fold study, and the readings that they give.
 
 :mod:`tests.studies.two_fold_run` leaves one directory of chunks per stage.  ``pack`` turns every
-directory of the study into the files under ``tests/canonical/two_fold``, and ``check`` reads the
-study again from those files alone::
+directory of one round of the study into the files under ``tests/canonical/two_fold/round-1`` or
+``round-2``, and ``check`` reads the round again from those files alone::
 
     python -m tests.studies.two_fold_package pack --inputs DIR... --pinned OUT/reading.json
-    python -m tests.studies.two_fold_package check
-    python -m tests.studies.two_fold_package page
+    python -m tests.studies.two_fold_package check --round 2
+    python -m tests.studies.two_fold_package page --round 2
 
 =======================================  =========================================================
 file                                     content
@@ -23,7 +23,8 @@ file                                     content
 
 A cell's files are named with ``-`` for the ``:`` of its name.
 
-``page`` writes the tables of the results section from ``reading.json``.  ``pack`` refuses unless
+Every command takes ``--round``, which is 1 by default.  ``page`` writes the round's tables of the
+results section from ``reading.json``.  ``pack`` refuses unless
 the reading holds every entry of ``--pinned``, the reading that ``two_fold_run read`` wrote at the
 commit that drew the rows.  It writes beside ``--output`` and moves the directory there once every
 comparison holds.  No command fits anything.  ``pack`` and ``check`` resample every cell 50,000
@@ -49,6 +50,8 @@ from tests.studies import two_fold_laws as laws
 from tests.studies import two_fold_run as run
 
 ARTIFACTS = Path(__file__).resolve().parents[1] / "canonical" / "two_fold"
+#: The rounds, each with a package and tables of its own.
+ROUNDS = (1, 2)
 #: The page whose two-fold section holds the tables of :func:`render`.
 PAGE = ARTIFACTS.parents[2] / "docs" / "technical-reference" / "cv-tmle.md"
 FIT = ["stream", "cell", "folds", "split", "repeats", "draw"]
@@ -103,11 +106,16 @@ def join_rows(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
     return rows.merge(tables["draws"], on=keys, how="left", validate="many_to_one")
 
 
+def directory(number: int) -> Path:
+    """The committed package of round ``number``."""
+    return ARTIFACTS / f"round-{number}"
+
+
 def _path(root: Path, cell: str, table: str) -> Path:
     return root / "rows" / f"{cell.replace(':', '-')}-{table}.parquet"
 
 
-def packaged(root: Path = ARTIFACTS) -> pd.DataFrame:
+def packaged(root: Path) -> pd.DataFrame:
     """The committed rows, checked as the driver checks a run's."""
     head = json.loads((root / "run.json").read_text())
     out = []
@@ -312,9 +320,10 @@ NAMES = {
 
 
 def render(record: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The tables of the results section, by the name of their block on :data:`PAGE`.
+    """The tables of one round, by the name of their block on :data:`PAGE`.
 
-    They hold the estimators that have an outcome.
+    They hold the estimators that have an outcome.  The blocks of round 1 start with ``two-fold``
+    and those of round 2 with ``two-fold-2``.
     """
     gates = [
         "| cell | excess, two folds | shift, two folds | gate, two folds | coverage lost "
@@ -347,7 +356,9 @@ def render(record: Mapping[str, Any]) -> dict[str, list[str]]:
                 f"| `{name}` | {folds} | {_pair([i['ratio'] for i in part], 2)} "
                 f"| {_coverage(found, folds)} | {NAMES[read]} |"
             )
-    return {"gates": gates, "calibration": calibration}
+    number = run.round_of(record)
+    prefix = "two-fold" if number == 1 else f"two-fold-{number}"
+    return {f"{prefix}:gates": gates, f"{prefix}:calibration": calibration}
 
 
 def fill(page: Path, record: Mapping[str, Any]) -> list[str]:
@@ -355,7 +366,7 @@ def fill(page: Path, record: Mapping[str, Any]) -> list[str]:
     text = page.read_text(encoding="utf-8")
     stale = []
     for name, lines in render(record).items():
-        start, stop = (f"<!-- two-fold:{name}:{end} -->" for end in ("start", "stop"))
+        start, stop = (f"<!-- {name}:{end} -->" for end in ("start", "stop"))
         head, rest = text.split(start)
         old, tail = rest.split(stop)
         new = "\n" + "\n".join(lines) + "\n"
@@ -380,6 +391,8 @@ def pack(args: argparse.Namespace) -> None:
     if args.output.exists():
         raise SystemExit(f"refused: {args.output} exists; remove it to package the study again")
     pinned = json.loads(args.pinned.read_text())
+    if run.round_of(pinned) != args.round:
+        raise SystemExit(f"refused: --pinned is not a reading of round {args.round}")
     accepted = pinned["accepted_errors"]
     rows, keys = run._load(args.inputs, accepted, here=False)
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -440,8 +453,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     stages.add_parser("check").set_defaults(run=check)
     stages.add_parser("page").set_defaults(run=page)
     for stage in stages.choices.values():
-        stage.add_argument("--output", type=Path, default=ARTIFACTS)
+        stage.add_argument("--round", type=int, choices=ROUNDS, default=1)
+        stage.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
+    args.output = args.output or directory(args.round)
     args.run(args)
 
 

@@ -1028,12 +1028,12 @@ al. 2018, Remark 3.1). The two-fold study (`tests/studies/two_fold.py`) measured
 $n = 500$. It fits `TMLE`, `LTMLE`, `SequentialDR` and `LongitudinalIPSI` at two, five and ten folds
 on the same draws.
 
-**Result.** On one split of two folds, none of the four was shown to keep its coverage. On one split of
-five folds, all four pass every gate against ten folds.
+**Result.** On one split of two folds, each of the four loses coverage against ten folds in one of its two
+cells. On one split of five folds, all four pass every gate against ten folds.
 
 | estimator | one split of two folds | one split of five folds |
 | --- | --- | --- |
-| `TMLE` | not shown to cover: the variance is too large in the adaptive cell, and the coverage clause stayed undetermined | passes |
+| `TMLE` | loses coverage in the adaptive cell | passes |
 | `LTMLE` | loses coverage in the parametric cell | passes |
 | `SequentialDR` | loses coverage in the parametric cell | passes |
 | `LongitudinalIPSI` | loses coverage in the parametric cell | passes |
@@ -1081,6 +1081,8 @@ A gate passes when its upper bound is inside the margin and is a defect when its
 outside. Beside a two-fold defect, a coverage clause asks whether coverage stays within 0.01 of the
 ten-fold coverage and at or above 0.93. A cell has one or two looks at 4,000 to 48,000 draws, at one-sided
 levels 0.002 and 0.008. Eighteen controls with a known answer all returned it.
+The next two tables are the first round, which holds all four estimators. A second round read `TMLE` again
+(below).
 
 Where a cell has two
 estimands, the tables give both. For `LTMLE` and `SequentialDR` they are the mean under always
@@ -1144,24 +1146,47 @@ two or five folds, on an estimand that does not under-cover at ten.
   0.906 to 1.018, so the row reads *fold effect*. Without the three largest errors the ratio is 1.005.
   The coverage is 0.948, and every five-fold gate passes.
 
-**The `TMLE` rows predate its present standard error.** The rows were drawn before `TMLE` read its
-influence curve at the [calibrated variance propensity](inference.md#calibrated-variance-propensity). The
-estimates are the same, and the standard errors of the other three estimators did not change. All 12,000 draws of `tmle:cs`
-were fitted again with the present one, which is smaller by 2.6% on average at two folds, 1.0% at five and
-0.7% at ten. The two-fold excess is then 0.07, a **defect** where the table reads pass, and coverage is 0.949 against
-0.956 at ten folds. Five folds still pass, with an excess of 0.01 and coverage of 0.955.
+**The `TMLE` rows above describe an earlier standard error.** They are the first round of the study, drawn
+before `TMLE` read its influence curve at the
+[calibrated variance propensity](inference.md#calibrated-variance-propensity). The standard errors of the
+other three estimators did not change. All 12,000 first-round draws of `tmle:cs` were fitted again with
+the present standard error. Every estimate is the same, and the standard error is
+smaller by 2.6% on average at two folds, 1.0% at five and 0.7% at ten. The two-fold excess is then 0.07, a
+**defect** where the table above reads pass, and coverage is 0.949 against 0.956 at ten folds. Five folds
+still pass, with an excess of 0.01 and coverage of 0.955.
 
-A check on the first 240 draws of `tmle:ad` moves the same way. The present standard error is smaller by
-3.9% on average at two folds, 2.2% at five and 1.6% at ten. The two-fold excess rises by 0.06 and the
-five-fold excess by 0.01. That is too few draws to read a gate.
+**Round 2: `TMLE` at its present standard error.** This is the reading that holds for the shipped
+interval. It was declared after that refit was read, and it uses new draws, the same fits, gates and margins, and never
+pools the two rounds. Its seven controls all returned their known answer.
 
-The `TMLE` verdicts in the table therefore describe the earlier standard error. The change makes the
-two-fold case worse, so the refusal is on the cautious side. A new declared run of both `TMLE` cells
-at the present standard error is in preparation, and it decides whether five folds pass in `tmle:ad`.
+<!-- two-fold-2:gates:start -->
+| cell | excess, two folds | shift, two folds | gate, two folds | coverage lost | excess, five folds | gate, five folds |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tmle:cs` | 0.07 | 0.00 | **defect** | within the margin | 0.01 | pass |
+| `tmle:ad` | 0.13 | -0.09 | **defect** | **lost** | 0.02 | pass |
+<!-- two-fold-2:gates:stop -->
+
+<!-- two-fold-2:calibration:start -->
+| cell | folds | SE ratio | coverage | reading |
+| --- | ---: | --- | --- | --- |
+| `tmle:cs` | 10 | 1.02 | 0.955 | calibrated |
+| `tmle:cs` | 5 | 1.02 | 0.954 | calibrated |
+| `tmle:cs` | 2 | 0.98 | 0.948 | calibrated |
+| `tmle:ad` | 10 | 1.05 | 0.966 | **over-conservative** |
+| `tmle:ad` | 5 | 1.04 | 0.964 | **over-conservative** |
+| `tmle:ad` | 2 | 0.99 | 0.949 | calibrated |
+<!-- two-fold-2:calibration:stop -->
+
+- **Two folds lose coverage.** The excess is a defect in both cells. In `tmle:ad` coverage is 0.017 below that of ten
+  folds, outside the margin of 0.01. The two-fold interval there still covers 0.949, because
+  the ten-fold interval covers 0.966.
+- **Five folds pass every gate in both cells.** In `tmle:ad` the pass is close: the excess is 0.016, and its
+  upper bound is 0.0399 against the margin of 0.04.
+- The ten-fold and five-fold intervals of `tmle:ad` are slightly too wide, with SE ratios of 1.05 and 1.04.
 
 **The seed moves a two-fold estimate.** The variance between splits of one data set, over the mean squared standard error, is
 0.5 to 0.9 in `ltmle:cs` and `sdr:cs`, 1.4 to 2.0 in `ipsi:cs`, 0.03 to 0.3 in the adaptive longitudinal cells and
-0.07 to 0.15 for `TMLE`. The variance of the two-fold estimate, over that of the ten-fold one, is:
+0.07 to 0.15 for `TMLE` in the first round. The variance of the two-fold estimate, over that of the ten-fold one, is:
 
 | cell | first estimand | second estimand |
 | --- | ---: | ---: |
@@ -1170,10 +1195,16 @@ at the present standard error is in preparation, and it decides whether five fol
 | `sdr:cs` | 2.36 | 2.10 |
 | `ipsi:cs` | 3.09 | 4.73 |
 
-**Repeating the split.** `repeats=11` at two folds removes the excess variance for `TMLE` and `LTMLE`. The
-repeated intervals are then all over-conservative, with SE ratios of 1.08 to 1.24. Repeating is not a clean repair for `TMLE`, whose estimate
-stays shifted by 0.10 standard deviations in the adaptive cell, or for `LTMLE`, which then withholds
-the standard error of 3.1% of the `ltmle:cs` fits. The repeated fits of `SequentialDR` and `LongitudinalIPSI` are not read yet.
+**Repeating the split.** Two folds with `repeats=11` were read in the first round, for `TMLE` and `LTMLE`. They
+are not a repair of a two-fold split:
+
+- The excess variance is gone, but the repeated intervals are all over-conservative, with SE ratios of 1.08 to 1.24.
+- For `TMLE` the estimate stays shifted by 0.10 standard deviations in the adaptive cell, a gate that stayed
+  undetermined. The shift does not depend on the standard error. The excess, coverage and SE ratio of its repeated fits describe the earlier one.
+- `LTMLE` then withholds the standard error of 3.1% of the `ltmle:cs` fits.
+
+Two to ten splits were never measured. The repeated fits of `SequentialDR` and `LongitudinalIPSI` are not
+read yet.
 
 **What the study does not say.**
 
