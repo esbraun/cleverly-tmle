@@ -625,6 +625,31 @@ def test_no_correction_fires_where_the_uncorrected_side_fails(
         assert all("pass" not in r for r in rep["count_floor"] if "group" in r)
 
 
+@pytest.mark.parametrize("fault", ["none", "added label", "one label kept"])
+def test_the_count_floor_control_fires_only_on_the_labels_it_drops(
+    fault: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shares = {est: {"labelled": 2_000, "fits": 40_000} for est in sas.ATT4}
+    monkeypatch.setattr(sas, "inputs", lambda: {"ct_shares": shares})
+    data = _ct_rows(0.97, 0.97, 0.05)
+    raw = data["ct_equal100"]
+    raw["expected"] = raw["lab"].copy()
+    lifted = raw["no_count_floor_lab"] = raw["lab"].copy()
+    if fault == "added label":
+        # Every label stays, and one more on each estimand differs from the expected label.
+        lifted[np.flatnonzero(raw["lab"][:, 0] == 0)[0]] = 1.0
+    else:
+        lifted[:] = 0.0
+        if fault == "one label kept":
+            lifted[np.flatnonzero(raw["lab"][:, 0] == 1)[0]] = 1.0
+    rep: dict = {"sides": [], "rule3": [], "count_floor": [], "mutations": []}
+    sas._ct_label(data, rep)
+    sas._mutations(data, rep)
+    got = {m["mutation"]: m for m in rep["mutations"]}["no_count_floor"]
+    assert min(got["mismatches"].values()) > 0
+    assert got["fires"] is (fault == "none")
+
+
 def test_uncal_scale_reads_the_width_at_the_raw_propensity() -> None:
     cell = sas.BY_NAME[sas.UNCAL_CELL]
     raw = _att_rows(cell, np.full(50, 60.0), np.ones(50, bool), 20.0)
@@ -807,6 +832,13 @@ def test_the_committed_record_passes_on_the_library_as_it_stands() -> None:
     assert checks["safety"]["outranked_below_floor"] == 0
     assert (checks["label"]["fits"], checks["label"]["due"]) == (due, due)
     assert checks["label"]["mismatches"] == 0
+
+
+def test_the_count_floor_control_fires_on_the_labels_of_that_floor() -> None:
+    summary = _record("summary.json")
+    control = next(r for r in summary["mutations"] if r["mutation"] == "no_count_floor")
+    only = {r["est"]: r["n"] for r in summary["count_floor"] if r["reading"] == "count floor alone"}
+    assert control["mismatches"] == only and min(only.values()) > 0
 
 
 def test_the_provenance_names_the_run_of_each_cell() -> None:

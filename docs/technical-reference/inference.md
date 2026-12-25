@@ -465,15 +465,16 @@ with the treatment assigned by cluster. Read on both label rules, the ATE and th
 
 The bar now
 covers only the two laws with the treatment assigned by row. On the law assigned by cluster the label
-is right about each fit that takes it, because one cluster does hold more than half of an arm's weight.
-There the study gates the label itself, its share and the interval instead.
+is right about each fit that takes it, because one cluster does hold more than half of an arm's
+variance share. There the study gates the label itself, its share and the interval instead.
 
 Under the revised rules every gate passes and every counted control fires. The label equals its two rules, a count below the
 floor or $1 - 2A + B < 1/2$, on all 792,400 readings. On the clustered cells it also equals the label
 recomputed from the fitted propensity by a separate function.
 
-**Treatment assigned by cluster.** On the law with 100 clusters of 20 rows, a few fits put more than
-half of an arm's weight on one cluster, and only the second rule labels them. The width, the
+**Treatment assigned by cluster.** On the law with 100 clusters of 20 rows, a few fits have
+$1 - 2A + B < 1/2$ at a count above the floor, so only the second rule labels them. One cluster then
+holds more than half of an arm's variance share, which alone does not suffice. The width, the
 uncorrected coverage and the shipped coverage are of those fits:
 
 | estimand | labelled share | fits labelled by the second rule alone | width over uncorrected, median | uncorrected coverage | shipped coverage | coverage of fits without a label |

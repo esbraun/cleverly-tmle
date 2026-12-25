@@ -3799,8 +3799,7 @@ def _shared_clustered(
         (codes for item in estimates if (codes := _fold_numbers(item, cluster)) is not None), None
     )
     inputs = []
-    merged: dict[tuple[Any, ...], ArmLeverage] = {}
-    sizes: dict[tuple[Any, ...], float] = {}
+    shared: dict[tuple[Any, ...], list[ArmLeverage]] = {}
     for index, (estimate, item, slope) in enumerate(zip(estimates, records, gradient, strict=True)):
         curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
         own = item.arms if item is not None else ()
@@ -3838,43 +3837,50 @@ def _shared_clustered(
         )
         for position, arm in enumerate(own):
             key = (arm.key,) if arm.key else ("", index, position)
-            known = merged.get(key)
-            added = replace(arm, gradient=float(slope) * arm.gradient)
-            merged[key] = added if known is None else _merged_arm(known, added, folds)
-            sizes[key] = sizes.get(key, 0.0) + abs(added.gradient)
-    # A numerical gradient leaves a cancelled arm a slope of about 1e-10 of the parts that cancel.
-    # An unread gradient (NaN) keeps its arm, so the record falls back to its counts.
-    arms = [arm for key, arm in merged.items() if not abs(arm.gradient) <= 1e-8 * sizes[key]]
+            shared.setdefault(key, []).append(replace(arm, gradient=float(slope) * arm.gradient))
+    merged = [_merged_arm(parts, folds) for parts in shared.values()]
+    arms = [arm for arm in merged if arm is not None]
     corrected = all(item is None or item.scales_variance for item in records)
     return _formed(record, inputs, arms, folds, corrected)
 
 
-def _merged_arm(first: ArmLeverage, second: ArmLeverage, folds: IntArray | None) -> ArmLeverage:
-    """One arm that two inputs share, at the sum of their gradients.
+def _merged_arm(parts: Sequence[ArmLeverage], folds: IntArray | None) -> ArmLeverage | None:
+    """One arm that several inputs share, at the sum of their gradients, or ``None`` if it cancels.
 
     Inputs with one slope in every fold hold the same totals. An attributable fraction gives each
-    fold its own slope, and the totals and scales then add at their gradients. The merged slope
-    marks such an arm for a third input.
+    fold its own slope, and the totals and scales then add at their gradients. Such an arm cancels
+    only where it does so in every fold: at slopes that sum to zero over the folds it does not
+    move the estimate, and its residuals still vary in the variance. A gradient that is not finite
+    keeps its arm, so the record falls back to its counts.
     """
-    gradient = first.gradient + second.gradient
-    one, two = first.clusters, second.clusters
-    assert one is not None and two is not None
-    if (one.slope is None and two.slope is None) or gradient == 0.0:
-        return replace(second, gradient=gradient)
-
-    def summed(left: FloatArray, right: FloatArray) -> FloatArray:
-        return np.asarray((first.gradient * left + second.gradient * right) / gradient, dtype=float)
-
-    ones = np.ones(one.total.size)
-    slopes = [ones if item.slope is None else item.slope for item in (one, two)]
+    last = parts[-1]
+    weights = np.array([arm.gradient for arm in parts], dtype=float)
+    held = [arm.clusters for arm in parts if arm.clusters is not None]
+    assert last.clusters is not None and len(held) == len(parts)
+    ones = np.ones(last.clusters.total.size)
+    slopes = np.stack([ones if item.slope is None else item.slope for item in held])
+    gradient = float(np.sum(weights))
+    if not np.all(np.isfinite(weights)):
+        return replace(last, gradient=gradient)
+    # A numerical gradient leaves a cancelled arm a slope of about 1e-10 of the parts that cancel.
+    least = 1e-8 * float(np.max(np.abs(weights) @ np.abs(slopes)))
+    if float(np.max(np.abs(weights @ slopes))) <= least:
+        return None
+    if len(parts) == 1 or all(item.slope is None for item in held):
+        return replace(last, gradient=gradient)
+    # The arm's totals and scale are stored over its mean slope, which is kept off zero. Only
+    # their products with it are read, and an arm's level that is large at any such slope.
+    if abs(gradient) < least:
+        gradient = math.copysign(least, gradient)
+    scales = np.stack([residual_scales(item, folds) for item in held])
     return replace(
-        second,
+        last,
         gradient=gradient,
         clusters=replace(
-            two,
-            total=summed(one.total, two.total),
-            slope=summed(*slopes),
-            scale=summed(residual_scales(one, folds), residual_scales(two, folds)),
+            last.clusters,
+            total=weights @ np.stack([item.total for item in held]) / gradient,
+            slope=weights @ slopes / gradient,
+            scale=weights @ scales / gradient,
         ),
     )
 

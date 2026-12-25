@@ -289,11 +289,13 @@ def dense(inputs: list[tuple[float, Rows]], corrected: bool = True) -> dict[str,
     indicator = np.equal.outer(np.arange(j), first.cluster).astype(float)
     for by_row, rows, mask, clever in merged.values():
         # A fold-evaluated estimate is the mean of the folds', so the arm's pooled fit moves it by
-        # the mean slope. A fold's own slope then scales the rows of that fold.
+        # the mean slope. A fold's own slope scales the rows of that fold, also where the mean is
+        # 0, so the residuals are taken at the largest one.
         blocks_of = [np.arange(n)] if rows.folds is None else rows.folds
-        slope = float(np.mean([by_row[index][0] for index in blocks_of]))
-        if abs(slope) < 1e-12:
+        slope = float(np.max(np.abs(by_row)))
+        if slope < 1e-7:
             continue
+        moved = abs(float(np.mean([by_row[index][0] for index in blocks_of]))) / slope
         of_fold = by_row / slope
         y = np.asarray(rows.fit.data.outcome, dtype=float)
         wh = rows.w * clever * mask
@@ -309,7 +311,8 @@ def dense(inputs: list[tuple[float, Rows]], corrected: bool = True) -> dict[str,
         )
         total = rows.by_cluster(of_fold * rows.weigh * wh * (y - observed))
         q = rows.by_cluster((relative * wh) ** 2) / square
-        level = float(np.trace(rows.h @ covariance @ rows.h.T))
+        spread = float(np.trace(rows.h @ covariance @ rows.h.T))
+        level = spread / moved**2 if moved > 1e-12 else math.inf
         variance = float(total @ total) / max(float(np.trace(covariance)), 0.5 * float(q.sum()))
         own = slope * rows.h @ total
         plug = plug - own
@@ -507,6 +510,22 @@ def test_a_contrast_reads_each_input_at_its_own_centring(
     _agrees(built.leverage, exact)
 
 
+@pytest.mark.parametrize("off", [0.0, 1e-9, 1e-7, 1e-3, 0.1])
+@pytest.mark.parametrize("third", [False, True])
+def test_an_arm_whose_mean_slope_cancels_keeps_its_fold_slopes(off: float, third: bool) -> None:
+    """``paf + k ey0`` at ``k`` near the mean of ``1 / E_v[Y]`` does not move with the arm's pooled
+    fit, but the arm's residuals still vary in each fold. A third input adds to all of them."""
+    fit = _fit("folds")
+    mean = -fit["paf"].leverage.arms[0].gradient
+    names, weights = ["paf", "ey0"], np.array([1.0, mean * (1.0 + off)])
+    if third:
+        names, weights = [*names, "par"], np.array([*weights, 0.5])
+    built = fit.contrast(lambda p: weights @ np.asarray(p), names, gradient=lambda p: weights)
+    exact = dense([(g, Rows(fit, name)) for g, name in zip(weights, names, strict=True)])
+    assert len(built.leverage.arms) == 1
+    _agrees(built.leverage, exact, rel=1e-6)
+
+
 def test_an_input_without_an_arm_is_plug_in() -> None:
     """``ey1 - ey_obs`` corrects its treated arm alone, as the attributable risk corrects its
     reference arm. The natural-course mean has no record."""
@@ -626,6 +645,44 @@ def test_the_count_floor_labels_and_does_not_hold(monkeypatch: pytest.MonkeyPatc
     assert bare.ci == one.ci
 
 
+def test_the_label_of_a_losing_draw_reaches_contrasts_and_the_saved_result() -> None:
+    """One cluster holds an arm in one of five draws, whose multiplier is not the largest."""
+    rng = np.random.default_rng(280)
+    g = np.repeat(np.arange(100), 20)
+    centre = rng.normal(size=100)
+    x = centre[g] + 0.3 * rng.normal(size=g.size)
+    a = rng.binomial(1, special.expit(1.6 * centre))[g]
+    y = rng.binomial(1, special.expit(-0.3 + 0.4 * a + 0.5 * x + 0.4 * rng.normal(size=100)[g]))
+    fit = (
+        TMLE(
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(C=1e4, max_iter=1000),
+            cross_fit=True,
+            n_folds=5,
+            repeats=5,
+            random_state=0,
+            simultaneous=False,
+            estimands=("ate", "ey1", "ey0"),
+        )
+        .fit(
+            pd.DataFrame({"y": y, "a": a, "x": x, "g": g}),
+            outcome="y",
+            treatment="a",
+            covariates=["x"],
+            id="g",
+        )
+        .single()
+    )
+    assert fit["ate"].leverage.leverage_count < _arm_leverage.ARM_LEVERAGE_COUNT_FLOOR
+    assert not fit["ate"].leverage.concentrated
+    for result in (fit, loads(dumps(fit))):
+        built = result.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])
+        for estimate in (result["ate"], built, result.ratio("ey1", "ey0")):
+            assert estimate.inference == "sparse_arm_plugin"
+            assert estimate.support.label == "experimental"
+            assert estimate.leverage.leverage_count < _arm_leverage.ARM_LEVERAGE_COUNT_FLOOR
+
+
 def test_a_concentrated_draw_labels_a_repeated_estimate() -> None:
     """The arms of the draw with the largest multiplier give the record. A draw in which one
     cluster holds an arm labels the estimate also where its multiplier is not the largest."""
@@ -681,9 +738,13 @@ def test_a_concentrated_draw_labels_a_repeated_estimate_of_independent_rows() ->
     )
     held = [count["ate"] for count in fit.estimator._correction_counts(fit)]
     plain = _arm_leverage._record(fit["ate"], held, None, None)[0]
-    arm = influence.replace(held[1].arms[0], leverage=0.9, leverage_square=0.9)
-    held[1] = held[1]._replace(arms=(arm, *held[1].arms[1:]))
+    each = [_arm_leverage._record(fit["ate"], [count], None, None)[0] for count in held]
+    loser = int(np.argmin([record.multiplier for record in each]))
+    # At a small slope the arm takes a small share, so its draw does not give the arms.
+    arm = influence.replace(held[loser].arms[0], leverage=0.9, leverage_square=0.9, gradient=1e-3)
+    held[loser] = held[loser]._replace(arms=(arm, *held[loser].arms[1:]))
     changed = _arm_leverage._record(fit["ate"], held, None, None)[0]
+    assert not changed.concentrated
     assert plain.leverage_count > _arm_leverage.ARM_LEVERAGE_COUNT_FLOOR
     assert changed.leverage_count == pytest.approx(arm.leverage_count)
     assert changed.leverage_count < _arm_leverage.ARM_LEVERAGE_COUNT_FLOOR
@@ -701,6 +762,13 @@ def test_an_arm_of_an_unread_gradient_is_kept() -> None:
     assert len(built.arms) == len(arms)
     assert built.multiplier > 1.0
     assert np.isfinite(built.cluster_df)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_a_contrast_with_an_undefined_gradient_is_refused(value: float) -> None:
+    fit = _fit()
+    with pytest.raises(ValueError, match="gradient"):
+        fit.contrast(lambda p: p[0], ["ate"], gradient=lambda p: np.array([value]))
 
 
 def test_an_arm_that_cancels_under_a_numerical_gradient_is_dropped() -> None:
