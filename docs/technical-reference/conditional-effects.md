@@ -1019,7 +1019,9 @@ its 56 gated property cells and its two primary tests, and the registered
 [projection-evidence study](method-evidence/projection-evidence.md) passed every one of its 37
 gated property cells and its two primary tests, and the registered
 [projection-methods study](method-evidence/projection-methods.md), under the `reporting`
-policy, passed every one of its 21 gated property cells and its primary test. Their support rows `T49` (the CATE projection,
+policy, passed every one of its 21 gated property cells and its primary test. The registered
+[study of few deciding rows](method-evidence/projection-thin-cells.md) passed all of its gates on thin
+modifiers, and adds the Student $t$ to `T49.known`. Their support rows `T49` (the CATE projection,
 family `P13`) and `T50` (the log-CRR projection, `P14`) label a fit `supported` when its key is
 one a study measured, with binary outcome and treatment, and, except on the `.pooled`, `.drtmle` and `.ctmle_oat` rows, one
 outcome regression per arm (`outcome_by_arm=True`):
@@ -1027,7 +1029,7 @@ outcome regression per arm (`outcome_by_arm=True`):
 | row | composition | study |
 | --- | --- | --- |
 | `T49`, `T50` | complete outcomes, stacked cross-fitting | conditional-projection |
-| `T49.known` | the same with `treatment_probabilities=` | conditional-projection |
+| `T49.known` | the same with `treatment_probabilities=`, and the Student $t$ of a coefficient that fewer than 40 rows decide | conditional-projection, projection-thin-cells |
 | `T49.arms3` | three arms | conditional-projection |
 | `T49.weighted` | sampling weights | conditional-projection |
 | `T49.clustered` | equal clusters | conditional-projection |

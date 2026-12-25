@@ -174,6 +174,23 @@ class TestKinds:
         }
         assert gated == sd.T_REFERENCE_CELLS["snmm-clustered-thin"]
 
+    def test_the_thin_projection_cells_that_read_a_t_are_those_of_the_committed_run(self) -> None:
+        from tests.studies import projection_thin_cells as study
+
+        table = pd.read_csv(study.STUDY.artifact(study.COUNTS_FILE))
+        read = table.loc[(table["share_t_reference"] > 0.5) & (table["reading"] == study.SHIPPED)]
+        gated = {
+            f"{study.FAMILY}/{study.property_cell(row.cell, row.target)}"
+            for row in read.itertuples()
+            if row.target in study.CELLS[row.cell].gated
+        }
+        assert gated == sd.T_REFERENCE_CELLS["projection-thin-cells"]
+        assert sd.kinds_of(
+            positive(
+                "projection-thin-cells", "property", f"{study.FAMILY}/rows_binary__V__corrected"
+            )
+        ) == ("wald_t",)
+
     def test_each_t_only_row_reads_its_cited_calibration_cells_as_wald_t(self) -> None:
         # A row that licenses ``wald_t`` and not ``wald`` must have each positive Wald
         # calibration cell it cites read as ``wald_t``, so a red cell there demotes that kind.

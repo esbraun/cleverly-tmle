@@ -4521,8 +4521,10 @@ def _projection_rows() -> tuple[SupportRow, ...]:
             "The trial groups declare P(A = 1) = 0.5 through treatment_probabilities=.",
             "A coefficient that fewer than 40 rows decide reads a Student t. The study "
             "projection-thin-cells measures one on a feature that is 1 on 30 of 2,000 rows, with "
-            "P(A = 1) = 0.4, where about 25 rows decide it. The other rows of T49 and T50 have no "
-            "such measurement, so there an estimate that reads this t reads experimental.",
+            "P(A = 1) = 0.4, where a median of 26 rows decide it. Its interval covered 0.951, and "
+            "0.961 where 24 or more rows decide it. Below 24 it covered 0.79 and reads "
+            "experimental. The other rows of T49 and T50 have no such measurement, so there an "
+            "estimate that reads this t reads experimental.",
         ],
         "arms3": ["The study measures three arms and the contrast of arm 2 with arm 0."],
         "weighted": [

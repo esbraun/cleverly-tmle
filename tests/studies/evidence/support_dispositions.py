@@ -124,7 +124,8 @@ T_REFERENCE_SLUGS = frozenset(
 #: law fold-evaluated, so its interval takes ``J - V`` (190 at 200 clusters in 10 folds) at any
 #: cluster count; ``longitudinal-sdr`` takes ``J - 2`` below 40 clusters, at 20 but not at 200.
 #: ``snmm-clustered-thin`` reads a t in every fit of its gated thin cells, and in most fits of three
-#: estimates of ``dense40`` (``references.csv``).
+#: estimates of ``dense40`` (``references.csv``). ``projection-thin-cells`` reads one in most fits of
+#: these gated thin targets (``counts.csv``).
 T_REFERENCE_CELLS: Mapping[str, frozenset[str]] = {
     "learned-rule-compositions": frozenset(
         {"interval_calibration/clustered__declared", "interval_calibration/clustered_few__declared"}
@@ -140,6 +141,26 @@ T_REFERENCE_CELLS: Mapping[str, frozenset[str]] = {
             "dense40": ("first", "second", "contrast"),
         }.items()
         for estimate in estimates
+    ),
+    "projection-thin-cells": frozenset(
+        f"thin_projection_calibration/{cell}__{target}__corrected"
+        for cell, targets in {
+            "rows_binary": ("V",),
+            "rows_difference": ("V", "curve"),
+            "rows_msm": ("V", "a_V"),
+            "rows_ltmle": ("d_V",),
+            "rows_hazard": ("V",),
+            "rows_competing": ("V_1", "V_2"),
+            "rows_blip": ("V_1", "R_2"),
+            "blip_censored": ("V_1", "R_2"),
+            "packed": ("V", "curve"),
+            "packed_weighted": ("V",),
+            "packed_ratio": ("V",),
+            "packed_msm": ("V", "a_V"),
+            "packed_ltmle": ("V", "d_V"),
+            "packed_blip": ("V_1", "R_2"),
+        }.items()
+        for target in targets
     ),
 }
 #: The property families whose positive cell is the coverage of a Wald interval.
