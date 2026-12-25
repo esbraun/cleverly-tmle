@@ -710,7 +710,6 @@ def fit_regimen_riesz(
         steps,
         cumulative_unbounded,
         cumulative,
-        reference=mechanism.zero_filled(data, cumulative_unbounded),
         horizon=horizon,
         cause=None,
         numerator=numerator,

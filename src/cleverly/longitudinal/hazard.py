@@ -210,9 +210,8 @@ __all__ = [
 #: The two hazard targeting algorithms.
 HazardAlgorithm = Literal["per_horizon", "one_step", "untargeted"]
 
-#: The ``(n, T)`` cumulative mechanism at each unit's observed history: raw, bounded, and raw
-#: with its zeros filled (:meth:`~cleverly.longitudinal.sequential.Mechanism.zero_filled`).
-ObservedCumulative = tuple[FloatArray, FloatArray, FloatArray]
+#: The ``(n, T)`` cumulative mechanism at each unit's observed history: raw and bounded.
+ObservedCumulative = tuple[FloatArray, FloatArray]
 
 #: The refusal of ``step_bound=`` beside the one-step hazard walk, which already walks the
 #: universal least favorable submodel in steps of ``step_size``.  The same code and shape as
@@ -3241,7 +3240,7 @@ def influence(
     return levels, curves * inputs.weights
 
 
-def excess_share(unbounded: FloatArray, bounded: FloatArray, reference: FloatArray) -> FloatArray:
+def excess_share(unbounded: FloatArray, bounded: FloatArray) -> FloatArray:
     r"""``(n, T)`` :math:`g_b / g - 1`, what the raw weight adds to the bounded one, relatively.
 
     Zero where the bound does not bind.
@@ -3252,18 +3251,15 @@ def excess_share(unbounded: FloatArray, bounded: FloatArray, reference: FloatArr
         ``(n, T)`` raw cumulative mechanism at each unit's observed history.
     bounded : FloatArray
         ``(n, T)`` the same after the bound.
-    reference : FloatArray
-        ``unbounded`` with its zeros filled
-        (:meth:`~cleverly.longitudinal.sequential.Mechanism.zero_filled`).
 
     Returns
     -------
     FloatArray
-        The shares.  A reference that is still 0 gives 0 here, and :func:`filed_omitted`
-        makes the curve of a row that reads it infinite.
+        The shares.  A raw probability of 0 gives 0 here, and :func:`filed_omitted` makes the
+        curve of a row that reads it infinite.
     """
     share = np.zeros(np.shape(bounded))
-    np.divide(bounded, reference, out=share, where=(bounded != unbounded) & (reference > 0.0))
+    np.divide(bounded, unbounded, out=share, where=(bounded != unbounded) & (unbounded > 0.0))
     return np.where(share != 0.0, share - 1.0, 0.0)
 
 
@@ -3279,20 +3275,24 @@ def filed_omitted(
     clever : FloatArray
         ``(n, t)`` the cell's clever weight at each node up to its horizon.
     observed : tuple of FloatArray
-        The raw, bounded and filled cumulative mechanism the cell reads.
+        The raw and bounded cumulative mechanism the cell reads.
 
     Returns
     -------
     FloatArray or None
         ``None`` when no scored row is clipped, else the curve, infinite on a scored row whose
-        filled probability is still 0.
+        raw probability is 0, because its raw weight does not exist.
     """
-    unbounded, bounded, reference = (array[:, : clever.shape[1]] for array in observed)
+    unbounded, bounded = (array[:, : clever.shape[1]] for array in observed)
     clipped = (clever != 0.0) & (unbounded != bounded)
     if not clipped.any():
         return None
-    assert curve is not None
-    return np.where((clipped & (reference <= 0.0)).any(axis=1), np.inf, curve)
+    zero = clipped & (unbounded <= 0.0)
+    if curve is None:
+        # The walk computes no curve when every row that the bound moves reads a 0.
+        assert not (clipped & ~zero).any()
+        curve = np.zeros(clever.shape[0])
+    return np.where(zero.any(axis=1), np.inf, curve)
 
 
 def omitted_curves(
@@ -4813,7 +4813,7 @@ def target_regimens(
         it is emptied once the targeting inputs are built, so a caller that holds no other
         reference has the columns released before the walk.
     observed_cumulative : tuple of FloatArray
-        The raw, bounded and filled ``(n, T)`` :math:`g G_k` at each unit's observed level,
+        The raw and bounded ``(n, T)`` :math:`g G_k` at each unit's observed level,
         for the diagnostics.
     horizons : sequence of int
         The reported horizons, counted from one.
@@ -5040,7 +5040,7 @@ def target_mtp(
     inputs : HazardInputs
         The policy's weighted inputs from :func:`mtp_inputs`.
     observed_cumulative : tuple of FloatArray
-        The raw, bounded and filled ``(n, T)`` cumulative mechanism of the plan, for the
+        The raw and bounded ``(n, T)`` cumulative mechanism of the plan, for the
         diagnostics.
     node_ratio : FloatArray or None
         The plan's raw per-node ratio, for the diagnostics.
@@ -5155,7 +5155,7 @@ def _cell_fits(
             if trimmed is None
             else _trimmed_observed(inputs, trimmed, r, observed_cumulative)
         )
-        unbounded, bounded, _ = own
+        unbounded, bounded = own
         for j, cause in enumerate(causes):
             for t in horizons:
                 report, record = reports[t]
@@ -5194,7 +5194,7 @@ def _trimmed_observed(
     regimen: int,
     shared: ObservedCumulative,
 ) -> ObservedCumulative:
-    """The raw, bounded and filled ``(n, T)`` cumulative mechanism of one regimen of a trimmed fit.
+    """The raw and bounded ``(n, T)`` cumulative mechanism of one regimen of a trimmed fit.
 
     Where the trim moved the cell of the observed level, or of a slot of the regimen that
     carries the observed prefix, it is the implied cumulative of that cell and its bound;
@@ -5218,7 +5218,6 @@ def _trimmed_observed(
     return (
         np.where(moved, implied, shared[0]),
         np.where(moved, bounded, shared[1]),
-        np.where(moved, implied, shared[2]),
     )
 
 
@@ -5313,7 +5312,7 @@ def target_hazard_msm(
     cumulative : sequence of FloatArray
         One ``(n, T)`` bounded :math:`g G_k` per treatment level.
     observed_cumulative : tuple of FloatArray
-        The raw, bounded and filled ``(n, T)`` :math:`g G_k` at each unit's observed level.
+        The raw and bounded ``(n, T)`` :math:`g G_k` at each unit's observed level.
     model : RegimenMSM
         The working model, evaluated at every ``(regimen, horizon)`` cell.
     horizons : sequence of int

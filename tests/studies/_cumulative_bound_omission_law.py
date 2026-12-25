@@ -1,7 +1,7 @@
 r"""Laws and exact truths of ``cumulative-bound-omission``.
 
-Every law has two visits, the regimens ``always`` and ``never``, and a covariate ``L2`` between
-the visits.  None of them censors a row.
+Every law but ``region`` has two visits and a covariate ``L2`` between them, and each has the
+regimens ``always`` and ``never``.  None of them censors a row.
 
 =========  =================================================================================
 law        what it is
@@ -12,13 +12,13 @@ law        what it is
 ``square`` normal ``V`` and ``W``.  The outcome holds ``q`` times ``V`` squared, which a
            learner that is linear in ``V`` leaves out
 ``hazard`` ``thin`` with an event at each visit
-``strata`` eight thin strata, 26 small ones and a large one.  The outcome is not linear in
-           the stratum code
+``region`` one visit.  ``W`` is uniform on (0, 1), and the rows with ``W`` below .15 are treated
+           with probability .02 and have a larger outcome.  The others are treated with .4
 ``shared`` ``thin`` with a continuous outcome and a covariate ``Z`` that drives it in both arms
 =========  =================================================================================
 
 On ``thin``, ``grid``, ``hazard`` and ``shared`` each conditional mean is a cell mean, so a
-saturated learner has no model error.  Their truths, and that of ``strata``, are finite sums.  The
+saturated learner has no model error.  Their truths, and that of ``region``, are finite sums.  The
 truth of ``square`` is an integral over ``(V, W)`` by a Gauss-Hermite product rule.
 """
 
@@ -33,7 +33,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
-LAWS: Final = ("thin", "grid", "square", "hazard", "strata", "shared")
+LAWS: Final = ("thin", "grid", "square", "hazard", "region", "shared")
 
 #: The parameters each law takes.
 PARAMETERS: Final[Mapping[str, tuple[str, ...]]] = {
@@ -41,17 +41,15 @@ PARAMETERS: Final[Mapping[str, tuple[str, ...]]] = {
     "grid": ("intercept", "shift"),
     "square": ("intercept", "slope", "square"),
     "hazard": ("p", "g"),
-    "strata": (),
+    "region": (),
     "shared": ("p", "g", "amplitude"),
 }
 
 #: Probability of treatment in the large stratum of ``thin``, ``hazard`` and ``shared``.
 COMMON_TREATED: Final = 0.6
-#: ``strata``: the probability of each stratum code, its treatment probability, and whether it
-#: is one of the thin strata, whose outcome is larger.
-STRATA_SHARE: Final = np.r_[np.full(8, 0.30 / 8), np.full(26, 0.02 / 26), 0.68]
-STRATA_TREATED: Final = np.r_[np.full(8, 0.082), np.full(26, 0.35), 0.6]
-STRATA_THIN: Final = np.r_[np.ones(8), np.zeros(27)]
+#: ``region``: the share of thin rows, and the treatment probability there and elsewhere.
+REGION_SHARE: Final = 0.15
+REGION_TREATED: Final = (0.02, 0.4)
 
 
 def _late(s: Any, a: Any) -> Any:
@@ -92,8 +90,8 @@ def _square_outcome(v: Any, w: Any, a: Any, late: Any, b: Any, square: float) ->
     return expit(linear + square * v * v)
 
 
-def _strata_outcome(thin: Any, a: Any, b: Any) -> Any:
-    return 0.25 + 0.3 * thin + 0.1 * a + 0.1 * b
+def _region_outcome(thin: Any, a: Any) -> Any:
+    return 0.25 + 0.3 * thin + 0.1 * a
 
 
 def draw(law: str, n: int, rng: np.random.Generator, **parameters: float) -> pd.DataFrame:
@@ -164,20 +162,22 @@ def draw(law: str, n: int, rng: np.random.Generator, **parameters: float) -> pd.
         b = flip(expit(odds + 0.4 * late))
         y = flip(_square_outcome(v, w, a, late, b, parameters["square"]))
         return pd.DataFrame({"V": v, "W": w, "A1": a, "L2": late, "A2": b, "Y": y})
-    code = rng.choice(STRATA_SHARE.size, n, p=STRATA_SHARE)
-    a, b = flip(STRATA_TREATED[code]), flip(STRATA_TREATED[code])
-    y = flip(_strata_outcome(STRATA_THIN[code], a, b))
-    return pd.DataFrame({"W": code.astype(float), "A1": a, "A2": b, "Y": y})
+    w = rng.random(n)
+    thin = w < REGION_SHARE
+    a = flip(np.where(thin, *REGION_TREATED))
+    return pd.DataFrame({"W": w, "A1": a, "Y": flip(_region_outcome(thin, a))})
 
 
 def roles(law: str) -> dict[str, Any]:
     """The column roles of :func:`draw`'s frame, as ``fit`` takes them."""
-    baseline = {"grid": ["S", "W"], "square": ["V", "W"], "strata": ["W"], "shared": ["S", "Z"]}
+    if law == "region":
+        return {"outcome": "Y", "treatment": ["A1"], "baseline": ["W"], "time_varying": [[]]}
+    baseline = {"grid": ["S", "W"], "square": ["V", "W"], "shared": ["S", "Z"]}
     return {
         "outcome": ["Y1", "Y2"] if law == "hazard" else "Y",
         "treatment": ["A1", "A2"],
         "baseline": baseline.get(law, ["S"]),
-        "time_varying": [[], [] if law == "strata" else ["L2"]],
+        "time_varying": [[], ["L2"]],
     }
 
 
@@ -228,7 +228,9 @@ def _level(law: str, a: int, parameters: Mapping[str, float]) -> float:
             lambda late: _square_outcome(v, w, a, late, a, parameters["square"]),
         )
         return float(np.sum(np.outer(weights, weights) * mean))
-    return float(np.sum(STRATA_SHARE * _strata_outcome(STRATA_THIN, a, a)))
+    return float(
+        REGION_SHARE * _region_outcome(1, a) + (1.0 - REGION_SHARE) * _region_outcome(0, a)
+    )
 
 
 @functools.cache

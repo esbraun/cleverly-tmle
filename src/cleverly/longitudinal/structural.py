@@ -5018,18 +5018,15 @@ class StructuralNestedMeanResult:
                 ) from error
             clipped = clips_materially(fit)
             for name in names:
-                status = fit[name].inference
-                if status == TRUNCATED_CUMULATIVE_STATUS and not clipped:
-                    # The bound ratio withholds an interval. This test reads the curve.
-                    continue
-                if not fit[name].supplies_inference:
+                if clipped or not fit[name].supplies_inference:
+                    status = TRUNCATED_CUMULATIVE_STATUS if clipped else fit[name].inference
                     raise CapabilityError(
-                        f"the nonparametric fit takes the {fit[name].inference!r} status, so "
+                        f"the nonparametric fit takes the {status!r} status, so "
                         "its curve supplies no interval to compare with.",
                         reason=RefusalReason.INFERENCE_GAP,
                         alternative=(
                             "Compare the point estimates."
-                            if status == TRUNCATED_CUMULATIVE_STATUS
+                            if clipped
                             else "Fit LTMLE with more clusters, or compare the point estimates."
                         ),
                     )
@@ -5155,6 +5152,9 @@ class StructuralNestedMeanResult:
         )
         # The split is the structural fit's own, so both estimators hold out the same rows.
         nonparametric_fit._folds = lambda _data, _seed=None: folds  # type: ignore[assignment]
+        # The test reads curves and not intervals, so the bound ratio marks no estimate here.
+        # ``clips_materially`` refuses for the bound, and every other status stays visible.
+        nonparametric_fit._truncation_mode = lambda: "off"  # type: ignore[method-assign]
         with _suppressed():
             return nonparametric_fit.fit(self.data)
 

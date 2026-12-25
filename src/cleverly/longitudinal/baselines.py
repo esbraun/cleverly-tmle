@@ -237,7 +237,6 @@ def fit_gcomp_cell(
         steps,
         cumulative_unbounded,
         cumulative,
-        reference=mechanism.zero_filled(data, cumulative_unbounded),
         horizon=horizon,
         cause=cause,
         numerator=numerator,

@@ -768,9 +768,6 @@ def fit_cells_sdr(
             cell,
             _merge(data, cell_parts),
             cumulative=_bounded(data, plan_of[cell.label], mechanism, g_bounds),
-            reference=mechanism.zero_filled(
-                data, _bounded(data, plan_of[cell.label], mechanism, g_bounds)[0]
-            ),
         )
         for cell, cell_parts in zip(cells, parts, strict=True)
     ]
@@ -876,7 +873,6 @@ def _finish(
     nodes: Sequence[_Stitched],
     *,
     cumulative: tuple[FloatArray, FloatArray],
-    reference: FloatArray,
 ) -> RegimenFit:
     """One cell's estimate, the mean of :math:`\\varphi_1`, and its curve."""
     steps = tuple(
@@ -905,7 +901,7 @@ def _finish(
     assert first is not None
     unbounded, bounded = cumulative
     if plan.fold_average:
-        return _fold_average_sdr(data, plan, cell, steps, first, unbounded, bounded, reference)
+        return _fold_average_sdr(data, plan, cell, steps, first, unbounded, bounded)
     psi = float(np.average(first, weights=data.weights))
     influence = data.weights * (first - psi)
     term, derivatives = tuning_term(data, plan, steps)
@@ -926,7 +922,7 @@ def _finish(
         cumulative_numerator=plan.cumulative_numerator(data),
         tuning_term=term,
         tuning_derivatives=derivatives,
-        omitted_curve_scaled=omitted_curve(steps, unbounded, bounded, reference, data.weights),
+        omitted_curve_scaled=omitted_curve(steps, unbounded, bounded, data.weights),
     )
 
 
@@ -938,7 +934,6 @@ def _fold_average_sdr(
     first: FloatArray,
     unbounded: FloatArray,
     bounded: FloatArray,
-    reference: FloatArray,
 ) -> RegimenFit:
     """The fold-average estimate and curve of a sequentially doubly robust fit.
 
@@ -975,5 +970,5 @@ def _fold_average_sdr(
         policy=plan.policy,
         cumulative_numerator=plan.cumulative_numerator(data),
         fold_estimates=tuple(estimates),
-        omitted_curve_scaled=omitted_curve(steps, unbounded, bounded, reference, factor),
+        omitted_curve_scaled=omitted_curve(steps, unbounded, bounded, factor),
     )

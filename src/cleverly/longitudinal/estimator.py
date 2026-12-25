@@ -4831,7 +4831,7 @@ def _run_hazard(
                 plan,
                 initial,
                 inputs,
-                (*cumulative, mechanism.zero_filled(data, cumulative[0])),
+                cumulative,
                 node_ratio=node_ratios(data, plan, mechanism),
                 horizons=horizons,
                 algorithm=algorithm,
@@ -4858,7 +4858,6 @@ def _run_hazard(
         observed = np.asarray(np.nan_to_num(data.treatment[:, 0], nan=0.0), dtype=np.int64)
         unbounded = np.stack([pair[0] for pair in pairs], axis=2)[rows, :, observed]
         bounded = np.stack([pair[1] for pair in pairs], axis=2)[rows, :, observed]
-    observed_triple = (unbounded, bounded, mechanism.zero_filled(data, unbounded))
     # Separable regimens refuse ratio_trim=, so only the shared walk and msm= read the trim.
     trimmed = None if separable else trimmed_weights(data, plans, levels, mechanism, g_bounds)
     if separable:
@@ -4870,7 +4869,7 @@ def _run_hazard(
             separable,
             initial.hazards,
             [pair[1] for pair in pairs],
-            observed_triple,
+            (unbounded, bounded),
             horizons=horizons,
             alpha=alpha,
             tol=tol,
@@ -4888,7 +4887,7 @@ def _run_hazard(
             plans,
             initial,
             [pair[1] for pair in pairs],
-            observed_triple,
+            (unbounded, bounded),
             msm,
             horizons=horizons,
             alpha=alpha,
@@ -4914,7 +4913,7 @@ def _run_hazard(
         plans,
         initial,
         columns,
-        observed_triple,
+        (unbounded, bounded),
         horizons=horizons,
         algorithm=algorithm,
         alpha=alpha,
@@ -6030,7 +6029,7 @@ def clips_materially(result: LongitudinalResult) -> bool:
     The condition under which the structural model check
     (:meth:`~cleverly.longitudinal.StructuralNestedMeanResult.check_model`) was measured.  The
     check reads the curves of an LTMLE fit and not its intervals, so a bound ratio below its cut
-    does not stop it.
+    does not stop it.  Its fit files no such status, and this function reads the bound itself.
 
     Parameters
     ----------

@@ -1068,7 +1068,6 @@ def fit_learned_regimen(
         steps,
         cumulative_unbounded,
         cumulative,
-        reference=mechanism.zero_filled(data, cumulative_unbounded),
         horizon=horizon,
         cause=None,
         numerator=None,

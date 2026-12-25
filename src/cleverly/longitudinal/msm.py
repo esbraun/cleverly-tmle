@@ -872,10 +872,6 @@ def fit_regimens_msm(
             cause,
             cumulative_unbounded,
             cumulative,
-            {
-                label: mechanism.zero_filled(data, raw)
-                for label, raw in cumulative_unbounded.items()
-            },
             numerators,
             plan_of,
             k,
@@ -1310,7 +1306,6 @@ def _cell_fit(
     cause: str | None,
     cumulative_unbounded: dict[str, FloatArray],
     cumulative: dict[str, FloatArray],
-    references: dict[str, FloatArray],
     numerators: dict[str, FloatArray | None],
     plan_of: dict[str, Plan],
     index: int,
@@ -1348,7 +1343,6 @@ def _cell_fit(
             cell_steps,
             cumulative_unbounded[cell.label],
             cumulative[cell.label],
-            references[cell.label],
             data.weights,
         ),
     )

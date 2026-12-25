@@ -9,9 +9,9 @@ Rules declared before the pilot (:func:`decisions`):
   :data:`REFERENCE_FLOOR` over all draws.  This concerns the law and not the rule.  If it does
   not, the law gets more rows and a new pilot on a new stream;
 * the coverage of the shown intervals never moves a cell.  In a ``kept`` or ``edge`` cell a value
-  under .925, and in a ``zeros`` cell a loss of more than .015 against the open fit, reopens the
-  plan;
-* an ``edge`` cell whose shown share is outside the band goes back to the design review.
+  under .925 reopens the plan;
+* a cell whose shares miss a line of its gates, or whose control covers too well, goes back to the
+  design review.  A share is read as it stands, and a coverage at its point estimate.
 
 ``python -m tests.studies.cumulative_bound_omission_pilot --output DIR [--jobs J] [--cells ...]``
 fits blocks of :data:`BLOCK` draws and writes one file per block, so a second call into the same
@@ -35,7 +35,7 @@ from tests.studies import cumulative_bound_omission as study
 
 STREAM: Final = "x340-pilot"
 BLOCK: Final = 25
-REFERENCE_FLOOR: Final = 0.94
+REFERENCE_FLOOR: Final = 0.943
 
 #: The draws of each cell, by its role, with the cells that take another number.
 DRAWS: Final[Mapping[str, int]] = {
@@ -43,8 +43,6 @@ DRAWS: Final[Mapping[str, int]] = {
     "kept": 2_000,
     "edge": 4_000,
     "auto": 200,
-    "zeros": 2_000,
-    "strata": 1_000,
     "derived": 1_000,
     "reported": 500,
 }
@@ -94,9 +92,14 @@ def fit(output: Path, cells: Sequence[str], jobs: int, stream: str = STREAM) -> 
     )
 
 
+#: The gates that read shares, whose verdict in the pilot decides as it stands.
+SHARE_GATES: Final = frozenset({"withheld", "old_line", "kept", "selection", "derived"})
+
+
 def decisions(rows: pd.DataFrame) -> pd.DataFrame:
     """What the declared rules say of each cell: ``declare``, ``more rows``, ``design review`` or
     ``reopen the plan``."""
+    gates = study.gate_table(rows)
     out = []
     for name in (name for name in study.CELLS if name in set(rows["cell"])):
         role, frame = study.CELLS[name].role, study.pairs(rows, name)
@@ -104,15 +107,19 @@ def decisions(rows: pd.DataFrame) -> pd.DataFrame:
         verdict = "declare"
         if role in ("clipped", "kept", "edge") and frame["covered_open"].mean() < REFERENCE_FLOOR:
             verdict = "more rows"
-        low, high = study.EDGE_BAND
-        if role == "edge" and not low <= len(shown) / len(frame) <= high:
+        own = gates.loc[gates["cell"] == name] if len(gates) else gates
+        red = set(own.loc[own["verdict"] == "red", "gate"]) if len(own) else set()
+        control = frame.loc[frame["level_ratio"] >= study.CUT] if role == "derived" else frame
+        gap = float((control["covered"] - control["covered_open"]).mean())
+        if red & SHARE_GATES or (
+            role in ("clipped", "derived")
+            and not (
+                control["covered"].mean() < study.CONTROL_CEILING and gap < -study.CONTROL_LOSS
+            )
+        ):
             verdict = "design review"
         if role in ("kept", "edge") and shown["covered"].mean() < study.COVERAGE_FLOOR:
             verdict = "reopen the plan"
-        if role == "zeros":
-            zero = shown.loc[shown["zero"] == 1]
-            if (zero["covered"] - zero["covered_open"]).mean() < -study.SHOWN_LOSS:
-                verdict = "reopen the plan"
         out.append({"cell": name, "role": role, "draws": len(frame), "decision": verdict})
     return pd.DataFrame(out)
 

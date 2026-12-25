@@ -1661,8 +1661,7 @@ def _regimen_fits(
 ) -> dict[tuple[str, str | None, int], RegimenFit]:
     """One :class:`RegimenFit` per cause and horizon of one regimen's pass."""
     cumulative = mechanism.cumulative_with_unbounded(data, plan, g_bounds)
-    observed = (*cumulative, mechanism.zero_filled(data, cumulative[0]))
-    omitted = _omitted(data, fit, excess_share(*observed), horizons, len(causes))
+    omitted = _omitted(data, fit, excess_share(*cumulative), horizons, len(causes))
     at_risk, _ = event_indicators(data)
     numerator = plan.cumulative_numerator(data)
     support = plan.support(data) if plan.has_policy else None
@@ -1699,7 +1698,7 @@ def _regimen_fits(
                 cumulative_numerator=numerator,
                 node_ratio=ratio,
                 at_risk_support=support,
-                omitted_curve_scaled=filed_omitted(omitted[j, h], clever, observed),
+                omitted_curve_scaled=filed_omitted(omitted[j, h], clever, cumulative),
             )
     return out
 

@@ -24,7 +24,6 @@ from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalData, Separ
 from cleverly.longitudinal import hazard as hazard_module
 from cleverly.longitudinal import hazard_backward as backward_module
 from cleverly.longitudinal import separable as separable_module
-from cleverly.longitudinal import sequential as sequential_module
 from tests.discrete_law_hazard_time_varying import CellMeans as HeldCellMeans
 from tests.discrete_law_hazard_time_varying import CellProbabilities as HeldCellProbabilities
 from tests.discrete_law_hazard_time_varying import HeldLaw
@@ -279,28 +278,27 @@ def _lone_follower() -> Any:
 
 def _check_lone_follower(result: Any) -> None:
     row = 300
-    owner = np.asarray(result.folds.assignment)
-    # The cell holds 300 rows, fewer than read the 0 in the row's own fold times three.
-    share = 1.0 / 300.0
-    assert share < 1.0 / np.sum((owner == owner[row]) & (np.arange(owner.size) // 300 == 1))
     for fit in result.fits.values():
         ratio = result.estimates[f"risk_regimen[{fit.regimen.label} @ t={fit.horizon}]"].bound_ratio
         if fit.regimen.label == "a0":
             assert fit.omitted_curve_scaled is None and ratio == 1.0
             continue
         assert fit.cumulative_unbounded[row, 0] == 0.0
-        assert set(np.flatnonzero(fit.omitted_curve_scaled)) == {row}
-        # The centred level is not a score term, so the terms are the curve less that level.
-        terms = fit.omitted_curve_scaled[row] / (0.1 / share - 1.0)
-        assert 0.0 < abs(terms) <= 1.0 / 0.1
-        assert 0.0 < ratio < 1.0
+        assert set(np.flatnonzero(np.isinf(fit.omitted_curve_scaled))) == {row}
+        assert ratio == 0.0
 
 
-def test_a_probability_of_zero_is_read_as_the_share_that_took_the_arm() -> None:
+def test_a_probability_of_zero_withholds_the_risks_that_read_it() -> None:
     _check_lone_follower(_lone_follower())
 
 
-def test_the_zero_witness_catches_a_zero_left_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sequential_module.Mechanism, "zero_filled", lambda self, data, raw: raw)
+def test_the_zero_witness_catches_a_row_that_is_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    shipped = hazard_module.filed_omitted
+
+    def finite(curve: Any, clever: Any, observed: Any) -> Any:
+        raw, bounded = observed
+        return shipped(curve, clever, (np.where(raw == 0.0, bounded, raw), bounded))
+
+    monkeypatch.setattr(hazard_module, "filed_omitted", finite)
     with pytest.raises(AssertionError):
         _check_lone_follower(_lone_follower())

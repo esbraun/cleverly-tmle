@@ -12,8 +12,9 @@ rule, more than 5% of a scored row set clipped, fails both.
 fits its draw twice with one seed: at the cell's bound (``bounded``) and at :data:`OPEN`
 (``open``), which clips nothing.  The laws are in
 :mod:`tests.studies._cumulative_bound_omission_law`.  Both arms read the plug-in interval, which
-is the interval that a shown estimate reports.  A cell with a probability read as exactly 0 fits
-its open arm in sample, because a cross-fitted fit would divide by that 0.
+is the interval that a shown estimate reports.  In cell ``z1`` a deep treatment tree reads
+probabilities of exactly 0 for rows that did follow.  No fit can divide by them, so its open arm is
+in sample with a tree of two leaves, which finds the law's two regions.
 
 **Gates** (:func:`gate_table`).  A limit of a coverage is an end of the two-sided 99% exact
 interval, and a limit of a difference on the same draws an end of the 99% score interval of Tango
@@ -23,11 +24,10 @@ interval, and a limit of a difference on the same draws an end of the 99% score 
 gate             role of the cell            statement
 ===============  ==========================  ==================================================
 ``reference``    clipped, kept, edge         the open fit covers at least .925 (lower limit)
-``control``      clipped, strata             the bounded fit covers under .90 (upper limit),
-                                             and where ``reference`` is gated at least .03 less
-                                             than the open fit (paired limit)
-``withheld``     clipped, auto, strata       the share of draws withheld is at least .99, or .90
-                                             on ``auto`` and ``strata``
+``control``      clipped                     the bounded fit covers under .90 (upper limit) and
+                                             at least .03 less than the open fit (paired limit)
+``withheld``     clipped, auto               the share of draws withheld is at least .99, or .90
+                                             on ``auto``
 ``old_line``     clipped, kept               the 5% rule shows at least .99 of a clipped cell,
                                              and withholds at least .90 of ``k1``
 ``kept``         kept                        the share of draws shown is at least .95
@@ -35,8 +35,6 @@ gate             role of the cell            statement
                                              limit), and at most .015 less than the open fit on
                                              the same draws (paired limit)
 ``selection``    edge                        between .15 and .85 of the draws are shown
-``zeros``        zeros                       some draws with a raw 0 are shown, and those cover
-                                             at most .015 less than the open fit (paired limit)
 ``derived``      derived                     where both levels have a ratio of .95 or more, the
                                              bounded contrast covers under .90 (upper limit) and
                                              is withheld in at least .99
@@ -74,14 +72,14 @@ COVERAGE_FLOOR: Final = 0.925
 CONTROL_CEILING: Final = 0.90
 CONTROL_LOSS: Final = 0.03
 SHOWN_LOSS: Final = 0.015
-WITHHELD_FLOOR: Final[Mapping[str, float]] = {"clipped": 0.99, "auto": 0.90, "strata": 0.90}
+WITHHELD_FLOOR: Final[Mapping[str, float]] = {"clipped": 0.99, "auto": 0.90}
 OLD_SHOWN_FLOOR: Final = 0.99
 OLD_WITHHELD_FLOOR: Final = 0.90
 KEPT_FLOOR: Final = 0.95
 EDGE_BAND: Final = (0.15, 0.85)
 LEVEL: Final = 0.99
 
-ROLES: Final = ("clipped", "kept", "edge", "auto", "zeros", "strata", "derived", "reported")
+ROLES: Final = ("clipped", "kept", "edge", "auto", "derived", "reported")
 
 
 @dataclass(frozen=True)
@@ -100,11 +98,13 @@ class Cell:
     parameters: Mapping[str, float] = field(default_factory=dict)
     #: Whether the former 5% rule has a declared failure here.
     old_line: bool = False
+    #: Whether the open arm is fitted in sample because the bounded arm reads probabilities of 0.
+    open_in_sample: bool = False
 
     @property
     def open_folds(self) -> int:
-        """The fold count of the open arm: in sample where the bounded arm can read a 0."""
-        return 1 if self.role in ("zeros", "strata") else self.folds
+        """The fold count of the open arm."""
+        return 1 if self.open_in_sample else self.folds
 
 
 def _thin(name: str, p: float, g: float, **rest: Any) -> Cell:
@@ -162,9 +162,17 @@ CELLS: Final[Mapping[str, Cell]] = {
             for size in (8, 32)
             for estimate in ("never", "contrast")
         ),
-        _thin("z1a", 0.05, 0.1, role="zeros", n=2_000, bound=0.01, folds=5),
-        _thin("z1b", 0.01, 0.2, role="zeros", n=8_000, bound=0.05, folds=5, replicates=12_000),
-        Cell("z2", "strata", "strata", 4_000, 0.02, "always", folds=5),
+        Cell(
+            "z1",
+            "clipped",
+            "region",
+            4_000,
+            0.05,
+            "always",
+            folds=5,
+            old_line=True,
+            open_in_sample=True,
+        ),
         Cell(
             "d1",
             "derived",
@@ -176,6 +184,17 @@ CELLS: Final[Mapping[str, Cell]] = {
         ),
         _grid("r1", role="reported", bound=0.15, estimate="never", replicates=2_000),
         _thin("r2", 0.05, 0.1, role="reported", n=16_000, bound=0.05, replicates=2_000),
+        _thin(
+            "r4",
+            0.05,
+            0.1,
+            role="reported",
+            n=2_000,
+            bound=0.01,
+            folds=5,
+            replicates=2_000,
+            open_in_sample=True,
+        ),
         _square(
             "r3",
             0.4,
@@ -216,20 +235,21 @@ def truth(cell: Cell) -> float:
     return law.truths(cell.law, **cell.parameters)[cell.estimate]
 
 
-def _learners(cell: Cell) -> dict[str, Any]:
-    from sklearn.linear_model import LinearRegression, LogisticRegression
+def _learners(cell: Cell, arm: str) -> dict[str, Any]:
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.tree import DecisionTreeClassifier
 
     from cleverly.learners import GLM
     from tests.discrete_law_hazard_time_varying import CellMeans, CellProbabilities
 
     if cell.law == "square":
         return dict.fromkeys(("outcome_learner", "pseudo_learner", "treatment_learner"), GLM())
-    if cell.law == "strata":
-        # The outcome models are linear in the stratum code, which is wrong on purpose.
+    if cell.law == "region":
+        # The outcome model is linear in W, which is wrong on purpose.
+        size = {"min_samples_leaf": 10} if arm == "bounded" else {"max_leaf_nodes": 2}
         return {
             "outcome_learner": LogisticRegression(),
-            "pseudo_learner": LinearRegression(),
-            "treatment_learner": CellProbabilities(),
+            "treatment_learner": DecisionTreeClassifier(random_state=0, **size),
         }
     out: dict[str, Any] = {
         "outcome_learner": CellMeans(),
@@ -248,19 +268,20 @@ def fit(cell: Cell, frame: pd.DataFrame, arm: str, seed: int) -> Any:
     folds = cell.folds if arm == "bounded" else cell.open_folds
     if cell.law == "law5_nv":
         return rate.fit(cell.engine, frame, "auto", folds, seed, bound=bound)
+    visits = len(law.roles(cell.law)["treatment"])
     settings: dict[str, Any] = {}
     if cell.law == "hazard":
         settings = {"survival_model": "hazard", "targeting": "one_step"}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return engine(
-            {"never": (0, 0), "always": (1, 1)},
+            {"never": (0,) * visits, "always": (1,) * visits},
             reference="never",
             g_bounds=bound,
             n_folds=folds,
             simultaneous=False,
             random_state=seed,
-            **_learners(cell),
+            **_learners(cell, arm),
             **settings,
         ).fit(frame, **law.roles(cell.law))
 
@@ -453,22 +474,17 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
             values.update(difference=difference, difference_high=high)
         gate(name, passed and len(chosen) > 0, line, len(chosen), **values)
 
-    def covers_alike(name: str, chosen: pd.DataFrame, *, floor: bool) -> None:
+    def covers_alike(name: str, chosen: pd.DataFrame) -> None:
         shown = _coverage("shown", chosen["covered"])
         difference, low, _ = _loss(chosen)
-        passed = len(chosen) > 0 and low >= -SHOWN_LOSS
-        line = f"difference_low >= -{SHOWN_LOSS}"
-        values = {"shown": shown["shown"], "open": float(chosen["covered_open"].mean())}
-        if floor:
-            passed = passed and shown["shown_low"] >= COVERAGE_FLOOR
-            line = f"shown_low >= {COVERAGE_FLOOR}, " + line
-            values["shown_low"] = shown["shown_low"]
         gate(
             name,
-            passed,
-            line,
+            len(chosen) > 0 and shown["shown_low"] >= COVERAGE_FLOOR and low >= -SHOWN_LOSS,
+            f"shown_low >= {COVERAGE_FLOOR}, difference_low >= -{SHOWN_LOSS}",
             len(chosen),
-            **values,
+            shown=shown["shown"],
+            shown_low=shown["shown_low"],
+            open=float(chosen["covered_open"].mean()),
             difference=difference,
             difference_low=low,
         )
@@ -486,8 +502,8 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
             open=reference["open"],
             open_low=reference["open_low"],
         )
-    if role in ("clipped", "strata"):
-        covers_less("control", frame, against_open=role == "clipped")
+    if role == "clipped":
+        covers_less("control", frame, against_open=True)
     if role in WITHHELD_FLOOR:
         floor = WITHHELD_FLOOR[role]
         values = {"withheld": withheld_share}
@@ -510,13 +526,11 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
         gate("kept", 1.0 - withheld_share >= KEPT_FLOOR, f"shown >= {KEPT_FLOOR}", draws,
              shown=1.0 - withheld_share)  # fmt: skip
     if role in ("kept", "edge"):
-        covers_alike("shown", shown, floor=True)
+        covers_alike("shown", shown)
     if role == "edge":
         low, high = EDGE_BAND
         gate("selection", low <= 1.0 - withheld_share <= high, f"{low} <= shown <= {high}", draws,
              shown=1.0 - withheld_share)  # fmt: skip
-    if role == "zeros":
-        covers_alike("zeros", shown.loc[shown["zero"] == 1], floor=False)
     if role == "derived":
         both = frame.loc[frame["level_ratio"] >= CUT]
         covers_less("derived_control", both, against_open=False)
@@ -544,7 +558,6 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
             "shown": frame.loc[frame["withheld"] == 0],
             "withheld": frame.loc[frame["withheld"] == 1],
             "raw 0": zero,
-            "raw 0, shown": zero.loc[zero["withheld"] == 0],
         }
         for part, chosen in parts.items():
             if chosen.empty:
