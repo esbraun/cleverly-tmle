@@ -2447,6 +2447,18 @@ _AXIS_FAMILIES: Final[Mapping[str, str]] = {
 #: axis and arithmetic, and it is another target, so no ``P11`` row covers it.
 OPTIMAL_RULE_FAMILY: Final = "P12"
 
+#: Why every fit of the value of the optimal rule is experimental (X331).  The interval adds the
+#: estimated regret of the fold rules, which is right on average for a learner that fits one
+#: model.  A label that read the unsettled share, or the size of the effects, would be read from
+#: the sample whose interval it judges, and would select the samples whose interval misses.
+OPTIMAL_RULE_REASON: Final = (
+    "This fit targets the value of the optimal rule. Where effects are small its interval can "
+    "miss that value more often than its level allows, and no number of the fit shows whether it "
+    "does. An estimate's regret attribute, where the fit has one, holds what the interval adds for "
+    "the gap between the learned rules and the best rule, and the share of rows on which the "
+    "rule could go either way."
+)
+
 
 def stochastic_comparators(regimes: Sequence[Any]) -> bool:
     """Whether a known regime beside a learned rule is not a ``Static`` level or a known ``Rule``.
@@ -4495,7 +4507,9 @@ def _configuration_support(
     row = classification.row
     reasons: list[str] = []
     evidence: list[str] = []
-    if row is None:
+    if row is None and OPTIMAL_RULE_FAMILY in classification.key.family:
+        reasons.append(OPTIMAL_RULE_REASON)
+    elif row is None:
         text = "No registered study covers this configuration."
         if classification.nearest is not None:
             nearest_id, axes = classification.nearest

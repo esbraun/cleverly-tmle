@@ -3324,13 +3324,13 @@ class OptimalRuleValue:
     weights describe, whose optimal rule can differ from the unweighted one; with ``strata=``
     each stratum reports its own optimal value beside the marginal one; with
     ``intermediate=z`` the target is the value of the best treatment with the intermediate
-    held at ``z``.  The fold-evaluated fit on rows with known treatment probabilities
-    (``treatment_probabilities=``) reads supported, from the ``learned-rule-optimal-value``
-    study, and so does such a fit with one of those compositions, or known regimes beside it,
-    from the ``learned-rule-optimal-compositions`` study (the in-sample fit with a parametric
-    outcome learner); every other fit, an estimated treatment mechanism among them, reads
-    experimental.  Under weights the probabilities must be the weighted population's own,
-    which the label cannot check.
+    held at ``z``.  Under weights known treatment probabilities (``treatment_probabilities=``)
+    must be the weighted population's own, which no check reads.
+
+    Every fit reads experimental.  On two arms a cross-fitted fit adds an estimate of the regret
+    to the end of the interval that faces the optimal value
+    (:class:`~cleverly.inference.RegretAllowance`).  Where effects are small the interval can
+    still miss more often than its level allows, and no number of the fit shows it.
 
     Parameters
     ----------

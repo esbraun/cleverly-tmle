@@ -337,7 +337,6 @@ from ..interventions.learned import (
     _learned_rule_regimes,
     _unweighted_member,
     check_fold_rules,
-    ep_rule_condition,
     frozen_level_refusal,
     in_sample_learner_condition,
     learned_rule_configuration_refusal,
@@ -6541,11 +6540,6 @@ class TMLE:
         learned = in_sample_learner_condition(self, data)
         if learned is not None:
             conditions.append(learned)
-        # A cross-fitted EP rule fit of the optimal value with a declared final learner runs;
-        # the registered study measured it without a verdict, and F42 keeps its claim.
-        curve = ep_rule_condition(self)
-        if curve is not None:
-            conditions.append(curve)
         return Preflight(estimands, tuple(conditions))
 
     def _fold_policy_refusal(self) -> Refusal | None:

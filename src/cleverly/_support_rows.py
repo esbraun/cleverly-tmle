@@ -1234,9 +1234,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
     # it: the row T45 of the ``learned-rule-arms`` study was withdrawn when its conservative
     # coverage cell failed under the shipped logit interval (EXEMPT_STUDIES).
     # X11 (f): the value of the optimal rule (``ey_optimal_rule``) keys family ``P12`` in place
-    # of ``P11``. The row T46 of the ``learned-rule-optimal-value`` study covers the
-    # fold-evaluated report on rows with a known treatment mechanism (``known_mechanism``), and
-    # every other composition of the optimal value, an estimated g among them, matches no row.
+    # of ``P11``. No row declares it, so every fit of the optimal value reads experimental with a
+    # reason of its own (``OPTIMAL_RULE_REASON``, X331). A row would need intervals that hold
+    # where effects are about one standard error, and a label that reads the same sample picks
+    # the fits that miss. The studies ``learned-rule-optimal-value`` and
+    # ``learned-rule-optimal-compositions`` stay as evidence (EXEMPT_STUDIES).
     # X11 (j): the plug-in rule with the intermediate held at each level (``intermediate=``) keys
     # ``missing=("intermediate",)``. The row T47 of the ``learned-rule-intermediate`` study covers
     # the fold-evaluated report on rows at each level, and the row T48 covers a known regime
@@ -1806,66 +1808,6 @@ def _t_rows() -> tuple[SupportRow, ...]:
                     limits=[*comparator_texts, *comparator_limits],
                 )
             )
-    # X11 (f) (X11 PR I): the value of the optimal rule, the fixed parameter Psi_d0, read from the
-    # fold-evaluated CV-TMLE of the learned-rule value, keyed family ``P12``. One row, for the
-    # fold-evaluated report on rows with the known treatment mechanism, because the study's
-    # declared support condition held: the primary bias leg, coverage floor and SE sanity, every
-    # ``interval_calibration`` verdict and the ``optimal_target_control`` verdict passed. An
-    # estimated g drops ``known_mechanism``, and repeats above 1, clusters, fold targeting, a
-    # rule learner, the stacked report and more than two arms key other axes or qualifiers, so
-    # each of those compositions matches no row. The numbers are the committed results
-    # (``tests/canonical/learned_rule_optimal_value``).
-    rows.append(
-        point_row(
-            "T46",
-            ["learned-rule-optimal-value"],
-            families=("P12",),
-            splitting=("fold_evaluated",),
-            qualifiers=("known_mechanism",),
-            cells=["non_exceptional", "wrong_limit"],
-            # Roadmap: X11.
-            limits=[
-                "The study measures the pointwise interval of the value of the optimal rule "
-                "(OptimalRuleValue(), estimands=['ey_optimal_rule']) at n = 2,000 on one law: a "
-                "binary treatment and outcome, ten equal folds, pooled targeting, the plug-in "
-                "rule, repeats=1, iid rows, no weights, strata or known regimes. The treatment "
-                "mechanism is known (treatment_probabilities=). The outcome model is a "
-                "correctly specified parametric logistic model, so its limit rule is the "
-                "optimal rule, and the blip 0.1 + W1 has no tie set and a bounded density at 0 "
-                "(margin exponent 1, verified analytically). The key sees neither the learner, "
-                "the law nor n, so a misspecified or flexible learner, a law with ties, a "
-                "steeper margin or another n reads supported and was not measured.",
-                "The interval covers the optimal value only up to the regret, the gap between "
-                "the optimal value and the value of the fold rules, which is O_P(1/n) under "
-                "these conditions. The calibration cell's mean regret is 0.00138, 0.09 "
-                "estimate SDs: against the optimal value it reads standardized bias -0.088, SE "
-                "ratio 0.997 and coverage 0.949 (13,200 draws), and against the realized rule "
-                "value +0.004, 1.006 and 0.952. The primary bias interval, -0.0026 to -0.0007 "
-                "(1,600 draws), excludes zero because of the regret, and the regret's spread "
-                "lowers the SE ratio against the optimal value by about 0.9%. One n is "
-                "measured, so the rate is not shown.",
-                "The target control runs at n = 2,500, not 2,000. With a learner whose limit "
-                "rule treats nobody while the optimal rule treats 29.3%, the interval covers the "
-                "value of the learner's limit rule and misses the optimal value: coverage 0.09 "
-                "of the optimal value, 0.958 of the realized rule value, mean regret 0.0450.",
-                "An estimated g is a reading, not a claim, and has no row: at 1,200 draws its "
-                "bias interval is -0.0026 to -0.0004, its SE ratio 0.975 and its coverage 0.948 "
-                "(99% interval 0.930 to 0.963). Such a fit drops known_mechanism and reads "
-                "experimental.",
-                "On a law whose blip is zero on 60% of the population no claim is made. The "
-                "interval under-covers there, coverage 0.912 with SE ratio 0.888 against the "
-                "optimal value and 0.919 with 0.893 against the realized rule value, because "
-                "the fold rules do not settle on the tie set (disagreement 0 to 0.735, mean "
-                "0.280), not because of the regret (mean 0.00086).",
-                "A rule learner, clusters, repeats above 1, fold targeting, the stacked report, "
-                "more than two arms and an estimated g stay experimental. Weights, strata, known "
-                "regimes beside the optimal value, the in-sample fit and an intermediate held "
-                "at a level, each with the known mechanism, have the rows T57. No comparator: "
-                "no maintained package fits a cross-validated TMLE of the value of the optimal "
-                "rule. No draw raised a solver warning.",
-            ],
-        )
-    )
     # X11 (j) (X11 PR J): the plug-in rule at A with a binary intermediate held at each level
     # (``intermediate=``), keyed ``missing=("intermediate",)``, and a known regime through the
     # same fold-evaluated controlled-direct-effect path. Two rows, for the fold-evaluated report
@@ -1958,136 +1900,6 @@ def _t_rows() -> tuple[SupportRow, ...]:
             ],
         )
     )
-    # X11 (f3) (X11 PR 2): the value of the optimal rule under the five compositions PR 2 admits,
-    # each with the known treatment mechanism: fixed weights (with the weighted population's own
-    # mechanism supplied), strata, known regimes beside it (``ate_optimal_rule``), the in-sample
-    # fit with the learner families of condition C5a, and an intermediate held at each level. One
-    # P12 row per composition, as ``SUPPORT_ROWS`` of
-    # ``tests/studies/learned_rule_optimal_compositions.py`` declared them before the run, because
-    # each declared condition held: the primary bias leg, coverage floor and SE sanity of every
-    # parameter of the setting, every ``interval_calibration`` verdict of its labels, and for the
-    # weighted row both ``weighted_target_control`` verdicts. An estimated g drops
-    # ``known_mechanism``, and the stacked report, fold targeting, repeats above 1, clusters, a
-    # rule learner, estimated weights and more than two arms key other axes or qualifiers, so each
-    # of those compositions matches no row. The numbers are the committed results
-    # (``tests/canonical/learned_rule_optimal_compositions``).
-    compositions_limits = [
-        "The study measures n = 2,000 on one law per setting (RM30's non_exceptional law, and "
-        "the learned-rule-intermediate law for the intermediate): a binary treatment and "
-        "outcome, ten equal folds, pooled targeting, the plug-in rule, repeats=1 and iid rows, "
-        "with a correctly specified parametric logistic outcome model, so its limit rule is the "
-        "optimal rule of the setting. The key holds neither the learner, the law nor n, so a "
-        "misspecified or flexible learner, a law with ties, a steeper margin or another n reads "
-        "supported and was not measured. T57.in_sample alone narrows this: fewer than 2,000 rows, "
-        "more than 6 outcome-model columns or an adaptive learner reads experimental.",
-        "The interval covers the optimal value only up to the regret, the gap between the "
-        "optimal value and the value of the fold rules. Its mean is 0.0012 to 0.0028 across "
-        "the labels, and the calibration standardized bias against the fixed truth runs from "
-        "-0.153 to +0.096.",
-        "An estimated g drops known_mechanism and reads experimental, and so do estimated "
-        "weights, the stacked report, fold targeting, repeats above 1, clusters, a rule "
-        "learner and more than two arms. No comparator: no maintained package fits a "
-        "cross-validated TMLE of the value of the optimal rule under these compositions. No "
-        "fit failed, and no draw raised a solver warning.",
-    ]
-    compositions_rows: dict[str, dict[str, Any]] = {
-        "weighted": {
-            "weighting": "fixed",
-            "qualifiers": ("known_mechanism",),
-            "cells": [
-                "weighted",
-                "weighted__declared",
-                "weighted__target_gap_control",
-                "weighted__unweighted_rule_control",
-            ],
-            "limits": [
-                "It covers fixed observation weights with the weighted population's own "
-                "treatment mechanism supplied as treatment_probabilities=; the cell measures the "
-                "weight 1 + A Y with g_w = g0 E[w | A, W] / E[w | W]. Supplying the design "
-                "mechanism g0 beside weights that depend on the treatment or the outcome is the "
-                "Fix-16 defect, which the key cannot see and no cell measures.",
-                "The target is the optimal value of the weighted population, 0.690108 under "
-                "1 + A Y, whose optimal rule treats a further 0.347 of the population. The "
-                "calibration positive reads SE ratio 0.972 (99% interval 0.955 to 0.990) and "
-                "coverage 0.940 (10,000 draws), so the SE is about 3% small at n = 2,000. Read "
-                "against the unweighted optimal value the interval covers 0.000, and against "
-                "the weighted value of the unweighted optimal rule 0.503 (1,200 draws).",
-            ],
-        },
-        "strata": {
-            "qualifiers": ("known_mechanism", "strata"),
-            "cells": [
-                "strata",
-                "strata_all__declared",
-                "strata_s0__declared",
-                "strata_s1__declared",
-            ],
-            "limits": [
-                "Each stratum of one binary baseline column targets its own optimal value, and "
-                "the marginal estimate the optimal value. The calibration positives read SE "
-                "ratios 0.989, 0.996 and 0.993 and coverage 0.946, 0.948 and 0.948 (marginal, "
-                "W2 = 0, W2 = 1; 10,000 draws). The control without the stratum share reads SE "
-                "ratio 0.50, so the instrument resolves a gross normalisation error only; the "
-                "fold-local share rests on the unit witnesses.",
-            ],
-        },
-        "known_regimes": {
-            "qualifiers": ("known_mechanism", "known_regimes"),
-            "cells": ["known_regimes", "contrast_1__declared", "contrast_0__declared"],
-            "limits": [
-                "It covers the contrasts ate_optimal_rule[...] of the optimal value against "
-                "Static(1) and Static(0). The calibration positives read SE ratio 0.977 (99% "
-                "interval 0.960 to 0.995) and 0.988 (0.970 to 1.006), coverage 0.937 and 0.941 "
-                "(10,000 draws), so the SE of the contrast against Static(1) is about 2% small "
-                "at n = 2,000. Other known regimes, and reference= naming the learned rule, "
-                "read supported and were not measured.",
-            ],
-        },
-        "in_sample": {
-            "splitting": ("in_sample",),
-            "qualifiers": ("known_mechanism",),
-            "options": {
-                "outcome_learner_family": "donsker",
-                "treatment_learner_family": "known",
-            },
-            "cells": ["in_sample", "in_sample__declared"],
-            "limits": [
-                "It covers the in-sample fit (cross_fit=False) of the one rule learned on every "
-                "row with a parametric outcome learner and the known mechanism, under condition "
-                "C5a. The calibration positive reads SE ratio 1.000 (99% interval 0.982 to "
-                "1.018), coverage 0.950 and standardized bias +0.096 against the optimal value "
-                "(10,000 draws). Against the value of the rule it learned the standardized bias "
-                "is +0.179: the in-sample lean, which the regret partly offsets.",
-            ],
-        },
-        "intermediate": {
-            "missing": ("intermediate",),
-            "qualifiers": ("known_mechanism",),
-            "cells": ["intermediate", "intermediate_z0__declared", "intermediate_z1__declared"],
-            "limits": [
-                "Each level z of a binary intermediate targets the optimal value with Z held at "
-                "z, not the value of the total-effect rule. The calibration positives read SE "
-                "ratio 0.984 and 1.002 and coverage 0.942 and 0.946 (z = 0, z = 1; 10,000 "
-                "draws). The cell cannot tell a fit that ignores Z: the total-effect optimum is "
-                "0.44 and 0.46 SEs from the two level truths. That rests on the bit-for-bit "
-                "identity with the learned-rule fit, which learned-rule-intermediate measures, "
-                "and on the unit witnesses.",
-            ],
-        },
-    }
-    for setting, declared in compositions_rows.items():
-        own = declared.pop("limits")
-        rows.append(
-            point_row(
-                f"T57.{setting}",
-                ["learned-rule-optimal-compositions"],
-                families=("P12",),
-                splitting=declared.pop("splitting", ("fold_evaluated",)),
-                # Roadmap: X11.
-                limits=[*own, *compositions_limits],
-                **declared,
-            )
-        )
     # P1 (c): the learned-rule value when the EP curve sets each fold's rule
     # (``LearnedRule(loss="ep", modifiers=...)``), keyed ``rule_learner_ep``. The plan named these
     # rows T49; the conditional-projection rows took T49 and T50 first. Two rows, for the
@@ -2158,8 +1970,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
             # Roadmap: P1.
             limits=[
                 "The target is the fold average of the value of the rules the fit learned, not "
-                "the value of the optimal rule. Only the T51.optimal cell sees whether the EP "
-                "rule is a good rule: a learner that treats nobody still covers its own value.",
+                "the value of the optimal rule. Only the study's optimal-value cells see whether "
+                "the EP rule is a good rule: a learner that treats nobody still covers its own "
+                "value.",
                 *ep_limits[:3],
                 "At n = 16,000 the SE ratio is 0.999 (99% interval 0.978 to 1.020) at "
                 "non_exceptional and 1.008 (0.988 to 1.030) at misspecified_limit, with "
@@ -2176,40 +1989,6 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "to about 7% small.",
                 *ep_limits[3:],
                 "The value gain over the plug-in rule is descriptive and carries no test.",
-            ],
-        )
-    )
-    rows.append(
-        point_row(
-            "T51.optimal",
-            ["learned-rule-ep", "learned-rule-ep-declared"],
-            families=("P12",),
-            splitting=("fold_evaluated",),
-            qualifiers=["known_mechanism", "rule_learner_ep"],
-            cells=["optimal_known_g__declared", "optimal__S"],
-            # Roadmap: P1.
-            limits=[
-                "The study measures the value of the optimal rule (estimands=['ey_optimal_rule']) "
-                "with the EP rule given both adjustment columns and the treatment mechanism "
-                "known (treatment_probabilities=), at the non_exceptional law only, at "
-                "n = 16,000. An estimated g drops known_mechanism and reads experimental.",
-                ep_limits[0],
-                ep_limits[2],
-                "A declared sieve is measured with a fixed-size B-spline sieve "
-                "(learned-rule-ep-declared): SE ratio 0.997 (99% interval 0.981 to 1.014) and "
-                "coverage 0.947 (12,000 draws), with a bias of -0.00046 that is the regret of the "
-                "rules learned at n = 16,000. A declared final learner reads experimental for the "
-                "optimal value: no limit is claimed for it, and its cell states no verdict.",
-                "The interval covers the optimal value only up to the regret of the EP limit "
-                "rule, the sign of the projection of the effect on the largest default member, "
-                "which differs from the optimal rule on 0.98% of the population and gives up "
-                "2.4e-5 of value, 0.005 SE at n = 16,000. The cell reads SE ratio 0.985 (99% "
-                "interval 0.965 to 1.007), coverage 0.947 and standardized bias -0.070 (7,200 "
-                "draws); the bias interval, -0.00053 to -0.00021, excludes zero and lies inside "
-                "the margin. On a law where the sign of the effect is not that of a function in "
-                "the sieve, the regret does not vanish and the interval covers the value of the "
-                "limit rule instead.",
-                *ep_limits[3:],
             ],
         )
     )
@@ -10331,6 +10110,16 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "no Target and no fit of a point row. cleverly.effect_curves.SCORE_COMPOSITIONS_MEASURED, "
         "not a support row, records the compositions the study licenses."
     ),
+    "learned-rule-optimal-value": (
+        "It measured the interval of the value of the optimal rule at one law with clear effects. "
+        "Where effects are small the interval can miss more often than its level allows, and no "
+        "number of a fit shows it, so no fit of the optimal value has a row."
+    ),
+    "learned-rule-optimal-compositions": (
+        "It measured compositions of the value of the optimal rule at one law each with clear "
+        "effects, and no fit of the optimal value has a row, for the reason given at "
+        "learned-rule-optimal-value."
+    ),
     "learned-rule-arms": (
         "It registered the plug-in rule over three arms, whose row needed both "
         "conservative_coverage verdicts to pass. Under the shipped logit interval of a bounded "
@@ -10634,9 +10423,9 @@ STUDIED_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingProxyTy
     }
 )
 
-#: The most columns and the fewest rows of the studies of an in-sample learned rule (``T43`` and
-#: ``T57.in_sample``). A rule learned and scored on the same rows is biased upward, which no ratio
-#: describes, so the label goes no further than this design.
+#: The most columns and the fewest rows of the study of an in-sample learned rule (``T43``). A
+#: rule learned and scored on the same rows is biased upward, which no ratio describes, so the
+#: label goes no further than this design.
 LEARNED_RULE_DESIGN: Final[tuple[int, int]] = (6, 2000)
 
 #: The constructor options that stay out of a key, each with a file that states the option. An

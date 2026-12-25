@@ -91,8 +91,8 @@ above), no weights, no groups and one split, cleverly marks the estimate support
 shapes or final model (`sieve=` or `learner=`) read supported too: a
 [second study](../technical-reference/method-evidence/learned-rule-ep-declared.md) measured a
 fixed number of spline shapes and a shallow boosted model. With weights, groups, several splits
-or a comparison with a fixed policy, it marks the estimate experimental. `OptimalRuleValue` below, with this rule, is
-supported only when you pass the known treatment probabilities.
+or a comparison with a fixed policy, it marks the estimate experimental. `OptimalRuleValue` below is
+experimental with every rule.
 
 The reported value is a data-adaptive target. It depends on the realized split and on the fitted
 rules. It is not the value of one rule fitted on all rows (the in-sample fit below), and it is not
@@ -177,8 +177,9 @@ each rule on rows that did not choose it, and it does not lean this way.
 
 To estimate the value of the best possible rule instead, ask for `OptimalRuleValue()` in place of
 `LearnedRuleValue()`. The best rule gives every unit the option with the highest average outcome
-among units with the same covariates. The fit and its numbers are the same as above, reported as
-`ey_optimal_rule[learned rule]`, and only the question changes. The answer is the best rule's value
+among units with the same covariates. The fit, the estimate and its standard error are the same as
+above, reported as `ey_optimal_rule[learned rule]`. The question changes, and so does the interval.
+The answer is the best rule's value
 only if the outcome model (or the rule learner) can learn the true pattern of benefit, the benefit is exactly zero for
 almost no unit, and the learned rules settle on the best rule fast enough as the data grow. When
 the outcome model misses the pattern, the fit estimates the value of a worse rule, which sits below
@@ -188,22 +189,32 @@ An [optimal-value study](../technical-reference/method-evidence/learned-rule-opt
 measures this fit when the treatment probabilities are known, as in a randomized trial, and
 declared with `treatment_probabilities=` ([declare the design](data-design.md)). On one setting
 with 2,000 rows and an outcome model that matched the truth, its 95% interval covered the best
-rule's value 0.949 of the time over 13,200 samples. The estimate sits slightly below the best
-value, by about a tenth of a standard error there, because the learned rules are a little worse
-than the best rule, and that gap shrinks as the data grow. When cleverly fits the treatment
-probabilities instead, or the fit uses clusters, several splits or a rule learner other than the
-`LearnedRule(loss="ep")` rule above, it marks the result experimental.
+rule's value 0.949 of the time over 13,200 samples, before the interval had the step below.
+
+The estimate sits below the best value, because the learned rules are a little worse than the best
+rule. The gap was about a tenth of a standard error in that study. It grows with the number of
+covariates the rule can read and shrinks as the data grow. With two treatment options and
+cross-fitting, `cleverly` estimates the gap from how much the folds disagree about each unit's
+benefit, and adds it to the upper end of the interval. A note under the table gives the amount. The
+amount is far too small when the outcome model chooses its own variables, because the folds then
+tend to make the same choice. With many covariates, `LearnedRuleValue()` asks an easier question: how good
+are the rules these data can teach.
+
+`cleverly` marks every answer to this question experimental. When the treatment changes the outcome
+by about as much as the standard error or less, the interval can miss the best value more often than
+5% of the time, and nothing in the output shows that this is so. The note also gives the share of unsettled rows, where the
+rule could go either way. A large share is a reason for caution, and a small one is no proof
+that the interval is right.
 
 No setting tells cleverly whether the outcome model learned the true pattern of benefit, or whether
 the benefit is zero for many people. In the study, an outcome model that missed the pattern gave
 an interval that contained the best value in 9% of samples, and a setting where the benefit was
 zero for 60% of people gave 91%. The fit takes `weights=` (then the answer is the best rule's
 value in the population the weights describe), `strata=` (the best rule's value inside each
-group), the in-sample fit (with the learner families the study measured) and an intermediate
-held at a value. With the treatment probabilities
-passed, as above, each of these reads supported, from an
-[optimal-compositions study](../technical-reference/method-evidence/learned-rule-optimal-compositions.md),
-and with estimated probabilities each reads experimental.
+group), the in-sample fit and an intermediate held at a value. An
+[optimal-compositions study](../technical-reference/method-evidence/learned-rule-optimal-compositions.md)
+measured each of these with known treatment probabilities, at settings where the benefit was
+clear. The in-sample fit has one rule and no folds to compare, so its interval gets no added amount.
 
 Two checks of hidden confounding run on this fit. The omitted-variable bound, the range the
 estimate could move to under left-out common causes of a stated strength, reads that strength as
@@ -264,8 +275,7 @@ instead, reported as `ate_optimal_rule[learned rule vs always 1]`.
 Each row carries a support label. Rows comparing the learned rule with fixed policies read
 supported when the treatment has two options, the fit uses the default cross-fitting with one
 split and the rule comes from the outcome model, with no weights, clusters or strata. The
-best-rule comparison, `OptimalRuleContrast`, reads supported only when the treatment chances are
-supplied (`treatment_probabilities=`), and experimental when the fit estimates them
+best-rule comparison, `OptimalRuleContrast`, always reads experimental
 ([the value of the optimal rule](../technical-reference/point-treatment-tmle.md#learned-rules)).
 Rows comparing the learned rule with a random plan or with current practice read supported in
 the same setting, from their own

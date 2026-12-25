@@ -147,6 +147,17 @@ $\max(\nu, 5)$ (`to_frame()` and `to_dict()` carry it as `effective_df`), `inter
 above that. A working-model coefficient, the working model's level means and an effect-curve row
 of a continuous outcome take it too, from the curve of each.
 
+**The allowance for regret.** An estimate that reads the
+[value of the optimal rule](point-treatment-tmle.md#learned-rules) moves one end of its interval
+out by an estimate of the regret of its fold rules, after the rules above and on the reported scale.
+The end stays in the parameter's range. `ParameterEstimate.regret` holds the amounts, and
+`interval_scale`, `std_error` and `effective_df` do not change. The p-value is the one without the
+allowance at the value of $[h - \hat R_{\rm above},\ h + \hat R_{\rm below}]$ nearest
+$\hat\psi$, with $h$ the null, so it is below $\alpha$ exactly when $h$ lies outside the interval.
+The statistic is the one at that value, and 0 when the range holds $\hat\psi$. `to_dict()` and
+`to_frame()` add `regret_below`, `regret_above` and `unsettled_share`. The median over repeated
+splits refuses such an estimate, because a learned-rule fit combines its splits by the mean.
+
 What the evidence covers differs by target. The containment of the t interval holds for every one of them, on every sample. The tail
 clause below was measured on stratified TMLE level means and stratum effects, with one
 identity-MSM coefficient reported, and $K$ is the polynomial of a studentized mean; for a
@@ -797,8 +808,8 @@ training residuals. These uses were not measured:
 - fits of more than 8,000 rows
 
 **Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
-high, and the formula says nothing about bias. The in-sample learned-rule rows, `T43` and
-`T57.in_sample`, therefore stop at the size their studies ran: 6 columns on at least 2,000 rows. A yes-or-no outcome
+high, and the formula says nothing about bias. The in-sample learned-rule row, `T43`, therefore stops at the size its study ran: 6 columns on at
+least 2,000 rows. A yes-or-no outcome
 must also have the 12.5 events per column.
 
 **Other intervals.** A bootstrap interval, or a replicate variance that refits the learners, does not

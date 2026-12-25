@@ -37,6 +37,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.neighbors import KNeighborsRegressor
 
 from cleverly import SuperLearner
+from cleverly._support import OPTIMAL_RULE_REASON
 from cleverly.bases import BSpline, Cosine, Modifiers, Sieve
 from cleverly.estimators import TMLE
 from cleverly.estimators import ep as ep_module
@@ -54,7 +55,6 @@ from cleverly.interventions.learned import (
     EP_OPTIMAL_MODIFIERS_REFUSAL,
     OPTIMAL_RULE_TARGET,
     RULE_CLASS,
-    ep_rule_condition,
     freeze_learned_rule,
 )
 from cleverly.learners import crossfit
@@ -591,51 +591,16 @@ class TestTheRecord:
             .single()
         )
 
-    def test_the_optimal_value_with_a_declared_sieve_reads_its_row(self) -> None:
-        """EP3: the ``optimal__S`` cell passed, so ``T51.optimal`` covers a declared sieve."""
-        fitted = self._optimal_fit(sieve=FIXED)
-        (estimate,) = fitted.estimates.values()
-        assert estimate.support.label == "supported"
-        assert estimate.support.row == "T51.optimal"
-        assert fitted.config.support_conditions == ()
-
-    def test_the_optimal_value_with_a_declared_learner_reads_experimental(self) -> None:
-        """Nonzero witness: ``optimal__L`` states no verdict, so the condition labels the fit."""
-        fitted = self._optimal_fit(sieve=FIXED, learner=LinearRegression())
+    @pytest.mark.parametrize("learner", [None, LinearRegression()])
+    def test_the_optimal_value_reads_experimental(self, learner: Any) -> None:
+        """No row covers the optimal value, whatever sets the rule (X331)."""
+        fitted = self._optimal_fit(sieve=FIXED, learner=learner)
         (estimate,) = fitted.estimates.values()
         assert estimate.support.label == "experimental"
-        assert "F42" in estimate.support.evidence
-        (condition,) = fitted.config.support_conditions
-        assert condition == ep_rule_condition(fitted.estimator)
-        assert "declared final learner (learner=)" in condition.condition
-        assert "learned-rule-ep-declared" in estimate.support.reason
-
-    def test_the_condition_reads_the_learner_and_the_target_only(self) -> None:
-        """Mutation control: the condition needs the optimal target and a declared learner."""
-        learner = LinearRegression()
-        optimal = [OPTIMAL_RULE_TARGET]
-        assert (
-            ep_rule_condition(support.learned_tmle(learned_rule=ep_rule(learner=learner))) is None
-        )
-        assert (
-            ep_rule_condition(
-                support.learned_tmle(learned_rule=ep_rule(sieve=FIXED), estimands=optimal)
-            )
-            is None
-        )
-        assert (
-            ep_rule_condition(
-                support.learned_tmle(learned_rule=ep_rule(learner=learner), estimands=optimal)
-            )
-            is not None
-        )
-        in_sample = support.learned_tmle(
-            learned_rule=ep_rule(learner=learner),
-            estimands=optimal,
-            cross_fit=False,
-            cv_evaluation=False,
-        )
-        assert ep_rule_condition(in_sample) is None
+        assert estimate.support.row is None
+        assert estimate.support.reason == OPTIMAL_RULE_REASON
+        assert fitted.config.support_conditions == ()
+        assert estimate.regret.above > 0.0
 
     def test_the_c3_text_reads_the_ep_limit(self) -> None:
         from cleverly import CausalStudy, LearnedRuleValue, PointTreatment

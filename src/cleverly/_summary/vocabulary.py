@@ -623,6 +623,11 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
             "This fit has a feature the validation study of its kind does not cover, so "
             "cleverly marks {names} experimental."
         ),
+        "optimal_rule": (
+            "When treatment effects are small, an interval for the value of the best rule can "
+            "miss it more often than its level says, and nothing in the fit shows when, so "
+            "cleverly marks {names} experimental."
+        ),
         "theory": (
             "The method's published theory does not cover a sieve size chosen by "
             "cross-validation or a final learner you supply, so cleverly marks {names} "

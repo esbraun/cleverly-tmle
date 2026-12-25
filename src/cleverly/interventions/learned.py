@@ -89,7 +89,6 @@ __all__ = [
     "adjustment_columns",
     "check_ep_rule_sieve",
     "check_fold_rules",
-    "ep_rule_condition",
     "fold_rules",
     "freeze_learned_rule",
     "frozen_data_refusal",
@@ -1583,7 +1582,7 @@ class LearnedRuleRecord:
         return (
             "The interval adds an estimate of the gap between the learned rules and the best "
             "rule, read from how much the folds' effects differ. That estimate can be far too "
-            "low when the learner selects variables, and low with fewer than 5 folds."
+            "low when the learner selects variables, and is unreliable with fewer than 5 folds."
         )
 
     def _optimal_target(self) -> str:
@@ -3161,50 +3160,6 @@ def in_sample_learner_condition(estimator: Any, data: CausalData) -> Refusal | N
             "LassoCV or RidgeCV, a pipeline of a fixed basis and such a model, or a class that "
             "declares cleverly_learner_family = 'donsker'."
         ),
-    )
-
-
-def ep_rule_condition(estimator: Any) -> Refusal | None:
-    """Return the support condition of a cross-fitted EP rule fit that no study measured.
-
-    The registered ``learned-rule-ep`` study fits ``LearnedRule(loss="ep", modifiers=...)``
-    with the default sieve and the least-squares final stage. The registered
-    ``learned-rule-ep-declared`` study fits a declared fixed-size sieve and a declared final
-    learner, for the learned-rule value at both laws and, with the declared sieve, for the value
-    of the optimal rule. Its optimal-value cell with the declared learner states no verdict:
-    its truth is the value of the optimal rule, and no limit is claimed for a final learner, so
-    it measures that learner's regret, which no claim covers. That fit runs, labelled
-    experimental. The support key holds neither the sieve nor the learner, so the row
-    ``T51.optimal`` would otherwise cover it.
-
-    Parameters
-    ----------
-    estimator : TMLE
-        The estimator.
-
-    Returns
-    -------
-    Refusal or None
-        An ``INFERENCE_GAP`` condition for a cross-fitted EP rule fit of the optimal value with a
-        declared final learner, or ``None`` for every other fit.
-    """
-    rule = getattr(estimator, "learned_rule", None)
-    if rule is None or rule.loss != "ep" or not estimator.cross_fit:
-        return None
-    if rule.learner is None or not optimal_rule_requested(estimator):
-        return None
-    return Refusal(
-        RefusalReason.INFERENCE_GAP,
-        "This EP rule fit of the value of the optimal rule uses a declared final learner "
-        "(learner=). The interval covers the optimal value only up to the regret of the rules "
-        "the learner sets, and no limit is claimed for a final learner. The registered "
-        "learned-rule-ep-declared study measured this fit without a verdict.",
-        alternative=(
-            "learner=None, the least-squares final stage, with the default or a declared "
-            "sieve= is the measured fit of the optimal value; a declared final learner is "
-            "measured for the learned-rule value (LearnedRuleValue)."
-        ),
-        roadmap="F42",
     )
 
 

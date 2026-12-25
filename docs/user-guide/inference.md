@@ -205,6 +205,12 @@ effects, such as the effect among the treated or the untreated (`att`, `atc`), k
 interval centred on the estimate, and so does a fit with clusters. On a clustered fit the summary
 also adds the `df` column below 40 clusters ([clusters](#clusters)).
 
+The value of the best possible rule (`OptimalRuleValue`) and its comparisons get one more step. The
+rules learned from the data are a little worse than the best rule, so the estimate sits a little
+too low. On a cross-fitted fit with two treatment options, `cleverly` estimates that gap and adds it
+to the end of the interval on that side. A note under the table gives the amount, and
+`estimate.regret` holds it ([learned rules](learned-rules.md#learned-treatment-rules)).
+
 Each estimate records which interval it carries in `estimate.interval_scale`: `"range_logit"` for a
 mean kept inside its range, `"mover"` for a difference built from two means, `"skew_t"` for the
 widened t interval and `"identity"` for the ordinary one. `estimate.effective_df` holds the t

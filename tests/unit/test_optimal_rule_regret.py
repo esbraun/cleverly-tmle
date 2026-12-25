@@ -241,6 +241,24 @@ class TestTheEstimateAgainstTheRegret:
         assert estimate == pytest.approx(truth, rel=0.15)
         _rejected(lambda: _assert_close(0.0, truth))
 
+    def test_a_learner_that_selects_is_far_too_low(self) -> None:
+        """The stated limit: BIC keeps a constant effect or drops it, and the folds agree."""
+        rng = np.random.default_rng(332)
+        effect, n, folds = 0.1, 1000, 10
+        fold = np.arange(n) % folds
+        truth, estimate = [], []
+        for _ in range(400):
+            a = rng.binomial(1, 0.5, n)
+            y = effect * a + rng.normal(size=n)
+            fitted = np.empty((folds, n))
+            for v in range(folds):
+                kept = fold != v
+                gap = y[kept & (a == 1)].mean() - y[kept & (a == 0)].mean()
+                fitted[v] = gap if gap**2 * kept.sum() / 4.0 > np.log(kept.sum()) else 0.0
+            truth.append(effect * np.mean(fitted[:, 0] <= 0.0))
+            estimate.append(regret_estimate(fold_spread(fitted), np.ones(n))[0])
+        assert 0.0 < np.mean(estimate) < 0.2 * np.mean(truth)
+
     @pytest.mark.parametrize(
         ("effect", "expected"),
         [(0.0, 0.117), (0.5, 0.114), (1.0, 0.103), (2.0, 0.062), (3.0, 0.022)],

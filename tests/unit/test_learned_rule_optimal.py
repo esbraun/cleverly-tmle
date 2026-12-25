@@ -17,12 +17,8 @@ rev 2.1, section 6).  The witnesses below are the plan's:
 - W-f3 (known g): with ``treatment_probabilities=`` the fit solves its score at the supplied
   probabilities, and the mutation that substitutes an estimated g moves the point.
 
-The rest pins the declaration refusals with remedies that run, the support family ``P12``, whose
-row ``T46`` (the ``learned-rule-optimal-value`` study) covers the fold-evaluated report on rows
-with a known treatment mechanism (the rows ``T57`` of the compositions study cover its known-g
-compositions), while every learned-rule key and row is unchanged, the
-record and summary line, the fold-rule disagreement diagnostic, and the sensitivity analyses that
-refuse.
+The rest pins the declaration refusals with remedies that run, the support family ``P12``, which no
+row declares, so every fit reads experimental with one reason.
 """
 
 from __future__ import annotations
@@ -48,6 +44,9 @@ from cleverly import (
     PointTreatment,
     TMLEMethod,
 )
+from cleverly import _support as support_module
+from cleverly._support import OPTIMAL_RULE_REASON
+from cleverly._support_rows import point_row
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.interventions import LearnedRule, Static
@@ -450,8 +449,6 @@ class TestWf3KnownProbabilitiesEnterTheCleverCovariate:
     def test_a_known_mechanism_keys_known(self) -> None:
         known, _, _ = self._fits()
         assert "known_mechanism" in known.config.support_key.qualifiers
-        assert known.estimates[OPTIMAL].support.label == "supported"
-        assert known.estimates[OPTIMAL].support.row == "T46"
 
 
 # ---------------------------------------------------------------------------- the target
@@ -614,7 +611,7 @@ class TestTheRefusals:
 
 
 class TestTheSupportKey:
-    """The optimal value keys family ``P12``, which only ``T46`` declares; learned-rule keys stay."""
+    """The optimal value keys family ``P12``, which no row declares; learned-rule keys stay."""
 
     #: Learned-rule configurations with a registered row, and that row.
     ROWS: ClassVar[dict[str, tuple[dict[str, Any], str]]] = {
@@ -634,28 +631,34 @@ class TestTheSupportKey:
         assert learned.estimates[LEARNED].support.row == row
         support_b = optimal.estimates[OPTIMAL].support
         assert support_b.label == "experimental"
-        assert support_b.reason.startswith("No registered study covers this configuration.")
-        assert support_b.reason.endswith("differing on family.")
+        assert support_b.reason == OPTIMAL_RULE_REASON
 
-    def test_a_known_g_fold_evaluated_fit_on_rows_reads_t46(self) -> None:
-        """The learned-rule-optimal-value study registers this composition (X11 PR I)."""
-        _, optimal = _pairs("known_g")
-        key = optimal.config.support_key
-        assert key.family == frozenset({"P12"})
-        assert key.splitting == ("fold_evaluated",)
-        assert key.qualifiers == frozenset({"known_mechanism"})
-        assert optimal.estimates[OPTIMAL].support.label == "supported"
-        assert optimal.estimates[OPTIMAL].support.row == "T46"
-
-    def test_every_other_admitted_composition_reads_experimental(self) -> None:
-        """Without a known g, or with any other admitted composition, no row covers the fit."""
+    def test_every_admitted_composition_reads_experimental(self) -> None:
+        """No composition has a row, a known treatment mechanism among them."""
         for name in PAIRS:
-            if name == "known_g":
-                continue
             _, optimal = _pairs(name)
+            key = optimal.config.support_key
+            assert key.family == frozenset({"P12"}), name
+            assert ("known_mechanism" in key.qualifiers) == (name == "known_g"), name
             assert optimal.estimates[OPTIMAL].support.label == "experimental", name
             assert optimal.estimates[OPTIMAL].support.row is None, name
-            assert optimal.config.support_key.family == frozenset({"P12"}), name
+            assert optimal.estimates[OPTIMAL].support.reason == OPTIMAL_RULE_REASON, name
+
+    def test_a_row_for_the_family_would_change_the_label(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mutation control: with the withdrawn row back, the known-g fit reads supported."""
+        row = point_row(
+            "T46",
+            ("learned-rule-optimal-value",),
+            families=("P12",),
+            splitting=("fold_evaluated",),
+            qualifiers=("known_mechanism",),
+        )
+        rows = (*support_module.registered_rows(), row)
+        monkeypatch.setattr(support_module, "registered_rows", lambda: rows)
+        _, optimal = _known_g()
+        assert optimal.estimates[OPTIMAL].support.label == "supported"
 
 
 # ----------------------------------------------------------------------------- the record

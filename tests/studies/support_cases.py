@@ -2595,11 +2595,10 @@ def _learned_rule_learners_cases() -> tuple[RowCase, ...]:
 
 
 def _learned_rule_ep_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-ep`` (P1 part (c)): ``T51`` and ``T51.optimal``.
+    """The cases of ``learned-rule-ep`` (P1 part (c)): ``T51``.
 
-    ``T51`` runs the study's own declared fit of the EP rule on a draw of each law at the
-    primary size, and ``T51.optimal`` the study's optimal-value fit with ``g0`` supplied on a
-    draw of ``non_exceptional``, each up to the classifier.
+    It runs the study's own declared fit of the EP rule on a draw of each law at the primary
+    size, up to the classifier. The study's optimal-value fits have no row (X331).
     """
 
     def case(scenario: str) -> RowCase:
@@ -2615,16 +2614,7 @@ def _learned_rule_ep_cases() -> tuple[RowCase, ...]:
             ),
         )
 
-    optimal = _observed(
-        "T51.optimal",
-        "learned-rule-ep",
-        "optimal_known_g__declared",
-        "_learned_rule_ep_law.py:192",
-        "_learned_rule_ep_law",
-        lambda study: study.base.draw("non_exceptional", 2_000, 0),
-        lambda study, frame: study.optimal_measured(frame, 0),
-    )
-    return (case("non_exceptional"), case("misspecified_limit"), optimal)
+    return (case("non_exceptional"), case("misspecified_limit"))
 
 
 def _point_shift_learned_density_cases() -> tuple[RowCase, ...]:
@@ -2681,13 +2671,11 @@ def _point_mtp_tuning_cases() -> tuple[RowCase, ...]:
 
 
 def _learned_rule_ep_declared_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-ep-declared`` (P1 PR 1): ``T51`` and ``T51.optimal``.
+    """The cases of ``learned-rule-ep-declared`` (P1 PR 1): ``T51``.
 
-    ``T51`` runs the study's own fit of each declared curve (``S``, the declared sieve, and
-    ``L``, the declared final learner) on a draw of each law at the primary size, and
-    ``T51.optimal`` its optimal-value fit with the declared sieve and ``g0`` supplied, each up
-    to the classifier. The optimal-value fit with the declared learner states no verdict, so it
-    has no case.
+    It runs the study's own fit of each declared curve (``S``, the declared sieve, and ``L``,
+    the declared final learner) on a draw of each law at the primary size, up to the classifier.
+    The study's optimal-value fits have no row (X331).
     """
     module, slug = "learned_rule_ep_declared", "learned-rule-ep-declared"
 
@@ -2702,18 +2690,8 @@ def _learned_rule_ep_declared_cases() -> tuple[RowCase, ...]:
             lambda study, frame: study.measured(frame, *study.scenario_of(cell), 0),
         )
 
-    optimal = _observed(
-        "T51.optimal",
-        slug,
-        "optimal__S",
-        "learned_rule_ep_declared.py:419",
-        module,
-        lambda study: study.base.draw("non_exceptional", 2_000, 0),
-        lambda study, frame: study.measured(frame, "S", "non_exceptional", 0, optimal=True),
-    )
-    return (
-        *(case(cell) for cell in ("S_nonexc_2k", "S_misspec_2k", "L_nonexc_2k", "L_misspec_2k")),
-        optimal,
+    return tuple(
+        case(cell) for cell in ("S_nonexc_2k", "S_misspec_2k", "L_nonexc_2k", "L_misspec_2k")
     )
 
 
@@ -2917,28 +2895,6 @@ def _learned_rule_contrast_comparators_cases() -> tuple[RowCase, ...]:
     )
 
 
-def _learned_rule_optimal_value_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-optimal-value`` (X11 PR I, X11 (f)).
-
-    Each runs the study's own fit of the value of the optimal rule with the known treatment
-    mechanism on a draw of one gated law at its declared size, up to the classifier.
-    """
-    module, slug = "_learned_rule_optimal_law", "learned-rule-optimal-value"
-
-    def case(scenario: str, n: int) -> RowCase:
-        return _observed(
-            "T46",
-            slug,
-            scenario,
-            f"{module}.py:349",
-            module,
-            lambda study: study.draw(scenario, n, 0),
-            lambda study, frame: study.fit(frame, study.LEARNERS[scenario](), 0, known_g=True),
-        )
-
-    return (case("non_exceptional", 2_000), case("wrong_limit", 2_500))
-
-
 def _learned_rule_intermediate_cases() -> tuple[RowCase, ...]:
     """The cases of ``learned-rule-intermediate`` (X11 PR J, X11 (j)).
 
@@ -2960,31 +2916,6 @@ def _learned_rule_intermediate_cases() -> tuple[RowCase, ...]:
         )
 
     return (case("T47", "learned_z0", False), case("T48", "known_z0", True))
-
-
-def _learned_rule_optimal_compositions_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-optimal-compositions`` (X11 (f3)): ``T57``.
-
-    Each runs the study's own fit of one setting with the known treatment mechanism on a draw of
-    its law at the primary size, up to the classifier.
-    """
-    module, slug = "_learned_rule_optimal_compositions_law", "learned-rule-optimal-compositions"
-
-    def case(setting: str) -> RowCase:
-        return _observed(
-            f"T57.{setting}",
-            slug,
-            setting,
-            f"{module}.py:512",
-            module,
-            lambda study: study.draw(setting, 2_000, 0),
-            lambda study, frame: study.fit(frame, setting, 0),
-        )
-
-    return tuple(
-        case(setting)
-        for setting in ("weighted", "strata", "known_regimes", "in_sample", "intermediate")
-    )
 
 
 def _learned_regimen_cases() -> tuple[RowCase, ...]:
@@ -4395,9 +4326,7 @@ CASES: tuple[RowCase, ...] = (
     *_learned_rule_stacked_cases(),
     *_learned_rule_in_sample_cases(),
     *_learned_rule_contrast_cases(),
-    *_learned_rule_optimal_value_cases(),
     *_learned_rule_intermediate_cases(),
-    *_learned_rule_optimal_compositions_cases(),
     *_learned_rule_contrast_comparators_cases(),
     *_learned_regimen_cases(),
     *_eliminated_cases(),
