@@ -24,9 +24,17 @@ import pytest
 from scipy.stats import norm
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
+from sklearn.kernel_approximation import Nystroem
+from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge, SGDClassifier
+from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import PolynomialFeatures, SplineTransformer, StandardScaler
+from sklearn.preprocessing import (
+    FunctionTransformer,
+    MinMaxScaler,
+    PolynomialFeatures,
+    SplineTransformer,
+    StandardScaler,
+)
 from sklearn.tree import DecisionTreeRegressor
 
 from cleverly import _design_width, _support, _support_rows
@@ -1296,6 +1304,31 @@ def _products(learner: Any) -> Any:
         ),
         (LogisticRegression(), DeclaredLogistic(), 10.0),
         (LogisticRegression(), BrokenDeclaration(), float("inf")),
+        # A declared family with no declared width is a lower bound, and no count.
+        (LogisticRegression(), UndeclaredLogistic(), float("inf")),
+        # A scaler keeps the columns. A transform with no known width hides them.
+        (
+            LogisticRegression(),
+            make_pipeline(MinMaxScaler(), PolynomialFeatures(2), LogisticRegression()),
+            14.0,
+        ),
+        (
+            LogisticRegression(),
+            make_pipeline(FunctionTransformer(), LogisticRegression()),
+            float("inf"),
+        ),
+        (LogisticRegression(), make_pipeline(Nystroem(), LogisticRegression()), float("inf")),
+        (LogisticRegression(), make_pipeline(Nystroem(), RandomForestClassifier()), 4.0),
+        # A linear model is found inside a library, a wrapper and a class with no count of its own.
+        (
+            LogisticRegression(),
+            make_pipeline(
+                PolynomialFeatures(2), SuperLearner([RandomForestClassifier(), GLM()], n_folds=2)
+            ),
+            14.0,
+        ),
+        (LogisticRegression(), GridSearchCV(_products(LogisticRegression()), {}), 14.0),
+        (LogisticRegression(), _products(SGDClassifier()), 14.0),
     ],
     ids=str,
 )
@@ -1305,6 +1338,16 @@ def test_the_columns_that_a_cross_fitted_fit_builds(
     data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
     estimator = SimpleNamespace(outcome_learner=outcome, treatment_learner=treatment)
     assert fitted_columns(estimator, data) == count
+
+
+def test_a_regression_per_arm_reads_no_treatment_column() -> None:
+    data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
+    estimator = SimpleNamespace(
+        outcome_learner=_products(LogisticRegression()),
+        treatment_learner=LogisticRegression(),
+        outcome_by_arm=True,
+    )
+    assert fitted_columns(estimator, data) == 14.0
 
 
 def test_a_declared_mechanism_fits_no_columns() -> None:

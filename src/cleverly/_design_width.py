@@ -472,9 +472,9 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
     Returns
     -------
     float or None
-        ``None`` where no learner has columns to count, such as a tree. Of a Super Learner that
-        mixes both kinds, the widest candidate with columns. Infinite where a linear learner's
-        columns could not be read.
+        ``None`` where no learner holds a linear model, such as a tree. Of a Super Learner that
+        mixes both kinds, the widest linear candidate. Infinite where the columns of a linear
+        model cannot be read, such as those behind a transform of the user's own.
     """
     columns, treatment = _input_columns(
         data, by_arm=bool(getattr(estimator, "outcome_by_arm", False))
@@ -494,30 +494,84 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
 def _countable(
     learner: Any, columns: int, treatment: int, *, indicators: bool = False
 ) -> float | None:
-    """The columns beside the treatment's that ``learner`` fits, or ``None`` without a count."""
-    from ._support import donsker
+    """The most columns beside the treatment's that a linear model inside ``learner`` fits.
+
+    ``None`` without such a model. Infinite where one is there and its columns cannot be read.
+    """
+    from sklearn.pipeline import make_pipeline
+
+    counts: list[float] = []
+    for transforms, last in _linear_models(learner):
+        if any(step is None for step in transforms):
+            counts.append(math.inf)
+            continue
+        try:
+            design = design_columns(
+                make_pipeline(*transforms, last), columns, treatment, indicators=indicators
+            )
+        except Exception:
+            # A width that cannot be read is past every cap, as in :func:`design_width`.
+            counts.append(math.inf)
+            continue
+        counts.append(math.inf if design.lower_bound else float(max(0, design.total - treatment)))
+    return max(counts, default=None)
+
+
+def _linear_models(learner: Any) -> Iterable[tuple[tuple[Any, ...], Any]]:
+    """Each linear model inside ``learner``, after the transforms in front of it.
+
+    It looks inside pipelines, libraries and the wrappers of scikit-learn that hold a learner in
+    ``estimator`` or ``estimators``. A transform that keeps the number of columns is given as a
+    ``StandardScaler``, and one that :func:`design_columns` cannot count as ``None``.
+    """
+    from sklearn.linear_model import LinearRegression
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import (
+        MaxAbsScaler,
+        MinMaxScaler,
+        PowerTransformer,
+        QuantileTransformer,
+        RobustScaler,
+        StandardScaler,
+    )
+
+    from ._support import _donsker_basis, donsker
     from .learners import SuperLearner
 
-    if isinstance(learner, tuple) or type(learner) is SuperLearner:
-        library = learner if isinstance(learner, tuple) else learner.library or ()
-        counts = [
-            _countable(
-                item[1] if isinstance(item, tuple) and len(item) == 2 else item,
-                columns,
-                treatment,
-                indicators=indicators,
-            )
-            for item in library
-        ]
-        return max((count for count in counts if count is not None), default=None)
-    if learner is None or not donsker(learner):
-        return None
-    try:
-        total = design_columns(learner, columns, treatment, indicators=indicators).total
-    except Exception:
-        # A width that cannot be read is past every cap, as in :func:`design_width`.
-        return math.inf
-    return float(max(0, total - treatment))
+    if learner is None:
+        return
+    if isinstance(learner, (tuple, list)):
+        for item in learner:
+            named = isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], str)
+            yield from _linear_models(item[1] if named else item)
+        return
+    cls = type(learner)
+    if cls is SuperLearner:
+        yield from _linear_models(list(learner.library or ()))
+        return
+    if cls is Pipeline:
+        scalers = (MaxAbsScaler, MinMaxScaler, PowerTransformer, QuantileTransformer, RobustScaler)
+        counted = _donsker_basis()
+        *steps, (_, last) = learner.steps
+        front: list[Any] = []
+        for _, step in steps:
+            if type(step) in scalers:
+                front.append(StandardScaler())
+            elif step is not None and step != "passthrough":
+                front.append(step if type(step) in counted else None)
+        for transforms, model in _linear_models(last):
+            yield (*front, *transforms), model
+        return
+    if donsker(learner):
+        yield (), learner
+    elif cls.__module__.startswith("sklearn.linear_model"):
+        # Another linear model, such as one fitted by stochastic gradients, fits its input columns.
+        yield (), LinearRegression()
+    else:
+        for name in ("estimator", "estimators"):
+            held = getattr(learner, name, None)
+            if held is not None and not isinstance(held, str):
+                yield from _linear_models(held)
 
 
 def _fitted(

@@ -2097,8 +2097,9 @@ $n \ge 2{,}000$ the cap of 0.05 implies $p/n \le 0.005$.
 The same cap holds the columns that a model builds, because the bias follows them. With $d$ the most
 covariate columns of a linear or logistic nuisance model, products and spline columns included,
 $d^2/n$ may not exceed the cap either. So a model with all products of 10 covariates is outside these
-rows. A learner with no columns to count, such as a tree, answers to $p^2/n$ alone, under the rate
-condition of the bound.
+rows below about 112,000 rows. So is a linear model whose columns `cleverly` cannot count, such as
+one behind a `FunctionTransformer` or a kernel approximation. A learner that is not linear, such as
+a tree, answers to $p^2/n$ alone, under the rate condition of the bound.
 
 The event floor is the smallest count of events, or of non-events, in either arm.
 At zero strength the limits are the estimate's own interval, so a limit whose estimate is not

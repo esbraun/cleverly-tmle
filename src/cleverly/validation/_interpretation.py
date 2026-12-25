@@ -227,9 +227,9 @@ class FitConfiguration:
         Adjustment columns divided by ``n``.
     fitted_columns : float or None
         The most covariate columns that the outcome or treatment model builds, such as the
-        products of a polynomial basis (:func:`cleverly._design_width.fitted_columns`). ``None``
-        where no learner has columns to count, and on a fit other than a point treatment with
-        arms. A record of the fit until a row caps it.
+        products of a polynomial basis (:func:`cleverly._design_width.fitted_columns`). Infinite
+        where they cannot be read. ``None`` where no learner holds a linear model, and on a fit
+        other than a point treatment with arms. A record of the fit until a row caps it.
     min_event_count : int or None
         The smallest count of events, or of non-events, in any arm. ``None`` for a
         continuous outcome.
@@ -3545,15 +3545,16 @@ def _plain_rows() -> tuple[VerdictEvidence, ...]:
                     "the pointwise theory and was not measured; another level or a stronger "
                     "confounder is not covered. "
                     + (
-                        "A learner with no columns to count, such as a tree, is covered under the "
-                        "rate condition, which no cell measured"
+                        "A penalized model within the column cap, and a learner that is not "
+                        "linear, such as a tree, are covered under the rate condition, which no "
+                        "cell measured"
                         if crossed
                         else "Another learner in the Donsker classes is covered under the rate "
                         "condition, which no cell measured"
                     )
                     + ". A linear or logistic model with more columns than its rows allow, such as "
-                    "one with many product terms or spline columns, is not covered; nor is "
-                    "another law."
+                    "one with many product terms or spline columns, is not covered, and one "
+                    "whose columns cannot be counted is not either; nor is another law."
                 ),
                 studies=(
                     StudyCells(
@@ -4967,7 +4968,11 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
     if scope.columns_squared_per_row_max is not None and exceeds_studied(
         _columns_squared_per_row(fit), scope.columns_squared_per_row_max
     ):
-        found.append("a model with more columns for this number of rows than studied")
+        found.append(
+            "a linear model whose columns for this number of rows cleverly cannot count"
+            if fit.fitted_columns == float("inf")
+            else "a model with more columns for this number of rows than studied"
+        )
     if scope.min_event_count_min is not None and (
         fit.min_event_count is None or fit.min_event_count < scope.min_event_count_min
     ):

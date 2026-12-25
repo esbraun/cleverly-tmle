@@ -322,6 +322,7 @@ def _scopes() -> list[CalibrationScope]:
         {"ratio_route": "density"},
         {"covariates_per_row": 0.9},
         {"fitted_columns": 900.0},
+        {"fitted_columns": float("inf")},
         # A fit with no variance rule is not named on that axis, so one case sets a rule.
         {"variance": "influence_curve", "causes": 1, "event_share": 0.1},
         # The axes of the learned-rule ovb_limit rows (X11 (n2)).

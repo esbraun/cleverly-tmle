@@ -922,8 +922,8 @@ from the committed results and checked at the precision printed.
 | Two or three strengths | A strength between them, or below the first, rests on the pointwise theory. A stronger confounder is outside every row |
 | The coverage band is 0.92 to 0.98 | A licensed 95% limit may cover as little as the result above says |
 | $p^2/n$ at most 0.05 and $n$ at least 2,000 | A cross-fitted fit with more covariates for its rows has a larger bias toward the estimate, and reads descriptive |
-| Main-terms nuisances, and splines of 3 covariates | The rows also cap the columns that a linear or logistic model builds, at $d^2/n$ of 0.05. A fit past it, such as one with all products of 10 covariates, reads descriptive. So do the adaptive cells, whose splines build 18 columns |
-| No learner without columns | A tree or a forest answers to the covariate cap alone, under the rate condition. No cell ran one |
+| Main-terms nuisances, and splines of 3 covariates | The rows also cap the columns that a linear or logistic model builds, at $d^2/n$ of 0.05. A fit past it, such as one with all products of 10 covariates at $n = 2{,}000$, reads descriptive. So do the adaptive cells, whose splines build 18 columns |
+| No learner that is not linear | A tree or a forest answers to the covariate cap alone, under the rate condition. No cell ran one |
 | No two-valued outcome declared continuous | Such a fit reads the continuous row, which has no event floor |
 | No in-sample fit of a continuous outcome | The estimate's own interval is `experimental` there, so its limits read descriptive |
 | Two laws | The rows do not check the law of the data |
