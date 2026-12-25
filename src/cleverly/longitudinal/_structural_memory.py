@@ -190,7 +190,7 @@ def root_bytes(counts: StructuralCounts) -> float:
     """
     c = counts
     if not c.clusters:
-        return float(min(BLOCK_BYTES, c.n * row_bytes(c.n_times, c.pairs)))
+        return float(min(BLOCK_BYTES, c.n * row_bytes(c.n_times, c.pairs, c.blips)))
     every = c.clusters * cluster_bytes(0, c.blips, c.n_times) + c.n * (
         cluster_bytes(1, c.blips, c.n_times) - cluster_bytes(0, c.blips, c.n_times)
     )
@@ -198,17 +198,18 @@ def root_bytes(counts: StructuralCounts) -> float:
     return float(min(max(BLOCK_BYTES, largest), every))
 
 
-def _kept_columns(counts: StructuralCounts) -> int:
+def _kept_columns(counts: StructuralCounts) -> float:
     """The ``n``-vectors one draw's record keeps.
 
     The first-order and the corrected curve of each coefficient and of each contrast, the
     corrected curves of the reference mean and of each level, and the class probabilities. A
-    clustered draw also keeps what sizes its Student t references: the residual design, the node
-    residuals, the weights, the cluster codes and the own term of the reference mean and of each
-    level.
+    draw also keeps what sizes the reference of each estimate: the residual design, the node
+    residuals, the weights, the own term of the reference mean and of each level, the outcome
+    codes (four bytes a row), one flag a node (one byte a row) and, on a clustered fit, the
+    cluster codes.
     """
     c = counts
-    reference = c.blips + c.n_times + c.regimens + 3 if c.clusters else 0
+    reference = c.blips + c.n_times * 1.125 + c.regimens + 2.5 + (1 if c.clusters else 0)
     return 2 * c.blips + c.codings + 3 * c.regimens + 1 + reference
 
 

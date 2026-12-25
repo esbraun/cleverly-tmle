@@ -415,7 +415,9 @@ def estimate_df(rw: ReplicateWeights, curve: FloatArray | None = None) -> float:
     float
         The df; an integer value for every type but the bootstrap.
     """
-    rows = None if curve is None else np.asarray(curve, dtype=float).reshape(-1) != 0.0
+    from .cluster import carrying_rows
+
+    rows = None if curve is None else carrying_rows(curve)
     df = replicate_df(rw, rows)
     if rw.type == "bootstrap" and df > 0:
         return float(1.0 / (1.0 / df + 1.0 / (rw.n_replicates - 1)))
@@ -773,12 +775,12 @@ def concentrated_psus(
     bool
         Whether the estimate takes ``"concentrated_psu_plugin"``.
     """
-    from .cluster import effective_clusters, unequal_positive_cluster_mass
+    from .cluster import carrying_rows, effective_clusters, unequal_positive_cluster_mass
 
     values = np.asarray(curve, dtype=float).reshape(-1)
     groups = np.asarray(rw.groups).reshape(-1)
     w = np.ones(values.size) if weights is None else np.asarray(weights, dtype=float).reshape(-1)
-    rows = (values != 0.0) & (w > 0.0)
+    rows = carrying_rows(values) & (w > 0.0)
     if not rows.any():
         return False
     if unequal_positive_cluster_mass(groups[rows], w[rows], w[rows]) is None:

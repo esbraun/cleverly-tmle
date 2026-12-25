@@ -60,6 +60,8 @@ __all__ = [
     "absent_cluster_share",
     "arms_vary_by_cluster",
     "band_scores",
+    "carrying_rows",
+    "cleared_sum",
     "cluster_inference_status",
     "cluster_reads",
     "cluster_reference_df",
@@ -123,6 +125,67 @@ def _contiguous_codes(codes: IntArray) -> int | None:
         return None
     counts = np.bincount(codes, minlength=high + 1)
     return high + 1 if bool(counts.all()) else None
+
+
+#: The size, relative to the largest term of a curve, at or below which a term is rounding noise.
+#: A real contribution this small cannot move a variance in double precision.
+CARRYING_RTOL: Final[float] = 1e-12
+
+
+def carrying_rows(curve: FloatArray) -> BoolArray:
+    """The rows whose influence-curve term is not 0 beyond rounding.
+
+    A curve that is 0 by algebra on part of the rows can hold about 1e-16 of its largest term
+    there instead. Every count of the rows an estimate reads uses this rule, so that a count does
+    not depend on the order of the rows. The rule is relative, so units do not matter.
+
+    Parameters
+    ----------
+    curve : ndarray
+        ``(n,)`` influence curve.
+
+    Returns
+    -------
+    ndarray of bool
+        ``(n,)`` mask: ``True`` where the term is above 1e-12 of the largest one. An all-zero
+        curve counts no row.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.inference.cluster import carrying_rows
+    >>> carrying_rows(np.array([2.0, -1.0, 1e-17, 0.0])).tolist()
+    [True, True, False, False]
+    """
+    size = np.abs(np.asarray(curve, dtype=float).reshape(-1))
+    top = float(size.max(initial=0.0))
+    if not np.isfinite(top):
+        return np.asarray(size != 0.0, dtype=bool)
+    return np.asarray(size > CARRYING_RTOL * top, dtype=bool)
+
+
+#: The size of a sum, relative to the summed sizes of its terms, at or below which the terms
+#: cancel.  The rounding error of a curve grows with the conditioning of the features: a calendar
+#: year beside an intercept leaves up to 1e-10 where the curve is 0 by algebra.
+CANCELLED_RTOL: Final[float] = 1e-9
+
+
+def cleared_sum(total: FloatArray, size: FloatArray) -> FloatArray:
+    """``total`` with an exact 0 where its terms cancel.
+
+    Parameters
+    ----------
+    total : ndarray
+        A sum of terms, entry by entry.
+    size : ndarray
+        The sum of the absolute values of the same terms.
+
+    Returns
+    -------
+    ndarray
+        ``total``, and 0 where it is at most 1e-9 of ``size``.
+    """
+    return np.asarray(np.where(np.abs(total) <= CANCELLED_RTOL * size, 0.0, total), dtype=float)
 
 
 def cluster_sums(influence_curve: FloatArray, cluster: IntArray) -> FloatArray:
@@ -230,7 +293,7 @@ def _read_clusters(
     if centring is None or bool(np.all(shares > 0.0)):
         return sums, shares, None
     mass = cluster_sums(np.asarray(centring, dtype=float).reshape(-1), cluster)
-    nonzero = cluster_sums(np.asarray(influence_curve != 0.0, dtype=float), cluster)
+    nonzero = cluster_sums(np.asarray(carrying_rows(influence_curve), dtype=float), cluster)
     read = np.asarray((mass > 0.0) | (nonzero > 0.0), dtype=bool)
     if read.all():
         return sums, shares, None
@@ -925,7 +988,7 @@ def cluster_reads(
     curve = np.asarray(influence_curve, dtype=float).reshape(-1)
     mass = np.ones(curve.size) if centring is None else np.asarray(centring, dtype=float)
     totals = cluster_sums(mass.reshape(-1), cluster)
-    held = cluster_sums(np.asarray(curve != 0.0, dtype=float), cluster)
+    held = cluster_sums(np.asarray(carrying_rows(curve), dtype=float), cluster)
     block = np.zeros(totals.size, dtype=np.int64) if folds is None else folds
     empty = np.bincount(block, weights=totals)[block] <= 0.0
     whole = float(totals.sum())

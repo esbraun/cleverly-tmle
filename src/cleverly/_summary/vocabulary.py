@@ -164,6 +164,11 @@ SPARSE_ROWS: Final = (
     "for the leverage of those rows and marks it experimental: no validation study supports the "
     "widened interval there."
 )
+CONSTANT_OUTCOME: Final = (
+    "A small part of the variance of this estimate, 1% to 10%, comes from groups of rows whose "
+    "outcome never varies, such as groups with no event. The data cannot show the variance there, "
+    "so the interval can be slightly too short, and cleverly marks it experimental."
+)
 SPARSE_ARM_PROJECTION: Final = (
     "The inverse-propensity weights behind this coefficient sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster. Its standard error carries the leverage "

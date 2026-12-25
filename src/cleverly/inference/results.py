@@ -8,10 +8,11 @@ method-specific reporting and diagnostics separate.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from itertools import chain
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar
 
 import numpy as np
 
@@ -55,6 +56,7 @@ from .cluster import (
     FOLD_PARTITION_REFUSAL,
     ClusterTerms,
     FoldPartition,
+    cleared_sum,
     cluster_terms,
     fold_cluster_terms,
     fold_evaluated_covariance,
@@ -899,12 +901,23 @@ def _input_terms(
     return [_estimate_terms(item, cluster) for item in inputs], None
 
 
-#: ``(slopes, curve) -> (status, df)``: the reference of a derived estimate read from its own
-#: gradient in the reported inputs and its own curve, not from its inputs' references.  A status
-#: withholds the interval; ``None`` keeps the status of the inputs.
-DerivedReference = Callable[
-    [Sequence[float], FloatArray], tuple[InferenceStatus | None, float | None]
-]
+class DerivedStamp(NamedTuple):
+    """What the rows or clusters that decide a derived estimate give it.
+
+    ``withheld`` is the status that withholds its interval, or ``None``. ``reference_df`` and
+    ``deciding_df`` are its fields of those names. ``note`` says why it takes the
+    :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` label, or is ``None``.
+    """
+
+    withheld: InferenceStatus | None = None
+    reference_df: float | None = None
+    deciding_df: float | None = None
+    note: str | None = None
+
+
+#: ``(slopes, curve) -> DerivedStamp``: the reference of a derived estimate read from its own
+#: gradient in the reported inputs and its own curve, not from its inputs' references.
+DerivedReference = Callable[[Sequence[float], FloatArray], DerivedStamp]
 
 
 def _decided(
@@ -933,18 +946,19 @@ def _decided(
 
 
 def _status_before_deciding(
-    estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str]
+    estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str], own: bool = False
 ) -> InferenceStatus:
     """The status of a function of ``chosen``, before the units that decide it are counted.
 
     A projection coefficient that too few units decide is withheld, but a combination of it can
     rest on many: two levels coded against a thin reference level have a dense difference.  So
     that status is read again for the combination (:func:`derived_deciding`), and here each
-    withheld input gives the status it had before.
+    withheld input gives the status it had before.  ``own`` says that the caller reads the units
+    from a record of its own (:data:`DerivedReference`), so the inputs need carry none.
     """
     status = inference_status(estimates, chosen)
     inputs = [estimates[key] for key in chosen]
-    if status != FEW_DECIDING_UNITS_STATUS or not all(item.deciding for item in inputs):
+    if status != FEW_DECIDING_UNITS_STATUS or not (own or all(item.deciding for item in inputs)):
         return status
     return precedent_status(item.design_status or item.inference for item in inputs)
 
@@ -1023,7 +1037,11 @@ def smooth_contrast(
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
     rule = covariance_rule(estimates, chosen, cluster=cluster)
-    status, floors = derived_floor(estimates, chosen, _status_before_deciding(estimates, chosen))
+    status, floors = derived_floor(
+        estimates,
+        chosen,
+        _status_before_deciding(estimates, chosen, own=reference_of is not None),
+    )
     policy = shared_policy(estimates, chosen) if rule == "policy_weighted" else None
     node = shared_node(estimates, chosen)
     jackknife = shared_jackknife(estimates, chosen)
@@ -1049,6 +1067,11 @@ def smooth_contrast(
         curves,
         gradient=gradient,
     )
+    inputs = [estimates[key] for key in chosen]
+    slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
+    if reference_of is not None and not stacked:
+        # Rows that cancel between the inputs are 0 by algebra, so no count reads their rounding.
+        curve = cleared_sum(curve, np.abs(np.column_stack(curves)) @ np.abs(slopes))
     log_psi: float | None = None
     # The slope of the inference scale in the function's value, which the arms' gradients follow.
     outer = 1.0
@@ -1073,8 +1096,6 @@ def smooth_contrast(
         estimates, chosen, own_target, _shown_interval(status, rule), kind=support_kind
     )
     support = point_contrast_gap(support, parents, custom=True)
-    inputs = [estimates[key] for key in chosen]
-    slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
     status, reference_df, decided, support = _decided(
         inputs, [float(slope) for slope in slopes], status, support
     )
@@ -1089,8 +1110,13 @@ def smooth_contrast(
     if transform is not None:
         offset *= _transform_slope(value, transform)
     if reference_of is not None and supplies_inference(status):
-        withheld, reference_df = reference_of([float(slope) for slope in slopes], curve)
-        status = withheld or status
+        stamp = reference_of([float(slope) for slope in slopes], curve)
+        reference_df, decided = stamp.reference_df, {"deciding_df": stamp.deciding_df}
+        if stamp.withheld is not None:
+            decided["design_status"], status = status, stamp.withheld
+        elif stamp.note is not None:
+            status = precedent_status((status, SPARSE_ARM_STATUS))
+            support = experimental_for(support, stamp.note)
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
@@ -1404,7 +1430,18 @@ def _with_fewest_rows_support(results: Sequence[ParameterEstimate]) -> list[Para
     """
     counted = [result for result in results if result.deciding and result.supplies_inference]
     if not counted:
-        return list(results)
+        # A structural nested mean model reads its rows from the split's record and keeps the
+        # label alone.
+        labelled = [result for result in results if result.inference == SPARSE_ARM_STATUS]
+        if not labelled:
+            return list(results)
+        fewest = min(labelled, key=lambda item: item.deciding_df or math.inf)
+        return [
+            replace(result, support=fewest.support)
+            if result.inference == SPARSE_ARM_STATUS
+            else result
+            for result in results
+        ]
     fewest = min(counted, key=lambda item: min(part.row_count for part in item.deciding))
     return [
         replace(result, support=fewest.support) if result.supplies_inference else result

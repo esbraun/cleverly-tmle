@@ -35,7 +35,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple
 
 import numpy as np
 from scipy import stats
@@ -44,8 +44,14 @@ from .._assessment_cache import AssessmentCache
 from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
+    ATT_ARM_FLOOR,
+    CONSTANT_OUTCOME_REASON,
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
+    FEW_CLUSTER_THRESHOLD,
+    FEW_DECIDING_UNITS_STATUS,
     PARAMETER_STATUSES,
+    SPARSE_ARM_STATUS,
+    SPARSE_ROWS_REASON,
     InferenceStatus,
     precedent_status,
     status_record,
@@ -63,10 +69,11 @@ from .._support import (
     band_support,
     classify_structural_fit,
     combine_support,
+    experimental_for,
     record_fit,
     support_for,
 )
-from .._typing import FloatArray, IntArray, Learner
+from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
@@ -83,17 +90,21 @@ from ..exceptions import (
 from ..inference._projection_leverage import combination_df
 from ..inference.cluster import (
     _centring_shares,
+    cleared_sum,
     cluster_inference_status,
     cluster_sums,
+    deciding_clusters_df,
     influence_covariance,
+    rounded_clusters,
 )
 from ..inference.delta import Transform
 from ..inference.influence import (
     ParameterEstimate,
     Scale,
     _central_draws,
+    bars_default_band,
+    deciding_df_reference,
     family_of,
-    has_t_reference,
     make_estimate,
     median_estimates,
     restamp_cluster_reference,
@@ -118,6 +129,7 @@ from ..inference.multiplier import (
 from ..inference.replicate import baseline_refusal
 from ..inference.results import (
     DerivedReference,
+    DerivedStamp,
     RepeatSpread,
     as_reported,
     check_transform_scale,
@@ -150,6 +162,7 @@ from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
 from ..utils.frames import columns_of
 from ..utils.memory import check_max_memory_bytes
+from ..utils.text import distinct_texts
 from . import _memory_guard, _structural_memory
 from ._blip_features import (
     _coding,
@@ -165,7 +178,14 @@ from ._blip_features import (
     _reads_covariate,
 )
 from ._fit_cache import fit_cache
-from ._structural_leverage import Leverage, corrected_scores, largest_shares
+from ._structural_leverage import (
+    Leverage,
+    corrected_scores,
+    events_behind,
+    largest_shares,
+    node_bases,
+    one_value_rows,
+)
 from .data import HistoryRows, LongitudinalData, Repeated
 from .estimator import (
     LTMLE,
@@ -701,21 +721,26 @@ def _g_estimation(
 
 
 def _jacobian(
-    z_res: Mapping[tuple[int, int], FloatArray], w: FloatArray, offsets: Sequence[int]
+    z_res: Mapping[tuple[int, int], FloatArray],
+    w: FloatArray,
+    offsets: Sequence[int],
+    bases: Sequence[FloatArray] | None = None,
 ) -> FloatArray:
     r"""The Jacobian :math:`G = E_n[-\partial s / \partial \psi]`, block upper triangular.
 
     Block :math:`(t, j)` is :math:`E_n[w \tilde Z_{t,t} \tilde Z_{j,t}^\top]` for
     :math:`j \ge t`: the derivative of the score of node :math:`t` in :math:`\psi_j`.
+    With ``bases`` each residual :math:`\tilde Z_{j,t}` is read in the basis of node :math:`j`.
     """
     n_times = len(offsets) - 1
     n = w.shape[0]
     size = offsets[-1]
     gram = np.zeros((size, size))
     for t in range(1, n_times + 1):
-        own = z_res[(t, t)]
+        own = z_res[(t, t)] if bases is None else z_res[(t, t)] @ bases[t - 1]
         for j in range(t, n_times + 1):
-            block = (own * w[:, None]).T @ z_res[(t, j)] / n
+            later = z_res[(t, j)] if bases is None else z_res[(t, j)] @ bases[j - 1]
+            block = (own * w[:, None]).T @ later / n
             gram[offsets[t - 1] : offsets[t], offsets[j - 1] : offsets[j]] = block
     return gram
 
@@ -732,12 +757,17 @@ def _residuals(stage: _Stage, psi: Sequence[FloatArray]) -> list[FloatArray]:
     return out
 
 
-def _scores(stage: _Stage, residuals: Sequence[FloatArray], w: FloatArray) -> FloatArray:
-    """The per-row scores of all nodes, stacked: ``(n, P)``."""
+def _scores(
+    stage: _Stage,
+    residuals: Sequence[FloatArray],
+    w: FloatArray,
+    bases: Sequence[FloatArray],
+) -> FloatArray:
+    """The per-row scores of all nodes, stacked, in the basis of each node: ``(n, P)``."""
     return np.hstack(
         [
-            w[:, None] * stage.z_res[(t, t)] * residual[:, None]
-            for t, residual in enumerate(residuals, start=1)
+            (w * residual)[:, None] * (stage.z_res[(t, t)] @ basis)
+            for t, (residual, basis) in enumerate(zip(residuals, bases, strict=True), start=1)
         ]
     )
 
@@ -793,7 +823,8 @@ def _reference_curve(
         adjusted = adjusted - block @ psi[t]
     mu0 = float(np.mean(w * adjusted))
     mean_z = np.concatenate([np.mean(w[:, None] * block, axis=0) for block in stage.z])
-    curve = w * (adjusted - mu0) - psi_curve @ mean_z
+    own = w * (adjusted - mu0)
+    curve = cleared_sum(own - psi_curve @ mean_z, np.abs(own) + np.abs(psi_curve) @ np.abs(mean_z))
     return mu0, curve, _Loading(gradient=-mean_z, own=adjusted - mu0)
 
 
@@ -817,10 +848,12 @@ def _leverage(stage: _Stage, weights: FloatArray, cluster: IntArray | None) -> L
     """The design the shares of the Jacobian are read from, with the weights of mean one."""
     w = np.asarray(weights, dtype=float)
     w = w / np.mean(w)
+    bases = node_bases(stage.z_res, w, len(stage.sizes))
     return Leverage(
         z_res=stage.z_res,
         weights=w,
-        gram=_jacobian(stage.z_res, w, stage.offsets),
+        bases=bases,
+        gram=_jacobian(stage.z_res, w, stage.offsets, bases),
         offsets=stage.offsets,
         cluster=cluster,
     )
@@ -839,23 +872,33 @@ def _solve(
     The weights are normalized to mean one inside, so a caller may pass any positive weights.
     ``correct`` adds the leverage correction to the reported curves, by row or by ``cluster``;
     ``centring`` is the mass the clustered variance is centred on (:func:`_centring_factor`).
+
+    The curves are solved in the basis where each node's own design is orthonormal, and an entry
+    whose terms cancel is set to 0 (:func:`~cleverly.inference.cluster.cleared_sum`), so a row
+    that a coefficient does not read has an exact 0 whatever the scales of the features and the order of the rows.
     """
-    w = np.asarray(weights, dtype=float)
-    w = w / np.mean(w)
+    leverage = _leverage(stage, weights, cluster)
+    w = leverage.weights
     psi = _g_estimation(stage.y_res, stage.z_res, w)
     gram = _jacobian(stage.z_res, w, stage.offsets)
     residuals = _residuals(stage, psi)
 
+    back = np.zeros_like(gram)
+    for t, basis in enumerate(leverage.bases, start=1):
+        back[leverage.block(t), leverage.block(t)] = basis
+
     def solved(scores: FloatArray) -> FloatArray:
         # One solve for both curves, so a zero score is a zero of either curve.
-        return np.asarray(np.linalg.solve(gram, scores.T).T, dtype=np.float64)
+        inner = np.linalg.solve(leverage.gram, scores.T).T
+        return cleared_sum(inner @ back.T, np.abs(inner) @ np.abs(back.T))
 
-    psi_curve = solved(_scores(stage, residuals, w))
+    psi_curve = solved(_scores(stage, residuals, w, leverage.bases))
     mu0, mu0_curve, mu0_loading = _reference_curve(stage, psi, w, psi_curve)
     reported_curve, reported_mu0_curve = psi_curve, mu0_curve
     if correct:
-        leverage = Leverage(stage.z_res, w, gram, stage.offsets, cluster)
-        reported_curve = solved(corrected_scores(leverage, residuals))
+        stacked = np.column_stack(residuals)
+        sigma = (w[:, None] * stacked).T @ stacked / w.sum()
+        reported_curve = solved(corrected_scores(leverage, residuals, sigma))
         if cluster is not None:
             reported_curve = reported_curve * _centring_factor(cluster, centring)[:, None]
         reported_mu0_curve = _reference_curve(stage, psi, w, reported_curve)[1]
@@ -894,48 +937,111 @@ def _level_curve(
     inputs: _RegimenInputs,
     psi_curve: FloatArray,
     mu0_curve: FloatArray,
-) -> tuple[float, FloatArray, _Loading]:
+) -> tuple[float, FloatArray, FloatArray, _Loading]:
     r"""The level :math:`L(a) = \mu_0 + \sum_t c(a_t)^\top \Psi_t \bar\phi_t(a)` and its curve.
 
     The curve is the curve of :math:`\mu_0`, plus :math:`w(\phi_t - \bar\phi_t)` times the
     blip :math:`\Psi_t c(a_t)`, plus :math:`g(a)` times the curve of :math:`\psi`, where
     :math:`g_t(a) = \bar\phi_t(a) \otimes c(a_t)`.  ``psi_curve`` and ``mu0_curve`` are either
-    the first-order curves of ``solution`` or its reported ones.  The third value is what the
-    curve reads.
+    the first-order curves of ``solution`` or its reported ones.  The third value sums the
+    absolute values of the curve's terms, which
+    :func:`~cleverly.inference.cluster.cleared_sum` reads, and the fourth is what the curve reads.
     """
     w = solution.weights
     value = solution.mu0
     curve = mu0_curve.copy()
+    size = np.abs(curve)
     own = solution.mu0_loading.own.copy()
     gradient = []
     for t, phi in enumerate(inputs.phi):
         coding = inputs.coding[t]
         mean_phi = np.mean(w[:, None] * phi, axis=0)
         blip = solution.psi[t].reshape(phi.shape[1], coding.shape[0])
-        curve = curve + (w[:, None] * (phi - mean_phi)) @ (blip @ coding)
+        term = (w[:, None] * (phi - mean_phi)) @ (blip @ coding)
+        curve = curve + term
+        size = size + np.abs(term)
         own = own + (phi - mean_phi) @ (blip @ coding)
         gradient.append(np.kron(mean_phi, coding))
         value += float(mean_phi @ blip @ coding)
     slopes = np.concatenate(gradient)
-    curve = curve + psi_curve @ slopes
+    size = size + np.abs(psi_curve) @ np.abs(slopes)
+    curve = cleared_sum(curve + psi_curve @ slopes, size)
     loading = _Loading(gradient=solution.mu0_loading.gradient + slopes, own=own)
-    return value, curve, loading
+    return value, curve, size, loading
+
+
+#: The least events behind an estimate that shows an interval
+#: (:func:`._structural_leverage.events_behind`): half of an average deciding row with another
+#: outcome value.  In the laws measured for X327 the fits whose deciding rows have one value lie
+#: at most at .41, and every other fit at least at .78, except where one heavy row decides.
+_MINIMUM_EVENTS = 0.5
+
+#: The share of an estimate's working variance in cells whose outcome never varies above which
+#: its interval is withheld, and the share above which it is labelled.  A missing share ``s``
+#: shortens the standard error by ``sqrt(1 - s)``, so a nominal 95% interval covers .937 at .10.
+_WITHHELD_SHARE = 0.10
+_LABELLED_SHARE = 0.01
+
+
+class _Decided(NamedTuple):
+    """What decides one linear combination of the estimates of a split.
+
+    ``df`` is one less than its deciding units, ``rows`` its deciding rows, ``events`` the
+    events behind it and ``silent`` its share of variance in cells whose outcome never varies.
+    ``floor`` is the row count below which it is labelled, 0 where the label does not apply.
+    """
+
+    df: float
+    rows: float
+    events: float
+    silent: float
+    floor: float
+
+    @property
+    def withheld(self) -> bool:
+        """Whether the outcomes of the deciding rows cannot show the variance."""
+        return self.events < _MINIMUM_EVENTS or self.silent > _WITHHELD_SHARE
+
+    @property
+    def sparse(self) -> bool:
+        """Whether the row count is under the floor, rounded as the switch to a t is."""
+        if self.floor < FEW_CLUSTER_THRESHOLD:
+            return self.rows < self.floor
+        return 0 <= rounded_clusters(self.rows) < self.floor
+
+
+def _label_note(decided: Sequence[_Decided]) -> str | None:
+    """Why an estimate that shows an interval is experimental, or ``None``.
+
+    One record a split.  The fewest rows and the largest silent share are read.
+    """
+    notes = []
+    sparse = [part for part in decided if part.sparse]
+    if sparse:
+        fewest = min(sparse, key=lambda part: part.rows)
+        held, floor = distinct_texts(fewest.rows, fewest.floor, spec=".0f")
+        notes.append(f"{SPARSE_ROWS_REASON} About {held} rows decide it (floor {floor}).")
+    if max(part.silent for part in decided) > _LABELLED_SHARE:
+        notes.append(CONSTANT_OUTCOME_REASON)
+    return " ".join(notes) or None
 
 
 @dataclass(frozen=True)
 class _ReferenceDesign:
-    r"""What sizes the Student t reference of each estimate of one clustered split (X318).
+    r"""What sizes the reference of each estimate of one split that shows intervals (X318, X327).
 
     With the nuisances held fixed, the first-order curve of an estimate in row :math:`i` is
     :math:`H_i^\top x_i`.  Here :math:`x_i` holds the node residuals and the estimate's own term,
     and :math:`H_i = w_i (\tilde Z_{1,1,i}^\top h_1, \ldots, \tilde Z_{T,T,i}^\top h_T, 1)` with
     :math:`h = G^{-\top} l` for the gradient :math:`l`.  The working model gives every row one
     covariance :math:`\Sigma` of :math:`x_i` and no correlation between rows, so the working
-    variance of cluster :math:`g` is :math:`\sum_{i \in g} H_i^\top \Sigma H_i`.  It sets the
-    degrees of freedom only: the reported variance stays the cluster-robust one.
+    variance of cluster :math:`g`, or of the row on data without clusters, is
+    :math:`\sum_{i \in g} H_i^\top \Sigma H_i`.  It sets the
+    degrees of freedom only: the reported variance stays the one of the corrected curve.
 
-    The outcome enters through the pooled :math:`\Sigma` alone, so no cluster's own residual can
-    move the count.
+    The outcome enters the count through the pooled :math:`\Sigma` alone, so no unit's own
+    residual can move it.  The outcome's values are read apart from it, to find an estimate whose
+    deciding rows show no variation (:meth:`events`, :meth:`silent_share`).
 
     Parameters
     ----------
@@ -945,8 +1051,8 @@ class _ReferenceDesign:
         The ``(n, T)`` fitted node residuals.
     weights : ndarray
         The ``(n,)`` weights of mean one.
-    cluster : ndarray
-        The dense cluster code of each row.
+    cluster : ndarray or None
+        The dense cluster code of each row, or ``None`` where every row is its own unit.
     gram : ndarray
         The ``(P, P)`` Jacobian.
     offsets : tuple of int
@@ -955,16 +1061,27 @@ class _ReferenceDesign:
         The ``(n, K)`` own terms: the reference mean's, then each level's.
     loadings : dict of str to ndarray
         For each estimate its ``P`` gradient entries, then its ``K`` coefficients on ``own``.
+    silent : ndarray of bool
+        The ``(n, T)`` rows that read, at each node, a direction which only rows of their outcome
+        value read (:func:`._structural_leverage.one_value_rows`).
+    outcome : ndarray of int
+        The ``(n,)`` codes of the observed outcome's values.
+    row_floor : float
+        The deciding rows below which an estimate takes the sparse label, and 0 on a fit whose
+        thin intervals are measured: a continuous outcome with equal weights.
     """
 
     design: FloatArray
     residuals: FloatArray
     weights: FloatArray
-    cluster: IntArray
+    cluster: IntArray | None
     gram: FloatArray
     offsets: tuple[int, ...]
     own: FloatArray
     loadings: dict[str, FloatArray]
+    silent: BoolArray
+    outcome: IntArray
+    row_floor: float
 
     def _curve_parts(self, coefficients: Mapping[str, float]) -> tuple[FloatArray, FloatArray]:
         """``H`` and ``x`` of the linear combination ``coefficients`` of the estimates."""
@@ -984,7 +1101,7 @@ class _ReferenceDesign:
         )
 
     def deciding_df(self, coefficients: Mapping[str, float]) -> float:
-        """The degrees of freedom of the clusters that decide a combination of the estimates.
+        """The degrees of freedom of the clusters, or rows, that decide a combination.
 
         Parameters
         ----------
@@ -994,26 +1111,64 @@ class _ReferenceDesign:
         Returns
         -------
         float
-            :func:`~cleverly.inference.cluster.deciding_clusters_df` of the clusters' working
+            :func:`~cleverly.inference.cluster.deciding_clusters_df` of the units' working
             variances.
+        """
+        return self.decided(coefficients).df
+
+    def decided(self, coefficients: Mapping[str, float]) -> _Decided:
+        """The units, the events and the silent share behind a combination of the estimates.
+
+        Parameters
+        ----------
+        coefficients : mapping of str to float
+            The coefficient of each estimate, by name.
+
+        Returns
+        -------
+        _Decided
+            The record.
         """
         h, x = self._curve_parts(coefficients)
         sigma = (self.weights[:, None] * x).T @ x / self.weights.sum()
-        return combination_df(h, sigma, self.cluster)
+
+        def variances(rows: FloatArray) -> FloatArray:
+            return np.asarray(np.maximum(np.sum((rows @ sigma) * rows, axis=1), 0.0), dtype=float)
+
+        shares = variances(h)
+        rows = deciding_clusters_df(shares)
+        total = float(shares.sum())
+        silent = 0.0
+        if total > 0.0 and self.silent.any():
+            times = self.silent.shape[1]
+            seen = h.copy()
+            seen[:, :times][self.silent] = 0.0
+            silent = max(0.0, 1.0 - float(variances(seen).sum()) / total)
+        return _Decided(
+            df=rows if self.cluster is None else combination_df(h, sigma, self.cluster),
+            rows=rows + 1.0,
+            events=events_behind(shares, self.outcome),
+            silent=silent,
+            floor=self.row_floor,
+        )
 
 
 def _reference_design(
     stage: _Stage,
     solution: _Solution,
-    cluster: IntArray,
+    cluster: IntArray | None,
     blips: Mapping[str, int],
     levels: Mapping[str, _Loading],
     contrasts: Mapping[str, tuple[str, str]],
+    features: Sequence[FloatArray],
+    row_floor: float = 0.0,
 ) -> _ReferenceDesign:
-    """The record of one clustered split.
+    """The record of one split that shows intervals.
 
     ``blips`` gives the column of each blip name, ``levels`` the loading of each level name, and
-    ``contrasts`` the level names of each contrast, minuend first.
+    ``contrasts`` the level names of each contrast, minuend first.  ``features`` holds the
+    features of each node.  They join the treatment terms in the design whose cells are read,
+    because an outcome that never varies at the reference level hides variance too.
     """
     size = stage.offsets[-1]
     owns = [solution.mu0_loading.own, *(loading.own for loading in levels.values())]
@@ -1034,12 +1189,101 @@ def _reference_design(
         design=np.hstack([stage.z_res[(t, t)] for t in range(1, len(stage.sizes) + 1)]),
         residuals=np.column_stack(solution.residuals),
         weights=solution.weights,
-        cluster=np.unique(np.asarray(cluster).reshape(-1), return_inverse=True)[1].reshape(-1),
+        cluster=None
+        if cluster is None
+        else np.unique(np.asarray(cluster).reshape(-1), return_inverse=True)[1].reshape(-1),
         gram=solution.gram,
         offsets=tuple(stage.offsets),
         own=np.column_stack(owns),
         loadings=loadings,
+        silent=np.column_stack(
+            [
+                one_value_rows(np.hstack([phi, z]), solution.weights, stage.y)
+                for phi, z in zip(features, stage.z, strict=True)
+            ]
+        ),
+        outcome=np.unique(stage.y, return_inverse=True)[1].reshape(-1).astype(np.int32),
+        row_floor=row_floor,
     )
+
+
+def _is_clustered(data: LongitudinalData) -> bool:
+    """Whether a cluster holds two or more rows; clusters of one row are independent rows."""
+    return data.cluster is not None and data.n_clusters < data.n
+
+
+def _row_floor(data: LongitudinalData, cross_fitted: bool) -> float:
+    """The deciding rows below which an estimate takes the sparse label (X327).
+
+    The pair that a projection coefficient reads, for a binary outcome and for unequal weights.
+    0, no label, for a continuous outcome with equal weights, which the registered studies
+    measure down to six rows.
+    """
+    positive = data.weights[data.weights > 0.0]
+    if family_of(data) != "binomial" and np.allclose(positive, positive[0]):
+        return 0.0
+    return ATT_ARM_FLOOR if cross_fitted else float(FEW_CLUSTER_THRESHOLD)
+
+
+def _sized(
+    estimates: Mapping[str, ParameterEstimate],
+    decided: Mapping[str, _Decided],
+    support_of: Callable[[InferenceStatus], Support],
+    *,
+    clustered: bool,
+) -> dict[str, ParameterEstimate]:
+    """Each estimate withheld where its deciding rows cannot show its variance, else sized.
+
+    A clustered estimate has its degrees of freedom already
+    (:func:`~cleverly.inference.influence.restamp_cluster_reference`).
+    """
+    out = {}
+    for name, estimate in estimates.items():
+        out[name] = estimate
+        if not estimate.supplies_inference:
+            continue
+        own = decided[name]
+        status, df = (None, None) if clustered else deciding_df_reference(own.df)
+        if status is not None or own.withheld:
+            out[name] = replace(
+                estimate,
+                inference=FEW_DECIDING_UNITS_STATUS,
+                design_status=estimate.inference,
+                reference_df=None,
+                deciding_df=None,
+                support=support_of(FEW_DECIDING_UNITS_STATUS),
+            )
+        elif df is not None and estimate.reference_df is not None:
+            out[name] = replace(estimate, reference_df=min(df, estimate.reference_df))
+        elif df is not None:
+            out[name] = replace(estimate, deciding_df=df)
+    return out
+
+
+def _labelled(
+    estimates: Mapping[str, ParameterEstimate], designs: Sequence[_ReferenceDesign | None]
+) -> dict[str, ParameterEstimate]:
+    """The report with the sparse label where few rows, or cells of one outcome value, decide it.
+
+    It is read after the splits are combined, because each split has counts of its own and the
+    splits of one estimate share one support record.
+    """
+    out = dict(estimates)
+    for name, estimate in estimates.items():
+        if not estimate.supplies_inference:
+            continue
+        note = _label_note([d.decided({name: 1.0}) for d in designs if d is not None] or [_DENSE])
+        if note is not None:
+            out[name] = replace(
+                estimate,
+                inference=precedent_status((estimate.inference, SPARSE_ARM_STATUS)),
+                support=experimental_for(estimate.support, note),
+            )
+    return out
+
+
+#: What an estimate of a split with no record reads: nothing withholds or labels it.
+_DENSE = _Decided(df=math.inf, rows=math.inf, events=math.inf, silent=0.0, floor=0.0)
 
 
 def _regimen_inputs(
@@ -1411,8 +1655,9 @@ class StructuralRepeat:
     fitted_learners : FittedLearners or None, default None
         The draw's fitted fold learners under ``keep_learners=True``, else ``None``.
     reference_design : _ReferenceDesign or None, default None
-        On a draw that shows intervals and has a cluster of two or more rows, what sizes the
-        Student t reference of each estimate and of each contrast of them, else ``None``.
+        On a draw that shows intervals, what sizes the reference of each estimate and of each
+        contrast of them, and which of their deciding rows have one outcome value.  ``None`` on
+        a draw that shows none.
     """
 
     folds: Folds
@@ -2134,11 +2379,12 @@ class StructuralNestedMean:
         # One draw passes through both unchanged, so ``repeats=1`` is the one-split fit.
         estimates = median_estimates(with_precedent_status([part.estimates for part in parts]))
         _check_regimens(estimates, targets)
+        estimates = _labelled(estimates, [part.reference_design for part in parts])
         status = precedent_status(statuses)
         _warn_thin_cell(
             diagnostics.limiting_cell,
             estimates,
-            clustered=parts[0].reference_design is not None,
+            clustered=_is_clustered(prepared),
         )
         _warn_statuses(estimates)
         multiplier_seed = self._multiplier_seed(len(parts))
@@ -2291,7 +2537,15 @@ class StructuralNestedMean:
             centring=data.weights if data.is_weighted else None,
         )
         estimates, kinds, pure_curves, design = self._estimates(
-            data, nodes, regimens, reference, stage, solution, status, classification
+            data,
+            nodes,
+            regimens,
+            reference,
+            stage,
+            solution,
+            status,
+            classification,
+            cross_fitted=not folds.is_single,
         )
         diagnostics = StructuralDiagnostics(
             smallest_eigenvalue=tuple(eigenvalues),
@@ -3068,6 +3322,8 @@ class StructuralNestedMean:
         solution: _Solution,
         status: InferenceStatus,
         classification: Classification | None = None,
+        *,
+        cross_fitted: bool = True,
     ) -> tuple[
         dict[str, ParameterEstimate],
         dict[str, str],
@@ -3076,7 +3332,7 @@ class StructuralNestedMean:
     ]:
         """The estimates on the reported curves, their kinds, and the contrasts' pure curves.
 
-        The last value sizes the references of a clustered split that shows intervals.
+        The last value sizes the references of a split that shows intervals.
         """
         df = _reference_df(data, status)
         support = support_for(classification, status, df)
@@ -3124,53 +3380,75 @@ class StructuralNestedMean:
             REFERENCE_NAME, solution.mu0, solution.reported_mu0_curve, "level"
         )
         kinds[REFERENCE_NAME] = "reference"
-        levels: dict[str, tuple[float, FloatArray]] = {}
+        levels: dict[str, tuple[float, FloatArray, FloatArray]] = {}
         loadings: dict[str, _Loading] = {}
         pairs: dict[str, tuple[str, str]] = {}
-        pure_levels: dict[str, FloatArray] = {}
+        pure_levels: dict[str, tuple[FloatArray, FloatArray]] = {}
         for regimen in regimens:
             inputs = _regimen_inputs(data, nodes, regimen.codes)
-            value, curve, loading = _level_curve(
+            value, curve, size, loading = _level_curve(
                 solution, inputs, solution.reported_curve, solution.reported_mu0_curve
             )
-            levels[regimen.label] = (value, curve)
+            levels[regimen.label] = (value, curve, size)
             loadings[f"ey_regimen[{regimen.label}]"] = loading
             pure_levels[regimen.label] = _level_curve(
                 solution, inputs, solution.psi_curve, solution.mu0_curve
-            )[1]
+            )[1:3]
         pure_curves: dict[str, FloatArray] = {}
         for regimen in regimens:
             name = f"ey_regimen[{regimen.label}]"
-            estimates[name] = build(name, *levels[regimen.label], "level")
+            estimates[name] = build(name, *levels[regimen.label][:2], "level")
             kinds[name] = "level"
         if reference is not None:
-            base_value, base_curve = levels[reference.label]
+            base_value, base_curve, base_size = levels[reference.label]
+            pure_base, pure_base_size = pure_levels[reference.label]
             for regimen in regimens:
                 if regimen.label == reference.label:
                     continue
-                value, curve = levels[regimen.label]
+                value, curve, size = levels[regimen.label]
+                pure, pure_size = pure_levels[regimen.label]
                 name = f"ate_regimen[{regimen.label} vs {reference.label}]"
-                estimates[name] = build(name, value - base_value, curve - base_curve, "difference")
+                difference = cleared_sum(curve - base_curve, size + base_size)
+                estimates[name] = build(name, value - base_value, difference, "difference")
                 kinds[name] = "contrast"
                 pairs[name] = (f"ey_regimen[{regimen.label}]", f"ey_regimen[{reference.label}]")
-                pure_curves[name] = pure_levels[regimen.label] - pure_levels[reference.label]
+                pure_curves[name] = cleared_sum(pure - pure_base, pure_size + pure_base_size)
         clusters = _cluster_reference(data)
         design: _ReferenceDesign | None = None
         # Clusters of one row each are independent rows.  Such a fit keeps the reference of the
         # unclustered fit, which ParameterEstimate reads from the curve.  Both count every row, so
         # a row of weight zero that joins another row's cluster makes the fit a clustered one.
-        if clusters is not None and data.n_clusters < data.n and supplies_inference(status):
-            design = _reference_design(stage, solution, clusters.cluster, columns, loadings, pairs)
-            clusters = replace(
-                clusters,
-                deciding_df={name: design.deciding_df({name: 1.0}) for name in estimates},
+        clustered = _is_clustered(data)
+        decided: dict[str, _Decided] = {}
+        if supplies_inference(status):
+            design = _reference_design(
+                stage,
+                solution,
+                data.cluster if clustered else None,
+                columns,
+                loadings,
+                pairs,
+                [_phi(data, node) for node in nodes],
+                _row_floor(data, cross_fitted),
             )
+            decided = {name: design.decided({name: 1.0}) for name in estimates}
+            if clusters is not None and clustered:
+                clusters = replace(
+                    clusters, deciding_df={name: own.df for name, own in decided.items()}
+                )
         estimates = restamp_cluster_reference(
             estimates,
             clusters,
             lambda own, own_df: support_for(classification, own, own_df),
             minimum=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
         )
+        if design is not None:
+            estimates = _sized(
+                estimates,
+                decided,
+                lambda own: support_for(classification, own),
+                clustered=clustered,
+            )
         return estimates, kinds, pure_curves, design
 
     def _bands(
@@ -3196,7 +3474,11 @@ class StructuralNestedMean:
         if constant_arm_members({name: estimates[name] for name in family}):
             return None
         chosen = {name: estimates[name] for name in family if band_member(estimates[name])}
-        if not self.simultaneous or len(chosen) < 2 or has_t_reference(chosen):
+        if (
+            not self.simultaneous
+            or len(chosen) < 2
+            or bars_default_band(chosen, self.band_reference)
+        ):
             return None
         # A logit band needs every bounded estimate strictly inside its range.
         if out_of_range(chosen, self.band_scale):
@@ -4280,8 +4562,9 @@ def _warn_thin_cell(
     """Name each node's cell with less information than :data:`THIN_CELL_INFORMATION`.
 
     The sentence on the intervals speaks of the affected estimates that show one.  Each carries
-    the leverage correction and, on a clustered fit, a Student t reference sized by the clusters
-    that decide it.  An affected estimate that is withheld is named as withheld.
+    the leverage correction.  Where few units decide it, it reads a Student t sized by those
+    clusters, or rows on data without clusters.  An affected estimate that is withheld is named
+    as withheld.
     """
     clauses = []
     affected: dict[str, None] = {}
@@ -4314,8 +4597,9 @@ def _warn_thin_cell(
             intervals = (
                 "The intervals there carry a small-sample correction"
                 + (
-                    " and read a t distribution sized by the clusters that decide them"
-                    if clustered
+                    f" and read a t distribution sized by the {'clusters' if clustered else 'rows'}"
+                    " that decide them"
+                    if clustered or any(estimates[name].deciding_df is not None for name in read)
                     else ""
                 )
                 + ", but a few rows decide them and the learners see few examples there."
@@ -4824,26 +5108,35 @@ class StructuralNestedMeanResult:
     def _derived_reference(self, index: int, names: Sequence[str]) -> DerivedReference | None:
         """The status and degrees of freedom of a function of ``names`` on one split.
 
-        The smallest degrees of freedom of the inputs is the wrong rule on a clustered fit.  A
-        difference of two levels cancels their dense own terms and keeps the thin noise, so it
-        can rest on fewer clusters than either level.  The derived estimate therefore reads its
-        own gradient and its own curve, as every reported estimate does.  ``None`` keeps the
-        rule of the inputs: a split with no :attr:`StructuralRepeat.reference_design`.
+        The smallest degrees of freedom of the inputs is the wrong rule.  A difference of two
+        levels cancels their dense own terms and keeps the thin noise, so it can rest on fewer
+        units than either level, and a combination of two withheld blips can rest on many.  The
+        derived estimate therefore reads its own gradient and its own curve, as every reported
+        estimate does.  ``None`` keeps the rule of the inputs: a split with no
+        :attr:`StructuralRepeat.reference_design`.
         """
         design = self.repeats[index].reference_design
-        clusters = _cluster_reference(self.data)
-        if design is None or clusters is None:
+        if design is None:
             return None
+        clusters = _cluster_reference(self.data)
+        clustered = _is_clustered(self.data)
 
-        def reference(
-            slopes: Sequence[float], curve: FloatArray
-        ) -> tuple[InferenceStatus | None, float | None]:
+        def reference(slopes: Sequence[float], curve: FloatArray) -> DerivedStamp:
             coefficients: dict[str, float] = {}
             for name, slope in zip(names, slopes, strict=True):
                 coefficients[name] = coefficients.get(name, 0.0) + float(slope)
-            own = replace(clusters, deciding_df={_DERIVED: design.deciding_df(coefficients)})
-            withheld = own.withheld_status(_DERIVED)
-            return withheld, None if withheld else own.reference_df(_DERIVED, curve)
+            decided = design.decided(coefficients)
+            withheld, df = deciding_df_reference(decided.df)
+            if withheld is not None or decided.withheld:
+                return DerivedStamp(withheld=FEW_DECIDING_UNITS_STATUS)
+            note = _label_note([decided])
+            if clusters is None:
+                return DerivedStamp(deciding_df=df, note=note)
+            own = replace(clusters, deciding_df={_DERIVED: decided.df})
+            reference_df = own.reference_df(_DERIVED, curve)
+            if clustered or reference_df is not None:
+                return DerivedStamp(reference_df=reference_df, note=note)
+            return DerivedStamp(deciding_df=df, note=note)
 
         return reference
 

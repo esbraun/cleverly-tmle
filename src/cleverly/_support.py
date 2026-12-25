@@ -47,6 +47,7 @@ from ._design_width import (
 )
 from ._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
+    CONSTANT_OUTCOME_REASON,
     FEW_CLUSTER_THRESHOLD,
     REPLICATE_DF_FLOOR,
     SPARSE_ARM_STATUS,
@@ -4644,11 +4645,12 @@ def uncounted_arm_reasons(supports: Iterable[Support]) -> Mapping[str, str] | No
     -------
     mapping of str to str, or None
         ``shown_reasons`` for :func:`support_for`: the no-count sentence when one of ``supports``
-        states it, then the sentence of few deciding rows, and ``None``, the record's own
+        states it, then the sentence of few deciding rows, then the one of cells whose outcome
+        never varies, and ``None``, the record's own
         sentence, otherwise.
     """
     reasons = [support.reason for support in supports]
-    for text in (ARM_COUNT_UNAVAILABLE_REASON, SPARSE_ROWS_REASON):
+    for text in (ARM_COUNT_UNAVAILABLE_REASON, SPARSE_ROWS_REASON, CONSTANT_OUTCOME_REASON):
         if any(text in reason for reason in reasons):
             return {SPARSE_ARM_STATUS: text}
     return None

@@ -126,6 +126,7 @@ from .cluster import (
     FoldPartition,
     SampledClusters,
     _df_value,
+    carrying_rows,
     cluster_inference_status,
     cluster_reads,
     cluster_reference_df,
@@ -1063,7 +1064,22 @@ def deciding_reference(
         :data:`~cleverly._inference_status.FEW_DECIDING_UNITS_STATUS` below 3 units. The degrees
         of freedom when the count of units rounds below 40, and ``None`` otherwise.
     """
-    own = min((part.deciding_df for part in parts), default=math.inf)
+    return deciding_df_reference(min((part.deciding_df for part in parts), default=math.inf))
+
+
+def deciding_df_reference(own: float) -> tuple[InferenceStatus | None, float | None]:
+    """:func:`deciding_reference` of the smallest degrees of freedom ``own`` of an estimate.
+
+    Parameters
+    ----------
+    own : float
+        One less than the number of units that decide the estimate.
+
+    Returns
+    -------
+    tuple of (str or None, float or None)
+        The withheld status and the degrees of freedom.
+    """
     if own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS:
         return FEW_DECIDING_UNITS_STATUS, None
     if not math.isfinite(own) or rounded_clusters(own + 1.0) >= FEW_CLUSTER_THRESHOLD:
@@ -2651,7 +2667,7 @@ class ParameterEstimate:
         if not (np.isfinite(self.variance) and self.variance > 0.0):
             return None
         curve = np.asarray(self.influence_curve, dtype=float).reshape(-1)
-        rows = curve != 0.0
+        rows = carrying_rows(curve)
         if self.covariance_rule == "second_moment":
             return curve, rows, False
         if self.covariance_rule == "fold_evaluated":

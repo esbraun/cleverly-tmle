@@ -42,6 +42,7 @@ __all__ = [
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
     "CONSTANT_NODE_STATUS",
+    "CONSTANT_OUTCOME_REASON",
     "COUNTED_RULE_ROWS",
     "CROSS_FITTED_LTMLE_DESIGN",
     "DECIDING_ROWS_NOTE",
@@ -1518,7 +1519,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "clusters) decide this estimate, although the fit holds more, or one of them "
                 "alone sets a coefficient that it reads, or no row of one treatment group holds a "
                 "feature that it reads, or every outcome of such a group is the same, as with no "
-                "event. The variance of the estimate cannot be "
+                "event, or nearly all of its variance rests on rows with one outcome value. "
+                "The variance of the estimate cannot be "
                 "read from so few, so no interval is reported. "
                 "Dropping the feature that rests on them, or merging its levels with others, can "
                 "give an estimate that more of the data decide."
@@ -1541,6 +1543,12 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "no outcome shows how far the fitted mean there is from the truth. A coefficient "
                 "of a longitudinal working model that only cells of one outcome value set, such as "
                 "cells with no event, is withheld for the same reason: the residuals there are 0. "
+                "An estimate of a structural nested mean model is withheld in two more cases. "
+                "The first is that the rows whose outcome differs from the most common one "
+                "carry less variance than half of an average deciding row. The deciding rows "
+                "then have one outcome value, or a few heavy rows of one value carry the "
+                "variance. The second is that more than 10% of the working variance lies where "
+                "only rows of one outcome value read a direction of the model. "
                 "The point "
                 "estimate "
                 "stands, and so do the intervals of the fit's other estimates. The plug-in "
@@ -2216,6 +2224,16 @@ SPARSE_ROWS_REASON: Final[str] = (
     "Few rows decide this estimate. Its interval carries the leverage correction of those rows "
     "and reads a t distribution on their number, and no registered study supports it there. F44 "
     "in docs/roadmap.md holds the open question."
+)
+
+#: What the experimental label of :data:`SPARSE_ARM_STATUS` says when a part of the variance of a
+#: structural nested mean estimate comes from cells whose outcome never varies. Such an estimate
+#: can rest on thousands of rows. A reader of ``support.reason`` recognizes the case by this text.
+CONSTANT_OUTCOME_REASON: Final[str] = (
+    "Between 1% and 10% of the variance of this estimate comes from cells of the data whose "
+    "outcome never varies, such as cells with no event. The data cannot show the variance there, "
+    "so the interval can be slightly too short, and no registered study supports it. F44 in "
+    "docs/roadmap.md holds the open question."
 )
 
 #: What the count of a :data:`SPARSE_ARM_STATUS` estimate counts when it is the value of one
