@@ -12,6 +12,11 @@ by factors of 0.998 to 1.018, a paired probe of 4 or 20 draws moves the mean sta
 each property cell by factors of 0.946 to 1.045, and no passing verdict turns red when the
 committed rows are rescaled by them.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 0.0099 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study measures a small-sample rule for the 95% Wald interval of a TMLE estimate in a small
 stratum or a sparse arm. A bounded binary-outcome mean or difference takes the normal interval on
 the range-logit scale, `Transform.range_logit(*bounds)` with `cleverly.inference.wald_ci`. Any

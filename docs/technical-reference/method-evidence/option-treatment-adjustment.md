@@ -7,6 +7,11 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 3.2e-4 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 The study checks the ATE interval for binary outcomes in sample and stacked, and reports
 coverage for the arm means in sample. It uses point `TMLE` with `treatment_covariates=`, the
 low-level form of `PointTreatment(treatment_adjustment=...)`. The treatment mechanism $g$ uses

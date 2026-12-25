@@ -6,6 +6,12 @@ within 1e-13 relative, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the exact [leverage
+correction](../structural-dynamic-effects.md#the-leverage-correction) of clusters with unequal weights
+(X327). A paired probe of 200 committed fits of each cell moves the root-mean-square standard error of a
+gated estimate by at most 4e-4 relative and changes no coverage flag of a gated cell, so the result
+stands. In the reported cell `weighted` the standard error of the two thin estimates rises by 1.4%.
+
 This study checks the 95% intervals of {class}`~cleverly.longitudinal.StructuralNestedMean` with
 `id=` where a few clusters decide an estimate. A fit can hold 250 clusters while a blip coefficient
 rests on six of them. Each estimate reads a Student $t$ sized by

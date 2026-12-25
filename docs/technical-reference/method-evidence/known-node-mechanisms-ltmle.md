@@ -9,6 +9,11 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 4.3e-4 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study validates longitudinal TMLE on data that declares its treatment and censoring
 factors at each node. The fit reads the declared factors and runs no mechanism learner. With
 every factor known, the remainder of the sequential TMLE is zero. The curve is then
