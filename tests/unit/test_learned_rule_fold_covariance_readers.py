@@ -211,7 +211,11 @@ def _limits(
 
 
 def _shortfalls(low: float, high: float, *, learned: int, draws: int = 20_000) -> np.ndarray:
-    """How far each longer interval falls inside today's, as a share of today's length."""
+    """How far each longer interval falls inside today's, as a share of today's length.
+
+    The curves of the two means have a correlation of 0 to .95, as those of a learned rule and a
+    known regime do: both read the outcomes of the rows that the two treat alike.
+    """
     rng = np.random.default_rng(3)
     short = np.empty(draws)
     for index in range(draws):
@@ -237,8 +241,22 @@ def test_a_difference_of_two_risks_contains_todays_interval_for_common_outcomes(
 
 
 def test_a_rare_outcome_can_shorten_one_side_a_little() -> None:
-    """With a mean near 0 the uneven logit limits can take back a small part of one side."""
+    """With a mean near 0 and a standard error as large, the upper end moves inward."""
     assert _shortfalls(0.002, 0.03, learned=1).max() < 0.006
+    difference = 0.01**2 + 0.12**2 - 2.0 * 0.8 * 0.01 * 0.12
+    today = _limits((0.01, 0.5), (0.01**2, 0.12**2), difference)
+    ours = _limits((0.01, 0.5), (0.011**2, 0.12**2), difference + 0.000021)
+    assert today[1] == pytest.approx(-0.313776, abs=1e-5)
+    assert ours[1] == pytest.approx(-0.315870, abs=1e-5)
+
+
+def test_an_end_can_move_inward_when_the_curves_are_negatively_correlated() -> None:
+    """The containment is no general property of MOVER, not even for common outcomes."""
+    today = _limits((0.12, 0.12), (0.0025, 0.01), 0.0175)
+    ours = _limits((0.12, 0.12), (0.0036, 0.01), 0.0186)
+    assert today[0] == pytest.approx(-0.385020, abs=1e-5)
+    assert ours[0] == pytest.approx(-0.384542, abs=1e-5)
+    assert ours[1] - ours[0] > today[1] - today[0]
 
 
 def test_two_learned_values_keep_finite_limits_when_the_correlation_is_clipped() -> None:
@@ -312,6 +330,24 @@ def test_the_direct_contrast_reads_three_full_variances(arm: float) -> None:
     built = result.contrast(lambda p: p[0] - p[1], [NAME, "ey_known_regime[known]"])
     assert direct.folds.added > 0.0 and direct.interval_scale == "mover"
     assert direct.ci == pytest.approx(built.ci, abs=1e-8)
+
+
+def test_the_direct_contrast_over_splits_reads_the_split_means() -> None:
+    """The two means it stores are averaged over the splits, as the difference is."""
+    result = fit(
+        effect_frame(200, 6),
+        repeats=3,
+        interventions=[Static(1.0, name="all")],
+        **REPORTS["stacked"],
+    )
+    direct = result[DIRECT]
+    contrast = result.contrast(lambda p: p[0] - p[1], [NAME, KNOWN])
+    for part, name in zip(direct.components, (NAME, KNOWN), strict=True):
+        assert part.psi == pytest.approx(result[name].psi, abs=1e-12)
+        assert part.variance == pytest.approx(result[name].variance, rel=1e-12)
+    assert direct.interval_scale == contrast.interval_scale == "mover"
+    np.testing.assert_allclose(direct.ci, contrast.ci, atol=1e-8)
+    assert direct.pvalue == pytest.approx(contrast.pvalue, abs=1e-8)
 
 
 def test_a_stratum_s_direct_contrast_reads_them_too() -> None:

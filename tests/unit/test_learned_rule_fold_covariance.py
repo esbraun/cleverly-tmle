@@ -615,6 +615,24 @@ def test_one_row_that_differs_keeps_the_term(report: str) -> None:
     assert not contrast.folds.dropped
 
 
+@pytest.mark.parametrize("report", REPORTS)
+def test_a_dropped_contrast_plus_its_comparator_is_the_learned_value(report: str) -> None:
+    """The sum reports the value's own variance. The joint matrix holds 0 for the difference."""
+    result = copied(report)
+    total = result.contrast(lambda p: p[0] + p[1], [DIRECT, KNOWN])
+    assert result[DIRECT].folds.dropped and not total.folds.dropped
+    assert total.variance == pytest.approx(result[VALUE].variance, rel=1e-6)
+    assert result.covariance([DIRECT, KNOWN]).sum() == pytest.approx(result[KNOWN].variance)
+
+
+def test_a_value_with_a_zero_curve_keeps_its_term() -> None:
+    folds = np.array([0, 1])
+    value = FoldTransfer((np.array([[0, 0.1], [0.1, 0]]),), (folds,), 0.0)
+    assert not value.dropped and value.variance == pytest.approx(0.02)
+    assert fold_covariance_matrix([value])[0, 0] == pytest.approx(0.02)
+    assert replace(value, reference_variance=0.01).variance == 0.0
+
+
 # ------------------------------------------------------------------- the joint covariance
 
 

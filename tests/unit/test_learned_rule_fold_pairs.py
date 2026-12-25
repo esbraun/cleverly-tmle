@@ -6,13 +6,16 @@ outside the pair, for every way the package learns a rule.
 
 from __future__ import annotations
 
+import tracemalloc
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.tree import DecisionTreeClassifier
 
 from cleverly.bases import Modifiers
 from cleverly.estimators import _nuisance as nuisance_module
@@ -20,6 +23,7 @@ from cleverly.exceptions import DataError
 from cleverly.interventions import LearnedRule
 from cleverly.interventions import _rule_learners as learners_module
 from cleverly.interventions.learned import check_pair_rules, freeze_learned_rule, pair_rules
+from cleverly.learners import SuperLearner
 from tests.unit._learned_rule_support import (
     COVARIATES,
     fit,
@@ -232,7 +236,7 @@ def test_one_split_without_its_pairs_takes_them_from_the_whole_result(
 def test_a_curve_that_cannot_be_fitted_for_a_pair_keeps_the_fit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An EP curve refuses rows without one of its levels, which a pair alone can take away."""
+    """A planted error inside a pair's fit, after its support check."""
     original = learners_module.fit_fold_rule
 
     def rare_level(*args: Any, **settings: Any) -> Any:
@@ -249,7 +253,141 @@ def test_a_curve_that_cannot_be_fitted_for_a_pair_keeps_the_fit(
     assert result.estimates["ey_learned_rule[learned rule]"].folds is None
 
 
-def test_only_a_data_or_capability_error_of_a_pair_is_a_gap(
+def test_a_level_in_two_folds_alone_keeps_the_fit() -> None:
+    """The EP curve itself refuses the pair's rows, whose arms and outcomes are all present."""
+    frame = law_frame(300, 11)
+    plain = fit(frame, n_folds=3, learned_rule=LearnedRule(fold_covariance=False))
+    assignment = np.asarray(plain.repeats[0].nuisance.folds.assignment)
+    frame["W2"] = np.where(assignment == 2, 1.0, frame["W2"])
+    modifiers = Modifiers(["W1", "W2"], domains={"W1": (-1.0, 1.0)}, levels={"W2": (0.0, 1.0)})
+    rule = LearnedRule(loss="ep", modifiers=modifiers)
+    with pytest.warns(UserWarning, match=r"without fold 0 and fold 1: .*size-\d curve of W1, W2"):
+        result = fit(frame, n_folds=3, learned_rule=rule)
+    assert_keeps_its_fit(result, frame, n_folds=3, learned_rule=rule)
+
+
+def assert_keeps_its_fit(result: Any, frame: pd.DataFrame, **settings: Any) -> None:
+    """The fit reports what it reports without the term, under the qualifier."""
+    bare = replace(settings.pop("learned_rule"), fold_covariance=False)
+    today = fit_columns(frame, learned_rule=bare, **settings)
+    ours, plain = (item.estimates["ey_learned_rule[learned rule]"] for item in (result, today))
+    assert ours.folds is None and pair_rules(result.repeats[0].nuisance) is None
+    assert (ours.psi, ours.variance, ours.ci) == (plain.psi, plain.variance, plain.ci)
+    assert "no_fold_covariance" in result.config.support_key.qualifiers
+
+
+def fit_columns(frame: pd.DataFrame, **settings: Any) -> Any:
+    columns: dict[str, Any] = {"outcome": "Y", "treatment": "A", "covariates": COVARIATES}
+    if "c" in frame:
+        columns["id"] = "c"
+    estimator = learned_tmle(**settings)
+    estimator._planned_fits(frame, **columns)
+    return estimator.fit(frame, **columns).single()
+
+
+def _blip() -> LearnedRule:
+    return LearnedRule(loss="blip", learner=LinearRegression())
+
+
+def small_fit(case: str) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """A fit that holds on every fold's rows and fails on the rows outside one pair."""
+    if case == "rows":
+        return law_frame(24, 0), {"n_folds": 3, "learned_rule": _blip()}
+    if case == "clusters":
+        frame = law_frame(300, 1)
+        frame["c"] = np.arange(300) % 3
+        return frame, {"n_folds": 3, "learned_rule": _blip(), "cv_evaluation": False}
+    if case.startswith("arm"):
+        settings: dict[str, Any] = {"n_folds": 4, "learned_rule": _blip()}
+        if case == "arm, tree":
+            # A tree fits one class without an error, so only the support check can see it.
+            settings["treatment_learner"] = DecisionTreeClassifier(max_depth=1, random_state=0)
+        return rare_class_frame(), settings
+    frame = law_frame(300, 3)
+    plain = fit(frame, learned_rule=LearnedRule(fold_covariance=False))
+    assignment = np.asarray(plain.repeats[0].nuisance.folds.assignment)
+    # Folds 0 and 1 hold two cases each and fold 2 one: every fold keeps three, one pair one.
+    cases = [
+        row
+        for fold, k in ((0, 2), (1, 2), (2, 1))
+        for row in np.flatnonzero(assignment == fold)[:k]
+    ]
+    frame["Y"] = 0.0
+    frame.loc[cases, "Y"] = 1.0
+    library = [LogisticRegression(), LogisticRegression(C=0.01)]
+    return frame, {
+        "learned_rule": LearnedRule(),
+        "outcome_learner": SuperLearner(library, task="classification"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("case", "message"),
+    [
+        ("rows", "need at least 10"),
+        ("clusters", "at least 2 clusters"),
+        ("arm", "treatment arm 1"),
+        ("arm, tree", "treatment arm 1"),
+        ("cases, super learner", "rarer class has only 1"),
+    ],
+)
+def test_a_pair_too_small_for_its_learner_keeps_the_fit(case: str, message: str) -> None:
+    """The preview counts such a fit, and the fit reports today's interval with a warning."""
+    frame, settings = small_fit(case)
+    with pytest.warns(UserWarning, match=rf"covariance between folds: .*{message}"):
+        result = fit_columns(frame, **settings)
+    assert_keeps_its_fit(result, frame, **settings)
+
+
+def test_a_rule_that_cannot_predict_for_a_pair_keeps_the_fit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = learners_module.fit_fold_rule
+
+    class Silent:
+        def treat(self, covariates: Any) -> Any:
+            raise DataError("no prediction here")
+
+    def planted(*args: Any, **settings: Any) -> Any:
+        return original(*args, **settings) if settings.get("fold") is not None else Silent()
+
+    monkeypatch.setattr(learners_module, "fit_fold_rule", planted)
+    with pytest.warns(UserWarning, match="no prediction here"):
+        result = fit(law_frame(300, 11), n_folds=3, learned_rule=_blip())
+    assert pair_rules(result.repeats[0].nuisance) is None
+
+
+def test_the_training_rows_of_one_pair_are_held_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With 20 folds every pair's rows at once take 27 MB here, and one pair's 0.14 MB."""
+
+    class Stop(Exception):
+        pass
+
+    def stop(*args: Any, **settings: Any) -> Any:
+        raise Stop
+
+    result = fit(law_frame(20_000, 1), n_folds=20, learned_rule=LearnedRule(fold_covariance=False))
+    monkeypatch.setattr(learners_module, "fit_fold_rule", stop)
+    tracemalloc.start()
+    try:
+        with pytest.raises(Stop):
+            learners_module.rule_learner_pairs(
+                result.data,
+                result.repeats[0].nuisance.folds,
+                loss="blip",
+                learner=LinearRegression(),
+                fit_inner=stop,
+                scaler=result.repeats[0].nuisance.scaler,
+                g_bounds=(0.01, 0.99),
+                seed=0,
+            )
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 12e6
+
+
+def test_only_a_value_error_of_a_pair_is_a_gap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def broken(*args: Any, **settings: Any) -> Any:

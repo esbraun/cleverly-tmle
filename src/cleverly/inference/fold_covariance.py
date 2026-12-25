@@ -66,6 +66,7 @@ class FoldTransfer:
     reference_variance : float, default=0.0
         The curve variances of the estimates that this one is a contrast of, each times its
         squared slope. It is the scale on which :attr:`dropped` reads a curve variance as 0.
+        It is 0 on a learned value alone, which has no comparator to equal.
 
     Attributes
     ----------
@@ -92,7 +93,9 @@ class FoldTransfer:
         The learned rule and the comparator then give every row one arm, the estimated
         difference is 0, and the interval stays the curve's.
         """
-        return self.influence_variance <= ZERO_CURVE_RATIO * self.reference_variance
+        return self.reference_variance > 0.0 and (
+            self.influence_variance <= ZERO_CURVE_RATIO * self.reference_variance
+        )
 
     @property
     def added(self) -> float:
@@ -340,7 +343,10 @@ def fold_covariance_matrix(records: Sequence[FoldTransfer | None]) -> FloatArray
     Entry ``[k, l]`` is :math:`\sum_{u \ne v} T^k_{vu} T^l_{uv}` of the stored matrices, averaged
     over the splits. Eigenvalues below 0 are then set to 0, so the joint covariance matrix that
     adds it stays a covariance matrix. For one estimate that is :attr:`FoldTransfer.added`. For
-    several, a variance read from the matrix is never below the one a contrast reports.
+    several, a variance read from the matrix is never below the one a contrast reports, unless
+    one of them is a :attr:`~FoldTransfer.dropped` difference, for which the matrix holds 0. The
+    sum of that difference and its comparator is the learned value again, and a contrast of the
+    two reports that value's own variance.
 
     Parameters
     ----------

@@ -796,7 +796,8 @@ def rule_learner_pairs(
 ) -> np.ndarray:
     """Return the rule learned without each pair of outer folds, at the rows of the two folds.
 
-    Every pair's inner support is checked before the first learner.
+    Every pair's support and inner support are checked before the first learner. The training
+    rows of one pair are held at a time.
 
     Parameters
     ----------
@@ -834,24 +835,24 @@ def rule_learner_pairs(
     PairFitError
         If the rule of a pair cannot be fitted.
     """
-    from ..estimators._nuisance import pair_errors
+    from ..estimators._nuisance import check_pair_support, pair_errors
     from ..exceptions import DataError
     from ..learners.crossfit import random_partition
 
     assignment = np.asarray(folds.assignment, dtype=int)
     pairs = [(u, v) for u in range(folds.n_folds) for v in range(u + 1, folds.n_folds)]
-    trains = {pair: np.flatnonzero(~np.isin(assignment, pair)) for pair in pairs}
+    check_pair_support(data, folds)
     with warnings.catch_warnings():
         # The fit of each pair repeats the partition and its warnings.
         warnings.simplefilter("ignore")
         for u, v in pairs:
-            inner = data.subset(trains[u, v])
-            split = random_partition(
-                inner.n, INNER_FOLDS, cluster=inner.cluster, seed=pair_seed(seed, u, v)
-            )
-            refusal = inner_support_refusal(inner, split, loss=loss, fold=None)
-            if refusal is not None:
-                with pair_errors(u, (v,)):
+            with pair_errors(u, (v,)):
+                inner = data.subset(np.flatnonzero((assignment != u) & (assignment != v)))
+                split = random_partition(
+                    inner.n, INNER_FOLDS, cluster=inner.cluster, seed=pair_seed(seed, u, v)
+                )
+                refusal = inner_support_refusal(inner, split, loss=loss, fold=None)
+                if refusal is not None:
                     raise DataError(refusal)
     covariates = np.asarray(data.covariates, dtype=float)
     out = np.full((data.n, folds.n_folds), -1, dtype=np.int8)
@@ -864,7 +865,7 @@ def rule_learner_pairs(
         ):
             rule = fit_fold_rule(
                 data,
-                trains[u, v],
+                np.flatnonzero((assignment != u) & (assignment != v)),
                 loss=loss,
                 learner=learner,
                 fit_inner=fit_inner,
@@ -875,7 +876,7 @@ def rule_learner_pairs(
                 sieve=sieve,
                 alpha=alpha,
             )
-        for own, other in ((u, v), (v, u)):
-            rows = folds.test_index(own)
-            out[rows, other] = rule.treat(covariates[rows])
+            for own, other in ((u, v), (v, u)):
+                rows = folds.test_index(own)
+                out[rows, other] = rule.treat(covariates[rows])
     return out

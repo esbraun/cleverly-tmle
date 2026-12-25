@@ -3640,6 +3640,8 @@ class TMLE:
         assignment = np.asarray(folds.assignment)
         pairs = PlanBuilder()
         try:
+            if not nominal:
+                check_pair_support(data, folds)
             for first in range(folds.n_folds - 1):
                 for second in range(first + 1, folds.n_folds):
                     self._plan_one_rule(
@@ -3652,7 +3654,7 @@ class TMLE:
                         None,
                         "pair of outer folds",
                     )
-        except (DataError, CapabilityError):
+        except (ValueError, PairFitError):
             # The fit then keeps its interval without the covariance between folds.
             return
         builder.absorb_rows(pairs)

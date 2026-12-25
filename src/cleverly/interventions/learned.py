@@ -44,6 +44,7 @@ covariate; both rule learners refuse there (X11 (j2)).
 from __future__ import annotations
 
 import copy
+import itertools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -1879,8 +1880,8 @@ def mean_over_splits(
     Returns
     -------
     dict
-        The mean estimate of each name, with the averaged curve and its variance. Every
-        other field is the first split's.
+        The mean estimate of each name, with the averaged curve, its variance and the averaged
+        two means of a bounded difference. Every other field is the first split's.
 
     Raises
     ------
@@ -1890,7 +1891,7 @@ def mean_over_splits(
         partition (a clustered split).  No declaration or data reaches it.
     """
     from ..inference.fold_covariance import mean_folds
-    from ..inference.influence import restamp_parameter_statuses
+    from ..inference.influence import restamp_parameter_statuses, with_components
 
     per_repeat = restamp_parameter_statuses(per_repeat)
     names = list(per_repeat[0])
@@ -1938,7 +1939,25 @@ def mean_over_splits(
             influence_curve=curve,
             variance=spread,
             folds=folds,
+            components=None,
         )
+        means = [part.components for part in parts if part.components is not None]
+        if len(means) == len(parts):
+            # The two means that the interval of a bounded difference reads are averaged as the
+            # difference is. They are paired by name: where the difference is 0 in a split, that
+            # split's order says nothing.
+            pair = mean_over_splits(
+                [
+                    {mean.name: mean for mean in sorted(two, key=lambda item: item.name)}
+                    for two in means
+                ],
+                variance=variance,
+            )
+            for first_mean, second_mean in itertools.permutations(pair.values(), 2):
+                recorded = with_components(out[name], first_mean, second_mean)
+                if recorded.components is not None:
+                    out[name] = recorded
+                    break
     return out
 
 

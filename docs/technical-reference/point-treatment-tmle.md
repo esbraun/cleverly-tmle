@@ -2070,9 +2070,10 @@ constant, and its spread is about as large as its mean.
 
 The fit has no term, and its key carries the qualifier `no_fold_covariance`, which reads
 experimental, in four cases: `LearnedRule(fold_covariance=False)`; 2 folds, where nothing is left to learn from without
-both; a frozen rule replayed on other folds; and a pair whose remaining rows lack an arm or an outcome class,
-or whose fit raises a `DataError` or `CapabilityError`. In the last case the whole result keeps the
-curve's variance, and a warning names the pair. An in-sample fit has no folds and no term.
+both; a frozen rule replayed on other folds; and a pair whose remaining rows cannot teach a rule. Those
+rows may lack an arm or an outcome class, or hold too few rows, clusters or cases for a learner,
+which then raises a `ValueError`. In the last case the whole result keeps the curve's variance, and a
+warning names the pair. An in-sample fit has no folds and no term.
 
 `ParameterEstimate.folds` stores the matrices (`FoldTransfer`), `curve_std_error` gives the standard
 error without the term, and `to_frame()` carries `variance_source="fold_covariance"`,

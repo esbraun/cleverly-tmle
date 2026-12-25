@@ -4493,7 +4493,12 @@ class PairFitError(Exception):
 
 @contextmanager
 def pair_errors(fold: int, others: Sequence[int]) -> Iterator[None]:
-    """Turn a data or capability error of a pair's fit into a :class:`PairFitError`.
+    """Turn a ``ValueError`` of a pair's fit into a :class:`PairFitError`.
+
+    :class:`~cleverly.exceptions.DataError` and :class:`~cleverly.exceptions.CapabilityError`
+    are both one, and so is what a split, a Super Learner or a scikit-learn estimator raises on
+    too few rows, clusters or cases. A pair leaves fewer of them than a fold does, so the fit
+    can hold where its pair fails. Any other exception is a defect and propagates.
 
     Parameters
     ----------
@@ -4509,7 +4514,7 @@ def pair_errors(fold: int, others: Sequence[int]) -> Iterator[None]:
     """
     try:
         yield
-    except (DataError, CapabilityError) as error:
+    except ValueError as error:
         second = f"fold {others[0]}" if len(others) == 1 else f"one of folds {list(others)}"
         raise PairFitError(f"without fold {fold} and {second}: {error}") from error
 
@@ -4594,7 +4599,7 @@ def fit_pair_rules(
     ------
     PairFitError
         If the rows outside a pair lack an arm or an outcome class, which is checked before
-        any learner, or if a pair's fit raises a data or capability error.
+        any learner, or if a pair's fit raises a ``ValueError`` (:func:`pair_errors`).
     """
     if folds.n_folds < 3:
         raise ValueError(f"a rule without two folds needs at least three; got {folds.n_folds}")

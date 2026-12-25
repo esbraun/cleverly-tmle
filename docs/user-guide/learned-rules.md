@@ -61,7 +61,9 @@ what is proved about it.
 
 The extra fits take time: 45 more fits of the outcome model with ten folds, 10 with five.
 `LearnedRule(fold_covariance=False)` skips them and leaves that part out, and the result then reads
-`experimental`, as does a fit with two folds, where no rows are left outside a pair.
+`experimental`, as does a fit with two folds, where no rows are left outside a pair. With few rows, few
+events or few treated people, the rows outside some pair can be too few to learn from. The fit then
+leaves the part out too, warns, and reads `experimental`.
 
 When the rule gives every row in the data the same treatment as the plan you compare it with, their
 difference is 0 with an interval of 0 to 0, and a note says so. That is a fact about this fit, not evidence that the

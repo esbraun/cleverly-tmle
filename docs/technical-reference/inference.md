@@ -1144,9 +1144,16 @@ $$
 averaged over the splits first. For one estimate, also beside known regimes, that is $\max(0, C)$,
 and the diagonal is the stored variance. With several learned values, such as two strata or two
 levels of an intermediate, a diagonal entry can exceed the stored variance and depends on which
-estimates are selected, so read `std_error` for one estimate. A variance read from the matrix is
+estimates are selected, so read `std_error` for one estimate.
+
+A variance read from the matrix is
 never below the one that `contrast()` reports, because `contrast()` combines the $T$ first and
-clips once. The MOVER interval of a difference reads the full variance of both means and of the
+clips once. One selection is an exception. Where the learned rule gave every row the arm of a known
+regime, their difference is 0 and the matrix holds no covariance for it. The sum of that difference
+and the known regime's value is the learned value again, and `contrast()` reports that value's own,
+larger variance.
+
+The MOVER interval of a difference reads the full variance of both means and of the
 difference. Estimates whose rules come from different folds are refused.
 `tests/unit/test_learned_rule_fold_covariance.py` checks each statement.
 
