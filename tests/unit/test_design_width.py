@@ -26,7 +26,12 @@ from sklearn.base import BaseEstimator
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.dummy import DummyClassifier, DummyRegressor
-from sklearn.ensemble import BaggingClassifier, RandomForestClassifier, VotingClassifier
+from sklearn.ensemble import (
+    BaggingClassifier,
+    GradientBoostingClassifier,
+    RandomForestClassifier,
+    VotingClassifier,
+)
 from sklearn.linear_model import (
     LinearRegression,
     LogisticRegression,
@@ -1373,6 +1378,17 @@ def _search(learner: Any) -> Any:
         (LogisticRegression(), SuperLearner(), 4.0),
         (LogisticRegression(), _search(RandomForestClassifier()), 4.0),
         (LogisticRegression(), _hidden(MLPClassifier()), 4.0),
+        # A search can raise the order of a GLM, and some networks and boosters hold a linear model.
+        (LogisticRegression(), GridSearchCV(GLM(), {"interactions": [2]}), float("inf")),
+        (LogisticRegression(), _products(MLPClassifier(activation="identity")), float("inf")),
+        (LogisticRegression(), _products(MLPClassifier(())), float("inf")),
+        (LogisticRegression(), _products(_search(MLPClassifier())), float("inf")),
+        (
+            LogisticRegression(),
+            _products(GradientBoostingClassifier(init=LogisticRegression())),
+            float("inf"),
+        ),
+        (LogisticRegression(), _products(GradientBoostingClassifier()), 4.0),
         # Every other class and wrapper is unknown, and never passes for a narrow one.
         (LogisticRegression(), _products(LinearSVC()), float("inf")),
         (LogisticRegression(), _products(SubclassedLogistic()), float("inf")),

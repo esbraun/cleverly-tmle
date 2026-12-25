@@ -492,18 +492,21 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
     return max((count for count in counts if count is not None), default=None)
 
 
+#: The module of the neural networks of scikit-learn.
+_NETWORKS: Final[str] = "sklearn.neural_network."
+
+
 def _countable(
     learner: Any, columns: int, treatment: int, *, indicators: bool = False
 ) -> float | None:
     """The most columns beside the treatment's that a linear model inside ``learner`` fits.
 
     ``None`` only for a learner known to hold no linear model behind an expansion: a tree, a
-    forest, boosting, neighbors, a neural network, the default library, or a mean. A linear or GLM
+    forest, boosting, neighbors, a neural network or the default library. A linear or GLM
     model has its count where every step in front of it can be read. Everything else is infinite,
     so a class or a wrapper that this function does not know never passes for a narrow one.
     """
     from sklearn.linear_model import LinearRegression
-    from sklearn.pipeline import Pipeline
 
     from ._support import donsker
     from .learners import SuperLearner
@@ -525,13 +528,14 @@ def _countable(
         ]
         return max((count for count in counts if count is not None), default=None)
     if type(last).__module__.startswith(("sklearn.model_selection.", "sklearn.calibration")):
-        # A search can set the steps of a pipeline, so only a bare model in it is read.
+        # A search can set the steps of a pipeline, the order of a ``GLM`` or the activation of a
+        # network, so only a scikit-learn linear model, whose settings add no column, is counted.
         inner = getattr(last, "estimator", None)
-        if inner is None:
+        if inner is None or (steps and type(inner).__module__.startswith(_NETWORKS)):
             return math.inf
-        bare = type(inner) not in (Pipeline, SuperLearner)
         count = _countable(_piped(steps, inner), columns, treatment, indicators=indicators)
-        return count if bare or count is None else math.inf
+        fixed = type(inner).__module__.startswith("sklearn.linear_model.")
+        return count if fixed or count is None else math.inf
     if not donsker(last):
         if not type(last).__module__.startswith("sklearn.linear_model.") or hasattr(
             last, "estimator"
@@ -587,20 +591,28 @@ def _piped(steps: list[Any], last: Any) -> Any:
 
 
 def _without_columns(learner: Any) -> bool:
-    """Whether ``learner`` is a class known to fit no linear model."""
+    """Whether ``learner`` is known to fit no linear model.
+
+    A network with no hidden layer or no activation, boosting on linear leaves or a linear booster,
+    and boosting that starts from another model can each hold one.
+    """
     from sklearn import ensemble
 
     cls = type(learner)
     module = cls.__module__
-    if module.startswith(("sklearn.tree.", "sklearn.neighbors.", "sklearn.neural_network.")):
+    if module.startswith(("sklearn.tree.", "sklearn.neighbors.")):
         return True
+    if module.startswith(_NETWORKS):
+        hidden = getattr(learner, "hidden_layer_sizes", ())
+        return getattr(learner, "activation", None) != "identity" and bool(np.size(hidden))
     if module.startswith(("xgboost.", "lightgbm.", "catboost.")):
-        return bool(getattr(learner, "booster", None) != "gblinear")
+        settings = learner.get_params()
+        return settings.get("booster") != "gblinear" and not settings.get("linear_tree")
+    if cls in (ensemble.GradientBoostingClassifier, ensemble.GradientBoostingRegressor):
+        return learner.init is None or isinstance(learner.init, str)
     return cls in (
         ensemble.ExtraTreesClassifier,
         ensemble.ExtraTreesRegressor,
-        ensemble.GradientBoostingClassifier,
-        ensemble.GradientBoostingRegressor,
         ensemble.HistGradientBoostingClassifier,
         ensemble.HistGradientBoostingRegressor,
         ensemble.RandomForestClassifier,
