@@ -146,8 +146,9 @@ on hold. Such a row has a `hold:` line in its file in the
 found a blocker. Put the row's ID in the title or the branch name. Otherwise add a line `Row: X315`
 to the body, or `Row: none` when the change belongs to no row. The check fails without one.
 
-A hold can be set or cleared without a push here, so an hourly job re-runs each check whose
-result is out of date. Do not merge while the check is red, and re-run it right before you merge.
+A hold can be set or cleared without a push here, so a job re-runs each check whose result is out
+of date. It starts on each merge to `main` and on a schedule, which GitHub can delay by hours. So
+re-run the check right before you merge, and do not merge while it is red.
 
 The `tests` job runs the fast tier in two tiers (`tests/tiers.py`). The `every` tier checks the
 library's behavior, which can differ between Python versions. A pull request runs it on 3.11, the

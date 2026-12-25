@@ -97,6 +97,7 @@ from joblib import effective_n_jobs
 from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
+    COUNTED_RULE_ROWS,
     HELD_OUT_SCALE,
     MEASURED_POINT_ESTIMAND,
     MINIMUM_FOLD_TRAINING_CLUSTERS,
@@ -120,6 +121,8 @@ from .._ratio_route import (
 from .._summary._learners import learner_name
 from .._support import (
     BOUNDS_ASSUMPTION,
+    RULE_ONE_TREATMENT,
+    RULE_SELECTION,
     Classification,
     Preflight,
     band_shape,
@@ -136,6 +139,7 @@ from .._support import (
     resolved_policy_maps,
     score_reason,
     support_for,
+    with_rule_condition,
     with_score_condition,
     without_truncation,
 )
@@ -643,7 +647,9 @@ def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> dict[str, Init
     return out
 
 
-def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | None:
+def _regime_rows(
+    nuisance: NuisanceEstimates, data: CausalData, regime: int | None = None
+) -> BoolArray | None:
     """The rows that follow some regime of a regime fit (a learned rule's included), or carry a
     categorical policy's mass, else ``None``.
 
@@ -652,7 +658,8 @@ def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | N
     rule's values are its out-of-fold rule at each row (``learned_rule_treat``), so its rows are
     the rows that follow the rule in their evaluation fold. A policy's clever covariate at the
     observed treatment (``PolicySet.ratio``) is nonzero on the rows whose arm the policy assigns
-    with positive mass, so an arm the policy never assigns is not read.
+    with positive mass, so an arm the policy never assigns is not read. ``regime`` reads the
+    followers of that one regime column.
     """
     policies = nuisance.policies
     if policies is not None and policies.is_discrete:
@@ -663,7 +670,60 @@ def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | N
         return None
     values = np.asarray(regimes.values, dtype=float)
     arm = np.nan_to_num(np.asarray(data.treatment, dtype=float), nan=0.0).astype(int)
+    if regime is not None:
+        values = values[:, :, [regime]]
     return np.asarray(np.any(values[np.arange(data.n), arm, :] > 0.0, axis=1), dtype=bool)
+
+
+#: The stems whose estimate is the value of one regime of the fit.
+_REGIME_VALUE_STEMS = ("ey_regime", "ey_known_regime", "ey_learned_rule", "ey_optimal_rule")
+
+
+#: The stems of :data:`_REGIME_VALUE_STEMS` whose rule the same sample learned.
+_LEARNED_VALUE_STEMS = ("ey_learned_rule", "ey_optimal_rule")
+
+
+#: The largest share of rows outside a learned rule's most common treatment at which its value
+#: carries :data:`~cleverly._support.RULE_SELECTION`. Provisional: read on the S5 draws of
+#: learned-rule-ovb-limits and ovb-limit-default-level (X329).
+ONE_SIDED_SHARE: Final = 0.05
+
+
+def _scarce_share(
+    nuisance: NuisanceEstimates, regime: int, weights: FloatArray, scope: BoolArray
+) -> float:
+    """The weighted share of the rows in ``scope`` that a rule gives another treatment than its
+    most common one there."""
+    assert nuisance.regimes is not None
+    assigned = np.asarray(nuisance.regimes.values, dtype=float)[scope][:, :, regime]
+    masses = np.asarray(weights, dtype=float)[scope] @ assigned
+    # The sum of the other arms, so that a rule with one arm reads an exact zero.
+    return float(np.delete(masses, np.argmax(masses)).sum() / masses.sum())
+
+
+def _own_regime(
+    name: str, stratum: str | None, nuisance: NuisanceEstimates, *, cross_fit: bool
+) -> int | None:
+    """The column of the deterministic regime whose value ``name`` reports, else ``None``.
+
+    The clever covariate of such a value is nonzero on the rows that follow that one regime, and
+    is one weight there. A contrast, a stochastic regime's value and any other estimate of the
+    fit read no single regime's followers. A stochastic regime whose density is 0 or 1 on every
+    row of the sample is counted as the rule it equals there. An in-sample fit returns
+    ``None``: its floor guards against nuisances that overfit a sparse arm, which the count of
+    one weight does not see.
+    """
+    regimes = nuisance.regimes if cross_fit else None
+    if regimes is None:
+        return None
+    values = np.asarray(regimes.values, dtype=float)
+    for code in regimes.codes:
+        for stem in _REGIME_VALUE_STEMS:
+            marginal = parameter_name(stem, arm=regimes.labels[code])
+            if name == (marginal if stratum is None else stratum_alias(marginal, stratum)):
+                column = values[:, :, int(code)]
+                return int(code) if np.all((column == 0.0) | (column == 1.0)) else None
+    return None
 
 
 def _stratum_of(
@@ -1443,6 +1503,7 @@ def _carry_support(result: TMLEResult) -> TMLEResult:
     The arm correction and the sparse-arm label reach ``result.estimates`` alone
     (``TMLE._with_leverage``). Each draw and the fold-level reports hold the same estimates
     without them, so :func:`~cleverly.inference.influence.carry_support` lowers their labels.
+    The conditions on a one-sided learned rule reach them the same way.
 
     Parameters
     ----------
@@ -5400,54 +5461,107 @@ class TMLE:
         Every estimate takes :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` where the
         smallest row count among the arms its clever covariate divides by is under the floor
         (:func:`composition_count`; X151-F5 0.2.12 plan, section 2.1). A stratum estimate
-        divides by its stratum's rows, so its count reads those rows alone.
+        divides by its stratum's rows, so its count reads those rows alone. On a cross-fitted
+        fit the value of one deterministic regime, such as a learned rule, is counted on the rows
+        that follow it, as one block, with the weights of the reported estimate
+        (:meth:`_validation_weights`; :func:`_own_regime`). A learned rule's value
+        carries :data:`~cleverly._support.RULE_SELECTION` when the rule gives at most
+        :data:`ONE_SIDED_SHARE` of the rows a treatment other than its most common one, and
+        :data:`~cleverly._support.RULE_ONE_TREATMENT` when it gives every row the same one.
         """
         first = nuisances[0]
         rows: BoolArray | None = None
-        extra: FloatArray | None = None
         what = "an arm its clever covariate divides by, weighted by w / g"
+        followers = f"{COUNTED_RULE_ROWS}, weighted by w / g"
         if first.treatment_observation is not None:
-            extra = np.asarray(first.treatment_observation, dtype=float)
             rows = data.treatment_recorded
             what = "rows with a recorded treatment in an arm, weighted by w / (g P(Delta_A = 1))"
-        if intermediate_value is not None and first.intermediate is not None:
-            density = first.intermediate_density(intermediate_value, config.missingness_bound)
-            if density is not None and data.intermediate is not None:
+        at_level = (
+            intermediate_value is not None
+            and data.intermediate is not None
+            and first.intermediate_density(intermediate_value, config.missingness_bound) is not None
+        )
+        if at_level:
+            level = np.asarray(data.intermediate, dtype=float) == float(
+                cast("float", intermediate_value)
+            )
+            rows = level if rows is None else rows & level
+            what = "rows in an arm at the intermediate level, weighted by w / (g P(Z = z))"
+            followers = (
+                f"{COUNTED_RULE_ROWS} at the intermediate level, weighted by w / (g P(Z = z))"
+            )
+
+        def divisor(nuisance: NuisanceEstimates) -> FloatArray | None:
+            """The further probabilities one draw's own fits divide by."""
+            extra: FloatArray | None = None
+            if nuisance.treatment_observation is not None:
+                extra = np.asarray(nuisance.treatment_observation, dtype=float)
+            if at_level:
+                density = nuisance.intermediate_density(
+                    cast("float", intermediate_value), config.missingness_bound
+                )
+                assert density is not None
                 extra = density if extra is None else extra[:, None] * density
-                level = np.asarray(data.intermediate, dtype=float) == float(intermediate_value)
-                rows = level if rows is None else rows & level
-                what = "rows in an arm at the intermediate level, weighted by w / (g P(Z = z))"
+            return extra
+
+        divisors = [divisor(nuisance) for nuisance in nuisances]
         in_stratum: dict[str | None, list[str]] = {None: []}
         for name in estimates:
             in_stratum.setdefault(_stratum_of(name, estimates, data), []).append(name)
         out = dict(estimates)
         for stratum, scope in estimate_scopes(data):
-            names = in_stratum.get(stratum)
-            if not names:
-                continue
-            counts = []
-            for nuisance, variance in zip(nuisances, variances, strict=True):
-                read = _regime_rows(nuisance, data)
-                if rows is not None:
-                    read = rows if read is None else rows & read
-                if stratum is not None:
-                    read = scope if read is None else scope & read
-                count = composition_count(
-                    nuisance, data, config, variance=variance, divisor=extra, rows=read
+            by_regime: dict[int | None, list[str]] = {}
+            for name in in_stratum.get(stratum, []):
+                own = _own_regime(name, stratum, first, cross_fit=config.cross_fit)
+                by_regime.setdefault(own, []).append(name)
+            for regime, names in by_regime.items():
+                learned = [name for name in names if name.startswith(_LEARNED_VALUE_STEMS)]
+                counts = []
+                shares: list[float] = []
+                for nuisance, variance, extra in zip(nuisances, variances, divisors, strict=True):
+                    read = _regime_rows(nuisance, data, regime)
+                    if rows is not None:
+                        read = rows if read is None else rows & read
+                    if stratum is not None:
+                        read = scope if read is None else scope & read
+                    reported = None if regime is None else self._validation_weights(data, nuisance)
+                    count = composition_count(
+                        nuisance,
+                        data,
+                        config,
+                        variance=variance,
+                        divisor=extra,
+                        rows=read,
+                        one_block=regime is not None,
+                        weights=reported,
+                    )
+                    # An infinite count is an empty scope. A stratum with no row to read, or a
+                    # regime no row follows, has no support, which must not pass for a large
+                    # count.
+                    empty = math.isinf(count) and (stratum is not None or regime is not None)
+                    counts.append(0.0 if empty else count)
+                    if regime is not None and learned:
+                        base = data.weights if reported is None else reported
+                        shares.append(_scarce_share(nuisance, regime, base, scope))
+                # A draw without a count (nan) makes the count unreadable; min() would drop it.
+                smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
+                counted = what if regime is None else followers
+                out = label_sparse_arms(
+                    out,
+                    names,
+                    smallest,
+                    sparse_arm_floor(config.cross_fit),
+                    classification,
+                    what=counted if stratum is None else f"{counted}, on the rows of {stratum}",
                 )
-                # An infinite count is an empty scope. A stratum with no row to read has no
-                # support, which must not pass for a large count.
-                counts.append(0.0 if stratum is not None and math.isinf(count) else count)
-            # A draw without a count (nan) makes the count unreadable; min() would drop it.
-            smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
-            out = label_sparse_arms(
-                out,
-                names,
-                smallest,
-                sparse_arm_floor(config.cross_fit),
-                classification,
-                what=what if stratum is None else f"{what}, on the rows of {stratum}",
-            )
+                # A learned rule that gives nearly every row one treatment: its variance is not
+                # short, but the sample that learned such a rule can misstate its value
+                # (docs/technical-reference/inference.md, "Arm leverage correction").
+                if classification is not None and shares and min(shares) <= ONE_SIDED_SHARE + 1e-12:
+                    text = RULE_SELECTION if max(shares) > 0.0 else RULE_ONE_TREATMENT
+                    for name in learned:
+                        support = with_rule_condition(out[name].support, text)
+                        out[name] = replace(out[name], support=support)
         return out
 
     def _retarget_leverage(
