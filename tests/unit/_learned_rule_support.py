@@ -62,6 +62,24 @@ def law_frame(n: int = 400, seed: int = 0) -> pd.DataFrame:
     return pd.DataFrame({"W1": w1, "W2": w2, "A": a, "Y": y})
 
 
+def assert_reads_experimental(estimates: Any) -> None:
+    """Every estimate of a learned-rule fit is experimental (X332), for the reason that fits it.
+
+    The learned rule's value and its contrasts carry ``LEARNED_RULE_REASON``.  A fixed rule or the
+    natural course beside it carries the reason of a fit that no study covers.
+    """
+    from cleverly._support import LEARNED_RULE_REASON
+
+    assert estimates
+    for name, estimate in estimates.items():
+        support = estimate.support
+        assert (support.label, support.row) == ("experimental", None), name
+        learned = name.startswith(("ey_learned_rule", "ate_learned_rule"))
+        assert learned or name.startswith(("ey_known_regime", "ey_natural_course")), name
+        start = LEARNED_RULE_REASON if learned else "No registered study covers this configuration."
+        assert support.reason.startswith(start), (name, support.reason)
+
+
 def outcome_learner() -> Pipeline:
     """The outcome learner on the design ``(A, W1, W2)``, with every pairwise interaction.
 

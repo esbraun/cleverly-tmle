@@ -180,6 +180,9 @@ STRATA_SETTING = "unweighted"
 #: Scenario names, gated first.
 GATED = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
 REPORTING = ("S8", "S9", "S10")
+#: The cells whose estimates read ``supported``. S1 to S6 bound the learned rule's own value or
+#: its contrast, which read ``supported`` when the study ran and ``experimental`` since X332.
+SUPPORTED = ("S7",)
 SCENARIOS = (*GATED, *REPORTING)
 
 #: The variance rule of each scenario's estimate (plan section 2.3), declared here rather than

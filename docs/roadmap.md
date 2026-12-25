@@ -217,7 +217,7 @@ It moved each part that an established method or a natural extension carries to 
 | Unsmoothed dose-response curve | an interval for the curve $\theta(a_0) = E\{\bar Q(a_0, W)\}$ at a fixed dose of a continuous treatment, by an undersmoothed or adaptively smoothed CV-TMLE with an estimated treatment density, and a band over a continuum of doses | adaptive-optimum inference; asymptotic | `DoseResponseTMLE` reports the kernel-smoothed curve at declared bandwidths, with pointwise intervals and a band over the declared pairs | [F39](#f39-unsmoothed-dose-response-curve) |
 | Adaptive TMLE for a trial with external data | an interval for the trial effect itself rather than its working-model projection; a treatment with more than two levels; a ratio scale; use of the trial's known randomization probability | adaptive-optimum inference for the interval; regularity for the next two; efficiency for the known probability | `AdaptiveTMLEMethod` reports the projection interval under the `working_model_projection` status, for a binary treatment on the difference scale. Every other treatment and scale refuses before any learner | [F40](#f40-adaptive-tmle-the-oracle-approximation-condition-and-the-underived-scope) |
 | Intervals for a constant arm cell or an estimate on its bound | an interval for a mean of a yes/no outcome whose treatment arm holds one observed outcome value in its stratum, or whose estimate lies on its bound, and for every contrast that reads it | asymptotic | the point estimate stands under the `constant_arm_cell_plugin` or `out_of_range_plugin` status, with no interval, p-value or band ([small-sample scale](technical-reference/inference.md#small-sample-scale)) | [F41](#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
-| EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared schedule reads supported where `ep-cate` (continuous outcomes, difference scale), `ep-outcome-types` (binary outcomes, difference scale) and `ep-crr` (binary outcomes, log ratio) measured it; the log ratio on a continuous outcome reads experimental. A declared model at a fixed size on the difference scale reads supported on a binary outcome, where `ep-cate` measured it, and on a continuous one, where `ep-outcome-types` measured it. A CV-chosen size and a declared final learner read experimental. `T51` and `T51.optimal` label the EP rule's learned value supported with a declared sieve or learner. The optimal value with a declared final learner keeps its interval, labelled experimental | [F42](#f42-ep-learner-theory) |
+| EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared schedule reads supported where `ep-cate` (continuous outcomes, difference scale), `ep-outcome-types` (binary outcomes, difference scale) and `ep-crr` (binary outcomes, log ratio) measured it; the log ratio on a continuous outcome reads experimental. A declared model at a fixed size on the difference scale reads supported on a binary outcome, where `ep-cate` measured it, and on a continuous one, where `ep-outcome-types` measured it. A CV-chosen size and a declared final learner read experimental. The EP rule's learned value reads experimental, as every learned rule's value does. Row `T51.optimal` labels the optimal value with a declared sieve supported. The optimal value with a declared final learner keeps its interval, labelled experimental | [F42](#f42-ep-learner-theory) |
 | Mediation with a non-binary intermediate confounder | an interventional direct or indirect effect whose mediator-outcome confounder `Z` takes more than two values | algorithm definition | `MediatedTreatment` refuses a confounder with more than two values before any learner | [F43](#f43-mediation-with-a-non-binary-intermediate-confounder) |
 | Inverse-propensity arm intervals below the support floor | an interval for a `TMLE` arm mean or contrast whose arm-variance count is below `ARM_SUPPORT_FLOOR` (20 cross-fitted, 160 in sample), and a validated interval for the clustered ATT | asymptotic | the leverage-corrected interval of [Arm leverage correction](technical-reference/inference.md#arm-leverage-correction), shown under the `sparse_arm_plugin` status below the floor. The clustered ATT stays experimental | [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | A softer hold at the arm count floor | a rule for the degrees of freedom of independent rows that does not jump where one row holds half of an arm's variance share | asymptotic | the interval at 5 degrees of freedom and a factor of 3 for that arm, shown under the `sparse_arm_plugin` status | [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
@@ -954,8 +954,12 @@ measures it with every nuisance a data-adaptive sieve; four or more nodes read e
 The learned-rule value now also runs with fold-specific targeting, known observation weights and
 clusters ([learned rules](technical-reference/point-treatment-tmle.md#learned-rules)).
 The [compositions study](technical-reference/method-evidence/learned-rule-compositions.md)
-measures each setting, so these fits read supported. A fold-evaluated fit with unequal cluster
-sizes, or any fit with both weights and clusters, reads experimental.
+measures each setting. No cell measures a fold-evaluated fit with unequal cluster
+sizes, or any fit with both weights and clusters.
+
+Every fit of the learned rule's own value, in this part and the parts below, reads experimental, because
+its interval can under-cover at small effects
+([the label](technical-reference/point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
 
 The stacked report (`cv_evaluation=False`, the default `CrossFitting()`) of part (e) now ships
 ([the stacked report](technical-reference/point-treatment-tmle.md#learned-rules)). It weights
@@ -963,15 +967,14 @@ fold $v$ by its share $W_v/W$ of the weight mass and centres the curve at the po
 Nordland and Holst (2026), Algorithm 4, does. The
 [stacked study](technical-reference/method-evidence/learned-rule-stacked.md) calibrates its
 interval with the plug-in rule at n = 2,000 with ten folds on rows, with a known weight, and with
-200 clusters whose size rises with the outcome effect, so such a fit with pooled targeting and
-`repeats=1` reads supported (rows `T42`).
+200 clusters whose size rises with the outcome effect, each with pooled targeting and
+`repeats=1`.
 
-The stacked study's cluster cell passed the rule declared before the run, so the row
-`T42.clustered` covers unequal cluster sizes at that measured scope. The fold-evaluated report
+The stacked study's cluster cell, with unequal cluster sizes, passed the rule declared before the run. The fold-evaluated report
 keeps the `unequal_clusters` qualifier, because its ratio bias grows as $V/\sqrt{J}$ in SDs. On
 the same draws it sits about 0.11 SD below its target, inside the bias margin. A stacked fit with
-strata, fold targeting, a rule learner, `repeats` above 1, or weights with clusters reads
-experimental. Its omitted-variable point bound weights each fold rule by its fold's share of the
+strata, fold targeting, a rule learner, `repeats` above 1, or weights with clusters is not
+measured. Its omitted-variable point bound weights each fold rule by its fold's share of the
 weight mass.
 
 The in-sample fit of part (a) now ships
@@ -980,10 +983,9 @@ The in-sample fit of part (a) now ships
 a different target, under the Donsker condition of van der Laan and Luedtke (2015), Theorem 5.
 Its key reads the learner families. The
 [in-sample study](technical-reference/method-evidence/learned-rule-in-sample.md) calibrates the
-plug-in rule with a parametric outcome and treatment learner at n = 2,000, so such a fit on rows
-reads supported (row `T43`). Its point leans +0.16 and +0.21 error SDs optimistic there, and a
+plug-in rule with a parametric outcome and treatment learner at n = 2,000. Its point leans +0.16 and +0.21 error SDs optimistic there, and a
 parametric rule that does not settle (C3a) leans further, which no check detects. An adaptive
-learner warns and reads experimental, as does a fit with a rule learner, known treatment
+learner warns. No cell measures it, or a fit with a rule learner, known treatment
 probabilities, weights, clusters or strata. Every remedy that offers the in-sample fit to a
 learned-rule caller names the change of target.
 
@@ -997,12 +999,12 @@ asymptotically linear estimators, a step no source states. A static arm is spell
 
 The key carries the qualifier `known_regimes`. The
 [contrast study](technical-reference/method-evidence/learned-rule-contrast.md) calibrates the
-plug-in rule beside `Static(1)` and `Static(0)` on rows at n = 2,000 with ten folds, so such a
-fit reads supported under either report (rows `T44.fold_evaluated` and `T44.stacked`). Under a
+plug-in rule beside `Static(1)` and `Static(0)` on rows at n = 2,000 with ten folds under either
+report. Under a
 misspecified treated arm it measured coverage at or above 0.92 with a correct maximum-likelihood
 $g$, not a conservative interval. Weights, clusters, strata, fold targeting, a rule learner,
-several splits, the in-sample fit and supplied treatment probabilities beside known regimes read
-experimental. The simultaneous band and another parameter
+several splits, the in-sample fit and supplied treatment probabilities beside known regimes are not
+measured. The simultaneous band and another parameter
 axis are part (c2): the fit skips its default band and `summary()` says why, and
 `simultaneous_bands()` refuses those estimates. The point bound of a contrast reads the difference
 of the two representers.
@@ -1014,8 +1016,7 @@ outside the regime set and the fluctuation. A stochastic regime keys the qualifi
 `known_stochastic_regimes` and the natural course the qualifier `natural_course`. The natural-course
 contrast has no conservativeness result under a misspecified outcome model with a fitted $g$. The
 study [`learned-rule-contrast-comparators`](technical-reference/method-evidence/learned-rule-contrast-comparators.md)
-passed every verdict and registered the rows `T58.combined`, `T58.stochastic` and
-`T58.natural_course`, each per report.
+passed every verdict under each report.
 
 The plug-in rule over more than two arms, part (d), now ships
 ([more than two arms](technical-reference/point-treatment-tmle.md#learned-rules)). Each fold's
@@ -1027,11 +1028,10 @@ mass, is the package's own step, because the sources are silent on multi-arm exc
 The stored fold rules are `int8` arm codes, and the key's treatment reads `arms3` at three arms.
 The [three-arm study](technical-reference/method-evidence/learned-rule-arms.md) calibrates the
 plug-in rule over three arms under the fold-evaluated report on rows at n = 2,000 with ten folds,
-on one law whose learners' limits meet the no-tie condition. Its row `T45` was withdrawn: when one
+on one law whose learners' limits meet the no-tie condition. Its support row was withdrawn first: when one
 arm's outcome regression is misspecified, the cell that claims coverage at or above 0.92 fails
-under the shipped logit interval of a bounded mean (owner `learned-rule-arms-coverage-draws`), so
-every three-arm fit reads experimental. Four or more arms, and three arms with weights, clusters, strata, fold targeting, several splits, the stacked report, the
-in-sample fit or known regimes, read experimental. The rule learners over more than two arms are
+under the shipped logit interval of a bounded mean (owner `learned-rule-arms-coverage-draws`). Four or more arms, and three arms with weights, clusters, strata, fold targeting, several splits, the stacked report, the
+in-sample fit or known regimes, are not measured. The rule learners over more than two arms are
 part (d2). The omitted-variable point bound averages the fold rules over every arm.
 
 The learned rule with an intermediate held at each level, part (j), now ships for the plug-in
@@ -1045,10 +1045,10 @@ The key's missing-data axis reads `intermediate`.
 The gated
 [intermediate study](technical-reference/method-evidence/learned-rule-intermediate.md) calibrates
 the fold-evaluated report on rows at each level at n = 2,000 on one law with correct logistic
-models, so such a fit reads supported (row `T47`), and the known rule through the same
-fold-evaluated controlled-direct-effect path reads supported too (row `T48`). The stacked report,
+models, and the known rule through the same
+fold-evaluated controlled-direct-effect path reads supported (row `T48`). The stacked report,
 the in-sample fit, fold targeting, several splits, weights, clusters, more than two arms, known
-regimes beside the rule and a known $g$ read experimental. Rule learners with an intermediate are
+regimes beside the rule and a known $g$ are not measured. Rule learners with an intermediate are
 part (j2). On the method layer `LearnedRuleValue(intermediate=z)` with
 `PointTreatment(intermediate=...)` fits the same engine fit and reports level $z$ (part (j3)). The
 placebo of a level reads against a TMLE of $E_W E(Y \mid Z = z, W)$ with the intermediate as the

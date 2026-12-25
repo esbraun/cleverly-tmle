@@ -27,6 +27,12 @@ arm. Refitted, all of them read `supported` with the same estimates and standard
 reported draws in scope rises from 0.970 to 0.993 for S5 at $Z = 1$, and by less than 0.002 in the
 other two. Their in-scope coverage moves by at most 0.004 and stays inside the band.
 
+This page states the labels at the run. Since X332 every fit of the learned rule's own
+value reads `experimental`
+([the label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and a limit cannot read
+better than its estimate. So of the learned-rule rows only that of S7, the value of the optimal rule,
+licenses a limit now. The others keep what this study measured.
+
 `omitted_variable_bounds` reports one-sided confidence limits, at `level=0.95` unless the caller
 names another. [Omitted-variable bound limit coverage](ovb-limit-coverage.md) and [learned-rule
 omitted-variable bound limits](learned-rule-ovb-limits.md) measured each limit at one-sided 97.5%,

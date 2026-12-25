@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+own value now reads `experimental`, whatever this page measured ([the
+label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+
 It also predates X332, which adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
 rule's value. A refit of the first 40 committed draws of each primary and property cell moves no
@@ -223,8 +227,7 @@ The readings do not show the items in this list.
 - A rule learner other than a linear regression or a logistic regression on a quadratic basis of
   two covariates. The deficit grows with the learner's variability, so a flexible learner may need
   a larger $n$ for the same calibration.
-- Weights, clusters, fold targeting, or `repeats` above 1 with a rule learner. Each such fit reads
-  experimental.
+- Weights, clusters, fold targeting, or `repeats` above 1 with a rule learner.
 - A law other than `misspecified_limit`, and the exceptional and weak-blip laws that the
   [boundary study](learned-rule-cvtmle-boundary.md) reads for the plug-in rule.
 - A rate for the finite-sample excess.
@@ -335,15 +338,15 @@ the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No maintained package fits a pseudo-outcome rule learner inside each training fold of a cross-validated learned-rule target. The row rests on accuracy against the replication truth and on the theory properties |
-| The interval is calibrated at n = 4,000 only | At n = 1,000 and 2,000 the reported SE is about 3.5% to 5% too small and the coverage about 0.93 to 0.94. The support key holds no sample size, so a smaller fit also reads supported, and the row's limits state the deficit |
+| There is no cross-implementation evidence | No maintained package fits a pseudo-outcome rule learner inside each training fold of a cross-validated learned-rule target. The result rests on accuracy against the replication truth and on the theory properties |
+| The interval is calibrated at n = 4,000 only | At n = 1,000 and 2,000 the reported SE is about 3.5% to 5% too small and the coverage about 0.93 to 0.94. |
 | The deficit has an unmeasured rate | The mechanism is the cross-fold covariance of rules fitted on each other's validation rows, a second-order term of relative order about $1/n$. The pilot supports a decline with $n$ and does not pin the rate |
 | The calibration size was moved once | The cells moved from 2,000 to 4,000 before any registered run, by the declared per-arm rule. The size is fixed, and the page states the smaller sizes beside it |
 | Two rule learners on one basis | The study fits a linear regression and a logistic regression on a quadratic basis of two covariates. A more flexible learner, such as a forest or a `SuperLearner`, rests on the theory alone, and the deficit grows with the learner's variability |
 | One law | The study fits `misspecified_limit` with the main-terms outcome learner. The exceptional and weak-blip laws are not tested with a rule learner |
 | The fold-locality control resolves a gross violation only | It shows that a rule learned on the validation rows reads far below the band. The subtle hazard of outer nuisances reused for the pseudo-outcome rests on the unit witnesses W-g3 and W-g4 |
 | The value gain is descriptive | No verdict reads it. The study does not claim that a rule learner improves the value, only that its interval is calibrated at n = 4,000 |
-| Rows only, pooled targeting, one split | A fit with weights, fold targeting, clusters or `repeats` above 1 reads experimental |
+| Rows only, pooled targeting, one split | Weights, fold targeting, clusters and `repeats` above 1 were not measured |
 | The truth harness needs deterministic learners | The truth refits each fold's rule learner and its inner cross-fit from the recorded seeds. A learner that draws its own randomness cannot give the same rule again |
 | A binary treatment and a binary outcome | A continuous outcome with declared `q_bounds` is not tested |
 

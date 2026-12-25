@@ -368,11 +368,10 @@ def test_w_d8_the_optimal_contrast_reads_the_learned_arithmetic() -> None:
     [(0,), (Static(1),), (_w1_rule(),)],
     ids=["level", "static", "rule"],
 )
-def test_w_d9_a_one_hot_comparator_reads_t44(comparators: tuple[Any, ...]) -> None:
+def test_w_d9_a_one_hot_comparator_keys_no_stochastic_regime(comparators: tuple[Any, ...]) -> None:
     result = _engine(True, interventions=list(comparators))
     assert "known_stochastic_regimes" not in result.config.support_key.qualifiers
-    rows = {e.support.row for e in result.estimates.values()}
-    assert rows == {"T44.fold_evaluated"}
+    support.assert_reads_experimental(result.estimates)
 
 
 @pytest.mark.parametrize(
@@ -380,13 +379,12 @@ def test_w_d9_a_one_hot_comparator_reads_t44(comparators: tuple[Any, ...]) -> No
     [(_offer(),), (Static(1), _offer()), (_Mixture(),), (_SubStatic(1, name="half"),)],
     ids=["stochastic", "beside_static", "user_density", "static_subclass"],
 )
-def test_w_d9_a_random_plan_reads_t58(comparators: tuple[Any, ...]) -> None:
-    """A density that is not one-hot keys ``known_stochastic_regimes``, which only the T58 rows
-    declare, so it never reads T44."""
+def test_w_d9_a_random_plan_keys_a_stochastic_regime(comparators: tuple[Any, ...]) -> None:
+    """A density that is not one-hot keys ``known_stochastic_regimes``, which a one-hot
+    plan does not."""
     result = _engine(True, interventions=list(comparators))
     assert "known_stochastic_regimes" in result.config.support_key.qualifiers
-    rows = {e.support.row for e in result.estimates.values()}
-    assert rows == {"T58.stochastic.fold_evaluated"}
+    support.assert_reads_experimental(result.estimates)
 
 
 def test_w_d9_control_a_class_name_whitelist_lets_a_user_static_through() -> None:

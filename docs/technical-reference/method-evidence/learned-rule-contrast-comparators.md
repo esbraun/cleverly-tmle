@@ -11,6 +11,10 @@ give each cell. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+own value now reads `experimental`, whatever this page measured ([the
+label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+
 This study validates the intervals of a learned-rule fit that compares the rule with a known
 stochastic regime or with the natural course. The estimator is
 `TMLE(learned_rule=LearnedRule(), interventions=[...], n_folds=10, targeting_scheme="pooled",
@@ -243,8 +247,8 @@ keys `known_regimes`, `known_stochastic_regimes` and `natural_course`; `T58.stoc
 `natural_course`. Each row needed the primary tests of its parameters, every
 `interval_calibration` verdict of its parameters under its report, every `conservative_coverage`
 and `contrast_covariance` verdict of its contrasts under its report, and, for the combined and
-stochastic rows, the `targeting_necessity` verdicts. Every one passed, so all six rows are
-registered. A row labels every estimate of a fit.
+stochastic rows, the `targeting_necessity` verdicts. Every one passed, and all six rows were
+registered. X332 withdrew them.
 
 ### The contrast against offer
 
@@ -252,7 +256,7 @@ The contrast against `offer` reads the lowest calibration SE ratio, 0.977, with 
 0.959 to 0.996 under either report. The interval lies inside the band and excludes 1, so the
 reported SE is about 2% small at n = 2,000, and coverage is 0.947. Its primary cell reads an SE
 ratio of 0.987 and coverage of 0.951 over 1,600 draws, and on `misspecified_limit` its SE ratio is
-0.979 and coverage 0.948. The row's limits state the 2%.
+0.979 and coverage 0.948.
 
 ### The natural course
 
@@ -364,12 +368,12 @@ else is measured from the committed results and checked at the precision printed
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of a learned rule beside known stochastic regimes or the natural course. The rows rest on accuracy against the truth and on the theory properties |
-| One size, one fold count, one learner per role and two densities | The study fits n = 2,000 with ten equal folds, pooled targeting, `repeats=1`, the RM30 interaction logistic outcome model, a correct logistic treatment model fitted by maximum likelihood and the plug-in rule, beside `coin` and `offer`, on binary outcomes and treatments, iid rows and no weights. The key holds neither n, the fold count, the learner nor the density, so another n, V, learner or known density reads supported and was not measured |
+| There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of a learned rule beside known stochastic regimes or the natural course. The result rests on accuracy against the truth and on the theory properties |
+| One size, one fold count, one learner per role and two densities | The study fits n = 2,000 with ten equal folds, pooled targeting, `repeats=1`, the RM30 interaction logistic outcome model, a correct logistic treatment model fitted by maximum likelihood and the plug-in rule, beside `coin` and `offer`, on binary outcomes and treatments, iid rows and no weights. Another n, V, learner or known density was not measured |
 | An SE about 2% small for one contrast | The contrast against `offer` reads an SE ratio of 0.977 (99% interval 0.959 to 0.996), inside the band |
 | Coverage, not conservativeness, under a misspecified treated arm | On `misspecified_limit` the cells claim coverage at or above 0.92 and no SE calibration. For the natural-course contrast there is no conservativeness result with a maximum-likelihood $g$; for the stochastic contrasts the shared-$g$ projection term is predicted negligible on that law |
-| Compositions outside the rows | Strata, weights, clusters, fold targeting, a rule learner, several splits, the in-sample fit, supplied treatment probabilities and the optimal-rule contrast beside these comparators match no row and read experimental |
-| A natural course beside a static regime | That fit keys `T58.natural_course` without having been fitted in the study. Its learned column moves through the joint fluctuation by about 0.05 SE, and the row rests the composition on the stacking argument |
+| Compositions that were not measured | Strata, weights, clusters, fold targeting, a rule learner, several splits, the in-sample fit, supplied treatment probabilities and the optimal-rule contrast beside these comparators |
+| A natural course beside a static regime | The study did not fit it. Its learned column moves through the joint fluctuation by about 0.05 SE, so the composition rests on the stacking argument |
 | The stacked report at equal folds only | The stacked point equals the fold-evaluated point at equal folds without weights, as in every draw here, and only the variance rule differs |
 | Pointwise intervals | A contrast fit skips its default simultaneous band, and `simultaneous_bands()` refuses on it |
 | Draws with solver warnings | One coverage draw and six necessity draws raised convergence warnings and were kept; removing them moves no verdict |

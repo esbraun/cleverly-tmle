@@ -3234,16 +3234,14 @@ class LearnedRuleValue:
     split and on the fitted rules.  It is not the value of one rule fitted on all rows, and
     it is not the value of the optimal rule.  Van der Laan and Luedtke (2015), Section 7 and
     Appendix B, define it and its cross-validated TMLE.  The interval can under-cover when
-    the effect is zero or near zero for a share of units, where no limiting rule exists.
+    the effect is zero or near zero for a share of units, where no limiting rule exists, and
+    no number of the fit shows it.  So every fit reads experimental.
 
     The fit needs cross-fitting with at least two folds.  The fold-evaluated report,
     ``CrossFitting(fold_evaluation=True)``, weights each fold by ``1/V``.  The default
     ``CrossFitting()`` gives the stacked report, which weights each fold by its share of
-    the rows (of the weight mass under weights).  The ``learned-rule-stacked`` study registers
-    the stacked report of the plug-in rule on rows, with a known weight and with clusters,
-    with ``repeats=1`` and pooled targeting.  Strata, fold targeting, a rule-learner loss,
-    repeats above 1, weights declared estimated, weights with clusters, and fewer than 40
-    clusters (the t reference) read experimental.
+    the rows (of the weight mass under weights).  "The label of a learned rule's value" in
+    ``docs/technical-reference/point-treatment-tmle.md`` gives the measured coverage.
 
     With ``intermediate=z`` on a design that declares ``PointTreatment(intermediate=...)``,
     the binary intermediate is held at ``z``: each fold learns the best treatment given
@@ -3438,11 +3436,10 @@ class LearnedRuleContrast:
     the regime.  The contrast with the natural course is exact when the outcome regression
     is consistent or the treatment mechanism is declared; with a misspecified outcome
     regression and a fitted treatment mechanism no result says its variance is
-    conservative.  The support label of each fit, in the "Learned rules" section of
-    ``docs/technical-reference/point-treatment-tmle.md``, says which compositions a study
-    measured: a fixed plan, a known random plan or the natural course beside the rule reads
-    supported on rows under the default settings, from the ``learned-rule-contrast`` and
-    ``learned-rule-contrast-comparators`` studies.
+    conservative.  Every row of the fit reads experimental, for the reason
+    :class:`LearnedRuleValue` gives.  The "Learned rules" section of
+    ``docs/technical-reference/point-treatment-tmle.md`` says which compositions a study
+    measured.
 
     Parameters
     ----------
@@ -7947,7 +7944,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         ``TMLEMethod()`` fits the stacked report, and
         ``TMLEMethod(cross_fitting=CrossFitting(fold_evaluation=True))`` fits the
         fold-evaluated report; ``CrossFitting(enabled=False)`` fits the value of the one rule
-        learned on every row, a different target (experimental).
+        learned on every row, a different target.
         """
         records = self._listed_methods()
         # Table output comes back in the study's backend (X147-F9).

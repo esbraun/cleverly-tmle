@@ -11,6 +11,10 @@ give each cell. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+own value now reads `experimental`, whatever this page measured ([the
+label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+
 This study validates the interval of the stacked report of the learned-rule value. The estimator
 is `TMLE(learned_rule=LearnedRule(), n_folds=10, cv_evaluation=False, targeting_scheme="pooled",
 g_bounds="auto")` with `repeats=1`. Each fold learns the plug-in rule $d_v$ of its outcome
@@ -142,10 +146,10 @@ before any run the rule that decides whether a stacked fit drops it (`UNEQUAL_CL
 | no clustered replication was lost beyond the failure bound | 0 failed of 8,800 |
 | the reporting row's paired error difference is negative, with its upper 99% bound below zero | -0.00213 with MC SE 0.0000151 |
 
-So the registered row `T42.clustered` declares `unequal_clusters`, and its limits state the
+So the study covers unequal cluster sizes at the
 measured scope: about 200 clusters of size 5 to 15 in 10 folds, the size rising with the
-cluster's outcome effect, with no weights. Fits with 40 to 199 clusters share the key, and the
-interval was not measured there.
+cluster's outcome effect, with no weights. The interval was not
+measured at 40 to 199 clusters.
 
 The fold-evaluated report keeps the qualifier, by theory and not by a failed verdict. Its ratio
 bias is of order $V/J$ in absolute terms, so of order $V/\sqrt{J}$ in SDs, against $1/\sqrt{J}$
@@ -179,10 +183,9 @@ establishes the estimator's.
 
 The readings do not show the items in this list.
 
-- Strata, fold targeting, a rule-learner loss or `repeats` above 1 under the stacked report. Each
-  reads experimental.
-- Weights with clusters, fewer than 200 clusters, or unequal clusters: the `T42` cells drew
-  200 equal clusters.
+- Strata, fold targeting, a rule-learner loss or `repeats` above 1 under the stacked report.
+- Weights with clusters, fewer than 200 clusters, or unequal clusters: the clustered cell
+  drew about 200 clusters without weights.
 - Another sample size, fold count or learner.
 
 ## Measured values
@@ -279,12 +282,12 @@ the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | R `polle`'s Algorithm 4 is the construction's source, not a pinned comparator. The row rests on accuracy against the truth and on the theory properties |
-| One size, ten folds and one learner class | The study fits nominal n = 2,000 with 10 folds, `repeats=1`, pooled targeting, complete data and the RM30 logistic learners, with the plug-in rule. The support key holds neither the size, the fold count nor the learner, so another n, V or learner reads supported and was not measured |
-| Compositions that were not measured | Strata, fold targeting, a rule-learner loss, `repeats` above 1 and weights with clusters under the stacked report match no row and read experimental |
+| There is no cross-implementation evidence | R `polle`'s Algorithm 4 is the construction's source, not a pinned comparator. The result rests on accuracy against the truth and on the theory properties |
+| One size, ten folds and one learner class | The study fits nominal n = 2,000 with 10 folds, `repeats=1`, pooled targeting, complete data and the RM30 logistic learners, with the plug-in rule. Another n, V or learner was not measured |
+| Compositions that were not measured | Strata, fold targeting, a rule-learner loss, `repeats` above 1 and weights with clusters under the stacked report |
 | A data-adaptive target that weights folds by their share | The target weights each fold by its share of the rows, or of the weight mass under `weights=`, so at unequal folds it is not the fold-evaluated target. The calibration verdicts cannot tell the two targets apart in these cells. The weighting rests on the unit witnesses and the harness's fold-weight check |
 | The stacked variance can sit below the fold-evaluated second moment | The cross term can be negative. Here it moved the SE by under 0.1%, which the study cannot resolve. The terms scale as $V/n$ and were not measured at a smaller n or a larger V |
-| Unequal cluster sizes at the measured scope only | The cell draws about 200 clusters of size 5 to 15 in 10 folds, the size rising with the outcome effect (size-curve correlation 0.891, curve ICC 0.077), with no weights. Fits with 40 to 199 clusters share the key. The oracle puts the stacked ratio bias at about -0.03 SD at 40 clusters, and the interval was not measured there. A fit under the $t$ reference matches no row |
+| Unequal cluster sizes at the measured scope only | The cell draws about 200 clusters of size 5 to 15 in 10 folds, the size rising with the outcome effect (size-curve correlation 0.891, curve ICC 0.077), with no weights. The oracle puts the stacked ratio bias at about -0.03 SD at 40 clusters, and the interval was not measured there. |
 | The fold-evaluated report keeps `unequal_clusters` by theory | Its ratio bias grows as $V/\sqrt{J}$ in SDs: -0.11 stacked SDs here and about -0.29 SD at 40 clusters by the oracle. At 200 clusters its interval would pass the same bands, so the reporting row shows the size of that bias, not a failure |
 | The weighted shortfall belongs to the law | The `weighted` SE ratio of 0.986 matches the fold-evaluated compositions cell of the same law, 0.969 |
 | The omitted-variable bound is not measured | The point bound of a stacked fit weights each fold rule by its fold's share of the weight mass, and this study does not measure it. Its limits are licensed by the `learned_rule+stacked_report` row of [learned-rule omitted-variable bound limits](learned-rule-ovb-limits.md) on the fit that study measured, and print as descriptive elsewhere |

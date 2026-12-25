@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+own value now reads `experimental`, whatever this page measured ([the
+label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+
 This study validates the interval of the in-sample learned-rule value. The estimator is
 `TMLE(learned_rule=LearnedRule(), cross_fit=False, cv_evaluation=False, g_bounds="auto")` with a
 parametric outcome learner and a parametric treatment learner. It learns one plug-in rule $d_n$
@@ -127,9 +131,8 @@ standardized bias of 7.93 against its own rule's value.
 
 The support row was declared before the run: a P11 row with `splitting` `in_sample` and both
 learner families `parametric`, if and only if the primary tests of both laws, every
-`interval_calibration` verdict and the `targeting_necessity` verdicts passed. They did, so the
-registered row `T43` covers the plug-in rule fitted in sample with a parametric outcome learner
-and a parametric treatment learner.
+`interval_calibration` verdict and the `targeting_necessity` verdicts passed. They did, and the
+row `T43` was registered. X332 withdrew it.
 
 ### The in-sample point leans optimistic
 
@@ -180,8 +183,7 @@ artifacts do not record their warnings. No rule reads the warning counts.
 
 The readings do not show the items in this list.
 
-- Weights, clusters, strata, a rule learner or supplied treatment probabilities in sample. Each
-  reads experimental.
+- Weights, clusters, strata, a rule learner or supplied treatment probabilities in sample.
 - Continuous outcomes, which the in-sample fit scales by their observed range, and more than two
   arms.
 - Another sample size or learner. The key holds the learner family, not the learner.
@@ -292,13 +294,13 @@ the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No maintained package fits the in-sample learned-rule TMLE. The row rests on accuracy against the truth and on the theory properties |
-| One size and one learner per role | The study fits n = 2,000 with the RM30 interaction logistic outcome model, marked parametric, a correct logistic treatment model and the plug-in rule, on binary outcomes and treatments, iid rows and no weights. A fit with fewer than 2,000 rows, or an outcome model of more than 6 columns, reads experimental ([width](../inference.md#width-of-an-in-sample-outcome-model)). Within that size the key holds the learner family, not the learner or n, so another parametric learner or a larger n reads supported and was not measured |
-| Compositions that were not measured | Weights, clusters, strata, a rule learner, supplied treatment probabilities, continuous outcomes and more than two arms in sample match no row and read experimental |
+| There is no cross-implementation evidence | No maintained package fits the in-sample learned-rule TMLE. The result rests on accuracy against the truth and on the theory properties |
+| One size and one learner per role | The study fits n = 2,000 with the RM30 interaction logistic outcome model, marked parametric, a correct logistic treatment model and the plug-in rule, on binary outcomes and treatments, iid rows and no weights. Fewer than 2,000 rows, an outcome model of more than 6 columns ([width](../inference.md#width-of-an-in-sample-outcome-model)), another parametric learner and a larger n were not measured |
+| Compositions that were not measured | Weights, clusters, strata, a rule learner, supplied treatment probabilities, continuous outcomes and more than two arms in sample |
 | The point leans optimistic | +0.16 and +0.21 error SDs at n = 2,000, measured at that size only. Theory makes the lean vanish beside the SE as n grows once the rule settles (C3a); smaller samples lean further |
-| The interval needs the rule to settle | With an outcome model whose limit benefit is near zero, the rule flipped in 19.4% of draws and the point leaned +1.07 SD on those draws. The row covers such fits, and no check in the package detects them |
+| The interval needs the rule to settle | With an outcome model whose limit benefit is near zero, the rule flipped in 19.4% of draws and the point leaned +1.07 SD on those draws. No check in the package detects such a fit |
 | A data-adaptive target | The target is the value of the one rule learned on every row. At this size the verdicts cannot tell it from the fold-average target of the cross-fitted fit. Which rule the truth reads rests on the unit witnesses |
-| Adaptive learners are outside the row | An adaptive learner in sample keys `adaptive` and warns with `InSampleLearnerWarning`. The interpolating control shows why: SE ratio 0.391 and coverage 0 |
+| Adaptive learners were not measured | An adaptive learner in sample keys `adaptive` and warns with `InSampleLearnerWarning`. The interpolating control shows why: SE ratio 0.391 and coverage 0 |
 | The necessity learner was replaced before the run | `drop_w1`'s rule does not settle at this n (C3a), so `WithoutW1MainLogistic` carries the verdict and `drop_w1` is published as a diagnostic |
 | One calibration draw with solver warnings | One `misspecified_limit` positive draw of 7,200 raised two lbfgs warnings and was kept. The fold refits of the `target_distinction` target are not counted |
 

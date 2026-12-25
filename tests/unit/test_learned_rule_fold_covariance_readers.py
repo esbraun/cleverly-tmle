@@ -25,6 +25,10 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
 import cleverly
+from cleverly import _support as support_module
+from cleverly._summary import vocabulary
+from cleverly._support import LEARNED_RULE_REASON, NO_FOLD_COVARIANCE_REASON
+from cleverly._support_rows import point_row
 from cleverly.bases import Modifiers
 from cleverly.estimators import _nuisance as nuisance_module
 from cleverly.inference import influence_variance
@@ -34,7 +38,13 @@ from cleverly.interventions import LearnedRule, NaturalCourse, Static
 from cleverly.interventions.learned import freeze_learned_rule
 from cleverly.sensitivity import benchmark
 from cleverly.validation import refute
-from tests.unit._learned_rule_support import COVARIATES, NAME, fit, learned_tmle
+from tests.unit._learned_rule_support import (
+    COVARIATES,
+    NAME,
+    assert_reads_experimental,
+    fit,
+    learned_tmle,
+)
 from tests.unit.test_learned_rule_fold_covariance import (
     DIRECT,
     KNOWN,
@@ -603,12 +613,43 @@ def test_a_fit_without_the_term_reads_experimental() -> None:
     ours, today = _pair()
     assert not _qualifier(ours) and _qualifier(today)
     assert today[NAME].support.label == "experimental"
-    assert "no_fold_covariance" in today[NAME].support.reason
+    # Only the fit without the term says that its standard error leaves the covariance out.
+    assert ours[NAME].support.reason == LEARNED_RULE_REASON
+    assert today[NAME].support.reason == f"{LEARNED_RULE_REASON} {NO_FOLD_COVARIANCE_REASON}"
     two = fit(effect_frame(), n_folds=2)
     assert _qualifier(two) and two[NAME].support.label == "experimental"
     # No key holds it in sample, where there are no folds.
     whole = fit(effect_frame(), cross_fit=False, cv_evaluation=False)
     assert not _qualifier(whole)
+
+
+def test_a_row_for_the_family_would_change_the_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation control: with a withdrawn row back, the default fold-evaluated fit is supported."""
+    row = point_row(
+        "T24", ("learned-rule-cvtmle",), families=("P11",), splitting=("fold_evaluated",)
+    )
+    frame = effect_frame()
+    assert_reads_experimental(fit(frame).estimates)
+    rows = (*support_module.registered_rows(), row)
+    monkeypatch.setattr(support_module, "registered_rows", lambda: rows)
+    assert fit(frame)[NAME].support.label == "supported"
+
+
+@pytest.mark.parametrize("beside", [Static(1), NaturalCourse()])
+def test_each_name_keeps_its_reason_when_it_is_retargeted_alone(beside: Any) -> None:
+    """A retarget that names one value or contrast keeps the family of its fit, and its reason."""
+    result = fit(effect_frame(), interventions=[beside])
+    assert_reads_experimental(result.estimates)
+    stems = {name.split("[")[0] for name in result.estimates}
+    assert len(stems) == 3
+    for stem in stems:
+        alone, _ = result.estimator.retarget(result.data, result.nuisance, estimands=(stem,))
+        assert_reads_experimental(alone)
+
+
+def test_the_summary_says_why_in_plain_words() -> None:
+    sentence = vocabulary.EXPERIMENTAL_REASONS["learned_rule"].split("{names}")[0]
+    assert sentence in " ".join(str(fit(effect_frame()).summary()).split())
 
 
 def test_a_replay_on_other_folds_reads_experimental() -> None:

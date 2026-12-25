@@ -55,19 +55,39 @@ lets the effect differ between people, as the pipeline above does with its treat
 products. A model with no such terms, such as a plain `LogisticRegression` fitted to
 both treatment groups together, gives everyone the same option. Whether that option is treatment then flips as a whole when the effect is small, and the
 interval can still be too short. So can the interval of a model that first picks its own terms.
-cleverly cannot see that the effect is small, so check the size of the effect yourself.
 [Learned rules](../technical-reference/point-treatment-tmle.md#learned-rules) gives the formula and
 what is proved about it.
 
 The extra fits take time: 45 more fits of the outcome model with ten folds, 10 with five.
-`LearnedRule(fold_covariance=False)` skips them and leaves that part out, and the result then reads
-`experimental`, as does a fit with two folds, where no rows are left outside a pair. With few rows, few
+`LearnedRule(fold_covariance=False)` skips them and leaves that part out. A fit with two folds has no such part either,
+because no rows are left outside a pair. With few rows, few
 events or few treated people, the rows outside some pair can be too few to learn from. The fit then
-leaves the part out too, warns, and reads `experimental`.
+leaves the part out too and warns. In each case the reason beside the `experimental` label says so.
 
 When the rule gives every row in the data the same treatment as the plan you compare it with, their
 difference is 0 with an interval of 0 to 0, and a note says so. That is a fact about this fit, not evidence that the
 rule and the plan have equal value in a new sample.
+
+## Why the result reads experimental
+
+Every value of a learned rule, and every comparison with it, reads `experimental`, however you set up
+the fit. The studies on this page measured fits whose treatment effect was clear, and their
+intervals covered as they should. When the effect is small, the interval can cover less than it says, even with
+the part above added. In the package's simulations a 95% interval then covered:
+
+| outcome model | rule's value | rule compared with treating no one |
+| --- | --- | --- |
+| logistic, with treatment-by-covariate products | about 93% to 94%, and 91% to 93% in one case | about 93% to 94% |
+| logistic, without such products | 88% to 94% | 85% to 92% |
+| picks its own terms by BIC, a score for choosing among models | about 90% | about 90% |
+
+Your output cannot tell you that you are in one of these cases. A small effect looks like a larger one
+in some samples, and those are the samples where the interval misses most. So the label does not change with the
+estimate or with how much the folds agree. Use outcome models with treatment-by-covariate products,
+prefer the cross-fitted fit to the in-sample one below, and read the interval as approximate unless you know from
+elsewhere that the effect is not small.
+[The label of a learned rule's value](../technical-reference/point-treatment-tmle.md#the-label-of-a-learned-rules-value)
+gives the reasons.
 
 ## More than two options
 
@@ -77,10 +97,9 @@ the highest predicted outcome, and a tie goes to the first option in sorted orde
 options, ten folds scored one at a time (`fold_evaluation=True`) and 2,000 rows, on data where
 one option's predicted outcome was clearly the highest for almost every unit. Over 3,200 samples
 its 95% interval covered the target 0.942 of the time. When one option's outcome model was
-wrong, the lower end of the coverage interval fell just below the study's 0.92 floor, so no support row covers three options, and
-cleverly marks the estimate experimental in every setting.
+wrong, the lower end of the coverage interval fell just below the study's 0.92 floor. No study measured four or more options.
 
-With four or more options too, cleverly marks the estimate experimental. The three rule learners described
+The three rule learners described
 in [Learned rules](../technical-reference/point-treatment-tmle.md#learned-rules),
 `loss="blip"`, `loss="weighted_classification"` and `loss="ep"`, compare two options only, so with more than
 two they raise `CapabilityError` and name the default rule as the way out.
@@ -118,12 +137,10 @@ error was about 9% too small. When the treatment has no effect for anyone, the c
 fixed sign, so the folds disagree on whom to treat, and the interval covered only 90% of the
 time. cleverly cannot detect that case.
 
-With the default shapes, two options, each fold scored on its own (`fold_evaluation=True`, as
-above), no weights, no groups and one split, cleverly marks the estimate supported. Your own
-shapes or final model (`sieve=` or `learner=`) read supported too: a
+You can also pass your own shapes or final model (`sieve=` or `learner=`): a
 [second study](../technical-reference/method-evidence/learned-rule-ep-declared.md) measured a
-fixed number of spline shapes and a shallow boosted model. With weights, groups, several splits
-or a comparison with a fixed policy, it marks the estimate experimental. `OptimalRuleValue` below, with this rule, is
+fixed number of spline shapes and a shallow boosted model. No study measured this rule with weights,
+groups, several splits or a comparison with a fixed policy. `OptimalRuleValue` below, with this rule, is
 supported only when you pass the known treatment probabilities.
 
 ## What the result holds
@@ -145,8 +162,7 @@ fold alone and gives every fold equal weight, and the studies above measure that
 default `CrossFitting()` also runs: it scores all held-out rows together and weights each fold by
 its share of the rows (of the total weight, when you pass `weights=`). A
 [third study](../technical-reference/method-evidence/learned-rule-stacked.md) measures it with
-ten folds at n = 2,000, on rows, with known weights and with clusters, and cleverly marks the
-default report `supported` in those settings. Over 8,800 samples of each setting its 95% interval
+ten folds at n = 2,000, on rows, with known weights and with clusters. Over 8,800 samples of each setting its 95% interval
 covered the target 0.943 to 0.949 of the time. Prefer it when you pass `id=` and cluster sizes
 vary with the outcome: there the fold-evaluated estimate carries a small bias, about 0.11
 standard errors in that study.
@@ -164,15 +180,13 @@ them pass. Trees, boosting, forests, networks and the default library make the f
 `InSampleLearnerWarning`. A class of your own can declare that it passes with
 `cleverly_learner_family = "donsker"`, a statement cleverly does not test.
 
-The label also stops at the size that was studied: an outcome model of at most 6 columns on at
-least 2,000 rows, counting product terms and the treatment. A yes-or-no outcome also needs 12.5
-events per column, or non-events if they are rarer. A wider model chooses the rule partly
+The size of the model matters too. The study below used an outcome model of 6 columns on
+2,000 rows, counting product terms and the treatment. A wider model chooses the rule partly
 from noise in the rows that then score it, so the reported value comes out too high: with 39 columns
-on 2,000 rows, by more than one standard error. Such a fit reads `experimental` and says why. If the
-model is your own class, state its column count with `cleverly_design_columns`.
+on 2,000 rows, by more than one standard error.
 
 The pipeline above passes the learner check. With two covariates it has exactly 6 columns; with the
-three covariates and 200 rows of the study on this page it has 10, so this fit reads `experimental`:
+three covariates and 200 rows of the study on this page it has 10, wider than any fit the study measured:
 
 ```python
 from sklearn.linear_model import LogisticRegression
@@ -195,9 +209,7 @@ in_sample = TMLEMethod(
 full_sample = study.estimate(LearnedRuleValue(), method=in_sample, random_state=3)
 ```
 
-The fit gives no warning. The result is marked supported when both models pass,
-the outcome model is within the size above, the rule comes from the outcome model as above, the outcome and the treatment are binary, and the
-fit has no weights, clusters or strata. An
+The fit gives no warning. An
 [in-sample study](../technical-reference/method-evidence/learned-rule-in-sample.md) measures
 this fit at n = 2,000. Over 14,400 samples of each of two settings, its 95% interval covered the
 value of the chosen rule 0.947 to 0.950 of the time.
@@ -208,7 +220,8 @@ at 2,000 rows in that study, the only size it measured, and theory expects more 
 sizes. When the estimated benefit of treatment is close to zero for many people, the rule can
 change from sample to sample, and the lean grows: about 1.07 standard errors in the 19% of
 samples where the rule changed. The interval still covered about 94% of the time in that case,
-and cleverly cannot tell that it has happened. The cross-fitted estimate (the default) scores
+and cleverly cannot tell that it has happened. With no effect at all it covered 87%, and there are no
+folds to measure the missing part from. The cross-fitted estimate (the default) scores
 each rule on rows that did not choose it, and it does not lean this way.
 
 ## The best possible rule
@@ -301,17 +314,15 @@ estimand such as `ate` refuses beside a learned rule, and its message names thes
 `OptimalRuleContrast(against=(Static(1),))` compares the best rule's value with the fixed policy
 instead, reported as `ate_optimal_rule[learned rule vs always 1]`.
 
-Each row carries a support label. Rows comparing the learned rule with fixed policies read
-supported when the treatment has two options, the fit uses the default cross-fitting with one
-split and the rule comes from the outcome model, with no weights, clusters or strata. The
+Each row carries a support label, and every row of a `LearnedRuleContrast` reads `experimental`
+([why](#why-the-result-reads-experimental)). The
 best-rule comparison, `OptimalRuleContrast`, reads supported only when the treatment chances are
 supplied (`treatment_probabilities=`), and experimental when the fit estimates them
 ([the value of the optimal rule](../technical-reference/point-treatment-tmle.md#learned-rules)).
-Rows comparing the learned rule with a random plan or with current practice read supported in
-the same setting, from their own
+Comparisons with a random plan and with current practice have their own
 [study](../technical-reference/method-evidence/learned-rule-contrast-comparators.md).
 [Contrasts with known regimes](../technical-reference/point-treatment-tmle.md#learned-rules)
-lists which settings read supported, and the
+lists which settings were measured, and the
 [refusal table](../technical-reference/scope-and-refusals.md#not-written-yet) lists the
 comparisons that refuse.
 
@@ -331,9 +342,8 @@ choice of treatment and intermediate together. An
 [intermediate study](../technical-reference/method-evidence/learned-rule-intermediate.md) measured
 this with 2,000 rows, ten folds and correct logistic models for the outcome, the treatment and the
 intermediate: each 95% interval covered its target 0.946 to 0.949 of the time over 20,000 samples
-at each value. Such a fit is marked supported when each fold is scored on its own held-out rows
-(`CrossFitting(fold_evaluation=True)`) with one split, no weights or clusters, two options and the
-rule from the outcome model, and experimental otherwise.
+at each value. It scored each fold on its own held-out rows
+(`CrossFitting(fold_evaluation=True)`).
 
 ## Limits and checks
 
@@ -354,13 +364,11 @@ groups, more than two treatments, an intermediate held at a value, and a compari
 a fixed policy or with current practice. It gives its one-sided limits too, which add the
 sampling uncertainty of the estimate and of the shift to each end of the range. Under
 cross-fitting the shift they read scores each fold's rule only on the rows it was not learned
-from. Simulation studies cover them at the default `level=0.95` and at 0.975, and only for
-fits set up like the ones they measured: ten folds (five with groups), at least 2,000 rows, the
-default rule, no weights, and a hidden confounder no stronger than they tried
+from. Simulation studies measured them at the default `level=0.95` and at 0.975
 ([learned-rule omitted-variable bound limits](../technical-reference/method-evidence/learned-rule-ovb-limits.md),
 [limits at the default level](../technical-reference/method-evidence/ovb-limit-default-level.md)).
-Other fits print them as descriptive. No study checks that your data follow its
-simulated laws.
+The output prints them as descriptive, because a limit cannot be trusted further than the estimate it
+starts from, and that estimate reads `experimental`.
 
 A benchmark refits without a covariate you did measure and reports how much its absence moves
 the fit, as a yardstick for how strong a left-out cause would have to be. `benchmark()` keeps every

@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+own value now reads `experimental`, whatever this page measured ([the
+label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+
 It also predates X332, which adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
 rule's value. A refit of the first 40 committed draws of each primary and property cell moves no
@@ -230,7 +234,7 @@ checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No maintained package fits this construction. The row rests on accuracy against the replication truth and on the theory properties |
+| There is no cross-implementation evidence | No maintained package fits this construction. The result rests on accuracy against the replication truth and on the theory properties |
 | Two regular laws only | Both primary laws meet condition C3. The interval under-covers at the exceptional and weak-blip laws that the [boundary study](learned-rule-cvtmle-boundary.md) reads |
 | One learner class for each cell | The primary and calibration cells use a logistic outcome model with treatment interactions. The forest and the `W1`-dropping learners enter bias verdicts only, so the row does not claim coverage with them |
 | A binary treatment and a binary outcome | A continuous outcome with declared `q_bounds` and every other design are not tested. The package refuses more than two arms, weights, clusters, missing outcomes, strata, repeats and the full-refit bootstrap |

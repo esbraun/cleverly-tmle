@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+own value now reads `experimental`, whatever this page measured ([the
+label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+
 It also predates X332, which adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
 rule's value. A refit of the first 40 committed draws of each primary and property cell moves no
@@ -211,10 +215,8 @@ The support rows were declared before the run: two P11 rows with the qualifier `
 one for each report. The fold-evaluated row needed the five primary tests, every
 `interval_calibration`, `conservative_coverage` and `contrast_covariance` verdict of the
 fold-evaluated labels, and the `targeting_necessity` verdicts to pass. The stacked row needed the
-same verdicts with the stacked labels, and the primary and necessity verdicts too. They did, so
-the registered rows `T44.fold_evaluated` and `T44.stacked` cover the plug-in rule beside known
-regimes under each report. A row labels every estimate of a fit, so each covers
-`ey_learned_rule`, `ey_known_regime` and `ate_learned_rule`.
+same verdicts with the stacked labels, and the primary and necessity verdicts too. They did, and
+the rows `T44.fold_evaluated` and `T44.stacked` were registered. X332 withdrew them.
 
 ### The lowest primary cell
 
@@ -361,12 +363,12 @@ the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of a learned rule beside known regimes. The rows rest on accuracy against the truth and on the theory properties |
-| One size, one fold count and one learner per role | The study fits n = 2,000 with ten equal folds, pooled targeting, `repeats=1`, the RM30 interaction logistic outcome model, a correct logistic treatment model fitted by maximum likelihood and the plug-in rule, beside `Static(1)` and `Static(0)`, on binary outcomes and treatments, iid rows and no weights. The key holds neither n, the fold count nor the learner, so another n, V or learner reads supported and was not measured |
-| Compositions the key covers that were not measured | Fold counts other than 10, `reference=` naming the learned rule (sign-flipped contrasts), known dynamic `Rule` regimes and more than two known regimes read supported. Each rests on the unit witnesses W-c1 and W-c2 and the linearity argument, as the repeat count of `T38.split_mean` does |
-| Compositions outside the rows | Strata, weights, clusters, fold targeting, a rule learner, several splits, the in-sample fit and supplied treatment probabilities (`treatment_probabilities=`, which keys `known_mechanism`) beside known regimes match no row and read experimental |
+| There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of a learned rule beside known regimes. The result rests on accuracy against the truth and on the theory properties |
+| One size, one fold count and one learner per role | The study fits n = 2,000 with ten equal folds, pooled targeting, `repeats=1`, the RM30 interaction logistic outcome model, a correct logistic treatment model fitted by maximum likelihood and the plug-in rule, beside `Static(1)` and `Static(0)`, on binary outcomes and treatments, iid rows and no weights. Another n, V or learner was not measured |
+| Settings that rest on theory | Fold counts other than 10, `reference=` naming the learned rule (sign-flipped contrasts), known dynamic `Rule` regimes and more than two known regimes were not measured. Each rests on the unit witnesses W-c1 and W-c2 and the linearity argument |
+| Compositions that were not measured | Strata, weights, clusters, fold targeting, a rule learner, several splits, the in-sample fit and supplied treatment probabilities (`treatment_probabilities=`) beside known regimes |
 | Coverage, not conservativeness, under a misspecified treated arm | On `misspecified_limit` the cells claim coverage at or above 0.92, with realized SE ratios of 0.991 to 1.004 under either report, and no SE calibration. The omitted projection term is negligible there, so the study does not test the conservative-variance route of Corollary 2, which the paper extends to the cross-validated TMLE by analogy only. The `Static(0)` cells read a correctly specified arm |
-| One treatment learner under misspecification | The misspecified-outcome coverage was measured only with a correct parametric $g$ fitted by maximum likelihood. A known $g$ and a super-learner $g$ were not measured; a cross-fitted key holds no learner family, so a fit with a flexible $g$ reads supported |
+| One treatment learner under misspecification | The misspecified-outcome coverage was measured only with a correct parametric $g$ fitted by maximum likelihood. A known $g$ and a super-learner $g$ were not measured |
 | The stacked report at equal folds only | The stacked point equals the fold-evaluated point at equal folds without weights, as in every draw here. Without weights or clusters the folds of a covered fit differ by a few rows at most, and only the variance rule differs |
 | A narrow necessity scope | The necessity pair reads the contrast against `Static(0)`. Against `Static(1)` the `drop_w1` learner's limit rule is `Static(1)`, so that contrast was exactly zero in 62% of pilot draws and carries no verdict |
 | Pointwise intervals | A contrast fit skips its default simultaneous band, and `simultaneous_bands()` refuses on it |

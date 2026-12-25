@@ -23,6 +23,12 @@ takes to about 1.02, so the result stands. The [refitted
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
 give each cell.
 
+This page states the labels at the run. Since X332 every fit of the learned rule's own
+value reads `experimental`
+([the label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and a limit cannot read
+better than its estimate. So of the learned-rule rows only that of S7, the value of the optimal rule,
+licenses a limit now. The others keep what this study measured.
+
 The study measures the one-sided confidence limits of the omitted-variable bound of a learned-rule
 value, of its strata, levels and contrasts, and of the value of the optimal rule.
 [The bound of a learned-rule value](../validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)

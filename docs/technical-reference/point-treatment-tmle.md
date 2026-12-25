@@ -2069,8 +2069,8 @@ constant, and its spread is about as large as its mean.
 | a joint covariance, a band or a MOVER interval | see [covariance rules](inference.md#covariance-rules) |
 | a rule replayed from `freeze_learned_rule(result)` | the frozen rule carries the pairs' rules, and a replay on the fit's own data and folds has the fit's term. A replay on a changed outcome or treatment has none, because the frozen rules did not read the new values |
 
-The fit has no term, and its key carries the qualifier `no_fold_covariance`, which reads
-experimental, in four cases: `LearnedRule(fold_covariance=False)`; 2 folds, where nothing is left to learn from without
+The fit has no term, its key carries the qualifier `no_fold_covariance` and its `support.reason` says
+so, in four cases: `LearnedRule(fold_covariance=False)`; 2 folds, where nothing is left to learn from without
 both; a frozen rule replayed on other folds; and a pair whose remaining rows cannot teach a rule. Those
 rows may lack an arm or an outcome class, or hold too few rows, clusters or cases for a learner,
 which then raises a `ValueError`. In the last case the whole result keeps the curve's variance, and a
@@ -2084,6 +2084,28 @@ holds with refitted nuisances and the kept regression misses it by a known amoun
 stored matrices by hand.
 `tests/unit/test_learned_rule_fold_pairs.py` checks that no pair's rule reads either fold.
 
+#### The label of a learned rule's value
+
+Every fit that targets the learned rule's own value or its contrast with a known regime reads `experimental`, whichever
+composition below it uses. The studies cited below measured each composition at laws where the rules
+settle, and their intervals covered well there. At small effects the interval covers less, even with the
+covariance between the folds. In the package's simulations at 95%, before the registered study of the
+term, coverage depended on the outcome model:
+
+| outcome model | coverage at small or zero effects |
+| --- | --- |
+| logistic, with treatment-by-covariate terms | about 0.93 to 0.94, and 0.91 to 0.93 in one case |
+| logistic, main terms only | 0.88 to 0.94 for the value, and 0.85 to 0.92 for the contrast with treating no one |
+| terms chosen by BIC | about 0.90 |
+
+No number of a fit shows which case it is. A label read from the estimated effect or from the
+agreement of the fold rules would be read from the sample whose interval it judges, and it would be
+granted most often where the interval misses. So no support row covers the value, and each estimate's
+`support.reason` says so. A known regime or the natural course beside the rule has a fixed rule, but its
+fit is no fit that a study licenses, and it reads `experimental` too.
+`tests/unit/test_learned_rule_fold_covariance_readers.py` checks the label of each name, and a control that puts
+one withdrawn row back shows that the row alone decides it.
+
 #### Fold targeting, weights and clusters
 
 Three settings of the fold-evaluated engine also apply to the learned-rule value. Each reuses the
@@ -2094,7 +2116,7 @@ regime.
 | --- | --- | --- |
 | `targeting_scheme="fold"` | each validation fold fits its own $\varepsilon_v$ on its own rows, so each fold's score is solved exactly. The estimate and the variance keep the form above | Montoya (2023b), Section 3.2, Step 2(c), and Section 4.2. That each fold's remainder is then its own second-order term under C3 and C4 is this package's step |
 | `weights=` | the target is the fold-average value in the weighted population of [weights, strata, and clusters](#weights-strata-and-clusters). The rule is the plug-in of the weighted outcome regression, so it is the rule of the weighted population. Each validation fold normalises its weights, its estimate $\psi^*_{nv}$ is the weighted mean over its rows, and its curve term is $(w_i/\bar w_v) D_i$ | the shipped weighted fold-evaluated fit. Weighted and unweighted rules differ in the limit only when the outcome regression is misspecified or the weight depends on the outcome |
-| `id=` | the cluster is the unit. Folds move whole clusters, so each rule is learned on training clusters. Each fold term is the centred variance of the fold's cluster totals, with a $t$ reference on $J-V$ degrees of freedom at every cluster count ([CV-TMLE](cv-tmle.md#the-algorithm-as-implemented)). The fit stays experimental at unequal cluster sizes | the shipped clustered fold-evaluated fit |
+| `id=` | the cluster is the unit. Folds move whole clusters, so each rule is learned on training clusters. Each fold term is the centred variance of the fold's cluster totals, with a $t$ reference on $J-V$ degrees of freedom at every cluster count ([CV-TMLE](cv-tmle.md#the-algorithm-as-implemented)). | the shipped clustered fold-evaluated fit |
 
 A cluster effect on the outcome makes a main-terms outcome learner misspecified for the row-level
 regression, which averages over the effect. The interval then rests on condition C4 through a
@@ -2106,12 +2128,11 @@ because its target is defined by the $1/V$ average, and the stacked report is a 
 data-adaptive target rather than a redirect.
 
 The [compositions study](method-evidence/learned-rule-compositions.md) measures each setting at
-n = 2,000, and its fits read supported. Coverage is 0.9427 under fold targeting, 0.9537 with
+n = 2,000. Coverage is 0.9427 under fold targeting, 0.9537 with
 known weights at `misspecified_limit`, and 0.9465 at 200 equal clusters of 10. At 30 clusters the
-t interval covers 0.9400 to 0.9528, on one law at one count, which sets no floor: below 40
-clusters the learned-rule value reads experimental ([clusters](inference.md#clusters)). The study draws equal cluster sizes only, so its key marks a
-learned-rule fit with unequal sizes (`unequal_clusters`), and such a fit reads experimental. A
-fit with both weights and clusters also reads experimental, because no cell measures it.
+t interval covers 0.9400 to 0.9528, on one law at one count, which sets no floor ([clusters](inference.md#clusters)). The study draws equal cluster sizes only, and no
+cell has both weights and clusters. The key marks a learned-rule fit with unequal sizes
+(`unequal_clusters`).
 
 Weights declared estimated (`weights_estimated=True`) give the reading that the ordinary TMLE
 gives them ("Estimated weights" in
@@ -2119,8 +2140,7 @@ gives them ("Estimated weights" in
 value of the learned rules on the population that the supplied weights describe, and the
 interval treats those weights as fixed numbers, so it leaves out the uncertainty of estimating
 them. The point, the interval and the fold rules equal those of the same fit with the weights
-declared known. The key's weighting reads `estimated`, which no study measures, so such a fit
-reads experimental. An interval for the whole population that credits the weight estimate needs
+declared known. No study measures such a fit. An interval for the whole population that credits the weight estimate needs
 the model that produced the weights, which the package never sees from the weights alone.
 
 A two-phase design supplies that model for the targets it admits, from the cohort, the phase-one
@@ -2159,11 +2179,11 @@ curve. `covariance()`, `contrast()` and `ratio()` read the mean curve $\bar\phi$
 curve of one split, since the mean is linear.
 
 The [split-mean study](method-evidence/learned-rule-split-mean.md) measures five splits of ten
-folds at n = 2,000, and an unweighted fit with pooled targeting and no `id=` reads supported.
+folds at n = 2,000, on unweighted rows with pooled targeting.
 Coverage is 0.9500 at `non_exceptional` and 0.9440 at `misspecified_limit`, and the SE ratio is
 1.0050 and 0.9753. Its band cannot separate the declared variance from the mean of the split
-variances, so the exact formula rests on the unit tests below. A weighted or fold-targeted fit at
-`repeats` above 1 reads experimental, because no cell measures it. The study draws five splits,
+variances, so the exact formula rests on the unit tests below. No cell measures a weighted or fold-targeted fit at
+`repeats` above 1. The study draws five splits,
 and the argument covers any fixed $R$.
 
 `tests/unit/test_learned_rule_split_mean.py` checks the point and the variance against single-split
@@ -2232,12 +2252,10 @@ sign, and so does a `SuperLearner` with a library member whose `fit` takes none.
 fit applies the same check to its regressor (row 10).
 
 The key of a rule-learner fit carries the qualifier `rule_learner_blip`,
-`rule_learner_weighted_classification` or `rule_learner_ep`, so the plug-in rule's row never
-covers it. The
+`rule_learner_weighted_classification` or `rule_learner_ep`. The
 [rule-learner study](method-evidence/learned-rule-learners.md) measures an unweighted fit of the
-blip and classification losses on rows with pooled targeting, `repeats=1` and no `id=`, and that
-fit reads supported. The EP rule has its own study, in the subsection below. A fit with weights,
-clusters, fold targeting or `repeats` above 1 reads experimental, because no cell measures it.
+blip and classification losses on rows with pooled targeting, `repeats=1` and no `id=`. The EP rule has its own study, in the subsection below. No
+cell measures a fit with weights, clusters, fold targeting or `repeats` above 1.
 
 The reading has a size. The interval is calibrated at n = 4,000, with SE ratios of 1.0080 for the
 blip and 0.9886 for the classification and coverage of 0.9501 and 0.9456. At n = 2,000 the SE
@@ -2317,19 +2335,17 @@ family's largest, and under `weights=` a final learner whose `fit` takes no `sam
 The key carries `rule_learner_ep`. The registered, gated
 [EP rule-learner study](method-evidence/learned-rule-ep.md) measures the default sieve with
 least squares, on unweighted rows with pooled targeting, `repeats=1` and no `id=`, at both RM30
-laws. Rows `T51` (the learned-rule value) and `T51.optimal` (the value of the optimal rule with
-the treatment mechanism supplied, `treatment_probabilities=`) label those fits supported.
+laws. Row `T51.optimal` labels the value of the optimal rule with
+the treatment mechanism supplied (`treatment_probabilities=`) supported.
 
 The registered, gated [declared-curve study](method-evidence/learned-rule-ep-declared.md) measures a
-fixed-size B-spline sieve and a shallow gradient-boosting final learner at both laws, and both
-rows cite it. The key holds neither choice, so any declared sieve, fixed size, schedule or final
-learner reads supported, and the interval then needs the fold rules to converge to a fixed rule
+fixed-size B-spline sieve and a shallow gradient-boosting final learner at both laws. With any other declared sieve, fixed size, schedule or final
+learner the interval needs the fold rules to converge to a fixed rule
 (C3), which the package cannot check for the user's learner. The value of the optimal rule with
 a declared final learner reads experimental through its own condition: no limit is claimed for a
 final learner, and the study's cell for it states no verdict. An EP
-rule fit reports `rule_disagreement` for each split, as every learned rule does. Weights, clusters, fold targeting, `repeats`
-above 1, known regimes, a continuous outcome and, for the optimal value, an estimated $g$ read
-experimental too.
+rule fit reports `rule_disagreement` for each split, as every learned rule does. No cell measures weights, clusters, fold targeting, `repeats`
+above 1, known regimes or a continuous outcome.
 
 The interval is calibrated at n = 16,000, with SE ratios of 0.9987 at `non_exceptional` and
 1.0079 at `misspecified_limit` and coverage of 0.9506 and 0.9539 (7,200 draws each). The value
@@ -2337,8 +2353,7 @@ of the optimal rule with $g_0$ supplied reads 0.9852 and 0.9468 against $\Psi_{d
 n = 2,000 the SE ratios are 0.9938 and 0.9827 with coverage 0.9505 and 0.9440. At n = 1,000 they
 are 0.9872 and 0.9111 with coverage 0.9480 and 0.9180, so at the law whose outcome regression is
 wrong the SE is about 9% small. The calibration size was moved from 4,000 to 16,000 before any
-declared draw, after a pilot at 4,000 read an SE ratio of 0.970 at `non_exceptional`, and every
-`T51` row states that move.
+declared draw, after a pilot at 4,000 read an SE ratio of 0.970 at `non_exceptional`.
 
 The SE of that run is the fixed-rule SE of the realized rules, and rule learning adds the
 [covariance between the folds](#learned-rules), which the reported variance now includes. The pilots read it as
@@ -2355,7 +2370,7 @@ the learner, so a declared curve at that size can give an interval up to about 7
 
 At the RM30 `exceptional` law the effect is zero everywhere, so C3 fails, and the interval
 under-covers: coverage 0.901 (99% interval 0.885 to 0.916) and SE ratio 0.833 at n = 2,000. No
-check detects such a law, and the support rows make no claim there. With the size chosen by
+check detects such a law, and the study makes no claim there. With the size chosen by
 cross-validation, each outer fold fits 5 inner and 25 inner-inner nuisance pairs, and each pair of outer
 folds fits as many again. With ten folds that is 55 curves in place of 10: a fit at n = 2,000 takes
 about 22 CPU-seconds, against about 1 for the plug-in rule.
@@ -2420,9 +2435,9 @@ learner, and its remedy names the stacked report or fewer strata, as for an arm 
 
 | request with `strata=` | result |
 | --- | --- |
-| rows or a known weight (`weights=`), with the plug-in rule, `repeats=1` and pointwise intervals | admitted, supported by [the learned-rule strata study](method-evidence/learned-rule-strata.md) |
-| a rule learner, `repeats` above 1, the simultaneous band | admitted, experimental |
-| the stacked report, `cv_evaluation=False` | admitted, experimental. Stratum $s$ targets $\sum_v (W_{v,s}/W_s)\Psi_{s,d_{nv}}(P_0)$ ([the stacked report](#learned-rules)) |
+| rows or a known weight (`weights=`), with the plug-in rule, `repeats=1` and pointwise intervals | admitted, measured by [the learned-rule strata study](method-evidence/learned-rule-strata.md) |
+| a rule learner, `repeats` above 1, the simultaneous band | admitted, not measured |
+| the stacked report, `cv_evaluation=False` | admitted, not measured. Stratum $s$ targets $\sum_v (W_{v,s}/W_s)\Psi_{s,d_{nv}}(P_0)$ ([the stacked report](#learned-rules)) |
 | `id=` | refused before any learner under either report, [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata): the clustered stratum variance and its $t$ reference are unchecked |
 | `targeting_scheme="fold"` | refused before any learner, [X61](../roadmap.md#x61-fold-targeting-and-fold-evaluation) part (b), as for every stratified fit |
 | the omitted-variable bound | runs, with its limits. A stratum value reads the combined representer restricted to its stratum, $1\{S = s\} g^\star / (g\, p_s)$, and the marginal value the unrestricted one. Its limits' curve adds the stratum share's term |
@@ -2496,11 +2511,11 @@ $\tilde\psi^{s}_{0n}$.
 
 | composition | result |
 | --- | --- |
-| known weights (`weights=`) or `id=` at 200 clusters or more, with the plug-in rule, pooled targeting and `repeats=1` | admitted, supported by [the stacked study](method-evidence/learned-rule-stacked.md) (rows `T42`), as is such a fit on rows. Unequal cluster sizes are covered at the measured scope below |
-| `targeting_scheme="fold"`, a rule learner, weights with `id=`, fewer than 200 clusters | admitted, experimental. Each changes only the rule, the fluctuation or the variance rule that the construction reads |
-| `repeats` above 1 on rows | admitted, experimental. The fit reports the mean of the split estimates, and the variance is the centred rule applied to the mean of the split curves, each centred at its own pooled estimate |
+| known weights (`weights=`) or `id=` at 200 clusters or more, with the plug-in rule, pooled targeting and `repeats=1` | admitted, measured by [the stacked study](method-evidence/learned-rule-stacked.md), as is such a fit on rows. Unequal cluster sizes are measured at the scope below |
+| `targeting_scheme="fold"`, a rule learner, weights with `id=`, fewer than 200 clusters | admitted, not measured. Each changes only the rule, the fluctuation or the variance rule that the construction reads |
+| `repeats` above 1 on rows | admitted, not measured. The fit reports the mean of the split estimates, and the variance is the centred rule applied to the mean of the split curves, each centred at its own pooled estimate |
 | `repeats` above 1 with `id=` | refused, row 8 of the table below |
-| `strata=` | admitted, experimental. Stratum $s$ targets $\sum_v (W_{v,s}/W_s)\,\Psi_{s,d_{nv}}(P_0)$, with $W_{v,s}$ the weight mass of fold $v$ in the stratum, and the shipped stratified fluctuation solves each stratum's pooled score under that weighting |
+| `strata=` | admitted, not measured. Stratum $s$ targets $\sum_v (W_{v,s}/W_s)\,\Psi_{s,d_{nv}}(P_0)$, with $W_{v,s}$ the weight mass of fold $v$ in the stratum, and the shipped stratified fluctuation solves each stratum's pooled score under that weighting |
 | `strata=` with `id=` | refused, row 7 of the table below, as under fold evaluation |
 | the omitted-variable bound | runs, with its limits. Its combined representer averages the fold rules with the weights $W_v/W$, and the limits' curve carries the estimated fold weights |
 
@@ -2513,9 +2528,7 @@ The registered [stacked study](method-evidence/learned-rule-stacked.md) calibrat
 learned-rule interval at nominal n = 2,000 with ten folds and the RM30 logistic learners, in
 three settings: equal folds on rows, the known weight $w = 1 + 1.5 \cdot 1\{W_1 > 0\}$, and 200
 clusters of size 5 to 15 whose size rises with the cluster's outcome effect. Its cluster cell
-passed the rule declared before the run, so the row `T42.clustered` covers a stacked fit with
-unequal cluster sizes, and its limits state that scope. A fit with 40 to 199 clusters shares the
-key and was not measured. On the same clustered draws the fold-evaluated report sat 0.11 stacked
+passed the rule declared before the run, at about 200 clusters. A fit with 40 to 199 clusters was not measured. On the same clustered draws the fold-evaluated report sat 0.11 stacked
 SDs below its target, inside the bias margin, and it keeps the `unequal_clusters` qualifier by
 the $V/\sqrt{J}$ order of its bias. The realized cross term moved the stacked SE by under 0.1%,
 which the study cannot resolve.
@@ -2578,30 +2591,28 @@ $\delta_n \sqrt{k_n \log n} \to 0$, with $\delta_n$ the fit's $L^2$ rate), and r
 too. A size chosen by cross-validation is selected from the outcome and reads `adaptive`. An
 adaptive in-sample fit reads experimental with a condition that names its adaptive learners, and
 it warns (`InSampleLearnerWarning`) that the interval needs a Donsker class and that
-cross-fitting removes that condition. Cross-fitted learned-rule keys hold no family, so the rows
-of the cross-fitted studies keep matching their fits.
+cross-fitting removes that condition. Cross-fitted learned-rule keys hold no family.
 
 The [in-sample study](method-evidence/learned-rule-in-sample.md) calibrates the plug-in rule with
 a parametric outcome learner and a parametric treatment learner at n = 2,000, on a correctly
-specified and a misspecified RM30 law. Its row `T43` covers any in-sample fit whose learners read
-`donsker`, since C5a is a Donsker condition, with at most 6 outcome-model columns on at least
-2,000 rows, and one column per 12.5 events ([width](inference.md#width-of-an-in-sample-outcome-model)). Every other in-sample
-learned-rule fit reads experimental; the learner's rate is the analyst's to judge.
+specified and a misspecified RM30 law. Its outcome model has 6 columns on 2,000 rows. A wider model, or
+fewer rows, leans further ([width](inference.md#width-of-an-in-sample-outcome-model)), and
+the learner's rate is the analyst's to judge.
 
 The point leans optimistic, by +0.16 and +0.21 error SDs at that size, because the rule is chosen and scored on the same rows; theory makes
 the lean vanish beside the SE once the rule settles (C3a), and it was measured at n = 2,000 only.
 The study's weak-limit diagnostic shows C3a failing for a parametric learner: with a limit blip
 of 0.037 and 0.049 the rule flipped in 19.4% of draws, and the targeted point leaned +1.07 SDs on
-those draws. Such a fit keys the same row, and no check in the package detects it. At this size
+those draws. No check in the package detects such a fit. At this size
 the calibration verdicts cannot tell $\Psi_{d_n}(P_0)$ from the fold average $\tilde\psi_{0n}$
 (gap SD 0.008 and 0.015 error SDs), so the witnesses below establish the target.
 
 | composition | result |
 | --- | --- |
-| known weights | admitted, experimental. The rule is the plug-in of the weighted outcome regression on every row, the rule of the weighted population, as in [fold targeting, weights and clusters](#learned-rules) |
-| `id=` | admitted, experimental. The shipped in-sample variance of the cluster totals and its few-cluster $t$ reference ([F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals)) apply, a natural extension from iid rows |
-| `strata=` | admitted, experimental. The one rule is read stratum by stratum, and each stratum estimate is the plug-in over the stratum's rows under the shipped stratified fluctuation |
-| a rule learner, known treatment probabilities | admitted, experimental: the in-sample study fits neither, so the key's `rule_learner_family` or `known` treatment family matches no row |
+| known weights | admitted, not measured. The rule is the plug-in of the weighted outcome regression on every row, the rule of the weighted population, as in [fold targeting, weights and clusters](#learned-rules) |
+| `id=` | admitted, not measured. The shipped in-sample variance of the cluster totals and its few-cluster $t$ reference ([F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals)) apply, a natural extension from iid rows |
+| `strata=` | admitted, not measured. The one rule is read stratum by stratum, and each stratum estimate is the plug-in over the stratum's rows under the shipped stratified fluctuation |
+| a rule learner, known treatment probabilities | admitted, not measured |
 | `strata=` with `id=` | refused, row 7 of the table below |
 | `n_bootstrap` above 0 | refused, row 9 of the table below. Its remedy keeps the in-sample fit, with `n_bootstrap=0` |
 | `repeats` above 1, or `cross_fit=True` with one fold | the shared fold-policy refusal. Its in-sample offer reads "fit the value of the full-sample rule with cross_fit=False, a different target from the cross-fitted learned-rule value" |
@@ -2624,7 +2635,7 @@ full-sample rule on at least 2% of the truth grid, and the fold-rule harness of 
 studies refuses the in-sample fit by its rule L4. With `treatment_probabilities=` the score is
 solved at the supplied probabilities. $H$ rebuilt at an estimated $g$ leaves the score unsolved,
 and a fit with an estimated $g$ moves the point by more than 0.01. A cross-fitted fit of the
-[gated study](method-evidence/learned-rule-cvtmle.md) configuration keeps its row `T24`.
+[gated study](method-evidence/learned-rule-cvtmle.md) configuration keeps its key.
 `cleverly.datasets.learned_rule_truth` refits the one rule on every row.
 
 #### Contrasts with known regimes
@@ -2675,10 +2686,10 @@ the record describes it.
 
 | composition | result |
 | --- | --- |
-| either report on rows, with pooled targeting, the plug-in rule and `repeats=1`, beside `Static` regimes and known `Rule`s | supported (rows `T44.fold_evaluated` and `T44.stacked`), measured by the [contrast study](method-evidence/learned-rule-contrast.md) beside `Static(1)` and `Static(0)` at n = 2,000 with ten folds. Each row labels the learned value, every known value and every contrast |
-| any other known regime beside the rule, such as a `Stochastic` regime, on rows under either report with the same settings | supported (rows `T58.stochastic.<report>`, and `T58.combined.<report>` beside a natural course too), measured by the [comparators study](method-evidence/learned-rule-contrast-comparators.md). The key adds the qualifier `known_stochastic_regimes` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
-| `NaturalCourse()` beside the rule, on rows under either report with the same settings | supported (rows `T58.natural_course.<report>`), measured by the same study. The key adds the qualifier `natural_course` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
-| the in-sample fit, fold targeting, known weights, `id=`, `strata=`, a rule learner, `repeats` above 1, supplied treatment probabilities | admitted, experimental. The key carries the qualifier `known_regimes` beside an axis or qualifier that no `T44` or `T58` row declares |
+| either report on rows, with pooled targeting, the plug-in rule and `repeats=1`, beside `Static` regimes and known `Rule`s | admitted, measured by the [contrast study](method-evidence/learned-rule-contrast.md) beside `Static(1)` and `Static(0)` at n = 2,000 with ten folds. |
+| any other known regime beside the rule, such as a `Stochastic` regime, on rows under either report with the same settings | admitted, measured by the [comparators study](method-evidence/learned-rule-contrast-comparators.md). The key adds the qualifier `known_stochastic_regimes` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
+| `NaturalCourse()` beside the rule, on rows under either report with the same settings | admitted, measured by the same study. The key adds the qualifier `natural_course` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
+| the in-sample fit, fold targeting, known weights, `id=`, `strata=`, a rule learner, `repeats` above 1, supplied treatment probabilities | admitted, not measured |
 | `simultaneous` unset (the default) or `True` | no band over a known value or a contrast, [X11](../roadmap.md#x11-learned-policy-follow-ups) (c2). The fit skips the band and `summary()` says why, as for a Student $t$ reference, and `simultaneous_bands()` called on those estimates raises `CapabilityError` (`inference_gap`). The stratified band of the learned-rule value alone still runs when only `ey_learned_rule` is requested |
 | `policies=`, `incremental=` or `msm=` | refused, X11 (c2), row 2 of the table below |
 | `repeats` above 1 with `id=`, and `strata=` with `id=` | refused, rows 8 and 7 |
@@ -2718,8 +2729,8 @@ A known `Stochastic` regime is one more column of the regime set, with density $
 curve is the shipped regime curve
 $D_K = g^\star(A \mid W)/g_n(A \mid W)\,(Y - \bar Q^*_K(A, W)) + \sum_a g^\star(a \mid W)\bar
 Q^*_K(a, W) - \psi_K$. Every check that admits a known regime admits it, and the contrast is the
-difference of curves as above. A known `Rule` reduces bit for bit to a one-hot column, which T44
-measures. A density that is not one-hot changes the clever covariate, the variance and the
+difference of curves as above. A known `Rule` reduces bit for bit to a one-hot column, which the
+[contrast study](method-evidence/learned-rule-contrast.md) measures. A density that is not one-hot changes the clever covariate, the variance and the
 covariance with the learned column, so the support key marks it with the qualifier
 `known_stochastic_regimes` unless every regime is exactly a `Static` or a known `Rule`.
 
@@ -2743,7 +2754,7 @@ The variance results differ from the shared-$g$ case above. Write $P = \Pi(D_L \
 | $\bar Q$ consistent | consistent, since $P = 0$ |
 | $g$ known (`treatment_probabilities=`) | consistent, since no projection arises |
 | $\bar Q$ misspecified, $g$ by maximum likelihood in a correct model | no conservativeness result. $\bar Y$ reads no $g$, so the true curve is $(D_L - P) - D_N$, and the reported $\mathrm{Var}(D_L - D_N)$ exceeds the true variance by $\mathrm{Var}(P) - 2\,\mathrm{Cov}(D_N, P)$, which can take either sign. On RM30's `misspecified_limit` law the predicted reported over true SE is about 0.998 (`tests/unit/test_learned_rule_contrast_comparators_design.py`) |
-| flexible or misspecified $g$ | neither result, as for T44 |
+| flexible or misspecified $g$ | neither result, as for a known regime |
 
 The contrasts against `Static`, `Rule` and `Stochastic` regimes keep the shared-$g$ argument
 above.
@@ -2769,11 +2780,10 @@ without the natural course bit for bit, and dropping $D_N$ from the curve fails 
 check in `tests/unit/test_influence_gateaux_learned_rule_contrast.py`. A one-hot `Stochastic`
 equals the known `Rule` of the same plan bit for bit, and the offer
 $0.5\,\mathbb 1\{W_1 > 0\}$ differs from its one-hot rounding. The
-[comparators study](method-evidence/learned-rule-contrast-comparators.md) (`T58`) passed every
-verdict at n = 2,000 beside `Static(0)`, two known stochastic regimes and the natural course, so
-its rows `T58.combined`, `T58.stochastic` and `T58.natural_course` are registered for each report.
+[comparators study](method-evidence/learned-rule-contrast-comparators.md) passed every
+verdict at n = 2,000 beside `Static(0)`, two known stochastic regimes and the natural course.
 The contrast against the stochastic `offer` regime reads an SE about 2% small (SE ratio 0.977, 99%
-interval 0.959 to 0.996), inside the calibration band, and the rows' limits say so.
+interval 0.959 to 0.996), inside the calibration band.
 
 #### More than two arms
 
@@ -3057,8 +3067,8 @@ the other level as a fit of its own when it passes. `tests/unit/test_learned_rul
 
 | composition | result |
 | --- | --- |
-| the plug-in rule under the fold-evaluated report on rows | admitted, supported at each level (row `T47`) |
-| the plug-in rule under the stacked report, in sample, with fold targeting, `repeats` above 1 on rows, known weights, `id=`, known treatment probabilities, the per-arm regression, more than two arms, `strata=` under the stacked report, and known regimes beside the rule | admitted, experimental. Each of these keys another splitting, weighting, dependence or treatment axis, or a qualifier, that no learned-rule row with an intermediate declares |
+| the plug-in rule under the fold-evaluated report on rows | admitted, measured at each level |
+| the plug-in rule under the stacked report, in sample, with fold targeting, `repeats` above 1 on rows, known weights, `id=`, known treatment probabilities, the per-arm regression, more than two arms, `strata=` under the stacked report, and known regimes beside the rule | admitted, not measured |
 | `LearnedRule(loss="blip")` or `loss="weighted_classification"` | refused, row 6 of the table below, [X11](../roadmap.md#x11-learned-policy-follow-ups) (j2). The shipped pseudo-outcome does not read $Z$, so it would learn the rule of another blip. The rule at $Z = z$ needs $\mathbb 1\{Z = z\}(2A - 1)/(g\,q)\,(Y - \bar Q(A, z, W)) + \bar Q(1, z, W) - \bar Q(0, z, W)$ and its own exact witness. The remedy is the plug-in rule `LearnedRule()` |
 | `ey_optimal_rule` (`OptimalRuleValue(intermediate=z)`) | admitted, experimental: the [value of the optimal rule](#learned-rules) at each level, $\Psi^z_{d_0^z}$ |
 | missing outcomes, `delta=` | refused, row 5, [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |

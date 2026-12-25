@@ -1243,18 +1243,15 @@ class TestThePlaceboWithAnIntermediate:
 
 
 class TestTheLabel:
-    def test_every_level_reads_supported_from_t47(self) -> None:
-        """The fold-evaluated fit on rows matches the row the ``learned-rule-intermediate``
-        study registered, at each level."""
+    def test_every_level_reads_experimental(self) -> None:
+        """The fold-evaluated fit on rows has no support row at either level (X332)."""
         for z in LEVELS:
             result = _planted()[z]
             key = result.config.support_key
             assert key.missing == ("intermediate",)
             assert key.family == frozenset({"P11"})
             assert key.splitting == ("fold_evaluated",)
-            support = result.estimates[NAME].support
-            assert support.label == "supported"
-            assert support.row == "T47"
+            support.assert_reads_experimental(result.estimates)
 
     def test_the_known_rule_reads_supported_from_t48(self) -> None:
         """The known rule through the same fold-evaluated controlled-direct-effect path matches

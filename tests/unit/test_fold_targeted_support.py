@@ -283,12 +283,10 @@ class TestTheReportTheResultDoesNotCarry:
             .single()
         )
         detail = result.cv_targeting
-        assert {item.support.row for item in result.estimates.values()} == {"T38.split_mean"}
-        assert _supported(result.estimates) == set(result.estimates)
-        assert _supported(detail.fold_evaluated) == set(result.estimates)
-        for estimate in detail.pooled.values():
-            assert estimate.support.label == "experimental"
-            assert estimate.support.reason.startswith(POOLED_REASON)
+        # Every learned-rule fit is experimental (X332), so neither report reads better.
+        rules.assert_reads_experimental(result.estimates)
+        assert _supported(detail.fold_evaluated) == set()
+        rules.assert_reads_experimental(detail.pooled)
 
     def test_a_pooled_result_gives_the_mirror_image(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _patch_row(monkeypatch, "T04", ("fold_targeted",))

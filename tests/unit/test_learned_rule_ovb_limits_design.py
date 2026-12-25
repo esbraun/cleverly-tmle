@@ -207,10 +207,10 @@ def pilot_draws() -> dict[str, law.Measured]:
 def test_each_cells_estimate_reads_the_label_its_role_needs(
     pilot_draws: dict[str, law.Measured],
 ) -> None:
-    """Plan 4.9: S1 to S7 and the gap laws bound supported estimates, S8 to S10 experimental
-    ones."""
+    """S7 bounds a supported estimate and every other cell an experimental one (S1 to S6 and the
+    gap laws since X332)."""
     for scenario, measured in pilot_draws.items():
-        expected = "supported" if _cell(scenario) in law.GATED else "experimental"
+        expected = "supported" if _cell(scenario) in law.SUPPORTED else "experimental"
         assert set(law.configurations(measured.readings).values()) == {expected}, scenario
         study.check_support(scenario, measured)
 
@@ -220,22 +220,28 @@ def test_a_draw_whose_rule_treats_few_rows_passes_the_support_check(
     scenario: str, replicate: int
 ) -> None:
     """A property draw of the study whose learned rule sends under 20 effective rows to one arm
-    (X329). The value counts every row that follows the rule, so it reads ``supported``; the
-    mutation that counts by arm reads ``experimental`` and stops the run, as main once did."""
+    (X329). The value counts every row that follows the rule, so its reason names no arm; the
+    mutation that counts by arm names one, which once stopped the run."""
     keys = [k for k in properties._payloads(study.STUDY, None) if k[0][1] == scenario]
     key = keys[replicate]
     frame = properties._draw(key)
     study.check_support(scenario, law.measured(scenario, frame, key[0][6]))
+
+    def names_few_rows() -> bool:
+        fits = law.fit(scenario, frame, key[0][6])
+        results = [fits[0.0], fits[1.0]] if scenario == "S5" else [fits]
+        reasons = [result[name].support.reason for result in results for name in result.estimates]
+        return any("sit on few effective rows" in reason for reason in reasons)
+
+    assert not names_few_rows()
     with pytest.MonkeyPatch.context() as patch:
         module = sys.modules[TMLE.__module__]
         patch.setattr(module, "_own_regime", lambda *args, **kwargs: None)
-        measured = law.measured(scenario, frame, key[0][6])
-        with pytest.raises(law.HarnessMismatch, match="reads 'experimental'"):
-            study.check_support(scenario, measured)
+        assert names_few_rows()
 
 
 def test_a_one_sided_rule_carries_the_caution() -> None:
-    """The value of a one-sided learned rule reads ``supported`` and says that the sample which
+    """The value of a one-sided learned rule says that the sample which
     learned it can misstate it (X329). A draw whose rule treats many rows carries no caution, and a
     combination of the two records keeps the label and the caution."""
     from cleverly._support import RULE_ONE_TREATMENT, RULE_SELECTION, combine_support
@@ -248,10 +254,9 @@ def test_a_one_sided_rule_carries_the_caution() -> None:
     usual, one_sided, none = (result[name].support for result in results)
     treated = [np.asarray(r.nuisance.regimes.values)[:, 1, 0].mean() for r in results]
     assert treated[0] > 0.2 and 0.0 < treated[1] < 0.05 and treated[2] == 0.0
-    assert none.label == "supported"
     assert RULE_ONE_TREATMENT in none.reason and RULE_SELECTION not in none.reason
     assert "one_treatment_rule" in results[2].summary().note_codes
-    assert usual.label == one_sided.label == "supported"
+    assert usual.label == one_sided.label == none.label == "experimental"
     assert RULE_SELECTION not in usual.reason and one_sided.reason.count(RULE_SELECTION) == 1
     assert replace(one_sided, reason=usual.reason) == usual
     codes = [result.summary().note_codes for result in results]
@@ -260,7 +265,7 @@ def test_a_one_sided_rule_carries_the_caution() -> None:
     for pair in ([usual, one_sided], [one_sided, usual]):
         assert combine_support(pair) == one_sided
     both = combine_support([one_sided, none])
-    assert both.label == "supported"
+    assert both.label == "experimental"
     assert RULE_ONE_TREATMENT in both.reason and RULE_SELECTION in both.reason
     # The bounds and the robustness value read the same estimate, so their summaries say it too.
     for result, code in zip(results, (None, "one_sided_rule", "one_treatment_rule"), strict=True):
@@ -301,13 +306,13 @@ def test_a_rate_sentence_survives_a_combination_with_a_one_sided_rule() -> None:
 def test_the_support_check_stops_a_cell_whose_label_moved(
     pilot_draws: dict[str, law.Measured],
 ) -> None:
-    measured = pilot_draws["S1"]
+    measured = pilot_draws["S7"]
     moved = {
         label: replace(reading, support_label="experimental")
         for label, reading in measured.readings.items()
     }
     with pytest.raises(law.HarnessMismatch, match="role needs 'supported'"):
-        study.check_support("S1", replace(measured, readings=moved))
+        study.check_support("S7", replace(measured, readings=moved))
 
 
 def test_every_pilot_draw_checks_every_row_and_orders_its_scales(

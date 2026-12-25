@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+own value now reads `experimental`, whatever this page measured ([the
+label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+
 It also predates X332, which adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
 rule's value. A refit of the first 40 committed draws of each primary and property cell moves no
@@ -164,7 +168,7 @@ The readings do not show the items in this list.
 - A repeat count other than 5. The linearity argument covers any fixed $R$, and the degrees of
   freedom that overlapping splits lose, about $(2V - V/R - 1)/n$ or 0.85% of the variance here, are
   ignored.
-- Weights, fold targeting, or both together with `repeats` above 1. Each such fit reads experimental.
+- Weights, fold targeting, or both together with `repeats` above 1.
 - Clusters with `repeats` above 1, which refuse ([X11](../../roadmap.md#x11-learned-policy-follow-ups) part (i2)).
 - The exceptional and weak-blip laws that the [boundary study](learned-rule-cvtmle-boundary.md) reads.
 
@@ -248,11 +252,11 @@ the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No maintained package reports the mean over independent splits of the fold-average learned-rule value. The row rests on accuracy against the replication truth and on the theory properties |
+| There is no cross-implementation evidence | No maintained package reports the mean over independent splits of the fold-average learned-rule value. The result rests on accuracy against the replication truth and on the theory properties |
 | The independent-splits control fails by construction | Its SE is about 0.45 of the reported SE on every draw, so it shows the size of the independent-splits mistake and cannot show that the variance is right. The positive cells passing their band carry that claim |
 | The band cannot separate close variance formulas | The mean of the split variances, one split's own SE and a harness that reads one split's truth all sit inside the band. The exact formula and the per-split truth rest on the unit witnesses |
 | Five splits of ten folds | The study measures `repeats=5` and `n_folds=10`. The argument covers any fixed repeat count, and the fit ignores the loss of about $(2V - V/R - 1)/n$ in degrees of freedom, 0.85% of the variance here |
-| Rows only, pooled targeting | The study fits unweighted rows with `targeting_scheme="pooled"` and no `id=`. A fit with weights or fold targeting at `repeats` above 1 reads experimental, and `id=` refuses |
+| Rows only, pooled targeting | The study fits unweighted rows with `targeting_scheme="pooled"` and no `id=`. Weights and fold targeting at `repeats` above 1 were not measured, and `id=` refuses |
 | The mean has no efficient-gain claim | Five splits lower the error SD by about 1.6% to 1.7% against one split. The study gates calibration only, and no verdict reads the gain or the median columns |
 | Two laws that meet C3 | Both laws have a fixed limit rule. The exceptional and weak-blip laws are not tested with `repeats` above 1 |
 | One primary size | The primary cells run at n = 2,000, and this study has no root-n ladder. The [gated study](learned-rule-cvtmle.md) measures the rate of the pooled fit |

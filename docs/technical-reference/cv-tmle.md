@@ -744,8 +744,9 @@ for independent rows and applies the mass check only to clusters.
 A learned-rule fit also learns the rule without each pair of folds, $V(V-1)/2$ more fits, because its
 folds are correlated through the rules they learn from each other's rows. Its variance adds that
 covariance ([learned rules](point-treatment-tmle.md#learned-rules)). Two folds leave no rows outside a pair, so a
-2-fold fit reports the curve's variance and reads experimental. `LearnedRule(fold_covariance=False)`
-does the same at any number of folds.
+2-fold fit reports the curve's variance. `LearnedRule(fold_covariance=False)`
+does the same at any number of folds. Every learned-rule value reads experimental ([the label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and in
+these two cases the reason names the missing covariance.
 
 A learned-rule fit keeps the equal average even when ratio bias is possible.
 Its target, $V^{-1}\sum_v \Psi_{d_{nv}}(P_0)$, weights the

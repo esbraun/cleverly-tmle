@@ -554,25 +554,21 @@ class TestTheRecord:
         assert (frozen.loss, frozen.modifiers, frozen.sieve) == ("ep", MODIFIERS, None)
         np.testing.assert_array_equal(frozen.treat, law.rule_of(result))
 
-    def test_the_default_ep_rule_fit_reads_its_registered_row(self) -> None:
-        """The ``learned-rule-ep`` study measures the default sieve, so row ``T51`` covers it."""
-        label = _ep_fit().estimates[support.NAME].support
-        assert label.label == "supported"
-        assert label.row == "T51"
+    def test_the_default_ep_rule_fit_reads_experimental(self) -> None:
+        """No fit of the learned rule's own value has a support row (X332)."""
+        support.assert_reads_experimental(_ep_fit().estimates)
 
     @pytest.mark.parametrize(
         "changes",
         [{"sieve": FIXED}, {"learner": LinearRegression()}],
         ids=["fixed_size", "final_learner"],
     )
-    def test_a_declared_curve_reads_its_registered_row(self, changes: dict[str, Any]) -> None:
-        """EP3: ``learned-rule-ep-declared`` measured both choices, so ``T51`` covers them."""
+    def test_a_declared_curve_adds_no_condition(self, changes: dict[str, Any]) -> None:
+        """EP3: ``learned-rule-ep-declared`` measured both choices, so neither adds a condition."""
         fitted = (
             _fixed_fit() if "sieve" in changes else support.fit(learned_rule=ep_rule(**changes))
         )
-        label = fitted.estimates[support.NAME].support
-        assert label.label == "supported"
-        assert label.row == "T51"
+        support.assert_reads_experimental(fitted.estimates)
         assert fitted.config.support_conditions == ()
 
     @staticmethod

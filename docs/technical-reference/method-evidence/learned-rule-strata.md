@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The study licensed support rows when it ran. X332 withdrew them, and every fit of the learned rule's
+own value now reads `experimental`, whatever this page measured ([the
+label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+
 It also predates X332, which adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
 rule's value. A refit of the first 40 committed draws of each primary and property cell moves no
@@ -259,8 +263,8 @@ F27 owns the regime.
 
 The readings do not show the items in this list.
 
-- A rule-learner loss, fold targeting, clusters or `repeats` above 1 with strata. Each reads
-  experimental or refuses.
+- A rule-learner loss, fold targeting, clusters or `repeats` above 1 with strata.
+  Some of these fits refuse.
 - More than five folds, smaller strata, another sample size, or a rule boundary in the smallest
   stratum.
 - A flexible learner or a simultaneous band.
@@ -388,15 +392,15 @@ measured from the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No pinned comparator reports a fold-averaged stratified learned-rule value. The row rests on accuracy against the truth and on the theory properties |
+| There is no cross-implementation evidence | No pinned comparator reports a fold-averaged stratified learned-rule value. The result rests on accuracy against the truth and on the theory properties |
 | One size, five folds and one partition | The study fits n = 1,000 with 5 folds and three strata whose smallest share is 0.2. The support key holds neither the fold count nor the shares. More folds, smaller strata or another size were not measured |
 | A margin at the rule boundary | The blip has slope 1.5 on the bounded outcome and 3.0 on the logit scale on the binary one, and the fold rules disagreed on about 8% and 14% of the boundary stratum's rows. With a weaker margin the interval under-covers: at the blip $0.1 - 0.3 W_1$ the diagnostic cell covers 0.915 to 0.939 in every stratum and marginally, and the unstratified fit under-covers alike on the same draws. That is the weak-margin limit of the learned-rule value ([F27](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions), the `weak_blip` row of the [boundary study](learned-rule-cvtmle-boundary.md)), not of the stratified construction |
 | The boundary stratum leaves calibration first | At the blip $-0.6 + 1.5 W_1$ the boundary stratum reads an SE ratio of 0.968 while the other strata are calibrated. No verdict reads it |
 | The boundary never lies in the smallest stratum | It lies in a stratum of share 0.35 (bounded) or 0.45 (binary). A boundary in a stratum of share 0.2 was not measured |
 | A data-adaptive target | The boundary stratum's value varies with the learned rules, and a stratum the rules treat alike has a fixed target. The interval covers the value of the rules the folds learned, not the value of the true rule |
-| The plug-in rule only | The study fits `LearnedRule()` with its plug-in rule. A rule-learner loss with strata matches no row and reads experimental |
-| Pointwise intervals and `repeats=1` only | The study fits `simultaneous=False`. The band and `repeats` above 1 are not measured and read experimental |
-| Rows, complete data and pooled targeting | Fold targeting and clusters with strata read experimental or refuse. Estimated weights are not measured; the weighted settings use the known $w = 1 + 1.5 W_2$ |
+| The plug-in rule only | The study fits `LearnedRule()` with its plug-in rule. A rule-learner loss with strata was not measured |
+| Pointwise intervals and `repeats=1` only | The study fits `simultaneous=False`. The band and `repeats` above 1 were not measured |
+| Rows, complete data and pooled targeting | Fold targeting and clusters with strata were not measured, and some refuse. Estimated weights are not measured; the weighted settings use the known $w = 1 + 1.5 W_2$ |
 | Correctly specified parametric learners | The outcome and treatment learners contain the truth on the logit scale. A flexible learner rests on the theory alone |
 | The share term is tested on the bounded outcome only | Its asymptotic SE ratio without it is 0.98 on the binary outcome, which the band cannot resolve |
 | The construction controls resolve gross errors only | The unnormalised-curve control fails by construction, and the fold-local share against the whole-sample share rests on the exact-law tests. The targeting control is stratum-blind, so it shows repair of an initial fit that ignores the strata, not of a subtle misspecification within a stratum |

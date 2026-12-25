@@ -2791,9 +2791,7 @@ def point_key(
         qualifiers.add("unbalanced_psu_folds")
     if getattr(estimator, "learned_rule", None) is not None and _unequal_clusters(data):
         # Unequal sizes that depend on the outcome put a ratio bias in the fold-evaluated point,
-        # so a learned-rule row never covers unequal sizes unless it declares them. Only the
-        # stacked row T42.clustered does: its study's declared cluster cell, whose sizes rise
-        # with the outcome effect, passed the pre-declared rule (X11 (e)).
+        # so a learned-rule row never covers unequal sizes unless it declares them.
         qualifiers.add("unequal_clusters")
     known_regimes = tuple(getattr(estimator, "interventions", None) or ())
     natural_course = getattr(estimator, "natural_course", None)
@@ -2804,10 +2802,9 @@ def point_key(
         # learned-rule row measured, so a row covers such a fit only if it declares them.
         qualifiers.add("known_regimes")
         if stochastic_comparators(known_regimes):
-            # T44 measured static comparators, and a known Rule reduces bit for bit to a
-            # measured one-hot column. A density that is not one-hot changes the column's
-            # clever covariate and its covariance with the learned column, so only a row that
-            # declares it covers it.
+            # A known Rule reduces bit for bit to a one-hot column, as a static comparator is. A
+            # density that is not one-hot changes the column's clever covariate and its
+            # covariance with the learned column, so only a row that declares it covers it.
             qualifiers.add("known_stochastic_regimes")
         if natural_course is not None:
             qualifiers.add("natural_course")
@@ -2822,8 +2819,7 @@ def point_key(
     loss = getattr(getattr(estimator, "learned_rule", None), "loss", "plug_in")
     if loss != "plug_in":
         # A learned-rule row of the plug-in rule never covers a fit whose rule a blip, a
-        # classification learner or the EP curve sets (X11 (g), P1 (c)): each loss has its own
-        # rows, T39.<loss> and T51.
+        # classification learner or the EP curve sets (X11 (g), P1 (c)).
         qualifiers.add(f"rule_learner_{loss}")
 
     if _declines_fold_covariance(estimator, scheme):

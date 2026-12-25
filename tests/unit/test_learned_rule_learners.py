@@ -358,23 +358,22 @@ class TestTheRecord:
         [blip_rule(), LearnedRule(loss="weighted_classification", learner=classifier())],
         ids=["blip", "weighted_classification"],
     )
-    def test_an_unweighted_pooled_fit_with_a_rule_learner_reads_supported(
+    def test_an_unweighted_pooled_fit_with_a_rule_learner_reads_experimental(
         self, rule: LearnedRule
     ) -> None:
-        """``learned-rule-learners`` measures unweighted rows with pooled targeting, one split."""
-        label = support.fit(learned_rule=rule).estimates[support.NAME].support
-        assert label.label == "supported"
-        assert label.row == f"T39.{rule.loss}"
+        """The key names the learner's loss, and no loss has a support row (X332)."""
+        result = support.fit(learned_rule=rule)
+        assert f"rule_learner_{rule.loss}" in result.config.support_key.qualifiers
+        support.assert_reads_experimental(result.estimates)
 
     @pytest.mark.parametrize("setting", [{"targeting_scheme": "fold"}, {"repeats": 2}])
     def test_fold_targeting_and_repeats_with_a_rule_learner_stay_experimental(
         self, setting: dict[str, Any]
     ) -> None:
         """No cell measures a rule learner with either setting, so no row covers the fit."""
-        label = support.fit(learned_rule=blip_rule(), **setting).estimates[support.NAME].support
-        assert label.label == "experimental"
-        assert label.row is None
-        assert "Nearest row: T" in label.reason
+        support.assert_reads_experimental(
+            support.fit(learned_rule=blip_rule(), **setting).estimates
+        )
 
 
 def law_levels() -> tuple[float, ...]:

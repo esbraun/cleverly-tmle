@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The study licensed two support rows when it ran. X332 withdrew the learned rule's row, and every fit
+of the learned rule's own value now reads `experimental`, whatever this page measured ([the
+label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+
 It also predates X332, which adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
 rule's value. A refit of the first 40 committed draws of each primary and property cell moves no
@@ -135,11 +139,9 @@ band. Each control fails as declared.
 The support rows were declared before the run. The learned row needed the primary bias leg,
 coverage floor and SE sanity at both levels, every learned `interval_calibration` verdict and the
 `targeting_necessity` verdicts to pass. The known-rule row needed every known-rule
-`interval_calibration` verdict to pass. They did, so the registered row `T47` covers the plug-in
-rule with an intermediate held at each level, and `T48` a known regime through the same path,
-both under the fold-evaluated report on rows. The stacked report, the in-sample fit, fold
-targeting, several splits, weights, clusters, more than two arms, known regimes beside the rule
-and a known $g$ stay experimental.
+`interval_calibration` verdict to pass. They did, and two rows were
+registered. `T48` covers a known regime with an intermediate held at each level, under the
+fold-evaluated report on rows. `T47`, for the learned rule, was withdrawn by X332.
 
 ### The SE ratio at each level
 
@@ -256,14 +258,14 @@ Everything else is measured from the committed results and checked at the precis
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No maintained package fits a learned rule with an intermediate held fixed. The rows rest on accuracy against the truth and on the theory properties |
-| One law, one size and one learner per role | The study fits n = 2,000 on one law with a binary treatment, outcome and intermediate, ten equal folds, pooled targeting, `repeats=1`, iid rows, and no weights, clusters, strata, fold targeting, stacked report or contrasts. The outcome, treatment and intermediate models are correctly specified parametric logistic models, fitted in every cell. The key holds neither the learner, the law nor n, so a flexible learner, another law or another n reads supported and rests on the theory alone |
+| There is no cross-implementation evidence | No maintained package fits a learned rule with an intermediate held fixed. The result rests on accuracy against the truth and on the theory properties |
+| One law, one size and one learner per role | The study fits n = 2,000 on one law with a binary treatment, outcome and intermediate, ten equal folds, pooled targeting, `repeats=1`, iid rows, and no weights, clusters, strata, fold targeting, stacked report or contrasts. The outcome, treatment and intermediate models are correctly specified parametric logistic models, fitted in every cell. A flexible learner, another law or another n rests on the theory alone |
 | Each level targets its own learned rule | Each learned level's interval covers $V^{-1}\sum_v E_0\,\bar Q_0(d^z_v(W), z, W)$, the value of that level's own fold rules. That is neither the value of the optimal rule at that level nor the jointly optimal pair of treatment and intermediate |
 | Positivity of the intermediate | The smallest $g_0 q_0$ on the support is 0.045, and along the learned rules it is 0.11 at $z = 0$ and 0.19 at $z = 1$. A law with $q_0(z \mid a, W)$ nearer 0 was not measured |
 | The SE ratio of the learned levels | Each learned level's SE ratio is quoted with its interval: 0.998 (0.985 to 1.010) at $z = 0$ and 0.983 (0.971 to 0.996) at $z = 1$. Plug-in learned rules read slightly below 1 at n = 2,000 |
 | One known rule, and its value only | Row `T48` was measured at the rule $\mathbb 1\{W_1 > 0\}$ and for its value. Its key also covers static regimes, contrasts between known regimes and any deterministic rule with a binary intermediate on the fold-evaluated path, and none of those was measured. T30, in sample with missing outcomes, is a different configuration |
 | A gross necessity misspecification | The necessity learner's limit rules treat everyone at $z = 0$ and nobody at $z = 1$, so the pair shows that targeting removes a large confounding bias, not a subtle one |
-| Compositions outside the rows | A rule learner with `intermediate=` refuses (X11 (j2)), and so do a non-binary intermediate (X63), strata under `cv_evaluation=True` (X28) and the placebo of a level in `refute`. The omitted-variable point bound runs and is not measured here. Weights, clusters, fold targeting, several splits, the stacked and in-sample reports, three or more arms and a known $g$ read experimental |
+| Compositions that were not measured | A rule learner with `intermediate=` refuses (X11 (j2)), and so do a non-binary intermediate (X63), strata under `cv_evaluation=True` (X28) and the placebo of a level in `refute`. The omitted-variable point bound runs and is not measured here. Weights, clusters, fold targeting, several splits, the stacked and in-sample reports, three or more arms and a known $g$ were not fitted |
 | Pointwise intervals | The study reads the pointwise interval of each level's value |
 
 ## Reproduction

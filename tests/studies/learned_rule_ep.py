@@ -24,9 +24,10 @@ the sizing pilots (:mod:`tests.studies.learned_rule_ep_pilot` and
 :mod:`tests.studies.learned_rule_ep_size_pilot`) ran on streams no declared draw reads.
 
 The study is registered in :func:`tests.studies.evidence.registry.registered` with the artifacts
-of its declared run, which the fast tier reads.  Its support rows are ``T51`` and
-``T51.optimal``: the plan's ``T49`` rows, renumbered because the ``conditional-projection``
-rows took ``T49`` and ``T50`` first.  Every name ``T49`` in this study's modules and in the
+of its declared run, which the fast tier reads.  Its support row is
+``T51.optimal``; ``T51``, for the learned rule's own value, left the registry when every such fit
+became experimental (X332).  They are the plan's ``T49`` rows, renumbered because the
+``conditional-projection`` rows took ``T49`` and ``T50`` first.  Every name ``T49`` in this study's modules and in the
 declared run's README means those rows.
 """
 

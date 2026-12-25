@@ -468,24 +468,23 @@ class TestTheLabel:
         [{}, {"cv_evaluation": False}],
         ids=["fold_evaluated", "stacked"],
     )
-    def test_a_contrast_fit_keys_known_regimes_and_reads_its_own_row(
+    def test_a_contrast_fit_keys_known_regimes_and_reads_experimental(
         self, settings: dict[str, Any]
     ) -> None:
-        """The learned-rule-contrast study registers one row per report (X11 PR G)."""
+        """The comparators change the key alone: no learned-rule fit has a support row (X332)."""
         alone = support.fit(**settings)
         contrast = support.fit(interventions=[Static(1)], **settings)
-        assert alone.estimates[LEARNED].support.label == "supported"
+        support.assert_reads_experimental(alone.estimates)
         key = contrast.config.support_key
         assert "known_regimes" in key.qualifiers
         assert "known_regimes" not in alone.config.support_key.qualifiers
         assert key.family == alone.config.support_key.family
-        report = "stacked" if settings else "fold_evaluated"
-        # The fit alone keeps the plug-in row of its report, and the contrast fit moves to T44.
-        alone_rows = {"fold_evaluated": "T24", "stacked": "T42.rows"}
-        assert alone.estimates[LEARNED].support.row == alone_rows[report]
-        for estimate in contrast.estimates.values():
-            assert estimate.support.label == "supported"
-            assert estimate.support.row == f"T44.{report}"
+        assert {name.split("[")[0] for name in contrast.estimates} == {
+            "ey_learned_rule",
+            "ey_known_regime",
+            "ate_learned_rule",
+        }
+        support.assert_reads_experimental(contrast.estimates)
 
     @pytest.mark.filterwarnings("ignore::cleverly.exceptions.InSampleLearnerWarning")
     def test_the_in_sample_contrast_keeps_the_learner_families(self) -> None:
@@ -787,12 +786,8 @@ class TestTheSummary:
         """Each value can be bounded, so the pointer names the one-row call."""
         assert _flat(vocabulary.SENSITIVITY_POINTER_ONE_ROW) in _flat(full)
 
-    def test_the_experimental_reason_names_the_fixed_rules(self) -> None:
-        """A weighted contrast fit matches no row, and its nearest row lacks the fixed rules.
-
-        Its nearest row is a learned-rule row with weights and no ``known_regimes``, so the
-        reason names the qualifier in words.  A fit on rows reads ``T44`` and has no reason.
-        """
+    def test_the_full_summary_names_the_fixed_rules_of_the_key(self) -> None:
+        """The full summary names the ``known_regimes`` qualifier in words, not its raw axis."""
         frame = support.law_frame(400, 0)
         frame["w"] = np.random.default_rng(1).uniform(0.5, 2.0, len(frame))
         result = (
@@ -801,8 +796,7 @@ class TestTheSummary:
         text = _flat(result.summary(detail="full"))
         assert vocabulary.SUPPORT_QUALIFIERS["known_regimes"] in text
         assert vocabulary.SUPPORT_AXES["qualifiers"] not in text
-        reason = result.estimates[LEARNED].support.reason
-        assert "differing on qualifiers (known_regimes)" in reason
+        support.assert_reads_experimental(result.estimates)
 
     def test_the_repeats_note_says_a_fixed_rule_s_target_is_fixed(self) -> None:
         text = _flat(_repeated()[0].summary())

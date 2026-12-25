@@ -1165,8 +1165,9 @@ training residuals. These uses were not measured:
 - fits of more than 8,000 rows
 
 **Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
-high, and the formula says nothing about bias. The in-sample learned-rule rows, `T43` and
-`T57.in_sample`, therefore stop at the size their studies ran: 6 columns on at least 2,000 rows. A yes-or-no outcome
+high, and the formula says nothing about bias. The in-sample value of the learned rule reads
+experimental at every size, and the row of the optimal rule's in-sample value, `T57.in_sample`, stops at
+the size its study ran: 6 columns on at least 2,000 rows. A yes-or-no outcome
 must also have the 12.5 events per column.
 
 **Other intervals.** A bootstrap interval, or a replicate variance that refits the learners, does not
@@ -1955,7 +1956,7 @@ its fewest clusters with positive weight mass, over the whole fit and each basel
 held (`CLUSTER_COUNTS` in `cleverly._support_rows`, recomputed from the draws by
 `tests/unit/test_cluster_limits.py`). This bound sits on top of the library-wide floors: 40
 effective clusters for the `clustered` tier and the few-cluster $t$ rules below it. Rows measured
-only at large counts, such as `T10.unweighted` and `T42.clustered` at 200 clusters or `T49.clustered`
+only at large counts, such as `T10.unweighted` at 200 clusters or `T49.clustered`
 and `G44.law_c` at 800, cover no fit with fewer. A fit with fewer clusters than its nearest row's
 study drew reads experimental, and the reason names both counts.
 

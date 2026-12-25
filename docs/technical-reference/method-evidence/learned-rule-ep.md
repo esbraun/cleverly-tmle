@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The study licensed two support rows when it ran. X332 withdrew the learned rule's row, and every fit
+of the learned rule's own value now reads `experimental`, whatever this page measured ([the
+label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+
 It also predates X332, which adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
 rule's value. A refit of the first 16 committed draws of each primary cell and 8 of each property
@@ -90,8 +94,8 @@ sizing pilot read an SE ratio of 0.970 and coverage 0.9365 at `non_exceptional` 
 The plan's sizing rule then put the support rows out of reach, and a second pilot read 0.997 at
 n = 16,000. The size moved after both pilots and before any declared draw, and the
 [run README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/learned_rule_ep/README.md)
-gives both pilots and the assurance of each cell. Because the size moved, this page and the
-support rows state the smaller sizes beside the calibrated one.
+gives both pilots and the assurance of each cell. Because the size moved, this page
+states the smaller sizes beside the calibrated one.
 
 The fold-locality control is a deliberate mutation, `ValidationRowRule`. It fits fold $v$'s EP
 curve on fold $v$'s validation rows from the outer cross-fitted nuisances, so the rows that
@@ -205,7 +209,7 @@ of 0.833. The upper end of the coverage interval lies below 0.95, so the declare
 "under-covers at the exceptional law". The oracle SE ratio is also 0.83: the reported SE is right
 for each realized rule, and the error spreads more because the rules do not settle. The plug-in
 rule's [boundary study](learned-rule-cvtmle-boundary.md) measured coverage 0.894 at the same law.
-No check in the package detects such a law, so the support rows make no claim there.
+No check in the package detects such a law, so the study makes no claim there.
 
 ### What the fold-locality control shows
 
@@ -242,8 +246,7 @@ The readings do not show the items in this list.
   [declared-curve study](learned-rule-ep-declared.md) measures a fixed-size B-spline sieve and a
   gradient-boosting final learner.
 - Another modifier set, or more than two modifiers.
-- Weights, clusters, fold targeting, or `repeats` above 1 with the EP rule. Each such fit reads
-  experimental.
+- Weights, clusters, fold targeting, or `repeats` above 1 with the EP rule.
 - The optimal value with an estimated treatment mechanism, or at the `misspecified_limit` law.
 - A rate for the finite-sample excess.
 
@@ -369,16 +372,16 @@ the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of the value of an EP rule. The rows rest on accuracy against the replication truth and on the theory properties |
-| The interval is calibrated at n = 16,000 only | At n = 2,000 both laws pass the primary screens. At n = 1,000 at `misspecified_limit` the reported SE is about 9% too small and the coverage 0.918. The support key holds no sample size, so a smaller fit also reads supported, and the rows' limits state the deficit |
-| The calibration size was moved once | The cells moved from 4,000 to 16,000 after the sizing pilot read an SE ratio of 0.970 at 4,000, and before any declared draw. The rows' limits name the move |
+| There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of the value of an EP rule. The result rests on accuracy against the replication truth and on the theory properties |
+| The interval is calibrated at n = 16,000 only | At n = 2,000 both laws pass the primary screens. At n = 1,000 at `misspecified_limit` the reported SE is about 9% too small and the coverage 0.918. |
+| The calibration size was moved once | The cells moved from 4,000 to 16,000 after the sizing pilot read an SE ratio of 0.970 at 4,000, and before any declared draw. |
 | The exceptional law under-covers | At a law with no effect, or with an effect zero on a set of positive probability, the fold curves have no fixed sign and condition C3 fails. At the RM30 `exceptional` law the coverage is 0.901 and the SE ratio 0.833 at n = 2,000. No check detects such a law, and the rows make no claim there |
 | One sieve and one final stage | The study fits the default sieve with its size chosen by cross-validation and least squares. The [declared-curve study](learned-rule-ep-declared.md) measures a declared sieve and a declared final learner |
 | Two laws and two modifiers | The study fits RM30 `non_exceptional` and `misspecified_limit` with the main-terms outcome learner and both adjustment columns as modifiers. Another law or modifier set rests on the theory alone |
 | The optimal value is measured with $g_0$ known at one law | The interval covers $\Psi_{d_0}$ up to the regret of the EP limit rule, which is 0.005 SE at `non_exceptional`. An estimated treatment mechanism reads experimental |
 | The fold-locality control resolves a gross violation only | It shows that a curve fitted on the validation rows reads far below the band. The subtle leaks rest on the unit witnesses W-c2 and W-c3 |
 | The value gain is descriptive | No verdict reads it. The study does not claim that the EP rule improves the value, only that its interval is calibrated at n = 16,000 |
-| Rows only, pooled targeting, one split | A fit with weights, fold targeting, clusters or `repeats` above 1 reads experimental |
+| Rows only, pooled targeting, one split | Weights, fold targeting, clusters and `repeats` above 1 were not measured |
 | A binary treatment and a binary outcome | A continuous outcome with declared `q_bounds` is not tested |
 
 ## Reproduction
