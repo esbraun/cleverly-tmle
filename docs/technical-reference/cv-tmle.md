@@ -1157,13 +1157,14 @@ still pass, with an excess of 0.01 and coverage of 0.955.
 
 **Round 2: `TMLE` at its present standard error.** This is the reading that holds for the shipped
 interval. It was declared after that refit was read, and it uses new draws, the same fits, gates and margins, and never
-pools the two rounds. Its seven controls all returned their known answer.
+pools the two rounds. It holds 12,000 draws of `tmle:cs` and 40,000 of `tmle:ad`, and its seven controls
+all returned their known answer.
 
 <!-- two-fold-2:gates:start -->
 | cell | excess, two folds | shift, two folds | gate, two folds | coverage lost | excess, five folds | gate, five folds |
 | --- | --- | --- | --- | --- | --- | --- |
 | `tmle:cs` | 0.07 | 0.00 | **defect** | within the margin | 0.01 | pass |
-| `tmle:ad` | 0.13 | -0.09 | **defect** | **lost** | 0.02 | pass |
+| `tmle:ad` | 0.13 | -0.09 | **defect** | **lost** | 0.01 | pass |
 <!-- two-fold-2:gates:stop -->
 
 <!-- two-fold-2:calibration:start -->
@@ -1172,17 +1173,17 @@ pools the two rounds. Its seven controls all returned their known answer.
 | `tmle:cs` | 10 | 1.02 | 0.955 | calibrated |
 | `tmle:cs` | 5 | 1.02 | 0.954 | calibrated |
 | `tmle:cs` | 2 | 0.98 | 0.948 | calibrated |
-| `tmle:ad` | 10 | 1.05 | 0.966 | **over-conservative** |
-| `tmle:ad` | 5 | 1.04 | 0.964 | **over-conservative** |
-| `tmle:ad` | 2 | 0.99 | 0.949 | calibrated |
+| `tmle:ad` | 10 | 1.04 | 0.963 | calibrated |
+| `tmle:ad` | 5 | 1.04 | 0.961 | calibrated |
+| `tmle:ad` | 2 | 0.98 | 0.947 | calibrated |
 <!-- two-fold-2:calibration:stop -->
 
-- **Two folds lose coverage.** The excess is a defect in both cells. In `tmle:ad` coverage is 0.017 below that of ten
-  folds, outside the margin of 0.01. The two-fold interval there still covers 0.949, because
-  the ten-fold interval covers 0.966.
-- **Five folds pass every gate in both cells.** In `tmle:ad` the pass is close: the excess is 0.016, and its
-  upper bound is 0.0399 against the margin of 0.04.
-- The ten-fold and five-fold intervals of `tmle:ad` are slightly too wide, with SE ratios of 1.05 and 1.04.
+- **Two folds lose coverage against ten.** The excess is a defect in both cells. In `tmle:ad` coverage is 0.017
+  below that of ten folds, outside the margin of 0.01. The loss is relative: the two-fold interval there covers
+  0.947, just under 0.95, and the ten-fold interval covers 0.963.
+- **Five folds pass every gate in both cells.** In `tmle:ad` the excess is 0.014, with an upper bound of 0.021
+  against the margin of 0.04.
+- Every interval of both cells reads *calibrated*.
 
 **The seed moves a two-fold estimate.** The variance between splits of one data set, over the mean squared standard error, is
 0.5 to 0.9 in `ltmle:cs` and `sdr:cs`, 1.4 to 2.0 in `ipsi:cs`, 0.03 to 0.3 in the adaptive longitudinal cells and
