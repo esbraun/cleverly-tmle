@@ -110,8 +110,8 @@ few-cluster-floor-cross-fitted-ltmle
 few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
-few-cluster-point-estimands
 few-cluster-longitudinal-designs
+few-cluster-point-estimands
 ```
 
 ```{toctree}
