@@ -450,6 +450,7 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "skew_widened": "note",
         "curve_t": "note",
         "mover": "note",
+        "copied_comparator": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
         "dose_few_rows": "note",
@@ -843,6 +844,14 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "its own treatment rules, so each split has its own target, and the row estimates "
             "the mean of those targets. Its {spread} is computed from each observation's "
             "contribution to the estimate, averaged over the splits."
+        ),
+        "copied_comparator": (
+            "{names}: The learned rule gave the same treatment as the comparator on every row "
+            "of this fit, so their difference is 0 in this fit."
+        ),
+        "copied_comparator_stratum": (
+            "{names}: The learned rule gave the same treatment as the comparator on every row "
+            "of the stratum, so their difference is 0 in this fit."
         ),
         "repeated_splits_mean_known": (
             "Each row is the mean over {repeats} random splits into folds. Each split learns "

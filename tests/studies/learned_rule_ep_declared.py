@@ -310,8 +310,11 @@ def recorded_fold_rules() -> Iterator[dict[int, Any]]:
     def recorder(*args: Any, **kwargs: Any) -> Any:
         rule = original(*args, **kwargs)
         fold = kwargs.get("fold")
-        if fold is None or fold in records:
-            raise base.HarnessMismatch(f"fit_fold_rule called for fold {fold} twice or unnamed")
+        if fold is None:
+            # The rule of a pair of folds (X332), which enters the variance alone.
+            return rule
+        if fold in records:
+            raise base.HarnessMismatch(f"fit_fold_rule called for fold {fold} twice")
         records[int(fold)] = rule
         return rule
 

@@ -1257,8 +1257,6 @@ def transform_estimate(
     )
     if estimate.node is not None:
         carried.update(node=estimate.node.loadings, node_gradient=slope * estimate.node.gradient)
-    if estimate.folds is not None:
-        carried["folds"] = estimate.folds.scaled(slope)
     if estimate.jackknife is not None:
         carried.update(
             jackknife=estimate.jackknife.covariance,
@@ -1279,6 +1277,7 @@ def transform_estimate(
         estimate.name,
         estimate.psi,
         slope * estimate.influence_curve,
+        folds=None if estimate.folds is None else estimate.folds.scaled(slope),
         **carried,
         n=estimate.n,
         cluster=cluster,

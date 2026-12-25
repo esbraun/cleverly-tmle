@@ -887,6 +887,8 @@ def _fit_notes(
                 vocabulary.NOTE_TEXTS[text].format(repeats=result.n_repeats, spread=spread),
             )
         )
+    if config.parameter_axis == "learned_rule":
+        notes.extend(_copied_comparator_notes(result))
     if config.cross_fit and config.crossfit.n_folds != config.n_folds:
         # Replicate strata deal whole PSUs within strata, so the smallest stratum caps the
         # folds (X151-F9).
@@ -935,6 +937,48 @@ def _fit_notes(
             notes[index] = replace(item, kind="warning")
     notes.extend(_warning_notes(kept))
     return notes
+
+
+def _copied_comparator_notes(result: TMLEResult) -> list[Note]:
+    """The notes on each contrast whose learned rule treats as its comparator does.
+
+    The densities the fit stored are compared row by row in every split, on the rows the
+    contrast reads. An estimate near 0 is no evidence that the two treatments agree.
+    """
+    from ..sensitivity.omitted_variable import axis_parameters
+    from ..targets.base import stratum_alias
+
+    data = result.data
+    observed = np.asarray(data.treatment)[:, None] == np.asarray(data.arm_codes)[None, :]
+    whole: list[str] = []
+    within: list[str] = []
+    for name, parameter in axis_parameters(result).items():
+        if parameter.versus is None:
+            continue
+        code = parameter.versus or parameter.arm
+        differs = np.zeros(data.n, dtype=bool)
+        for repeat in result.repeats:
+            regimes = repeat.nuisance.regimes
+            assert regimes is not None
+            other = (
+                regimes.values[:, :, list(regimes.codes).index(code)]
+                if code in regimes.codes
+                else observed
+            )
+            differs |= np.any(regimes.values[:, :, 0] != other, axis=1)
+        if not differs.any():
+            whole.append(name)
+        if data.strata is None:
+            continue
+        for stratum in range(data.n_strata):
+            alias = stratum_alias(name, data.stratum_label(stratum))
+            if alias in result.estimates and not differs[data.strata == stratum].any():
+                within.append(alias)
+    return [
+        note("copied_comparator", vocabulary.NOTE_TEXTS[key].format(names=_listed(names)))
+        for key, names in (("copied_comparator", whole), ("copied_comparator_stratum", within))
+        if names
+    ]
 
 
 def _score_notes(result: TMLEResult) -> list[Note]:
