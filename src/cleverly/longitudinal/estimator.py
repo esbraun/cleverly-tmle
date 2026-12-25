@@ -141,6 +141,7 @@ from .._support import (
     classify_longitudinal_fit,
     combine_support,
     declares_targets,
+    few_event_reason,
     floor_reason,
     kept_conditions,
     longitudinal_bound_reason,
@@ -6677,6 +6678,20 @@ def _separated(fit: RegimenFit) -> bool:
     )
 
 
+def _unsolved_terms(fit: MSMRegimenFit) -> BoolArray:
+    """The coefficients of a working model that some node leaves without a finite solution.
+
+    The pooled fluctuation of a node has one column per term, so a coefficient whose column
+    the separated rows leave open takes the status
+    (:func:`~cleverly.fluctuation._score.separated_columns`).
+    """
+    unsolved = np.zeros(len(fit.model.terms), dtype=bool)
+    for node in fit.nodes:
+        if node.separation is not None:
+            unsolved |= node.separation.columns
+    return unsolved
+
+
 #: The most parameter names a constant-node warning lists.  A default day-level grid can flag
 #: thousands; :func:`constant_node_parameters` returns every one.
 _WARNED_NAMES = 10
@@ -6990,8 +7005,7 @@ def _msm_estimates(
             floor=floor,
             below=below,
         )
-        if any(_separated(fit) for fit in msm_fit.fits):
-            inference = precedent_status((inference, SEPARATED_SCORE_STATUS))
+        unsolved = _unsolved_terms(msm_fit)
         for column, term in enumerate(msm_fit.model.terms):
             # Composed forward, as every other name here is: a term may contain a
             # bracket, and a cause may contain the separator.
@@ -7012,7 +7026,11 @@ def _msm_estimates(
                 cluster=data.cluster,
                 scale="level",
                 alpha=alpha_sig,
-                inference=inference,
+                inference=(
+                    precedent_status((inference, SEPARATED_SCORE_STATUS))
+                    if unsolved[column]
+                    else inference
+                ),
                 reference_df=reference_df,
                 support=_support_of(classification, inference, reference_df),
                 outcome_family=family_of(data),
@@ -15047,9 +15065,19 @@ def _refit_bound(
         row: _replay_truncation(result, recipe.estimator, bounds, row)
         for row in {estimate.support.row for estimate in fitted.values()}
     }
+    few = few_event_reason(
+        record.outcome_floor
+        for fit in fits.values()
+        for record in (fit.hazard, *(step.fluctuation for step in fit.steps))
+        if record is not None
+    )
     estimates = {
         name: _with_support_of(
-            replayed[name], source, reasons[source.support.row], result.restricted_weights
+            replayed[name],
+            source,
+            reasons[source.support.row],
+            result.restricted_weights,
+            floor=few,
         )
         for name, source in fitted.items()
     }
@@ -15143,17 +15171,20 @@ def _with_support_of(
     fitted: ParameterEstimate,
     truncation: str | None = None,
     restricted: Container[str] = (),
+    *,
+    floor: str | None = None,
 ) -> ParameterEstimate:
     """``replayed`` under ``fitted``'s support record, and its components under theirs.
 
     A replay is built outside the classified fit, so its estimates and the levels a contrast
     records as :attr:`~ParameterEstimate.components` carry no classification until they take
     the fitted estimate's, with the truncation sentence of the replayed bound
-    (:func:`~cleverly._support.replay_support`). ``restricted`` names the restricted means.
+    (:func:`~cleverly._support.replay_support`) and the sentence of its own outcome floors
+    (``floor``). ``restricted`` names the restricted means.
     """
 
     def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
-        support = replay_support(source.support, truncation)
+        support = replay_support(source.support, truncation, floor)
         if support.width is not None:
             # A replay can show an interval that the fit withheld, so the width is read for the
             # interval of the replay. A restricted mean keeps its kind, which the interval does

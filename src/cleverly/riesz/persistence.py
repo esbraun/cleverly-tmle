@@ -48,6 +48,7 @@ CHECKED_MODULES: Final[tuple[str, ...]] = (
     "cleverly.riesz.",
     "cleverly.fluctuation.iterative",
     "cleverly.bases",
+    "cleverly.utils.bounds",
 )
 
 #: The relative tolerance of a recomputed product (plan 6.6).

@@ -56,7 +56,7 @@ from .iterative import (
     TargetingFailure,
     _rule_state,
     apply_logistic,
-    has_root,
+    separation_of,
     share_pinned,
 )
 from .submodel import Submodel, fitting_form
@@ -171,7 +171,8 @@ def solve_one_step(
         steps += 1
 
     relative = relative_score(score, scale)
-    rooted = has_root(floor, fit_submodel, fit_weights, y, mask, start, current)
+    separation = separation_of(floor, fit_submodel, fit_weights, y, mask, start, current)
+    rooted = separation is None
     converged = bool(relative <= tol) and rooted
     if not converged and warn:
         _warn(
@@ -199,7 +200,7 @@ def solve_one_step(
         ),
         loglik=loglik,
         outcome_floor=floor,
-        rooted=rooted,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(scoring_h, w, mask),
     )
 
@@ -306,7 +307,8 @@ def _solve_one_step_ruled(
         converged = bool(ratio <= 1.0)
     else:
         converged = bool(relative_score(score, scale) <= tol)
-    rooted = has_root(floor, fit_submodel, fit_weights, y, mask, start, current)
+    separation = separation_of(floor, fit_submodel, fit_weights, y, mask, start, current)
+    rooted = separation is None
     converged = converged and rooted
     if not converged and warn:
         if ratio is not None:
@@ -342,7 +344,7 @@ def _solve_one_step_ruled(
         ),
         loglik=loglik,
         outcome_floor=floor,
-        rooted=rooted,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(scoring_h, w, mask),
         stopping=stopping,
         thresholds=thresholds,

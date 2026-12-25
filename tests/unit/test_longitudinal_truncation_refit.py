@@ -410,7 +410,7 @@ def test_delta_from_fitted_is_negative_where_the_replayed_estimate_falls(  # typ
 
     assert payload["psi"][row] < payload["fitted_psi"][row]
     assert payload["delta_from_fitted"][row] < 0.0
-    assert payload["delta_from_fitted"][row] == pytest.approx(-0.00404959, rel=1e-6)
+    assert payload["delta_from_fitted"][row] == pytest.approx(-0.00404944, rel=1e-6)
 
 
 def test_fitted_bound_reference_columns_restate_the_fits_own_cumulative_pair(result) -> None:  # type: ignore[no-untyped-def]

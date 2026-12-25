@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+from scipy.optimize import linprog
 
 from .._refusal import Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray, FluctuationKind, IntArray
@@ -49,6 +50,7 @@ __all__ = [
     "STOP_CONTEXT_MISSING",
     "TARGETING_STEP_BOUND_ONE_STEP_REFUSAL",
     "BestIterate",
+    "Separation",
     "StopContext",
     "absolute_score_weights",
     "check_iterate",
@@ -68,6 +70,8 @@ __all__ = [
     "ruled_warning",
     "score_columns",
     "score_scale",
+    "separated_columns",
+    "separated_rows",
     "unit_influence",
 ]
 
@@ -198,15 +202,17 @@ def _root_step(
         return None
     step = np.linalg.lstsq(info / np.outer(d, d), s / d, rcond=1e-13)[0] / d
     u = np.asarray(x @ step, dtype=float)
-    solved = bool(np.all(np.abs(info @ step - s) / d <= 1e-6 * float(np.max(np.abs(s / d)))))
-    return u, solved and float(np.max(np.abs(u))) <= _ROOT_MARGIN
+    solved = bool(np.all(np.abs(info @ step - s) / d <= 1e-10 * float(np.max(np.abs(s / d)))))
+    # Rounding hides a separation among rows whose variance is negligible beside the others.
+    even = float(np.min(p * q)) >= 1e-7 * float(np.max(p * q))
+    return u, solved and even and float(np.max(np.abs(u))) <= _ROOT_MARGIN
 
 
 #: How far below one the certificate of :func:`finite_root` must stay.
 _ROOT_MARGIN = 0.99
 
 
-def finite_root(
+def certified_root(
     x: FloatArray,
     y: FloatArray,
     w: FloatArray,
@@ -214,13 +220,14 @@ def finite_root(
     solved: FloatArray | None = None,
     steps: int = 40,
 ) -> bool:
-    r"""Whether the logistic score equation has a solution at a finite ``epsilon``.
+    r"""Whether a short Newton path proves that the logistic score equation has a finite root.
 
     A finite root exists if and only if some :math:`p` strictly inside :math:`(0, 1)` solves
     :math:`H^\top W (y - p) = 0`.  At a current prediction :math:`p` with
     :math:`v = p(1 - p)`, one Newton step gives :math:`u`, and :math:`p + v u` solves the
     equation.  It lies inside :math:`(0, 1)` when :math:`\max |u| < 1`.  So a fit without a
-    root never passes, and a fit with one passes once Newton is near it.
+    root never passes, and a fit with one passes once Newton is near it.  When Newton does
+    not get there, :func:`separated_rows` decides (:func:`finite_root`).
 
     Predictions at the boundary and an outcome column of zeros are no evidence by
     themselves: a column of mixed sign has a root when every outcome is zero.
@@ -270,6 +277,155 @@ def finite_root(
         eta = eta + length * u
         level = loss(eta)
     return False
+
+
+def finite_root(
+    x: FloatArray,
+    y: FloatArray,
+    w: FloatArray,
+    start: FloatArray,
+    solved: FloatArray | None = None,
+) -> bool:
+    """Whether the logistic score equation has a solution at a finite ``epsilon``.
+
+    Parameters
+    ----------
+    x, y, w, start, solved : ndarray
+        As in :func:`certified_root`, which usually settles the question.
+
+    Returns
+    -------
+    bool
+        ``True`` when a root exists.
+    """
+    return certified_root(x, y, w, start, solved) or not np.any(separated_rows(x, y, w))
+
+
+#: The least move, on columns and rows scaled to a largest entry of one, that counts as
+#: separation in :func:`separated_rows`.  Ten times the tolerance of the linear program.
+_LEAST_MARGIN = 1e-6
+
+
+def separated_rows(x: FloatArray, y: FloatArray, w: FloatArray) -> BoolArray:
+    r"""The rows whose fitted values run to an end of the range, because the columns separate them.
+
+    A direction :math:`d` separates when no row moves away from its outcome along it:
+    :math:`x_i^\top d \le 0` where :math:`y_i = 0`, :math:`\ge 0` where :math:`y_i = 1`, and
+    :math:`= 0` where the outcome lies between.  The score equation has a finite solution if
+    and only if every such direction leaves every row in place (Albert and Anderson, 1984).
+    Otherwise the fit runs along the direction that moves the most rows, and the rows it moves
+    end at their outcomes.  Linear programs find them.
+
+    Parameters
+    ----------
+    x, y, w : ndarray
+        The fitting columns, outcomes and fitting weights.
+
+    Returns
+    -------
+    ndarray of bool, shape (n,)
+        The separated rows.  Empty of ``True`` exactly when a root exists.
+    """
+    out = np.zeros(len(y), dtype=bool)
+    keep = np.flatnonzero((w > 0.0) & np.any(x != 0.0, axis=1))
+    if keep.size == 0:
+        return out
+    columns, outcome = x[keep], y[keep]
+    if np.all(np.count_nonzero(columns, axis=1) == 1):
+        # Disjoint columns, as for treatment arms: each is separated by itself or not at all.
+        pull = np.where(outcome == 0.0, -1.0, 1.0)[:, None] * columns
+        held = np.any(columns[(outcome > 0.0) & (outcome < 1.0)] != 0.0, axis=0)
+        alone = ~held & (np.all(pull >= 0.0, axis=0) | np.all(pull <= 0.0, axis=0))
+        out[keep] = np.any((columns != 0.0) & alone, axis=1)
+        return out
+    columns = columns[:, np.any(columns != 0.0, axis=0)]
+    columns = columns / np.max(np.abs(columns), axis=0)
+    columns = columns / np.max(np.abs(columns), axis=1, keepdims=True)
+    inside = (outcome > 0.0) & (outcome < 1.0)
+    # A row with an outcome inside the range holds every direction that moves it.
+    basis = _null_space(columns[inside]) if np.any(inside) else np.eye(columns.shape[1])
+    if basis.shape[1] == 0:
+        return out
+    signed = np.where(outcome == 0.0, -1.0, 1.0)[~inside, None] * (columns[~inside] @ basis)
+    signed[np.abs(signed) < 1e-12] = 0.0
+    if signed.size == 0:
+        return out
+    # The direction that moves the rows most, among those that move none away from its outcome.
+    # Rows it leaves in place may move along another one, so the search repeats on them.
+    moved = np.zeros(len(signed), dtype=bool)
+    while not np.all(moved):
+        found = linprog(
+            -np.sum(signed[~moved], axis=0) / len(signed),
+            A_ub=-signed,
+            b_ub=np.zeros(len(signed)),
+            bounds=[(-1.0, 1.0)] * signed.shape[1],
+            method="highs",
+        )
+        if found.x is None:
+            # Unresolved: every row counts, so that no interval rests on an unchecked fit.
+            moved[:] = True
+            break
+        further = ~moved & (signed @ found.x > _LEAST_MARGIN)
+        if not np.any(further):
+            break
+        moved |= further
+    out[keep[~inside]] = moved
+    return out
+
+
+def _null_space(x: FloatArray) -> FloatArray:
+    """An orthonormal basis of the directions that leave every row of ``x`` in place."""
+    values, vectors = np.linalg.eigh(x.T @ x)
+    return np.asarray(vectors[:, values <= 1e-12 * max(float(values[-1]), 1e-300)], dtype=float)
+
+
+@dataclass(frozen=True)
+class Separation:
+    """Where a score equation without a finite solution drives its fit.
+
+    Parameters
+    ----------
+    rows : ndarray of bool, shape (n,)
+        The rows whose fitted values ran to an end of the range (:func:`separated_rows`).
+    columns : ndarray of bool, shape (k,)
+        The columns whose own coefficient has no finite solution (:func:`separated_columns`).
+    """
+
+    rows: BoolArray
+    columns: BoolArray
+
+
+def separated_columns(x: FloatArray, rows: BoolArray, separated: BoolArray) -> BoolArray:
+    """The score columns whose coefficient the rows that are not separated leave open.
+
+    The rows outside the separation fix the coefficient of a column when its unit vector lies
+    in their row space.  An estimate reads the column of its own score, so an estimate whose
+    column is fixed has a finite solution of its own even where another column has none.
+
+    Parameters
+    ----------
+    x : ndarray of shape (n, k)
+        The score columns.
+    rows : ndarray of bool, shape (n,)
+        The rows the score reads.
+    separated : ndarray of bool, shape (n,)
+        The rows of :func:`separated_rows`.
+
+    Returns
+    -------
+    ndarray of bool, shape (k,)
+        Whether each column is left open.  All ``False`` when no scored row is separated.
+    """
+    used = rows & np.any(x != 0.0, axis=1)
+    if not np.any(used & separated):
+        return np.zeros(x.shape[1], dtype=bool)
+    fixed = x[used & ~separated]
+    if fixed.shape[0] == 0:
+        return np.ones(x.shape[1], dtype=bool)
+    scale = np.sqrt(np.sum(fixed**2, axis=0))
+    open_ = scale == 0.0
+    unit = fixed / np.where(open_, 1.0, scale)
+    return np.asarray(open_ | (np.sum(_null_space(unit) ** 2, axis=1) > 1e-8), dtype=bool)
 
 
 def check_iterate(iterate: object, fluctuation: FluctuationKind | str) -> None:

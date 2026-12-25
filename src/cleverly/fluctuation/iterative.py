@@ -32,14 +32,15 @@ from scipy.optimize import brentq
 from .._typing import BoolArray, FloatArray, FluctuationKind, IntArray
 from .._warnings import warn as _warn
 from ..exceptions import ConvergenceWarning, MethodConfigurationError
-from ..utils.bounds import OutcomeFloor, bound, expit, logit
+from ..utils.bounds import OutcomeFloor, bound, combined_floor, expit, logit
 from ._score import (
     LINEAR_RULE_REFUSAL,
     STOP_CONTEXT_MISSING,
     BestIterate,
+    Separation,
     StopContext,
     absolute_score_weights,
-    finite_root,
+    certified_root,
     iterate_norm,
     quasi_loglik,
     relative_score,
@@ -48,6 +49,8 @@ from ._score import (
     ruled_warning,
     score_columns,
     score_scale,
+    separated_columns,
+    separated_rows,
 )
 from .node_arms import is_lazy
 from .submodel import Submodel, check_arms, fitting_form
@@ -323,8 +326,8 @@ class FoldFluctuation:
         :attr:`Fluctuation.best_iterate`; ``None`` under ``iterate="last"``.
     outcome_floor : OutcomeFloor or None
         The interval this fold's predictions were clipped into, resolved from its own rows.
-    rooted : bool
-        As :attr:`Fluctuation.rooted`.
+    separation : Separation or None
+        As :attr:`Fluctuation.separation`, for the rows of ``index``.
 
     Attributes
     ----------
@@ -353,7 +356,12 @@ class FoldFluctuation:
     #: The index of the reported iterate under ``iterate="best"``.
     best_iterate: int | None = None
     outcome_floor: OutcomeFloor | None = None
-    rooted: bool = True
+    separation: Separation | None = None
+
+    @property
+    def rooted(self) -> bool:
+        """Whether this fold's score equation has a finite solution."""
+        return self.separation is None
 
     @property
     def n(self) -> int:
@@ -483,10 +491,11 @@ class Fluctuation:
         (:class:`~cleverly.utils.bounds.OutcomeFloor`).  A solve that continues from a
         targeted fit keeps the pair its first call resolved.  ``None`` for the linear
         fluctuation.
-    rooted : bool
-        ``False`` when the score equation has no finite solution
-        (:func:`~cleverly.fluctuation._score.finite_root`), so the fit ran to the boundary.
-        A fold-targeted fit records it on each fold.
+    separation : Separation or None
+        ``None`` when the score equation has a finite solution.  Otherwise the rows whose
+        fitted values ran to an end of the range and the columns that have no solution
+        (:class:`~cleverly.fluctuation._score.Separation`).  A fold-targeted fit joins those
+        of its folds, and records each fold's own.
     variance_mechanism : object or None
         The calibrated variance propensity this group's curve and arm counts read
         (:class:`~cleverly.estimators._propensity_calibration.VarianceMechanism`), or ``None``
@@ -565,15 +574,21 @@ class Fluctuation:
     #: The interval the outcome predictions were clipped into, and the counts it was resolved
     #: from.  ``None`` for the linear fluctuation, which clips nothing.
     outcome_floor: OutcomeFloor | None = None
-    #: Whether the score equation has a finite solution.  A floor that clips after every step
-    #: is not checked, because the score it leaves open says the same.
-    rooted: bool = True
+    #: The rows and columns of a score equation without a finite solution, or ``None`` when it
+    #: has one.  A floor that clips after every step is not
+    #: checked, because the score it leaves open says the same.
+    separation: Separation | None = None
     #: The calibrated variance propensity this group's curve and arm counts read
     #: (:class:`~cleverly.estimators._propensity_calibration.VarianceMechanism`, X151-F18), or
     #: ``None`` when they read the fitted mechanism. Targeting never reads it. Carried here so
     #: that a later reading of the curve, such as a sensitivity analysis at its null, reads the
     #: same propensity the report did.
     variance_mechanism: Any | None = None
+
+    @property
+    def rooted(self) -> bool:
+        """Whether the score equation has a finite solution."""
+        return self.separation is None
 
     @property
     def score_norm(self) -> float:
@@ -808,7 +823,8 @@ def solve_fluctuation(
 
     score = score_columns(y, current.observed, scoring_submodel.observed, w, mask)
     relative = relative_score(score, scale)
-    rooted = has_root(floor, fit_submodel, fit_weights, y, mask, start, current)
+    separation = separation_of(floor, fit_submodel, fit_weights, y, mask, start, current)
+    rooted = separation is None
     converged = bool(relative <= tol) and rooted
     failure = (
         None
@@ -841,7 +857,7 @@ def solve_fluctuation(
         epsilon_std_error=detail.epsilon_std_error,
         loglik=detail.loglik,
         outcome_floor=floor,
-        rooted=rooted,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(scoring_submodel.observed, w, mask),
     )
 
@@ -985,7 +1001,8 @@ def _solve_fluctuation_ruled(
         converged = bool(ratio <= 1.0)
     else:
         converged = bool(relative_score(score, scale) <= tol)
-    rooted = has_root(floor, fit_submodel, fit_weights, y, mask, start, current)
+    separation = separation_of(floor, fit_submodel, fit_weights, y, mask, start, current)
+    rooted = separation is None
     converged = converged and rooted
     failure = (
         None
@@ -1024,7 +1041,7 @@ def _solve_fluctuation_ruled(
         epsilon_std_error=detail.epsilon_std_error,
         loglik=detail.loglik,
         outcome_floor=floor,
-        rooted=rooted,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(submodel.observed, w, mask),
         stopping=stopping,
         thresholds=thresholds,
@@ -1334,7 +1351,8 @@ def _solve_fluctuation_bounded(
             epsilon, current, carried, score, thresholds, ratio = best.state
             met = ratio <= 1.0 if ratio is not None else relative_score(score, scale) <= tol
     relative = trace[-1] if best is None else relative_score(score, scale)
-    rooted = has_root(floor, fit_submodel, fit_weights, y, mask, start, current)
+    separation = separation_of(floor, fit_submodel, fit_weights, y, mask, start, current)
+    rooted = separation is None
     converged = bool(met) and rooted
     _observe_at_fit(detail, fit_submodel, fit_weights, current, y, mask)
     failure = (
@@ -1377,7 +1395,7 @@ def _solve_fluctuation_bounded(
         epsilon_std_error=detail.epsilon_std_error,
         loglik=detail.loglik,
         outcome_floor=floor,
-        rooted=rooted,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(submodel.observed, w, mask),
         stopping=stopping,
         thresholds=thresholds,
@@ -1443,7 +1461,7 @@ def share_pinned(floor: OutcomeFloor, scored: FloatArray) -> float:
     return float(np.mean((scored <= low * 1.000001) | (scored >= ceiling)))
 
 
-def has_root(
+def separation_of(
     floor: OutcomeFloor,
     fit_submodel: Submodel,
     fit_weights: FloatArray,
@@ -1451,22 +1469,54 @@ def has_root(
     mask: BoolArray,
     start: InitialFit,
     current: InitialFit,
-) -> bool:
-    """Whether the score equation of this solve has a finite root.
+) -> Separation | None:
+    """The separation of this solve, or ``None`` when its score equation has a finite root.
 
     Without a clip after each step, the fit of an arm with no event runs to the boundary,
     where its score is zero to working precision and would read as solved.  A floor that
     clips every step keeps that score open, so it needs no check.
     """
     if floor.every_step:
-        return True
-    return finite_root(
-        fit_submodel.observed[mask],
-        y[mask],
-        fit_weights[mask],
-        start.observed[mask],
-        current.observed[mask],
-    )
+        return None
+    x, weights = fit_submodel.observed[mask], fit_weights[mask]
+    if certified_root(x, y[mask], weights, start.observed[mask], current.observed[mask]):
+        return None
+    out = np.zeros(len(y), dtype=bool)
+    out[mask] = separated_rows(x, y[mask], weights)
+    if not np.any(out):
+        return None
+    used = mask & (fit_weights > 0.0)
+    return Separation(out, separated_columns(fit_submodel.observed, used, out))
+
+
+def joined_floor(folds: Sequence[FoldFluctuation]) -> OutcomeFloor | None:
+    """One record of the intervals of every fold's own solve, or ``None`` when none has one."""
+    found = [(record.outcome_floor, record.n) for record in folds if record.outcome_floor]
+    return combined_floor(*zip(*found, strict=True)) if found else None
+
+
+def joined_separation(folds: Sequence[FoldFluctuation], n: int) -> Separation | None:
+    """The separation of every fold's own solve, or ``None`` when each has a finite root.
+
+    Parameters
+    ----------
+    folds : sequence of FoldFluctuation
+        The solves, one per fold.
+    n : int
+        The rows of the sample.
+
+    Returns
+    -------
+    Separation or None
+        The separated rows of the sample, and the columns without a solution in some fold.
+    """
+    found = [(record.index, record.separation) for record in folds if record.separation]
+    if not found:
+        return None
+    rows = np.zeros(n, dtype=bool)
+    for index, separation in found:
+        rows[index] = separation.rows
+    return Separation(rows, np.any([separation.columns for _, separation in found], axis=0))
 
 
 def split_carry(

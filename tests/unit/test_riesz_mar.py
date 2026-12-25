@@ -42,6 +42,7 @@ from cleverly.interventions import Shift, Support
 from cleverly.riesz import AnalyticRepresenter, RieszResult, RieszStageFit
 from cleverly.riesz.direct import PointHistory, point_history
 from cleverly.riesz.targeting import solve_stage
+from cleverly.utils.bounds import OutcomeFloor
 from tests import discrete_law_mar as law
 from tests.conftest import OracleMissingness, OracleOutcome, OracleTreatment
 from tests.unit._riesz_dense import moments
@@ -428,7 +429,7 @@ def test_a_score_summed_over_unobserved_rows_moves_epsilon(wrong_fit: RieszResul
         np.ones(data.n, dtype=bool),
         form="covariate",
         kind="logistic",
-        alpha=0.9995,
+        floor=OutcomeFloor.fixed(0.9995),
         max_iter=50,
         tol=1e-10,
     )

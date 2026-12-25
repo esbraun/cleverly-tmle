@@ -213,12 +213,15 @@ from ..fluctuation._score import (
     relative_score,
     score_columns,
     score_scale,
+    separated_columns,
 )
 from ..fluctuation.iterative import (
     Fluctuation,
     FoldFluctuation,
     InitialFit,
     dominant_failure,
+    joined_floor,
+    joined_separation,
 )
 from ..fluctuation.mechanism import mechanism_covariate, needs_mechanism
 from ..fluctuation.node_arms import is_lazy, stitch_lazy
@@ -430,7 +433,6 @@ from ..utils.bounds import (
     OutcomeFloor,
     OutcomeScaler,
     auto_g_bounds_saturated,
-    combined_floor,
     g_bounds_for,
     resolve_g_bounds,
 )
@@ -10915,7 +10917,7 @@ class TMLE:
                     rule_ratio=fold_fluctuation.rule_ratio,
                     best_iterate=fold_fluctuation.best_iterate,
                     outcome_floor=fold_fluctuation.outcome_floor,
-                    rooted=fold_fluctuation.rooted,
+                    separation=fold_fluctuation.separation,
                 )
             )
             masses.append(float(data.weights[test].sum()))
@@ -10947,6 +10949,7 @@ class TMLE:
         # score is near zero on its own rows and the failures average out. Report the
         # count once, naming the modes.
         failed = [i for i, record in enumerate(fold_records) if not record.converged]
+        separation = joined_separation(fold_records, n)
         modes = sorted({reasons[i] for i in failed})
         if failed:
             _warn(
@@ -10966,7 +10969,7 @@ class TMLE:
             # pooled verdict is that every fold met it; the pooled score is not judged on a
             # ruler no fold used.
             converged=(
-                bool(relative_score(score, scale) <= self.tol)
+                separation is None and bool(relative_score(score, scale) <= self.tol)
                 if self.stopping == "relative"
                 else all(record.converged for record in fold_records)
             ),
@@ -10991,14 +10994,8 @@ class TMLE:
             # needed by the concentration diagnostic, while column order is shared by the
             # stitched submodels and checked above.
             absolute_score_weights=np.vstack(absolute_score_weight_parts),
-            outcome_floor=(
-                combined_floor(
-                    [record.outcome_floor for record in fold_records if record.outcome_floor],
-                    [record.index.size for record in fold_records if record.outcome_floor],
-                )
-                if any(record.outcome_floor for record in fold_records)
-                else None
-            ),
+            outcome_floor=joined_floor(fold_records),
+            separation=separation,
             stopping=self.stopping,
             # The largest fold ratio. The thresholds differ by fold (each counts its own
             # units) and live on `folds`, so the pooled record holds none.
@@ -11349,13 +11346,22 @@ class TMLE:
                 # subsample; anything else failing is a bug and must not be swallowed.
                 if not (drop_undefined and target.undefined_when):
                     raise
-        if not fluctuation.rooted and not self._constant_cell_somewhere(data):
-            # No constant cell explains the missing solution, so no estimate of the group is
-            # known to be free of it.
+        if fluctuation.separation is not None:
+            unsolved = _unsolved_codes(context, fluctuation.separation.rows, index)
             out = {
-                name: replace(
-                    estimate,
-                    inference=precedent_status([estimate.inference, SEPARATED_SCORE_STATUS]),
+                name: (
+                    replace(
+                        estimate,
+                        inference=precedent_status([estimate.inference, SEPARATED_SCORE_STATUS]),
+                    )
+                    # The natural-course mean records no arm, and its fluctuation has one column.
+                    if unsolved
+                    and (
+                        group == "natural_course"
+                        or context.reads.get(name) is None
+                        or unsolved & context.reads[name]
+                    )
+                    else estimate
                 )
                 for name, estimate in out.items()
             }
@@ -11365,25 +11371,6 @@ class TMLE:
         if sink is not None:
             sink.update(context.reads)
         return out
-
-    @staticmethod
-    def _constant_cell_somewhere(data: CausalData) -> bool:
-        """Whether an arm of the sample, or of one stratum, shows a single outcome value."""
-        if data.treatment_kind != "discrete":
-            return False
-        strata = np.zeros(data.n) if data.strata is None else np.asarray(data.strata)
-        return any(
-            bool(
-                constant_outcome_cells(
-                    data.outcome,
-                    data.treatment,
-                    strata == code,
-                    weights=data.weights,
-                    observed=data.observed,
-                )
-            )
-            for code in np.unique(strata)
-        )
 
     @staticmethod
     def _modifier_cells(
@@ -11990,6 +11977,41 @@ def _second_moment_over_n_squared(curve: FloatArray) -> float:
     return float(np.sum(np.square(values)) / values.size**2)
 
 
+def _unsolved_codes(
+    context: TargetContext, separated: BoolArray, index: IntArray | None
+) -> frozenset[float]:
+    """The codes of the means or coefficients whose own score has no finite solution.
+
+    Parameters
+    ----------
+    context : TargetContext
+        The fit on the rows the estimates read.
+    separated : ndarray of bool, shape (n,)
+        The rows whose fitted values ran to an end of the range
+        (:attr:`~cleverly.fluctuation.Fluctuation.separation`).
+    index : ndarray or None
+        The rows of ``context`` in the sample, or ``None`` for every row.
+
+    Returns
+    -------
+    frozenset of float
+        The codes of :attr:`~cleverly.targets.TargetContext.reads`.  An estimate that reads
+        one takes ``"separated_score_plugin"``.
+    """
+    submodel = context.submodel
+    columns = separated_columns(
+        submodel.observed,
+        np.asarray(context.observed, dtype=bool) & (np.asarray(context.weights) > 0.0),
+        separated if index is None else separated[index],
+    )
+    codes = tuple(context.arms)
+    if submodel.dim == len(codes):
+        position = submodel.arm_columns or {code: at for at, code in enumerate(codes)}
+        return frozenset(code for code in codes if columns[position[code]])
+    # The columns are not the parameters one by one, as for the effect among the treated.
+    return frozenset(codes) if np.any(columns) else frozenset()
+
+
 def _with_arm_components(
     estimates: dict[str, ParameterEstimate], context: TargetContext, family: str
 ) -> dict[str, ParameterEstimate]:
@@ -12288,12 +12310,12 @@ def _carry_cell_status(
     estimates: Mapping[str, ParameterEstimate],
     pooled: Mapping[str, ParameterEstimate],
 ) -> dict[str, ParameterEstimate]:
-    """Fold-evaluated estimates with the whole-sample constant cell and their own range check.
+    """Fold-evaluated estimates with the whole-sample cell statuses and their own range check.
 
     A fold-evaluated estimate reads the rows of its stratum, or of the whole sample, so it
-    takes ``"constant_arm_cell_plugin"`` when the estimate of the same name built on those rows
-    has it, and ``"out_of_range_plugin"`` when its own value lies on or outside its bounds or
-    when that estimate inherited the status from a mean it reads
+    takes ``"constant_arm_cell_plugin"`` or ``"separated_score_plugin"`` when the estimate of
+    the same name built on those rows has it, and ``"out_of_range_plugin"`` when its own value
+    lies on or outside its bounds or when that estimate inherited the status from a mean it reads
     (:func:`~cleverly.inference.influence.bounded_status`). No fold's own rows set a status.
     It also keeps the outcome family of that estimate.
 
@@ -12313,6 +12335,7 @@ def _carry_cell_status(
     for name, estimate in estimates.items():
         source = pooled.get(name)
         constant = source is not None and source.inference == CONSTANT_ARM_CELL_STATUS
+        separated = source is not None and source.inference == SEPARATED_SCORE_STATUS
         # A whole-sample contrast or ratio that inherited the range status from a mean it
         # reads, rather than taking it from its own value, passes it on.
         inherited = (
@@ -12323,7 +12346,9 @@ def _carry_cell_status(
         out[name] = replace(
             estimate,
             inference=bounded_status(
-                estimate.inference,
+                precedent_status([estimate.inference, SEPARATED_SCORE_STATUS])
+                if separated
+                else estimate.inference,
                 estimate.psi,
                 estimate.bounds,
                 constant_cell=constant,

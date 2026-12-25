@@ -159,6 +159,8 @@ from ..fluctuation.iterative import (
     Fluctuation,
     FoldFluctuation,
     InitialFit,
+    joined_floor,
+    joined_separation,
     solve_fluctuation,
 )
 from ..fluctuation.submodel import Submodel
@@ -6727,6 +6729,12 @@ def _fold_fluctuations(
                 n_iter=int(solve.n_iter),
                 trace=tuple(solve.trace),
                 score_scale=solve.score_scale,
+                outcome_floor=solve.outcome_floor,
+                separation=(
+                    None
+                    if solve.separation is None
+                    else replace(solve.separation, rows=solve.separation.rows[rows])
+                ),
             )
         )
         masses.append(float(data.weights[rows & node.fitted_on].sum()))
@@ -6751,6 +6759,8 @@ def _fold_fluctuations(
         names=(f"epsilon[{plan.label}, t={time}]",),
         folds=tuple(records),
         n_solver_calls=len(solves),
+        outcome_floor=joined_floor(records),
+        separation=joined_separation(records, data.n),
     )
     return combined, epsilon
 

@@ -142,6 +142,7 @@ __all__ = [
     "density_bins_reading",
     "density_learner_kind",
     "donsker",
+    "few_event_reason",
     "fit_imbalance",
     "floor_reason",
     "in_sample_learned_rule_learners",
@@ -5079,7 +5080,22 @@ def floor_reason(check: Any) -> str | None:
         The sentence, or ``None`` when no floor has too few events
         (:attr:`~cleverly.utils.bounds.OutcomeFloor.few_events`).
     """
-    floors = [getattr(row, "outcome_floor", None) for row in check.rows]
+    return few_event_reason([getattr(row, "outcome_floor", None) for row in check.rows])
+
+
+def few_event_reason(floors: Iterable[Any]) -> str | None:
+    """The sentence of :func:`floor_reason` for the outcome floors of a fit's solves.
+
+    Parameters
+    ----------
+    floors : iterable of OutcomeFloor or None
+        The floor of each solve, ``None`` for a solve without one.
+
+    Returns
+    -------
+    str or None
+        The sentence, or ``None`` when no floor has too few events.
+    """
     if not any(floor is not None and floor.few_events for floor in floors):
         return None
     return (
@@ -6469,7 +6485,7 @@ def _joined_phrases(texts: Sequence[str]) -> str:
 
 
 @under_width
-def replay_support(support: Support, reason: str | None) -> Support:
+def replay_support(support: Support, reason: str | None, floor: str | None = None) -> Support:
     """The support of an estimate replayed at another bound, from the fitted estimate's.
 
     A replay keeps the fit's support record, with the truncation sentence of the bound it
@@ -6483,25 +6499,28 @@ def replay_support(support: Support, reason: str | None) -> Support:
         The fitted estimate's support.
     reason : str or None
         The sentences of :func:`truncation_reason` at the replayed bound, or ``None``.
+    floor : str or None
+        The sentence of :func:`few_event_reason` for the replayed solves, or ``None``.  The
+        replay keeps the fit's own sentence, as it keeps the other conditions.
 
     Returns
     -------
     Support
         The replay's support.
     """
-    if reason is None or support.row is None:
+    if support.row is None or (reason is None and floor is None):
         return support
     if support.row_record is not None:
         # The record before the target check is replayed too, so nothing built from it regains
         # support past the bound.
         return replace(
-            replay_support(replace(support, row_record=None), reason),
-            row_record=replay_support(support.row_record, reason),
+            replay_support(replace(support, row_record=None), reason, floor),
+            row_record=replay_support(support.row_record, reason, floor),
         )
     if support.label == "supported":
         return Support(
             "experimental",
-            _joined_reasons([reason], [support]),
+            _joined_reasons([text for text in (reason, floor) if text is not None], [support]),
             (),
             row=support.row,
             limits=support.limits,
@@ -6516,10 +6535,17 @@ def replay_support(support: Support, reason: str | None) -> Support:
         + re.escape(TRUNCATION_LONGITUDINAL_ALTERNATIVE)
         + ")"
     )
-    if re.search(pattern, support.reason):
-        text = re.sub(pattern, lambda _: reason, support.reason, count=1)
-    else:
-        text = f"{support.reason} {reason}".strip()
+    before, bound, after = support.reason, "", ""
+    if (found := re.search(pattern, support.reason)) is not None:
+        before, bound = support.reason[: found.start()], found.group()
+        after = support.reason[found.end() :]
+    elif (at := support.reason.find(FLOOR_OPENING)) >= 0:
+        # A fit states its bound before its floor.
+        before, after = support.reason[:at], support.reason[at:]
+    parts = [before, bound if reason is None else reason]
+    if floor is not None and FLOOR_OPENING not in support.reason:
+        parts.append(floor if floor.endswith(".") else f"{floor}.")
+    text = " ".join(part.strip() for part in (*parts, after) if part.strip())
     return Support("experimental", text, support.evidence, row=support.row, limits=support.limits)
 
 

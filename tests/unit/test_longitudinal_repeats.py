@@ -394,8 +394,11 @@ def test_read_through_fields_are_draw_zero() -> None:
 
 
 def test_converged_reads_every_draw() -> None:
-    """``max_iter=1`` at ``tol=1e-6``: draw 0 converges and draw 2 does not."""
-    result = _fit("ltmle", repeats=3, max_iter=1, tol=1e-6, random_state=3)
+    """``max_iter=1`` at ``tol=1e-6``: draw 0 converges and draw 2 does not.
+
+    A fixed bound clips the one step, which leaves draw 2's score open.
+    """
+    result = _fit("ltmle", repeats=3, max_iter=1, tol=1e-6, random_state=3, alpha=0.9995)
     per_draw = [all(fit.converged for fit in draw.fits.values()) for draw in result.repeats]
     assert per_draw == [True, True, False]
     assert not result.converged
