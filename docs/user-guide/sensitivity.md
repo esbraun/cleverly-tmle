@@ -589,7 +589,9 @@ specified logistic regressions. Another model of treatment or of missingness is 
 predicts well enough as the sample grows, which no simulation checked. A tree, a random forest,
 boosting, a neural network or the default library as the outcome model is not covered, because its
 error can shift the tilted answer by an amount the interval leaves out. A wrong outcome model moves
-that answer itself. The summary and the figure call the
+that answer itself.
+
+The summary and the figure call the
 intervals of every other fit descriptive. That includes a continuous outcome, a declared
 `g_bounds=`, and a weighted fit that is cross-fitted.
 

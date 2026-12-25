@@ -2284,7 +2284,7 @@ $n = 2{,}000$, correct Cox models with 45 columns failed the global test in 15% 
 (censoring) of 387 fits, against a nominal 5%. So a failed global test beside a wide hazard model does
 not show that the model is wrong.
 
-#### Learners with no column count
+### Learners with no column count
 
 For a tree, a forest, boosting, a neural network or the default library there is no $d$ to cap, and
 the data show neither the error of the model nor its rate. So each row that caps $d^2/n$ names the
@@ -4256,7 +4256,9 @@ rules of `_tilt_rows()`. The rows cover binary outcomes only, because each scope
 outcome family `binomial`, so the tilt interval of a continuous outcome reads descriptive. They
 also need `TMLE`, two arms and $n \ge 1000$, and they cover the in-sample, stacked cross-fitted,
 fold-evaluated and weighted fits that the study measured. An in-sample fit needs learners in the
-Donsker classes. The study ran correctly specified GLMs. Another treatment or response model is
+Donsker classes.
+
+The study ran correctly specified GLMs. Another treatment or response model is
 covered under the product-rate condition, which no cell measured. An outcome model with [no column
 count](#learners-with-no-column-count), such as a tree or the default library, is not covered. Every other fit, `atc`, `or` and `paf` among them,
 prints its interval as descriptive.

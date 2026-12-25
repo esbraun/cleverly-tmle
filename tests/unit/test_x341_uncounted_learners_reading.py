@@ -14,7 +14,7 @@ import pytest
 from tests.diagnostics import x341_uncounted_learners as diagnostic
 from tests.studies.evidence.registry import ROOT
 
-HEADING = "#### Learners with no column count"
+HEADING = "### Learners with no column count"
 
 
 @pytest.fixture(scope="module")
