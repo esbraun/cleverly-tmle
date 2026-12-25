@@ -448,8 +448,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     ),
     "cumulative-bound-rate": (
         "It measures LTMLE and SDR horizon intervals under the fixed and the rate-shrinking "
-        'cumulative bound to set the default g_bounds="auto" and the withholding rule, past '
-        "which an estimate takes truncated_cumulative_plugin and reports no interval. No support "
+        'cumulative bound to set the default g_bounds="auto" and a withholding rule '
+        "that counted clipped rows, which the bound_ratio of an estimate has replaced. No support "
         "row was declared before the run, so the study licenses none and moves no label (X164-F5)."
     ),
 }

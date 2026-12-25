@@ -6227,7 +6227,7 @@ def _estimates(
 
     # Each regimen's admitted-weight flag, read once and shared by its level and every
     # contrast that reads it.
-    admits = {id(fit): truncation == "auto" and _admits_small(fit) for fit in fits.values()}
+    admits = {id(fit): truncation != "off" and _admits_small(fit) for fit in fits.values()}
     for fit in fits.values():
         name = level_name[id(fit)]
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
@@ -6469,7 +6469,7 @@ def _policy_estimates(
 
     positions = {id(fit): position for position, fit in enumerate(ordered)}
     level_of: dict[int, ParameterEstimate] = {}
-    admits = {id(fit): truncation == "auto" and _admits_small(fit) for fit in ordered}
+    admits = {id(fit): truncation != "off" and _admits_small(fit) for fit in ordered}
     for fit, name in zip(ordered, level_names, strict=True):
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
         contributors[name] = (fit,)

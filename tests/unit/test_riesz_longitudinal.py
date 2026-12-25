@@ -143,15 +143,20 @@ def _pair(case: str) -> tuple[Any, Any]:
         design = {"weights": True}
     study = _nested_study(2000, 11, **design)
     estimand = _estimand("contrast" if case in ("clustered", "weighted") else case)
-    shipped = _fit(study, estimand, "tmle", **MECHANISMS)
-    riesz = _fit(
-        study,
-        estimand,
-        "riesz_tmle",
-        representer=AnalyticRepresenter(),
-        submodel="weighted",
-        **MECHANISMS,
-    )
+    with pytest.MonkeyPatch.context() as patch:
+        if case == "clustered":
+            # A bound that leaves so much out that both fits withhold an interval.  A Riesz
+            # study takes no g_bounds=, so the default resolves to it.
+            patch.setattr(estimator_module, "resolve_cumulative_g_bounds", lambda *_: (0.2, 1.0))
+        shipped = _fit(study, estimand, "tmle", **MECHANISMS)
+        riesz = _fit(
+            study,
+            estimand,
+            "riesz_tmle",
+            representer=AnalyticRepresenter(),
+            submodel="weighted",
+            **MECHANISMS,
+        )
     return shipped, riesz
 
 
@@ -175,9 +180,9 @@ def test_the_weighted_analytic_fit_is_ltmle(case: str) -> None:
         assert estimate.psi == other.psi, name
         assert np.array_equal(estimate.influence_curve, other.influence_curve), name
         assert estimate.inference == other.inference, name
+        assert estimate.bound_ratio == other.bound_ratio, name
         if estimate.inference == "truncated_cumulative_plugin":
-            # The clustered panel clips more than 5% of a node's rows, so both fits
-            # withhold the interval and keep the plug-in one as a diagnostic.
+            # Both fits withhold the interval and keep the plug-in one as a diagnostic.
             assert estimate.plugin_std_error == other.plugin_std_error, name
             assert estimate.plugin_interval == other.plugin_interval, name
             # The status withholds what it says: no standard error, not a relabelled one.
@@ -190,6 +195,8 @@ def test_the_weighted_analytic_fit_is_ltmle(case: str) -> None:
             assert estimate.pvalue == other.pvalue, name
         assert estimate.support.label == other.support.label, name
         assert estimate.support.row == other.support.row, name
+    withheld_any = "truncated_cumulative_plugin" in {e.inference for e in riesz.estimates.values()}
+    assert withheld_any == (case == "clustered")
     for key, fit in riesz.repeats[0].fits.items():
         assert isinstance(fit, RieszRegimenFit)
         other = shipped.repeats[0].fits[key]

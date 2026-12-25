@@ -1604,7 +1604,7 @@ def test_a_later_draw_truncation_reaches_the_warning_and_assess() -> None:
     messages = [str(w.message) for w in caught]
     truncation = [text for text in messages if text.startswith("Cumulative mechanism truncation")]
     assert truncation and all("in draw(s) 3 of 3" in text for text in truncation), truncation
-    # The breach in one draw withholds the interval of the estimates that read the regimen.
+    # That draw's bound ratio withholds the interval of the estimates that read the regimen.
     assert any("take the 'truncated_cumulative_plugin' status" in text for text in messages)
     assert result.estimates["ey_regimen[always]"].inference == "truncated_cumulative_plugin"
     assert result.estimates["ey_regimen[never]"].inference == "influence_curve"

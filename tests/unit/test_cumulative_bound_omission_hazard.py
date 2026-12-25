@@ -15,6 +15,7 @@ from dataclasses import replace
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
 
@@ -23,6 +24,7 @@ from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalData, Separ
 from cleverly.longitudinal import hazard as hazard_module
 from cleverly.longitudinal import hazard_backward as backward_module
 from cleverly.longitudinal import separable as separable_module
+from cleverly.longitudinal import sequential as sequential_module
 from tests.discrete_law_hazard_time_varying import CellMeans as HeldCellMeans
 from tests.discrete_law_hazard_time_varying import CellProbabilities as HeldCellProbabilities
 from tests.discrete_law_hazard_time_varying import HeldLaw
@@ -125,7 +127,7 @@ class _Spy:
 
 
 # The identity holds at every state, so a loose tolerance stops the walks early.
-def _fit(route: str, lower: float) -> tuple[Any, _Spy]:
+def _fit(route: str, lower: float, tol: float = 0.5) -> tuple[Any, _Spy]:
     panel, regimens, settings, _ = ROUTES[route]
     data, columns = panel()
     with pytest.MonkeyPatch.context() as patch:
@@ -135,7 +137,7 @@ def _fit(route: str, lower: float) -> tuple[Any, _Spy]:
             survival_model="hazard",
             n_folds=1,
             g_bounds=(lower, 1.0),
-            tol=0.5,
+            tol=tol,
             **settings,
         )
         result = _quiet(lambda: estimator.fit(data, **columns))
@@ -186,11 +188,11 @@ def _expected(route: str, result: Any, spy: _Spy, raw: _Spy) -> dict[Any, np.nda
     return out
 
 
-def _worst(route: str) -> float:
+def _worst(route: str, tol: float = 0.5) -> float:
     """The largest gap between a filed omitted curve and the witness, over the fit's cells."""
     lower = ROUTES[route][3]
-    result, spy = _fit(route, lower)
-    _, raw = _fit(route, OPEN)
+    result, spy = _fit(route, lower, tol)
+    _, raw = _fit(route, OPEN, tol)
     expected = _expected(route, result, spy, raw)
     worst, filed = 0.0, 0
     for fit in result.fits.values():
@@ -208,3 +210,93 @@ def _worst(route: str) -> float:
 @pytest.mark.parametrize("route", list(ROUTES))
 def test_the_omitted_curve_is_the_raw_curve_less_the_bounded_one(route: str) -> None:
     assert _worst(route) < 1e-8
+
+
+SHARE, CURVES = hazard_module.excess_share, hazard_module.omitted_curves
+
+
+def _next_node(*observed: Any) -> np.ndarray:
+    """The mutant that gives each node the share of the node after it."""
+    return np.roll(SHARE(*observed), -1, axis=1)
+
+
+@pytest.mark.parametrize("route", ["held_one_step", "paths", "backward"])
+def test_the_witness_catches_the_share_of_another_node(
+    monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    monkeypatch.setattr(hazard_module, "excess_share", _next_node)
+    monkeypatch.setattr(backward_module, "excess_share", _next_node)
+    assert _worst(route) > 1e-2
+
+
+def test_the_witness_catches_one_state_for_every_horizon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The per-horizon walk ends in a state of its own for each horizon."""
+    first: list[Any] = []
+
+    def held(state: Any, *rest: Any) -> Any:
+        first.append(state)
+        return CURVES(first[0], *rest)
+
+    monkeypatch.setattr(hazard_module, "omitted_curves", held)
+    assert _worst("held_per_horizon", tol=1e-6) > 1e-6
+
+
+# ------------------------------------------------------------------ probabilities read as 0
+
+
+def _lone_follower() -> Any:
+    """A three-fold fit in which one row of the cell ``W = 1`` follows ``a1``.
+
+    Its own training folds hold no other, so its probability is estimated as exactly 0.
+    """
+    rng = np.random.default_rng(6)
+    n = 900
+    w = np.repeat([0.0, 1.0, 2.0], n // 3)
+    arm = rng.binomial(1, 0.5, n)
+    arm[w == 1.0] = 0
+    arm[n // 3] = 1
+    event = rng.binomial(1, 0.2, (n, 2)).astype(float)
+    event[:, 1] = np.maximum(event[:, 0], event[:, 1])
+    frame = pd.DataFrame({"W": w, "A": arm, "Y1": event[:, 0], "Y2": event[:, 1]})
+    estimator = LTMLE(
+        ARMS,
+        survival_model="hazard",
+        n_folds=3,
+        g_bounds=(0.1, 1.0),
+        random_state=0,
+        simultaneous=False,
+        outcome_learner=HeldCellMeans(),
+        treatment_learner=HeldCellProbabilities(),
+    )
+    return _quiet(
+        lambda: estimator.fit(
+            frame, outcome=["Y1", "Y2"], treatment="A", baseline=["W"], time_varying=[[], []]
+        )
+    )
+
+
+def _check_lone_follower(result: Any) -> None:
+    row = 300
+    owner = np.asarray(result.folds.assignment)
+    share = 1.0 / np.sum((owner == owner[row]) & (np.arange(owner.size) // 300 == 1))
+    for fit in result.fits.values():
+        ratio = result.estimates[f"risk_regimen[{fit.regimen.label} @ t={fit.horizon}]"].bound_ratio
+        if fit.regimen.label == "a0":
+            assert fit.omitted_curve_scaled is None and ratio == 1.0
+            continue
+        assert fit.cumulative_unbounded[row, 0] == 0.0
+        assert set(np.flatnonzero(fit.omitted_curve_scaled)) == {row}
+        # The centred level is not a score term, so the terms are the curve less that level.
+        terms = fit.omitted_curve_scaled[row] / (0.1 / share - 1.0)
+        assert 0.0 < abs(terms) <= 1.0 / 0.1
+        assert 0.0 < ratio < 1.0
+
+
+def test_a_probability_of_zero_is_read_as_the_share_that_took_the_arm() -> None:
+    _check_lone_follower(_lone_follower())
+
+
+def test_the_zero_witness_catches_a_zero_left_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sequential_module.Mechanism, "zero_filled", lambda self, data, raw: raw)
+    with pytest.raises(AssertionError):
+        _check_lone_follower(_lone_follower())

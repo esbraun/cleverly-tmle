@@ -2,9 +2,9 @@
 
 ``"auto"`` resolves to ``(min(0.01, 5 / (sqrt(n) log n)), 1)`` at the Kish effective size of
 the whole panel, once per fit, and every later use reads that pair. An ``LTMLE`` or ``SDR``
-estimate whose bound clips more than 5% of a scored node's rows, or which under ``"auto"``
-admits a cumulative probability below 0.01 while a few rows carry its influence curve, takes
-``"truncated_cumulative_plugin"``.
+estimate which under ``"auto"`` admits a cumulative probability below 0.01 while a few rows
+carry its influence curve takes ``"truncated_cumulative_plugin"``.  The other way to that
+status, what the bound leaves out, is in ``test_cumulative_bound_omission.py``.
 
 Exact-law checks cannot see a bound that moves nothing at the truth, so each witness below
 runs beside the mutants it must catch: each mutant is applied to the library (or fed to the
@@ -456,52 +456,12 @@ class TestFrozenPair:
 # ------------------------------------------------------------------- the status
 
 
-def _clip_frame(share: float) -> pd.DataFrame:
-    """``never`` has cumulative probability 0.15 on the ``W = 1`` cell, below a 0.25 bound."""
-    return _law(4_000, share=share, treated=(0.85, 0.5), seed=3)
+def _clip_frame() -> pd.DataFrame:
+    """``never`` has cumulative probability 0.15 on the ``W = 1`` cell, below a 0.25 bound.
 
-
-#: The ``W = 1`` share that puts about 10% and about 1% of ``never``'s followers on that cell.
-TEN_PERCENT, ONE_PERCENT = 0.27, 0.033
-
-
-def _check_clip(ten: dict[str, str], one: dict[str, str]) -> None:
-    assert ten == {ALWAYS: "influence_curve", NEVER: TRUNCATED, CONTRAST: TRUNCATED}
-    assert set(one.values()) == {"influence_curve"}
-
-
-class TestClippedShare:
-    @pytest.fixture(scope="class")
-    def shares(self) -> dict[float, Any]:
-        return {share: _clip_frame(share) for share in (TEN_PERCENT, ONE_PERCENT)}
-
-    @pytest.mark.parametrize("method", [LTMLE, SDR])
-    def test_a_bound_that_clips_withholds_the_interval(
-        self, shares: dict[float, Any], method: type
-    ) -> None:
-        """a 10% clip share withholds ``never`` and the contrast; 1% withholds none."""
-        ten = _fit(shares[TEN_PERCENT], (0.25, 1.0), method=method)
-        one = _fit(shares[ONE_PERCENT], (0.25, 1.0), method=method)
-        frame = ten.diagnostics.support().to_frame().set_index("regimen")["share_truncated"]
-        assert 0.05 < frame["never"] < 0.2
-        assert frame["always"] == 0.0
-        _check_clip(_statuses(ten), _statuses(one))
-        derived = ten.contrast(lambda x: x[0] - x[1], [NEVER, ALWAYS], name="d")
-        assert derived.inference == TRUNCATED
-        assert ten.estimates[NEVER].plugin_std_error > 0.0
-
-    @pytest.mark.parametrize("threshold", [0.0, 1.0])
-    def test_the_clip_witness_catches_a_moved_threshold(
-        self,
-        shares: dict[float, Any],
-        mutate: Callable[[str, Any], None],
-        threshold: float,
-    ) -> None:
-        mutate("_TRUNCATION_WARN_FRACTION", threshold)
-        ten = _fit(shares[TEN_PERCENT], (0.25, 1.0))
-        one = _fit(shares[ONE_PERCENT], (0.25, 1.0))
-        with pytest.raises(AssertionError):
-            _check_clip(_statuses(ten), _statuses(one))
+    About 10% of its followers are in that cell.
+    """
+    return _law(4_000, share=0.27, treated=(0.85, 0.5), seed=3)
 
 
 def _msm_truncation_warnings(frame: pd.DataFrame) -> list[str]:
@@ -540,28 +500,11 @@ def _check_msm_warning(messages: list[str]) -> None:
     assert TRUNCATED not in messages[0]
 
 
-def _mode_ignoring_msm(self: Any) -> str:
-    """The mutant: the truncation mode before an MSM fit was taken out of the status."""
-    engine = getattr(self, "_support_engine", (self._estimator,))[0]
-    if engine not in longitudinal_estimator._TRUNCATION_ESTIMATORS:
-        return "off"
-    return "auto" if isinstance(self.g_bounds, str) else "fixed"
-
-
 class TestWorkingModel:
     """A working-model fit takes no truncation status, so its warning announces none."""
 
     def test_an_msm_fit_that_clips_warns_without_the_status(self) -> None:
-        _check_msm_warning(_msm_truncation_warnings(_clip_frame(TEN_PERCENT)))
-
-    def test_the_msm_witness_catches_a_mode_that_ignores_the_msm(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(
-            longitudinal_estimator._SequentialEstimator, "_truncation_mode", _mode_ignoring_msm
-        )
-        with pytest.raises(AssertionError):
-            _check_msm_warning(_msm_truncation_warnings(_clip_frame(TEN_PERCENT)))
+        _check_msm_warning(_msm_truncation_warnings(_clip_frame()))
 
 
 def _outlier_frame() -> pd.DataFrame:
