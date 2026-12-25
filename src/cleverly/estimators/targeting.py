@@ -59,6 +59,7 @@ from ..fluctuation.iterative import (
     InitialFit,
     TargetingFailure,
     _rule_state,
+    _solve_fluctuation_ruled,
     solve_fluctuation,
 )
 from ..fluctuation.mechanism import (
@@ -640,6 +641,16 @@ def _stratified_ratio_submodel(
     return replace(stratified, group=STRATIFIED_RATIO_GROUP)
 
 
+def _coupled_newton(spec: TargetingSpec) -> bool:
+    return (
+        spec.targeting == "iterative"
+        and spec.fluctuation == "logistic"
+        and spec.step_bound is None
+        and spec.stopping == "relative"
+        and spec.iterate in ("last", "best")
+    )
+
+
 def solve_submodel(
     scaled: FloatArray,
     initial: InitialFit,
@@ -651,6 +662,7 @@ def solve_submodel(
     warn: bool = True,
     carry: Sequence[CarryItem] = (),
     stop: StopContext | None = None,
+    _coupled: bool = False,
 ) -> Fluctuation:
     """Solve the fluctuation on the given rows, by whichever method ``spec`` names.
 
@@ -669,6 +681,7 @@ def solve_submodel(
         warn=warn,
         carry=carry,
         stop=stop,
+        coupled=_coupled and _coupled_newton(spec),
     )
     targeted = fluctuation.targeted
     if not is_lazy(targeted.arms):
@@ -688,6 +701,7 @@ def _solve_submodel(
     warn: bool = True,
     carry: Sequence[CarryItem] = (),
     stop: StopContext | None = None,
+    coupled: bool = False,
 ) -> Fluctuation:
     """Solve the fluctuation on the given rows, by whichever method ``spec`` names.
 
@@ -709,13 +723,19 @@ def _solve_submodel(
     :func:`~cleverly.fluctuation.iterative.solve_fluctuation` under either rule, and
     ``spec.iterate="best"`` reports the iterate of smallest raw score norm
     (:class:`~cleverly.fluctuation._score.BestIterate`).  Without a bound, with
-    ``stopping="relative"`` and ``iterate="last"`` the shipped solvers run untouched.
+    ``stopping="relative"`` and ``iterate="last"`` only coupled logistic solves use the
+    private walk shared with ``iterate="best"``.
     """
-    if spec.stopping != "relative" or spec.step_bound is not None or spec.iterate == "best":
+    if (
+        coupled
+        or spec.stopping != "relative"
+        or spec.step_bound is not None
+        or spec.iterate == "best"
+    ):
         if spec.stopping != "relative" and stop is None:
             raise ValueError(STOP_CONTEXT_MISSING)
         return _solve_submodel_ruled(
-            scaled, initial, submodel, weights, observed, spec, warn, carry, stop
+            scaled, initial, submodel, weights, observed, spec, warn, carry, stop, coupled=coupled
         )
     if spec.targeting == "one_step":
         if carry:
@@ -758,8 +778,31 @@ def _solve_submodel_ruled(
     warn: bool,
     carry: Sequence[CarryItem],
     stop: StopContext | None,
+    *,
+    coupled: bool = False,
 ) -> Fluctuation:
     """:func:`solve_submodel` under a declared stopping rule, a step bound or a best iterate."""
+    # Keep the private tolerance policy off the public solver. Both iterate
+    # choices use the same walk, with snapshot selection only for "best".
+    if coupled:
+        return _solve_fluctuation_ruled(
+            scaled,
+            initial,
+            submodel,
+            weights,
+            observed,
+            kind=spec.fluctuation,
+            target_weights=spec.target_weights,
+            alpha=spec.alpha,
+            max_iter=spec.max_iter,
+            tol=spec.tol,
+            warn=warn,
+            carry=carry,
+            stopping=spec.stopping,
+            stop=stop,
+            iterate=spec.iterate,
+            coupled=True,
+        )
     if spec.targeting == "one_step":
         if carry:
             raise CapabilityError.from_refusal(ONE_STEP_FOLDWISE_REFUSAL)
@@ -1006,7 +1049,9 @@ def solve_with_projection(
     trace: list[tuple[int, float, float]] = []
     previous: float | None = None
     submodel = submodel_at(beta)
-    fluctuation = solve_submodel(y, initial, submodel, w, seen, spec, warn=warn, stop=fold_stop)
+    fluctuation = solve_submodel(
+        y, initial, submodel, w, seen, spec, warn=warn, stop=fold_stop, _coupled=True
+    )
 
     for outer in range(1, max_outer + 1):
         solved = project(fluctuation.targeted)
@@ -1025,7 +1070,7 @@ def solve_with_projection(
         submodel = submodel_at(beta)
         # From Qbar^0 again, not from the current Qbar*: see above.
         fluctuation = solve_submodel(
-            y, initial, submodel, w, seen, spec, warn=False, stop=fold_stop
+            y, initial, submodel, w, seen, spec, warn=False, stop=fold_stop, _coupled=True
         )
 
     last = trace[-1][2] if trace else 0.0
@@ -1180,7 +1225,7 @@ def solve_with_mechanism(
     fit = nuisance.outcome
     submodel = outcome_submodel(current)
     fluctuation = solve_submodel(
-        scaled, fit, submodel, weights, observed, spec, warn=warn, stop=stop
+        scaled, fit, submodel, weights, observed, spec, warn=warn, stop=stop, _coupled=True
     )
     trace: list[tuple[int, float, float, float]] = []
     rule_trace: list[float] = []
@@ -1204,6 +1249,7 @@ def solve_with_mechanism(
             spec,
             warn=False,
             stop=stop,
+            _coupled=True,
         )
         # The mechanism covariate moved when Qbar did, so `mechanism.score` is now stale.
         # Re-evaluate it at the fluctuated pair before testing convergence: a loop that
@@ -1997,7 +2043,16 @@ def _solve_reduction_outcome(
 ) -> Fluctuation:
     """Evaluate the returned iterate before refits or score restatement change the design."""
     fit = solve_submodel(
-        scaled, initial, submodel, weights, observed, spec, warn=warn, carry=carry, stop=stop
+        scaled,
+        initial,
+        submodel,
+        weights,
+        observed,
+        spec,
+        warn=warn,
+        carry=carry,
+        stop=stop,
+        _coupled=True,
     )
     if transaction is not None:
         fit = transaction.outcome(fit, slabs, companion, priced=False)
@@ -2009,7 +2064,14 @@ def _solve_reduction_outcome(
             if fit.method == "iterative" and spec.step_bound is None and not fit.epsilon.any():
                 design, mass = fitting_form(submodel, weights, target_weights=spec.target_weights)
                 rows = np.asarray(observed, dtype=bool)
-                skipped = np.allclose(design.observed[rows], 0.0) or not mass[rows].any()
+                if _coupled_newton(spec):
+                    skipped = (
+                        not design.observed[rows & (mass > 0)].any()
+                        and not submodel.observed[rows & (weights > 0)].any()
+                        and not fit.score.any()
+                    )
+                else:
+                    skipped = np.allclose(design.observed[rows], 0.0) or not mass[rows].any()
             if not skipped or fit.loglik is None or not np.isnan(fit.loglik):
                 raise TreatmentFailure("missing or nonfinite outcome objective", "objective")
 

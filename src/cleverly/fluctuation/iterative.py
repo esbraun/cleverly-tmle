@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Any, Literal, TypeAlias, cast
 
 import numpy as np
@@ -824,6 +825,48 @@ def _rule_state(
     return rule_ratio_at(score, contributions, stop, stopping)
 
 
+def _coupled_tolerance(
+    tol: float,
+    scale: FloatArray,
+    score: FloatArray,
+    mask: BoolArray,
+    y: FloatArray,
+    q: FloatArray,
+    h: FloatArray,
+    weights: FloatArray,
+    x: FloatArray,
+    fit_weights: FloatArray,
+) -> float:
+    """Translate the smallest active score limit to Newton's mean gradient units."""
+    mass = float(fit_weights[mask].sum())
+    if (
+        not np.isfinite(tol)
+        or tol < 0
+        or not np.isfinite(mass)
+        or not all(np.isfinite(v).all() for v in (scale, score, weights[mask], x[mask]))
+        or np.any(weights[mask] < 0)
+        or np.any(fit_weights[mask] < 0)
+        or not all(((v >= 0) & (v <= 1)).all() for v in (y[mask], q[mask]))
+    ):
+        raise ValueError("invalid coupled outcome inputs or fitting mass")
+    # Test the factors separately: an underflowed product is not empty support.
+    active = scale > 0
+    if (
+        not np.array_equal(active, np.any(h[mask & (weights > 0)] != 0, axis=0))
+        or not np.array_equal(active, np.any(x[mask & (fit_weights > 0)] != 0, axis=0))
+        or score[~active].any()
+    ):
+        raise ValueError("inconsistent or underflowed coupled outcome support")
+    if not active.any():
+        return 0.0
+    if mass <= 0:
+        raise ValueError("nonpositive coupled outcome fitting mass")
+    # Form one scalar ratio per split, before rounding to float. Neither the
+    # intermediate product nor n/M needs to fit in floating point.
+    limit = Fraction(float(tol)) * Fraction(float(scale[active].min())) * mask.size / Fraction(mass)
+    return float(min(1e-12, tol, limit))
+
+
 def _solve_fluctuation_ruled(
     outcome: FloatArray,
     initial: InitialFit,
@@ -841,10 +884,12 @@ def _solve_fluctuation_ruled(
     stopping: str,
     stop: StopContext | None,
     iterate: str = "last",
+    coupled: bool = False,
 ) -> Fluctuation:
     """:func:`solve_fluctuation` under a declared stopping rule, a best iterate, or both.
 
-    The inner Newton solve is the shipped one, with its own ``tol``.  Under a declared rule the
+    Coupled relative solves translate the score limit into Newton gradient units.
+    Other calls retain the original Newton tolerance. Under a declared rule the
     outer test changes: the step loop ends when the largest score over its threshold is at most
     one (:func:`~cleverly.fluctuation._score.rule_ratio_at`), or when a Newton step moves
     nothing, and ``converged`` is the rule's verdict at the reported fit.  The trace stays the
@@ -891,21 +936,44 @@ def _solve_fluctuation_ruled(
     if stop is not None and declared:
         thresholds, ratio = _rule_state(y, current, submodel, w, mask, score, stop, stopping)
     best = BestIterate() if iterate == "best" else None
+    inner_tol = min(tol, 1e-12)
+    active = scale > 0 if coupled else None
+    if coupled:
+        inner_tol = _coupled_tolerance(
+            tol,
+            scale,
+            score_before,
+            mask,
+            y,
+            initial.observed,
+            submodel.observed,
+            w,
+            fit_submodel.observed,
+            fit_weights,
+        )
 
     for iterations in range(1, max_iter + 1):
+        previous = current.observed
         step, step_converged, detail = _newton_logistic(
             fit_submodel.observed[mask],
             y[mask],
             logit(current.observed[mask]),
             fit_weights[mask],
-            tol=min(tol, 1e-12),
+            tol=inner_tol,
+            active=active,
         )
         epsilon = epsilon + step
-        current = apply_logistic(current, fit_submodel, step, alpha)
-        carried = tuple(
-            apply_logistic(fit, own, step, alpha)
-            for fit, own in zip(carried, carry_submodels, strict=True)
-        )
+        if active is not None and not active.any():
+            # Preserve the identity exactly, including the carried predictions.
+            check_matching_arms(current, fit_submodel)
+            for fit, own in zip(carried, carry_submodels, strict=True):
+                check_matching_arms(fit, own)
+        else:
+            current = apply_logistic(current, fit_submodel, step, alpha)
+            carried = tuple(
+                apply_logistic(fit, own, step, alpha)
+                for fit, own in zip(carried, carry_submodels, strict=True)
+            )
         score = score_columns(y, current.observed, submodel.observed, w, mask)
         trace.append(relative_score(score, scale))
         if stop is not None and declared:
@@ -919,7 +987,14 @@ def _solve_fluctuation_ruled(
                 iterate_norm(score),
                 (epsilon, current, carried, score, thresholds, ratio, detail),
             )
-        if met or (step_converged and np.max(np.abs(step)) <= tol):
+        # Shrinkage can leave a residual even after a tiny Newton step. Retry
+        # at the updated offset unless the fitting predictions did not move.
+        stalled = (
+            np.array_equal(current.observed[mask], previous[mask])
+            if coupled
+            else step_converged and np.max(np.abs(step)) <= tol
+        )
+        if met or stalled:
             break
 
     reported: int | None = None
@@ -1448,6 +1523,7 @@ def _newton_logistic(
     *,
     max_iter: int = 50,
     tol: float = 1e-12,
+    active: BoolArray | None = None,
 ) -> tuple[FloatArray, bool, NewtonDetail]:
     """Weighted logistic MLE with an offset and no intercept.
 
@@ -1459,7 +1535,11 @@ def _newton_logistic(
     k = x.shape[1]
     epsilon = np.zeros(k)
     detail = NewtonDetail()
-    if x.size == 0 or np.allclose(x, 0.0):
+    if active is not None:
+        # Already checked against both weighted designs and the initial score.
+        if not active.any():
+            return epsilon, True, detail
+    elif x.size == 0 or np.allclose(x, 0.0):
         return epsilon, True, detail
 
     total_weight = weights.sum()
@@ -1483,6 +1563,8 @@ def _newton_logistic(
         if step is None:
             detail.failure = "nonfinite_step"
             return epsilon, False, detail
+        if active is not None:
+            step[~active] = 0.0
 
         # Backtracking: a Newton step can overshoot when the clever covariate has
         # extreme values, and the quasi-likelihood must never decrease.  The slack is
@@ -1504,7 +1586,12 @@ def _newton_logistic(
             detail.failure = "line_search_exhausted"
             return epsilon, False, detail
 
-        if np.max(np.abs(scale * step)) <= tol:
+        if active is None and np.max(np.abs(scale * step)) <= tol:
+            return epsilon, True, detail
+    if active is not None:
+        # The last allowed step also gets a gradient check, without another update.
+        gradient = x.T @ (weights * (y - expit(offset + x @ epsilon)))
+        if np.max(np.abs(gradient)) / total_weight <= tol:
             return epsilon, True, detail
     detail.failure = "max_iter_reached"
     return epsilon, False, detail
