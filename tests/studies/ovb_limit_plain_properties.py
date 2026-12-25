@@ -86,6 +86,8 @@ DEFAULT_BAND = shared.DEFAULT_BAND
 UPPER_FLOOR = shared.UPPER_FLOOR
 IN_SCOPE_FLOOR = shared.IN_SCOPE_FLOOR
 REFUSAL_BOUND = shared.REFUSAL_BOUND
+#: The summary column that publishes the bound.
+REFUSAL_LIMIT = shared.REFUSAL_LIMIT
 
 #: The replication column that each family's coverage reads, and the level it holds.
 FLAGS = {**shared.FLAGS, OLD_FAMILY: "covered_old"}
@@ -111,7 +113,7 @@ NUISANCE_COLUMNS = ("mean_error_alpha", "mean_error_q", "root_n_error_product")
 EXTRA_COLUMNS = (
     shared.NOMINAL,
     *shared.SHARE_COLUMNS,
-    shared.REFUSAL_LIMIT,
+    REFUSAL_LIMIT,
     shared.IN_SCOPE_COVERAGE,
     *NUISANCE_COLUMNS,
 )
@@ -363,8 +365,10 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     base, rates = apply_shared_verdicts(
         reported, STUDY, rate_labels=(), extra_columns=EXTRA_COLUMNS
     )
-    groups = {str(cell): group for cell, group in reported.groupby("cell")}
-    raw = {str(cell): group for cell, group in rows.groupby("cell")}
+    # Only the columns read below: a copy of every column of every cell takes gigabytes.
+    flags = reported[[*FLAGS.values(), "in_scope"]]
+    groups = {str(cell): group for cell, group in flags.groupby(reported["cell"])}
+    refused = withheld(rows).groupby(rows["cell"]).agg(["sum", "size"])
     errors = _nuisance_errors(rows)
     others = (UPPER_FAMILY, LOW_FAMILY, HIGH_FAMILY, OLD_FAMILY)
     summary = pd.concat(
@@ -381,11 +385,9 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
         if cell_of(cell) in errors:
             summary.loc[index, list(NUISANCE_COLUMNS)] = errors[cell_of(cell)]
         if family == DEFAULT_FAMILY:
-            every = raw[cell]
-            shared._write_share(
-                summary, index, "refusal_rate", int(withheld(every).sum()), len(every)
-            )
-            summary.loc[index, shared.REFUSAL_LIMIT] = REFUSAL_BOUND
+            hits, draws = refused.loc[cell]
+            shared._write_share(summary, index, "refusal_rate", int(hits), int(draws))
+            summary.loc[index, REFUSAL_LIMIT] = REFUSAL_BOUND
             shared._write_share(
                 summary,
                 index,

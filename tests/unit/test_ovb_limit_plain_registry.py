@@ -88,12 +88,11 @@ def _check(row: VerdictEvidence, table: pd.DataFrame) -> None:
     assert not unknown, f"cites unknown cells {unknown}"
     red = [cell for cell in row.cells if not table.loc[cell, ["passed", "property_passed"]].all()]
     assert not red, f"cites red cells {red}"
-    names = {NAME_OF[cell] for cell in _cells_of(row)}
-    assert len(names) == 1
+    (name_of_row,) = {NAME_OF[cell] for cell in _cells_of(row)}
     due = {
         f"{FAMILIES[level]}/{name}"
         for level in row.scope.levels or ()
-        for cell in study.ROWS[names.pop()]
+        for cell in study.ROWS[name_of_row]
         for name in study.property_cells(cell)
         if study.gated(cell, name.split("__")[1])
     }

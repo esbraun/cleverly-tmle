@@ -288,6 +288,8 @@ ONCE: frozenset[str] = frozenset(
         "ovb_limit_default_level_design",
         "ovb_limit_default_level_registry",
         "ovb_limit_plain_design",
+        "ovb_limit_plain_registry",
+        "ovb_limit_plugin_registry",
         "parametric_gformula_comparator",
         "parametric_gformula_design",
         "per_replicate_truth",

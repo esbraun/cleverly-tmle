@@ -2008,6 +2008,7 @@ brute-force search over the simplex:
   stratum value, row and call, and runs on the marginal value. Every `nu2_estimator` gives the same
   record.
 
+(omitted-variable-limits-and-their-coverage-evidence)=
 #### Omitted-variable limits and their coverage evidence
 
 The evidence registry assesses available one-sided limits with the instrument `ovb_limit`.
@@ -2087,12 +2088,15 @@ study](method-evidence/omitted-variable-bound-plugin-standard-error.md) gives on
 | `plugin` | continuous | 5 folds | `ate`, `att`, `atc` | 1,000 | 0.016, and $p/n$ at most 0.004 | 0.707 |
 
 Every row covers `TMLE` with an estimated mechanism, two arms, unweighted and unclustered rows, no
-missing outcome, `targeting_scheme="pooled"` and the default settings. Here $p$ counts the
-adjustment columns. The bias of a cross-fitted end toward the estimate is of order $p/\sqrt{n}$
-standard errors, so a cap on $p/n$ alone would let it grow with $n$. The cap counts the
-covariates and not the columns that a learner builds from them. The cells ran main terms, so a
+missing outcome, `targeting_scheme="pooled"` and the default settings.
+
+Here $p$ counts the adjustment columns. The bias of a cross-fitted end toward the estimate is of
+order $p/\sqrt{n}$ standard errors, so a cap on $p/n$ alone would let it grow with $n$. The cap
+counts the covariates and not the columns that a learner builds from them. The cells ran main terms, so a
 learner with many product terms can be biased more than they measured. At $n \ge 2{,}000$ the cap of
-0.05 implies $p/n \le 0.005$. The event floor is the smallest count of events, or of non-events, in either arm.
+0.05 implies $p/n \le 0.005$.
+
+The event floor is the smallest count of events, or of non-events, in either arm.
 At zero strength the limits are the estimate's own interval, so a limit whose estimate is not
 `supported` stays unlicensed under these rows too. An in-sample fit of a continuous outcome has no
 row for that reason.
@@ -2108,9 +2112,10 @@ at 97.5% and miss at 95%.
 **What a licensed limit covers.** The study's band for a 95% limit is 0.92 to 0.98, so a licensed
 limit can cover a little less than its level. Each row's sentence gives the lowest coverage its cells
 measured. That is 93.4% for the upper limit of the value of the optimal rule, 93.8% for that of a
-learned-rule value at a level of an intermediate variable, and about 94.2% or more for every other rule.
-[The study's page](method-evidence/ovb-limit-default-level.md#result) names each end that falls short
-and says why.
+learned-rule value at a level of an intermediate variable, 93.9% for the ATC of a plain cross-fitted
+fit with a binary outcome, and 94.1% with a continuous one. It is about 94.2% or more for every other rule.
+The pages of [the default-level study](method-evidence/ovb-limit-default-level.md#result) and of [the
+study of plain fits](method-evidence/ovb-limit-plain.md#result) name each end that falls short and say why.
 
 **The width.** An in-sample outcome model past its
 [width limit](inference.md#width-of-an-in-sample-outcome-model), or one in the Donsker classes whose

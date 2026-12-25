@@ -3399,9 +3399,9 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
 #: ``tests/unit/test_ovb_limit_plain_registry.py`` recomputes them.
 _PLAIN_STUDY = "ovb-limit-plain"
 _PLAIN_LOWEST: Final[dict[str, dict[float, float]]] = {
-    "cross-fitted continuous": {},
-    "cross-fitted binary": {},
-    "in-sample binary": {},
+    "cross-fitted continuous": {0.95: 0.941, 0.975: 0.970},
+    "cross-fitted binary": {0.95: 0.939, 0.975: 0.969},
+    "in-sample binary": {0.95: 0.948, 0.975: 0.973},
 }
 
 #: The rows of :data:`_PLAIN_STUDY`: outcome family, cross-fitting settings, smallest event
