@@ -439,15 +439,20 @@ def _longitudinal_kinds(design: _longitudinal_floors.Design) -> tuple[str, ...]:
 
 
 def _model_floor(family: str, design: _longitudinal_floors.Design, kind: str, measured: int) -> int:
-    """A working-model entry: the measured floor, raised where a coefficient can equal a plan's
+    """A working-model entry: the measured floor, raised after the run by
+    ``_longitudinal_floors.MODEL_ENTRY_RAISES``, and raised where a coefficient can equal a plan's
     mean or a contrast whose own entry is higher.
 
     Under the identity link the coefficients of a model saturated in its plans are those means and
-    contrasts, with the same interval, so the entry is at least the largest of the design. On one
-    binary node the intercept of the measured model is the never mean under every link. In sample
-    ``few-cluster-arm-means`` read that mean red at 11 clusters on a law the working-model study did
-    not run, so there every link takes the mean's entry.
+    contrasts, with nearly the same standard error, so the entry is at least the largest of the
+    design. On one binary node the intercept of the measured model is the never mean under every
+    link. In sample ``few-cluster-arm-means`` read that mean red at 11 clusters on a law the
+    working-model study did not run, so there every link takes the mean's entry.
     """
+    for name, key, raised in _longitudinal_floors.MODEL_ENTRY_RAISES:
+        if (name, key) == (family, design):
+            after_run = raised[_longitudinal_floors.MODEL_KINDS.index(kind)]
+            measured = max(measured, after_run or 0)
     rows = {(name, key): floors for name, key, floors in _longitudinal_floors.FLOORS}
     entries = dict(zip(_longitudinal_kinds(design), rows[(family, design)], strict=True))
     if kind == "msm_identity":
@@ -533,6 +538,12 @@ KIND_RANGES: Final[Mapping[str, object]] = MappingProxyType(
         "projection_terms": 2,
         "end_msm_terms": 5,
         "curve_msm_terms": 6,
+        # The least share of the fit's effective clusters that decides a coefficient. The study's
+        # own coefficients stay above it on about 99% of draws at every measured count.
+        "msm_cluster_share": 0.75,
+        # The same share of the clusters that follow a curve model's plans, whose rows fall out
+        # of a plan at an event. About the lowest hundredth of the study's draws with an entry.
+        "msm_curve_follower_share": 0.4,
     }
 )
 
@@ -765,7 +776,7 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
 #: measured before it, by ``few-cluster-floor-tmle``, ``few-cluster-floor-cross-fitted-ltmle``
 #: and the two arm-mean studies, and keep the larger of the two floors. No entry lies below its
 #: family's floor (:data:`CLUSTER_INTERVAL_FLOORS`). The ``msm_*`` entries are
-#: ``few-cluster-longitudinal-msm``'s, seven of them raised by :func:`_model_floor`.
+#: ``few-cluster-longitudinal-msm``'s, some of them raised by :func:`_model_floor`.
 LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] = MappingProxyType(
     {
         (family, PanelDesign(*design), kind): floor

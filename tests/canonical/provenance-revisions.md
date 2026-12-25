@@ -1774,6 +1774,11 @@ estimate, standard error, IID standard error, degrees of freedom, truth, trigger
 with no tolerance. One more key lost both draws to refused fits. The other 590 keys held only
 deferred cells, so they never ran. The replay is evidence for the sampled draws, not a proof for the others.
 
+The branch merged X319 after that replay. X319 is not result-neutral here: it moves no estimate, but
+it changes standard errors and degrees of freedom and withholds more intervals. So the study has a
+row in [`reruns-pending.md`](reruns-pending.md), and `MODEL_ENTRY_RAISES` in
+`src/cleverly/_longitudinal_floors.py` holds the entries that refits of committed draws raised.
+
 | source | edit |
 | --- | --- |
 | `tests/studies/few_cluster_longitudinal_msm.py` | the study record, the primary's `fit_draw`, `draw_from_seed`, `draw_scenario`, `cleverly_rows` and `draw_and_fit`; no property draw, fit, seed or cell changes |

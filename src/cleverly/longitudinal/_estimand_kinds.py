@@ -187,6 +187,7 @@ class FloorScope:
         it (:func:`regimen_kind`). The study gave every plan and row the same projection weight, and
         its covariates vary within clusters, so a model with unequal weights or a term that varies
         only between clusters (:func:`_between_cluster_term`) is outside the measured magnitudes.
+        So is a coefficient that too few of the clusters decide (:func:`_cluster_shares`).
         A coefficient that reads two rules or densities and no static plan is their contrast, which
         has no kind of its own (:func:`contrast_kind`), so it has none here.
 
@@ -242,15 +243,19 @@ class FloorScope:
                 inside = follow is not None and follow >= bound
             if not inside:
                 return outside
-        if len(moving) < 2:
-            return [(kind, None)] * terms
-        reads = _plans_read(model)
-        return [
-            (None, TWO_NON_STATIC)
-            if not plans & static and len(plans & moving) > 1
-            else (kind, None)
-            for plans in reads
-        ]
+        reads = cells_read(model, data)
+        labels = np.array([cell.label for cell in model.cells], dtype=object)
+        shares = _cluster_shares(model, data)
+        out: list[tuple[str | None, str | None]] = []
+        for term in range(terms):
+            plans = set(labels[reads[:, term]])
+            if not plans & static and len(plans & moving) > 1:
+                out.append((None, TWO_NON_STATIC))
+            elif shares[term] < cast(float, KIND_RANGES["msm_cluster_share"]):
+                out.append((None, OUTSIDE))
+            else:
+                out.append((kind, None))
+        return out
 
 
 def _between_cluster_term(design: Any, data: Any) -> bool:
@@ -297,31 +302,60 @@ def _between_cluster_term(design: Any, data: Any) -> bool:
     return False
 
 
-def _plans_read(model: Any) -> list[set[str]]:
-    """The plans each coefficient of an equally weighted working model reads.
+def _loadings(model: Any, data: Any) -> np.ndarray:
+    """The ``(n, cells, terms)`` weight of each row and plan in each least-squares coefficient.
 
     A least-squares coefficient is a sum over cells and rows of the plan's mean times
-    :math:`(X^\\top X)^{-1} x_{c,i}`. A plan whose every such weight is zero does not move it.
+    :math:`(X^\\top W X)^{-1} w_{c,i} x_{c,i}`. Each column is scaled to a largest entry of one,
+    which changes no comparison inside a coefficient.
+    """
+    design = np.asarray(model.design, dtype=float)
+    design = design / np.maximum(np.abs(design).max(axis=(0, 1)), np.finfo(float).tiny)
+    weights = np.asarray(data.weights, dtype=float)[:, None] * np.asarray(model.weights, float)
+    gram = np.einsum("ic,icp,icq->pq", weights, design, design, optimize=True)
+    return np.asarray(weights[:, :, None] * (design @ np.linalg.pinv(gram)), dtype=float)
+
+
+def cells_read(model: Any, data: Any) -> np.ndarray:
+    """The cells of a working model that each coefficient reads.
 
     Parameters
     ----------
     model : RegimenMSM
         The evaluated working model.
+    data : LongitudinalData
+        The fit's prepared panel.
 
     Returns
     -------
-    list of set of str
-        For each term in order, the labels of the plans it reads.
+    ndarray of bool
+        ``(cells, terms)``. A cell whose every weight (:func:`_loadings`) is zero does not move the
+        coefficient.
     """
-    design = np.asarray(model.design, dtype=float)
-    gram = np.einsum("icp,icq->pq", design, design)
-    loads = np.abs(design @ np.linalg.pinv(gram)).max(axis=0)
-    largest = loads.max(axis=0)
-    out: list[set[str]] = [set() for _ in range(design.shape[2])]
-    for cell, load in zip(model.cells, loads, strict=True):
-        for term in np.flatnonzero(load > _FLAT * largest):
-            out[term].add(cell.label)
-    return out
+    loads = np.abs(_loadings(model, data)).max(axis=0)
+    return np.asarray(loads > _FLAT * loads.max(axis=0), dtype=bool)
+
+
+def _cluster_shares(model: Any, data: Any) -> np.ndarray:
+    """The clusters that decide each coefficient, as a share of the fit's effective count.
+
+    A cluster's part in a coefficient is the sum of its squared weights (:func:`_loadings`), and
+    the effective number of the parts is :math:`(\\sum_g p_g)^2 / \\sum_g p_g^2`. The intercept of
+    an intercept-only model reads the fit's own count, a share of one. The interaction of a plan
+    with a subgroup that two of ten clusters hold reads about 0.2.
+    """
+    loads = _loadings(model, data)
+    if data.cluster is None:
+        return np.ones(loads.shape[2])
+    weights = np.asarray(data.weights, dtype=float)
+    codes = np.unique(np.asarray(data.cluster), return_inverse=True)[1]
+
+    def count(parts: np.ndarray) -> float:
+        by_cluster = np.bincount(codes, weights=parts)
+        return float(by_cluster.sum() ** 2 / np.sum(by_cluster**2))
+
+    fit = count(weights**2)
+    return np.array([count(part) / fit for part in np.sum(loads**2, axis=1).T])
 
 
 def measured_cumulative_bounds(data: Any, g_bounds: tuple[float, float]) -> bool:

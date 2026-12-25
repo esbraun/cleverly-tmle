@@ -2246,6 +2246,11 @@ truncation curve reads the status at each bound it replays, and a refit at the b
 The entries are measured on the default interval from the influence curve. A fit with
 `cluster_variance="jackknife"` reads the same entries, and its support label stays `experimental`.
 
+65 of the 180 working-model entries are raised above the study's measured floor, because the run
+predates the rule that hides an interval that [fewer than three clusters
+decide](#leverage-of-a-projection-coefficient). **Rerun pending**: the [study
+page](method-evidence/few-cluster-longitudinal-msm.md#entries-raised-after-the-run) lists them.
+
 **Working-model coefficients.** An `msm_*` entry covers a model with the number of terms that the study
 ran, five on an end-of-study design and six on a curve, and with the same projection weight on every
 plan and row. Every plan of the model must be inside the measured range, because each coefficient reads
@@ -2254,14 +2259,21 @@ its bound in `MEASURED_MODEL_PLANS`, with the same limit on the probabilities as
 needs the classifier ratio route and a size within its bound. Any other model reads 40 with the reason
 `"outside the measured magnitudes"`, or with the reason of its unmeasured plan.
 
-Three more conditions keep a coefficient off its entry:
+More conditions keep a coefficient off its entry:
 
 - A combination of the terms varies only between clusters, such as a site-level covariate. Its
   coefficient is learned from one point per cluster, and its interval covers too little.
+- Too few clusters decide the coefficient, such as one of a subgroup that two of ten clusters hold. The
+  clusters that decide it must number at least 0.75 of the fit's effective clusters.
+- On a curve, the clusters that follow the plans it reads number fewer than 0.4 of the fit's.
 - The truncation of a plan would give that plan's mean the status `"truncated_cumulative_plugin"`. A
   coefficient takes no truncation status of its own.
 - The coefficient reads two rules or stochastic plans and no static plan. It is then their contrast, which
   reads 40 with the reason `"two non-static regimens"`.
+
+On an end-of-study design the coefficient compares with its entry the effective number of clusters that
+follow the plans it reads, as the plans' means do. Below 3 such clusters the interval is withheld, as
+theirs is. Otherwise only the label changes: the interval's degrees of freedom count the [clusters that decide the coefficient](#leverage-of-a-projection-coefficient).
 
 On the survival and competing-risks designs, most of these floors say where the fit starts to run
 reliably. `LTMLE` refuses a working-model fit when all followers at risk of one plan have the same

@@ -14719,8 +14719,8 @@ STUDY_SCENARIOS[(_LONGITUDINAL_MSM_SLUG, "longitudinal_msm_k2_l2_censored_end_j1
     "10 clusters of 40, two binary treatment nodes with censoring and an end-of-study outcome, "
     "whose cluster latent moves the outcome of the units treated first against the others, a "
     "cross-fitted LTMLE of a five-term identity-link working model over five treatment plans, with "
-    "the treatment and censoring mechanisms declared, the shipped report (a withheld interval "
-    "counts as a miss)"
+    "learners that return the true treatment and censoring probabilities, the shipped report (a "
+    "withheld interval counts as a miss)"
 )
 STUDY_ESTIMANDS[(_LONGITUDINAL_MSM_SLUG, "msm_regimen[s]")] = (
     "slope of the mean outcome in the share of nodes a fixed plan treats, at a covariate of zero"

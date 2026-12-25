@@ -1,5 +1,14 @@
 # The clustered interval floors of the longitudinal working models
 
+**Rerun pending.** The run predates a change to these coefficients' intervals (X319), and the [rerun
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md) names
+it. No estimate moves. An interval that [fewer than three clusters
+decide](../inference.md#leverage-of-a-projection-coefficient) is now withheld, which this study
+counts as a miss, so some low counts no longer pass. 65 entries are therefore [raised above their
+measured floor](#entries-raised-after-the-run). Those raises come from refits on the shipped code,
+not from the declared run, and stand until the affected counts are read again in full. Every other
+figure here is the declared run's.
+
 This study sets the clustered interval floor of the coefficients that a longitudinal `LTMLE` fit
 reports under `msm=`, on each of 30 panel designs and for the identity, log and logit links. A floor
 is the smallest cluster count from which an estimate's interval carries no few-cluster label. This
@@ -10,9 +19,9 @@ interval floors of the longitudinal designs](few-cluster-longitudinal-designs.md
 the plan means and contrasts. This page says what differs and what was read.
 
 The study counts clusters. A fit compares its rounded effective number of clusters with the floor.
-Its reference is $t$ on $\max(K_{df}-2, 1)$ degrees of freedom, which is $J-2$ for equal clusters,
-and normal when both rounded effective counts reach 40. With unequal clusters the effective number
-is smaller, so a fit can need more clusters than the floor ([few
+The run's reference was $t$ on $\max(K_{df}-2, 1)$ degrees of freedom, which is $J-2$ for equal
+clusters, and normal when both rounded effective counts reach 40. With unequal clusters the
+effective number is smaller, so a fit can need more clusters than the floor ([few
 clusters](../inference.md#few-clusters)).
 
 No comparator has been run. R `ltmle` evidence for these designs is pending, so nothing on this page
@@ -32,7 +41,9 @@ record.
 A design's name gives its nodes, levels, censoring and outcome: `k2_l3_censored_end` has two nodes
 of three levels, realized censoring and an end-of-study outcome, and `lc` marks a continuous dose.
 One entry covers every coefficient of a model with that link. An entry of 40 means that no count
-below 40 passed from there on, so the coefficients read `experimental` below 40 clusters.
+below 40 passed from there on, so the coefficients read `experimental` below 40 clusters. 65 of the
+entries below are [raised above the measured floor](#entries-raised-after-the-run), 14 of them to
+40.
 
 [Floors of `LTMLE` estimates](../inference.md#floors-of-ltmle-estimates) says which models, plans
 and weights the entries cover. A floor decides only the few-cluster label. The estimate's support
@@ -44,14 +55,14 @@ label also needs a study of that kind of fit, and most of these fits have none.
 | --- | --- | --- | --- |
 | `k1_l2_none_end` | 12 | 12 | 12 |
 | `k1_l2_censored_end` | 6 | 6 | 7 |
-| `k1_l3_none_end` | 6 | 6 | 6 |
-| `k1_l3_censored_end` | 6 | 6 | 6 |
-| `k2_l2_none_end` | 6 | 6 | 6 |
-| `k2_l2_censored_end` | 6 | 6 | 6 |
-| `k2_l3_none_end` | 30 | 30 | 11 |
-| `k2_l3_censored_end` | 39 | 30 | 20 |
-| `k3_l2_none_end` | 20 | 17 | 9 |
-| `k3_l2_censored_end` | 30 | 19 | 14 |
+| `k1_l3_none_end` | 8 | 8 | 8 |
+| `k1_l3_censored_end` | 9 | 9 | 9 |
+| `k2_l2_none_end` | 8 | 8 | 8 |
+| `k2_l2_censored_end` | 14 | 13 | 14 |
+| `k2_l3_none_end` | 40 | 40 | 40 |
+| `k2_l3_censored_end` | 39 | 39 | 40 |
+| `k3_l2_none_end` | 20 | 17 | 17 |
+| `k3_l2_censored_end` | 30 | 20 | 39 |
 | `k3_l3_none_end` | 40 | 40 | 40 |
 | `k3_l3_censored_end` | 40 | 40 | 40 |
 | `k2_l2_none_survival` | 12 | 12 | 11 |
@@ -70,27 +81,27 @@ label also needs a study of that kind of fit, and most of these fits have none.
 | `k3_l2_censored_competing` | 40 | 40 | 40 |
 | `k3_l3_none_competing` | 40 | 40 | 40 |
 | `k3_l3_censored_competing` | 40 | 40 | 40 |
-| `k1_lc_none_end` | 6 | 7 | 6 |
-| `k2_lc_censored_end` | 6 | 6 | 6 |
+| `k1_lc_none_end` | 7 | 7 | 7 |
+| `k2_lc_censored_end` | 8 | 8 | 8 |
 
 ### Cross-fitted `LTMLE`
 
 | design | `msm_identity` | `msm_log` | `msm_logit` |
 | --- | --- | --- | --- |
-| `k1_l2_none_end` | 5 | 5 | 6 |
-| `k1_l2_censored_end` | 5 | 5 | 6 |
-| `k1_l3_none_end` | 5 | 5 | 5 |
-| `k1_l3_censored_end` | 5 | 5 | 5 |
-| `k2_l2_none_end` | 5 | 5 | 5 |
-| `k2_l2_censored_end` | 5 | 6 | 6 |
-| `k2_l3_none_end` | 20 | 15 | 8 |
-| `k2_l3_censored_end` | 30 | 16 | 8 |
-| `k3_l2_none_end` | 15 | 10 | 10 |
-| `k3_l2_censored_end` | 17 | 8 | 13 |
+| `k1_l2_none_end` | 8 | 8 | 8 |
+| `k1_l2_censored_end` | 10 | 7 | 8 |
+| `k1_l3_none_end` | 11 | 11 | 11 |
+| `k1_l3_censored_end` | 14 | 16 | 9 |
+| `k2_l2_none_end` | 14 | 14 | 9 |
+| `k2_l2_censored_end` | 19 | 15 | 12 |
+| `k2_l3_none_end` | 40 | 40 | 40 |
+| `k2_l3_censored_end` | 40 | 40 | 40 |
+| `k3_l2_none_end` | 40 | 40 | 40 |
+| `k3_l2_censored_end` | 39 | 40 | 39 |
 | `k3_l3_none_end` | 40 | 40 | 40 |
 | `k3_l3_censored_end` | 40 | 40 | 40 |
 | `k2_l2_none_survival` | 11 | 12 | 11 |
-| `k2_l2_censored_survival` | 12 | 12 | 12 |
+| `k2_l2_censored_survival` | 13 | 13 | 13 |
 | `k2_l3_none_survival` | 20 | 20 | 20 |
 | `k2_l3_censored_survival` | 30 | 30 | 30 |
 | `k3_l2_none_survival` | 30 | 30 | 30 |
@@ -105,18 +116,24 @@ label also needs a study of that kind of fit, and most of these fits have none.
 | `k3_l2_censored_competing` | 40 | 40 | 40 |
 | `k3_l3_none_competing` | 40 | 40 | 40 |
 | `k3_l3_censored_competing` | 40 | 40 | 40 |
-| `k1_lc_none_end` | 5 | 6 | 5 |
-| `k2_lc_censored_end` | 5 | 5 | 5 |
+| `k1_lc_none_end` | 7 | 8 | 7 |
+| `k2_lc_censored_end` | 13 | 15 | 12 |
 
 **Entries above the measured floor.** The study read one working model. Under the identity link, a
 model with one coefficient per plan reports the plan means and their differences themselves, with
-the same intervals. An identity entry is therefore at least the largest entry of the design's plan
-means and contrasts, and that raises five entries. On one binary node the intercept of the measured
-model is the mean under never on the link's scale. In sample
+nearly the same standard errors. An identity entry is therefore at least the largest entry of the
+design's plan means and contrasts, and that raises five entries. On one binary node the intercept of
+the measured model is the mean under never on the link's scale. In sample
 [`few-cluster-arm-means`](few-cluster-arm-means.md) read that mean red at 11 clusters, on a law that
 this study did not run, so all three links take its entry of 12.
 
-| fit | design | kind | measured here | entry |
+With one coefficient per plan, the intervals also agree when the clusters follow the plans alike.
+When few clusters follow a plan, the plan's own interval counts those clusters. The coefficient's
+counts the [clusters that decide it](../inference.md#leverage-of-a-projection-coefficient), which
+can be more, so its interval is narrower. The coefficient then takes a few-cluster label ([what the
+entries cover](#what-was-fitted)).
+
+| fit | design | kind | measured here | raised to at least |
 | --- | --- | --- | --- | --- |
 | in-sample | `k1_l2_none_end` | `msm_identity` | 6 | 12 |
 | in-sample | `k1_l2_none_end` | `msm_log` | 6 | 12 |
@@ -125,6 +142,53 @@ this study did not run, so all three links take its entry of 12.
 | cross-fitted | `k2_l3_none_end` | `msm_identity` | 19 | 20 |
 | cross-fitted | `k2_l3_censored_end` | `msm_identity` | 20 | 30 |
 | cross-fitted | `k3_l2_censored_end` | `msm_identity` | 15 | 17 |
+
+### Entries raised after the run
+
+The shipped code withholds the interval of a coefficient that fewer than three clusters decide. The
+run counted that interval by its coverage. The other changes are small: on the refitted draws the
+standard error grows by 0.4% at the median.
+
+The rule was fixed before the refits were read. At each key's floor and the counts just above it, 15
+to 30 committed draws of every cell were refitted on the shipped code. A count where no interval was
+newly withheld keeps the run's verdict. A count with one was refitted on 100 draws of every cell,
+and passes only when each cell passes both tests:
+
+- The run's lower coverage bound, plus the mean change in coverage, less 2.33 of that change's
+  standard errors, is at least 0.90. A withheld interval counts as a miss.
+- The run's upper bound of the standard-error ratio, times the median change in the standard error,
+  is at most 1.20, for a cell that met that limit in the run.
+
+When the last count read failed, two more were read. The entry is the smallest count from which
+every later count that was read passes. A cell near its limit fails, so a raise can be larger than a
+full run would give. These are entries of the package, and not verdicts of the study. The record and
+its measured floors do not change. Each cell reads "measured to entry":
+
+| fit | design | `msm_identity` | `msm_log` | `msm_logit` |
+| --- | --- | --- | --- | --- |
+| in-sample | `k1_l3_none_end` | 6 to 8 | 6 to 8 | 6 to 8 |
+| in-sample | `k1_l3_censored_end` | 6 to 9 | 6 to 9 | 6 to 9 |
+| in-sample | `k2_l2_none_end` | 6 to 8 | 6 to 8 | 6 to 8 |
+| in-sample | `k2_l2_censored_end` | 6 to 14 | 6 to 13 | 6 to 14 |
+| in-sample | `k2_l3_none_end` | 30 to 40 | 30 to 40 | 11 to 40 |
+| in-sample | `k2_l3_censored_end` | 30 to 39 | 30 to 39 | 20 to 40 |
+| in-sample | `k3_l2_none_end` |  |  | 9 to 17 |
+| in-sample | `k3_l2_censored_end` |  | 19 to 20 | 14 to 39 |
+| in-sample | `k1_lc_none_end` | 6 to 7 |  | 6 to 7 |
+| in-sample | `k2_lc_censored_end` | 6 to 8 | 6 to 8 | 6 to 8 |
+| cross-fitted | `k1_l2_none_end` | 5 to 8 | 5 to 8 | 6 to 8 |
+| cross-fitted | `k1_l2_censored_end` | 5 to 10 | 5 to 7 | 6 to 8 |
+| cross-fitted | `k1_l3_none_end` | 5 to 11 | 5 to 11 | 5 to 11 |
+| cross-fitted | `k1_l3_censored_end` | 5 to 14 | 5 to 16 | 5 to 9 |
+| cross-fitted | `k2_l2_none_end` | 5 to 14 | 5 to 14 | 5 to 9 |
+| cross-fitted | `k2_l2_censored_end` | 5 to 19 | 6 to 15 | 6 to 12 |
+| cross-fitted | `k2_l3_none_end` | 19 to 40 | 15 to 40 | 8 to 40 |
+| cross-fitted | `k2_l3_censored_end` | 20 to 40 | 16 to 40 | 8 to 40 |
+| cross-fitted | `k3_l2_none_end` | 15 to 40 | 10 to 40 | 10 to 40 |
+| cross-fitted | `k3_l2_censored_end` | 15 to 39 | 8 to 40 | 13 to 39 |
+| cross-fitted | `k2_l2_censored_survival` | 12 to 13 | 12 to 13 | 12 to 13 |
+| cross-fitted | `k1_lc_none_end` | 5 to 7 | 6 to 8 | 5 to 7 |
+| cross-fitted | `k2_lc_censored_end` | 5 to 13 | 5 to 15 | 5 to 12 |
 
 ## Floors set by refused fits
 
@@ -155,14 +219,17 @@ The refused share at 39 clusters goes up to 77% on `k3_l3_censored_competing`, 5
 `k3_l3_none_competing` and 15% on `k3_l3_censored_survival`. It is 2% to 8.4% on the other designs
 that read 40.
 
-On the end-of-study designs one floor rests on refusals alone, the cross-fitted `msm_identity` of
-`k2_l2_censored_end`, and it is the family's smallest count, 5.
+No end-of-study floor rests on refusals alone. The closest is the cross-fitted `msm_identity` of
+`k2_l2_censored_end`, whose floor of 5 is the family's smallest count. At 4 clusters it has 14 red
+coefficients, all with unequal clusters and all read at 3,000 draws. Eight lost 32 fits, fewer than
+the 50 that make a cell red there, and are red for their coverage, 0.861 to 0.879. It is short
+because the fits with fewer than 3 effective clusters show no interval. The other six lost 54 fits.
 
-**Where the floors reach 40.** 60 of the 180 keys read 40, on ten designs: the six with three nodes
-of three levels, and the competing-risks designs `k2_l3_none`, `k2_l3_censored`, `k3_l2_none` and
-`k3_l2_censored`. The two end-of-study designs among them, `k3_l3_none_end` and
-`k3_l3_censored_end`, almost never refuse a fit. There the interval itself fails: coverage at 39
-clusters is 0.76 to 0.89 in the red cells.
+**Where the floors reach 40.** 60 of the 180 keys have a measured floor of 40, on ten designs: the
+six with three nodes of three levels, and the competing-risks designs `k2_l3_none`,
+`k2_l3_censored`, `k3_l2_none` and `k3_l2_censored`. The two end-of-study designs among them,
+`k3_l3_none_end` and `k3_l3_censored_end`, almost never refuse a fit. There the interval itself
+fails: coverage at 39 clusters is 0.76 to 0.89 in the red cells.
 
 **Bias of a log or logit coefficient.** On 10 keys the cell that decides the floor fails the bias
 test and not coverage, which is 0.937 to 0.976 there. All are end-of-study designs, eight with the
@@ -208,9 +275,26 @@ one in ten at 39.
 
 The study's covariates vary within clusters. A term that varies only between clusters, such as the
 size of a site, has a coefficient learned from one point per cluster, so a model with such a term
-reads 40. In a diagnostic of 1,200 draws of `k2_l2_none_end` at 6 clusters, in sample, the intervals
-of the two coefficients of an independent cluster-level covariate covered 0.80 and 0.82. With a
-covariate drawn by row they covered 0.92 and 0.94 on 600 draws.
+reads 40. In a diagnostic of 1,200 draws of `k2_l2_none_end` at 6 clusters, in sample, the two
+coefficients of an independent cluster-level covariate showed an interval on 53% and 57% of draws,
+and the shown intervals covered 0.91 and 0.94. With a covariate drawn by row they showed one on 95%
+and 98% of 800 draws, and covered 0.95 on both.
+
+**Coefficients that few clusters decide.** A cluster's part in a coefficient is the sum of its rows'
+squared weights in the least-squares projection. The effective number of parts must be at least 0.75
+of the fit's effective clusters. The study's own coefficients stay above that on about 99% of draws.
+With fewer than 3 effective parts the interval is withheld. In 800 fits of `k2_l2_none_end` at 10
+clusters, cross-fitted, with a subgroup that two clusters hold, that happened to the subgroup's two
+coefficients on 96% and 99% of draws. With the subgroup in all ten clusters it happened on 1% of 500
+fits, and the shown intervals covered 0.98 and 0.97.
+
+**Plans that few clusters follow.** The study assigned treatment by row. When whole clusters are
+treated at the first node, few clusters may follow a plan. On an end-of-study design a coefficient
+therefore compares with its entry the effective number of clusters that follow the plans it reads,
+as a plan's mean does, and shows no interval below 3. In a diagnostic without that rule, with 3 of 6
+clusters treated at the first node, in sample, the interval of an intercept covered 0.78 on 500
+fits. On a curve the followers fall with the events, in the study's draws too, so there a
+coefficient reads 40 only when they are fewer than 0.4 of the fit's effective clusters.
 
 A coefficient that reads two rules or stochastic plans and no static plan is their contrast. That
 contrast has no entry among the [means and contrasts](few-cluster-longitudinal-designs.md), so the
@@ -286,7 +370,7 @@ cells are red, each below its key's floor.
 the study withheld no interval for truncation. A fit whose truncation would withhold a plan mean's
 interval therefore reads 40 for its coefficients. In a diagnostic of 400 draws of
 `k3_l2_censored_end` at 30 clusters with `g_bounds=(0.1, 1)`, in sample, the intervals of two plan
-coefficients held the coefficient's own average on 0.81 and 0.84 of draws. The withheld intervals
+coefficients held the coefficient's own average on 0.81 and 0.85 of draws. The withheld intervals
 here come from unequal clusters whose effective number is below 3, at 4 or 5 clusters
 (`"no_cluster_variance_plugin"`).
 
@@ -295,7 +379,7 @@ here come from unequal clusters whose effective number is below 3, at 4 or 5 clu
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 10 clusters of 40, two binary treatment nodes with censoring and an end-of-study outcome, whose cluster latent moves the outcome of the units treated first against the others, a cross-fitted LTMLE of a five-term identity-link working model over five treatment plans, with the treatment and censoring mechanisms declared, the shipped report (a withheld interval counts as a miss) | `msm_regimen[s]` | slope of the mean outcome in the share of nodes a fixed plan treats, at a covariate of zero | `cleverly` | -0.0036 to 0.0044 | 0.9400 | 0.9646 | pass |
+| 10 clusters of 40, two binary treatment nodes with censoring and an end-of-study outcome, whose cluster latent moves the outcome of the units treated first against the others, a cross-fitted LTMLE of a five-term identity-link working model over five treatment plans, with learners that return the true treatment and censoring probabilities, the shipped report (a withheld interval counts as a miss) | `msm_regimen[s]` | slope of the mean outcome in the share of nodes a fixed plan treats, at a covariate of zero | `cleverly` | -0.0036 to 0.0044 | 0.9400 | 0.9646 | pass |
 <!-- /generated -->
 
 ## Agreement with the canonical implementation
@@ -564,7 +648,15 @@ the committed results and checked at the precision printed.
 - **No truncation label.** From 40 clusters up, a heavily truncated coefficient shows its interval
   without a label. Read the fit's truncation diagnostics beside it.
 - **Covariates that vary within clusters.** A covariate that varies mostly, but not only, between
-  clusters was not measured, and takes the entry.
+  clusters was not measured, and can take the entry. With half of the variance between clusters, at
+  6 clusters, the shown intervals of its two coefficients covered 0.93 on 800 fits, and 10% and 3%
+  of them were withheld.
+- **Small subgroups.** A subgroup of few rows that is spread over all clusters can take the entry.
+  With a tenth of the rows, at 6 clusters, the intervals of its two coefficients were withheld on
+  43% and 38% of 800 fits, and with a fifth on 12% and 7%. The shown intervals covered 0.96 to 0.98.
+- **Known probabilities through learners.** The study gave the true mechanism as learners under a
+  bound of `1e-8`, and such a fit reads 40. The same probabilities declared give the same estimates
+  and intervals and read the entry.
 - **Two truncation settings.** An estimated mechanism was fitted under `g_bounds="auto"` alone. A
   smaller fixed bound reads 40 unless every mechanism factor is declared known.
 - **Curves by iterated means.** `LTMLE` refuses `msm=` with `isotonic=True`, and with

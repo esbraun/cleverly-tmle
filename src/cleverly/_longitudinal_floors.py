@@ -18,6 +18,7 @@ __all__ = [
     "CATEGORICAL_KINDS",
     "FLOORS",
     "FOLLOW_BOUNDS",
+    "MODEL_ENTRY_RAISES",
     "MODEL_FLOORS",
     "MODEL_FOLLOW_BOUNDS",
     "MODEL_KINDS",
@@ -222,6 +223,38 @@ MODEL_FLOORS: Final[tuple[tuple[str, Design, tuple[int, int, int]], ...]] = (
     ("ltmle_cross_fitted", (3, 3, "censored", "competing"), (40, 40, 40)),
     ("ltmle_cross_fitted", (1, "continuous", "none", "end"), (5, 6, 5)),
     ("ltmle_cross_fitted", (2, "continuous", "censored", "end"), (5, 5, 5)),
+)
+
+#: Working-model entries raised above their measured floor after the run, in the layout of
+#: :data:`MODEL_FLOORS`, ``None`` where the measured floor stands. The run predates the rule that
+#: withholds the interval of a coefficient that fewer than three clusters decide, which it counts
+#: as a miss. 100 committed draws of each affected count were refitted on the shipped code, and the
+#: entry is the smallest count from which every later count still passes. They stand until the
+#: affected counts are read again in full (``tests/canonical/reruns-pending.md``).
+MODEL_ENTRY_RAISES: Final[tuple[tuple[str, Design, tuple[int | None, ...]], ...]] = (
+    ("ltmle_in_sample", (1, 3, "none", "end"), (8, 8, 8)),
+    ("ltmle_in_sample", (1, 3, "censored", "end"), (9, 9, 9)),
+    ("ltmle_in_sample", (2, 2, "none", "end"), (8, 8, 8)),
+    ("ltmle_in_sample", (2, 2, "censored", "end"), (14, 13, 14)),
+    ("ltmle_in_sample", (2, 3, "none", "end"), (40, 40, 40)),
+    ("ltmle_in_sample", (2, 3, "censored", "end"), (39, 39, 40)),
+    ("ltmle_in_sample", (3, 2, "none", "end"), (None, None, 17)),
+    ("ltmle_in_sample", (3, 2, "censored", "end"), (None, 20, 39)),
+    ("ltmle_in_sample", (1, "continuous", "none", "end"), (7, None, 7)),
+    ("ltmle_in_sample", (2, "continuous", "censored", "end"), (8, 8, 8)),
+    ("ltmle_cross_fitted", (1, 2, "none", "end"), (8, 8, 8)),
+    ("ltmle_cross_fitted", (1, 2, "censored", "end"), (10, 7, 8)),
+    ("ltmle_cross_fitted", (1, 3, "none", "end"), (11, 11, 11)),
+    ("ltmle_cross_fitted", (1, 3, "censored", "end"), (14, 16, 9)),
+    ("ltmle_cross_fitted", (2, 2, "none", "end"), (14, 14, 9)),
+    ("ltmle_cross_fitted", (2, 2, "censored", "end"), (19, 15, 12)),
+    ("ltmle_cross_fitted", (2, 3, "none", "end"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (2, 3, "censored", "end"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (3, 2, "none", "end"), (40, 40, 40)),
+    ("ltmle_cross_fitted", (3, 2, "censored", "end"), (39, 40, 39)),
+    ("ltmle_cross_fitted", (2, 2, "censored", "survival"), (13, 13, 13)),
+    ("ltmle_cross_fitted", (1, "continuous", "none", "end"), (7, 8, 7)),
+    ("ltmle_cross_fitted", (2, "continuous", "censored", "end"), (13, 15, 12)),
 )
 
 #: Each categorical design's follow-share bounds of a rule and of a stochastic plan inside a
