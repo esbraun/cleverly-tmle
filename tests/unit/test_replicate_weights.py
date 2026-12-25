@@ -1708,7 +1708,10 @@ def test_t11_the_effect_curve_band_reads_the_replicate_covariance_and_t() -> Non
     assert np.allclose(np.sqrt(np.sum(units**2, axis=0)), se, rtol=1e-10)
     draws = np.random.default_rng(1).standard_normal((20_000, units.shape[0])) @ units
     gaussian = float(np.quantile((np.abs(draws) / se).max(axis=1), 0.95))
-    expected = _t_quantile(gaussian, 16.0)
+    # The slope rests more on some PSUs than the design's 16 degrees of freedom say (X336).
+    smallest = float(np.min(model.references(grid).df))
+    assert 10.0 < smallest < 16.0
+    expected = _t_quantile(gaussian, smallest)
     assert curve.band.critical_value == pytest.approx(expected, abs=0.04)
     assert curve.band.critical_value > gaussian > stats.norm.ppf(0.975)
     mutated = replace(model, replicate=False).band(grid, n_replicates=20_000, random_state=0)

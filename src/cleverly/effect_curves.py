@@ -511,7 +511,8 @@ class ProjectionCurve:
     replicate : bool
         Whether :attr:`covariance` is a replicate-weight covariance (X2). A band then draws a
         Gaussian process with that covariance over the grid, not the cluster multiplier, and
-        puts its critical value on :attr:`reference_df`, the design df.
+        puts its critical value on :attr:`reference_df`, the design df, or on the smallest
+        degrees of freedom of a grid point where that is less.
     reference_df : float or None
         Degrees of freedom of the t reference that every point reads: the fit's count of
         clusters, or a replicate design's. ``None`` when neither applies. A point that few rows
@@ -547,7 +548,7 @@ class ProjectionCurve:
         means of :attr:`influence`, which the leverage correction of the curves moves.
     deciding : tuple of tuple of DecidingCombination, default ()
         For each cross-fitting draw, what decides each coefficient. ``()`` for a fit without the
-        leverage correction, such as a replicate-weight fit.
+        leverage correction.
     supports : tuple of Support, default ()
         The support of the coefficients that enough rows decide, or of all when there is none.
         A point that enough rows decide carries it whatever the other coefficients rest on.
@@ -654,11 +655,22 @@ class ProjectionCurve:
             The reason, which names the points that too few rows or clusters decide.
         """
         read = self.references(grid)
-        thin = np.flatnonzero(np.isfinite(read.df) | read.withheld)
+        # The band of a replicate fit has a t reference, which covers a thin point too.
+        thin = np.flatnonzero(read.withheld | (np.isfinite(read.df) & (not self.replicate)))
         if not thin.size:
             return None
         shown = ", ".join(str(int(i)) for i in thin[:5]) + (", ..." if thin.size > 5 else "")
         dense = thin.size < read.df.size
+        if self.replicate:
+            return (
+                f"Fewer than {MINIMUM_T_REFERENCE_CLUSTERS:g} sampling units decide the curve at "
+                + (
+                    f"grid point {shown} (counted from 0). Leave such points out of the grid to "
+                    "get a band over the others."
+                    if dense
+                    else "every grid point."
+                )
+            )
         return (
             f"{NO_T_REFERENCE_BANDS} Fewer than {FEW_CLUSTER_THRESHOLD} rows or clusters decide "
             + (
@@ -959,7 +971,8 @@ class ProjectionCurve:
         else:
             critical = critical_value(self.influence, self.covariance, se, self.centring)
         if self.replicate and self.reference_df is not None:
-            critical = _t_quantile(critical, float(self.reference_df))
+            own = float(np.min(self.references(grid).df, initial=math.inf))
+            critical = _t_quantile(critical, min(own, float(self.reference_df)))
         values = self.modifiers.values(grid, self.basis.columns)
         half = critical * se + self.residual_margin(grid)
         return CurveBand(

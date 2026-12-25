@@ -1150,6 +1150,17 @@ def _design_facts(records: Sequence[ReplicateVariance]) -> tuple[str, str]:
     return kind, df_text
 
 
+def _few_units(estimates: Mapping[str, Any]) -> bool:
+    """Whether an estimate reads fewer degrees of freedom than its design has."""
+    return any(
+        item.replicate is not None
+        and item.deciding
+        and item.reference_df is not None
+        and item.reference_df < item.replicate.df
+        for item in estimates.values()
+    )
+
+
 def replicate_reference_note(estimates: Mapping[str, Any]) -> str | None:
     """The t-reference note of a replicate fit's estimate table, or ``None``.
 
@@ -1170,11 +1181,17 @@ def replicate_reference_note(estimates: Mapping[str, Any]) -> str | None:
     if not records:
         return None
     kind, df_text = _design_facts(records)
+    few = (
+        "A coefficient that few sampling units decide has the smaller degrees of freedom of "
+        "those units. "
+        if _few_units(estimates)
+        else ""
+    )
     return (
         f"Each row's variance reads the replicate weights of {kind}, and its interval and "
         "p-value come from a t distribution with the design degrees of freedom in the df "
         f"column ({df_text}), which widens them; the cluster count does not set this "
-        "reference. The full summary gives the rule and its sources."
+        f"reference. {few}The full summary gives the rule and its sources."
     )
 
 
@@ -1212,6 +1229,8 @@ def replicate_summary_line(estimates: Mapping[str, Any]) -> str | None:
         f"Variance: replicate weights, {kind} with {rw.n_replicates} replicates ({centre}), "
         f"design df {df_text}; {how}; intervals use t at the design df."
     )
+    if _few_units(estimates):
+        line += " A coefficient that few sampling units decide reads the smaller df of those units."
     failed = sorted({code for record in records for code in record.failed_replicates})
     if failed:
         line += (

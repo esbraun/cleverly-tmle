@@ -560,8 +560,8 @@ class MSMRegimenFit:
     #: fold ``k``'s training rows alone.  ``None`` in sample and without ``keep_first``.
     fold_first: FloatArray | None = None
     #: The curves with the leverage correction of the coefficients, and what decides each one.
-    #: ``influence_curves`` holds the first-order curves, which a variance that prices leverage
-    #: itself reads.
+    #: ``influence_curves`` holds the first-order curves, which a cluster jackknife
+    #: and a replicate refit read.
     corrected: Corrected | None = None
     #: The first column of ``corrected`` that is this cause's: the causes of a hazard fit share
     #: one record, because one walk targets the coefficients of all of them.

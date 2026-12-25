@@ -554,6 +554,24 @@ class ReplicateForm:
         #: The blocks, with the maps of the corrected totals to that basis.
         self.blocks = tuple(block._replace(maps=lift @ block.maps) for block in scaled)
 
+    def __eq__(self, other: object) -> bool:
+        """Whether both hold the same numbers, which a replay of a fit compares."""
+        if not isinstance(other, ReplicateForm):
+            return NotImplemented
+        mine, theirs = (
+            (
+                form.columns,
+                form.change,
+                form.whole,
+                form.unseen,
+                *(x for b in form.blocks for x in b),
+            )
+            for form in (self, other)
+        )
+        return len(mine) == len(theirs) and all(map(np.array_equal, mine, theirs))
+
+    __hash__ = None  # type: ignore[assignment]
+
     @staticmethod
     def factor(replicates: ReplicateWeights, codes: IntArray) -> FloatArray:
         r"""The matrix :math:`L` of a design, with as few columns as :math:`LL^\top` needs.
