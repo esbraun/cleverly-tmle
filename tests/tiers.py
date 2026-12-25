@@ -94,6 +94,7 @@ ONCE: frozenset[str] = frozenset(
         "continuous_survival_shards",
         "continuous_survival_variance_design",
         "crossfit_longitudinal_msm_design",
+        "crowded_fits_registry",
         "ctmle_derivative_study_design",
         "ctmle_oat_per_arm_parametric_crossfit_study_design",
         "ctmle_oat_per_arm_parametric_extensions_study_design",

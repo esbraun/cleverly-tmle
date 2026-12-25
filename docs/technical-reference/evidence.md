@@ -276,7 +276,7 @@ instruments and what each one cannot see.
 | --- | --- | --- |
 | `tests/unit/test_clustered_cross_fitted_ltmle.py` | whole-cluster folds, grouped inner folds, a held-out cluster unseen by a site-memorizing learner, the cluster-summed variance of every reported and derived estimate, the size term, the $t$ reference, the band and the bootstrap kind. Each check has a mutation control that fails it | coverage, and clustering of a competing-risk fit beyond the exact variance identity |
 | `tests/unit/test_clustered_longitudinal_laws.py` | the study law keeps the unclustered truths exactly and carries a within-cluster correlation | an informative cluster size, which the law does not carry |
-| the `clustered-cross-fitted-ltmle` and `few-cluster-cross-fitted-ltmle` studies | coverage, SE calibration and an IID control at 100 clusters, paired with R `lmtp`, and the $t$ reference at 20 and 30 clusters | an informative cluster size. `few-cluster-floor-cross-fitted-ltmle` measures always against never at 4 to 19 clusters, and `few-cluster-longitudinal-designs` measures the plan means, the other contrasts and the competing-risks curves of 30 designs at 4 to 39 |
+| the `clustered-cross-fitted-ltmle` and `few-cluster-cross-fitted-ltmle` studies | coverage, SE calibration and an IID control at 100 clusters, paired with R `lmtp`, and the $t$ reference at 20 and 30 clusters | an informative cluster size. `few-cluster-floor-cross-fitted-ltmle` measures always against never at 4 to 19 clusters, and `few-cluster-longitudinal-designs` measures the plan means, the other contrasts and the competing-risks curves of 30 designs at 4 to 39. `few-cluster-longitudinal-msm` measures the working-model coefficients on the same designs |
 
 Repeated stacked point-treatment CV-TMLE likewise has a separate registered
 [reporting-policy study](method-evidence/repeated-cross-fitting.md). It reuses the shared CV-TMLE
@@ -807,7 +807,7 @@ clusters in 10 folds on $t_{30}$, and the cluster-mean rule of R `tmle`.
 
 The [few-cluster study](method-evidence/clustered-few-cluster-tmle.md) measures the
 $t$ reference at 10, 20 and 30 clusters on five fits (in-sample `LTMLE` from 20), and pairs in-sample `LTMLE` with R `ltmle`
-1.3-0 at 20 clusters. Below those counts the seven floor studies set each family's interval floor
+1.3-0 at 20 clusters. Below those counts the eight floor studies set each family's interval floor
 ([few clusters](inference.md#few-clusters)): [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
 [`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
@@ -817,7 +817,9 @@ for the two arm means, and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) for every other
 point-treatment estimate kind, which also raised three point ATE floors to 9, and
 [`few-cluster-longitudinal-designs`](method-evidence/few-cluster-longitudinal-designs.md) for every
-`LTMLE` estimate but a working-model coefficient, on 30 panel designs. The
+other `LTMLE` mean and contrast on 30 panel designs. The eighth,
+[`few-cluster-longitudinal-msm`](method-evidence/few-cluster-longitudinal-msm.md), reads the
+coefficients of a longitudinal working model on the same designs. The
 [in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-sample `TMLE` of a
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
 both ratios. The [site-composition study](method-evidence/clustered-site-composition.md) measures in-sample

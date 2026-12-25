@@ -392,6 +392,7 @@ from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, phase, profile_phases
 from ._estimand_kinds import (
     FloorScope,
+    cells_read,
     contrast_kind,
     level_kind,
     measured_cumulative_bounds,
@@ -6934,7 +6935,11 @@ def _msm_estimates(
     scope : FloorScope, default FloorScope()
         The fit's floor scope, as in :func:`_estimates`. A coefficient reads
         ``msm_<link>`` when the working model has the measured term count on the design
-        (:data:`~cleverly._inference_status.KIND_RANGES`), and no kind otherwise.
+        (:data:`~cleverly._inference_status.KIND_RANGES`) and the floor study covers its plans,
+        terms and weights
+        (:meth:`~cleverly.longitudinal._estimand_kinds.FloorScope.read_model`), and no kind
+        otherwise. A coefficient takes no truncation status, so one that meets a trigger of
+        :func:`_truncation_status` under any bound reads no kind either.
     corrected : bool, default True
         Whether the coefficients take the leverage correction
         (:mod:`cleverly.inference._projection_leverage`).  ``False`` under a cluster jackknife,
@@ -6952,6 +6957,9 @@ def _msm_estimates(
     reference_df = _reference_df(data, inference)
     fit_status = inference
     family, design = scope.family, scope.design
+    effective_of: dict[str, EffectiveClusters | None] = {}
+    fit_effective = _effective(data)
+    follow_bound = cast(float, KIND_RANGES["msm_curve_follower_share"])
     floor_records: dict[str, tuple[int | None, str | None]] = {}
     corrected = corrected and data.replicates is None and supplies_inference(fit_status)
     for msm_fit in msm_fits:
@@ -6959,30 +6967,62 @@ def _msm_estimates(
         measured_terms = KIND_RANGES[
             "end_msm_terms" if design is None or design.outcome == "end" else "curve_msm_terms"
         ]
-        kind = f"msm_{msm_fit.model.link}" if terms == measured_terms else None
-        kind, reason = scope.read(
-            kind, None if kind is not None else "outside the measured magnitudes", data
-        )
-        floor, below, why = estimand_interval_floor(
-            family, kind, longitudinal=True, design=design, reason=reason
-        )
-        inference = unmeasured_estimand_status(
-            fit_status,
-            _effective(data),
-            longitudinal=True,
-            floor=floor,
-            below=below,
-        )
+        outside: tuple[str | None, str | None] = (None, "outside the measured magnitudes")
+        kinds = [outside] * terms
+        if terms == measured_terms:
+            kinds = scope.read_model(f"msm_{msm_fit.model.link}", msm_fit.model, msm_fit.fits, data)
+            reads = cells_read(msm_fit.model, data)
+        flags = [_cumulative_truncation(fit) for fit in msm_fit.fits]
         for column, term in enumerate(msm_fit.model.terms):
+            first_order = msm_fit.influence_curves[:, column]
+            # A coefficient carries no truncation status, so a truncation that would withhold a
+            # mean's interval takes it outside what the floor study covers.
+            truncated = _truncation_status(
+                "influence_curve",
+                first_order,
+                flags,
+                truncation="auto",
+                name=term,
+                cluster=data.cluster,
+            )
+            kind, reason = kinds[column] if truncated == "influence_curve" else outside
+            effective = fit_effective
+            if kind is not None and design is not None and fit_effective is not None:
+                # The clusters that follow the plans the coefficient reads. At the end of study
+                # they are the count the label compares, as for the plans' own means. On a curve
+                # they fall with the events, which the study's draws did too, so there only a
+                # share below the study's takes the coefficient off its entry. The degrees of
+                # freedom read the deciding units instead.
+                arms = tuple(
+                    arm
+                    for fit, read in zip(msm_fit.fits, reads[:, column], strict=True)
+                    if read
+                    for arm in _follow_arms(data, (fit,))
+                )
+                followed = cast(EffectiveClusters, _effective(data, arms))
+                if design.outcome == "end":
+                    effective = followed
+                elif followed.effective < follow_bound * fit_effective.effective:
+                    kind, reason = outside
+            floor, below, why = estimand_interval_floor(
+                family, kind, longitudinal=True, design=design, reason=reason
+            )
+            inference = unmeasured_estimand_status(
+                fit_status,
+                effective,
+                longitudinal=True,
+                floor=floor,
+                below=below,
+            )
             # Composed forward, as every other name here is: a term may contain a
             # bracket, and a cause may contain the separator.
             inside = term if msm_fit.cause is None else f"{term}{CAUSE_INFIX}{msm_fit.cause}"
             name = f"msm_regimen[{inside}]"
             floor_records[name] = (floor, why)
+            effective_of[name] = effective
             # Every cell of this cause, because the projection is pooled across them: no
             # coefficient is a statement about one regimen or one horizon alone.
             contributors[name] = tuple(msm_fit.fits)
-            first_order = msm_fit.influence_curves[:, column]
             record = msm_fit.corrected if corrected else None
             position = msm_fit.corrected_from + column
             estimate = make_estimate(
@@ -7012,7 +7052,7 @@ def _msm_estimates(
         floors={name: floor for name, (floor, _) in floor_records.items()},
     )
     return _Reported(
-        estimates=_with_floors(estimates, family, data, floor_records),
+        estimates=_with_floors(estimates, family, data, floor_records, effective_of),
         index=None,
         contributors=contributors,
     )

@@ -4627,6 +4627,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "tilt_descriptive_gamma": "warning",
         "tilt_descriptive_between": "warning",
         "tilt_descriptive_width": "warning",
+        "tilt_descriptive_crowding": "warning",
         "rv_limit": "note",
         "alignment_stated": "note",
         "joint_strength": "note",
@@ -5046,6 +5047,10 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "tilt_descriptive_width": (
             "No validation study licenses the interval off a gamma of zero for {names}: {cause}, "
             "so read those rows as descriptive."
+        ),
+        "tilt_descriptive_crowding": (
+            "No validation study licenses the interval off a gamma of zero for {names}: {cause}. "
+            "The bias of a tilted interval grows with them, so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "

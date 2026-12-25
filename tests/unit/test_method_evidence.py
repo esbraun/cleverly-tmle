@@ -292,6 +292,13 @@ _STUDY_CACHES: list[Any] = []
 _CACHED_STUDY: dict[str, str] = {}
 
 
+def forget_the_study() -> None:
+    """Free the frames of the cached study. ``conftest.py`` calls it after a study's last check."""
+    for each in _STUDY_CACHES:
+        each.cache_clear()
+    _CACHED_STUDY.clear()
+
+
 def _one_study_at_a_time(function: Any) -> Any:
     """Cache ``function`` per study, and hold the frames of one study at a time.
 
@@ -306,8 +313,7 @@ def _one_study_at_a_time(function: Any) -> Any:
     @functools.wraps(function)
     def wrapper(slug: str) -> Any:
         if _CACHED_STUDY.get("slug") != slug:
-            for each in _STUDY_CACHES:
-                each.cache_clear()
+            forget_the_study()
             _CACHED_STUDY["slug"] = slug
         return cached(slug)
 
