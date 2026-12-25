@@ -25,7 +25,7 @@ from cleverly.datasets import make_point_survival
 from cleverly.exceptions import CapabilityError, CostWarning
 from cleverly.longitudinal import _selection_cost
 from cleverly.longitudinal import collaborative as module
-from cleverly.longitudinal._selection_cost import SplitShape, censoring_terms
+from cleverly.longitudinal._selection_cost import SplitShape, censoring_moves, winner_terms
 from cleverly.longitudinal.collaborative import SELECTION_SEARCH, SurvivalCTMLE, greedy_rule
 from tests.unit.summary_fixtures._setup_readers import read_planned_fits
 from tests.unit.test_survival_ctmle import ARMS, _data, _frame
@@ -285,48 +285,166 @@ def test_study_route_carries_the_search_work(newton_fits: dict[str, int]) -> Non
 # ------------------------------------------------------------- the price (X169-F1 items 2-3)
 
 
-def _path_censoring_terms(w: int, order: tuple[int, ...]) -> int:
-    """The censoring terms summed over one path's pairs, the path taking moves in ``order``.
+def _path_moves(w: int, order: tuple[int, ...]) -> tuple[tuple[int, int], int]:
+    """``((trials, terms), kept)`` of one path that takes its moves in ``order``.
 
-    Moves ``0 .. w - 1`` are treatment terms and ``w .. 2w`` censoring terms.  The start has
-    none; at each step every remaining move is scored added to the accepted ones.
+    Moves ``0 .. w - 1`` are treatment terms and ``w .. 2w`` censoring terms.  Each pass tries
+    every remaining move beside the accepted ones: ``trials`` counts the censoring moves tried,
+    ``terms`` their censoring terms, and ``kept`` the censoring terms of the passes' winners.
     """
-    m = 2 * w + 1
-    total = 0
-    for s in range(m):
+    trials = terms = kept = 0
+    for s in range(2 * w + 1):
         accepted = sum(move >= w for move in order[:s])
-        total += sum(accepted + (move >= w) for move in order[s:])
-    return total
-
-
-def _mutated_terms(w: int) -> tuple[int, int]:
-    """A deliberate mutation: the move each candidate adds is not counted."""
-    v, m = w + 1, 2 * w + 1
-    low = sum((m - s) * max(0, s - w) for s in range(m))
-    high = sum((m - s) * min(s, v) for s in range(m))
-    return low, high
+        tried = sum(move >= w for move in order[s:])
+        trials += tried
+        terms += tried * (accepted + 1)
+        kept += accepted + (order[s] >= w)
+    return (trials, terms), kept
 
 
 @pytest.mark.parametrize("w", [1, 2, 4])
-def test_censoring_terms_bound_every_move_order(w: int) -> None:
-    """The bounds hold for every order and are reached by the two extreme orders."""
-    low, high = censoring_terms(w)
+def test_censoring_moves_bound_every_move_order(w: int) -> None:
+    """The bounds hold for every order, and an order reaches each of them."""
+    fewest, most = censoring_moves(w)
+    low, high = winner_terms(w)
     m = 2 * w + 1
-    treatment_first = tuple(range(m))
-    censoring_first = (*range(w, m), *range(w))
-    assert _path_censoring_terms(w, treatment_first) == low
-    assert _path_censoring_terms(w, censoring_first) == high
+    (trials, _), kept = _path_moves(w, tuple(range(m)))
+    assert (trials, kept) == (most[0], low)
+    assert _path_moves(w, (*range(w, m), *range(w))) == (fewest, high)
+    # The treatment moves in the middle of the censoring moves try the most terms.
+    middle = w + w // 2
+    assert _path_moves(w, (*range(w, middle), *range(w), *range(middle, m)))[0][1] == most[1]
     rng = np.random.default_rng(w)
     for _ in range(50):
         order = tuple(int(move) for move in rng.permutation(m))
-        assert low <= _path_censoring_terms(w, order) <= high
-    # Mutation control: a count that drops the added move misses the extremes.
-    assert _mutated_terms(w) != (low, high)
+        (trials, terms), kept = _path_moves(w, order)
+        assert fewest[0] <= trials <= most[0]
+        assert fewest[1] <= terms <= most[1]
+        assert low <= kept <= high
+
+
+def test_the_price_counts_the_trials_and_positions_of_the_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With each call of one kind at a second and the others free, the price is that count."""
+    w, m = 3, 7
+    kinds = {
+        "trial_seconds": ("trial", (m * (m + 1) // 2,) * 2),
+        "retention_seconds": ("retention", tuple(count for count, _ in censoring_moves(w))),
+        "solve_seconds": ("solve", (1 + m,) * 2),
+        "build_seconds": ("build", (1 + m,) * 2),
+    }
+    spread = dict.fromkeys(_selection_cost.SPREAD, (1.0, 1.0))
+    monkeypatch.setattr(_selection_cost, "SPREAD", spread)
+    for priced, (_, (fewest, most)) in kinds.items():
+        with monkeypatch.context() as patch:
+            for name in kinds:
+                cost = float(name == priced)
+                patch.setattr(_selection_cost, name, lambda *_, cost=cost: cost)
+            seconds, _ = _selection_cost.selection_core_seconds(
+                n=100,
+                n_times=4,
+                levels=2,
+                w=w,
+                horizons=(2, 4),
+                paths=6,
+                branch_paths=2,
+                splits=[SplitShape(0, 0, 3)],
+            )
+        assert seconds == (3.0 * (fewest + most), 6.0 * fewest, 12.0 * most), priced
+
+
+def test_the_price_reads_the_columns_and_the_spread_of_each_term(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A term that costs its own columns or rows sums them, and each has its own spread."""
+    w, nodes = 3, 4
+    names = ("trial_seconds", "retention_seconds", "solve_seconds", "build_seconds")
+    spread = {term: (1 / k, float(k)) for k, term in enumerate(_selection_cost.SPREAD, start=2)}
+    monkeypatch.setattr(_selection_cost, "SPREAD", spread)
+    split = SplitShape(10, 1_000, nodes)
+
+    def price(priced: str, cost: Any) -> tuple[float, ...]:
+        with monkeypatch.context() as patch:
+            for name in names:
+                patch.setattr(_selection_cost, name, lambda *_: 0.0)
+            patch.setattr(_selection_cost, "newton_seconds", lambda *_, stacked: 0.0)
+            patch.setattr(_selection_cost, priced, cost)
+            return _selection_cost.selection_core_seconds(
+                n=100,
+                n_times=6,
+                levels=2,
+                w=w,
+                horizons=(4,),
+                paths=1,
+                branch_paths=1,
+                splits=[split],
+            )[0]
+
+    def expected(term: str, fewest: float, most: float) -> Any:
+        low, high = spread[term]
+        return pytest.approx(((fewest + most) / 2, low * fewest, 2 * high * most))
+
+    fewest, most = (nodes * moves + terms for moves, terms in censoring_moves(w))
+    columns = price("retention_seconds", lambda n, horizon, columns: columns)
+    assert columns == expected("retention", fewest, most)
+    kept = price("build_seconds", lambda cells, terms: terms)
+    assert kept == expected("build", *winner_terms(w))
+    # Whole fits read every node and level, whatever the horizon.
+    cells = price("build_seconds", lambda cells, terms: cells)
+    assert cells == expected("build", 8 * 100 * 6 * 2, 8 * 100 * 6 * 2)
+    whole = price("solve_seconds", lambda n, n_times: n * n_times)
+    assert whole == expected("solve", 8 * 100 * 6, 8 * 100 * 6)
+    assert price("trial_seconds", lambda *_: 1.0) == expected("trial", 28, 28)
+    assert price("solve_seconds", lambda *_: 1.0) == expected("solve", 8, 8)
+    # One path per branch fixes the Newton fits: 6 treatment sets and 11 censoring sets.
+    for term, stacked, sets in (("treatment_newton", False, 6), ("censoring_newton", True, 11)):
+        seconds = price("newton_seconds", lambda *_, stacked, on=stacked: float(stacked == on))
+        low, high = spread[term]
+        assert seconds == pytest.approx((sets, low * sets, high * sets)), term
+
+
+#: One timing per term of the calibration (plans ``rows/X140/price/calibration``, n = 8,000,
+#: w = 20): each lies within a factor of 2 of its price, so a price moved fourfold does not.
+TIMED = (
+    ("trial", _selection_cost.trial_seconds(8_000, 20), 0.0525),
+    ("retention", _selection_cost.retention_seconds(8_000, 20, 30), 0.0067),
+    ("solve", _selection_cost.solve_seconds(8_000, 20), 0.118),
+    ("build", _selection_cost.build_seconds(320_000, 10), 0.0672),
+    ("treatment_newton", _selection_cost.newton_seconds(8_000, 12, stacked=False), 0.00544),
+    ("censoring_newton", _selection_cost.newton_seconds(89_617, 30, stacked=True), 0.233),
+    # The check cell (n = 100,000, w = 100), where the treatment law prices half of this.
+    ("censoring_newton", _selection_cost.newton_seconds(1_113_938, 120, stacked=True), 33.3),
+)
+
+
+@pytest.mark.parametrize(
+    "term, priced, measured", TIMED, ids=lambda v: v if isinstance(v, str) else ""
+)
+def test_each_term_prices_a_calibration_timing(term: str, priced: float, measured: float) -> None:
+    assert term in _selection_cost.SPREAD
+    assert priced / 2 <= measured <= 2 * priced
+
+
+def test_a_trial_is_priced_by_its_horizon() -> None:
+    def point(horizons: tuple[int, ...]) -> float:
+        return _selection_cost.selection_core_seconds(
+            n=30_000,
+            n_times=20,
+            levels=2,
+            w=20,
+            horizons=horizons,
+            paths=6,
+            branch_paths=1,
+            splits=[SplitShape(0, 0, 3)],
+        )[0][0]
+
+    assert point((5,)) < 0.6 * point((20,))
 
 
 def test_newton_sets_match_the_counted_sets(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pricing each Newton fit at one second gives the distinct sets the count states."""
-    monkeypatch.setattr(_selection_cost, "newton_seconds", lambda rows, columns: 1.0)
+    monkeypatch.setattr(_selection_cost, "newton_seconds", lambda rows, columns, *, stacked: 1.0)
     for w in (1, 3, 7):
         v = w + 1
         split = [SplitShape(100, 300, 3)]
@@ -367,20 +485,19 @@ def test_price_grows_with_the_units_and_the_horizons() -> None:
 
 
 def test_r0_price_states_its_extrapolation() -> None:
-    """At R0's width the price is marked extrapolated and runs to thousands of core-hours."""
+    """At R0's width the price is marked extrapolated and runs to hundreds of core-hours at least."""
     (point, low, high), extrapolated = _selection_cost.selection_core_seconds(
         n=100_000,
         n_times=20,
         levels=2,
         w=100,
-        pairs=4_872_480,
-        solves=(4_872_480, 9_744_720),
+        horizons=range(1, 21),
         paths=240,
         branch_paths=40,
         splits=[SplitShape(90_000, 1_000_000, 20)] * 15,
     )
     assert extrapolated
-    assert 1_000 * 3600 < low <= point <= high
+    assert 300 * 3600 < low <= point <= high
     # Wide at modest n is past the cells calibrated at w = 100 only for n T = 40,000.
     assert _selection_cost.extrapolates(32_000 * 20, 100)
     assert not _selection_cost.extrapolates(32_000 * 20, 50)
@@ -389,18 +506,18 @@ def test_r0_price_states_its_extrapolation() -> None:
 
 @pytest.fixture
 def realized(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """The ``(rows, columns)`` of every Newton fit the fit makes, its candidate builds, and the
-    shapes the price read."""
-    seen: dict[str, Any] = {"newton": [], "builds": 0, "price": {}}
+    """The ``(rows, columns, stacked)`` of every Newton fit the fit makes, its candidate
+    builds, and the shapes the price read."""
+    seen: dict[str, Any] = {"newton": [], "builds": 0, "positions": 0, "price": {}}
     newton, blocked = module._newton, module._newton_blocked
     candidate, price = module._Mechanisms.candidate, module.selection_core_seconds
 
     def fit_dense(design: Any, target: Any, weights: Any) -> Any:
-        seen["newton"].append((design.shape[0], design.shape[1] + 1))
+        seen["newton"].append((design.shape[0], design.shape[1] + 1, False))
         return newton(design, target, weights)
 
     def fit_blocked(design: Any, target: Any, weights: Any) -> Any:
-        seen["newton"].append((design.n_rows, design.n_columns))
+        seen["newton"].append((design.n_rows, design.n_columns, True))
         return blocked(design, target, weights)
 
     def build(self: Any, *args: Any, **kwargs: Any) -> Any:
@@ -415,6 +532,14 @@ def realized(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(module, "_newton_blocked", fit_blocked)
     monkeypatch.setattr(module._Mechanisms, "candidate", build)
     monkeypatch.setattr(module, "selection_core_seconds", priced)
+    path = module._HazardSelector.path
+
+    def search(self: Any, plan: Any, horizon: int, branch: str, *args: Any) -> Any:
+        out = path(self, plan, horizon, branch, *args)
+        seen["positions"] += self.counts[(plan.label, int(horizon), branch)].full
+        return out
+
+    monkeypatch.setattr(module._HazardSelector, "path", search)
     return seen
 
 
@@ -439,21 +564,26 @@ def test_price_reads_the_work_the_fit_does(
     design: tuple[Any, ...], realized: dict[str, Any]
 ) -> None:
     """The fit's own Newton fits, priced call by call, lie in the planned Newton range, and
-    it builds one candidate per solve (plus the assembled mechanism's)."""
+    it builds one candidate per position (plus the assembled mechanism's), not one per trial."""
     p, n_times, horizons, regimens, selection_folds, n_folds, censoring = design
     data = _panel(p, n_times, censoring)
     estimator = _estimator(regimens, horizons, selection_folds, n_folds)
     estimator._planned_fits(data)
     price = realized["price"]
+    reported = range(1, n_times + 1) if horizons is None else horizons
+    assert list(price["horizons"]) == list(reported)
+    assert price["levels"] == 2
     realized["newton"].clear()
-    realized["builds"] = 0
+    realized["builds"] = realized["positions"] = 0
     _, _, solves = _realized(estimator, data, regimens)
     spent = sum(
-        _selection_cost.newton_seconds(rows, columns) for rows, columns in realized["newton"]
+        _selection_cost.newton_seconds(rows, columns, stacked=stacked)
+        for rows, columns, stacked in realized["newton"]
     )
     low, high = _newton_range(price)
     assert low * (1 - 1e-9) <= spent <= high * (1 + 1e-9), (low, spent, high)
-    assert solves <= realized["builds"] <= solves + 2
+    assert realized["positions"] <= realized["builds"] <= realized["positions"] + 2
+    assert realized["positions"] < solves
     # Mutation control: a price that leaves out the selection folds' splits misses the work.
     outer = 1 if n_folds == 1 else n_folds
     assert _newton_range(price, price["splits"][:outer])[1] < spent

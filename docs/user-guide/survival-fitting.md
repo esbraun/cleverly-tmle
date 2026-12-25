@@ -216,33 +216,34 @@ gives the algorithm and what it refuses.
 The search is slow on wide data, and it runs on one core. With $w$ covariates the treatment and
 censoring models draw on $M = 2w + 1$ terms, and each search targets $1 + M(M + 1)/2$ pairs of
 models. The fit runs one search per arm, per horizon and per selection fold plus one, one after
-another. The work grows with the square of the covariate count and linearly in the horizons and
-`selection_folds`. These times were measured on 4 cores, with the hazard pooled over the nodes
-(`hazard_pooling="pooled"`), a logistic outcome model and no outer cross-fit, and the default
+another. The pairs grow with the square of the covariate count and linearly in the horizons and
+`selection_folds`, and each pair takes longer with more covariates, more rows or a later horizon.
+These times were measured on 4 cores and a design with 20 nodes, with the hazard pooled over the
+nodes (`hazard_pooling="pooled"`), a logistic outcome model and no outer cross-fit, and the default
 search settings:
 
 | rows | covariate columns | horizons fitted | pairs per search | targeting solves, all searches | time |
 | --- | --- | --- | --- | --- | --- |
-| 2,000 | 7 | 1 | 121 | 1,764 | 100 s |
-| 2,000 | 7 | 2 | 121 | 3,376 | 173 s |
-| 2,000 | 20 | 1 | 862 | 10,763 | 11 min |
-| 8,000 | 7 | 1 | 121 | 1,765 | 6.5 min |
-| 10,000 | 100 | 1 | 20,302 | | priced at about 53 h (25 to 160 h) |
-| 100,000 | 100 | 1 | 20,302 | | priced at about 40 days (18 to 133 days) |
+| 2,000 | 7 | horizon 10 | 121 | 1,764 | 45 s |
+| 2,000 | 7 | horizons 5 and 10 | 121 | 3,376 | 78 s |
+| 2,000 | 20 | horizon 10 | 862 | 10,765 | 5 min |
+| 8,000 | 7 | horizon 10 | 121 | 1,765 | 2.7 min |
+| 10,000 | 100 | horizon 20 | 20,302 | | priced at about 30 h (17 to 65 h) |
+| 100,000 | 100 | horizon 20 | 20,302 | | priced at about 14 days (8 to 31 days) |
 
 The last two rows are not measured. They are the prices `planned_fits` states, on one core, for
-one horizon of a design with 20 nodes and the study's 10 outer folds, from a cost model of the
-search's own steps calibrated up to 32,000 rows and checked at 100,000 rows and 100 covariates.
-The range allows for the model's error, for restarts and for how far the searches share their
-models. Each further horizon costs a little less than the first, because the horizons share those
-models: all 20 horizons at 100,000 rows are priced at about 12,000 core-hours.
-`study.planned_fits(estimand, method=CollaborativeTMLEMethod())` counts the pairs, the solves and
-the model fits the search would make before anything is fitted, and prices the search as Serial
+horizon 20 of a design with 20 nodes and the study's 10 outer folds, from a cost model of the
+search's own steps calibrated up to 32,000 rows and checked at 100,000 rows and 100 covariates. The
+range allows for the model's error, for restarts and for how far the searches share their models.
+Further horizons cost much less than the first, because the horizons share those models: all 20
+horizons at 100,000 rows are priced at about 2,000 core-hours, against about 340 for horizon 20
+alone. `study.planned_fits(estimand, method=CollaborativeTMLEMethod())` counts the pairs, the solves
+and the model fits the search would make before anything is fitted, and prices the search as Serial
 CPU in its summary. A fit whose search would take more than an hour warns with a `CostWarning`
-before the search starts, whatever learners you pass. To shorten a run, name only the
-horizons you need in `horizons=`. `LTMLE` on the same design fits one treatment and censoring
-model and gives intervals, and `method=DRTMLEMethod()` gives doubly robust intervals; both cost
-only their learner fits.
+before the search starts, whatever learners you pass. To shorten a run, name only the horizons you
+need in `horizons=`. `LTMLE` on the same design fits one treatment and censoring model and gives
+intervals, and `method=DRTMLEMethod()` gives doubly robust intervals; both cost only their learner
+fits.
 
 ## Keep the interval when one set of models is wrong
 

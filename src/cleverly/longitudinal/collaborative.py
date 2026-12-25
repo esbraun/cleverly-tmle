@@ -53,7 +53,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple
 
 import numpy as np
 from scipy.special import expit, xlogy
@@ -93,16 +93,19 @@ from .estimator import (
     _Reported,
 )
 from .hazard import (
+    FallbackNeeded,
     HazardFit,
     HazardInputs,
     HazardState,
     InitialHazards,
+    ScoredRows,
     fit_hazards,
     hazard_inputs,
     influence,
     level_label,
     plan_hazards,
     solve_per_horizon,
+    walk_cells,
     walk_loss,
 )
 from .msm import RegimenMSM
@@ -568,19 +571,35 @@ def selection_loss(
     """
     rows, levels = inputs.rows, inputs.observed
     hazards = state.hazards[rows, :, levels][:, :, 0]
-    counted = (
+    counted = _loss_mask(inputs, horizon)
+    count = int(np.count_nonzero(_outside_clip(hazards, counted, eps)))
+    if count == 0:
+        return walk_loss(state, inputs, last_node=horizon), 0
+    return -float(np.sum(_clipped_cells(hazards, inputs, counted, eps))), count
+
+
+def _loss_mask(inputs: HazardInputs, horizon: int) -> BoolArray:
+    """``(n, T)`` the person-nodes the selection loss counts."""
+    return np.asarray(
         inputs.at_risk
         & (inputs.weights != 0.0)[:, None]
         & (np.arange(inputs.n_times) < horizon)[None, :]
     )
-    clipped = counted & ((hazards < eps) | (hazards > 1.0 - eps))
-    count = int(np.count_nonzero(clipped))
-    if count == 0:
-        return walk_loss(state, inputs, last_node=horizon), 0
+
+
+def _outside_clip(hazards: FloatArray, counted: BoolArray, eps: float) -> BoolArray:
+    """The counted person-nodes whose hazard the loss clip moves."""
+    return np.asarray(counted & ((hazards < eps) | (hazards > 1.0 - eps)))
+
+
+def _clipped_cells(
+    hazards: FloatArray, inputs: HazardInputs, counted: BoolArray, eps: float
+) -> FloatArray:
+    """:func:`~cleverly.longitudinal.hazard.walk_cells` with each hazard clipped first."""
     lam = np.clip(hazards, eps, 1.0 - eps)
     events = inputs.events[:, :, 0]
     terms = xlogy(events, lam) + xlogy(1.0 - events, 1.0 - lam)
-    return -float(np.sum(np.where(counted, inputs.weights[:, None] * terms, 0.0))), count
+    return np.asarray(np.where(counted, inputs.weights[:, None] * terms, 0.0), dtype=float)
 
 
 # --------------------------------------------------------------------- the mechanisms
@@ -726,69 +745,105 @@ def _newton_passes(
     """Newton's iteration of :func:`_newton` over a design's row blocks of the active columns.
 
     ``blocks()`` yields ``(rows, x)``, ``x`` the active columns of the design on ``rows``.  A
-    design passed as one block gives the sums of a dense fit bit for bit.
+    design passed as one block gives the sums of a dense fit bit for bit.  Each trial reads the
+    design once (:func:`_sweep`), and the accepted one's score and information give the next
+    step, so an iteration without a halving is one pass over the blocks.  The last step makes
+    neither, since no step follows it.
     """
-    width = int(np.count_nonzero(active))
-    coef = np.zeros(width)
+    coef = np.zeros(int(np.count_nonzero(active)))
     converged = False
-    deviance = _deviance_blocks(blocks, coef, target, weights)
-    for _ in range(_GLM_MAX_ITER):
-        score = np.zeros(width)
-        information = np.zeros((width, width))
-        for at, x in blocks():
-            mu = expit(x @ coef)
-            w = weights[at]
-            score += x.T @ (w * (target[at] - mu))
-            information += (x * (w * mu * (1.0 - mu))[:, None]).T @ x
+    current = _sweep(blocks, coef, target, weights)
+    for iteration in range(1, _GLM_MAX_ITER + 1):
         try:
-            move = np.linalg.solve(information, score)
+            move = np.linalg.solve(current.information, current.score)
         except np.linalg.LinAlgError:
-            move = np.linalg.lstsq(information, score, rcond=None)[0]
+            move = np.linalg.lstsq(current.information, current.score, rcond=None)[0]
         if not np.all(np.isfinite(move)):
             break
         # Halve a step whose deviance is not finite; a finite full step is taken as Newton
         # takes it, so a well-posed fit follows the GLM iteration exactly.
         for _ in range(_GLM_HALVINGS):
-            trial = _deviance_blocks(blocks, coef + move, target, weights)
-            if np.isfinite(trial):
+            ahead = coef + move
+            converged = bool(np.max(np.abs(move)) <= _GLM_TOL * (1.0 + np.max(np.abs(ahead))))
+            trial = _sweep(
+                blocks,
+                ahead,
+                target,
+                weights,
+                sums="none" if converged or iteration == _GLM_MAX_ITER else "finite",
+            )
+            if np.isfinite(trial.deviance):
                 break
             move = move / 2.0
         else:
-            break
-        coef = coef + move
-        deviance = trial
-        if np.max(np.abs(move)) <= _GLM_TOL * (1.0 + np.max(np.abs(coef))):
-            converged = True
-            break
-    if not np.isfinite(deviance):
-        converged = False
-    for at, x in blocks():
-        eta = x @ coef
-        if np.any(np.abs(eta[weights[at] > 0]) > _SEPARATION_ETA):
             converged = False
             break
+        coef = ahead
+        current = trial
+        if converged:
+            break
+    if not np.isfinite(current.deviance) or current.separated:
+        converged = False
     return _Logistic(np.asarray(coef, dtype=float), np.asarray(active, dtype=bool), converged)
 
 
-def _deviance(x: FloatArray, coef: FloatArray, target: FloatArray, weights: FloatArray) -> float:
-    """The weighted binomial deviance at ``coef``, ``inf`` where any term is not finite."""
-    return _deviance_blocks(lambda: iter([(slice(None), x)]), coef, target, weights)
+class _Sweep(NamedTuple):
+    """What Newton's iteration reads at one coefficient vector, from one pass over the design."""
+
+    deviance: float
+    score: FloatArray
+    information: FloatArray
+    #: Whether a row of positive weight has a linear predictor past the separation limit.
+    separated: bool
 
 
-def _deviance_blocks(
+def _sweep(
     blocks: Callable[[], Iterator[tuple[slice, FloatArray]]],
     coef: FloatArray,
     target: FloatArray,
     weights: FloatArray,
-) -> float:
-    """The weighted binomial deviance at ``coef``, summed over blocks, ``inf`` if not finite."""
+    sums: Literal["all", "finite", "none"] = "all",
+) -> _Sweep:
+    """The deviance, score, information and separation check at ``coef``, summed over blocks.
+
+    ``sums`` says which blocks enter the score and the information: ``"all"``, those read while
+    the deviance is ``"finite"``, or ``"none"``.  A step with a deviance that is not finite is
+    rejected, and nothing reads its sums, so they stop at the first block that shows it.
+    """
     total = 0.0
-    with np.errstate(all="ignore"):
-        for at, x in blocks():
+    score = np.zeros(coef.size)
+    information = np.zeros((coef.size, coef.size))
+    separated = False
+    for at, x in blocks():
+        w, y = weights[at], target[at]
+        with np.errstate(all="ignore"):
             eta = x @ coef
-            total += np.sum(weights[at] * (np.logaddexp(0.0, eta) - target[at] * eta))
-        value = float(2.0 * total)
+            total += _deviance_sum(eta, y, w)
+        if sums == "all" or (sums == "finite" and np.isfinite(_finite_deviance(total))):
+            mu = expit(eta)
+            score += x.T @ (w * (y - mu))
+            information += (x * (w * mu * (1.0 - mu))[:, None]).T @ x
+        separated = separated or bool(np.any(np.abs(eta[w > 0]) > _SEPARATION_ETA))
+    return _Sweep(_finite_deviance(total), score, information, separated)
+
+
+def _deviance_sum(eta: FloatArray, target: FloatArray, weights: FloatArray) -> float:
+    """Half the weighted binomial deviance at the linear predictor ``eta``."""
+    with np.errstate(all="ignore"):
+        return float(np.sum(weights * (np.logaddexp(0.0, eta) - target * eta)))
+
+
+def _finite_deviance(total: float) -> float:
+    """Twice ``total``, ``inf`` where that is not finite."""
+    value = 2.0 * total
     return value if np.isfinite(value) else np.inf
+
+
+def _deviance(x: FloatArray, coef: FloatArray, target: FloatArray, weights: FloatArray) -> float:
+    """The weighted binomial deviance at ``coef``, ``inf`` where any term is not finite."""
+    with np.errstate(all="ignore"):
+        eta = x @ coef
+    return _finite_deviance(_deviance_sum(eta, target, weights))
 
 
 def _finite_argmin(values: Sequence[float] | FloatArray) -> int:
@@ -803,9 +858,13 @@ def _finite_argmin(values: Sequence[float] | FloatArray) -> int:
     return int(np.argmin(np.where(finite, array, np.inf)))
 
 
+def _active_design(fit: _Logistic, design: FloatArray) -> FloatArray:
+    """The intercept and ``design``, cut to the active columns of ``fit``."""
+    return np.asarray(np.column_stack([np.ones(design.shape[0]), design])[:, fit.active])
+
+
 def _predict(fit: _Logistic, design: FloatArray) -> FloatArray:
-    full = np.column_stack([np.ones(design.shape[0]), design])
-    return np.asarray(expit(full[:, fit.active] @ fit.coef), dtype=float)
+    return np.asarray(expit(_active_design(fit, design) @ fit.coef), dtype=float)
 
 
 @dataclass(frozen=True)
@@ -1022,11 +1081,7 @@ class _Mechanisms:
 
     def retention(self, branch: str, train: BoolArray | None, terms: tuple[str, ...]) -> _Retention:
         """:math:`\\hat c_k(l, W)` of a branch and term set, predicted from its cached fits."""
-        key = (branch, terms)
-        cached = self._g2.get(key)
-        if cached is None:
-            cached = self._fit_retention(branch, train, terms)
-            self._g2[key] = cached
+        cached = self._retention_fits(branch, train, terms)
         data = self.data
         retention = np.ones((data.n, data.n_times, self.n_levels))
         for predict, all_censored, fit, fitted in cached.parts:
@@ -1041,6 +1096,54 @@ class _Mechanisms:
                     hazard = _predict(fit, self._g2_design(index, k, fitted, terms, at))
                     retention[index, k, level] = 1.0 - hazard
         return _Retention(retention, cached.converged, cached.dropped, cached.held)
+
+    def _retention_fits(
+        self, branch: str, train: BoolArray | None, terms: tuple[str, ...]
+    ) -> _RetentionFits:
+        """The fits behind :meth:`retention`, made once per branch and term set."""
+        key = (branch, terms)
+        cached = self._g2.get(key)
+        if cached is None:
+            cached = self._fit_retention(branch, train, terms)
+            self._g2[key] = cached
+        return cached
+
+    def retention_at(
+        self,
+        branch: str,
+        train: BoolArray | None,
+        terms: tuple[str, ...],
+        level: int,
+        horizon: int,
+    ) -> FloatArray:
+        """``retention(...)[:, :horizon, level]``, bit for bit, without the other cells.
+
+        The design of a split differs between nodes in the node indicators alone.  So it is
+        made once, by the steps of :meth:`retention`, and the indicators are overwritten from
+        node to node.  Each product then reads the same matrix as there, in the same shape and
+        memory order.  One product of the shared columns would add the terms in another order.
+        """
+        out = np.ones((self.data.n, horizon))
+        for predict, all_censored, fit, fitted in self._retention_fits(branch, train, terms).parts:
+            for k in all_censored:
+                if k < horizon:
+                    out[predict, k] = _HELD_RETENTION
+            nodes = [k for k in fitted if k < horizon]
+            if fit is None or not nodes:
+                continue
+            index = np.flatnonzero(predict)
+            at = None if self.evaluate_at_observed else level
+            design = _active_design(fit, self._g2_design(index, nodes[0], fitted, terms, at))
+            # The column of each design column among the active ones.
+            place = np.cumsum(fit.active) - 1
+            for position, k in enumerate(nodes):
+                if position > 0:
+                    # Column j > 0 of the design is the indicator of the fitted node j.
+                    for column, value in ((position - 1, 0.0), (position, 1.0)):
+                        if column > 0 and fit.active[column]:
+                            design[:, place[column]] = value
+                out[index, k] = 1.0 - np.asarray(expit(design @ fit.coef), dtype=float)
+        return out
 
     def _fit_retention(
         self, branch: str, train: BoolArray | None, terms: tuple[str, ...]
@@ -1197,17 +1300,23 @@ class _PathCounts:
     Parameters
     ----------
     solves : int
-        The targeting solves the path ran, one per scored position, rebuilt ones included.
+        The start, the trials the path scored, one targeting solve each, and the ``rebuilt``
+        positions.  The second solve of a pass's best trial, by :meth:`_HazardSelector.position`,
+        is not counted here but in ``full``.
     candidates : int
         The distinct candidate pairs of mechanisms it targeted.
     rebuilt : int
-        The positions it targeted a second time because their arrays had been released.
+        The positions built when the rule accepted them, because their pass had not kept them.
         Zero under :func:`greedy_rule`, whose choices the retention follows.
+    full : int
+        The calls of :meth:`_HazardSelector.position`: the start, one per pass, each trial that
+        needed the fallback fluctuation, and the ``rebuilt`` positions.
     """
 
     solves: int
     candidates: int
     rebuilt: int
+    full: int = 0
 
 
 @dataclass(frozen=True)
@@ -1254,8 +1363,9 @@ def greedy_rule(
     whatever its risk.  Ties go to the first move in try order, where point ``CTMLE``'s
     ``_forward_path`` reads its own tie rule.  A non-finite risk counts as ``inf``: it never
     beats a finite one, and it is forced in only when every remaining move is non-finite.
-    :meth:`_HazardSelector.path` runs this function with a ``score`` that builds and targets
-    each candidate, so the test of the rule is a test of the fit's path.
+    :meth:`_HazardSelector.path` runs this function with a ``score`` that solves each
+    candidate as a trial, and builds the whole fit of the best one, so the test of the rule is
+    a test of the fit's path.
 
     Parameters
     ----------
@@ -1288,6 +1398,209 @@ def greedy_rule(
         path.append((move, steps))
         current = risks[best]
     return path
+
+
+class _Scored(NamedTuple):
+    """The scalars of one trial, equal to those of its :class:`_Position`."""
+
+    risk: float
+    clipped: int
+    converged: bool
+    n_iter: int
+
+
+class _Trials:
+    """The trials of one path, scored on the cells they can move (X140).
+
+    Targeting arm :math:`a` at horizon :math:`t` moves no other level and no later node, and
+    reads neither.  A trial runs the operations of :meth:`_HazardSelector.position` on level
+    :math:`a` and the nodes up to :math:`t`, so its risk is that position's risk bit for bit,
+    and the search's exact ties stay exact.  Four things keep the bits:
+
+    - every row stays, because the finite-difference step of the solve reads the largest
+      clever covariate over all rows;
+    - the rows that cannot score have exact zeros in the score's means (:class:`ScoredRows`);
+    - the loss is summed over the whole ``(n, T)`` array, whose other cells do not move within a
+      pass and are filled once;
+    - the penalty is :func:`source_penalty` on every row.
+
+    A solve that needs the fallback fluctuation is not run here: :meth:`score` returns ``None``
+    and the caller scores the trial by :meth:`_HazardSelector.position`.
+
+    Parameters
+    ----------
+    selector : _HazardSelector
+        The selector of the fit.
+    plan : Plan
+        The arm's regimen plan.
+    horizon : int
+        The horizon the trials are scored at.
+    branch : str
+        The branch of the path.
+    train : BoolArray or None
+        The branch's training rows, or ``None`` for every row.
+    weights : FloatArray
+        The weights of the scored rows, zero elsewhere.
+    """
+
+    def __init__(
+        self,
+        selector: _HazardSelector,
+        plan: Plan,
+        horizon: int,
+        branch: str,
+        train: BoolArray | None,
+        weights: FloatArray,
+    ) -> None:
+        self.selector = selector
+        self.plan = plan
+        self.horizon = horizon
+        self.branch = branch
+        self.train = train
+        self.weights = weights
+        self.level = selector.arm(plan)
+        self.whole = replace(selector.base[plan.label], weights=weights)
+        # Level a and the nodes up to t.  A row on another arm is never at risk here.
+        level = [self.level]
+        on = self.whole.observed == self.level
+        self.on = on
+        self.inputs = replace(
+            self.whole,
+            at_risk=self.whole.at_risk[:, :horizon] & on[:, None],
+            events=self.whole.events[:, :horizon],
+            observed=np.zeros_like(self.whole.observed),
+            q=np.ascontiguousarray(self.whole.q[:, :, level]),
+            empty=self.whole.empty[:horizon, level],
+            full=self.whole.full[:horizon, level],
+        )
+        self.rows = np.flatnonzero(self.inputs.at_risk[:, 0] & (weights != 0.0))
+        self.scored = replace(
+            self.inputs,
+            at_risk=self.inputs.at_risk[self.rows],
+            events=self.inputs.events[self.rows],
+            observed=self.inputs.observed[self.rows],
+            q=self.inputs.q[:, self.rows],
+            weights=weights[self.rows],
+        )
+        #: The predictions at the accepted term sets, which the trials of a pass share.
+        self.shared: dict[tuple[str, tuple[str, ...]], FloatArray] = {}
+        self.accepted: tuple[tuple[str, ...], tuple[str, ...]] = ((), ())
+
+    def begin(self, start: HazardState, accepted: tuple[tuple[str, ...], tuple[str, ...]]) -> None:
+        """Set the start state and the accepted term sets of the pass whose trials follow."""
+        horizon = self.horizon
+        self.accepted = accepted
+        wanted = {("g1", accepted[0]), ("g2", accepted[1])}
+        self.shared = {key: value for key, value in self.shared.items() if key in wanted}
+        # In C order, so that every element-wise loop runs over the memory layout it has there.
+        self.start = HazardState(
+            np.ascontiguousarray(start.logits[:, :horizon, [self.level]]),
+            None if start.full is None else start.full[:horizon, [self.level]],
+        )
+        self.whole_start = start
+        # The loss terms of the other arm's rows, per form of :func:`selection_loss`, made when
+        # a trial first needs that form: the unclipped terms are not all finite where the clip
+        # acts, so it is formed only where :func:`selection_loss` forms it.
+        self.cells: dict[bool, FloatArray] = {}
+        outside = _outside_clip(self._observed(), _loss_mask(self.whole, horizon), _LOSS_EPS)
+        self.others = int(np.count_nonzero(outside[~self.on]))
+
+    def _observed(self) -> FloatArray:
+        """``(n, T)`` the start's hazards at each row's own level."""
+        whole = self.whole
+        return self.whole_start.hazards[whole.rows, :, whole.observed][:, :, 0]
+
+    def _other_cells(self, clipped: bool) -> FloatArray:
+        """``(n, T)`` the pass's loss terms of the other arm's rows, zero on the arm's rows."""
+        cells = self.cells.get(clipped)
+        if cells is None:
+            if clipped:
+                counted = _loss_mask(self.whole, self.horizon)
+                cells = _clipped_cells(self._observed(), self.whole, counted, _LOSS_EPS)
+            else:
+                cells = walk_cells(self.whole_start, self.whole, last_node=self.horizon)
+            cells[self.on] = 0.0
+            self.cells[clipped] = cells
+        return cells
+
+    def _factor(self, mechanism: str, terms: tuple[str, ...]) -> FloatArray:
+        """``(n,)`` :math:`\\hat g_1(a)` or ``(n, t)`` :math:`\\hat c_k(a)` at a term set."""
+        key = (mechanism, terms)
+        kept = self.shared.get(key)
+        if kept is not None:
+            return kept
+        mechanisms = self.selector.mechanisms
+        if mechanism == "g1":
+            value = mechanisms.treatment(self.branch, self.train, terms).probabilities[
+                :, self.level
+            ]
+        else:
+            value = mechanisms.retention_at(
+                self.branch, self.train, terms, self.level, self.horizon
+            )
+        if terms == self.accepted[0 if mechanism == "g1" else 1]:
+            self.shared[key] = value
+        return value
+
+    def inverse(self, terms: tuple[tuple[str, ...], tuple[str, ...]]) -> FloatArray:
+        """``(n, t, 1)`` one over the bounded cumulative, as :meth:`_Mechanisms.candidate`."""
+        mechanisms = self.selector.mechanisms
+        treatment = self._factor("g1", terms[0])
+        censored = bool(mechanisms.data.censoring_names)
+        retention = self._factor("g2", terms[1]) if censored else None
+        out = np.empty((treatment.size, self.horizon, 1))
+        running = np.ones(treatment.size)
+        for k in range(self.horizon):
+            if k == 0:
+                running = running * treatment
+            if retention is not None:
+                running = running * retention[:, k]
+            out[:, k, 0] = 1.0 / bound(running, *mechanisms.bounds)
+        return out
+
+    def score(self, terms: tuple[tuple[str, ...], tuple[str, ...]]) -> _Scored | None:
+        """The scalars of the trial at ``terms``, or ``None`` where it needs the fallback."""
+        selector, horizon = self.selector, self.horizon
+        inverse = self.inverse(terms)
+        scored = replace(self.scored, inverse=inverse[self.rows])
+        inputs = replace(self.inputs, inverse=inverse, cut=ScoredRows(self.rows, scored))
+        try:
+            state, record = solve_per_horizon(
+                self.start,
+                inputs,
+                horizon,
+                ((self.plan.label, None, horizon),),
+                max_iter=selector.max_iter,
+                tol=selector.tol,
+                warn=False,
+            )
+        except FallbackNeeded:
+            return None
+        loss, clipped = self._loss(HazardState(state.logits[self.rows], state.full), scored)
+        penalty = 0.0
+        if selector.penalty:
+            penalty = source_penalty(
+                inverse[:, :, 0],
+                selector.start.survival[:, :, self.level],
+                selector.start.hazards[:, :, self.level, 0],
+                self.weights,
+                horizon,
+            )
+        return _Scored(loss + penalty, clipped, bool(record.converged), int(record.n_iter))
+
+    def _loss(self, state: HazardState, scored: HazardInputs) -> tuple[float, int]:
+        """:func:`selection_loss` of the state at the scored rows and the start elsewhere."""
+        hazards = state.hazards[:, :, 0, 0]
+        counted = scored.at_risk
+        clipped = self.others + int(np.count_nonzero(_outside_clip(hazards, counted, _LOSS_EPS)))
+        cells = self._other_cells(clipped > 0)
+        if clipped == 0:
+            own = walk_cells(state, scored)
+        else:
+            own = _clipped_cells(hazards, scored, counted, _LOSS_EPS)
+        # The own arm's other cells stay zero: no person-node there is counted.
+        cells[self.rows, : self.horizon] = own
+        return -float(np.sum(cells)), clipped
 
 
 class _HazardSelector:
@@ -1427,19 +1740,24 @@ class _HazardSelector:
     ) -> list[_Position]:
         """The greedy sequence of ``plan`` at ``horizon`` on one branch's training rows.
 
-        :func:`greedy_rule` decides every move; this method supplies its ``score``, which
-        builds the candidate of the accepted moves plus one, targets it from the start of
-        the current pass, and records its risk.  A restart count the rule has not used yet
-        starts from the targeted fit of the candidate it has accepted so far.
+        :func:`greedy_rule` decides every move; this method supplies its ``score``.  When the
+        rule asks for the first move of a pass, every move of the pass is scored as a trial
+        (:class:`_Trials`), from the pass's start.  The best trial, the first minimum in try
+        order as the rule's ``np.argmin`` takes it, is then built by :meth:`position`, and
+        everything the search hands on comes from there.  A restart count the rule has not used
+        yet starts from the targeted fit of the candidate it has accepted so far.
+
+        The two risks of the best trial are equal by construction.  If they ever differ, on a
+        platform whose arithmetic reads more than the values, shape and memory order, the pass
+        is scored again by :meth:`position`.
 
         Every scored risk is kept, but a position's row arrays only while the search can still
         read them: the latest accepted position (the first position before any move), and the
-        best of the pass in progress, the first minimum in try order, as the rule's
-        ``np.argmin`` takes it.  Each path position is handed to ``visit(index, position)`` in
-        order as soon as the rule has accepted it, and is then released unless ``visit`` keeps
+        best of the pass in progress.  Each path position is handed to ``visit(index, position)``
+        in order as soon as the rule has accepted it, and is then released unless ``visit`` keeps
         it.  Without ``visit``, every path position is kept and returned.  A position the rule
-        accepts after its arrays went is targeted again from the same start, which reproduces
-        it exactly.  The solve and candidate counts land in :attr:`counts`.
+        accepts that its pass did not keep is built then, from the same start.  The solve and
+        candidate counts land in :attr:`counts`.
 
         Parameters
         ----------
@@ -1467,30 +1785,41 @@ class _HazardSelector:
 
             visit = keep_all
         weights = self.data.weights * (1.0 if train is None else train.astype(float))
+        trials = _Trials(self, plan, horizon, branch, train, weights)
         origin: _Key = ((), None, 0)
         risks: dict[_Key, float] = {}
+        # The latest accepted position, and the best of the pass in progress.
         kept: dict[_Key, _Position] = {}
-        best: dict[tuple[tuple[_Move, ...], int], _Key] = {}
         visited: list[_Key] = []
-        latest: list[_Key] = []
         # The restart count and start state of the pass in progress.
         steps, start = [0], [self.start]
-        built: set[tuple[tuple[str, ...], tuple[str, ...]]] = set()
-        tally = {"solves": 0, "rebuilt": 0}
+        targeted: set[tuple[tuple[str, ...], tuple[str, ...]]] = set()
+        tally = {"rebuilt": 0, "full": 0}
+
+        def terms_of(
+            accepted: tuple[_Move, ...], move: _Move | None
+        ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+            chosen: tuple[set[str], set[str]] = (set(), set())
+            for mechanism, name in (*accepted, *(() if move is None else (move,))):
+                chosen[0 if mechanism == "g1" else 1].add(name)
+            return self._ordered(0, chosen[0]), self._ordered(1, chosen[1])
 
         def build(key: _Key) -> _Position:
             accepted, move, n_steps = key
             if n_steps != steps[0]:
                 # Every position is built in the pass that scores it, from that pass's start.
                 raise RuntimeError(f"position {key} built outside the pass that scores it")
-            chosen: tuple[set[str], set[str]] = (set(), set())
-            for mechanism, name in (*accepted, *(() if move is None else (move,))):
-                chosen[0 if mechanism == "g1" else 1].add(name)
-            terms = (self._ordered(0, chosen[0]), self._ordered(1, chosen[1]))
-            built.add(terms)
-            tally["solves"] += 1
+            tally["full"] += 1
             return self.position(
-                plan, branch, train, terms, move, start[0], horizon, weights, n_steps
+                plan,
+                branch,
+                train,
+                terms_of(accepted, move),
+                move,
+                start[0],
+                horizon,
+                weights,
+                n_steps,
             )
 
         def accept(key: _Key) -> None:
@@ -1503,39 +1832,69 @@ class _HazardSelector:
                 position = build(key)
             visit(len(visited), position)
             visited.append(key)
-            for previous in latest:
-                kept.pop(previous, None)
-            latest[:] = [key]
+            kept.clear()
             kept[key] = position
 
+        def run_pass(accepted: tuple[_Move, ...], n_steps: int) -> None:
+            """Score every remaining move after ``accepted``, and keep the best one's arrays."""
+            for key in [key for key in kept if key != visited[-1]]:
+                # The best of a pass that lowered no risk.
+                del kept[key]
+            moves = [move for pool in self.pools for move in pool if move not in accepted]
+            keys: list[_Key] = [(accepted, move, n_steps) for move in moves]
+            built: dict[_Key, float] = {}
+            best: list[_Key] = []
+
+            def offer(key: _Key) -> None:
+                """Build ``key``, and keep it when it is the first minimum of those built."""
+                position = build(key)
+                built[key] = position.risk
+                rank = (_finite(position.risk), keys.index(key))
+                if not best or rank < (_finite(built[best[0]]), keys.index(best[0])):
+                    if best:
+                        del kept[best[0]]
+                    best[:] = [key]
+                    kept[key] = position
+
+            trials.begin(start[0], terms_of(accepted, None))
+            for key in keys:
+                terms = terms_of(accepted, key[1])
+                targeted.add(terms)
+                scored = trials.score(terms)
+                if scored is None:
+                    offer(key)
+                risks[key] = built[key] if scored is None else scored.risk
+            winner = keys[int(np.argmin([_finite(risks[key]) for key in keys]))]
+            if winner in built:
+                return
+            offer(winner)
+            if built[winner] == risks[winner] or (
+                np.isnan(built[winner]) and np.isnan(risks[winner])
+            ):
+                return
+            for key in keys:
+                if key not in built:
+                    offer(key)
+                risks[key] = built[key]
+
         def score(accepted: tuple[_Move, ...], move: _Move | None, n_steps: int) -> float:
+            key = (accepted, move, n_steps)
+            if key == origin:
+                if key not in risks:
+                    targeted.add(terms_of((), None))
+                    kept[key] = build(key)
+                    risks[key] = kept[key].risk
+                    accept(key)
+                return risks[key]
             if accepted and len(accepted) == len(visited):
                 # The rule accepted its last move in the pass that scored it.
                 accept((accepted[:-1], accepted[-1], n_steps))
             if n_steps != steps[0]:
                 # No move lowered the risk: the current targeted fit becomes the initial
                 # fit, and the search runs again from it.
-                steps[0], start[0] = n_steps, kept[latest[0]].state
-            key = (accepted, move, n_steps)
+                steps[0], start[0] = n_steps, kept[visited[-1]].state
             if key not in risks:
-                position = build(key)
-                risks[key] = position.risk
-                if key == origin:
-                    kept[key] = position
-                    accept(key)
-                else:
-                    turn = (accepted, n_steps)
-                    incumbent = best.get(turn)
-                    if incumbent is None or _finite(position.risk) < _finite(risks[incumbent]):
-                        if incumbent is not None and incumbent not in latest:
-                            del kept[incumbent]
-                        best[turn] = key
-                        kept[key] = position
-                    for other in [other for other in best if other != turn]:
-                        # A finished pass: its best is the latest accepted or passed over.
-                        if best[other] not in latest:
-                            kept.pop(best[other], None)
-                        del best[other]
+                run_pass(accepted, n_steps)
             return risks[key]
 
         rule = greedy_rule(self.pools, score)
@@ -1549,7 +1908,7 @@ class _HazardSelector:
             # The positions visited must be the rule's path, in its order.
             raise RuntimeError(f"visited {visited}, but the rule's path is {keys}")
         self.counts[(plan.label, int(horizon), branch)] = _PathCounts(
-            tally["solves"], len(built), tally["rebuilt"]
+            len(risks) + tally["rebuilt"], len(targeted), tally["rebuilt"], tally["full"]
         )
         return out
 
@@ -1639,9 +1998,9 @@ class SurvivalSelection:
     diagnostic_horizon : int
         The horizon whose selections ``result.mechanism`` reports.
     target_solves : tuple of int
-        The hazard targeting solves of the search: the full-data path first, then each
-        selection fold's path.  One per scored candidate position, so it counts the work the
-        greedy search did, restarts included.
+        The candidates the search scored, one hazard targeting solve each: the full-data path
+        first, then each selection fold's path.  Restarts are included; the second solve of
+        each pass's best candidate, which builds its whole fit, is not.
     candidate_pairs : tuple of int
         The distinct candidate pairs of mechanisms each of those paths targeted.  Regimens on
         one arm share its search and report the same counts.
@@ -1879,12 +2238,12 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     pools hold :math:`M = 2w + 1` terms, and each path targets :math:`1 + M(M + 1)/2` distinct
     candidate pairs with between that many and :math:`1 + M(M + 1)` targeting solves.  A fit
     runs one path per arm, horizon and selection fold plus one, one after another, so the
-    work grows with the square of :math:`w` and linearly in the horizons and
+    pairs grow with the square of :math:`w` and linearly in the horizons and
     ``selection_folds``; the mechanism Newton fits also grow with ``n_folds``.  At 100,000
     rows, 100 covariates and 20 horizons that is 4,872,480 pairs.
     ``CausalStudy(...).planned_fits(...)`` with ``CollaborativeTMLEMethod()`` counts the
     pairs, solves and Newton fits before any model is fitted, and prices them as serial
-    work: about 12,000 core-hours (4,500 to 63,000) at 100,000 rows, 100 covariates and 20
+    work: about 2,000 core-hours (650 to 14,000) at 100,000 rows, 100 covariates and 20
     horizons.  A fit whose price passes an hour raises a
     :class:`~cleverly.exceptions.CostWarning` before the search, whatever its learners, naming
     fewer ``horizons``, :class:`~cleverly.longitudinal.LTMLE` on the same design and
@@ -2607,8 +2966,7 @@ def price_selection(
         n_times=data.n_times,
         levels=levels,
         w=w,
-        pairs=work.pairs,
-        solves=work.solves,
+        horizons=[int(t) for t in horizons],
         paths=paths,
         branch_paths=arms * n_horizons,
         splits=splits,
@@ -2624,10 +2982,9 @@ def price_selection(
         f"M = 2w + 1 = {m} moves for the w = {w} baseline covariates, on {paths:,} paths "
         f"({arms} arm{'s' if arms != 1 else ''} x {n_horizons} "
         f"horizon{'s' if n_horizons != 1 else ''} x {selection.n_folds + 1}, the "
-        "selection folds plus the full data). Each pair builds a candidate and solves the "
-        "targeting over every unit and node. The work grows with the square of w, about "
-        "linearly in the horizons and the selection folds, and faster than linearly in the "
-        "units."
+        "selection folds plus the full data). Each pair solves a targeting over every unit "
+        "and the nodes up to its horizon. The work grows faster than the square of w, and about "
+        "linearly in the horizons, the selection folds and the units."
     )
     options = (
         "Cheaper options: name only the horizons= you need, since each adds about one "
