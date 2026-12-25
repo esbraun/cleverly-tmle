@@ -1698,7 +1698,7 @@ def _regimen_fits(
                 cumulative_numerator=numerator,
                 node_ratio=ratio,
                 at_risk_support=support,
-                omitted_curve_scaled=filed_omitted(omitted[j, h], clever, cumulative),
+                omitted_curve_scaled=filed_omitted(omitted[j, h], clever, cumulative, data.weights),
             )
     return out
 

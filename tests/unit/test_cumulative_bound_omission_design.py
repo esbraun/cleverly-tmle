@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.optimize import minimize_scalar
+from scipy.stats import binom, norm
 
 from cleverly.longitudinal import sequential as sequential_module
 from tests.studies import _cumulative_bound_omission_law as law
@@ -171,12 +172,13 @@ def test_the_zero_cell_turns_red_when_a_zero_is_left_out(monkeypatch: pytest.Mon
         ]
 
     assert withheld() == [1] * 6
-    shipped = sequential_module._excess_term
+    shipped = sequential_module.omitted_curve
 
-    def finite(term: Any, bounded: Any, unbounded: Any) -> Any:
-        return shipped(term, bounded, np.where(unbounded == 0.0, bounded, unbounded))
+    def finite(steps: Any, raw: Any, bounded: Any, factor: Any) -> Any:
+        curve = shipped(steps, np.where(raw == 0.0, bounded, raw), bounded, factor)
+        return np.zeros(len(raw)) if curve is None else curve
 
-    monkeypatch.setattr(sequential_module, "_excess_term", finite)
+    monkeypatch.setattr(sequential_module, "omitted_curve", finite)
     assert sum(withheld()) <= 3
 
 
@@ -192,3 +194,42 @@ def test_the_pilot_never_declares_a_cell_whose_gate_reads_a_wrong_share() -> Non
     ):
         rows = _rows(cell, **{**GOOD[cell], **change})
         assert pilot.decisions(rows)["decision"].tolist() == [want], (cell, change)
+
+
+def _covers(draws: int, coverage: float) -> float:
+    """The probability that the lower limit of a coverage reaches the floor."""
+    low, high = 0, draws
+    while low < high:
+        middle = (low + high) // 2
+        passed = study.exact_interval(middle, draws)[0] >= study.COVERAGE_FLOOR
+        low, high = (low, middle) if passed else (middle + 1, high)
+    return float(binom.sf(low - 1, draws, coverage))
+
+
+def _loses_little(draws: int, loss: float, discordant: float) -> float:
+    """The probability that the paired limit stays above the line, from 2,000 simulated studies."""
+    rng = np.random.default_rng(340)
+    gained, lost = (discordant - loss) / 2.0, (discordant + loss) / 2.0
+    counts = rng.multinomial(draws, [gained, lost, 1.0 - discordant], size=2_000)
+    # The score decreases in the difference, so the limit clears the line where it exceeds z.
+    z = float(norm.ppf(0.5 + study.LEVEL / 2.0))
+    passed = [study._score(-study.SHOWN_LOSS, int(g), int(n), draws) >= z for g, n, _ in counts]
+    return float(np.mean(passed))
+
+
+def test_the_study_passes_with_probability_at_least_nine_tenths_when_its_claim_holds() -> None:
+    """Every coverage gate at once, with each reference at the floor that the pilot asks for.
+
+    The shares and the controls sit far from their lines and take no probability.  In the edge
+    cells .41 and .54 of the draws are shown, the shown intervals cover .94, and they lose .005
+    to the open fit with .013 discordant pairs, as 1,128 shown probe draws did.
+    """
+    shown = {"k1": 0.91, "k2": 1.0, "k3": 0.95, "e1": 0.41, "e2": 0.54}
+    probability = 1.0
+    for cell in study.CELLS.values():
+        if cell.role in ("clipped", "kept", "edge"):
+            probability *= _covers(cell.replicates, pilot.REFERENCE_FLOOR)
+        if cell.role in ("kept", "edge"):
+            draws = round(shown[cell.name] * cell.replicates)
+            probability *= _covers(draws, 0.94) * _loses_little(draws, 0.005, 0.013)
+    assert probability >= 0.90

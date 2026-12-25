@@ -31,6 +31,11 @@ in :func:`joint_coverage_rows`.  It is not a lost replicate,
 and it adds no column; :func:`scale_coverage_rows` reports the refusals in a diagnostic cell,
 and :func:`joint_coverage_rows` records them the same way for a fit on the default band.
 
+The package leaves an estimate out of its band when the cumulative bound leaves too much out of
+the estimate (status :data:`TRUNCATED`).  The rows then read the band over the whole declared
+family from the same plug-in curves (:func:`plugin_family`), so a cell keeps one family over all
+its draws, as its rows of a single estimate keep ``plugin_interval``.
+
 While :data:`BAND_OBSERVER` holds a list, :func:`joint_coverage_rows` appends one record per
 band it reads (its label, whether the band was refused, the number of estimates outside their
 range, the smallest Kish count of the banded influence curves and the band's options).  The
@@ -39,9 +44,10 @@ targeted band rerun's smoke reads it; it never changes a row.
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -57,6 +63,8 @@ from tests.studies.evidence.properties import PropertyCell
 #: The cell suffixes of a joint pair, and the role each answers to.
 BAND = "simultaneous_band"
 CONTROL = "pointwise_joint_control"
+#: The status of an estimate that the cumulative bound leaves too much out of.
+TRUNCATED = "truncated_cumulative_plugin"
 FAMILY = "simultaneous_coverage"
 #: The suffix of a band cell's identity-scale control, and the role its own rule reads
 #: (:func:`~tests.studies.evidence.property_verdicts.simultaneous_coverage_verdicts`).
@@ -418,6 +426,45 @@ def _observe(
     )
 
 
+def plugin_family(result: Any, names: Sequence[str]) -> Any:
+    """``result`` with the estimates that its cumulative bound withholds back in its band.
+
+    Parameters
+    ----------
+    result : object
+        A fit result.
+    names : sequence of str
+        The declared family.
+
+    Returns
+    -------
+    object
+        ``result`` itself when no estimate of ``names`` has the status :data:`TRUNCATED`.  Else a
+        copy whose estimates carry the plug-in status in its place, in every draw of the split,
+        and whose band the fit's own estimator builds over them.
+    """
+    if not any(getattr(result[name], "inference", None) == TRUNCATED for name in names):
+        return result
+
+    def shown(estimates: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            name: replace(value, inference="influence_curve")
+            if value.inference == TRUNCATED
+            else value
+            for name, value in estimates.items()
+        }
+
+    estimates = shown(result.estimates)
+    repeats = tuple(replace(draw, estimates=shown(draw.estimates)) for draw in result.repeats)
+    # The estimator that a result keeps for its refits builds no band.
+    estimator = copy.copy(result.estimator)
+    estimator.simultaneous = True
+    bands = estimator._bands(
+        estimates, result.data, "influence_curve", repeats, result.config.multiplier_seed
+    )
+    return replace(result, estimates=estimates, repeats=repeats, simultaneous=bands)
+
+
 def joint_coverage_rows(
     result: Any,
     truth: Mapping[str, float],
@@ -472,6 +519,7 @@ def joint_coverage_rows(
     :func:`refused_critical_value` as its critical value.  The skipped band is a miss, not a
     lost replicate, as the band-t-reference study counts it.
     """
+    result = plugin_family(result, names)
     estimates = {name: result[name] for name in names}
     bands = result.simultaneous
     refused = refused_scale(result, estimates)

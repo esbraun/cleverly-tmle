@@ -2116,7 +2116,7 @@ def fit_mechanism(
         censoring_factor_observed.append(censoring_observed[-1])
         censoring[-1] = {label: censoring[-1][label] * by_plan[label] for label in censoring[-1]}
         censoring_observed[-1] = censoring_observed[-1] * observed
-    mechanism = Mechanism(
+    return Mechanism(
         tuple(treatment),
         tuple(censoring),
         tuple(treatment_observed),
@@ -2141,7 +2141,6 @@ def fit_mechanism(
         shifted_ratios={} if shifted is None else shifted,
         tilt_effective_n=tilt_effective_n,
     )
-    return mechanism
 
 
 def plan_mechanism(
@@ -5303,10 +5302,12 @@ def omitted_curve(
     -------
     FloatArray or None
         The ``(n,)`` curve, ``None`` when no scored row is clipped.  It is infinite on a row
-        whose raw probability is 0.  A learner that never saw the arm in a cell of its training
-        rows predicts 0 there, and the raw weight of a held-out row that took it does not exist.
+        of nonzero factor whose raw probability is 0, whatever its residual.  A learner that
+        never saw the arm in a cell of its training rows predicts 0 there, and the raw weight
+        of a held-out row that took it does not exist.
     """
     total: FloatArray | None = None
+    unknown = np.zeros(unbounded.shape[0], dtype=bool)
     for step in steps:
         column = step.time - 1
         # Two comparisons, so that the missing mechanism of a direct Riesz fit is not clipped.
@@ -5315,16 +5316,13 @@ def omitted_curve(
         if not clipped.any():
             continue
         total = np.zeros(clipped.size) if total is None else total
-        term = (factor * step.clever * (step.pseudo_outcome - step.targeted))[clipped]
-        total[clipped] += _excess_term(term, limited[clipped], raw[clipped])
-    return total
-
-
-def _excess_term(term: FloatArray, bounded: FloatArray, unbounded: FloatArray) -> FloatArray:
-    """``term * (bounded / unbounded - 1)``, and 0 where ``term`` is 0."""
-    with np.errstate(divide="ignore"):
-        ratio = np.asarray(bounded, dtype=float) / np.asarray(unbounded, dtype=float)
-    return np.where(term != 0.0, np.where(term != 0.0, term, 1.0) * (ratio - 1.0), 0.0)
+        weight = factor * step.clever
+        unknown |= clipped & (raw <= 0.0) & (weight != 0.0)
+        rows = clipped & (raw > 0.0)
+        term = weight[rows] * (step.pseudo_outcome - step.targeted)[rows]
+        total[rows] += term * (limited[rows] / raw[rows] - 1.0)
+    # Set once and last, because the terms of two visits could be infinite with opposite signs.
+    return None if total is None else np.where(unknown, np.inf, total)
 
 
 def _finish_regimen_fit(

@@ -26,8 +26,23 @@ from tests.studies.evidence import property_failures, property_verdicts, replica
 from tests.studies.evidence.manifest import write_rows
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import stream_seed
+from tests.studies.evidence.simultaneous import plugin_family
 
 pytestmark = pytest.mark.xdist_group("longitudinal_repeated_crossfit_study")
+
+
+def test_the_band_cell_keeps_its_family_where_the_bound_withholds_an_estimate() -> None:
+    """Draw 2 of ``band_s``: the shipped band leaves two estimates out, and the cell does not."""
+    n = properties.FIT_SETS["band_s"][2]
+    seed = stream_seed(properties.STUDY, "property_sample", "band_s", 2)
+    result = study.fit_scenario("law_s", study.sample("s", n, seed), simultaneous=True)
+    withheld = {name for name in study.S_NAMES if not result[name].supplies_inference}
+    assert withheld and set(result.simultaneous.bands) == set(study.S_NAMES) - withheld
+    whole = plugin_family(result, study.S_NAMES).simultaneous
+    assert set(whole.bands) == set(study.S_NAMES)
+    # More members ask for a larger critical value.
+    assert whole.critical_value > result.simultaneous.critical_value
+    assert len(properties._band_rows("band_s", "law_s", result, 2, n, 1)) == 2
 
 
 def test_the_primary_driver_returns_the_replication_contract() -> None:

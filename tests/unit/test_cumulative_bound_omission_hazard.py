@@ -19,11 +19,13 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
 
+from cleverly.inference.influence import omitted_ratio
 from cleverly.interventions import ModifiedPolicy
 from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalData, Separable
 from cleverly.longitudinal import hazard as hazard_module
 from cleverly.longitudinal import hazard_backward as backward_module
 from cleverly.longitudinal import separable as separable_module
+from cleverly.msm import MSM
 from tests.discrete_law_hazard_time_varying import CellMeans as HeldCellMeans
 from tests.discrete_law_hazard_time_varying import CellProbabilities as HeldCellProbabilities
 from tests.discrete_law_hazard_time_varying import HeldLaw
@@ -75,6 +77,7 @@ CELLS = {
     "pseudo_learner": HeldCellMeans(),
 }
 ARMS = {"a0": 0, "a1": 1}
+MODEL = MSM(_design, terms=("(intercept)", "a1", "horizon"), design_kind="known")
 UP = {"a0": 0, "up": DynamicRegimen("up", (ModifiedPolicy("up", apply=_up, policy_kind="known"),))}
 SEPARABLE = {**ARMS, "sep": Separable(arms={"death": 0, "relapse": 1}, first="death")}
 PATHS = {
@@ -89,6 +92,7 @@ ROUTES: dict[str, tuple[Callable[[], Any], Any, dict[str, Any], float]] = {
     "paths": (_panel, PATHS, {**GLM, "targeting": "one_step"}, 0.15),
     "policy": (_point, UP, {**GLM, "targeting": "one_step"}, 0.35),
     "trimmed": (_point, ARMS, {**GLM, "targeting": "one_step", "ratio_trim": 0.95}, 0.35),
+    "working_model": (_point, ARMS, {**GLM, "targeting": "one_step", "msm": MODEL}, 0.35),
     "separable": (lambda: _point(2), SEPARABLE, {**GLM, "targeting": "one_step"}, 0.35),
     "backward": (_held, ARMS, {**CELLS, "targeting": "one_step"}, 0.3),
     "backward_two_causes": (lambda: _held(2), ARMS, {**CELLS, "targeting": "one_step"}, 0.3),
@@ -245,8 +249,8 @@ def test_the_witness_catches_one_state_for_every_horizon(monkeypatch: pytest.Mon
 # ------------------------------------------------------------------ probabilities read as 0
 
 
-def _lone_follower() -> Any:
-    """A three-fold fit in which one row of the cell ``W = 1`` follows ``a1``.
+def _lone_follower(weight: float = 1.0, **settings: Any) -> Any:
+    """A three-fold fit in which one row of the cell ``W = 1`` follows ``a1``, with ``weight``.
 
     Its own training folds hold no other, so its probability is estimated as exactly 0.
     """
@@ -259,6 +263,7 @@ def _lone_follower() -> Any:
     event = rng.binomial(1, 0.2, (n, 2)).astype(float)
     event[:, 1] = np.maximum(event[:, 0], event[:, 1])
     frame = pd.DataFrame({"W": w, "A": arm, "Y1": event[:, 0], "Y2": event[:, 1]})
+    frame["weight"] = np.where(np.arange(n) == n // 3, weight, 1.0)
     estimator = LTMLE(
         ARMS,
         survival_model="hazard",
@@ -268,12 +273,10 @@ def _lone_follower() -> Any:
         simultaneous=False,
         outcome_learner=HeldCellMeans(),
         treatment_learner=HeldCellProbabilities(),
+        **settings,
     )
-    return _quiet(
-        lambda: estimator.fit(
-            frame, outcome=["Y1", "Y2"], treatment="A", baseline=["W"], time_varying=[[], []]
-        )
-    )
+    columns = {"outcome": ["Y1", "Y2"], "treatment": "A", "baseline": ["W"], "weights": "weight"}
+    return _quiet(lambda: estimator.fit(frame, time_varying=[[], []], **columns))
 
 
 def _check_lone_follower(result: Any) -> None:
@@ -292,12 +295,63 @@ def test_a_probability_of_zero_withholds_the_risks_that_read_it() -> None:
     _check_lone_follower(_lone_follower())
 
 
+def test_a_probability_of_zero_withholds_the_risks_of_a_trimmed_fit() -> None:
+    result = _lone_follower(ratio_trim=0.999)
+    assert {result.estimates[f"risk_regimen[a1 @ t={t}]"].bound_ratio for t in (1, 2)} == {0.0}
+
+
+def test_a_zero_of_a_row_of_weight_zero_is_not_read() -> None:
+    result = _lone_follower(weight=0.0)
+    assert all(estimate.bound_ratio == 1.0 for estimate in result.estimates.values())
+
+
+def test_a_retention_of_zero_withholds_the_risks_that_read_it() -> None:
+    """One treated row of the cell ``W = 1`` stays under observation at the second node."""
+    rng = np.random.default_rng(7)
+    n = 900
+    w = np.repeat([0.0, 1.0, 2.0], n // 3)
+    arm = rng.binomial(1, 0.5, n)
+    treated = np.flatnonzero((w == 1.0) & (arm == 1))
+    c2 = np.ones(n)
+    c2[treated[1:]] = 0.0
+    y1 = np.where(np.isin(np.arange(n), treated), 0.0, rng.binomial(1, 0.2, n))
+    y2 = np.where(c2 == 0.0, np.nan, np.maximum(y1, rng.binomial(1, 0.2, n)))
+    c2 = np.where(y1 == 1.0, np.nan, c2)
+    frame = pd.DataFrame({"W": w, "A": arm, "C1": 1.0, "Y1": y1, "C2": c2, "Y2": y2})
+    estimator = LTMLE(
+        ARMS,
+        survival_model="hazard",
+        n_folds=3,
+        g_bounds=(0.1, 1.0),
+        random_state=0,
+        simultaneous=False,
+        outcome_learner=HeldCellMeans(),
+        treatment_learner=HeldCellProbabilities(),
+        censoring_learner=HeldCellMeans(),
+    )
+    columns = {"outcome": ["Y1", "Y2"], "treatment": "A", "censoring": ["C1", "C2"]}
+    result = _quiet(lambda: estimator.fit(frame, baseline=["W"], time_varying=[[], []], **columns))
+    ratios = {name: estimate.bound_ratio for name, estimate in result.estimates.items()}
+    assert ratios["risk_regimen[a1 @ t=2]"] == 0.0
+    assert ratios["risk_regimen[a1 @ t=1]"] == ratios["risk_regimen[a0 @ t=2]"] == 1.0
+
+
+def test_a_restricted_mean_reads_the_sum_of_the_omitted_curves() -> None:
+    result, _ = _fit("held_one_step", ROUTES["held_one_step"][3])
+    risks = [result.estimates[f"risk_regimen[a1 @ t={t}]"].omitted_curve for t in (1, 2)]
+    derived = result.rmst("a1", 3)
+    omitted = -sum(0.0 if curve is None else curve for curve in risks)
+    np.testing.assert_allclose(derived.omitted_curve, omitted, atol=1e-9)
+    ratio = omitted_ratio(derived.influence_curve, derived.omitted_curve, None)
+    assert derived.bound_ratio == pytest.approx(ratio) and ratio < 1.0
+
+
 def test_the_zero_witness_catches_a_row_that_is_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
     shipped = hazard_module.filed_omitted
 
-    def finite(curve: Any, clever: Any, observed: Any) -> Any:
+    def finite(curve: Any, clever: Any, observed: Any, weights: Any) -> Any:
         raw, bounded = observed
-        return shipped(curve, clever, (np.where(raw == 0.0, bounded, raw), bounded))
+        return shipped(curve, clever, (np.where(raw == 0.0, bounded, raw), bounded), weights)
 
     monkeypatch.setattr(hazard_module, "filed_omitted", finite)
     with pytest.raises(AssertionError):

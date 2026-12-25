@@ -1569,7 +1569,7 @@ def target_separable(
             # reads each level's static arm instead: ``(a,)`` or ``(a_D, a_Y)``.
             at_risk_levels=tuple(dict.fromkeys(target.levels)),
             omitted_curve_scaled=filed_omitted(
-                None if omitted is None else omitted[m], clever, observed_cumulative
+                None if omitted is None else omitted[m], clever, observed_cumulative, weights
             ),
         )
     return out

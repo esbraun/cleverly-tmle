@@ -192,10 +192,11 @@ followers leaves almost nothing out.
 A learner that saw no unit take an arm in some cell of its training rows can predict exactly 0
 there, and a held-out unit of the cell can still take the arm. Its unclipped weight does not exist,
 so nothing measures what the bound left out, and $R$ is 0 for each estimate that reads the unit.
-Cell means, trees and nearest neighbours predict 0 in this way. A logistic regression predicts a
-tiny number in its place, which also gives an $R$ near 0. A lower bound does not help here. Fewer
-strata, larger leaves or a smoother learner for the treatment and the censoring do. The rule is
-strict: in registered studies most intervals that it withholds for a 0 would have covered.
+Cell means, trees and nearest neighbours predict 0 in this way. An unpenalized logistic regression
+with a term for each cell predicts a tiny number in its place, which also gives an $R$ near 0. A
+lower bound does not help here. Fewer strata, larger leaves or a smoother learner for the treatment
+and the censoring do. The rule is strict: in registered studies most intervals that it withholds for
+a 0 would have covered.
 
 The ratio has three limits. It reads followers, so a clipped cell that holds almost none is
 invisible to it, and the unclipped fit misses there as well. It needs a consistent mechanism. With

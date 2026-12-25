@@ -142,9 +142,9 @@ CELLS: Final[Mapping[str, Cell]] = {
             old_line=True,
         ),
         _thin("c6", 0.05, 0.1, **{**_THIN_CLIPPED, "law": "hazard"}),
-        _thin("k1", 0.2, 0.7, role="kept", n=12_000, bound=0.37, old_line=True),
-        _grid("k2", role="kept", bound=0.08, estimate="contrast"),
-        _thin("k3", 0.2, 0.7, role="kept", n=12_000, bound=0.37, law="hazard"),
+        _thin("k1", 0.2, 0.7, role="kept", replicates=9_000, n=12_000, bound=0.37, old_line=True),
+        _grid("k2", role="kept", replicates=9_000, bound=0.08, estimate="contrast"),
+        _thin("k3", 0.2, 0.7, role="kept", replicates=9_000, n=12_000, bound=0.37, law="hazard"),
         _grid("e1", role="edge", bound=0.12, estimate="never", replicates=15_000),
         _square(
             "e2",

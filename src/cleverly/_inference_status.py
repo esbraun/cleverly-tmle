@@ -1433,7 +1433,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "level it reads (bound_ratio below 0.95), or admits weights so large that a few "
                 "rows carry the influence curve, and no result gives an interval for that fit. "
                 "Lower a bound that clips, or add data. A bound_ratio of 0 means that a learner "
-                "gave a probability of 0 to what some unit did: use a smoother learner."
+                "gave a probability of 0 to what some unit did. A lower bound does not help "
+                "there: use a smoother learner, larger leaves or fewer strata."
             ),
             reason=(
                 "An LTMLE or SDR estimate reports no confidence interval, no p-value and no "
@@ -1466,8 +1467,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             diagnostic_noun="plug-in interval",
             reopened_by="F33",
             alternative=(
-                "When the bound clips, lower it (g_bounds='auto' or a smaller lower limit); "
-                "when a few rows dominate, add data. The opt-in full-refit bootstrap "
+                "When the bound clips, lower it (g_bounds='auto' or a smaller lower limit), "
+                "unless bound_ratio is 0, where only another learner helps; when a few "
+                "rows dominate, add data. The opt-in full-refit bootstrap "
                 "(n_bootstrap=) is a sensitivity check, not an interval."
             ),
         ),

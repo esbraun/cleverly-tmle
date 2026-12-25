@@ -3264,7 +3264,10 @@ def excess_share(unbounded: FloatArray, bounded: FloatArray) -> FloatArray:
 
 
 def filed_omitted(
-    curve: FloatArray | None, clever: FloatArray, observed: ObservedCumulative
+    curve: FloatArray | None,
+    clever: FloatArray,
+    observed: ObservedCumulative,
+    weights: FloatArray,
 ) -> FloatArray | None:
     """A cell's omitted curve as its :class:`RegimenFit` files it.
 
@@ -3276,12 +3279,14 @@ def filed_omitted(
         ``(n, t)`` the cell's clever weight at each node up to its horizon.
     observed : tuple of FloatArray
         The raw and bounded cumulative mechanism the cell reads.
+    weights : FloatArray
+        ``(n,)`` the observation weights.
 
     Returns
     -------
     FloatArray or None
-        ``None`` when no scored row is clipped, else the curve, infinite on a scored row whose
-        raw probability is 0, because its raw weight does not exist.
+        ``None`` when no scored row is clipped, else the curve, infinite on a scored row of
+        nonzero weight whose raw probability is 0, because its raw weight does not exist.
     """
     unbounded, bounded = (array[:, : clever.shape[1]] for array in observed)
     clipped = (clever != 0.0) & (unbounded != bounded)
@@ -3292,7 +3297,7 @@ def filed_omitted(
         # The walk computes no curve when every row that the bound moves reads a 0.
         assert not (clipped & ~zero).any()
         curve = np.zeros(clever.shape[0])
-    return np.where(zero.any(axis=1), np.inf, curve)
+    return np.where(zero.any(axis=1) & (weights != 0.0), np.inf, curve)
 
 
 def omitted_curves(
@@ -5182,7 +5187,10 @@ def _cell_fits(
                     node_ratio=node_ratio,
                     at_risk_support=support,
                     omitted_curve_scaled=filed_omitted(
-                        None if report.omitted is None else report.omitted[r, j, h], clever, own
+                        None if report.omitted is None else report.omitted[r, j, h],
+                        clever,
+                        own,
+                        data.weights,
                     ),
                 )
     return out

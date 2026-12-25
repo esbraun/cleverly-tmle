@@ -399,6 +399,15 @@ def test_the_check_reads_a_curve_whose_interval_the_bound_ratio_withholds(
     assert check.tested
 
 
+def test_the_check_returns_what_it_returns_without_the_ratio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shipped, _ = _clipped_check(monkeypatch)
+    monkeypatch.setattr(longitudinal_estimator, "omitted_ratio", lambda *_: 1.0)
+    without, _ = _clipped_check(monkeypatch)
+    assert shipped.pvalue == without.pvalue and shipped.statistic == without.statistic
+
+
 def test_a_second_status_still_stops_the_check_when_the_ratio_is_low(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

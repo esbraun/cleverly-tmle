@@ -14,6 +14,7 @@ from __future__ import annotations
 import ast
 import warnings
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -26,8 +27,16 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import load
 from cleverly.inference import results as results_module
-from cleverly.inference.influence import BOUND_RATIO_CUT, influence_variance, omitted_ratio
+from cleverly.inference.delta import Transform
+from cleverly.inference.influence import (
+    BOUND_RATIO_CUT,
+    influence_variance,
+    make_estimate,
+    omitted_ratio,
+)
+from cleverly.inference.results import transform_estimate
 from cleverly.interventions import Stochastic
+from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import sequential as sequential_module
@@ -366,7 +375,10 @@ def _zero_fit(method: type = LTMLE, folds: int = 3) -> Any:
         "time_varying": [[], []],
         "censoring": ["C1", "C2"],
     }
-    return _quiet(lambda: estimator.fit(_zero_frame(), weights="weight", **columns))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        warnings.simplefilter("error", RuntimeWarning)
+        return estimator.fit(_zero_frame(), weights="weight", **columns)
 
 
 def _check_zero(result: Any) -> None:
@@ -379,8 +391,10 @@ def _check_zero(result: Any) -> None:
     ]
     # Rows of the thin and the small strata at visit 1, and one more of stratum 2 at visit 2.
     assert read[0].sum() >= 10 and read[1].sum() == read[0].sum() + 1
-    infinite = np.isinf(fits["always"].omitted_curve_scaled)
-    assert infinite.any() and not infinite[~(read[0] | read[1])].any()
+    curve = fits["always"].omitted_curve_scaled
+    # Every such row is infinite, also one that reads a 0 at both visits, and none is ``nan``.
+    np.testing.assert_array_equal(np.isposinf(curve), read[0] | read[1])
+    assert np.isfinite(curve[~(read[0] | read[1])]).all()
     assert result[ALWAYS].bound_ratio == 0.0 and result[ALWAYS].inference == TRUNCATED
     # The rows that read a 0 for the other arm take nothing from ``never``.
     assert fits["never"].omitted_curve_scaled is None
@@ -394,14 +408,29 @@ def test_a_probability_of_zero_withholds_the_interval_that_reads_it(method: type
 
 
 def test_the_zero_witness_catches_a_row_that_is_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    shipped = sequential_module._excess_term
+    shipped = sequential_module.omitted_curve
 
-    def finite(term: Any, bounded: Any, unbounded: Any) -> Any:
-        return shipped(term, bounded, np.where(unbounded == 0.0, bounded, unbounded))
+    def finite(steps: Any, raw: Any, bounded: Any, factor: Any) -> Any:
+        return shipped(steps, np.where(raw == 0.0, bounded, raw), bounded, factor)
 
-    monkeypatch.setattr(sequential_module, "_excess_term", finite)
+    monkeypatch.setattr(sequential_module, "omitted_curve", finite)
     with pytest.raises(AssertionError):
         _check_zero(_zero_fit())
+
+
+def test_a_zero_counts_by_what_divides_by_it_and_not_by_the_residual() -> None:
+    """A row of weight 0 enters no estimate. A row whose residual is 0 does, and its 1 / 0 too."""
+    fit = next(fit for fit in _two(n_folds=1).fits.values() if fit.regimen.label == "always")
+    row = int(np.flatnonzero(fit.steps[0].trained_on)[0])
+    raw, bounded = np.array(fit.cumulative_unbounded), np.array(fit.cumulative)
+    raw[row, 0], bounded[row, 0] = 0.0, 0.05
+    first = fit.steps[0]
+    exact = np.where(np.arange(len(raw)) == row, first.targeted, first.pseudo_outcome)
+    for steps in (fit.steps, (replace(first, pseudo_outcome=exact), *fit.steps[1:])):
+        factor = np.ones(len(raw))
+        assert np.isposinf(sequential_module.omitted_curve(steps, raw, bounded, factor)[row])
+        factor[row] = 0.0
+        assert np.isfinite(sequential_module.omitted_curve(steps, raw, bounded, factor)[row])
 
 
 def test_a_fit_in_sample_reads_no_zero() -> None:
@@ -451,6 +480,12 @@ def test_a_repeated_fit_reports_its_smallest_ratio() -> None:
     assert sum(ratio < BOUND_RATIO_CUT for ratio in ratios) == 1
     assert result[ALWAYS].bound_ratio == min(ratios)
     assert result[ALWAYS].inference == TRUNCATED
+
+
+def test_a_working_model_files_its_cells_and_gives_no_coefficient_a_ratio() -> None:
+    result = _two(n_folds=1, msm=MODEL)
+    assert any(fit.omitted_curve_scaled is not None for fit in result.fits.values())
+    assert {estimate.bound_ratio for estimate in result.estimates.values()} == {None}
 
 
 def test_a_replay_keeps_the_status_and_a_lower_bound_gives_the_interval_back() -> None:
@@ -527,6 +562,44 @@ def test_the_derived_witness_catches_a_contrast_that_drops_its_curve(
     monkeypatch.setattr(results_module, "omitted_ratio", lambda *_: 1.0)
     with pytest.raises(AssertionError):
         _check_derived(_shared())
+
+
+def test_a_change_of_scale_scales_the_curve_and_keeps_the_ratio() -> None:
+    fitted = _shared()["ate_regimen[always vs never]"]
+    tripled = Transform("triple", lambda x: 3.0 * x, lambda x: x / 3.0, lambda x: 3.0)
+    scaled = transform_estimate(fitted, tripled)
+    assert scaled.bound_ratio == fitted.bound_ratio
+    np.testing.assert_allclose(scaled.omitted_curve, 3.0 * fitted.omitted_curve)
+
+
+def test_a_contrast_of_estimates_without_a_ratio_gets_none() -> None:
+    curves = np.random.default_rng(3).normal(size=(2, 200))
+    pair = [
+        make_estimate(f"ey{i}", 0.5, curve, n=200, rule_widened=False)
+        for i, curve in enumerate(curves)
+    ]
+    named = {estimate.name: estimate for estimate in pair}
+    derived = results_module.smooth_contrast(named, lambda x: x[0] - x[1], list(named), n=200)
+    assert derived.bound_ratio is None and derived.omitted_curve is None
+
+
+def test_a_cluster_jackknife_keeps_the_status() -> None:
+    frame = _law(1_500, share=0.3, treated=(0.1, 0.5), seed=2)
+    frame["id"] = np.arange(len(frame)) % 30
+    result = _quiet(
+        lambda: LTMLE(
+            {"always": 1, "never": 0},
+            g_bounds=(0.25, 1.0),
+            n_folds=1,
+            simultaneous=False,
+            random_state=0,
+            cluster_variance="jackknife",
+            outcome_learner=GLM(),
+            treatment_learner=GLM(),
+        ).fit(frame, outcome="Y", treatment=["A1"], baseline=["W"], id="id")
+    )
+    assert result[ALWAYS].bound_ratio < BOUND_RATIO_CUT and result[ALWAYS].inference == TRUNCATED
+    assert result[NEVER].bound_ratio == 1.0 and result[NEVER].inference != TRUNCATED
 
 
 # ------------------------------------------------------------------------- what a user reads
