@@ -22,11 +22,33 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm
+from sklearn.base import BaseEstimator
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.dummy import DummyClassifier, DummyRegressor
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
+from sklearn.ensemble import (
+    BaggingClassifier,
+    GradientBoostingClassifier,
+    RandomForestClassifier,
+    VotingClassifier,
+)
+from sklearn.linear_model import (
+    LinearRegression,
+    LogisticRegression,
+    RANSACRegressor,
+    Ridge,
+    SGDClassifier,
+)
+from sklearn.model_selection import GridSearchCV
+from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import PolynomialFeatures, SplineTransformer, StandardScaler
+from sklearn.preprocessing import (
+    MinMaxScaler,
+    PolynomialFeatures,
+    SplineTransformer,
+    StandardScaler,
+)
+from sklearn.svm import LinearSVC
 from sklearn.tree import DecisionTreeRegressor
 
 from cleverly import _design_width, _support, _support_rows
@@ -38,6 +60,7 @@ from cleverly._design_width import (
     design_columns,
     design_width,
     design_width_reason,
+    fitted_columns,
 )
 from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import classify, support_for
@@ -1269,3 +1292,136 @@ def test_the_audited_draws_name_their_width(cell: str) -> None:
         assert support.label == "experimental"
         assert f"fits {p + 1} columns to {n:,} effective rows" in support.reason
         assert NARROW in support.reason
+
+
+# ------------------------------------------------------------ the columns of a cross-fitted fit
+
+
+def _products(learner: Any) -> Any:
+    return make_pipeline(PolynomialFeatures(2, include_bias=False), learner)
+
+
+def _hidden(learner: Any) -> Any:
+    """``learner`` behind a step whose columns the count does not read."""
+    basis = ColumnTransformer([("products", PolynomialFeatures(2), slice(0, 4))])
+    return make_pipeline(basis, learner)
+
+
+class SubclassedLogistic(LogisticRegression):
+    """A linear model whose class the count does not know."""
+
+
+class HoldsAModel(BaseEstimator):
+    """A class of the user's own around a model with products."""
+
+    def __init__(self) -> None:
+        self.model = _products(LogisticRegression())
+
+
+def _search(learner: Any) -> Any:
+    return GridSearchCV(learner, {})
+
+
+@pytest.mark.parametrize(
+    ("outcome", "treatment", "count"),
+    [
+        (LogisticRegression(), LogisticRegression(), 4.0),
+        # Four covariates have ten squares and products, and four products with the treatment.
+        (_products(LogisticRegression()), LogisticRegression(), 4.0 + 10.0 + 4.0),
+        (LogisticRegression(), _products(LogisticRegression()), 14.0),
+        (RandomForestClassifier(), LogisticRegression(), 4.0),
+        (RandomForestClassifier(), RandomForestClassifier(), None),
+        (None, None, None),
+        (
+            RandomForestClassifier(),
+            SuperLearner([RandomForestClassifier(), GLM(interactions=2)]),
+            10.0,
+        ),
+        (LogisticRegression(), DeclaredLogistic(), 10.0),
+        (LogisticRegression(), BrokenDeclaration(), float("inf")),
+        # A declared family without a declared width gives a lower bound and not a count.
+        (LogisticRegression(), UndeclaredLogistic(), float("inf")),
+        # A step that rescales its columns one by one does not hide the products after it.
+        (LogisticRegression(), make_pipeline(MinMaxScaler(), LogisticRegression()), 4.0),
+        (
+            LogisticRegression(),
+            make_pipeline(MinMaxScaler(), PolynomialFeatures(2), LogisticRegression()),
+            14.0,
+        ),
+        # Six products of the covariates and four with the treatment, and no treatment column.
+        (
+            make_pipeline(PolynomialFeatures((2, 2), interaction_only=True), LogisticRegression()),
+            LogisticRegression(),
+            10.0,
+        ),
+        (LogisticRegression(), _hidden(LogisticRegression()), float("inf")),
+        (LogisticRegression(), _hidden(SGDClassifier()), float("inf")),
+        (LogisticRegression(), _hidden(RandomForestClassifier()), 4.0),
+        (LogisticRegression(), _search(_products(LogisticRegression())), float("inf")),
+        (LogisticRegression(), _search(LogisticRegression()), 4.0),
+        (LogisticRegression(), SGDClassifier(), 4.0),
+        (
+            LogisticRegression(),
+            SuperLearner([RandomForestClassifier(), _hidden(LogisticRegression())]),
+            float("inf"),
+        ),
+        # A Super Learner behind products fits them, and so does a linear model with no count here.
+        (
+            LogisticRegression(),
+            make_pipeline(
+                PolynomialFeatures(2), SuperLearner([RandomForestClassifier(), GLM()], n_folds=2)
+            ),
+            14.0,
+        ),
+        (LogisticRegression(), _products(SGDClassifier()), 14.0),
+        (LogisticRegression(), _products(SuperLearner()), float("inf")),
+        (LogisticRegression(), SuperLearner(), 4.0),
+        (LogisticRegression(), _search(RandomForestClassifier()), 4.0),
+        (LogisticRegression(), _hidden(MLPClassifier()), 4.0),
+        # A search can raise the order of a GLM, and some networks and boosters hold a linear model.
+        (LogisticRegression(), GridSearchCV(GLM(), {"interactions": [2]}), float("inf")),
+        (LogisticRegression(), _products(MLPClassifier(activation="identity")), float("inf")),
+        (LogisticRegression(), _products(MLPClassifier(())), float("inf")),
+        (LogisticRegression(), _products(_search(MLPClassifier())), float("inf")),
+        (
+            LogisticRegression(),
+            _products(GradientBoostingClassifier(init=LogisticRegression())),
+            float("inf"),
+        ),
+        (LogisticRegression(), _products(GradientBoostingClassifier()), 4.0),
+        # Every other class and wrapper is unknown, and never passes for a narrow one.
+        (LogisticRegression(), _products(LinearSVC()), float("inf")),
+        (LogisticRegression(), _products(SubclassedLogistic()), float("inf")),
+        (LogisticRegression(), HoldsAModel(), float("inf")),
+        (LogisticRegression(), CalibratedClassifierCV(), float("inf")),
+        (LogisticRegression(), BaggingClassifier(_products(LogisticRegression())), float("inf")),
+        (LogisticRegression(), VotingClassifier([("a", LogisticRegression())]), float("inf")),
+        (_products(TransformedTargetRegressor()), LogisticRegression(), float("inf")),
+        (_products(RANSACRegressor()), LogisticRegression(), float("inf")),
+    ],
+    ids=str,
+)
+def test_the_columns_that_a_cross_fitted_fit_builds(
+    outcome: Any, treatment: Any, count: float | None
+) -> None:
+    data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
+    estimator = SimpleNamespace(outcome_learner=outcome, treatment_learner=treatment)
+    assert fitted_columns(estimator, data) == count
+
+
+def test_a_regression_per_arm_reads_no_treatment_column() -> None:
+    data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
+    estimator = SimpleNamespace(
+        outcome_learner=_products(LogisticRegression()),
+        treatment_learner=LogisticRegression(),
+        outcome_by_arm=True,
+    )
+    assert fitted_columns(estimator, data) == 14.0
+
+
+def test_a_declared_mechanism_fits_no_columns() -> None:
+    data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
+    estimator = SimpleNamespace(
+        outcome_learner=LogisticRegression(), treatment_learner=_products(LogisticRegression())
+    )
+    assert fitted_columns(estimator, data, known_mechanism=True) == 4.0

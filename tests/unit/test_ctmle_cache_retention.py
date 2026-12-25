@@ -82,16 +82,17 @@ def selectors(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     return held
 
 
-@pytest.mark.parametrize("strategy", ["greedy", "ordered"])
-def test_each_branch_keeps_one_entry_per_path_position(
-    selectors: list[Any], strategy: Strategy
+@pytest.mark.parametrize("patience", [None, 2])
+@pytest.mark.parametrize("strategy", ["greedy", "ordered", "discrete"])
+def test_every_branch_ends_with_at_most_one_entry(
+    selectors: list[Any], strategy: Strategy, patience: int | None
 ) -> None:
-    fit = _fit(_frame(), strategy)
+    fit = _fit(_frame(), strategy, patience=patience)
     selection = fit.extra["ctmle"]
     assert len(selectors) == 1 + selection.folds.n_folds
     for selector in selectors:
-        # The empty set and each accepted set: one entry per position of a full path.
-        assert len(selector._cache) <= len(COVARIATES) + 1
+        # Each accepted set drops the entry of the set it extends (X140 on the analysis sample).
+        assert len(selector._cache) <= 1
 
 
 @pytest.mark.parametrize("strategy", ["greedy", "ordered"])
@@ -130,8 +131,10 @@ def test_scoring_fold_candidates_lazily_changes_no_output(
     frame = _frame()
     lazy = _fit(frame, strategy)
 
+    read = ctmle_module._Selector.iter_path
+
     def eager(self: Any, train: Any, tag: str) -> Any:
-        return iter(self.build_path(train, tag))
+        return iter(list(read(self, train, tag)))
 
     monkeypatch.setattr(ctmle_module._Selector, "iter_path", eager)
     built = _fit(frame, strategy)

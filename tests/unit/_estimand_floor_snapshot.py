@@ -218,9 +218,11 @@ def _ltmle_entries() -> dict[str, Callable[[int], dict[str, str]]]:
         design_kind="known",
     )
 
+    # The studies return the true mechanism through a learner, without truncation. The package reads
+    # that as an estimated mechanism below the measured bound, so these fits take the default bound.
     def one_node(clusters: int) -> dict[str, str]:
         frame = source.draw("unequal_informative", clusters, 11)
-        result = fit_cleverly(frame)
+        result = fit_cleverly(frame, g_bounds="auto")
         return {**_statuses(result), **_derived_regimen(result)}
 
     def one_node_msm(clusters: int) -> dict[str, str]:
@@ -245,7 +247,7 @@ def _ltmle_entries() -> dict[str, Callable[[int], dict[str, str]]]:
                 overrides["censoring_learner"] = None
                 nodes = {k: v for k, v in NODES.items() if k != "censoring"}
                 frame = frame.dropna(subset=["Y"])
-            estimator = xl.subject(clusters, **overrides)
+            estimator = xl.subject(clusters, **{"g_bounds": "auto", **overrides})
             if stochastic:
                 plans = dict(estimator.regimens)
                 plans["mix"] = DynamicRegimen(
