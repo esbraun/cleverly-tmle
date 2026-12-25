@@ -6051,7 +6051,7 @@ def clips_materially(result: LongitudinalResult) -> bool:
     if not any(admits.values()):
         return False
     base = result.config.reference
-    reads = [(fit.regimen.label,) for fit in fits]
+    reads: list[tuple[str, ...]] = [(fit.regimen.label,) for fit in fits]
     reads += [(fit.regimen.label, base) for fit in fits if fit.regimen.label != base]
     return any(
         any(admits[label] for label in labels)
