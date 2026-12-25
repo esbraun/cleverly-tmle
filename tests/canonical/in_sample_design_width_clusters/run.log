@@ -1,0 +1,21 @@
+=== in-sample-design-width-clusters declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/in_sample_design_width_clusters/regenerate.py --output /root/x342-out-in_sample_design_width_clusters --jobs 4
+commit: ecb21b2de3bb65ed1ab2b745eda5f38883e23572; upstream ecb21b2de3bb65ed1ab2b745eda5f38883e23572
+clean tree: True
+cleverly 0.2.12 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-25T17:04:37+00:00
+finished: 2026-12-25T17:39:37+00:00
+wall seconds: 2099.8
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 592eaa22dd3acedb7ce77fb042a63f37c1105ec18e753672dfda8a123d5a28d5
+sha256 performance-tests.csv: 731c1770aebbe6bc34d74f500755a773494c7bb4758e7258cc4862e3bdc4c18b
+sha256 properties.csv: 94ec3b4ebe75e06dc0269ab5fc8055750ab8300d4b85dc34eff3f1a6a9c1ec3c
+sha256 property-replicates.parquet: 9aef3e8262322604c225efa6a330ca955f66028654ed789351e81f3e8fbeb1d3
+sha256 replicates.parquet: 574e75409f39a170c4bed44d4e031ce44b6ec6124d8fc7fc30d3c838df99a465
+sha256 summary.csv: 18f257dbebb74dc06c86a499874be492825db9f8a093d8936d6028c70e83ba64
+

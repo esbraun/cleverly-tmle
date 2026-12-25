@@ -1,0 +1,185 @@
+{
+  "schema_version": 2,
+  "study": "the width of in-sample outcome regressions on few effective clusters",
+  "slug": "in-sample-design-width-clusters",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "ecb21b2de3bb65ed1ab2b745eda5f38883e23572",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 2800,
+    "n": 1000,
+    "seed": 20277941,
+    "resampling_seed": 20277942,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "j50": [
+        "ate",
+        "ey1",
+        "ey0",
+        "rr",
+        "or"
+      ]
+    },
+    "construction": "in-sample point TMLE (cross_fit=False), every other option at its default",
+    "designs": {
+      "j40": {
+        "law": "by_row",
+        "clusters": 40,
+        "cluster_rows": 200,
+        "treatment": [
+          "uniform",
+          0.42,
+          0.58
+        ],
+        "covariates": 2,
+        "mechanism": "logit",
+        "conditioned": true
+      },
+      "j50": {
+        "law": "by_row",
+        "clusters": 50,
+        "cluster_rows": 20,
+        "treatment": [
+          "uniform",
+          0.1,
+          0.9
+        ],
+        "covariates": 2,
+        "mechanism": "logit",
+        "conditioned": true
+      },
+      "j68": {
+        "law": "by_row",
+        "clusters": 68,
+        "cluster_rows": 20,
+        "treatment": [
+          "beta",
+          0.25,
+          0.25
+        ],
+        "covariates": 2,
+        "mechanism": "logit",
+        "conditioned": true
+      },
+      "j80": {
+        "law": "whole",
+        "clusters": 80,
+        "cluster_rows": 20,
+        "treatment": [
+          "fixed",
+          40
+        ],
+        "covariates": 2,
+        "mechanism": "logit",
+        "conditioned": false
+      },
+      "j110": {
+        "law": "whole",
+        "clusters": 110,
+        "cluster_rows": 20,
+        "treatment": [
+          "fixed",
+          41
+        ],
+        "covariates": 2,
+        "mechanism": "logit",
+        "conditioned": false
+      },
+      "j68_wide": {
+        "law": "by_row",
+        "clusters": 68,
+        "cluster_rows": 20,
+        "treatment": [
+          "beta",
+          0.25,
+          0.25
+        ],
+        "covariates": 20,
+        "mechanism": "prior",
+        "conditioned": false
+      }
+    },
+    "outcome_learner": "unpenalized logistic GLM on treatment and every covariate",
+    "treatment_learners": {
+      "logit": "unpenalized logistic GLM on every covariate",
+      "prior": "the observed share"
+    },
+    "conditioning": "a conditioned draw repeats its treatment until the shares differ by the library's test and at least 40 effective clusters remain",
+    "estimands": [
+      "ate",
+      "ey1",
+      "ey0",
+      "rr",
+      "or"
+    ],
+    "cross_fit": false,
+    "simultaneous_intervals": false,
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/canonical_in_sample_design_width_clusters.py": "882075cf69bcfec5f698ce25a230d3f1ba1717135be70b7cb32b3a3c5d0ae3d2",
+    "tests/studies/in_sample_design_width_clusters_properties.py": "ef521c0f97f0262578f2d88c6534236d172d3c9c5f71db58837536bf1c72d02e",
+    "tests/studies/_design_width_clusters_law.py": "ece21311c293d563e05596e3dd950091f970ca99771cb6c6072a3bcb4e645f63",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
+    "src/cleverly/_design_width.py": "d6091e0e6ca3642a6bc74b461fa67dc7eea810d5d41599ee7ef926c12df5c228",
+    "src/cleverly/estimators/_nuisance.py": "d6fc718f10148e51981d0948f92a0838fae79e9a84ab8b16975e25677c920bdc",
+    "src/cleverly/estimators/tmle.py": "445dc9d06987d4bddaaba6c31606540296e40f60a76de5773d51f4dbe6836748",
+    "src/cleverly/fluctuation/iterative.py": "798cdd9eb3c0ae398e5084132631f14e9616d08e1cee180260537ba7db3c71ec",
+    "src/cleverly/inference/cluster.py": "3f2c55dc3c7d24891bac3790bc63e83aef055208212ce46223b9d717768d3e2f",
+    "src/cleverly/inference/influence.py": "5efaabecbb619bd7f8cb153f38a28a71139e8ff41e8b972c33c14a1a890028a6",
+    "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
+    "tests/studies/evidence/property_verdicts.py": "2843fd1f094bd010f89757c4f6e441c5aa0b009ea035aa031296b4bab388e4ee",
+    "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "574e75409f39a170c4bed44d4e031ce44b6ec6124d8fc7fc30d3c838df99a465",
+    "summary.csv": "18f257dbebb74dc06c86a499874be492825db9f8a093d8936d6028c70e83ba64",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "731c1770aebbe6bc34d74f500755a773494c7bb4758e7258cc4862e3bdc4c18b",
+    "property-replicates.parquet": "9aef3e8262322604c225efa6a330ca955f66028654ed789351e81f3e8fbeb1d3",
+    "properties.csv": "94ec3b4ebe75e06dc0269ab5fc8055750ab8300d4b85dc34eff3f1a6a9c1ec3c"
+  }
+}
