@@ -16,7 +16,7 @@ import pytest
 from scipy.optimize import linprog
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly._support import FLOOR_OPENING
+from cleverly._support import FLOOR_OPENING, SEPARATION_OPENING
 from cleverly.data.mediation_data import MediationData
 from cleverly.dose_response import DoseResponse
 from cleverly.estimators import TMLE, MediationTMLE, _mediation_targeting
@@ -104,7 +104,7 @@ def followers_without_events(n: int = 2000) -> pd.DataFrame:
     """No arm is constant, but no follower of the rule ``a = s`` has an event."""
     rng = np.random.default_rng(1)
     s, a = rng.binomial(1, 0.2, n), rng.binomial(1, 0.5, n)
-    y = rng.binomial(1, 0.1, n) * (a != s)
+    y = rng.binomial(1, 0.3, n) * (a != s)
     return pd.DataFrame({"y": y, "a": a, "s": s, "w": rng.normal(size=n)})
 
 
@@ -133,6 +133,75 @@ def test_a_rule_whose_followers_have_no_event_is_withheld(settings: dict[str, An
     # A band over a family that holds the withheld member would be a statement about the rest.
     assert "ey_regime[rule]" in constant_arm_members(result.estimates)
     assert result.simultaneous is None
+
+
+def test_an_arm_that_one_fold_cannot_solve_is_withheld() -> None:
+    # Arm 0 has one event, so three of the four fold-specific steps have no solution for it.
+    # The rows of the fold that has the event fix that fold's coefficient alone.
+    rng = np.random.default_rng(0)
+    a, y = rng.binomial(1, 0.5, 800), rng.binomial(1, 0.3, 800)
+    y[a == 0] = 0
+    y[np.flatnonzero(a == 0)[0]] = 1
+    frame = pd.DataFrame({"y": y, "a": a, "w": rng.normal(size=800)})
+    result = (
+        TMLE(
+            targeting_scheme="fold",
+            n_folds=4,
+            estimands=("ey", "ate"),
+            outcome_learner=LogisticRegression(),
+            treatment_learner=half(),
+            random_state=0,
+        )
+        .fit(frame, outcome="y", treatment="a", covariates=["w"])
+        .single()
+    )
+    fluctuation = result.fluctuations["mean"]
+    assert [record.separation is None for record in fluctuation.folds].count(False) == 3
+    statuses = {name: estimate.inference for name, estimate in result.estimates.items()}
+    assert statuses == {"ey[0]": SEPARATED, "ey[1]": "influence_curve", "ate": SEPARATED}
+
+
+def one_stratum_without_events(n: int = 3000) -> pd.DataFrame:
+    """Arm 0 has events in stratum 0 and none in stratum 1."""
+    rng = np.random.default_rng(0)
+    s, a = rng.binomial(1, 0.3, n), rng.binomial(1, 0.5, n)
+    y = rng.binomial(1, 0.3, n) * ((a == 1) | (s == 0))
+    return pd.DataFrame({"y": y, "a": a, "s": s, "w": rng.normal(size=n)})
+
+
+@pytest.mark.parametrize("settings", [{}, {"cv_evaluation": True}], ids=["pooled", "cv"])
+def test_a_mean_over_a_stratum_without_events_keeps_its_interval_and_reads_experimental(
+    settings: dict[str, Any],
+) -> None:
+    # The step solves one column per arm and stratum.  The column of the whole arm is the sum
+    # of two of them, and the rows of stratum 0 fix it.  Its interval leaves out the variance
+    # of stratum 1, which no label but this one says.
+    def fit(frame: pd.DataFrame) -> Any:
+        estimator = TMLE(
+            estimands=("ey", "ate"),
+            outcome_learner=LogisticRegression(),
+            treatment_learner=half(),
+            random_state=0,
+            **settings,
+        )
+        return estimator.fit(
+            frame, outcome="y", treatment="a", covariates=["w", "s"], strata="s"
+        ).single()
+
+    frame = one_stratum_without_events()
+    result = fit(frame)
+    assert result["ey[0]"].inference == result["ate"].inference == "influence_curve"
+    for name in ("ey[0]", "ey[1]", "ate"):
+        assert result[name].support.label == "experimental"
+        assert result[name].support.reason.count(SEPARATION_OPENING) == 1
+    withheld = {name for name, e in result.estimates.items() if e.inference != "influence_curve"}
+    assert withheld == {"ey[0][s=1]", "ate[s=1]"}
+
+    # The same rows with events in the empty cell have a solution, and the sentence goes.
+    frame.loc[(frame["a"] == 0) & (frame["s"] == 1), "y"] = np.resize([0, 0, 1], 3000)[
+        : int(((frame["a"] == 0) & (frame["s"] == 1)).sum())
+    ]
+    assert SEPARATION_OPENING not in fit(frame)["ey[0]"].support.reason
 
 
 def panel(n: int = 1500) -> pd.DataFrame:

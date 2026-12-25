@@ -976,13 +976,17 @@ separates the outcomes. Without a clip after each step a separated fit would dri
 its score goes to zero, so the solver tests for a solution and not for a small score. A fit without
 one reports `converged=False` and `failure="separation_suspected"`. An estimate whose own column has no
 solution withholds its interval
-([`constant_arm_cell_plugin` or `separated_score_plugin`](inference.md#inference-status)). An estimate
-whose column the other rows fix keeps it and reads experimental. A Riesz stage raises a `CleverlyError`
-instead.
+([`constant_arm_cell_plugin` or `separated_score_plugin`](inference.md#inference-status)). With fold-specific steps,
+one fold whose rows leave the column open is enough. An estimate whose column the other rows fix keeps its
+interval. That interval leaves out the variance of the separated rows it averages, such as a stratum without
+events in a mean over the whole sample, so every estimate of the fit reads experimental. The exception is a
+fit whose separated rows all lie in arms with one outcome value: no estimate that averages those rows keeps
+an interval, so the other arms keep their label. A Riesz stage raises a `CleverlyError` instead.
 
 **Few events.** The rate argument needs events. A fit reads experimental when a group has an initial
 prediction within 0.0005 of an end of the range and fewer than ten effective events at that end, or
-fewer than ten effective residuals. A small score does not lift this label.
+fewer than ten effective residuals. An arm with one outcome value does not count, because its status already
+withholds. A small score does not lift this label.
 
 **A number.** `submodel_alpha=0.9995` gives the fixed pair of R `tmle`, for a comparison with it. The
 registered comparisons with R passed that number and cover it alone. Every number

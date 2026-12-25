@@ -221,6 +221,7 @@ def resolve_outcome_floor(
     *,
     groups: Sequence[FloatArray | BoolArray],
     counts: FloatArray | None = None,
+    withheld: BoolArray | None = None,
     cap: float = OUTCOME_FLOOR_CAP,
 ) -> OutcomeFloor:
     r"""Turn a ``submodel_alpha`` specification into the interval of one targeting solve.
@@ -254,6 +255,9 @@ def resolve_outcome_floor(
         reported mean.  Groups may overlap.
     counts : ndarray of shape (n,), optional
         How often each row occurs, for a bootstrap that draws frequencies.
+    withheld : ndarray of bool, shape (n,), optional
+        The rows whose means lose their interval whatever the floor is.  A group inside them
+        does not count for ``few_events``.
     cap : float
         The largest floor.
 
@@ -287,7 +291,7 @@ def resolve_outcome_floor(
         lower, upper = min(lower, r_low), min(upper, r_high)
         smallest = min(smallest, e_low or np.inf, e_high or np.inf)
         below, above = bool(np.any(qq < cap)), bool(np.any(qq > 1.0 - cap))
-        if below or above:
+        if (below or above) and not (withheld is not None and np.all(withheld[keep])):
             few = few or (
                 (below and e_low < FEW_EVENTS)
                 or (above and e_high < FEW_EVENTS)

@@ -27,6 +27,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
 from cleverly import CausalStudy, PointTreatment, RegimeContrast, RegimeMean, TimeToEvent
+from cleverly._support import FLOOR_OPENING
 from cleverly.datasets import make_linear_ate, make_longitudinal, make_longitudinal_competing
 from cleverly.exceptions import CapabilityError, CleverlyError, DataError, MethodConfigurationError
 from cleverly.longitudinal import LTMLE, SDR, SurvivalDRTMLE
@@ -1035,7 +1036,12 @@ class TestSupport:
                 "G14.continuous_time (point-treatment-survival), differing on engine."
             ),
         }[case]
-        assert support.reason == expected
+        if case == "competing_rmtl":
+            # Some node of this law has few events of a cause near zero risk.
+            assert FLOOR_OPENING in support.reason
+            assert support.reason.endswith(expected)
+        else:
+            assert support.reason == expected
 
 
 # ------------------------------------------------------------------ 11. refusals

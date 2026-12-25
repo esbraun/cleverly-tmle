@@ -38,6 +38,7 @@ from tests.canonical.drtmle.regenerate import REFERENCE
 from tests.diagnostics import rm18_seeds
 from tests.diagnostics import rm18_shared as shared
 from tests.diagnostics.rm19_one_sided_increment.rtrans import (
+    ALPHA,
     K_PARTS,
     TOL_IC,
     Solver,
@@ -294,7 +295,7 @@ def transcribed_row(
 def draw_payload(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, float, Any]:
     """One draw, its registered ``C`` fit, and the payload every arm reads."""
     frame, truth = study.draw_from_seed(scenario, n, seed)
-    result = study.fit_cleverly(frame, scenario)
+    result = study.fit_cleverly(frame, scenario, alpha=ALPHA)
     return payload_frame(frame, result), float(truth["ate"]), result
 
 

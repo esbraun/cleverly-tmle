@@ -62,6 +62,15 @@ UNIT = (0.0, 1.0)
 CONSTANT_CELL_SEED = 3
 
 
+def _without_solution_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the status of a score without a finite solution from covering a constant cell.
+
+    That status withholds the same estimates, so a control of the constant-cell check alone
+    would show nothing.
+    """
+    monkeypatch.setattr(_tmle_module(), "_unsolved_codes", lambda *a, **k: frozenset())
+
+
 def _curve(se: float, n: int = 400, seed: int = 0) -> np.ndarray:
     """A centred curve whose influence-curve variance is ``se ** 2`` exactly."""
     draw = np.random.default_rng(seed).normal(size=n)
@@ -449,6 +458,7 @@ def test_the_builder_call_patched_out_shows_a_narrow_interval_that_misses(
     import importlib
 
     tmle_module = importlib.import_module("cleverly.estimators.tmle")
+    _without_solution_check(monkeypatch)
     monkeypatch.setattr(tmle_module, "constant_outcome_cells", lambda *a, **k: frozenset())
     frame = law.sample(500, CONSTANT_CELL_SEED)
     estimate = stratified_tmle.fit_cleverly(frame)["ey[1][V=2]"]
@@ -520,6 +530,7 @@ def test_a_ratio_check_gated_on_bounds_shows_the_ratio(
     def gated(inference: Any, psi: float, bounds: Any, **kwargs: Any) -> Any:
         return inference if bounds is None else shipped(inference, psi, bounds, **kwargs)
 
+    _without_solution_check(monkeypatch)
     monkeypatch.setattr(module, "bounded_status", gated)
     frame = law.sample(500, CONSTANT_CELL_SEED)
     fit = stratified_tmle.fit_cleverly(frame, estimands=("ey", "rr", "or"))
@@ -630,6 +641,7 @@ def test_a_static_regime_reads_its_arm_as_the_arm_mean_does(
     assert regime["ey_regime[always 1]"].inference == arm["ey1"].inference
     assert arm["ey1"].inference == CONSTANT_ARM_CELL_STATUS
     # Mutation: an axis that maps no arm, as the check did when it read the arm axis alone.
+    _without_solution_check(monkeypatch)
     monkeypatch.setattr(_tmle_module(), "_arms_read_by_code", lambda *a, **k: None)
     mutated = _logistic_fit(constant_arm_frame, interventions=[Static(1), Static(0)])
     assert mutated["ey_regime[always 1]"].inference == "influence_curve"
@@ -692,6 +704,7 @@ def test_the_detector_reads_only_rows_of_positive_weight_with_an_observed_outcom
         declared = {"delta": "D", "missingness_learner": LogisticRegression()}
     settings = {"estimands": ("ey1", "ey0"), **declared}
     assert _logistic_fit(frame, **settings)["ey1"].inference == CONSTANT_ARM_CELL_STATUS
+    _without_solution_check(monkeypatch)
     _drop_argument(monkeypatch, argument)
     assert _logistic_fit(frame, **settings)["ey1"].inference == "influence_curve"
 
@@ -1205,10 +1218,12 @@ def test_a_saturated_coefficient_that_reads_a_constant_modifier_cell_is_withheld
 def test_a_coefficient_check_on_the_whole_sample_alone_shows_the_interaction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _without_solution_check(monkeypatch)
     monkeypatch.setattr(
         _tmle_module(), "_coefficients_on_constant_cells", lambda *a, **k: frozenset()
     )
-    assert _subgroup_msm(_subgroup_frame())["msm[a:V]"] == "influence_curve"
+    # The cell's residuals are zero, so few rows decide the coefficient and another check says so.
+    assert _subgroup_msm(_subgroup_frame())["msm[a:V]"] == "few_deciding_units_plugin"
 
 
 def test_a_pooled_working_model_takes_the_whole_sample_check_alone() -> None:

@@ -14,7 +14,6 @@ import pytest
 from scipy.stats import t as student
 
 from cleverly.estimators import targeting
-from cleverly.estimators.targeting import TargetingSpec
 from cleverly.fluctuation import mechanism
 from tests.canonical.drtmle import regenerate
 from tests.canonical.recorded_before import is_dated
@@ -120,9 +119,7 @@ def test_part_a_draws_the_registered_primary_samples() -> None:
 
 def test_the_cleverly_side_constants_are_the_package_values() -> None:
     """D5: every constant the transcription copies from ``cleverly`` or the study equals it."""
-    spec = TargetingSpec()
     config = study.CONFIGURATION
-    assert spec.alpha == rtrans.ALPHA
     assert config["max_iter"] == rtrans.OUTCOME_MAX_ITER
     assert rtrans.NEGLIGIBLE == targeting._NEGLIGIBLE
     assert rtrans.STALL_FACTOR == targeting._STALL_FACTOR

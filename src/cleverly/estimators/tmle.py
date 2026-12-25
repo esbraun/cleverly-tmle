@@ -146,6 +146,7 @@ from .._support import (
     with_floor_condition,
     with_rule_condition,
     with_score_condition,
+    with_separation_condition,
     without_truncation,
 )
 from .._typing import (
@@ -465,7 +466,7 @@ from ._nuisance import (
     screened_learner,
 )
 from ._option_support import point_option_conditions
-from ._outcome_floor import floor_source
+from ._outcome_floor import constant_arm_rows, floor_source
 from ._propensity_calibration import VarianceMechanism, variance_mechanism
 from ._strata import (
     absent_arm_error,
@@ -510,7 +511,7 @@ from .composite import (
     missing_treatment_refusal,
     unidentified_targets,
 )
-from .direct_effect import check_level
+from .direct_effect import check_level, targeted_rows
 from .targeting import (
     DEFAULT_MAX_OUTER,
     REPORTED_GROUP,
@@ -1457,7 +1458,8 @@ def score_verdict_support(
 
     A fit whose ``score_check()`` fails at the default tolerance reads experimental and names
     the unsolved equations (X150-F6). So does a fit whose predictions near an end of the
-    outcome range rest on few events (:func:`~cleverly._support.floor_reason`). The score of a
+    outcome range rest on few events (:func:`~cleverly._support.floor_reason`), and a fit
+    whose targeting has no finite solution on rows outside a constant arm. The score of a
     fit with a constant arm cell is left to its ``constant_arm_cell_plugin`` status, which is
     the documented handling of that case. The
     estimates, the draws' projections and the fold-level reports are stamped again from the
@@ -1484,6 +1486,7 @@ def score_verdict_support(
 
         check = score_check(result)
         few = floor_reason(check)
+        separated = _separated_outside_constant_arms(result)
         # A constant arm cell leaves its arm's equation unsolvable by construction, and its
         # status already withholds the intervals that read the cell and keeps the others.
         constant = any(
@@ -1493,6 +1496,7 @@ def score_verdict_support(
     except Exception:
         return result, classification
     updated = with_floor_condition(classification, few)
+    updated = with_separation_condition(updated, separated)
     if not constant:
         updated = with_score_condition(updated, reason)
     if updated == classification:
@@ -1518,6 +1522,35 @@ def score_verdict_support(
         config=replace(result.config, support_conditions=updated.conditions),
     )
     return result, updated
+
+
+def _separated_outside_constant_arms(result: TMLEResult) -> bool:
+    """Whether a targeting step has no finite solution on a row outside a constant arm.
+
+    A constant arm is left to its status: every estimate that averages its rows is withheld.
+    Elsewhere an estimate can keep its interval and still average such rows, as a mean over
+    the whole sample does when one stratum of its arm has no events.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        The fit's report.
+
+    Returns
+    -------
+    bool
+        ``True`` when some draw has such a row.
+    """
+    rows = np.zeros(result.data.n, dtype=bool)
+    for repeat in result.repeats:
+        for fluctuation in repeat.fluctuations.values():
+            if fluctuation.separation is not None:
+                rows |= fluctuation.separation.rows
+    if not rows.any():
+        return False
+    scored = np.asarray(targeted_rows(result.data, result.intermediate_value), dtype=bool)
+    constant = constant_arm_rows(result.data, scored)
+    return bool(np.any(rows if constant is None else rows & ~constant))
 
 
 def _carry_support(result: TMLEResult) -> TMLEResult:
@@ -11347,7 +11380,7 @@ class TMLE:
                 if not (drop_undefined and target.undefined_when):
                     raise
         if fluctuation.separation is not None:
-            unsolved = _unsolved_codes(context, fluctuation.separation.rows, index)
+            unsolved = _unsolved_codes(context, fluctuation, index)
             out = {
                 name: (
                     replace(
@@ -11978,7 +12011,7 @@ def _second_moment_over_n_squared(curve: FloatArray) -> float:
 
 
 def _unsolved_codes(
-    context: TargetContext, separated: BoolArray, index: IntArray | None
+    context: TargetContext, fluctuation: Fluctuation, index: IntArray | None
 ) -> frozenset[float]:
     """The codes of the means or coefficients whose own score has no finite solution.
 
@@ -11986,9 +12019,9 @@ def _unsolved_codes(
     ----------
     context : TargetContext
         The fit on the rows the estimates read.
-    separated : ndarray of bool, shape (n,)
-        The rows whose fitted values ran to an end of the range
-        (:attr:`~cleverly.fluctuation.Fluctuation.separation`).
+    fluctuation : Fluctuation
+        The step's solves, at least one without a finite solution.  A fold-specific step has
+        one coefficient per fold, so a code counts when one fold leaves it open.
     index : ndarray or None
         The rows of ``context`` in the sample, or ``None`` for every row.
 
@@ -11999,11 +12032,23 @@ def _unsolved_codes(
         one takes ``"separated_score_plugin"``.
     """
     submodel = context.submodel
-    columns = separated_columns(
-        submodel.observed,
-        np.asarray(context.observed, dtype=bool) & (np.asarray(context.weights) > 0.0),
-        separated if index is None else separated[index],
-    )
+    separation = fluctuation.separation
+    assert separation is not None
+    separated = separation.rows
+    scored = np.asarray(context.observed, dtype=bool) & (np.asarray(context.weights) > 0.0)
+    solves = [np.ones(separated.size, dtype=bool)]
+    if fluctuation.folds:
+        solves = []
+        for record in fluctuation.folds:
+            if record.separation is not None:
+                solves.append(np.zeros(separated.size, dtype=bool))
+                solves[-1][record.index] = True
+    if index is not None:
+        separated = separated[index]
+        solves = [rows[index] for rows in solves]
+    columns = np.zeros(submodel.dim, dtype=bool)
+    for rows in solves:
+        columns |= separated_columns(submodel.observed, scored & rows, separated)
     codes = tuple(context.arms)
     if submodel.dim == len(codes):
         position = submodel.arm_columns or {code: at for at, code in enumerate(codes)}

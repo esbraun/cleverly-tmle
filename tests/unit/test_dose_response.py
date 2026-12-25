@@ -26,6 +26,7 @@ from cleverly.dose_response import (
     influence_curve,
     kernel,
     pair_name,
+    resolve_dose_floor,
 )
 from cleverly.estimators._nuisance import NodePredictions
 from cleverly.estimators.dose_response import (
@@ -44,6 +45,7 @@ from cleverly.estimators.dose_response import (
 )
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, DataError, MethodConfigurationError
+from cleverly.utils.bounds import OutcomeFloor
 
 SUPPORT = (0.0, 5.0)
 A_RANGE = (-1.0, 6.0)
@@ -829,6 +831,13 @@ def _exact_truth(h: float, a0: float) -> float:
     )
 
 
+def _floor(data: Any, nuisance: Any) -> OutcomeFloor:
+    """The floor that ``DoseResponseTMLE.fit`` resolves before it targets."""
+    return resolve_dose_floor(
+        nuisance.scaler.scale(data.outcome), nuisance.outcome.observed, data.weights, data.strata
+    )
+
+
 def _exact_target(offset: int = 0):  # type: ignore[no-untyped-def]
     estimator = DoseResponseTMLE(EXACT_CURVE, cross_fit=False, fluctuation="linear")
     data = estimator._engine()._prepare(
@@ -844,7 +853,10 @@ def _exact_target(offset: int = 0):  # type: ignore[no-untyped-def]
         treatment_kind="continuous",
     )
     rule = EXACT_CURVE.quadrature(EXACT_EDGES)
-    return estimator._target(data, _Nuisance(data, rule), [(rule, offset)], UNCLASSIFIED)[0]  # type: ignore[arg-type]
+    nuisance = _Nuisance(data, rule)
+    return estimator._target(
+        data, nuisance, [(rule, offset)], UNCLASSIFIED, _floor(data, nuisance)
+    )[0]  # type: ignore[arg-type]
 
 
 def test_the_estimators_targeting_recovers_the_truth_from_a_wrong_outcome_regression() -> None:

@@ -155,6 +155,7 @@ from .._support import (
     under_width,
     with_floor_condition,
     with_score_condition,
+    with_separation_condition,
     with_width,
     without_width,
 )
@@ -6572,6 +6573,17 @@ def _with_score_verdict(
 
     check = _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
     updated = with_floor_condition(classification, floor_reason(check))
+    # A regimen's node has one coefficient, so its status covers it.  A working model can keep
+    # a coefficient beside one that has no solution.
+    updated = with_separation_condition(
+        updated,
+        any(
+            node.separation is not None and not np.all(node.separation.columns)
+            for repeat in repeats
+            for fit in repeat.msm_fits
+            for node in fit.nodes
+        ),
+    )
     updated = with_score_condition(updated, longitudinal_score_reason(check))
     if updated == classification:
         return classification, repeats, unprojected

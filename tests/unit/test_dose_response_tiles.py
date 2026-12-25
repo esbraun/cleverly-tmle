@@ -19,7 +19,12 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.estimators.dose_response as engine
 from cleverly._support import UNCLASSIFIED
-from cleverly.dose_response import DoseResponse, cap_score_weight, target_pair
+from cleverly.dose_response import (
+    DoseResponse,
+    cap_score_weight,
+    resolve_dose_floor,
+    target_pair,
+)
 from cleverly.estimators import DoseResponseTMLE
 from cleverly.estimators._nuisance import NodePredictions, fit_nuisances
 from cleverly.exceptions import DataError
@@ -86,6 +91,13 @@ def _nuisance(
     return estimator, data, nuisance, rules
 
 
+def _floor(data: Any, nuisance: Any) -> OutcomeFloor:
+    """The floor that ``DoseResponseTMLE.fit`` resolves before it targets."""
+    return resolve_dose_floor(
+        nuisance.scaler.scale(data.outcome), nuisance.outcome.observed, data.weights, data.strata
+    )
+
+
 def _untiled(
     estimator: DoseResponseTMLE,
     data: Any,
@@ -126,7 +138,7 @@ def _untiled(
                 rule.weights[p],
                 data.weights * mask,
                 fluctuation=estimator.fluctuation,
-                floor=OutcomeFloor(1e-5, 1.0 - 1e-5),
+                floor=_floor(data, nuisance),
             )
             name = engine._pair_cell_name(h, a0, data.stratum_label(code))
             out[name] = (fitted.psi, fitted.influence_curve)
@@ -142,7 +154,9 @@ def test_each_pairs_record_counts_the_rows_its_cap_clipped() -> None:
     # or one counting another cell's rows, fails against the reference count.
     with thread_limit(1):
         estimator, data, nuisance, rules = _nuisance(1_001)
-        found = estimator._target(data, nuisance, [(rules[0], 0)], UNCLASSIFIED)
+        found = estimator._target(
+            data, nuisance, [(rules[0], 0)], UNCLASSIFIED, _floor(data, nuisance)
+        )
         counts: dict[str, int] = {}
         _untiled(estimator, data, nuisance, rules[0], 0, counts)
     _, supports, _ = found[0]
@@ -170,7 +184,11 @@ def test_tiles_give_the_untiled_numbers_bitwise(
     with thread_limit(1):
         estimator, data, nuisance, rules = _nuisance(n, fluctuation=fluctuation)
         found = estimator._target(
-            data, nuisance, [(rules[0], 0), (rules[1], rules[0].n_nodes)], UNCLASSIFIED
+            data,
+            nuisance,
+            [(rules[0], 0), (rules[1], rules[0].n_nodes)],
+            UNCLASSIFIED,
+            _floor(data, nuisance),
         )
         offsets = [0, rules[0].n_nodes]
         for rule, offset, (estimates, _, _) in zip(rules, offsets, found, strict=True):
@@ -194,7 +212,11 @@ def test_tiles_stay_within_the_contract_on_four_blas_threads(
     with threadpoolctl.threadpool_limits(4, user_api="blas"):
         estimator, data, nuisance, rules = _nuisance(3_001)
         found = estimator._target(
-            data, nuisance, [(rules[0], 0), (rules[1], rules[0].n_nodes)], UNCLASSIFIED
+            data,
+            nuisance,
+            [(rules[0], 0), (rules[1], rules[0].n_nodes)],
+            UNCLASSIFIED,
+            _floor(data, nuisance),
         )
         offsets = [0, rules[0].n_nodes]
         for rule, offset, (estimates, _, _) in zip(rules, offsets, found, strict=True):
@@ -243,7 +265,9 @@ def test_a_row_mix_up_in_the_tiles_is_caught(monkeypatch: pytest.MonkeyPatch) ->
     with thread_limit(1):
         estimator, data, nuisance, rules = _nuisance(400)
         monkeypatch.setattr(NodePredictions, "block", shifted)
-        estimates, _, _ = estimator._target(data, nuisance, [(rules[0], 0)], UNCLASSIFIED)[0]
+        estimates, _, _ = estimator._target(
+            data, nuisance, [(rules[0], 0)], UNCLASSIFIED, _floor(data, nuisance)
+        )[0]
         monkeypatch.setattr(NodePredictions, "block", block)
         reference = _untiled(estimator, data, nuisance, rules[0], 0)
     moved = [
@@ -306,7 +330,13 @@ def _refusing_target(
 
     monkeypatch.setattr(engine, "solve_fluctuation", solve)
     with pytest.raises(DataError) as raised:
-        estimator._target(data, fake, [(rules[0], 0), (rules[1], rules[0].n_nodes)], UNCLASSIFIED)  # type: ignore[arg-type]
+        estimator._target(
+            data,
+            fake,
+            [(rules[0], 0), (rules[1], rules[0].n_nodes)],
+            UNCLASSIFIED,
+            _floor(data, fake),
+        )  # type: ignore[arg-type]
     return str(raised.value)
 
 
@@ -433,7 +463,13 @@ def test_the_untargeted_observer_sees_each_cells_untiled_plug_in(
     with thread_limit(1):
         estimator, data, nuisance, rules = _nuisance(1_025)
         offsets = [0, rules[0].n_nodes]
-        estimator._target(data, nuisance, list(zip(rules, offsets, strict=True)), UNCLASSIFIED)
+        estimator._target(
+            data,
+            nuisance,
+            list(zip(rules, offsets, strict=True)),
+            UNCLASSIFIED,
+            _floor(data, nuisance),
+        )
         expected = []
         for rule, offset in zip(rules, offsets, strict=True):
             q_nodes = nuisance.node_predictions.block(
@@ -464,7 +500,9 @@ def test_the_support_minimum_reads_each_stratums_rows(
         estimator, data, nuisance, rules = _nuisance(1_025, v_share=0.03)
         if not strata:
             data = dataclasses.replace(data, strata=None)
-        found = estimator._target(data, nuisance, [(rules[0], 0)], UNCLASSIFIED)
+        found = estimator._target(
+            data, nuisance, [(rules[0], 0)], UNCLASSIFIED, _floor(data, nuisance)
+        )
     rule = rules[0]
     g_nodes = np.column_stack([nuisance.density.density_at(np.full(data.n, d)) for d in rule.nodes])
     g_obs = nuisance.density.density_at(data.treatment)

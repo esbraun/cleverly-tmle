@@ -98,6 +98,7 @@ __all__ = [
     "RIESZ_OPTION_VALUES",
     "SCORE_ALTERNATIVE",
     "SCORE_OPENING",
+    "SEPARATION_OPENING",
     "SOFT_QUALIFIERS",
     "STUDIED_NUISANCE_BOUND",
     "TRUNCATION_ALTERNATIVE",
@@ -191,6 +192,7 @@ __all__ = [
     "with_floor_condition",
     "with_reference_advice",
     "with_score_condition",
+    "with_separation_condition",
     "without_truncation",
 ]
 
@@ -4876,6 +4878,9 @@ FLOOR_ALTERNATIVE: Final[str] = (
     "result.diagnostics.score_equations()."
 )
 
+#: The opening of the text of the separation condition, which identifies it.
+SEPARATION_OPENING: Final[str] = "A targeting step has no finite solution on some rows"
+
 #: Score-check row kinds that are not an unsolved equation: a software-defect identity, and
 #: a diagnostic that cannot fail.
 _NOT_AN_EQUATION: Final[frozenset[str]] = frozenset({"identity", "diagnostic"})
@@ -5139,6 +5144,39 @@ def with_floor_condition(classification: Classification, reason: str | None) -> 
         kept = (
             *kept,
             Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=FLOOR_ALTERNATIVE),
+        )
+    return replace(classification, conditions=kept)
+
+
+def with_separation_condition(classification: Classification, separated: bool) -> Classification:
+    """``classification`` with or without its separation condition.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    separated : bool
+        Whether an estimate that keeps its interval may average rows on which a targeting
+        step has no finite solution (:attr:`~cleverly.fluctuation.Fluctuation.separation`).
+
+    Returns
+    -------
+    Classification
+        The classification. A fit with no matched row gains no condition.
+    """
+    from ._refusal import RefusalReason
+
+    kept = tuple(
+        c for c in classification.conditions if not c.condition.startswith(SEPARATION_OPENING)
+    )
+    if separated and classification.row is not None:
+        text = (
+            f"{SEPARATION_OPENING}. The fit reproduces their outcomes, so an interval that "
+            "averages over them leaves out their variance. No study covers this case"
+        )
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, text, alternative=FLOOR_ALTERNATIVE),
         )
     return replace(classification, conditions=kept)
 
@@ -6547,8 +6585,9 @@ def replay_support(support: Support, reason: str | None, floor: str | None = Non
     if (found := re.search(pattern, support.reason)) is not None:
         before, bound = support.reason[: found.start()], found.group()
         after = support.reason[found.end() :]
-    elif (at := support.reason.find(FLOOR_OPENING)) >= 0:
-        # A fit states its bound before its floor.
+    elif found := re.search(f"{FLOOR_OPENING}|{SEPARATION_OPENING}", support.reason):
+        # A fit states its bound before its floor and its separation.
+        at = found.start()
         before, after = support.reason[:at], support.reason[at:]
     parts = [before, bound if reason is None else reason]
     if floor is not None and FLOOR_OPENING not in support.reason:

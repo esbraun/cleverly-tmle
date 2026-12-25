@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
+from ..inference.influence import constant_outcome_cells
 from ..utils.bounds import OUTCOME_FLOOR_CAP, OutcomeFloor, resolve_outcome_floor
 from .direct_effect import targeted_rows
 
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
     from ..fluctuation.submodel import TargetGroup
     from ._nuisance import NuisanceEstimates
 
-__all__ = ["FloorSource", "design_levels", "floor_source", "split_groups"]
+__all__ = ["FloorSource", "constant_arm_rows", "design_levels", "floor_source", "split_groups"]
 
 #: The most distinct values a working model's column may take and still split an arm into
 #: groups.  A column with more is continuous: no level has a reported mean of its own.
@@ -55,6 +56,10 @@ class FloorSource:
     continues : bool
         Whether the solve starts at a fit that was already targeted, so that it keeps the
         floor of the first call and clips nothing at its start.
+    constant : ndarray of bool, optional
+        The rows of the arms whose outcomes hold one value.  Every estimate that reads such
+        an arm takes ``"constant_arm_cell_plugin"``, so the arm does not count as a group
+        with few events.
     """
 
     alpha: float | str
@@ -64,6 +69,7 @@ class FloorSource:
     scored: BoolArray
     groups: tuple[FloatArray | BoolArray, ...]
     continues: bool = False
+    constant: BoolArray | None = None
 
     def at(self, rows: IntArray | None = None) -> OutcomeFloor:
         """The floor of a solve on ``rows``, resolved from those rows alone."""
@@ -74,6 +80,7 @@ class FloorSource:
             self.initial[index],
             self.weights[index],
             groups=[group[index] for group in self.groups],
+            withheld=None if self.constant is None else self.constant[index],
             cap=OUTCOME_FLOOR_CAP,
         )
         return floor.continued() if self.continues else floor
@@ -109,16 +116,43 @@ def floor_source(
         The inputs, for all rows.
     """
     first = nuisance.outcome if nuisance.floor_outcome is None else nuisance.floor_outcome
+    scored = np.asarray(targeted_rows(data, intermediate_value), dtype=bool)
     outcome = nuisance.scaler.scale(np.asarray(data.outcome, dtype=float))
     return FloorSource(
         alpha=alpha,
         outcome=outcome,
         initial=np.asarray(first.observed, dtype=float),
         weights=np.asarray(data.weights, dtype=float),
-        scored=np.asarray(targeted_rows(data, intermediate_value), dtype=bool),
+        scored=scored,
         groups=tuple(_groups(data, nuisance, group)),
         continues=nuisance.floor_outcome is not None,
+        constant=constant_arm_rows(data, scored),
     )
+
+
+def constant_arm_rows(data: CausalData, scored: BoolArray) -> BoolArray | None:
+    """The rows of the arms whose scored outcomes all hold one value.
+
+    Parameters
+    ----------
+    data : CausalData
+        The data the targeting step reads.
+    scored : ndarray of bool
+        The rows whose residual enters the score.
+
+    Returns
+    -------
+    ndarray of bool or None
+        One entry per row, or ``None`` when no arm is constant.  A dose and a vector
+        treatment have no arms.
+    """
+    if data.treatment_kind == "vector" or data.is_continuous_treatment:
+        return None
+    treatment = np.asarray(data.treatment, dtype=float)
+    cells = constant_outcome_cells(
+        data.outcome, treatment, scored, weights=data.weights, observed=data.observed
+    )
+    return np.isin(treatment, list(cells)) if cells else None
 
 
 def split_groups(
