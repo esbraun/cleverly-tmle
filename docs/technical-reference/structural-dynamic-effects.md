@@ -264,7 +264,9 @@ order $1/n$, and $\hat\Sigma$ is itself an estimate.
 residuals and $F_g$ at the fitted ones, both $P \times P$ matrices under the same $\Sigma$ with independent
 rows. Every row of the cluster takes the matrix $(V_g F_g^{-1})^{1/2}$, which makes the clustered sum of squares
 exact under that model. The root is taken in the space of the scores, so its size does not grow with the
-cluster. The [clustered variance](inference.md#few-clusters) already divides the total of
+cluster.
+
+The [clustered variance](inference.md#few-clusters) already divides the total of
 cluster $g$ by one minus its share $s_g$ of the centring mass, so the corrected curve also takes the
 factor $(1 - s_g)\sqrt{J/(J-1)}$, which cancels that divisor. The mass is the weights on a weighted
 fit and the rows otherwise, and $J$ counts the clusters with positive mass. The re-centring of the clustered variance stays, and on unequal
