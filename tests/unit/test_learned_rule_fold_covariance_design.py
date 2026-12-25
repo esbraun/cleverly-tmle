@@ -265,6 +265,37 @@ def test_the_failure_rules_cover_every_gated_family() -> None:
     assert covered == set(study.PROPERTY_CELLS) - set(study.REPORTED)
 
 
+def test_a_contrast_wholly_below_the_floor_is_listed() -> None:
+    summary = pd.DataFrame(
+        {
+            "property": [study.COMPOSITION_CONTRASTS, study.COMPOSITION_CONTRASTS, study.LIMITS],
+            "cell": ["weights__none", "weights__all", "boosting__value"],
+            "coverage_ci_upper": [0.919, 0.921, 0.5],
+        }
+    )
+    assert properties.losing_contrasts(summary) == ("weights__none",)
+
+
+def test_a_failed_pilot_draw_is_counted_and_does_not_stop_the_part(
+    monkeypatch: Any, tmp_path: Any
+) -> None:
+    monkeypatch.setattr(pilot, "CHUNK", 3)
+    measured = law.measured
+
+    def failing(cell: law.Cell, frame: pd.DataFrame, seed: int) -> law.Measured:
+        if seed == pilot.fold_seed("no_effect_5_folds", 1):
+            raise base.HarnessMismatch("planted")
+        return measured(cell, frame, seed)
+
+    monkeypatch.setattr(law, "measured", failing)
+    pilot.fit_part((tmp_path, "no_effect_5_folds", 0))
+    rows = pd.read_parquet(pilot.part_path(tmp_path, "no_effect_5_folds", 0))
+    for _, group in rows.groupby(["property", "cell"]):
+        read = pilot.read_cell(group)
+        assert (read["draws"], read["failed"]) == (2, 1)
+    assert set(rows["code"]) == {pilot.code_version()}
+
+
 # --------------------------------------------------------------------------- the seeds
 
 

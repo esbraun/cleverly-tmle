@@ -37,7 +37,7 @@ the gate, so a cell whose estimate is above 0.92 and whose lower end is below it
   learner or composition loses its support row until the cell is diagnosed.
 - ``settled_calibration``, any SE ratio wholly outside its band, or the primary's bias leg: the
   term waits for a diagnosis. An SE-ratio interval that only straddles an edge of the band is
-  inconclusive and asks for more draws.
+  inconclusive, and the term waits too. No draws are added to a finished run.
 - ``term_necessity``: the study cannot see the term, so it is void.
 """
 
@@ -323,8 +323,6 @@ def _primary(
     fold_seed = stream_seed(record, "fold_partition", "primary", scenario, replicate)
     fitted = law.measured(law.CELLS[PRIMARY_CELL], frame, fold_seed)
     item = fitted.readings["value"]
-    half = law.base.CRITICAL * item.std_error
-    low, high = item.estimate - half, item.estimate + half
     return [
         {
             "implementation": record.implementation,
@@ -336,10 +334,10 @@ def _primary(
             "estimate": item.estimate,
             "inference_estimate": item.estimate,
             "std_error": item.std_error,
-            "ci_lower": low,
-            "ci_upper": high,
+            "ci_lower": item.low,
+            "ci_upper": item.high,
             "inference_scale": "identity",
-            "covered": int(low <= item.truth <= high),
+            "covered": int(item.low <= item.truth <= item.high),
             "initial_estimate": fitted.untargeted,
             **harness_columns(fitted, item),
         }

@@ -5,7 +5,8 @@ A pilot, not a result. It fits each gated setting of
 :func:`summarize` writes ``learned_rule_fold_covariance_pilot.csv``, one row per
 cell those settings feed:
 
-- ``draws`` and ``covered``, the binomial count behind the coverage;
+- ``draws`` and ``covered``, the binomial count behind the coverage, and ``failed``, the draws
+  whose fit or check raised;
 - ``se_ratio``, the mean reported standard error over the SD of the error, and
   ``log_ratio_sd``, the SD of one draw's contribution to its logarithm, so that the standard error
   of the logarithm at ``R`` draws is ``log_ratio_sd / sqrt(R)``;
@@ -28,8 +29,10 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import time
 from dataclasses import replace
+from functools import cache
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -39,15 +42,24 @@ import pandas as pd
 from tests.studies import _learned_rule_fold_covariance_law as law
 from tests.studies import learned_rule_fold_covariance as study
 from tests.studies import learned_rule_fold_covariance_properties as properties
+from tests.studies.evidence.registry import ROOT
 from tests.studies.evidence.seeds import stream_seed
 
 #: The pilot's seed, distinct from the record's.
 PILOT_SEED = 20332083
 PILOT_RECORD = replace(study.STUDY, seed=PILOT_SEED, resampling_seed=PILOT_SEED + 1)
 
-#: The draws of each gated setting.
+#: The draws of each gated setting. The settings whose coverage sits closest to the floor in the
+#: numpy pilots take 12,000: with 4,000, the pilot's own error alone gives them a chance of about
+#: 0.05 each to miss at any declared count. The EP rule costs 20 CPU-seconds a fit.
 PILOT_DRAWS = {
-    setting: 1_500 if setting == "ep_learner" else 4_000
+    setting: {
+        "ep_learner": 1_500,
+        "no_effect": 12_000,
+        "weak_effect": 12_000,
+        "constant_effect": 12_000,
+        "no_effect_500_rows": 12_000,
+    }.get(setting, 8_000)
     for setting, family in study.FAMILY_OF.items()
     if family not in study.REPORTED
 }
@@ -57,7 +69,20 @@ CHUNK = 25
 
 PILOT_CSV = Path(__file__).with_name("learned_rule_fold_covariance_pilot.csv")
 THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
-KEPT = ["property", "cell", "replicate", "truth", "estimate", "std_error", "covered"]
+KEPT = [
+    "property",
+    "cell",
+    "replicate",
+    "truth",
+    "estimate",
+    "std_error",
+    "covered",
+    "curve_std_error",
+    "copied",
+    "setting",
+    "seconds",
+    "error",
+]
 
 
 def sample_seed(setting: str, replicate: int) -> int:
@@ -80,13 +105,31 @@ def parts(shard: tuple[int, int] = (1, 1)) -> list[tuple[str, int]]:
     return every[shard[0] - 1 :: shard[1]]
 
 
+@cache
+def code_version() -> str:
+    """The git ids of the package and of the study's law, which every part must share."""
+    names = ("src/cleverly", "tests/studies/_learned_rule_fold_covariance_law.py")
+    out = subprocess.run(
+        ["git", "rev-parse", *(f"HEAD:{name}" for name in names)],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return "-".join(line[:12] for line in out.stdout.split())
+
+
 def part_path(directory: Path, setting: str, start: int) -> Path:
     """Where one part is kept."""
     return directory / f"{setting}-{start:05d}.parquet"
 
 
 def fit_part(task: tuple[Path, str, int]) -> str:
-    """Fit one part and write its rows, unless it exists."""
+    """Fit one part and write its rows, unless it exists.
+
+    A draw whose fit or check raises writes a row for each of its cells with the error and no
+    numbers, so it counts as failed, as it does in the declared run.
+    """
     directory, setting, start = task
     path = part_path(directory, setting, start)
     if path.exists():
@@ -96,13 +139,21 @@ def fit_part(task: tuple[Path, str, int]) -> str:
     for replicate in range(start, stop):
         clock = time.process_time()
         frame = law.draw(law.CELLS[setting], sample_seed(setting, replicate))
-        fitted = law.measured(law.CELLS[setting], frame, fold_seed(setting, replicate))
+        try:
+            fitted = law.measured(law.CELLS[setting], frame, fold_seed(setting, replicate))
+        except Exception as error:
+            rows += [
+                {"setting": setting, "replicate": replicate, "error": repr(error)}
+                | dict(zip(("property", "cell"), name.split("/"), strict=True))
+                for name in properties.cells_of(setting)
+            ]
+            continue
         seconds = time.process_time() - clock
         rows += [
-            row | {"setting": setting, "seconds": seconds}
+            row | {"setting": setting, "seconds": seconds, "error": ""}
             for row in properties.draw_rows(setting, fitted, (replicate, PILOT_DRAWS[setting]))
         ]
-    out = pd.DataFrame(rows).loc[:, [*KEPT, "curve_std_error", "copied", "setting", "seconds"]]
+    out = pd.DataFrame(rows).reindex(columns=KEPT).assign(code=code_version())
     temporary = path.with_suffix(".tmp")
     out.to_parquet(temporary, index=False)
     os.replace(temporary, path)
@@ -110,7 +161,9 @@ def fit_part(task: tuple[Path, str, int]) -> str:
 
 
 def read_cell(group: pd.DataFrame) -> dict[str, float]:
-    """The pilot reading of one cell's rows."""
+    """The pilot reading of one cell's rows, over the draws that did not fail."""
+    failed = int((group["error"] != "").sum())
+    group = group.loc[group["error"] == ""]
     error = (group["estimate"] - group["truth"]).to_numpy(dtype=float)
     spread = float(np.std(error, ddof=1))
     std_error = group["std_error"].to_numpy(dtype=float)
@@ -119,6 +172,7 @@ def read_cell(group: pd.DataFrame) -> dict[str, float]:
     half = law.base.CRITICAL * group["curve_std_error"].to_numpy(dtype=float)
     return {
         "draws": len(group),
+        "failed": failed,
         "covered": int(group["covered"].sum()),
         "coverage": float(group["covered"].mean()),
         "se_ratio": float(std_error.mean() / spread),
@@ -137,11 +191,15 @@ def summarize(directory: Path) -> pd.DataFrame:
     ------
     FileNotFoundError
         When a part is missing.
+    ValueError
+        When the parts ran different code.
     """
     missing = [part for part in parts() if not part_path(directory, *part).exists()]
     if missing:
         raise FileNotFoundError(f"{len(missing)} parts are missing, the first {missing[0]}")
     rows = pd.concat([pd.read_parquet(part_path(directory, *part)) for part in parts()])
+    if rows["code"].nunique() != 1:
+        raise ValueError(f"the parts ran different code: {sorted(rows['code'].unique())}")
     return pd.DataFrame(
         [
             {"property": family, "cell": cell, **read_cell(group)}

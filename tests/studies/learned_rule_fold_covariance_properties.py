@@ -298,6 +298,17 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return finish(summary, rates)
 
 
+def losing_contrasts(summary: pd.DataFrame) -> tuple[str, ...]:
+    """The composition contrasts whose coverage interval lies wholly below the floor.
+
+    The family gates nothing, but its composition loses its support row for one of these (the
+    record's docstring).
+    """
+    mask = summary["property"] == study.COMPOSITION_CONTRASTS
+    below = summary["coverage_ci_upper"] < coverage_floor()
+    return tuple(summary.loc[mask & below, "cell"])
+
+
 # --------------------------------------------------------------- the failure accounting
 
 

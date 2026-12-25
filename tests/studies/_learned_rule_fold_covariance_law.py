@@ -210,6 +210,8 @@ class Cell:
     regimes: bool = True
 
 
+#: Every fitted setting. ``clusters_30`` has 1,020 rows, 34 to a cluster as in
+#: ``learned-rule-compositions``, because 2,000 rows do not fill 30 equal clusters.
 CELLS: dict[str, Cell] = {
     "settled": Cell("non_exceptional"),
     "settled_20_covariates": Cell("non_exceptional", covariates=20, learner="treatment_products"),
@@ -379,7 +381,7 @@ def share_value(cell: Cell, share: Mapping[float, np.ndarray], z: float = 0.0) -
     """The value of a rule that treats ``share[w2]`` of the rows at each grid point of ``W1``.
 
     The trapezoid rule on :data:`~tests.studies._learned_rule_law.GRID`, with the known weight of
-    the ``weights`` composition.
+    the ``weights`` composition, whose jump at ``W1 = 0`` costs the rule about 3e-6.
     """
     grid = base.GRID
     weight = compositions.weight(grid) if cell.composition == "weights" else np.ones_like(grid)
@@ -528,8 +530,10 @@ class Reading:
         The reported estimate.
     std_error : float
         The reported standard error, or :data:`COPIED_SE` for a copied contrast.
+    low, high : float
+        The limits of the reported interval.
     covered : bool
-        Whether the reported interval holds the target.
+        Whether that interval holds the target, to :data:`COPIED_TOLERANCE`.
     curve_std_error : float
         The standard error of the influence curve alone, which the package reported before it
         added the covariance between folds.
@@ -543,6 +547,8 @@ class Reading:
     truth: float
     estimate: float
     std_error: float
+    low: float
+    high: float
     covered: bool
     curve_std_error: float
     squared_std_error: float
@@ -572,6 +578,8 @@ def reading(estimate: Any, truth: float) -> Reading:
         truth=truth,
         estimate=point,
         std_error=max(std_error, COPIED_SE),
+        low=low,
+        high=high,
         covered=bool(low - COPIED_TOLERANCE <= truth <= high + COPIED_TOLERANCE),
         curve_std_error=max(float(np.sqrt(folds.influence_variance)), COPIED_SE),
         squared_std_error=max(float(np.sqrt(folds.influence_variance + squares)), COPIED_SE),
