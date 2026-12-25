@@ -43,6 +43,12 @@ at ``auto``, for a walk that stops where it started. ``wald``, ``narrow`` and ``
 of the pricing cells on the influence-curve standard error, and on the policy-weighted one times .60
 and 1.40.
 
+**The rule under test** is frozen with this declaration, and a later change of it needs new draws. The
+pair is that of :func:`~cleverly.utils.bounds.resolve_outcome_floor` and
+:func:`~cleverly.utils.bounds.resolve_hazard_floors`, at most .0005 from either end. A hazard walk may end at a
+loss of up to .1% above that of its start, and a step past that limit is refused
+(:func:`frozen_rule`).
+
 **Gates** (:func:`gate_table`, published as ``gates.csv``), fixed in the plan. Every interval has 99%
 confidence.
 
@@ -104,6 +110,7 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
+from cleverly.longitudinal import hazard
 from cleverly.utils.bounds import OUTCOME_FLOOR_CAP
 from cleverly.validation._failures import recordable
 from tests.parallel import STUDY_JOBS
@@ -373,6 +380,12 @@ PROPERTY_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
         property_cell(cell.name, *pair) for cell in CELLS.values() for pair in readings_of(cell)
     )
 }
+
+
+def frozen_rule() -> dict[str, float]:
+    """The constants of the rule that the declaration freezes, as the library holds them."""
+    return {"cap": OUTCOME_FLOOR_CAP, "loss_slack": hazard._LOSS_SLACK}
+
 
 # ---- one sample ----------------------------------------------------------------------------------
 

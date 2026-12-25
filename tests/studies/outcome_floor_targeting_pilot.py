@@ -8,8 +8,8 @@ The pilot draws the cells of :data:`tests.studies.outcome_floor_targeting.CELLS`
 * Does the rule act where it is read (:func:`design_table`)? In ``near_20000`` and each tree hazard cell but
   ``tree_1000`` at least 95% of fits must have a pair under the cap. In the two cells that walk by small
   steps at least 95% must end before the limit of 20,000 steps. The other walks stop after 20 iterations,
-  which is no fault of a step size, so their share is only shown. The converged share must not lie .02 or
-  more below that at ``fixed``, unless the one-sided 95% limit of the difference allows none.
+  which is no fault of a step size, so their share is only shown. The converged share must not lie more than
+  .02 below that at ``fixed``.
 * Do the controls fail?
 * What does a sample cost (:func:`cost_table`)?
 
@@ -42,7 +42,7 @@ from scipy import stats
 
 from tests.studies import outcome_floor_targeting as study
 from tests.studies.evidence import replication
-from tests.studies.evidence.inference import Interval, student_interval
+from tests.studies.evidence.inference import Interval
 from tests.studies.evidence.registry import ROOT
 
 PILOT_ROWS: Final[Path] = ROOT / "tests" / "studies" / "outcome_floor_targeting_pilot.csv.gz"
@@ -61,7 +61,7 @@ SAMPLES: Final[Mapping[str, int]] = {
     "tree_2000": 300,
     "tree_4000": 300,
     "tree_early": 300,
-    "tree_onestep": 300,
+    "tree_onestep": 1_000,
     "tree_causes": 300,
     "cost_visits": 2_000,
     "msm_arm": 1_000,
@@ -113,10 +113,10 @@ def keys(shard: tuple[int, int] = (1, 1)) -> list[Key]:
 
 
 def cell_design(cell: study.Cell) -> str:
-    """A digest of what a sample of ``cell`` is: its law with every setting, n, seed and floors."""
+    """A digest of the declared settings of ``cell`` and of the rule, though not of their code."""
     own = (cell.name, cell.code, cell.n, repr(cell.law), cell.readings, study.PILOT_SEED)
     floors = [(name, study.laws.ALPHA[name]) for name in cell.floors]
-    return hashlib.sha256(repr((own, floors)).encode()).hexdigest()[:12]
+    return hashlib.sha256(repr((own, floors, study.frozen_rule())).encode()).hexdigest()[:12]
 
 
 def _path(root: Path, key: Key) -> Path:
@@ -341,7 +341,6 @@ def design_table(pilot: pd.DataFrame) -> pd.DataFrame:
         ended = 1.0 - float(max(fits["limited"].mean(), fixed["limited"].mean()))
         change = (fits["converged"] - fixed["converged"]).to_numpy(float)
         moved = float(change.mean())
-        worse = student_interval(change, confidence_level=0.90).high < 0.0
         out.append(
             {
                 "cell": cell.name,
@@ -354,7 +353,7 @@ def design_table(pilot: pd.DataFrame) -> pd.DataFrame:
                 "runaway_fixed": float(fixed["runaway"].mean()),
                 "passed": (under >= SHARE or cell.name == AT_CAP)
                 and (ended >= SHARE or cell.name not in SMALL_STEPS)
-                and not (moved <= CONVERGED_FLAG and worse),
+                and moved >= CONVERGED_FLAG,
             }
         )
     return pd.DataFrame(out)

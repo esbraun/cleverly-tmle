@@ -107,6 +107,10 @@ def test_the_cells_sizes_and_limits_are_the_declared_ones() -> None:
     assert margins.calibration_coverage == study.COVERAGE_BAND
 
 
+def test_the_rule_is_the_frozen_one() -> None:
+    assert study.frozen_rule() == {"cap": pytest.approx(5e-4, abs=1e-15), "loss_slack": 1e-3}
+
+
 def test_the_pricing_cells_have_the_gates_of_their_own_study() -> None:
     own = policy_properties
     assert study.POLICY_RATIO_BAND == (own.CLAUSE_FLOOR, own.CLAUSE_CEILING)
