@@ -13,15 +13,11 @@ import pytest
 from tests.diagnostics.x337_outcome_floor import screen
 from tests.studies.evidence.registry import registered
 
-CLASSES = {"not reached", "number", "section 5.3", "named probe", "screen"}
-
-
-def study_list() -> pd.DataFrame:
-    return pd.read_csv(Path(screen.__file__).with_name("studies.csv"))
+CLASSES = {"not reached", screen.RERUN, screen.NAMED, "screen"}
 
 
 def test_the_list_names_every_registered_study_once() -> None:
-    table = study_list()
+    table = pd.read_csv(screen.LIST)
     assert list(table["study"]) == [record.slug for record in registered()]
     assert list(table["policy"]) == [record.publication_policy for record in registered()]
     assert set(table["class"]) <= CLASSES
@@ -110,6 +106,23 @@ def test_the_comparison_reads_the_paired_shift(
     cells = pd.read_csv(tmp_path / "out" / "cells.csv")
     assert list(cells["probe"]) == [probe]
     assert cells["largest_shift"].iloc[0] == pytest.approx(shift / 0.1)
+
+
+def test_any_shift_marks_a_named_study_and_none_marks_one_that_reruns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    head, base = _tree(tmp_path / "head", 5e-4), _tree(tmp_path / "base", 0.0)
+    pairs = screen.paired(head, base, "toy")
+    for kind, small, large in (
+        (screen.NAMED, True, True),
+        ("screen", False, True),
+        (screen.RERUN, False, False),
+    ):
+        table = pd.DataFrame({"study": ["toy"], "class": [kind]}).set_index("study")
+        monkeypatch.setattr(screen, "study_list", lambda table=table: table)
+        assert list(screen.cell_table(pairs)["probe"]) == [small]
+        moved = pairs.assign(estimate_head=pairs["estimate_base"] + 0.1)
+        assert list(screen.cell_table(moved)["probe"]) == [large]
 
 
 def test_a_key_held_in_one_tree_stops_the_comparison(tmp_path: Path) -> None:

@@ -25,7 +25,19 @@ command           what it does
 
 The order is a screen of :data:`SCREEN_DRAWS` draws a cell, then a probe of up to :data:`PROBE_DRAWS` draws
 in the cells that ``cells.csv`` marks, then ``project``. A cell that moved by less than
-:data:`MATERIAL_SHIFT` of its standard error in every draw is not marked: no verdict has a margin that small. ``compare`` gives a study one of four results.
+:data:`MATERIAL_SHIFT` of its standard error in every draw is not marked: such a shift can change a
+verdict only at its very edge. ``studies.csv`` beside this file lists every registered study once with its class:
+
+``named probe``
+    A route on which the change is expected to act. Any shift marks its cells.
+``section 5.3``
+    The derivative C-TMLE, whose property cells changed their setting. It reruns whole and is not probed.
+``not reached``
+    No fit that was tried resolved a floor, so the screen is expected to find ``no floor``.
+``screen``
+    Every other study. A material shift marks its cells.
+
+``compare`` gives a study one of four results.
 
 ``no floor``
     No fit resolved a floor and no row moved.
@@ -67,6 +79,10 @@ from tests.studies.evidence import band_rerun, replication
 from tests.studies.evidence.manifest import read_row_columns, read_rows, row_file_exists
 from tests.studies.evidence.registry import StudyRecord, registered
 
+LIST: Final[Path] = Path(__file__).with_name("studies.csv")
+#: The classes of :data:`LIST` that change what ``compare`` marks.
+NAMED: Final[str] = "named probe"
+RERUN: Final[str] = "section 5.3"
 SCREEN_DRAWS: Final[int] = 5
 PROBE_DRAWS: Final[int] = 300
 #: The most cells of one study that a screen reads, spread over the study's order.
@@ -495,8 +511,17 @@ def paired(head: Path, base: Path, slug: str) -> pd.DataFrame:
     return pd.DataFrame(out, columns=list(PAIR_COLUMNS))
 
 
+def study_list() -> pd.DataFrame:
+    """The list of the registered studies, with the class that decides what the screen asks of each."""
+    return pd.read_csv(LIST).set_index("study")
+
+
 def cell_table(pairs: pd.DataFrame) -> pd.DataFrame:
-    """One row per written cell: the draws, those that moved, and the paired shifts."""
+    """One row per written cell: the draws, those that moved, and the paired shifts.
+
+    ``probe`` marks a cell with a material shift. In a study of the class :data:`NAMED` any shift marks
+    it, and the study of :data:`RERUN` is never probed, because it reruns whole.
+    """
     out = []
     for (slug, cell), group in pairs.groupby(["study", "cell"], sort=False):
         moved = group["difference"] > MOVED
@@ -531,6 +556,8 @@ def cell_table(pairs: pd.DataFrame) -> pd.DataFrame:
         | (table["coverage_changed"] > 0)
         | (table["refused_head"] != table["refused_base"])
     )
+    kind = table["study"].map(study_list()["class"])
+    table["probe"] = (table["probe"] | ((table["moved"] > 0) & (kind == NAMED))) & (kind != RERUN)
     return table
 
 
