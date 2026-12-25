@@ -631,6 +631,11 @@ class HazardInputs:
         Where it is set, it replaces :math:`q_r / (g G_k)`, ``q`` times ``inverse``, in the
         clever covariate, the score, the influence curve and the direction; ``q`` still
         weights the plug-in.  ``None`` keeps the untrimmed arithmetic.
+    cut : ScoredRows or None
+        The rows whose score is not exactly zero, set by a trial of the collaborative search
+        alone (:class:`~cleverly.longitudinal.collaborative._Trials`).  :func:`scores` then
+        computes those rows and leaves exact zeros at the others, and :func:`solve_per_horizon`
+        raises :class:`FallbackNeeded` where it would take the fallback fluctuation.
     """
 
     at_risk: BoolArray
@@ -650,6 +655,7 @@ class HazardInputs:
     observed_match: BoolArray | None = None
     observed_cells: IntArray | None = None
     weight: FloatArray | None = None
+    cut: ScoredRows | None = None
 
     @property
     def n(self) -> int:
@@ -833,6 +839,7 @@ class HazardInputs:
             observed_match=rows(self.observed_match),
             observed_cells=rows(self.observed_cells),
             weight=None if self.weight is None else self.weight[:, start:stop],
+            cut=None,
         )
 
     def path_weight(self) -> FloatArray:
@@ -987,6 +994,26 @@ class HazardInputs:
                     BoundaryCell(k + 1, rows, 1.0 if full and not empty else 0.0, empty + full)
                 )
         return tuple(cells)
+
+
+@dataclass(frozen=True)
+class ScoredRows:
+    """The rows of a trial that can score, and the inputs of those rows alone.
+
+    Parameters
+    ----------
+    rows : IntArray
+        The rows, in increasing order.
+    inputs : HazardInputs
+        The trial's inputs at ``rows``, on a held design with no bounded node.
+    """
+
+    rows: IntArray
+    inputs: HazardInputs
+
+
+class FallbackNeeded(Exception):
+    """A trial's Newton step did not reduce its score, so the whole solve must score it."""
 
 
 def clip_logits(
@@ -2930,10 +2957,23 @@ def _score_parts(
     shape = (inputs.n_regimens, inputs.n_causes, len(horizons), inputs.n)
     terms = _terms_buffer(shape, memory)
     rows = np.empty(shape)
-    for start, stop in _row_blocks(inputs.n):
-        terms[..., start:stop], rows[..., start:stop] = part(
-            state.block(start, stop), inputs.block(start, stop), horizons
-        )
+    if inputs.cut is None:
+        for start, stop in _row_blocks(inputs.n):
+            terms[..., start:stop], rows[..., start:stop] = part(
+                state.block(start, stop), inputs.block(start, stop), horizons
+            )
+    else:
+        # A trial's other rows have an exactly zero term and scale.  They stay in both arrays,
+        # because the means below group their sums by the arrays' length.
+        terms[...] = 0.0
+        rows[...] = 0.0
+        for start, stop in _row_blocks(inputs.cut.rows.size):
+            at = inputs.cut.rows[start:stop]
+            terms[..., at], rows[..., at] = _score_block(
+                HazardState(state.logits[at], state.full),
+                inputs.cut.inputs.block(start, stop),
+                horizons,
+            )
     # Each mean runs over an (R, n) row in the memory order of the shipped row.  On a held
     # design that row follows the q or trimmed weight gathered at the observed level, which
     # puts the units first in memory; a weighted walk's q of ones is C-ordered.
@@ -3309,8 +3349,18 @@ def walk_loss(state: HazardState, inputs: HazardInputs, *, last_node: int | None
     float
         The loss.
     """
+    return -float(np.sum(walk_cells(state, inputs, last_node=last_node)))
+
+
+def walk_cells(
+    state: HazardState, inputs: HazardInputs, *, last_node: int | None = None
+) -> FloatArray:
+    """``(n, T)`` the weighted log-likelihood term of each person-node, zero where uncounted.
+
+    :func:`walk_loss` is minus its sum.  Parameters are those of :func:`walk_loss`.
+    """
     counted, base = _walk_weights(inputs, last_node=last_node)
-    return -float(np.sum(np.where(counted, base * _walk_terms(state, inputs), 0.0)))
+    return np.asarray(np.where(counted, base * _walk_terms(state, inputs), 0.0), dtype=float)
 
 
 def _walk_weights(
@@ -3705,6 +3755,8 @@ def solve_per_horizon(
         if moved is None:
             # The score equations did not move toward zero along the Newton step, so fall
             # back to the maximum-likelihood fluctuation with h held fixed (Moore (13)).
+            if inputs.cut is not None:
+                raise FallbackNeeded
             epsilon = _newton(state, inputs, _clever_observed(state, inputs, horizon), inner_tol)
             if not np.all(np.isfinite(epsilon)):
                 break

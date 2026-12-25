@@ -391,7 +391,7 @@ def test_r0_price_states_its_extrapolation() -> None:
 def realized(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """The ``(rows, columns)`` of every Newton fit the fit makes, its candidate builds, and the
     shapes the price read."""
-    seen: dict[str, Any] = {"newton": [], "builds": 0, "price": {}}
+    seen: dict[str, Any] = {"newton": [], "builds": 0, "positions": 0, "price": {}}
     newton, blocked = module._newton, module._newton_blocked
     candidate, price = module._Mechanisms.candidate, module.selection_core_seconds
 
@@ -415,6 +415,14 @@ def realized(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(module, "_newton_blocked", fit_blocked)
     monkeypatch.setattr(module._Mechanisms, "candidate", build)
     monkeypatch.setattr(module, "selection_core_seconds", priced)
+    path = module._HazardSelector.path
+
+    def search(self: Any, plan: Any, horizon: int, branch: str, *args: Any) -> Any:
+        out = path(self, plan, horizon, branch, *args)
+        seen["positions"] += self.counts[(plan.label, int(horizon), branch)].full
+        return out
+
+    monkeypatch.setattr(module._HazardSelector, "path", search)
     return seen
 
 
@@ -439,21 +447,22 @@ def test_price_reads_the_work_the_fit_does(
     design: tuple[Any, ...], realized: dict[str, Any]
 ) -> None:
     """The fit's own Newton fits, priced call by call, lie in the planned Newton range, and
-    it builds one candidate per solve (plus the assembled mechanism's)."""
+    it builds one candidate per position (plus the assembled mechanism's), not one per trial."""
     p, n_times, horizons, regimens, selection_folds, n_folds, censoring = design
     data = _panel(p, n_times, censoring)
     estimator = _estimator(regimens, horizons, selection_folds, n_folds)
     estimator._planned_fits(data)
     price = realized["price"]
     realized["newton"].clear()
-    realized["builds"] = 0
+    realized["builds"] = realized["positions"] = 0
     _, _, solves = _realized(estimator, data, regimens)
     spent = sum(
         _selection_cost.newton_seconds(rows, columns) for rows, columns in realized["newton"]
     )
     low, high = _newton_range(price)
     assert low * (1 - 1e-9) <= spent <= high * (1 + 1e-9), (low, spent, high)
-    assert solves <= realized["builds"] <= solves + 2
+    assert realized["positions"] <= realized["builds"] <= realized["positions"] + 2
+    assert realized["positions"] < solves
     # Mutation control: a price that leaves out the selection folds' splits misses the work.
     outer = 1 if n_folds == 1 else n_folds
     assert _newton_range(price, price["splits"][:outer])[1] < spent
