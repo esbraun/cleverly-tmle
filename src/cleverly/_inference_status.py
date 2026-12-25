@@ -1432,7 +1432,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "The cumulative bound (g_bounds=) leaves too much out of the estimate or of a "
                 "level it reads (bound_ratio below 0.95), or admits weights so large that a few "
                 "rows carry the influence curve, and no result gives an interval for that fit. "
-                "Lower a bound that clips, or add data."
+                "Lower a bound that clips, or add data. A bound_ratio of 0 means that a learner "
+                "gave a probability of 0 to what some unit did: use a smoother learner."
             ),
             reason=(
                 "An LTMLE or SDR estimate reports no confidence interval, no p-value and no "

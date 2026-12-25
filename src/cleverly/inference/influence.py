@@ -2483,7 +2483,8 @@ class ParameterEstimate:
     bound_ratio : float or None
         The estimate's own :func:`omitted_ratio`: its standard error, over the error that the
         same residuals give at the raw weights. It is 1 when the cumulative bound clips no row
-        that the estimate reads. An estimate below :data:`BOUND_RATIO_CUT` takes the
+        that the estimate reads, and 0 when a unit that it reads has a raw probability of
+        exactly 0. An estimate below :data:`BOUND_RATIO_CUT` takes the
         ``"truncated_cumulative_plugin"`` status. One above it can still take that status, from
         a level that it reads or from a few large weights under ``g_bounds="auto"``. A fit with
         ``repeats`` above 1 holds the smallest ratio of its draws. ``None`` where the rule does

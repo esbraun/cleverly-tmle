@@ -189,13 +189,13 @@ The number of clipped rows does not decide. A cell of 0.1% of the followers with
 below the bound can hold most of the variance, and a bound just above the probabilities of half the
 followers leaves almost nothing out.
 
-A cross-fitted learner that saw no unit take an arm in some cell of its training rows predicts
-exactly 0 there, and a held-out unit of the cell can still take it. For the omitted curve alone, the
-smaller of two estimates replaces that 0: the weighted share, among the units at risk that read a 0 for
-the arm at the node, of those that took it, and the prediction of the same learner fitted on every
-row. The share is too large for a thin cell among cells that read a 0 by chance, and the refitted
-learner is too large where it overfits the row. If the refitted learner still predicts 0, $R$ is 0.
-No estimate, weight or influence curve reads this number.
+A learner that saw no unit take an arm in some cell of its training rows can predict exactly 0
+there, and a held-out unit of the cell can still take the arm. Its unclipped weight does not exist,
+so nothing measures what the bound left out, and $R$ is 0 for each estimate that reads the unit.
+Cell means, trees and nearest neighbours predict 0 in this way. A logistic regression predicts a
+tiny number in its place, which also gives an $R$ near 0. A lower bound does not help here. Fewer
+strata, larger leaves or a smoother learner for the treatment and the censoring do. The rule is
+strict: in registered studies most intervals that it withholds for a 0 would have covered.
 
 The ratio has three limits. It reads followers, so a clipped cell that holds almost none is
 invisible to it, and the unclipped fit misses there as well. It needs a consistent mechanism. With

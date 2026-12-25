@@ -613,9 +613,9 @@ The check refuses when the cumulative bound of its `LTMLE` fit clips more than 5
 node's rows, or when a contrast carries a status that withholds its interval for another reason.
 It does not refuse for a [bound ratio](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm)
 below 0.95 alone, because the check compares curves, not intervals. A bound that biases a contrast
-enters the statistic in full. On the law `SP` with weak positivity and an outcome model without its
-interactions the check rejected a true model in 7 of 760 draws, while the registered cell
-`sp_f10__model_check` rejects in about 12% of the draws whose bound ratio is below 0.6.
+enters the statistic in full, so the check can then reject a true model. No study measured the
+check on such a contrast. The registered cell `sp_f10__model_check`, whose contrasts have almost no
+such bias, rejects in about 12% of the draws whose bound ratio is below 0.6 and in 6% of the others.
 
 At good positivity the Hotelling reference is more conservative. On `S2` and `H` at `n = 1,000` and two folds, the
 Hotelling reference rejected 2.0% of 400 and 1.0% of 300 draws. The chi-squared reference rejected

@@ -602,7 +602,9 @@ rows, and the settings line prints the pair it chose. An `LTMLE` or `SDR` estima
 interval, under the status `truncated_cumulative_plugin`, when the bound hides too much of its
 error or when a few rows carry its weights. The fit warning prints the `bound_ratio` of each such
 estimate: its standard error divided by the error it would have without the bound. Below 0.95 the
-interval is withheld, even if the bound moved few rows. A smaller lower bound can bring the interval back. The
+interval is withheld, even if the bound moved few rows. A smaller lower bound can bring the interval back. A
+`bound_ratio` of 0 means that a learner gave a probability of 0 to what some unit did, and then a
+smoother learner helps. The
 rule behind `"auto"` was tuned in the literature for a single treatment
 decision. `cleverly`'s own
 [simulation study](../technical-reference/method-evidence/cumulative-bound-rate.md) checks it over
