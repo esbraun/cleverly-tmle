@@ -1,5 +1,11 @@
 # Longitudinal blip projection: the learned cell's size ladder
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 3e-13 relative, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This reporting study places the learned cell N-sl of the
 [blip projection study](blip-projection.md) on a size ladder. It refits N-sl's configuration, the
 study Super Learner for every nuisance with five outer folds on law N, at $n$ = 1,000 and 2,000,

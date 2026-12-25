@@ -312,6 +312,8 @@ learner times a constant fitted to 86 measured fits with `GLM` learners
 largest phase, plus, when `n_jobs=` starts fold workers, the fixed allowance of a worker
 process for each of the `n_jobs` processes loky starts, one allowance for their coordinator, and
 a tenth of that phase for each busy worker (at most one a fold). It exceeds the measured peaks by at most 2 times.
+Twelve more fits, at six settings that set no constant (one of them with scikit-learn's linear and
+logistic learners), read 1.29 to 1.59 times their measured peaks.
 
 The measured fits span 5,000 to
 300,000 units, 1 to 8 declared nodes with the last at node 2 to 8, 11 to 102 history columns,

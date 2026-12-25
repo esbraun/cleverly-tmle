@@ -1303,13 +1303,16 @@ class TestJointOperationsReadTheDraws:
         expected = float(
             np.median([v + (t - middle) ** 2 for v, t in zip(variances, per_draw, strict=True)])
         )
-        assert derived.variance == pytest.approx(expected, rel=1e-12)
+        # The median then takes the one leverage correction of its draws (X313).
+        assert derived.leverage is not None and derived.leverage.multiplier > 1.0
+        assert derived.leverage.total_variance == pytest.approx(expected, rel=1e-12)
+        assert derived.variance == pytest.approx(expected * derived.leverage.multiplier, rel=1e-12)
         assert derived.bootstrap is None
         # Mutation controls: the function of the medians, and the rule without displacement
         # (on this fixture the displacement moves the att - atc median by about 19 %).
         at_medians = repeated["att"].psi - repeated["atc"].psi
         assert abs(at_medians - derived.psi) > 1e-12
-        assert abs(float(np.median(variances)) - derived.variance) > 1e-12 * derived.variance
+        assert abs(float(np.median(variances)) - expected) > 1e-12 * expected
 
     def test_a_ratio_is_the_median_of_the_draws_ratios(self, repeated: Any) -> None:
         draws = [repeat.estimates for repeat in repeated.repeats]

@@ -67,7 +67,7 @@ UNPRINTED_DECIMALS = {
 #: printed text, and the derivation (tests.unit.tutorial_semantics.derived_mismatches).
 DERIVED_DECIMALS = {
     "assessment-reading: 0.6": ("assessment", "0.0063", "percent"),
-    "plasmode-reading: 94.75": ("team-plasmode", "0.9475", "percent"),
+    "plasmode-reading: 94.5": ("team-plasmode", "0.9450", "percent"),
 }
 
 
@@ -506,7 +506,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert list(readings) == ["bias", "se_ratio", "coverage"]
     assert all(reading.lower >= reading.band[0] for reading in readings.values())
     assert all(reading.upper <= reading.band[1] for reading in readings.values())
-    assert round(readings["coverage"].estimate, 4) == 0.9475
+    assert round(readings["coverage"].estimate, 4) == 0.945
 
 
 def _check_refutation(namespace: dict[str, Any]) -> None:
@@ -517,8 +517,8 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     assert "400 draws, level L2, verdict passed" in plasmode_output
     assert "true value 0.1161, mean estimate 0.1165" in plasmode_output
     assert "bias      0.0213 in (-0.0767, 0.1193), band (-0.2, 0.2)" in plasmode_output
-    assert "se_ratio  1.0030 in (0.9358, 1.0751), band (0.85, 1.15)" in plasmode_output
-    assert "coverage  0.9475 in (0.9209, 0.9672), band (0.88, 0.99)" in plasmode_output
+    assert "se_ratio  0.9973 in (0.9305, 1.0690), band (0.85, 1.15)" in plasmode_output
+    assert "coverage  0.9450 in (0.9179, 0.9652), band (0.88, 0.99)" in plasmode_output
     _assert_refutation_probe()
 
 

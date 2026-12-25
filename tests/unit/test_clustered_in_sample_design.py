@@ -218,13 +218,12 @@ def test_a_fit_on_shuffled_cluster_labels_stops_the_row(monkeypatch: pytest.Monk
         _rows_at_40()
 
 
-def test_a_row_level_cluster_sum_stops_the_row(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mutation: the package's cluster sums return the row curve, an IID variance."""
-    from cleverly.inference import cluster as cluster_module
+def test_a_row_level_variance_stops_the_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation: the package's variance ignores the clusters."""
+    from cleverly.inference import influence
 
-    monkeypatch.setattr(
-        cluster_module, "cluster_sums", lambda curve, cluster: np.asarray(curve, dtype=float)
-    )
+    shipped = influence.influence_variance
+    monkeypatch.setattr(influence, "influence_variance", lambda curve, *_, **__: shipped(curve))
     with pytest.raises(AssertionError, match="not the cluster-robust SE"):
         _rows_at_40()
 
@@ -582,5 +581,5 @@ def test_the_primary_passes_with_probability_near_one() -> None:
     assert round(primary_pass(1_000), 3) == PRIMARY_AT_1000
 
 
-#: The primary's plug-in pass probability on the J=39 rows of the 0.2.12 rerun (0.912 at design).
-PRIMARY_AT_1000 = 0.999
+#: The primary's plug-in pass probability on the J=39 rows of the latest rerun (0.912 at design).
+PRIMARY_AT_1000 = 0.975

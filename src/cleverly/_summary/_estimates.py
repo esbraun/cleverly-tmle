@@ -19,6 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 from .._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
+    COUNTED_RULE_ROWS,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     SPARSE_ARM_STATUS,
@@ -27,6 +28,7 @@ from .._inference_status import (
 )
 from .._support import (
     CLUSTER_POPULATION,
+    RULE_CONDITIONS,
     UNCLASSIFIED,
     UNDECLARED_BOUNDS,
     Support,
@@ -200,6 +202,8 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
             if estimate.leverage.scales_variance:
                 return vocabulary.SPARSE_ARM_WIDENED
             return vocabulary.SPARSE_ARM_OWN_VARIANCE
+        if COUNTED_RULE_ROWS in estimate.support.reason:
+            return vocabulary.SPARSE_RULE_UNCORRECTED
         if estimate.support != UNCLASSIFIED:
             return vocabulary.SPARSE_ARM_UNCORRECTED
     return status_record(estimate.inference).plain_reason
@@ -425,6 +429,11 @@ def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
         listed = vocabulary.EVERY_ROW if every else _names(unnumbered)
         sentences.append(f"{listed}: {CLUSTER_POPULATION}")
     return note("cluster_population", " ".join(sentences))
+
+
+def _reads_clusters(estimate: ParameterEstimate) -> bool:
+    """Whether the clusters, and not the rows, set the degrees of freedom of a leverage record."""
+    return estimate.leverage is not None and estimate.leverage.cluster_df is not None
 
 
 def estimates_table(
@@ -658,6 +667,14 @@ def estimates_table(
     population = cluster_population_note(dict(items))
     if population is not None:
         notes.append(population)
+    for text, code in RULE_CONDITIONS.items():
+        ruled = [
+            name
+            for name, estimate in items
+            if inferential[name] and text in estimate.support.reason
+        ]
+        if ruled:
+            notes.append(note(code, f"{_names(ruled)}: {text}"))
     ratio = [
         name for name, estimate in items if estimate.scale == "ratio" and estimate.transform is None
     ]
@@ -694,14 +711,14 @@ def estimates_table(
             )
         )
     if curve_t and df_column:
-        notes.append(
-            note(
-                "curve_t",
-                vocabulary.NOTE_TEXTS["curve_t"].format(
-                    names=_names(curve_t), df_floor=f"{DF_SHOWN_BELOW:.0f}"
-                ),
-            )
-        )
+        by_cluster = [name for name in curve_t if _reads_clusters(estimates[name])]
+        by_row = [name for name in curve_t if name not in by_cluster]
+        sentences = [
+            vocabulary.NOTE_TEXTS[key].format(names=_names(names), df_floor=f"{DF_SHOWN_BELOW:.0f}")
+            for key, names in (("curve_t", by_row), ("curve_t_clusters", by_cluster))
+            if names
+        ]
+        notes.append(note("curve_t", " ".join(sentences)))
     mover = [
         name for name, estimate in items if inferential[name] and estimate.interval_scale == "mover"
     ]

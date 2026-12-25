@@ -1,41 +1,43 @@
 
 implementation
-  check=pins library={'ARM_LEVERAGE_ALLOWANCE': 0.0, 'ARM_SUPPORT_FLOOR': 20.0, 'ARM_SUPPORT_FLOOR_IN_SAMPLE': 160.0, 'ATT_ARM_FLOOR': 24.0, 'CLUSTER_ARM_ALLOWANCE': 0.0, 'CLUSTER_ARM_TRANSFER': False, 'CLUSTER_ARM_LABEL': False} pass=True
+  check=pins library={'ARM_LEVERAGE_ALLOWANCE': 0.0, 'ARM_SUPPORT_FLOOR': 20.0, 'ARM_SUPPORT_FLOOR_IN_SAMPLE': 160.0, 'ATT_ARM_FLOOR': 24.0, 'ARM_LEVERAGE_COUNT_FLOOR': 2.0, 'ARM_LEVERAGE_EXACT': True} pass=True
   check=parity max_diff=0.000 pass=True
-  check=safety fits=710000 mismatches=488 outranked_below_floor=0 pass=False
+  check=safety fits=792400 mismatches=0 outranked_below_floor=0 pass=True
+  check=label fits=274400 due=274400 mismatches=0 pass=True
+  check=carry cells=39 replicates=798 max_diff=0.000 runtime_differs=['python'] pass=True
 
 calibration
-  cell=L0.02_id est=ate errors=0 R=10400 supported=0.810 labelled=0.190 median_c_lab=23.125 n=8422 coverage=0.961 cov_ci=(0.9552983778188971, 0.9662819328252221) pass=True ratio=1.059 ratio_ci=(1.0384370338584397, 1.08148697343512) ratio_pass=True
-  cell=L0.02_id est=ey1 errors=0 R=10400 supported=0.810 labelled=0.190 median_c_lab=23.128 n=8426 coverage=0.959 cov_ci=(0.953170328519353, 0.964414552530884) pass=True ratio=1.065 ratio_ci=(1.0437734148539022, 1.088466312454618) ratio_pass=True
-  cell=L0.02_id est=ey0 errors=0 R=10400 supported=1.000 labelled=0.000 median_c_lab=71.698 n=10395 coverage=0.960 cov_ci=(0.9548678033745337, 0.9648595377524237) pass=True ratio=1.036 ratio_ci=(1.018147721029472, 1.0550327863805822) ratio_pass=True
-  cell=L0.04_id est=ate errors=0 R=4000 supported=1.000 labelled=0.001 median_c_lab=47.566 n=3998 coverage=0.961 cov_ci=(0.95240018647072, 0.9684409013759732) pass=True ratio=1.037 ratio_ci=(1.0082476600095711, 1.0688175243690343) ratio_pass=True
-  cell=L0.12_id est=ate errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=85.133 n=4000 coverage=0.955 cov_ci=(0.9458748058108192, 0.9630218796168931) pass=True ratio=1.035 ratio_ci=(1.0082751332034687, 1.0647532391957097) ratio_pass=True
-  cell=L0.12_id est=ey0 errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=85.133 n=4000 coverage=0.957 cov_ci=(0.9480528764547365, 0.9648384932157014) pass=True ratio=1.041 ratio_ci=(1.0120642019185337, 1.0719894564719465) ratio_pass=True
-  cell=iid_equal100 est=ate errors=0 R=10400 supported=0.994 labelled=0.006 median_c_lab=241.550 n=10335 coverage=0.952 cov_ci=(0.9463317306477469, 0.9572626657321505) pass=True ratio=1.024 ratio_ci=(1.0053262846523825, 1.0421214031464536) ratio_pass=True
-  cell=iid_equal100 est=ey1 errors=0 R=10400 supported=0.996 labelled=0.004 median_c_lab=297.313 n=10361 coverage=0.955 cov_ci=(0.9490088594641081, 0.9596507676712044) pass=True ratio=1.020 ratio_ci=(1.0022514585072502, 1.0376029132172155) ratio_pass=True
-  cell=iid_equal100 est=ey0 errors=0 R=10400 supported=0.998 labelled=0.003 median_c_lab=294.898 n=10374 coverage=0.952 cov_ci=(0.9464313838108036, 0.9573325769320473) pass=True ratio=1.020 ratio_ci=(1.0032657801689004, 1.0380989900450424) ratio_pass=True
+  cell=L0.02_id est=ate errors=0 R=10400 supported=0.814 labelled=0.186 median_c_lab=23.176 n=8468 coverage=0.955 cov_ci=(0.9492606607467317, 0.9609434617010608) pass=True ratio=1.029 ratio_ci=(1.0092433341458058, 1.050810310803763) ratio_pass=True
+  cell=L0.02_id est=ey1 errors=0 R=10400 supported=0.815 labelled=0.185 median_c_lab=23.177 n=8471 coverage=0.957 cov_ci=(0.9509078668008489, 0.9623954681813753) pass=True ratio=1.030 ratio_ci=(1.00979170988615, 1.0522283561226533) ratio_pass=True
+  cell=L0.02_id est=ey0 errors=0 R=10400 supported=0.999 labelled=0.001 median_c_lab=71.767 n=10393 coverage=0.955 cov_ci=(0.9492668912805526, 0.9598661856933353) pass=True ratio=1.011 ratio_ci=(0.9937067968856739, 1.0304885457588566) ratio_pass=True
+  cell=L0.04_id est=ate errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=47.362 n=3999 coverage=0.958 cov_ci=(0.9496770653625954, 0.9661892846787768) pass=True ratio=1.017 ratio_ci=(0.9871384577563719, 1.0480025299227564) ratio_pass=True
+  cell=L0.12_id est=ate errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=84.765 n=4000 coverage=0.945 cov_ci=(0.9347779686916562, 0.9536454944536287) pass=True ratio=0.983 ratio_ci=(0.9571638980666984, 1.012515250287324) ratio_pass=True
+  cell=L0.12_id est=ey0 errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=84.765 n=4000 coverage=0.952 cov_ci=(0.9420739348573812, 0.9598319736643988) pass=True ratio=1.004 ratio_ci=(0.9747190827001141, 1.0363505209451964) ratio_pass=True
+  cell=iid_equal100 est=ate errors=0 R=20000 supported=0.995 labelled=0.005 median_c_lab=244.645 n=19896 coverage=0.950 cov_ci=(0.9459798087158062, 0.9539840692949485) pass=True ratio=1.001 ratio_ci=(0.9887694578331961, 1.0145138620934608) ratio_pass=True
+  cell=iid_equal100 est=ey1 errors=0 R=20000 supported=0.998 labelled=0.002 median_c_lab=298.283 n=19953 coverage=0.953 cov_ci=(0.9487350538589473, 0.9565250565972321) pass=True ratio=1.014 ratio_ci=(1.0010255892116238, 1.0277124351357643) ratio_pass=True
+  cell=iid_equal100 est=ey0 errors=0 R=20000 supported=0.997 labelled=0.003 median_c_lab=296.513 n=19943 coverage=0.949 cov_ci=(0.9450666108412789, 0.9531277510196119) pass=True ratio=0.999 ratio_ci=(0.9866699538344348, 1.012528190360653) ratio_pass=True
   cell=SATT0.02_3 est=att errors=0 R=9200 supported=0.971 labelled=0.029 median_c_lab=36.283 n=8931 coverage=0.961 cov_ci=(0.9559298287032958, 0.966536491934202) pass=True ratio=1.079 ratio_ci=(1.0588624322560078, 1.1015159586215755) ratio_pass=True
   cell=ATT30_0.8_noid est=att errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=158.510 n=4000 coverage=0.951 cov_ci=(0.9418029377039934, 0.9596036261144643) pass=True ratio=1.026 ratio_ci=(0.9957140970657872, 1.0559390364704262) ratio_pass=True
-  cell=ATT30_0.6_noid est=att errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=484.245 n=4000 coverage=0.952 cov_ci=(0.9420739348573812, 0.9598319736643988) pass=True ratio=1.006 ratio_ci=(0.9794664984961959, 1.0368692758115996) ratio_pass=True
-  cell=scale_L0.0065_noid est=ate errors=0 R=2000 supported=0.999 labelled=0.001 median_c_lab=33.863 n=1998 coverage=0.958 cov_ci=(0.9455699199669739, 0.9691027946945824) pass=True ratio=1.011 ratio_ci=(0.9704855882287222, 1.0561886315340396) ratio_pass=True
+  cell=ATT30_0.6_noid est=att errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=484.245 n=4000 coverage=0.952 cov_ci=(0.9420739348573812, 0.9598319736643988) pass=True ratio=1.006 ratio_ci=(0.9794664984961957, 1.0368692758115996) ratio_pass=True
+  cell=scale_L0.0065_noid est=ate errors=0 R=2000 supported=0.999 labelled=0.001 median_c_lab=33.863 n=1998 coverage=0.958 cov_ci=(0.9455699199669739, 0.9691027946945824) pass=True ratio=1.011 ratio_ci=(0.9704855882287223, 1.0561886315340396) ratio_pass=True
   cell=scale_L0.0065_noid est=ey1 errors=0 R=2000 supported=0.999 labelled=0.001 median_c_lab=33.863 n=1998 coverage=0.958 cov_ci=(0.9455699199669739, 0.9691027946945824) pass=True ratio=1.012 ratio_ci=(0.9711367244358083, 1.0620785317491903) ratio_pass=True
-  cell=scale_L0.0065_id est=ate errors=0 R=2000 supported=1.000 labelled=0.001 median_c_lab=33.794 n=1999 coverage=0.955 cov_ci=(0.9416539336610507, 0.9660772920207298) pass=True ratio=1.015 ratio_ci=(0.9738707570110061, 1.061215220754757) ratio_pass=True
-  cell=scale_L0.0065_id est=ey1 errors=0 R=2000 supported=1.000 labelled=0.001 median_c_lab=33.794 n=1999 coverage=0.953 cov_ci=(0.9399701639006687, 0.9647677980665441) pass=True ratio=1.014 ratio_ci=(0.9716893299912791, 1.0589279232336646) ratio_pass=True
+  cell=scale_L0.0065_id est=ate errors=0 R=6000 supported=0.999 labelled=0.001 median_c_lab=33.913 n=5994 coverage=0.950 cov_ci=(0.9420687369060384, 0.9567726862807284) pass=True ratio=1.004 ratio_ci=(0.9794909603790964, 1.0273846556452138) ratio_pass=True
+  cell=scale_L0.0065_id est=ey1 errors=0 R=6000 supported=0.999 labelled=0.001 median_c_lab=33.913 n=5994 coverage=0.951 cov_ci=(0.942959550640751, 0.9575487757054566) pass=True ratio=1.004 ratio_ci=(0.9793719882972484, 1.0295502052976315) ratio_pass=True
   cell=scale_rigidQ est=ate errors=0 R=2000 supported=0.996 labelled=0.004 median_c_lab=33.948 n=1992 coverage=0.969 cov_ci=(0.9574217641928411, 0.9780177763250765) pass=True ratio=1.041 ratio_ci=(1.0036875107470564, 1.0839775584774403) ratio_pass=True
   cell=scale_rigidQ est=ey1 errors=0 R=2000 supported=0.996 labelled=0.004 median_c_lab=33.948 n=1992 coverage=0.970 cov_ci=(0.9585797360475413, 0.9788617503765839) pass=True ratio=1.040 ratio_ci=(0.999934829794084, 1.0863434665114424) ratio_pass=True
   cell=scale_noise30 est=ate errors=0 R=2000 supported=0.998 labelled=0.002 median_c_lab=31.074 n=1996 coverage=0.969 cov_ci=(0.9575065862105282, 0.9780620243417418) pass=True ratio=1.055 ratio_ci=(1.0154004181255503, 1.0993042133219946) ratio_pass=True
   cell=scale_noise30 est=ey1 errors=0 R=2000 supported=0.998 labelled=0.002 median_c_lab=31.074 n=1996 coverage=0.971 cov_ci=(0.9598207702235537, 0.9797436660945809) pass=True ratio=1.054 ratio_ci=(1.0139629413167213, 1.1017634606639648) ratio_pass=True
-  cell=ladder_n4000 est=ate errors=0 R=2000 supported=0.996 labelled=0.004 median_c_lab=31.766 n=1992 coverage=0.961 cov_ci=(0.9482466308248805, 0.9711755938782158) pass=True ratio=1.009 ratio_ci=(0.9652459247415536, 1.05445153654451) ratio_pass=True
+  cell=ladder_n4000 est=ate errors=0 R=2000 supported=0.996 labelled=0.004 median_c_lab=31.766 n=1992 coverage=0.961 cov_ci=(0.9482466308248805, 0.9711755938782158) pass=True ratio=1.009 ratio_ci=(0.9652459247415535, 1.05445153654451) ratio_pass=True
   cell=ladder_n4000 est=ey1 errors=0 R=2000 supported=0.996 labelled=0.004 median_c_lab=31.766 n=1992 coverage=0.963 cov_ci=(0.9510984209510281, 0.9733295004363893) pass=True ratio=1.010 ratio_ci=(0.9717774322638771, 1.0557990412939353) ratio_pass=True
 
 coverage
   cell=L0.02_noid est=ate errors=0 R=6000 supported=0.816 labelled=0.184 median_c_lab=23.186 n=4898 coverage=0.967 cov_ci=(0.9599959141893326, 0.9733369233967036) pass=True ratio=1.019 ratio_ci=(0.9912337998968908, 1.0468182698082371) ratio_above_bar=True
   cell=L0.02_noid est=ey1 errors=0 R=6000 supported=0.817 labelled=0.183 median_c_lab=23.186 n=4902 coverage=0.967 cov_ci=(0.9602518688197281, 0.973542852131246) pass=True ratio=1.021 ratio_ci=(0.9949652871991415, 1.0481622514673796) ratio_above_bar=True
   cell=ATT30_0.9_noid est=att errors=0 R=6000 supported=0.996 labelled=0.004 median_c_lab=57.934 n=5975 coverage=0.958 cov_ci=(0.9512088514142357, 0.9647018847970673) pass=True ratio=1.034 ratio_ci=(1.0106498090804996, 1.0584434819330983) ratio_above_bar=True
-  cell=A3 est=ey[0.0] errors=0 R=8800 supported=1.000 labelled=0.000 median_c_lab=839.796 n=8800 coverage=0.951 cov_ci=(0.9444311582616066, 0.9564390008400016) pass=True ratio=0.996 ratio_ci=(0.9758747801148935, 1.0169391285115121) ratio_above_bar=True
+  cell=A3 est=ey[0.0] errors=0 R=8800 supported=1.000 labelled=0.000 median_c_lab=839.796 n=8800 coverage=0.951 cov_ci=(0.9444311582616066, 0.9564390008400016) pass=True ratio=0.996 ratio_ci=(0.9758747801148933, 1.0169391285115121) ratio_above_bar=True
   cell=A3 est=ey[1.0] errors=0 R=8800 supported=1.000 labelled=0.000 median_c_lab=839.481 n=8800 coverage=0.950 cov_ci=(0.9437109582302536, 0.9557963517527767) pass=True ratio=0.998 ratio_ci=(0.9794396996188443, 1.018397772853195) ratio_above_bar=True
   cell=A3 est=ate[1.0 vs 0.0] errors=0 R=8800 supported=1.000 labelled=0.000 median_c_lab=814.812 n=8800 coverage=0.947 cov_ci=(0.9402342197131145, 0.952685973289134) pass=True ratio=0.982 ratio_ci=(0.963280847482938, 1.0017007319254947) ratio_above_bar=True
-  cell=A3_0.12 est=ey[0.0] errors=0 R=9200 supported=1.000 labelled=0.000 median_c_lab=806.763 n=9200 coverage=0.945 cov_ci=(0.9389323278238968, 0.9512538358601805) pass=True ratio=0.986 ratio_ci=(0.9679124868474634, 1.0046385484055707) ratio_above_bar=True
+  cell=A3_0.12 est=ey[0.0] errors=0 R=9200 supported=1.000 labelled=0.000 median_c_lab=806.763 n=9200 coverage=0.945 cov_ci=(0.9389323278238968, 0.9512538358601805) pass=True ratio=0.986 ratio_ci=(0.9679124868474632, 1.0046385484055707) ratio_above_bar=True
   cell=A3_0.12 est=ey[1.0] errors=0 R=9200 supported=1.000 labelled=0.000 median_c_lab=806.886 n=9200 coverage=0.949 cov_ci=(0.9429388191191275, 0.9548518655902878) pass=True ratio=0.995 ratio_ci=(0.977111028588799, 1.0149811012575933) ratio_above_bar=True
   cell=A3_0.12 est=ey[2.0] errors=0 R=9200 supported=0.926 labelled=0.074 median_c_lab=202.214 n=8516 coverage=0.949 cov_ci=(0.9422122168032654, 0.9546497852242429) pass=True ratio=0.986 ratio_ci=(0.9657093676348314, 1.0067202093169783) ratio_above_bar=True
   cell=A3_0.12 est=ate[1.0 vs 0.0] errors=0 R=9200 supported=1.000 labelled=0.000 median_c_lab=787.253 n=9200 coverage=0.947 cov_ci=(0.9405338873401574, 0.9526940876633329) pass=True ratio=0.995 ratio_ci=(0.9770525077821426, 1.0136629515363826) ratio_above_bar=True
@@ -45,15 +47,15 @@ coverage
   cell=IS_iid_equal100_noid est=ate errors=0 R=7600 supported=0.780 labelled=0.220 median_c_lab=230.272 n=5928 coverage=0.950 cov_ci=(0.9426875050441517, 0.9573881941516595) pass=True ratio=1.003 ratio_ci=(0.9793371576751454, 1.0273073364553416) ratio_above_bar=True
   cell=IS_iid_equal100_noid est=ey1 errors=0 R=7600 supported=0.880 labelled=0.120 median_c_lab=282.013 n=6691 coverage=0.956 cov_ci=(0.9488799746447061, 0.9619849527844717) pass=True ratio=1.010 ratio_ci=(0.9891916397993018, 1.0335376909125036) ratio_above_bar=True
   cell=IS_iid_equal100_noid est=ey0 errors=0 R=7600 supported=0.883 labelled=0.117 median_c_lab=281.724 n=6709 coverage=0.949 cov_ci=(0.9417072360460916, 0.955694269834447) pass=True ratio=0.997 ratio_ci=(0.9754552867652008, 1.0196004802866123) ratio_above_bar=True
-  cell=IS_iid_equal100_noid est=att errors=0 R=7600 supported=0.688 labelled=0.312 median_c_lab=209.737 n=5227 coverage=0.948 cov_ci=(0.9393318040322114, 0.9553825267321049) pass=True ratio=1.005 ratio_ci=(0.9795238602008701, 1.0317656420169763) ratio_above_bar=True
+  cell=IS_iid_equal100_noid est=att errors=0 R=7600 supported=0.688 labelled=0.312 median_c_lab=209.737 n=5227 coverage=0.948 cov_ci=(0.9393318040322114, 0.9553825267321049) pass=True ratio=1.005 ratio_ci=(0.9795238602008705, 1.0317656420169763) ratio_above_bar=True
 
 bands
-  band=boundary group=con n=13298 coverage=0.963 cov_ci=(0.9588964613045297, 0.9673735802011192) pass=True
-  band=boundary group=arm n=13306 coverage=0.962 cov_ci=(0.9577327627354341, 0.966327843265859) pass=True
-  band=near-floor group=con n=9859 coverage=0.963 cov_ci=(0.9579084933340731, 0.967797258735354) pass=True
-  band=near-floor group=arm n=9862 coverage=0.961 cov_ci=(0.9559824432933343, 0.9660974503226456) pass=True
-  band=stratum group=con n=17382 coverage=0.961 cov_ci=(0.9569341575156391, 0.9645691365700536) pass=True
-  band=stratum group=arm n=17818 coverage=0.959 cov_ci=(0.9550526440625816, 0.9627602162234457) pass=True
+  band=boundary group=con n=13342 coverage=0.960 cov_ci=(0.9550850564706787, 0.9639358066180831) pass=True
+  band=boundary group=arm n=13349 coverage=0.961 cov_ci=(0.9562907861412304, 0.9650190233130224) pass=True
+  band=near-floor group=con n=9798 coverage=0.959 cov_ci=(0.9537473062092898, 0.9641515880322639) pass=True
+  band=near-floor group=arm n=9801 coverage=0.959 cov_ci=(0.9537614236401365, 0.964162588745627) pass=True
+  band=stratum group=con n=17325 coverage=0.953 cov_ci=(0.9482389535219861, 0.9566184273229797) pass=True
+  band=stratum group=arm n=17797 coverage=0.953 cov_ci=(0.9490820987061276, 0.9572867903550916) pass=True
 
 att_pool
   bands=[(8749, 8392), (14895, 14206)] merged=[{'bands': [0], 'n': 8749, 'coverage': 0.9591953366098983, 'cov_ci': (0.9534348953383143, 0.9644494207086667), 'p': 0.9999999994975783, 'rejected': False, 'cp_above_bar': True}, {'bands': [1], 'n': 14895, 'coverage': 0.9537428667338033, 'cov_ci': (0.9491291138047506, 0.9580638411820714), 'p': 0.9999992793730254, 'rejected': False, 'cp_above_bar': True}] pass=True
@@ -93,33 +95,48 @@ att_rule1
   cell=L0.03_noid band=[F,4F/3) n=37 x=34 tested=False p=nan pass=True
 
 rule3
-  rule=3a est=ate shares={'iid_equal100': 0.99375, 'iid_equal100_noid': 0.99725, 'ct_equal100': 1.0} law=0.998 pass=True
+  rule=3a est=ate shares={'iid_equal100': 0.9948, 'iid_equal100_noid': 0.99725} law=0.996 pass=True
   rule=3b est=ate median=1.009 p90=1.016 pass=True
-  rule=3a est=ey1 shares={'iid_equal100': 0.99625, 'iid_equal100_noid': 0.99825, 'ct_equal100': 1.0} law=0.999 pass=True
+  rule=3a est=ey1 shares={'iid_equal100': 0.99765, 'iid_equal100_noid': 0.99825} law=0.998 pass=True
   rule=3b est=ey1 median=1.008 p90=1.014 pass=True
-  rule=3a est=ey0 shares={'iid_equal100': 0.9975, 'iid_equal100_noid': 0.999, 'ct_equal100': 1.0} law=0.999 pass=True
+  rule=3a est=ey0 shares={'iid_equal100': 0.99715, 'iid_equal100_noid': 0.999} law=0.998 pass=True
   rule=3b est=ey0 median=1.008 p90=1.014 pass=True
-  rule=3a est=att shares={'iid_equal100': 0.9908653846153846, 'iid_equal100_noid': 0.991, 'ct_equal100': 0.99825} law=0.995 pass=True
+  rule=3a est=att shares={'iid_equal100': 0.98935, 'iid_equal100_noid': 0.991} law=0.990 pass=True
   rule=3b est=att median=1.013 p90=1.029 pass=True
+  rule=3a share cell=ct_equal100 est=ate share=0.031 expected=0.029 difference=0.001 allowed=0.006 pass=True
+  rule=3a share cell=ct_equal100 est=ey1 share=0.015 expected=0.015 difference=-0.000 allowed=0.004 pass=True
+  rule=3a share cell=ct_equal100 est=ey0 share=0.017 expected=0.015 difference=0.002 allowed=0.004 pass=True
+  rule=3a share cell=ct_equal100 est=att share=0.058 expected=0.055 difference=0.003 allowed=0.008 pass=True
+
+sides
+  cell=ct_equal100 group=con side=below n=369 coverage=0.992 cov_ci=(0.9705706040954502, 0.9990823118482492) pass=True uncorrected={'n': 369, 'coverage': 0.8888888888888888, 'cov_ci': (0.8402665450282605, 0.927123230198924), 'pass': False} ratio=1.034
+  cell=ct_equal100 group=con side=above n=438 coverage=0.977 cov_ci=(0.9517800757322847, 0.9914621892402213) pass=True uncorrected={'n': 438, 'coverage': 0.9200913242009132, 'cov_ci': (0.8808172702232534, 0.9498802086863125), 'pass': False} ratio=1.069
+  cell=ct_equal100 group=arm side=below n=381 coverage=1.000 cov_ci=(0.9861899017562303, 1.0) pass=True uncorrected={'n': 381, 'coverage': 0.8740157480314961, 'cov_ci': (0.8241828380332473, 0.9141957437803608), 'pass': False} ratio=1.128
+  cell=ct_equal100 group=arm side=above n=453 coverage=1.000 cov_ci=(0.988372068251068, 1.0) pass=True uncorrected={'n': 453, 'coverage': 0.891832229580574, 'cov_ci': (0.8489295683828757, 0.9262278806847988), 'pass': False} ratio=1.109
+  cell=ct_equal100 group=att side=below n=699 coverage=0.990 cov_ci=(0.9756656554330476, 0.9970770559588006) pass=True uncorrected={'n': 699, 'coverage': 0.8841201716738197, 'cov_ci': (0.8495630179397158, 0.9133057132597227), 'pass': False} ratio=1.112
+  cell=ct_equal100 group=att side=above n=704 coverage=0.982 cov_ci=(0.9641040641033471, 0.9920372717719664) pass=True uncorrected={'n': 704, 'coverage': 0.921875, 'cov_ci': (0.8921549609785298, 0.945706152914261), 'pass': False} ratio=1.141
 
 mutations
-  mutation=bare groups={'con': {'n': 9859, 'coverage': 0.9196673090577138, 'cov_ci': (0.9123607257219345, 0.92656501996673), 'pass': False}, 'arm': {'n': 9862, 'coverage': 0.9187791523017643, 'cov_ci': (0.9114387418982909, 0.9257117000558648), 'pass': False}} fires=True
-  mutation=wrong_arm cell=L0.02_id est=ey1 share_drop=0.189 newly_supported={'n': 1973, 'coverage': 0.9442473390775469, 'cov_ci': (0.9295804097725213, 0.9567196190315221), 'pass': True} fires=True
+  mutation=bare groups={'con': {'n': 9798, 'coverage': 0.9222290263319045, 'cov_ci': (0.9150015840918231, 0.9290424672794013), 'pass': False}, 'arm': {'n': 9801, 'coverage': 0.9159269462299765, 'cov_ci': (0.9084519377649232, 0.9229943985067179), 'pass': False}} fires=True
+  mutation=wrong_arm cell=L0.02_id est=ey1 share_drop=0.185 newly_supported={'n': 1925, 'coverage': 0.9324675324675324, 'cov_ci': (0.9163759454045058, 0.9463733919413782), 'pass': False} fires=True
   mutation=att_weight cell=mix6_noid est=att n=3339 coverage=0.870 cov_ci=(0.8543504913352747, 0.8846234511369233) pass=False fires=True
-  mutation=uncal groups={'con': {'n': 17382, 'coverage': 0.9396502128638822, 'cov_ci': (0.9348472490896123, 0.9442105314280541), 'pass': False}, 'arm': {'n': 17818, 'coverage': 0.9379840610618476, 'cov_ci': (0.9331836843164265, 0.9425486753767701), 'pass': False}} fires=True
+  mutation=bare_stratum groups={'con': {'n': 17325, 'coverage': 0.9189033189033189, 'cov_ci': (0.913416343618905, 0.9241585842982509), 'pass': False}, 'arm': {'n': 17797, 'coverage': 0.9145923470247794, 'cov_ci': (0.9090561849327763, 0.9199053246126271), 'pass': False}} fires=True
+  mutation=uncal_scale cell=scale_L0.0065_id readings={'ey1': {'width_ratio': 0.8345114663308477, 'n': 6000, 'fires': True}, 'ate': {'width_ratio': 0.8398733173580674, 'n': 6000, 'fires': True}} fires=True
   mutation=weights_ignored cell=C4 est=ey1 share_drop=0.760 median_width_ratio=1.088 fires=True
+  mutation=no_count_floor cell=ct_equal100 mismatches={'ate': 369, 'ey1': 181, 'ey0': 200, 'att': 691} fires=True
+  mutation=no_correction cell=ct_equal100 groups={'con': {'n': 369, 'coverage': 0.8888888888888888, 'cov_ci': (0.8402665450282605, 0.927123230198924), 'pass': False}, 'arm': {'n': 381, 'coverage': 0.8740157480314961, 'cov_ci': (0.8241828380332473, 0.9141957437803608), 'pass': False}, 'att': {'n': 699, 'coverage': 0.8841201716738197, 'cov_ci': (0.8495630179397158, 0.9133057132597227), 'pass': False}} fires=True
   mutation=M1 cell=M1_identity readings={'ey1': {'n': 2000, 'coverage': 0.9185, 'cov_ci': (0.9014736105190662, 0.9334950948961419), 'ratio': 0.8492287663205184, 'ratio_ci': (0.8139826009258401, 0.8902056455177925), 'width_ratio': 0.8387479992468939, 'paired': 2000, 'mean_root_shift': nan, 'fires': True}, 'ate': {'n': 2000, 'coverage': 0.919, 'cov_ci': (0.9020163431282323, 0.9339498186073147), 'ratio': 0.8534086613971693, 'ratio_ci': (0.8186475959815922, 0.8912918753633592), 'width_ratio': 0.8437731956109222, 'paired': 2000, 'mean_root_shift': nan, 'fires': True}} fires=True
 
 reported
   cell=L0.02_noid est=ey0 errors=0 R=6000 supported=0.999 labelled=0.001 median_c_lab=73.525 n=5994 coverage=0.950 cov_ci=(0.9427813430278444, 0.9573936028905294) pass=True ratio=1.005
   cell=L0.02_noid est=att errors=0 R=6000 supported=0.994 labelled=0.006 median_c_lab=58.006 n=5964 coverage=0.954 cov_ci=(0.9462606931636318, 0.9604486720657381) pass=True ratio=1.024
-  cell=L0.03_id est=ate errors=0 R=4000 supported=0.998 labelled=0.002 median_c_lab=34.100 n=3991 coverage=0.959 cov_ci=(0.9506718279561268, 0.9670278895687785) pass=True ratio=1.038
-  cell=L0.03_id est=ey1 errors=0 R=4000 supported=0.998 labelled=0.002 median_c_lab=34.101 n=3992 coverage=0.958 cov_ci=(0.9495892312089016, 0.9661297670941063) pass=True ratio=1.046
-  cell=L0.03_id est=ey0 errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=73.677 n=3999 coverage=0.956 cov_ci=(0.9474948530171298, 0.9643758430635944) pass=True ratio=1.010
-  cell=L0.04_id est=ey1 errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=47.670 n=3999 coverage=0.957 cov_ci=(0.9480399473303825, 0.9648296658562658) pass=True ratio=1.031
-  cell=L0.04_id est=ey0 errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=75.771 n=3999 coverage=0.959 cov_ci=(0.95022340051805, 0.9666418567494722) pass=True ratio=1.041
-  cell=L0.12_id est=ey1 errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=172.079 n=4000 coverage=0.960 cov_ci=(0.9513291632473658, 0.9675541603432674) pass=True ratio=1.037
-  cell=iid_equal100 est=att errors=0 R=10400 supported=0.991 labelled=0.009 median_c_lab=220.242 n=10305 coverage=0.956 cov_ci=(0.950985758308435, 0.9614453891686203) pass=True ratio=1.039
+  cell=L0.03_id est=ate errors=0 R=4000 supported=0.998 labelled=0.003 median_c_lab=34.291 n=3990 coverage=0.950 cov_ci=(0.9405717536346688, 0.9585856227577438) pass=True ratio=1.002
+  cell=L0.03_id est=ey1 errors=0 R=4000 supported=0.998 labelled=0.002 median_c_lab=34.297 n=3991 coverage=0.951 cov_ci=(0.9411293366277411, 0.9590542187339014) pass=True ratio=1.017
+  cell=L0.03_id est=ey0 errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=73.346 n=3999 coverage=0.956 cov_ci=(0.9474948530171297, 0.9643758430635944) pass=True ratio=1.006
+  cell=L0.04_id est=ey1 errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=47.472 n=4000 coverage=0.956 cov_ci=(0.9466910350550528, 0.9637036611358535) pass=True ratio=1.016
+  cell=L0.04_id est=ey0 errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=75.316 n=3999 coverage=0.955 cov_ci=(0.9458613359885951, 0.9630125952330565) pass=True ratio=1.008
+  cell=L0.12_id est=ey1 errors=0 R=4000 supported=1.000 labelled=0.000 median_c_lab=172.156 n=4000 coverage=0.952 cov_ci=(0.9420739348573812, 0.9598319736643988) pass=True ratio=0.991
+  cell=iid_equal100 est=att errors=0 R=20000 supported=0.989 labelled=0.011 median_c_lab=222.379 n=19787 coverage=0.952 cov_ci=(0.9482533978973816, 0.9561110479154731) pass=True ratio=1.007
   cell=SATT0.02_3 est=ate errors=0 R=9200 supported=0.721 labelled=0.279 median_c_lab=24.263 n=6633 coverage=0.965 cov_ci=(0.958631803847707, 0.9704351229143773) pass=True ratio=1.059
   cell=SATT0.02_3 est=ey1 errors=0 R=9200 supported=1.000 labelled=0.000 median_c_lab=1691.427 n=9200 coverage=0.946 cov_ci=(0.9398473397634057, 0.9520770022712005) pass=True ratio=0.997
   cell=SATT0.02_3 est=ey0 errors=0 R=9200 supported=0.721 labelled=0.279 median_c_lab=24.263 n=6633 coverage=0.967 cov_ci=(0.9607488885978912, 0.9722346495378061) pass=True ratio=1.062
@@ -132,15 +149,15 @@ reported
   cell=ATT30_0.9_noid est=ate errors=0 R=6000 supported=0.815 labelled=0.185 median_c_lab=23.129 n=4888 coverage=0.967 cov_ci=(0.9599143758732231, 0.973282206040622) pass=True ratio=1.024
   cell=ATT30_0.9_noid est=ey1 errors=0 R=6000 supported=0.815 labelled=0.185 median_c_lab=23.129 n=4890 coverage=0.966 cov_ci=(0.9588118193800974, 0.9723693713368509) pass=True ratio=1.018
   cell=ATT30_0.9_noid est=ey0 errors=0 R=6000 supported=0.999 labelled=0.001 median_c_lab=73.518 n=5996 coverage=0.958 cov_ci=(0.9508411447985248, 0.9643640743017056) pass=True ratio=1.020
-  cell=ATT30_0.7_id est=ate errors=0 R=4400 supported=0.879 labelled=0.121 median_c_lab=24.700 n=3866 coverage=0.961 cov_ci=(0.9524837774757287, 0.9687575097723035) pass=True ratio=1.067
-  cell=ATT30_0.7_id est=ey1 errors=0 R=4400 supported=0.879 labelled=0.121 median_c_lab=24.700 n=3866 coverage=0.962 cov_ci=(0.9530516321976035, 0.9692228599594739) pass=True ratio=1.073
-  cell=ATT30_0.7_id est=ey0 errors=0 R=4400 supported=1.000 labelled=0.000 median_c_lab=454.802 n=4400 coverage=0.960 cov_ci=(0.9522594920908544, 0.967634234849053) pass=True ratio=1.023
-  cell=ATT30_0.8_id est=ate errors=0 R=4400 supported=0.871 labelled=0.129 median_c_lab=24.181 n=3831 coverage=0.960 cov_ci=(0.9514790396560805, 0.9680009729695098) pass=True ratio=1.050
-  cell=ATT30_0.8_id est=ey1 errors=0 R=4400 supported=0.871 labelled=0.129 median_c_lab=24.181 n=3831 coverage=0.956 cov_ci=(0.9471959530943335, 0.9644641907829684) pass=True ratio=1.050
-  cell=ATT30_0.8_id est=ey0 errors=0 R=4400 supported=1.000 labelled=0.000 median_c_lab=223.255 n=4400 coverage=0.963 cov_ci=(0.9552381310725685, 0.9701034346874989) pass=True ratio=1.019
-  cell=ATT30_0.85_id est=ate errors=0 R=9600 supported=0.837 labelled=0.163 median_c_lab=23.625 n=8038 coverage=0.960 cov_ci=(0.9543636834220109, 0.9657104217447999) pass=True ratio=1.062
-  cell=ATT30_0.85_id est=ey1 errors=0 R=9600 supported=0.837 labelled=0.163 median_c_lab=23.625 n=8038 coverage=0.957 cov_ci=(0.9513143162331833, 0.9630406734991779) pass=True ratio=1.058
-  cell=ATT30_0.85_id est=ey0 errors=0 R=9600 supported=1.000 labelled=0.000 median_c_lab=137.460 n=9599 coverage=0.961 cov_ci=(0.9559966097936907, 0.9662401068394146) pass=True ratio=1.033
+  cell=ATT30_0.7_id est=ate errors=0 R=4400 supported=0.884 labelled=0.116 median_c_lab=24.754 n=3890 coverage=0.957 cov_ci=(0.9474319846082138, 0.9645395000202344) pass=True ratio=1.036
+  cell=ATT30_0.7_id est=ey1 errors=0 R=4400 supported=0.884 labelled=0.116 median_c_lab=24.754 n=3890 coverage=0.954 cov_ci=(0.9446314535716254, 0.9622056614255697) pass=True ratio=1.037
+  cell=ATT30_0.7_id est=ey0 errors=0 R=4400 supported=1.000 labelled=0.000 median_c_lab=456.180 n=4400 coverage=0.955 cov_ci=(0.9460840876996442, 0.9624597462174613) pass=True ratio=0.995
+  cell=ATT30_0.8_id est=ate errors=0 R=4400 supported=0.859 labelled=0.141 median_c_lab=24.048 n=3778 coverage=0.954 cov_ci=(0.9447271459618775, 0.9625234706666327) pass=True ratio=1.024
+  cell=ATT30_0.8_id est=ey1 errors=0 R=4400 supported=0.859 labelled=0.141 median_c_lab=24.048 n=3778 coverage=0.953 cov_ci=(0.943862396217422, 0.9618023035086903) pass=True ratio=1.016
+  cell=ATT30_0.8_id est=ey0 errors=0 R=4400 supported=1.000 labelled=0.000 median_c_lab=224.123 n=4400 coverage=0.957 cov_ci=(0.9485497093277501, 0.9645341145512326) pass=True ratio=0.999
+  cell=ATT30_0.85_id est=ate errors=0 R=9600 supported=0.837 labelled=0.163 median_c_lab=23.662 n=8036 coverage=0.951 cov_ci=(0.9441680096297403, 0.9567347440045157) pass=True ratio=1.014
+  cell=ATT30_0.85_id est=ey1 errors=0 R=9600 supported=0.837 labelled=0.163 median_c_lab=23.662 n=8036 coverage=0.953 cov_ci=(0.9470703146720899, 0.9593043164009644) pass=True ratio=1.011
+  cell=ATT30_0.85_id est=ey0 errors=0 R=9600 supported=1.000 labelled=0.000 median_c_lab=137.356 n=9600 coverage=0.955 cov_ci=(0.949268143097018, 0.9602751589467152) pass=True ratio=0.999
   cell=L0.01_noid est=ate errors=0 R=2400 supported=0.016 labelled=0.984 median_c_lab=13.545 n=39 coverage=0.974 cov_ci=(0.8244432516306618, 0.99987148154578) pass=False ratio=1.019
   cell=L0.01_noid est=ey1 errors=0 R=2400 supported=0.016 labelled=0.984 median_c_lab=13.545 n=39 coverage=0.974 cov_ci=(0.8244432516306618, 0.99987148154578) pass=False ratio=0.994
   cell=L0.01_noid est=ey0 errors=0 R=2400 supported=0.999 labelled=0.001 median_c_lab=71.225 n=2397 coverage=0.959 cov_ci=(0.9470734105935739, 0.9684556948350542) pass=True ratio=1.023
@@ -158,12 +175,12 @@ reported
   cell=ATT15_0.8_noid est=ey0 errors=0 R=4800 supported=1.000 labelled=0.000 median_c_lab=214.060 n=4800 coverage=0.959 cov_ci=(0.9507842156130042, 0.9657895568828324) pass=True ratio=1.022
   cell=ATT15_0.8_noid est=att errors=0 R=4800 supported=0.998 labelled=0.002 median_c_lab=73.601 n=4789 coverage=0.953 cov_ci=(0.9443497387412411, 0.9603519978033233) pass=True ratio=1.026
   cell=SATT0.03_3 est=ate errors=0 R=2400 supported=0.763 labelled=0.237 median_c_lab=29.120 n=1831 coverage=0.968 cov_ci=(0.9555913709000086, 0.9774524170654272) pass=True ratio=1.047
-  cell=SATT0.03_3 est=ey1 errors=0 R=2400 supported=1.000 labelled=0.000 median_c_lab=1518.186 n=2400 coverage=0.944 cov_ci=(0.9309781593081813, 0.9555550697690104) pass=True ratio=0.990
+  cell=SATT0.03_3 est=ey1 errors=0 R=2400 supported=1.000 labelled=0.000 median_c_lab=1518.186 n=2400 coverage=0.944 cov_ci=(0.9309781593081812, 0.9555550697690104) pass=True ratio=0.990
   cell=SATT0.03_3 est=ey0 errors=0 R=2400 supported=0.763 labelled=0.237 median_c_lab=29.120 n=1831 coverage=0.963 cov_ci=(0.9499429267059961, 0.9733017212525168) pass=True ratio=1.052
   cell=SATT0.03_3 est=att errors=0 R=2400 supported=0.963 labelled=0.037 median_c_lab=37.484 n=2312 coverage=0.962 cov_ci=(0.9499917251950016, 0.9710679724028521) pass=True ratio=1.068
   cell=mix6_noid est=ate errors=0 R=3600 supported=0.978 labelled=0.022 median_c_lab=29.769 n=3522 coverage=0.968 cov_ci=(0.9597837821039433, 0.9753203167400609) pass=True ratio=0.992
   cell=mix6_noid est=ey1 errors=0 R=3600 supported=0.997 labelled=0.003 median_c_lab=29.909 n=3588 coverage=0.967 cov_ci=(0.9580414376689724, 0.9738025372285071) pass=True ratio=0.992
-  cell=mix6_noid est=ey0 errors=0 R=3600 supported=0.981 labelled=0.019 median_c_lab=98.413 n=3532 coverage=0.937 cov_ci=(0.9258829467532075, 0.9472109506922785) pass=True ratio=0.955
+  cell=mix6_noid est=ey0 errors=0 R=3600 supported=0.981 labelled=0.019 median_c_lab=98.413 n=3532 coverage=0.937 cov_ci=(0.9258829467532074, 0.9472109506922785) pass=True ratio=0.955
   cell=mix6_noid est=att errors=0 R=3600 supported=0.043 labelled=0.957 median_c_lab=12.967 n=156 coverage=0.936 cov_ci=(0.8677999733201509, 0.9757586172772122) pass=False ratio=0.931
   cell=ATT6_0.9_noid est=ate errors=0 R=3600 supported=0.977 labelled=0.023 median_c_lab=29.834 n=3516 coverage=0.966 cov_ci=(0.9568705912146053, 0.9730116776539942) pass=True ratio=0.986
   cell=ATT6_0.9_noid est=ey1 errors=0 R=3600 supported=0.998 labelled=0.003 median_c_lab=29.986 n=3591 coverage=0.962 cov_ci=(0.9534560361028307, 0.970103503481403) pass=True ratio=0.980
@@ -181,16 +198,16 @@ reported
   cell=A3 est=ate[2.0 vs 0.0] errors=0 R=8800 supported=0.000 labelled=1.000 median_c_lab=38.592 n=0 coverage=nan cov_ci=(nan, nan) pass=False ratio=nan
   cell=IS_S0.03_3 est=ate errors=0 R=8800 supported=0.000 labelled=1.000 median_c_lab=28.653 n=0 coverage=nan cov_ci=(nan, nan) pass=False ratio=nan
   cell=IS_S0.03_3 est=ey1 errors=0 R=8800 supported=0.000 labelled=1.000 median_c_lab=28.653 n=0 coverage=nan cov_ci=(nan, nan) pass=False ratio=nan
-  cell=L0.01_id est=ate errors=0 R=2000 supported=0.025 labelled=0.976 median_c_lab=13.316 n=49 coverage=0.959 cov_ci=(0.8242372996514916, 0.997868249914412) pass=False ratio=1.031
-  cell=L0.01_id est=ey1 errors=0 R=2000 supported=0.025 labelled=0.976 median_c_lab=13.316 n=49 coverage=0.959 cov_ci=(0.8242372996514916, 0.997868249914412) pass=False ratio=1.089
-  cell=L0.01_id est=ey0 errors=0 R=2000 supported=0.999 labelled=0.002 median_c_lab=69.398 n=1997 coverage=0.967 cov_ci=(0.955225545840204, 0.9763811938059171) pass=True ratio=1.052
-  cell=ct_equal100 est=ate errors=0 R=4000 supported=0.970 labelled=0.030 median_c_lab=300.617 n=3879 coverage=0.955 cov_ci=(0.9458784606497249, 0.9632692544802766) pass=True ratio=1.063
-  cell=ct_equal100 est=ey1 errors=0 R=4000 supported=0.986 labelled=0.014 median_c_lab=418.820 n=3944 coverage=0.953 cov_ci=(0.9440073893509, 0.9615716320809538) pass=True ratio=1.054
-  cell=ct_equal100 est=ey0 errors=0 R=4000 supported=0.982 labelled=0.018 median_c_lab=423.729 n=3928 coverage=0.952 cov_ci=(0.942121883738736, 0.96002210259718) pass=True ratio=1.049
-  cell=ct_equal100 est=att errors=0 R=4000 supported=0.939 labelled=0.061 median_c_lab=412.955 n=3754 coverage=0.952 cov_ci=(0.9423460924359234, 0.9605882094595231) pass=True ratio=1.070
+  cell=L0.01_id est=ate errors=0 R=2000 supported=0.018 labelled=0.982 median_c_lab=13.500 n=37 coverage=0.946 cov_ci=(0.7727301385054022, 0.9971682746263408) pass=False ratio=0.994
+  cell=L0.01_id est=ey1 errors=0 R=2000 supported=0.018 labelled=0.982 median_c_lab=13.500 n=37 coverage=0.946 cov_ci=(0.7727301385054022, 0.9971682746263408) pass=False ratio=1.009
+  cell=L0.01_id est=ey0 errors=0 R=2000 supported=1.000 labelled=0.001 median_c_lab=69.067 n=1999 coverage=0.954 cov_ci=(0.9410922873962693, 0.9656411892943825) pass=True ratio=1.024
+  cell=ct_equal100 est=ate errors=0 R=12000 supported=0.969 labelled=0.031 median_c_lab=294.355 n=11631 coverage=0.956 cov_ci=(0.9512093130151749, 0.9610602400400498) pass=True ratio=1.008
+  cell=ct_equal100 est=ey1 errors=0 R=12000 supported=0.985 labelled=0.015 median_c_lab=414.736 n=11819 coverage=0.955 cov_ci=(0.9495798150408183, 0.9595177176169059) pass=True ratio=1.004
+  cell=ct_equal100 est=ey0 errors=0 R=12000 supported=0.983 labelled=0.017 median_c_lab=414.491 n=11800 coverage=0.957 cov_ci=(0.9523524635336715, 0.9620201492285337) pass=True ratio=1.009
+  cell=ct_equal100 est=att errors=0 R=12000 supported=0.942 labelled=0.058 median_c_lab=396.233 n=11301 coverage=0.957 cov_ci=(0.952212332381845, 0.9620957796926973) pass=True ratio=1.020
   cell=iid_equal100_noid est=ate errors=0 R=4000 supported=0.997 labelled=0.003 median_c_lab=241.595 n=3989 coverage=0.953 cov_ci=(0.9440912449369837, 0.9615502300114284) pass=True ratio=1.008
   cell=iid_equal100_noid est=ey1 errors=0 R=4000 supported=0.998 labelled=0.002 median_c_lab=295.571 n=3993 coverage=0.952 cov_ci=(0.9430594092603948, 0.9606756118640091) pass=True ratio=1.004
-  cell=iid_equal100_noid est=ey0 errors=0 R=4000 supported=0.999 labelled=0.001 median_c_lab=292.811 n=3996 coverage=0.959 cov_ci=(0.9504596944290555, 0.9668430513973992) pass=True ratio=1.030
+  cell=iid_equal100_noid est=ey0 errors=0 R=4000 supported=0.999 labelled=0.001 median_c_lab=292.811 n=3996 coverage=0.959 cov_ci=(0.9504596944290555, 0.9668430513973993) pass=True ratio=1.030
   cell=iid_equal100_noid est=att errors=0 R=4000 supported=0.991 labelled=0.009 median_c_lab=217.699 n=3964 coverage=0.957 cov_ci=(0.9478583882840781, 0.9647467030876034) pass=True ratio=1.025
   cell=C4 est=ey0 errors=0 R=2000 supported=0.971 labelled=0.029 median_c_lab=99.998 n=1941 coverage=0.956 cov_ci=(0.9428205499888749, 0.9672977033364036) pass=True ratio=1.025
   cell=C4 est=ey1 errors=0 R=2000 supported=0.239 labelled=0.760 median_c_lab=14.817 n=479 coverage=0.967 cov_ci=(0.9393159937063145, 0.9840781905724173) pass=True ratio=1.002
@@ -219,9 +236,9 @@ reported
   cell=SL_L0.02_noid est=ate errors=0 R=2000 supported=0.914 labelled=0.086 median_c_lab=25.891 n=1828 coverage=0.972 cov_ci=(0.9606020408327542, 0.9810555616536609) pass=True ratio=1.021
   cell=SL_L0.02_noid est=ey1 errors=0 R=2000 supported=0.914 labelled=0.086 median_c_lab=25.891 n=1828 coverage=0.970 cov_ci=(0.9586892054066519, 0.979697276015835) pass=True ratio=1.027
   cell=scale_L0.0065_noid est=ey0 errors=0 R=2000 supported=1.000 labelled=0.000 median_c_lab=339.037 n=2000 coverage=0.942 cov_ci=(0.92720098661467, 0.9546462155048521) pass=True ratio=0.984
-  cell=scale_L0.0065_id est=ey0 errors=0 R=2000 supported=1.000 labelled=0.000 median_c_lab=338.985 n=2000 coverage=0.954 cov_ci=(0.9405605569788266, 0.965222184337896) pass=True ratio=1.010
+  cell=scale_L0.0065_id est=ey0 errors=0 R=6000 supported=1.000 labelled=0.000 median_c_lab=339.759 n=6000 coverage=0.950 cov_ci=(0.941948513593827, 0.9566609395377004) pass=True ratio=0.995
   cell=scale_rigidQ est=ey0 errors=0 R=2000 supported=1.000 labelled=0.000 median_c_lab=341.036 n=2000 coverage=0.948 cov_ci=(0.9338573311117297, 0.9599579365480955) pass=True ratio=0.993
-  cell=scale_noise30 est=ey0 errors=0 R=2000 supported=1.000 labelled=0.000 median_c_lab=270.926 n=2000 coverage=0.943 cov_ci=(0.9283074268032805, 0.9555344875169748) pass=True ratio=0.977
+  cell=scale_noise30 est=ey0 errors=0 R=2000 supported=1.000 labelled=0.000 median_c_lab=270.926 n=2000 coverage=0.943 cov_ci=(0.9283074268032806, 0.9555344875169748) pass=True ratio=0.977
   cell=ladder_n4000 est=ey0 errors=0 R=2000 supported=1.000 labelled=0.000 median_c_lab=161.459 n=2000 coverage=0.950 cov_ci=(0.9360861456984247, 0.9617183540627701) pass=True ratio=0.999
   cell=scale_IS est=ate errors=0 R=2000 supported=0.000 labelled=1.000 median_c_lab=33.846 n=0 coverage=nan cov_ci=(nan, nan) pass=False ratio=nan
   cell=scale_IS est=ey1 errors=0 R=2000 supported=0.000 labelled=1.000 median_c_lab=33.846 n=0 coverage=nan cov_ci=(nan, nan) pass=False ratio=nan
@@ -233,27 +250,29 @@ reported
   cell=scale_n32000 est=ate errors=0 R=400 supported=1.000 labelled=0.000 median_c_lab=68.575 n=400 coverage=0.965 cov_ci=(0.9339839834158734, 0.9842895686661687) pass=True ratio=0.971
   cell=scale_n32000 est=ey1 errors=0 R=400 supported=1.000 labelled=0.000 median_c_lab=68.575 n=400 coverage=0.953 cov_ci=(0.9180421865021267, 0.9756320949798376) pass=False ratio=0.969
   cell=scale_n32000 est=ey0 errors=0 R=400 supported=1.000 labelled=0.000 median_c_lab=1422.382 n=400 coverage=0.938 cov_ci=(0.89955285267918, 0.9645629898182956) pass=False ratio=0.967
-  cell=DRTMLE_scale est=ate errors=0 R=800 supported=0.797 labelled=0.203 median_c_lab=32.119 n=638 coverage=0.956 cov_ci=(0.9307986750035312, 0.9743189205776863) pass=True ratio=1.020
-  cell=DRTMLE_scale est=ey1 errors=0 R=800 supported=0.806 labelled=0.194 median_c_lab=32.156 n=645 coverage=0.955 cov_ci=(0.9296596443446823, 0.9734082413655935) pass=True ratio=0.988
+  cell=DRTMLE_scale est=ate errors=0 R=800 supported=0.999 labelled=0.001 median_c_lab=34.412 n=799 coverage=0.956 cov_ci=(0.9340293939523173, 0.9727061489171931) pass=True ratio=1.339
+  cell=DRTMLE_scale est=ey1 errors=0 R=800 supported=0.999 labelled=0.001 median_c_lab=34.412 n=799 coverage=0.935 cov_ci=(0.9091110907355948, 0.9553713672504358) pass=False ratio=1.109
   cell=M1_identity est=ate errors=0 R=2000 supported=0.999 labelled=0.001 median_c_lab=33.992 n=1998 coverage=0.919 cov_ci=(0.9019191735412518, 0.9338831844871714) pass=False ratio=0.853
-  cell=M1_identity est=ey1 errors=0 R=2000 supported=0.999 labelled=0.001 median_c_lab=33.992 n=1998 coverage=0.918 cov_ci=(0.9013759055320427, 0.9334280001222629) pass=False ratio=0.849
+  cell=M1_identity est=ey1 errors=0 R=2000 supported=0.999 labelled=0.001 median_c_lab=33.992 n=1998 coverage=0.918 cov_ci=(0.9013759055320426, 0.9334280001222629) pass=False ratio=0.849
   cell=M2_shuffled est=ate errors=0 R=400 supported=0.973 labelled=0.028 median_c_lab=31.285 n=389 coverage=0.956 cov_ci=(0.9222479991783009, 0.9785750221077124) pass=True ratio=0.954
   cell=M2_shuffled est=ey1 errors=0 R=400 supported=0.973 labelled=0.028 median_c_lab=31.285 n=389 coverage=0.951 cov_ci=(0.9157681996850989, 0.9749354105673131) pass=False ratio=0.951
   cell=M3_complement est=ate errors=0 R=400 supported=0.998 labelled=0.003 median_c_lab=34.234 n=399 coverage=0.952 cov_ci=(0.9178405447428134, 0.9755703646337028) pass=False ratio=0.960
   cell=M3_complement est=ey1 errors=0 R=400 supported=0.998 labelled=0.003 median_c_lab=34.234 n=399 coverage=0.952 cov_ci=(0.9178405447428134, 0.9755703646337028) pass=False ratio=0.954
   cell=null_v_only est=ate errors=0 R=2400 supported=0.999 labelled=0.001 median_c_lab=36.069 n=2397 coverage=0.958 cov_ci=(0.946140710746149, 0.9677234854563128) pass=True ratio=1.009
   cell=null_v_only est=ey1 errors=0 R=2400 supported=0.999 labelled=0.001 median_c_lab=36.069 n=2397 coverage=0.961 cov_ci=(0.9498785194766013, 0.9706452188938293) pass=True ratio=1.009
-  cell=ct_equal100 est=ate rule=3c median_multiplier=1.059 p90_multiplier=1.223 n=3879 coverage=0.955 cov_ci=(0.9458784606497249, 0.9632692544802766) pass=True
-  cell=ct_equal100 est=ey1 rule=3c median_multiplier=1.050 p90_multiplier=1.189 n=3944 coverage=0.953 cov_ci=(0.9440073893509, 0.9615716320809538) pass=True
-  cell=ct_equal100 est=ey0 rule=3c median_multiplier=1.049 p90_multiplier=1.194 n=3928 coverage=0.952 cov_ci=(0.942121883738736, 0.96002210259718) pass=True
-  cell=ct_equal100 est=att rule=3c median_multiplier=1.081 p90_multiplier=1.358 n=3754 coverage=0.952 cov_ci=(0.9423460924359234, 0.9605882094595231) pass=True
+  cell=ct_equal100 est=ate rule=3c median_multiplier=1.059 p90_multiplier=1.259 n=11631 coverage=0.956 cov_ci=(0.9512093130151749, 0.9610602400400498) pass=True
+  cell=ct_equal100 est=ey1 rule=3c median_multiplier=1.067 p90_multiplier=1.289 n=11819 coverage=0.955 cov_ci=(0.9495798150408183, 0.9595177176169059) pass=True
+  cell=ct_equal100 est=ey0 rule=3c median_multiplier=1.068 p90_multiplier=1.300 n=11800 coverage=0.957 cov_ci=(0.9523524635336715, 0.9620201492285337) pass=True
+  cell=ct_equal100 est=att rule=3c median_multiplier=1.105 p90_multiplier=1.590 n=11301 coverage=0.957 cov_ci=(0.952212332381845, 0.9620957796926973) pass=True
 
 witnesses
-  witness=factor band=near-floor group=con n=9859 coverage=0.949 cov_ci=(0.9425744239539536, 0.9541373776042915) median_width_multiplier=1.084 share_multiplier_at_most_1=0.000
-  witness=factor band=near-floor group=arm n=9862 coverage=0.948 cov_ci=(0.9421651431087115, 0.9537672838895573) median_width_multiplier=1.086 share_multiplier_at_most_1=0.000
-  witness=M2 cell=M2_shuffled readings={'ey1': {'n': 400, 'coverage': 0.95, 'cov_ci': (0.9149188396023832, 0.9738313266481138), 'ratio': 0.9429714257808482, 'ratio_ci': (0.8643593950529116, 1.0402662190613163), 'width_ratio': 0.932081004079827, 'paired': 400, 'mean_root_shift': 1.1101879374693489, 'fires': True}, 'ate': {'n': 400, 'coverage': 0.955, 'cov_ci': (0.9211849950465032, 0.9774122211753492), 'ratio': 0.9486011559355623, 'ratio_ci': (0.8694969662498472, 1.048111128354423), 'width_ratio': 0.9340120582166201, 'paired': 400, 'mean_root_shift': 1.1056224696531027, 'fires': True}} fires=True
-  witness=M3 cell=M3_complement readings={'ey1': {'n': 400, 'coverage': 0.9525, 'cov_ci': (0.9180421865021267, 0.9756320949798376), 'ratio': 0.9549400836520954, 'ratio_ci': (0.8704141595700076, 1.0571728416727022), 'width_ratio': 0.9439114353539053, 'paired': 400, 'mean_root_shift': 1.1281207796639998, 'fires': True}, 'ate': {'n': 400, 'coverage': 0.9525, 'cov_ci': (0.9180421865021267, 0.9756320949798376), 'ratio': 0.9602425988662502, 'ratio_ci': (0.8854403371695647, 1.0553957060311163), 'width_ratio': 0.945474460517384, 'paired': 400, 'mean_root_shift': 1.12285683043824, 'fires': True}} fires=True
-  witness=null cell=null_v_only readings={'ey1': {'n': 2400, 'coverage': 0.96125, 'cov_ci': (0.9499408014897113, 0.9706820839358639), 'ratio': 1.009248951313713, 'ratio_ci': (0.9736045438648832, 1.0509574546072742), 'width_ratio': 0.9915012398931167, 'paired': 2000, 'mean_root_shift': 1.0581532020045863, 'point_in_band': True, 'interval_in_band': True}, 'ate': {'n': 2400, 'coverage': 0.9579166666666666, 'cov_ci': (0.9462076219020156, 0.9677640290914883), 'ratio': 1.0092746201960903, 'ratio_ci': (0.9699762115526176, 1.0475048602526134), 'width_ratio': 0.9915371236200047, 'paired': 2000, 'mean_root_shift': 1.0560396430709837, 'point_in_band': True, 'interval_in_band': True}}
+  witness=factor band=near-floor group=con n=9798 coverage=0.947 cov_ci=(0.9409299368511415, 0.9526909124140809) median_width_multiplier=1.058 share_multiplier_at_most_1=0.000
+  witness=factor band=near-floor group=arm n=9801 coverage=0.946 cov_ci=(0.9398755245856423, 0.9517383104169116) median_width_multiplier=1.075 share_multiplier_at_most_1=0.000
+  witness=uncal band=stratum group=con n=17325 coverage=0.931 cov_ci=(0.9261554983060665, 0.9361166437911719)
+  witness=uncal band=stratum group=arm n=17797 coverage=0.929 cov_ci=(0.9237573934112399, 0.9337404271395492)
+  witness=M2 cell=M2_shuffled readings={'ey1': {'n': 400, 'coverage': 0.95, 'cov_ci': (0.9149188396023832, 0.9738313266481138), 'ratio': 0.9429714257808484, 'ratio_ci': (0.8643593950529116, 1.0402662190613163), 'width_ratio': 0.9320810040798275, 'paired': 400, 'mean_root_shift': 1.1101879374693489, 'fires': True}, 'ate': {'n': 400, 'coverage': 0.955, 'cov_ci': (0.9211849950465032, 0.9774122211753491), 'ratio': 0.9486011559355623, 'ratio_ci': (0.8694969662498472, 1.048111128354423), 'width_ratio': 0.9340120582166201, 'paired': 400, 'mean_root_shift': 1.1056224696531027, 'fires': True}} fires=True
+  witness=M3 cell=M3_complement readings={'ey1': {'n': 400, 'coverage': 0.9525, 'cov_ci': (0.9180421865021267, 0.9756320949798376), 'ratio': 0.9549400836520954, 'ratio_ci': (0.8704141595700076, 1.0571728416727024), 'width_ratio': 0.9439114353539056, 'paired': 400, 'mean_root_shift': 1.1281207796639998, 'fires': True}, 'ate': {'n': 400, 'coverage': 0.9525, 'cov_ci': (0.9180421865021267, 0.9756320949798376), 'ratio': 0.9602425988662502, 'ratio_ci': (0.8854403371695647, 1.0553957060311163), 'width_ratio': 0.945474460517384, 'paired': 400, 'mean_root_shift': 1.12285683043824, 'fires': True}} fires=True
+  witness=null cell=null_v_only readings={'ey1': {'n': 2400, 'coverage': 0.96125, 'cov_ci': (0.9499408014897113, 0.9706820839358639), 'ratio': 1.009248951313713, 'ratio_ci': (0.9736045438648832, 1.0509574546072742), 'width_ratio': 0.9915012398931167, 'paired': 2000, 'mean_root_shift': 1.0581532020045863, 'point_in_band': True, 'interval_in_band': True}, 'ate': {'n': 2400, 'coverage': 0.9579166666666666, 'cov_ci': (0.9462076219020157, 0.9677640290914883), 'ratio': 1.0092746201960903, 'ratio_ci': (0.9699762115526176, 1.0475048602526134), 'width_ratio': 0.9915371236200047, 'paired': 2000, 'mean_root_shift': 1.0560396430709837, 'point_in_band': True, 'interval_in_band': True}}
 
 att_reported
   pool=E1 [F_att, 4F_att/3) n=1763 x=1699
@@ -261,57 +280,58 @@ att_reported
   pool=D7 twelve cells bands=[(14772, 14174), (15097, 14399)] merged=[{'bands': [0], 'n': 14772, 'coverage': 0.9595180070403466, 'cov_ci': (0.9551567336852027, 0.9635800935027331), 'p': 0.9999999999999998, 'rejected': False, 'cp_above_bar': True}, {'bands': [1], 'n': 15097, 'coverage': 0.9537656488043982, 'cov_ci': (0.949185109291594, 0.9580573312617655), 'p': 0.9999994264549568, 'rejected': False, 'cp_above_bar': True}] pass=True
 
 sensitivity
-  variant=hc2 band=boundary group=con n=13298 coverage=0.959 cov_ci=(0.9545414245820402, 0.9634598898954643) pass=True
-  variant=hc2 band=boundary group=arm n=13306 coverage=0.959 cov_ci=(0.9543316551704554, 0.9632681904626219) pass=True
-  variant=hc2 band=near-floor group=con n=9859 coverage=0.959 cov_ci=(0.9536027509586217, 0.9639928592209714) pass=True
-  variant=hc2 band=near-floor group=arm n=9862 coverage=0.958 cov_ci=(0.9521136030225121, 0.9626693639815098) pass=True
-  variant=hc2 band=stratum group=con n=17382 coverage=0.956 cov_ci=(0.9517660235396566, 0.9598448551160051) pass=True
-  variant=hc2 band=stratum group=arm n=17818 coverage=0.954 cov_ci=(0.9495510590974443, 0.957713653819143) pass=True
-  variant=row_factor band=boundary group=con n=13298 coverage=0.962 cov_ci=(0.9573112673405016, 0.9659519685212015) pass=True
-  variant=row_factor band=boundary group=arm n=13306 coverage=0.961 cov_ci=(0.9566245526867092, 0.9653325522608146) pass=True
-  variant=row_factor band=near-floor group=con n=9859 coverage=0.962 cov_ci=(0.9562921068954409, 0.9663723482277601) pass=True
-  variant=row_factor band=near-floor group=arm n=9862 coverage=0.960 cov_ci=(0.9547990970779949, 0.9650511842394959) pass=True
-  variant=row_factor band=stratum group=con n=17382 coverage=0.958 cov_ci=(0.954107857494964, 0.9619891200988805) pass=True
-  variant=row_factor band=stratum group=arm n=17818 coverage=0.955 cov_ci=(0.9511882008970413, 0.9592185162568584) pass=True
-  variant=row_factor cell=ATT30_0.8_id est=ate n=3831 coverage=0.958 cov_ci=(0.9486214601846215, 0.9656453249594988) pass=True
-  variant=row_factor cell=ATT30_0.8_id est=ey1 n=3831 coverage=0.954 cov_ci=(0.9443510466646563, 0.9620957660351435) pass=True
-  variant=row_factor cell=ATT30_0.8_id est=ey0 n=4400 coverage=0.959 cov_ci=(0.9507738637453311, 0.9663959147690219) pass=True
+  variant=hc2 band=boundary group=con n=13342 coverage=0.958 cov_ci=(0.9535093513349281, 0.9625146071882855) pass=True
+  variant=hc2 band=boundary group=arm n=13349 coverage=0.960 cov_ci=(0.9553449244208883, 0.9641676872737635) pass=True
+  variant=hc2 band=near-floor group=con n=9798 coverage=0.958 cov_ci=(0.9523418858228361, 0.962904801260444) pass=True
+  variant=hc2 band=near-floor group=arm n=9801 coverage=0.958 cov_ci=(0.9524644571309923, 0.963012113207048) pass=True
+  variant=hc2 band=stratum group=con n=17325 coverage=0.953 cov_ci=(0.9482389535219861, 0.9566184273229797) pass=True
+  variant=hc2 band=stratum group=arm n=17797 coverage=0.953 cov_ci=(0.9490820987061276, 0.9572867903550916) pass=True
+  variant=row_factor band=boundary group=con n=13342 coverage=0.962 cov_ci=(0.9573727692868268, 0.9659935977916544) pass=True
+  variant=row_factor band=boundary group=arm n=13349 coverage=0.961 cov_ci=(0.9559754315609881, 0.9647353121502682) pass=True
+  variant=row_factor band=near-floor group=con n=9798 coverage=0.961 cov_ci=(0.956129102912803, 0.9662581301137397) pass=True
+  variant=row_factor band=near-floor group=arm n=9801 coverage=0.959 cov_ci=(0.9533289647140472, 0.96377923412069) pass=True
+  variant=row_factor band=stratum group=con n=17325 coverage=0.954 cov_ci=(0.9499827748834392, 0.9582214009022291) pass=True
+  variant=row_factor band=stratum group=arm n=17797 coverage=0.952 cov_ci=(0.9475615505681453, 0.9558863189689296) pass=True
+  variant=row_factor cell=ATT30_0.8_id est=ate n=3778 coverage=0.955 cov_ci=(0.945881264410188, 0.9634838993997374) pass=True
+  variant=row_factor cell=ATT30_0.8_id est=ey1 n=3778 coverage=0.953 cov_ci=(0.9435743026775288, 0.9615617568856846) pass=True
+  variant=row_factor cell=ATT30_0.8_id est=ey0 n=4400 coverage=0.957 cov_ci=(0.9483028857254194, 0.9643269409875097) pass=True
 
 d6_stratum
-  rule=d6-cell cell=L0.02_id est=ate group=con n=5913 coverage=0.962 p=1.000 rejected=False
-  rule=d6-cell cell=L0.03_id est=ate group=con n=926 coverage=0.957 p=0.998 rejected=False
-  rule=d6-cell cell=L0.04_id est=ate group=con n=201 coverage=0.960 p=0.953 rejected=False
-  rule=d6-cell cell=ATT30_0.7_id est=ate group=con n=2356 coverage=0.960 p=1.000 rejected=False
-  rule=d6-cell cell=ATT30_0.8_id est=ate group=con n=2531 coverage=0.960 p=1.000 rejected=False
-  rule=d6-cell cell=ATT30_0.85_id est=ate group=con n=5405 coverage=0.961 p=1.000 rejected=False
-  rule=d6-cell cell=L0.02_id est=ey1 group=arm n=5844 coverage=0.960 p=1.000 rejected=False
-  rule=d6-cell cell=L0.02_id est=ey0 group=arm n=442 coverage=0.968 p=0.999 rejected=False
-  rule=d6-cell cell=L0.03_id est=ey1 group=arm n=839 coverage=0.956 p=0.996 rejected=False
-  rule=d6-cell cell=ATT30_0.7_id est=ey1 group=arm n=2356 coverage=0.960 p=1.000 rejected=False
-  rule=d6-cell cell=ATT30_0.8_id est=ey1 group=arm n=2531 coverage=0.956 p=1.000 rejected=False
-  rule=d6-cell cell=ATT30_0.85_id est=ey1 group=arm n=5404 coverage=0.959 p=1.000 rejected=False
-  rule=d6-pooled group=con p=1.000 n=17382 coverage=0.961 cov_ci=(0.9569341575156391, 0.9645691365700536) pass=True cp_above_bar=True rejected=False
-  rule=d6-pooled group=arm p=1.000 n=17818 coverage=0.959 cov_ci=(0.9550526440625816, 0.9627602162234457) pass=True cp_above_bar=True rejected=False
+  rule=d6-cell cell=L0.02_id est=ate group=con n=5957 coverage=0.956 p=1.000 rejected=False
+  rule=d6-cell cell=L0.03_id est=ate group=con n=946 coverage=0.941 p=0.783 rejected=False
+  rule=d6-cell cell=L0.04_id est=ate group=con n=222 coverage=0.964 p=0.978 rejected=False
+  rule=d6-cell cell=ATT30_0.7_id est=ate group=con n=2349 coverage=0.955 p=1.000 rejected=False
+  rule=d6-cell cell=ATT30_0.8_id est=ate group=con n=2445 coverage=0.950 p=0.999 rejected=False
+  rule=d6-cell cell=ATT30_0.85_id est=ate group=con n=5342 coverage=0.950 p=1.000 rejected=False
+  rule=d6-cell cell=L0.02_id est=ey1 group=arm n=5886 coverage=0.956 p=1.000 rejected=False
+  rule=d6-cell cell=L0.02_id est=ey0 group=arm n=464 coverage=0.970 p=1.000 rejected=False
+  rule=d6-cell cell=L0.03_id est=ey1 group=arm n=842 coverage=0.943 p=0.844 rejected=False
+  rule=d6-cell cell=ATT30_0.7_id est=ey1 group=arm n=2349 coverage=0.951 p=1.000 rejected=False
+  rule=d6-cell cell=ATT30_0.8_id est=ey1 group=arm n=2445 coverage=0.950 p=0.999 rejected=False
+  rule=d6-cell cell=ATT30_0.85_id est=ey1 group=arm n=5342 coverage=0.953 p=1.000 rejected=False
+  rule=d6-pooled group=con p=0.942 n=17325 coverage=0.953 cov_ci=(0.9482389535219861, 0.9566184273229797) pass=True cp_above_bar=True rejected=False
+  rule=d6-pooled group=arm p=0.980 n=17797 coverage=0.953 cov_ci=(0.9490820987061276, 0.9572867903550916) pass=True cp_above_bar=True rejected=False
+
+count_floor
+  reading=count in [3, 5) cell=ct_equal100 group=con side=[3, 5) n=867 coverage=0.978 cov_ci=(0.9618152739749665, 0.9888219796092992) uncorrected={'n': 867, 'coverage': 0.9319492502883506, 'cov_ci': (0.906876177240986, 0.9521299720761417), 'pass': False} ratio=1.036
+  reading=count in [5, 8) cell=ct_equal100 group=con side=[5, 8) n=1296 coverage=0.967 cov_ci=(0.9517977448157967, 0.9782874059932871) uncorrected={'n': 1296, 'coverage': 0.9266975308641975, 'cov_ci': (0.906048249473369, 0.9441329120479625), 'pass': False} ratio=1.023
+  reading=count in [3, 5) cell=ct_equal100 group=arm side=[3, 5) n=953 coverage=0.992 cov_ci=(0.9806135408309845, 0.9972958037059418) uncorrected={'n': 953, 'coverage': 0.9317943336831059, 'cov_ci': (0.9079957122770178, 0.951149393245135), 'pass': False} ratio=1.124
+  reading=count in [5, 8) cell=ct_equal100 group=arm side=[5, 8) n=1586 coverage=0.975 cov_ci=(0.9635507408713039, 0.9843032898236604) uncorrected={'n': 1586, 'coverage': 0.9274905422446406, 'cov_ci': (0.9090827884846997, 0.9432726514098216), 'pass': False} ratio=1.018
+  reading=count in [3, 5) cell=ct_equal100 group=att side=[3, 5) n=1579 coverage=0.974 cov_ci=(0.9618827419396936, 0.9832181563672405) uncorrected={'n': 1579, 'coverage': 0.9309689677010766, 'cov_ci': (0.9128811837182252, 0.9463964257630182), 'pass': False} ratio=1.058
+  reading=count in [5, 8) cell=ct_equal100 group=att side=[5, 8) n=2152 coverage=0.963 cov_ci=(0.9515440810901389, 0.9729288365334061) uncorrected={'n': 2152, 'coverage': 0.9358736059479554, 'cov_ci': (0.9210473218540596, 0.9487304726413776), 'pass': False} ratio=1.054
+  reading=count floor alone cell=ct_equal100 est=ate n=369 median_width_ratio=1.744 median_df=3.977 coverage=0.992 uncorrected_coverage=0.889
+  reading=count in [1.9, 2.0) cell=ct_equal100 est=ate n=42 median_width_ratio=1.687 median_df=4.512 coverage=0.976 uncorrected_coverage=0.857
+  reading=count in [2.0, 2.1) cell=ct_equal100 est=ate n=35 median_width_ratio=1.596 median_df=4.992 coverage=1.000 uncorrected_coverage=0.914
+  reading=count floor alone cell=ct_equal100 est=ey1 n=181 median_width_ratio=3.150 median_df=1.878 coverage=1.000 uncorrected_coverage=0.906
+  reading=count in [1.9, 2.0) cell=ct_equal100 est=ey1 n=29 median_width_ratio=2.688 median_df=2.237 coverage=1.000 uncorrected_coverage=0.966
+  reading=count in [2.0, 2.1) cell=ct_equal100 est=ey1 n=19 median_width_ratio=2.675 median_df=2.229 coverage=1.000 uncorrected_coverage=0.842
+  reading=count floor alone cell=ct_equal100 est=ey0 n=200 median_width_ratio=3.304 median_df=1.809 coverage=1.000 uncorrected_coverage=0.845
+  reading=count in [1.9, 2.0) cell=ct_equal100 est=ey0 n=18 median_width_ratio=2.863 median_df=2.118 coverage=1.000 uncorrected_coverage=0.889
+  reading=count in [2.0, 2.1) cell=ct_equal100 est=ey0 n=16 median_width_ratio=2.738 median_df=2.242 coverage=1.000 uncorrected_coverage=0.938
+  reading=count floor alone cell=ct_equal100 est=att n=691 median_width_ratio=2.203 median_df=2.730 coverage=0.990 uncorrected_coverage=0.883
+  reading=count in [1.9, 2.0) cell=ct_equal100 est=att n=79 median_width_ratio=2.008 median_df=3.184 coverage=1.000 uncorrected_coverage=0.949
+  reading=count in [2.0, 2.1) cell=ct_equal100 est=att n=51 median_width_ratio=2.019 median_df=3.157 coverage=0.980 uncorrected_coverage=0.941
 
 rule 4' filed: ['M1_identity/ate cell', 'M1_identity/ate boundary', 'M1_identity/ey1 cell', 'M1_identity/ey1 boundary']
 flagged for diagnosis: none
-gates: {'implementation': False, 'calibration': True, 'coverage': True, 'bands': True, 'rule3': True, 'att_pool': True, 'att_rule1': True, 'mutations': True} verdict: fail
-
-post hoc (written after the verdict; no gate reads these)
-  reading=safety on both label rules fits=710000 mismatches=0 weighted_min_c_fac=20.005 pass=True
-  reading=rule 3a on the shipped label est=ate shares={'iid_equal100': 0.99375, 'iid_equal100_noid': 0.99725, 'ct_equal100': 0.96975} law=0.983 pass=False
-  reading=rule 3a on the shipped label est=ey1 shares={'iid_equal100': 0.99625, 'iid_equal100_noid': 0.99825, 'ct_equal100': 0.986} law=0.992 pass=True
-  reading=rule 3a on the shipped label est=ey0 shares={'iid_equal100': 0.9975, 'iid_equal100_noid': 0.999, 'ct_equal100': 0.982} law=0.990 pass=True
-  reading=rule 3a on the shipped label est=att shares={'iid_equal100': 0.9908653846153846, 'iid_equal100_noid': 0.991, 'ct_equal100': 0.9385} law=0.965 pass=False
-  reading=count floor cell=ct_equal100 est=ate labelled=0.030 n=121 median_width_ratio=9.217 uncorrected_coverage=0.934 uncorrected_ci=[0.8530826246884059, 0.9783507072502181] shipped_coverage=1.000 supported_coverage=0.955
-  reading=df hold cell=ct_equal100 est=ate c_fac=[1.9, 2.0] n=21 median_width_ratio=9.488 median_df=1.000
-  reading=df hold cell=ct_equal100 est=ate c_fac=[2.0, 2.1] n=12 median_width_ratio=1.469 median_df=37.838
-  reading=count floor cell=ct_equal100 est=ey1 labelled=0.014 n=56 median_width_ratio=11.229 uncorrected_coverage=0.804 uncorrected_ci=[0.6350795781667535, 0.918553423025485] shipped_coverage=1.000 supported_coverage=0.953
-  reading=df hold cell=ct_equal100 est=ey1 c_fac=[1.9, 2.0] n=11 median_width_ratio=11.229 median_df=1.000
-  reading=df hold cell=ct_equal100 est=ey1 c_fac=[2.0, 2.1] n=7 median_width_ratio=1.764 median_df=38.151
-  reading=count floor cell=ct_equal100 est=ey0 labelled=0.018 n=72 median_width_ratio=11.229 uncorrected_coverage=0.861 uncorrected_ci=[0.725883697317752, 0.9463598664284679] shipped_coverage=1.000 supported_coverage=0.952
-  reading=df hold cell=ct_equal100 est=ey0 c_fac=[1.9, 2.0] n=12 median_width_ratio=11.229 median_df=1.000
-  reading=df hold cell=ct_equal100 est=ey0 c_fac=[2.0, 2.1] n=6 median_width_ratio=1.762 median_df=36.482
-  reading=count floor cell=ct_equal100 est=att labelled=0.061 n=239 median_width_ratio=9.771 uncorrected_coverage=0.891 uncorrected_ci=[0.8292526721051041, 0.9369408943747645] shipped_coverage=1.000 supported_coverage=0.952
-  reading=df hold cell=ct_equal100 est=att c_fac=[1.9, 2.0] n=18 median_width_ratio=10.081 median_df=1.000
-  reading=df hold cell=ct_equal100 est=att c_fac=[2.0, 2.1] n=29 median_width_ratio=1.514 median_df=61.259
+gates: {'implementation': True, 'calibration': True, 'coverage': True, 'bands': True, 'rule3': True, 'sides': True, 'att_pool': True, 'att_rule1': True, 'mutations': True} verdict: pass
