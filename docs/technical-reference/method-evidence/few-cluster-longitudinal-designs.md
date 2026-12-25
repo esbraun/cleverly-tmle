@@ -1,9 +1,11 @@
 # The clustered interval floors of the longitudinal designs
 
 This study sets the clustered interval floor of the estimates that a longitudinal `LTMLE` fit reports,
-on each of 30 panel designs. A floor is the smallest positive-mass cluster count from which an
-estimate's interval on $t_{J-2}$ carries no few-cluster label ([few
-clusters](../inference.md#few-clusters)). It is part (l) of X54, study S-l2.
+on each of 30 panel designs. A floor is the smallest cluster count from which an estimate's interval
+carries no few-cluster label. The study counts clusters. A fit compares its rounded effective number of
+clusters with the floor, and its reference is $t$ on $\max(K_{df}-2, 1)$ degrees of freedom, which is
+$J-2$ for equal clusters. With unequal clusters the effective number is smaller, so a fit needs more
+clusters than the floor ([few clusters](../inference.md#few-clusters)). This is part (l) of X54, study S-l2.
 
 The estimates are the static, rule, stochastic and shift means and their contrasts. The designs have 1
 to 3 treatment nodes, two or three treatment levels or a continuous dose, no censoring or monotone
@@ -185,16 +187,22 @@ coverage of 0.925 from the 0.90 threshold: a cell at 0.925 passes with high prob
 
 **Looks.** Each fit configuration was read at 1,000, 2,000, 3,000, 5,000 and 8,000 draws and stopped
 when its cells were decided. A pass before 8,000 needs every bound at $z = 3.89$, a fail needs one bound
-at $z = 3.29$ from 3,000 draws on, and the last look uses $z = 2.584$. The chance of passing at a coverage
-of exactly 0.90 stays 0.005, as in a run of fixed length:
+at $z = 3.29$ from 3,000 draws on, and the last look uses $z = 2.584$. At a coverage of exactly 0.90 the
+chance that the coverage test passes is 0.0045, against 0.0049 for a run of fixed length. These are exact
+binomial probabilities:
 
 | true coverage | pass probability, 8,000 fixed draws | pass probability, five looks |
 | --- | --- | --- |
-| 0.895 | 0.000027 | 0.000034 |
-| 0.900 | 0.004998 | 0.005003 |
-| 0.905 | 0.1467 | 0.1456 |
-| 0.910 | 0.7086 | 0.7067 |
-| 0.915 | 0.9873 | 0.9871 |
+| 0.895 | 0.000028 | 0.000030 |
+| 0.900 | 0.004920 | 0.004492 |
+| 0.905 | 0.1384 | 0.1305 |
+| 0.910 | 0.6749 | 0.6613 |
+| 0.915 | 0.9797 | 0.9777 |
+
+The looks cost at most 1.5 percentage points of pass probability, at a coverage near 0.9085, because the last
+look allows 730 misses where a fixed run allows 731. The bias test can pass at a bias of exactly 0.25 SD with
+probability about 0.0054 for normal errors, not 0.005, because its margin uses the estimated SD. A replay
+of the looks with the corrected variance changes no verdict and no floor.
 
 ## Two replicate counts
 
@@ -204,8 +212,8 @@ pulled away from the threshold it crossed:
 
 | true coverage | mean error of the figure at a deciding look of 1,000 draws |
 | --- | --- |
-| 0.925 | +0.010, 1.2 Monte Carlo standard errors |
-| 0.95 | +0.0001 |
+| 0.925 | +0.0142, 1.7 Monte Carlo standard errors |
+| 0.95 | +0.0004 |
 
 Only the verdicts gate. The figures are descriptive.
 
@@ -801,7 +809,12 @@ from the committed results and checked at the precision printed.
   above 0.478 of the dose's standard deviation, reads 40.
 - **Two truncation settings.** An estimated mechanism was fitted under `g_bounds="auto"` alone. A smaller fixed bound
   reads 40 unless every mechanism factor is declared known.
-- **One stochastic plan.** Its entries cover plans near the measured density.
+- **One stochastic plan.** The study ran one density. A density that assigns any probability above its largest
+  (0.77), or that rows follow less often, reads 40. Within those two conditions the variance of the weights can
+  still exceed the measured one. A plan that gives everyone 0.77 is the clearest case.
+- **Rules and static plans have separate floors.** A rule's floor can lie below a static plan's on the same
+  design, such as 20 against 40 for the cross-fitted `k3_l3_none_end` means. A rule that is nearly constant is
+  then closer to the static plan than its floor says.
 - **Curves by iterated means.** `survival_model="hazard"` and `isotonic=True` were not fitted and read 40.
 - **Parametric learners.** Every nuisance is a main-terms GLM, a correctly specified parametric model or the
   law's own mechanism.

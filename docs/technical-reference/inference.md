@@ -1790,8 +1790,16 @@ covers only the rule that works with the mechanism, because the pilot removed th
 
 For a stochastic plan the claim is narrow: the study measured one density, which gives the top
 level with probability 0.60, or 0.77 where the node's covariate is 1, and the bottom level
-otherwise. The follow share orders plans by their average weight, not by how the weights spread
-over rows, so it does not bound a rule by the static plans it tends to.
+otherwise. A density that assigns any probability above 0.77, a node with one fixed level included,
+therefore reads 40 with the reason `"outside the measured magnitudes"`. The two conditions bound
+the claim and do not prove that coverage carries over to every plan inside them.
+
+The follow share is the inverse of the average inverse probability over the rows that follow the plan.
+It does not order the variance of the weights, so it does not bound a rule by the static plans it
+tends to.
+
+The kind is the one of the plan that the fit ran. A callable or a density that gives every row the same
+level reads the static plan's entry, and a density with only zeros and ones reads the rule's.
 
 A policy kind needs the classifier ratio route (`LTMLE.ratio_route`) and a largest
 $|\delta_k|/\mathrm{sd}(A_k)$ over the nodes of at most its bound in `MEASURED_SHIFT_BOUNDS`, 0.478.
@@ -1800,13 +1808,14 @@ shifts or a fixed cap reads the same entry, and one with a cap tuned on the data
 An estimate outside a bound or on another route reads 40 with the reason
 `"outside the measured magnitudes"`.
 
-The same reason covers an unmeasured truncation bound. The study estimated its mechanisms under
+In a fit with one split (`repeats=1`), the same reason covers an unmeasured truncation bound. The study estimated its mechanisms under
 `g_bounds="auto"`, which is 0.01 for up to 3,702 effective rows, and read the true mechanism without
 truncation. A fixed lower bound under the one `"auto"` resolves to therefore reads 40, unless
 `treatment_probabilities=` and `censoring_probabilities=` declare every factor. A learner that returns
-the true probabilities is not a declaration. A larger fixed bound keeps the entries, because the
+the true probabilities is not a declaration, and neither is `mechanism_law="sample"` beside weights,
+where the fit estimates the tilt. A larger fixed bound keeps the entries, because the
 truncation status already withholds an interval whose bound clips more than 5% of a node's rows. A
-truncation curve reads the status at each bound it replays.
+truncation curve reads the status at each bound it replays, and a refit at the bound it kept.
 
 The entries are measured on the default interval from the influence curve. A fit with
 `cluster_variance="jackknife"` reads the same entries, and its support label stays `experimental`.

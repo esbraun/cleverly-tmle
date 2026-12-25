@@ -1,15 +1,18 @@
 """The committed records of S-l2 and S-l3 (X54 (l), plan 5.8), recomputed from their moments.
 
 :func:`~tests.studies.few_cluster_longitudinal_record.record_differences` reads the whole record and
-replays six keys at the declared boundaries. ``test_few_cluster_longitudinal_record.py`` shows on a
+replays every 200th key (seven of S-l2's 1,379) at the declared boundaries. ``test_few_cluster_longitudinal_record.py`` shows on a
 constructed record that it catches a damaged one.
 """
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import beta, binom
 
 from cleverly import _inference_status as status
 from tests.studies import clustered_panel_laws as law
@@ -18,6 +21,8 @@ from tests.studies import few_cluster_longitudinal_looks as looks
 from tests.studies import few_cluster_longitudinal_msm as msm
 from tests.studies import few_cluster_longitudinal_pilot as pilot
 from tests.studies import few_cluster_longitudinal_record as record
+from tests.studies import few_cluster_moments as fm
+from tests.studies import few_cluster_sequential as seq
 from tests.studies.evidence import red_cells
 
 
@@ -61,6 +66,61 @@ def test_the_declaration_is_its_pilots_reading(spec: designs.Spec) -> None:
     value = sizing.set_index("row")["value"]
     assert value["keys below target"] == 0
     assert value["chance of any false red"] <= pilot.STUDY_ERROR
+
+
+def test_the_pages_operating_figures_are_exact() -> None:
+    """The page's pass probabilities and look bias follow from the critical miss counts of
+    :func:`~tests.studies.few_cluster_sequential.coverage_bound`, by a binomial recursion."""
+
+    def bound(misses: int, draws: int, z: float) -> seq.Bound:
+        return seq.coverage_bound({f"hits__{fm.POSITIVE_ARM}": draws - misses}, draws, z)
+
+    def passes(draws: int, z: float) -> int:
+        return max(
+            m for m in range(draws // 5) if bound(m, draws, z).toward_pass >= seq.COVERAGE_FLOOR
+        )
+
+    last = seq.LOOKS[-1]
+    allowed = {n: passes(n, seq.Z_FINAL if n == last else seq.Z_INTERIM) for n in seq.LOOKS}
+    failing = {
+        n: min(m for m in range(n // 5) if bound(m, n, seq.Z_FAIL).toward_fail < seq.COVERAGE_FLOOR)
+        for n in seq.LOOKS[:-1]
+        if n >= seq.FIRST_FAIL_LOOK
+    }
+    assert list(allowed.values()) == [64, 149, 237, 418, 730]
+    assert failing == {3_000: 356, 5_000: 572}
+    fixed = max(m for m in range(last // 5) if beta.ppf(0.995, m + 1, last - m) <= 0.1)
+    assert fixed == 731
+
+    def looked(coverage: float) -> float:
+        going, before, total = np.ones(1), 0, 0.0
+        for n in seq.LOOKS:
+            step = binom.pmf(np.arange(n - before + 1), n - before, 1 - coverage)
+            going, before = np.convolve(going, step), n
+            total += going[: allowed[n] + 1].sum()
+            going[: allowed[n] + 1] = 0.0
+            if n in failing:
+                going[failing[n] :] = 0.0
+        return float(total)
+
+    page = (designs.ROOT / designs.STUDY.document).read_text(encoding="utf-8")
+    section = page.split("**Looks.**", 1)[1].split("## Two replicate counts", 1)[0]
+    rows = re.findall(r"^\| (0\.\d+) \| (0\.\d+) \| (0\.\d+) \|$", section, re.MULTILINE)
+    assert len(rows) == 5
+    for coverage, one, five in rows:
+        misses = 1 - float(coverage)
+        assert one == f"{binom.cdf(fixed, last, misses):.{len(one) - 2}f}"
+        assert five == f"{looked(float(coverage)):.{len(five) - 2}f}"
+
+    first = seq.LOOKS[0]
+    counts = np.arange(allowed[first] + 1)
+    table = page.split("## Two replicate counts", 1)[1].split("\n## ", 1)[0]
+    printed = re.findall(r"^\| (0\.\d+) \| \+(0\.\d+)", table, re.MULTILINE)
+    assert len(printed) == 2
+    for coverage, error in printed:
+        weight = binom.pmf(counts, first, 1 - float(coverage))
+        mean = 1 - (weight * counts).sum() / weight.sum() / first - float(coverage)
+        assert error == f"{mean:.4f}"
 
 
 def _floors() -> dict[tuple[str, status.PanelDesign, str], int]:

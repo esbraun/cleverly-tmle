@@ -538,6 +538,8 @@ KIND_RANGES: Final[Mapping[str, object]] = MappingProxyType(
         "tilt_ratio": (0.5, 2.0),
         "shift_route": "classifier",
         "policy_route": "classifier",
+        # The largest probability the study's one density assigns at a node, expit(1.2).
+        "stochastic_probability": 0.7685247834990175,
         "point_msm_terms": 4,
         "projection_terms": 2,
         "end_msm_terms": 5,

@@ -533,6 +533,8 @@ KIND_FLOORS = {
     "contrast_static": 24,
     "rule_mean": 25,
     "rule_contrast": 26,
+    "stochastic_mean": 29,
+    "stochastic_contrast": 30,
     "policy_mean": 27,
     "policy_contrast": 28,
 }
@@ -546,7 +548,16 @@ class TestAFitReadsItsOwnScope:
     KEPT = ("never", "always", "first", "rule")
     OUTSIDE = "outside the measured magnitudes"
 
-    def fit(self, name: str, *, eliminate: tuple[str, ...] = (), **overrides: Any) -> Any:
+    def fit(
+        self,
+        name: str,
+        *,
+        eliminate: tuple[str, ...] = (),
+        plans: dict[str, Any] | None = None,
+        frame: pd.DataFrame | None = None,
+        declared: dict[str, Any] | None = None,
+        **overrides: Any,
+    ) -> Any:
         design = law.DESIGNS_BY_NAME[name]
         nodes: dict[str, Any] = law.columns(design)
         outcome = nodes.pop("outcome")
@@ -560,11 +571,13 @@ class TestAFitReadsItsOwnScope:
         estimator = designs.subject(
             design, 12, self.FAMILY, "estimated", exclude=exclude, **overrides
         )
+        if plans is not None:
+            estimator.regimens = plans
+        if frame is None:
+            frame = law.draw(design, 12, "equal40", 3)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return estimator.fit(
-                law.draw(design, 12, "equal40", 3), outcome=outcome, id=law.ID, **nodes
-            )
+            return estimator.fit(frame, outcome=outcome, id=law.ID, **nodes, **(declared or {}))
 
     def ship(self, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
         key = (self.FAMILY, law.DESIGNS_BY_NAME[name].package)
@@ -671,6 +684,149 @@ class TestAFitReadsItsOwnScope:
         assert fitted.estimates[name].inference == "influence_curve"
         assert lower.estimates[name].inference == "unmeasured_estimand_plugin"
 
+    @staticmethod
+    def density(top: Any) -> Stochastic:
+        """A density on two levels giving the top one with probability ``top`` (of the history)."""
+
+        def values(history: Any) -> np.ndarray:
+            p = np.broadcast_to(top(history) if callable(top) else top, len(history))
+            return np.column_stack([1.0 - p, p])
+
+        return Stochastic(values, "q", density_kind="known")
+
+    @pytest.mark.parametrize(
+        "name", ["k1_l2_none_end", "k3_l2_censored_end", "k3_l2_none_survival"]
+    )
+    def test_equal_plans_read_equal_floors(
+        self, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """A constant callable and a point mass are the static plan, a one-hot density the rule.
+        The patched floors differ by kind, so a class read from the declared form fails."""
+        self.ship(monkeypatch, name)
+        nodes = law.DESIGNS_BY_NAME[name].nodes
+
+        def one(history: Any) -> np.ndarray:
+            return np.ones(len(history))
+
+        def cut(history: Any) -> np.ndarray:
+            return (history["W1"].to_numpy() > 0).astype(float)
+
+        result = self.fit(
+            name,
+            plans={
+                "never": 0,
+                "always": 1,
+                "callable": DynamicRegimen("callable", (one,) * nodes, rule_kind="known"),
+                "point": DynamicRegimen("point", (self.density(one),) * nodes),
+                "rule": DynamicRegimen("rule", (cut,) * nodes, rule_kind="known"),
+                "onehot": DynamicRegimen("onehot", (self.density(cut),) * nodes),
+            },
+        )
+        compared = 0
+        for parameter, estimate in result.estimates.items():
+            for form, plain in (("callable", "always"), ("point", "always"), ("onehot", "rule")):
+                if form in parameter:
+                    twin = result.estimates[parameter.replace(form, plain)]
+                    np.testing.assert_allclose(estimate.psi, twin.psi, atol=1e-12)
+                    assert (estimate.estimand_floor, estimate.inference) == (
+                        twin.estimand_floor,
+                        twin.inference,
+                    ), parameter
+                    compared += 1
+        assert compared >= 6
+        kinds = {KIND_FLOORS["arm_mean_always_never"], KIND_FLOORS["rule_mean"]}
+        assert kinds <= set(result.estimand_floors.values())
+
+    @pytest.mark.parametrize(
+        ("top", "measured"),
+        [
+            (0.5, True),
+            (lambda h: law.stochastic_top(np.ones(len(h))), True),
+            (0.78, False),
+            (0.05, False),
+            (0.999, False),
+        ],
+    )
+    def test_a_density_past_the_measured_one_reads_no_entry(
+        self, monkeypatch: pytest.MonkeyPatch, top: Any, measured: bool
+    ) -> None:
+        """The follow share admits each density here, so only the cap refuses the last three."""
+        name = "k2_l2_none_end"
+        self.ship(monkeypatch, name)
+        key = (self.FAMILY, law.DESIGNS_BY_NAME[name].package)
+        ship_follow(monkeypatch, {(*key, f"stochastic_{e}"): 0.0 for e in ("mean", "contrast")})
+        plans = {"never": 0, "q": DynamicRegimen("q", (self.density(top),) * 2)}
+        result = self.fit(name, plans=plans)
+        for parameter, kind in (
+            ("ey_regimen[q]", "stochastic_mean"),
+            ("ate_regimen[q vs never]", "stochastic_contrast"),
+        ):
+            floor = KIND_FLOORS[kind] if measured else FEW_CLUSTER_THRESHOLD
+            assert result.estimand_floors[parameter] == floor
+            reason = result.estimand_floor_reasons.get(parameter)
+            assert reason == (None if measured else self.OUTSIDE)
+
+    def test_a_density_beside_a_fixed_node_reads_no_entry(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A node with one assigned level has probability one, past the measured density."""
+        name = "k2_l2_none_end"
+        self.ship(monkeypatch, name)
+        key = (self.FAMILY, law.DESIGNS_BY_NAME[name].package)
+        ship_follow(monkeypatch, {(*key, "stochastic_mean"): 0.0})
+        plans = {"never": 0, "q": DynamicRegimen("q", (1, self.density(0.5)))}
+        result = self.fit(name, plans=plans)
+        assert result.estimand_floors["ey_regimen[q]"] == FEW_CLUSTER_THRESHOLD
+
+    def test_a_refit_reads_the_bound_it_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """``refit`` keeps the bound ``"auto"`` resolved on 10,000 rows, below the 0.01 of its own
+        1,000, and its replay at that bound agrees with it."""
+        name = "k2_l2_none_end"
+        self.ship(monkeypatch, name)
+        frame = law.draw(law.DESIGNS_BY_NAME[name], 250, "equal40", 3)
+        frame[law.ID] = np.asarray(frame[law.ID]).astype(int) % 25
+        parent = self.fit(name, plans={"never": 0, "always": 1}, frame=frame)
+        assert parent.config.g_bounds[0] < 0.01
+        assert FEW_CLUSTER_THRESHOLD not in parent.estimand_floors.values()
+        small = parent.data.subset(np.flatnonzero(np.arange(len(frame)) % 10 == 0))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            refitted = parent.estimator.refit(small)
+            fresh = parent.estimator.fit(small)
+        assert refitted.config.g_bounds == parent.config.g_bounds
+        assert set(refitted.estimand_floors.values()) == {FEW_CLUSTER_THRESHOLD}
+        assert FEW_CLUSTER_THRESHOLD not in fresh.estimand_floors.values()
+        replay = longitudinal_estimator_module._refit_bound(
+            refitted, refitted.repeats[0], refitted.config.g_bounds
+        )
+        assert {key: value.inference for key, value in replay.estimates.items()} == {
+            key: value.inference for key, value in refitted.estimates.items()
+        }
+
+    @pytest.mark.parametrize(("mechanism_law", "measured"), [("target", True), ("sample", False)])
+    def test_a_tilted_declaration_is_an_estimated_mechanism(
+        self, monkeypatch: pytest.MonkeyPatch, mechanism_law: str, measured: bool
+    ) -> None:
+        """A sample-law declaration beside weights has an estimated tilt."""
+        name = "k2_l2_none_end"
+        self.ship(monkeypatch, name)
+        frame = law.draw(law.DESIGNS_BY_NAME[name], 12, "equal40", 3)
+        frame["w"] = np.where(np.arange(len(frame)) % 2 == 0, 0.8, 1.2)
+        half = np.full((len(frame), 2, 2), 0.5)
+        result = self.fit(
+            name,
+            plans={"never": 0, "always": 1},
+            frame=frame,
+            g_bounds=(1e-8, 1.0),
+            declared={
+                "weights": "w",
+                "treatment_probabilities": half,
+                "mechanism_law": mechanism_law,
+            },
+        )
+        read = set(result.estimand_floors.values())
+        assert (FEW_CLUSTER_THRESHOLD not in read) is measured
+
     @pytest.mark.parametrize(
         ("treatment", "censoring", "measured"),
         [
@@ -688,9 +844,15 @@ class TestAFitReadsItsOwnScope:
             has_censoring=True,
             effective_n=400.0,
         )
+        panel.weights = np.ones(400)
         assert measured_cumulative_bounds(panel, (1e-8, 1.0)) is measured
         panel.has_censoring = False
         assert measured_cumulative_bounds(panel, (1e-8, 1.0)) is (None not in treatment)
+
+    def test_a_panel_too_small_for_the_default_bound_is_unmeasured(self) -> None:
+        """An explicit bound never resolves ``"auto"`` where that raises."""
+        panel = SimpleNamespace(known_mechanisms=None, has_censoring=False, effective_n=2.2)
+        assert not measured_cumulative_bounds(panel, (0.02, 1.0))
 
 
 # ------------------------------------------------------------- test 2, no fallback

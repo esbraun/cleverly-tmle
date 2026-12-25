@@ -10530,7 +10530,7 @@ class _SequentialEstimator:
             design=panel_design(prepared),
             policy_route=self.ratio_route(prepared).route,
             measured_curve=self.survival_model == "iterated_mean" and not self.isotonic,
-            measured_bounds=measured_cumulative_bounds(prepared, self.g_bounds),
+            measured_bounds=measured_cumulative_bounds(prepared, bounds),
         )
         unprojected_fits = fits
         moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
@@ -14857,9 +14857,7 @@ def _refit_bound(
         measured_curve=(
             result.config.survival_model == "iterated_mean" and not result.config.isotonic
         ),
-        measured_bounds=measured_cumulative_bounds(
-            result.data, "auto" if truncation == "auto" else bounds
-        ),
+        measured_bounds=measured_cumulative_bounds(result.data, bounds),
     )
     # The status the fit stamped, recomputed from the same data and folds, so the replay at
     # the fitted bound equals the fit in every field ``_fitted_replay_matches`` compares.

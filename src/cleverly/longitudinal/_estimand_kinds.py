@@ -11,12 +11,14 @@ route, whether the study of its design fitted its recursion, and whether a study
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 
 import numpy as np
 
 from .. import _inference_status
 from .._inference_status import KIND_RANGES, MEASURED_DESIGNS, PanelDesign
+from ..data.known_mechanism import tilts_node_declarations
+from ..data.weighting import MIN_EFFECTIVE_SAMPLE_SIZE
 from ..inference.cluster import follow_share
 from ..utils.bounds import resolve_cumulative_g_bounds
 from .regimen import DynamicRegimen, Regimen
@@ -35,6 +37,9 @@ RegimenClass = Literal["always", "never", "static", "rule", "stochastic", "polic
 OUTSIDE: Final[str] = "outside the measured magnitudes"
 NO_STUDY: Final[str] = "no floor study"
 DESIGNS: Final[str] = "outside the measured designs"
+
+#: The largest assigned probability a stochastic kind admits, past rounding.
+_PROBABILITY_CAP: Final[float] = cast(float, KIND_RANGES["stochastic_probability"]) + 1e-9
 
 #: The kind of a level, by its regimen class.
 _LEVEL_KINDS: Final[dict[str, str]] = {
@@ -167,7 +172,7 @@ class FloorScope:
         return kind, reason
 
 
-def measured_cumulative_bounds(data: Any, g_bounds: Any) -> bool:
+def measured_cumulative_bounds(data: Any, g_bounds: tuple[float, float]) -> bool:
     """Whether the floor studies cover a fit's lower bound on the cumulative probability.
 
     The studies estimated every mechanism under ``g_bounds="auto"``. A smaller fixed bound admits
@@ -181,26 +186,28 @@ def measured_cumulative_bounds(data: Any, g_bounds: Any) -> bool:
     ----------
     data : LongitudinalData
         The fit's prepared panel.
-    g_bounds : str, float or tuple of float
-        The estimator's ``g_bounds`` as set, or the pair a replay reads.
+    g_bounds : tuple of float
+        The ``(lower, upper)`` pair the fit or the replay ran, resolved. A refit can hold the pair
+        its parent resolved on a larger panel, which is smaller than its own default.
 
     Returns
     -------
     bool
-        ``True`` for ``"auto"``, for a lower bound of at least the one ``"auto"`` resolves to on
-        this panel, and for a panel whose every treatment and censoring factor is declared.
+        ``True`` for a lower bound of at least the one ``"auto"`` resolves to on this panel, and
+        for a panel whose every treatment and censoring factor is declared and read as declared. A
+        ``mechanism_law="sample"`` declaration beside weights has an estimated tilt and does not
+        count. ``False`` on a panel too small for ``"auto"``.
     """
-    if isinstance(g_bounds, str):
-        return True
     known = data.known_mechanisms
-    if known is not None:
+    if known is not None and not tilts_node_declarations(data):
         # An undeclared censoring mechanism is ``()``, not one ``None`` per node.
         retention = (known.censoring or (None,)) if data.has_censoring else ()
         if all(values is not None for values in (*known.treatment, *retention)):
             return True
     size = data.effective_n
-    lower, _ = resolve_cumulative_g_bounds(g_bounds, size)
-    return lower >= resolve_cumulative_g_bounds("auto", size)[0]
+    if size < MIN_EFFECTIVE_SAMPLE_SIZE:
+        return False
+    return g_bounds[0] >= resolve_cumulative_g_bounds("auto", size)[0]
 
 
 def policy_magnitude(regimens: tuple[Any, ...], data: Any) -> float:
@@ -291,10 +298,47 @@ def _follow(fit: Any, data: Any) -> float:
     return follow_share(q, weights=weights, counted=counted)
 
 
+def _largest_probability(fit: Any, data: Any) -> float:
+    """The largest probability a stochastic plan assigns at a node, over the rows that reach it.
+
+    A node the fit ran without a density has a level assigned with probability one.
+    """
+    if any(density is None for density in fit.policy):
+        return 1.0
+    reached, _ = _reached(data)
+    return max(
+        float(np.max(np.asarray(density, dtype=float)[reached[:, k]], initial=0.0))
+        for k, density in enumerate(fit.policy)
+    )
+
+
+def _constant_plan(fit: Any, data: Any) -> tuple[int, ...] | None:
+    """The one level code per node that a fit assigned every row it reaches, or ``None``.
+
+    A constant rule and a point-mass density are then the static plan of those codes: the fit
+    collapsed the density (``Plan.collapsed``), so its estimate and interval are the static plan's.
+    """
+    if fit is None or any(density is not None for density in fit.policy or ()):
+        return None
+    assignment = np.asarray(fit.assignment, dtype=float)
+    reached, _ = _reached(data)
+    codes = [np.unique(assignment[reached[:, k], k]) for k in range(assignment.shape[1])]
+    if any(node.size != 1 or not np.isfinite(node[0]) for node in codes):
+        return None
+    return tuple(int(node[0]) for node in codes)
+
+
 def regimen_kind(
     regimen: Any, design: PanelDesign | None, data: Any, fit: Any = None
 ) -> tuple[RegimenClass | None, str | None, float | None]:
     """The class of one regimen, the reason it has none, and its follow share.
+
+    With ``fit`` the class is the one of the plan the fit ran, so a plan reads one class however
+    it was written. A rule or density that gives every row it reaches the same level is the static
+    plan of those levels, and a density with only zeros and ones is a rule. A density keeps the
+    class ``"stochastic"`` only while no probability it assigns exceeds the measured density's
+    largest (``KIND_RANGES["stochastic_probability"]``): the variance of the weights grows towards
+    a deterministic plan, which the follow share does not show.
 
     Parameters
     ----------
@@ -340,15 +384,25 @@ def regimen_kind(
         if fit is not None and getattr(fit, "ratio_trim", None) is not None:
             return None, OUTSIDE, None
         return "policy", None, None
-    stochastic = [isinstance(node, Stochastic) for node in plan]
-    follow = None if fit is None else _follow(fit, data)
-    if any(stochastic):
-        if any(isinstance(node, Stochastic) and node.density_kind != "known" for node in plan):
-            return None, NO_STUDY, None
-        return "stochastic", None, follow
-    if regimen.rule_kind != "known":
+    densities = [node for node in plan if isinstance(node, Stochastic)]
+    if any(node.density_kind != "known" for node in densities):
         return None, NO_STUDY, None
-    return "rule", None, follow
+    if any(callable(node) and not isinstance(node, Stochastic) for node in plan) and (
+        regimen.rule_kind != "known"
+    ):
+        return None, NO_STUDY, None
+    constant = _constant_plan(fit, data)
+    if constant is not None:
+        levels = tuple(data.treatment_levels[k][code] for k, code in enumerate(constant))
+        return _static_class(Regimen("", levels), design, data), None, None
+    follow = None if fit is None else _follow(fit, data)
+    # The fit runs a one-hot density as the rule it equals, so only a kept density is stochastic.
+    kept = fit is None or any(density is not None for density in fit.policy or ())
+    if not (densities and kept):
+        return "rule", None, follow
+    if fit is not None and not _largest_probability(fit, data) <= _PROBABILITY_CAP:
+        return None, OUTSIDE, None
+    return "stochastic", None, follow
 
 
 def level_kind(
