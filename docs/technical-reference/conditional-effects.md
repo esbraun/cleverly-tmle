@@ -1048,7 +1048,7 @@ outcome regression per arm (`outcome_by_arm=True`):
 
 The simultaneous band has its own label: the Rademacher band with 1,000 draws reads `supported`
 on `T49`, `T50`, `T49.clustered` and `T49.repeats`, where `projection-evidence` measured its
-joint coverage (`PROJECTION_BAND_CELLS` in `cleverly/_support_rows.py`). A pooled outcome
+joint coverage (`PROJECTION_BAND_CELLS` in `cleverly/_support_families/_projection.py`). A pooled outcome
 regression with any other composition, a composition no group measured (weights with clusters,
 or strata with a missing treatment, for example), the bootstrap of a cross-fitted fit and the
 band on any other key or with other settings read `experimental`. The cross-fitted bootstrap's label names

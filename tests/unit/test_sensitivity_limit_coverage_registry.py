@@ -366,7 +366,7 @@ def test_the_estimate_cap_leaves_the_shipped_intermediate_row_licensed(
 
     The shipped O2 row (``intermediate``) licenses the limits at its study's configuration,
     and an experimental estimate there does not withdraw it, because the cap reads only the
-    ``learned_rule`` and ``optimal_rule`` features.  The control widens the cap to every
+    ``learned_rule`` and ``optimal_rule`` features and the bounds with no feature.  The control widens the cap to every
     reading, and the same row is then withdrawn, so a scope change fails here.
     """
     from cleverly.sensitivity import omitted_variable as ov
@@ -385,11 +385,11 @@ def test_the_estimate_cap_leaves_the_shipped_intermediate_row_licensed(
     estimate = type("Estimate", (), {"support": support})
     result = type("Result", (), {"__getitem__": lambda self, name: estimate()})()
     monkeypatch.setattr(interpretation, "fit_configuration", lambda *args: configuration)
-    reading = ov._limit_reading(result, "ate_cde", ("intermediate",), STRENGTH, 0.975)
+    reading = ov._limit_reading(result, "ate_cde", ("intermediate",), "auto", STRENGTH, 0.975)
     assert reading is not None and reading.licensed
     assert said not in reading.sentence
     monkeypatch.setattr(interpretation, "_CAPPED_FEATURES", frozenset({"intermediate"}))
-    widened = ov._limit_reading(result, "ate_cde", ("intermediate",), STRENGTH, 0.975)
+    widened = ov._limit_reading(result, "ate_cde", ("intermediate",), "auto", STRENGTH, 0.975)
     assert widened is not None and not widened.licensed
     assert said in widened.sentence
 

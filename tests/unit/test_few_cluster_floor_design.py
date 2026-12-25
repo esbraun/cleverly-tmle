@@ -1354,6 +1354,41 @@ def test_an_estimate_entry_gates_clause_one_for_that_estimate_only():
         assert (gated.floor, gated.route) == (39, "raised: 39")
 
 
+def test_an_undecided_cell_needs_a_red_at_or_above_it():
+    """X54 (l) 5.8: a cell without a verdict is no pass and no red. With a red of its key at its own
+    or a larger count the floor is the one any verdict of it gives; without one it is refused, as
+    are a cell held twice and a blank verdict."""
+    settings = _kind_settings()
+    red = {("ey1", 10): "positive"}
+    whole = _arm_cells(red)
+    key = next(k for k in whole if k[2:] == ("ey0", 7))
+    same = next(k for k in whole if k[2:] == ("ey0", 10))
+    above = next(k for k in whole if k[2:] == ("ey0", 15))
+
+    def read(cells, undecided, **change):
+        return floor.kind_floor(cells, **settings | change, undecided=undecided)
+
+    def without(*gone):
+        return {k: v for k, v in whole.items() if k not in gone}
+
+    expected = read(whole, ())
+    route = read(without(key, same), {key, same})
+    assert (route.floor, route.route) == (expected.floor, expected.route)
+    assert not any(name.startswith("arm_family/" + whole[key][0]["cell"]) for name in route.owners)
+    with pytest.raises(ValueError, match="no red at or above"):
+        read(without(above), {above})
+    with pytest.raises(ValueError, match="missing"):
+        read(without(key), ())
+    with pytest.raises(ValueError, match="both decided and undecided"):
+        read(whole, {key})
+    blank = whole | {above: ({**whole[above][0], "passed": float("nan")}, whole[above][1])}
+    with pytest.raises(ValueError, match="no verdict"):
+        read(blank, ())
+    transfer = {k: v for k, v in settings.items() if k != "anchor"}
+    kept = floor.transfer_floor(without(key), shipped=15, **transfer, undecided={key})
+    assert (kept.floor, kept.route) == (15, "kept")
+
+
 @pytest.mark.parametrize(
     ("red", "shipped", "expected", "route"),
     [

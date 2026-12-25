@@ -1,0 +1,2 @@
+implementation,scenario,estimand,n,replicates,truth,mean_estimate,bias,bias_se,root_n_bias,rmse,empirical_se,mean_std_error,se_ratio,coverage,coverage_se,inference_bias,standardized_bias
+cleverly,longitudinal_designs_k2_l2_censored_end_j10,ate_regimen[rule vs never],400,8000,0.18686710978932053,0.18627244224810083,-0.0005946675412197566,0.0015570541884382687,-0.011893350824395132,0.1392597256122677,0.13926716039994944,0.1364498900895491,0.9797707492397372,0.94325,0.00258673146799199,-0.0005946675412197011,-0.004269976780684881

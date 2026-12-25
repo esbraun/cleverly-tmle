@@ -109,7 +109,7 @@ def test_a_baseline_limit_crossing_the_null_has_zero_rva(exact_fit: Any) -> None
     assessment = exact_fit.sensitivity.run_all(
         arguments={"robustness_value": {"null_hypothesis": null}}
     )["robustness_value"]
-    assert assessment.detail.endswith("confidence-limit value 0")
+    assert "; confidence-limit value 0; " in assessment.detail
     assert robustness_value(exact_fit, null_hypothesis=exact_fit.psi("ate"))["rv"] == 0.0
 
     # The positive control solves the non-crossing limit equation, not a nearby minimum.

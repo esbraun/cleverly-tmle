@@ -2048,6 +2048,22 @@ class TestRuleSetDose:
         _, flat = closed_form_rule(frame, (*RULES_F["hist"][:3], 0.0, RULES_F["hist"][4]))
         assert np.max(np.abs(curve - flat)) > 0.01
 
+    def test_a_constant_rule_is_the_fixed_dose(self) -> None:
+        """A dose has no level code, so a rule that sets one dose is reported as that dose."""
+        settings = {"covariate_types": {"L2": "normal"}, "q_bounds": BOUNDS_F, "n_draws": 2}
+        plans = [
+            rule_plan("rule", (0.2, 0.0, 0.3, 0.0, 0.0)),
+            DynamicRegimen("half", (0.2, lambda h: 0.3 + 0.0 * h["W1"]), rule_kind="known"),
+            dose_plan("fixed", 0.2, 0.3),
+        ]
+        result = fit_with(panel_f(200, seed=23), plans, ROLES_F, **settings)
+        fixed = result.estimates["ey_regimen[fixed]"]
+        for label in ("rule", "half"):
+            estimate = result.estimates[f"ey_regimen[{label}]"]
+            assert estimate.psi == pytest.approx(fixed.psi, abs=1e-12)
+            assert estimate.std_error == pytest.approx(fixed.std_error, abs=1e-12)
+            assert estimate.inference == fixed.inference
+
     def test_the_curve_is_the_gateaux_derivative(self) -> None:
         frame = panel_f(150, seed=23)
         result, store = run_exact(

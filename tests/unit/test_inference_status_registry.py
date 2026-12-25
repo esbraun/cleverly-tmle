@@ -383,7 +383,8 @@ class TestTheFewClusterThreshold:
         entries = {*status.POINT_ESTIMAND_FLOORS, *status.LONGITUDINAL_ESTIMAND_FLOORS}
         assert set(status.MEASURED_FOLLOW_SHARES) <= entries
         assert set(status.MEASURED_SHIFT_BOUNDS) <= {
-            key for key in status.POINT_ESTIMAND_FLOORS if key[1].startswith("shift")
+            *(key for key in status.POINT_ESTIMAND_FLOORS if key[1].startswith("shift")),
+            *(key for key in status.LONGITUDINAL_ESTIMAND_FLOORS if key[2].startswith("policy")),
         }
 
     def test_an_unmeasured_configuration_reads_the_default_floor(self) -> None:
