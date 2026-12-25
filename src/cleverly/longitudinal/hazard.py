@@ -379,8 +379,11 @@ _NEWTON_ITER = 50
 #: The logit increment of the forward differences behind a per-horizon Newton step.
 _DIFFERENCE = 1e-6
 
-#: The relative rise above the loss of its start that a hazard walk reads as rounding.
-_LOSS_SLACK = 1e-11
+#: The relative rise above the loss of its start that a hazard walk may take.  A root near a
+#: start that was already targeted, as in a later collaborative link, can lie slightly above it,
+#: and a refused step would leave only the slow maximum-likelihood fallback.  A run to a hazard
+#: of one raises the loss many times over.
+_LOSS_SLACK = 1e-3
 
 #: The shortest one-step step before the walk gives up, as in ``solve_one_step``.
 _MIN_STEP = 1e-14
@@ -3498,7 +3501,7 @@ def walk_cells(
 
 
 def loss_limit(initial: float) -> float:
-    """The largest loss a hazard walk may reach: the loss of its start, with rounding slack.
+    """The largest loss a hazard walk may reach: the loss of its start, with a small slack.
 
     Parameters
     ----------
@@ -3814,10 +3817,10 @@ def solve_per_horizon(
     Each outer iteration moves every level's hazards along the current clever covariates
     by :math:`\\epsilon \\in \\mathbb R^{RJ}`, then rebuilds :math:`h`.  The step is a
     Newton step on the scores themselves (:func:`_secant_step`).  When that step does not
-    reduce the scores, or raises the loss above that of the initial hazards, the iteration
-    takes the maximum-likelihood fluctuation with
-    :math:`h` held fixed instead (Moore and van der Laan 2009, (13)).  It stops when every
-    target's relative score is at most ``tol``, or after ``max_iter`` iterations.
+    reduce the scores, or takes the loss past :func:`loss_limit`, the iteration takes the
+    maximum-likelihood fluctuation with :math:`h` held fixed instead (Moore and van der Laan
+    2009, (13)).  It stops when every target's relative score is at most ``tol``, or after
+    ``max_iter`` iterations.
 
     Under a declared ``stopping`` rule the loop stops when the largest score over its
     threshold is at most one (:func:`~cleverly.fluctuation._score.rule_ratio_at`), and the
@@ -4535,7 +4538,7 @@ def walk_curve(
     """Walk the universal least favorable submodel over every target (part (b)).
 
     The walk accepts a step only when the :math:`\\Sigma`-norm of the score does not rise and
-    the walk loss stays at or below that of the initial hazards (:func:`loss_limit`).
+    the walk loss stays within the limit set by the initial hazards (:func:`loss_limit`).
     Under a declared ``stopping`` rule it stops when the largest score over its threshold,
     over every target, is at most one.  Under ``iterate="best"`` it reports the step
     ``k >= 1`` with the smallest :math:`\\Sigma`-norm, the last of tied steps, which is the

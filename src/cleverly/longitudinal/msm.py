@@ -760,7 +760,9 @@ def fit_regimens_msm(
                     np.concatenate([prepared[k].fitted_on for k in live]),
                     # One stacked solve, so one interval: the smallest over the live cells.
                     floor=combined_floor(
-                        floors, [int(np.sum(prepared[k].fitted_on)) for k in live]
+                        floors,
+                        [int(np.sum(prepared[k].fitted_on)) for k in live],
+                        [prepared[k].initial[prepared[k].fitted_on] for k in live],
                     ),
                     max_iter=max_iter,
                     tol=tol,

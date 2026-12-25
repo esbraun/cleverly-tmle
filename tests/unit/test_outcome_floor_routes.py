@@ -55,10 +55,21 @@ def missing(frame: pd.DataFrame) -> pd.DataFrame:
     [
         (DRTMLE, {"reduced_outcome_learner": LinearRegression(), "n_folds": 3}, False),
         (DRTMLE, {"reduced_outcome_learner": LinearRegression(), "cross_fit": False}, True),
+        (
+            DRTMLE,
+            {
+                "reduced_outcome_learner": LinearRegression(),
+                "reduced_mechanism_residual_learner": LinearRegression(),
+                "reduced_treatment_learner": LogisticRegression(),
+                "cross_fit": False,
+                "randomized": True,
+            },
+            True,
+        ),
         (CTMLE, {"strategy": "greedy", "selection_folds": 2}, False),
         (CTMLE, {"strategy": "derivative"}, False),
     ],
-    ids=["drtmle", "drtmle, missing", "greedy", "derivative"],
+    ids=["drtmle", "drtmle, missing", "drtmle, trial with missing", "greedy", "derivative"],
 )
 def test_a_continued_call_keeps_the_pair_and_does_not_clip(
     started: list[OutcomeFloor], cls: Any, settings: dict[str, Any], with_missing: bool
@@ -77,11 +88,17 @@ def test_a_continued_call_keeps_the_pair_and_does_not_clip(
     reported = result.fluctuations["mean"].outcome_floor
     later = [floor for floor in started if not floor.clip_start]
     assert later, "no call continued from a targeted fit"
-    pair = (reported.lower, reported.upper)
-    assert pair in {(floor.lower, floor.upper) for floor in started if floor.clip_start}
     assert all(0.0 < floor.lower < OUTCOME_FLOOR_CAP for floor in started)
-    # The pair, its counts and the share it moved are those of the first call.
-    assert reported.events > 0 and reported.moved is not None
+    # Each continued call holds the pair, the counts and the share moved of the first call of
+    # its own branch, which is the last call before it that clipped a start.
+    first: OutcomeFloor | None = None
+    for floor in started:
+        if floor.clip_start:
+            first = floor
+        else:
+            assert first is not None and floor == first.continued()
+    assert reported.continued() == started[-1].continued()
+    assert reported.events > 0
 
 
 def test_the_variance_stack_reads_the_pair_of_the_solver() -> None:

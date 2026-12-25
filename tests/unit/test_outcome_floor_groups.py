@@ -20,11 +20,11 @@ from sklearn.base import BaseEstimator, RegressorMixin
 
 from cleverly.estimators import TMLE, _outcome_floor
 from cleverly.interventions import Rule, Static, Stochastic
-from cleverly.longitudinal import LTMLE, DynamicRegimen, sequential
+from cleverly.longitudinal import LTMLE, DynamicRegimen, hazard, sequential
 from cleverly.longitudinal import msm as longitudinal_msm
 from cleverly.msm import MSM
 from cleverly.utils.bounds import OUTCOME_FLOOR_CAP
-from tests.unit.test_outcome_floor_fits import Known, half
+from tests.unit.test_outcome_floor_fits import Known, KnownClass, half
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -295,6 +295,18 @@ HAZARD: dict[str, tuple[Any, dict[str, Any]]] = {
 }
 
 
+@pytest.fixture
+def short_walk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop a one-step walk after 20 steps: these tests read its clip and not its estimate."""
+    walk = hazard.walk_curve
+
+    def short(*args: Any, **kwargs: Any) -> Any:
+        return walk(*args, **{**kwargs, "max_steps": 20})
+
+    monkeypatch.setattr(hazard, "walk_curve", short)
+
+
+@pytest.mark.usefixtures("short_walk")
 @pytest.mark.parametrize("case", HAZARD)
 def test_the_floor_of_a_hazard_walk_is_the_rate_of_its_rarest_group(case: str) -> None:
     """A hazard walk clips every step, so its resolved pair is read, not its estimate.
@@ -328,3 +340,69 @@ def test_the_floor_of_a_hazard_walk_is_the_rate_of_its_rarest_group(case: str) -
     ]
     assert expected < 0.9 * OUTCOME_FLOOR_CAP
     assert min(floors) == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.usefixtures("short_walk")
+@pytest.mark.parametrize("targeting", ["iterative", "one_step"])
+def test_the_hazard_walk_clips_at_the_floor_it_records(
+    targeting: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hazard under every floor starts and stays at the recorded one."""
+    starts: list[np.ndarray] = []
+    original = hazard.HazardState.from_hazards.__func__  # type: ignore[attr-defined]
+
+    def spy(cls: Any, *args: Any, **kwargs: Any) -> Any:
+        state = original(cls, *args, **kwargs)
+        starts.append(state.hazards)
+        return state
+
+    monkeypatch.setattr(hazard.HazardState, "from_hazards", classmethod(spy))
+    rare, settings = HAZARD["early horizon"]
+    result = LTMLE(
+        **settings,
+        horizons=[2],
+        survival_model="hazard",
+        targeting=targeting,
+        outcome_learner=KnownClass(lambda x: np.full(len(x), 1e-9)),
+        treatment_learner=half(),
+        n_folds=1,
+        max_iter=1,
+    ).fit(hazard_frame(rare), outcome=["y1", "y2"], treatment="a", baseline=["s", "w"])
+    (floor,) = {
+        row.outcome_floor.lower
+        for row in result.diagnostics.score_equations().rows
+        if row.outcome_floor is not None
+    }
+    assert floor < 0.9 * OUTCOME_FLOOR_CAP
+    assert min(float(start.min()) for start in starts) == pytest.approx(floor, rel=1e-9)
+
+
+def test_a_shared_interval_reports_the_share_it_moves_itself(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One solve over the cells of a working model counts against the common pair."""
+    seen: list[tuple[Any, Any, Any]] = []
+    original = longitudinal_msm.combined_floor
+
+    def spy(floors: Any, sizes: Any, scored: Any = None) -> Any:
+        out = original(floors, sizes, scored)
+        seen.append((out, floors, scored))
+        return out
+
+    monkeypatch.setattr(longitudinal_msm, "combined_floor", spy)
+    rng = np.random.default_rng(2)
+    n = 40_000
+    s, w, a = rng.binomial(1, 0.5, n), rng.uniform(size=n), rng.binomial(1, 0.5, n)
+    risk = np.where(a == 1, 0.3, 0.0008)
+    frame = pd.DataFrame({"s": s, "w": w, "a": a, "y": (rng.random(n) < risk).astype(int)})
+    LTMLE(
+        {"always": 1, "never": 0},
+        msm=MSM(design=label_cells, terms=("c00", "c01", "c10", "c11"), design_kind="known"),
+        outcome_learner=KnownClass(lambda x: np.where(x[:, 1] < 0.5, 2e-4, 0.3)),
+        treatment_learner=half(),
+        n_folds=1,
+    ).fit(frame, outcome="y", treatment=["a"], baseline=["s", "w"])
+    (pair, floors, scored) = seen[0]
+    q = np.concatenate(scored)
+    assert pair.moved == pytest.approx(np.mean((q < pair.lower) | (q > pair.upper)))
+    assert pair.moved < np.mean([floor.moved for floor in floors]) - 0.1

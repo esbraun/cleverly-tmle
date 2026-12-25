@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from scipy.optimize import linprog
 
-from cleverly.fluctuation._score import finite_root
+from cleverly.fluctuation._score import finite_root, separated_rows
 from cleverly.utils.bounds import (
     LOGIT_GUARD,
     OUTCOME_FLOOR_CAP,
@@ -237,6 +237,19 @@ class TestFiniteRoot:
             seen[expected] += 1
             assert finite_root(x, y, w, np.full(n, 0.3)) is expected
         assert min(seen.values()) > 60
+
+    @pytest.mark.parametrize("gap", [1e-3, 1e-6, 1e-8, 1e-10])
+    @pytest.mark.parametrize("repeats", [1, 200])
+    def test_rows_that_nearly_coincide_still_separate(self, gap: float, repeats: int) -> None:
+        x = np.repeat([[1.0, 1.0], [1.0, 1.0 + gap]], repeats, axis=0)
+        w, start = np.ones(len(x)), np.full(len(x), 0.5)
+        mixed = np.tile([0.0, 1.0], repeats)
+        for low in (0.0, 1.0):
+            y = np.repeat([low, 1.0 - low], repeats)
+            assert not finite_root(x, y, w, start)
+            assert np.all(separated_rows(x, y, w))
+        if repeats > 1:
+            assert finite_root(x, mixed, w, start)
 
     def test_a_column_of_mixed_sign_has_a_root_when_every_outcome_is_zero(self) -> None:
         x = np.array([[1.0], [-1.0], [2.0]])

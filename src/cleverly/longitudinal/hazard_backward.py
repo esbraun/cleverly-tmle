@@ -1252,7 +1252,9 @@ def fold_hazards(
     """Each outer fold's node hazards on its training rows, and their held-out stitch.
 
     Fold :math:`f`'s hazards are fitted on its training rows and predicted on every row, so its
-    untargeted backward pass reads no held-out row (Díaz et al. 2023, Section 5.2, Steps 1-4).
+    untargeted backward pass fits on no held-out row (Díaz et al. 2023, Section 5.2, Steps 1-4).
+    Two things read every follower: the interval of the walk, one scalar per node, and the cells
+    held at zero or one.
     The stitch takes each row from the fold that held it out, which is the out-of-fold fit of
     :func:`~cleverly.longitudinal.hazard.fit_hazards`.
 
