@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.linalg import sqrtm
+from scipy.stats import norm
 
 from cleverly.exceptions import CleverlyError
 from cleverly.longitudinal import structural
@@ -525,3 +527,109 @@ def test_the_decision_gate_sees_each_part_of_the_rule(monkeypatch: pytest.Monkey
     table = pd.DataFrame(rows, columns=["broken", "mismatched", "constant"]).groupby("broken").sum()
     assert table.loc[False, "mismatched"] == 0 < table.loc[False, "constant"]
     assert table.loc[True, "mismatched"] == table.loc[True, "constant"] > 0
+
+
+# ---- the sizes -----------------------------------------------------------------------------------
+
+#: The coverage and the root-mean-square SE ratio of every shipped estimate with a coverage gate, in
+#: the pilot of 10,000 kept fits a cell at :data:`tests.studies.snmm_few_rows.PILOT_SEED`.
+PILOT: dict[tuple[str, str], tuple[float, float]] = {
+    ("rare0", "first"): (0.9571, 1.0024),
+    ("rare0", "modifier"): (0.9570, 1.0009),
+    ("rare1", "contrast"): (0.9577, 1.0017),
+    ("rare1", "modifier"): (0.9566, 0.9975),
+    ("r04b", "first"): (0.9592, 0.9985),
+    ("r04b", "modifier"): (0.9593, 0.9969),
+    ("binary0", "first"): (0.9481, 1.0091),
+    ("binary0", "modifier"): (0.9481, 1.0093),
+    ("binary1", "contrast"): (0.9519, 1.0125),
+    ("binary1", "modifier"): (0.9488, 1.0075),
+    ("weighted34", "first"): (0.9571, 0.9912),
+    ("weighted34", "modifier"): (0.9550, 0.9900),
+    ("weighted12", "first"): (0.9780, 0.9948),
+    ("weighted12", "modifier"): (0.9758, 0.9887),
+    ("silent0", "first"): (0.9983, math.nan),
+    ("silent0", "modifier"): (0.9981, math.nan),
+    ("silent1", "contrast"): (0.9967, math.nan),
+    ("silent1", "modifier"): (0.9968, math.nan),
+    ("silent40", "contrast"): (0.9966, math.nan),
+    ("silent40", "modifier"): (0.9965, math.nan),
+    ("silent_dose", "dose"): (0.9981, math.nan),
+}
+
+#: The coverage of every control in the same pilot.
+PILOT_CONTROLS: dict[tuple[str, str], float] = {
+    ("rare0", "first"): 0.9335,
+    ("rare0", "modifier"): 0.9323,
+    ("rare1", "contrast"): 0.9316,
+    ("rare1", "modifier"): 0.9303,
+    ("r04b", "first"): 0.9330,
+    ("r04b", "modifier"): 0.9319,
+    ("weighted12", "first"): 0.9386,
+    ("silent0", "first"): 0.6561,
+    ("silent0", "modifier"): 0.6594,
+    ("silent1", "contrast"): 0.8206,
+    ("silent1", "modifier"): 0.8207,
+    ("silent40", "contrast"): 0.9167,
+    ("silent40", "modifier"): 0.9167,
+    ("silent_dose", "dose"): 0.7103,
+}
+PILOT_KEPT = 10_000
+
+
+def _averaged(probability: Callable[[float], float], centre: float, error: float) -> float:
+    """``probability`` over a normal error of the pilot's reading, by quantiles."""
+    points = norm.ppf((np.arange(40) + 0.5) / 40.0) * error + centre
+    return float(np.mean([probability(float(point)) for point in points]))
+
+
+def test_the_sizes_give_the_gates_a_joint_miss_of_at_most_a_tenth() -> None:
+    """The misses are summed, so no independence between the gates is assumed.
+
+    The decision gate needs no power, because the two kinds of samples lie far from its cuts. In the
+    pilot a constant thin cell put at least 82% of the working variance in silent rows, against a cut
+    of 10%. For the dose, whose rows are never silent, it had at most 0.02 events behind it, against a
+    cut of a half. Every sample whose thin rows vary had no silent row and at least 0.75 events.
+    """
+    gated = {(cell.name, e) for cell in study.CELLS.values() if cell.band for e in cell.estimates}
+    controls = {
+        (cell.name, e) for cell in study.CELLS.values() for es in cell.controls.values() for e in es
+    }
+    assert set(PILOT) == gated and set(PILOT_CONTROLS) == controls
+    misses = []
+    for (name, _), (coverage, ratio) in PILOT.items():
+        cell = study.CELLS[name]
+        assert cell.band is not None
+        low, high = cell.band
+        error = math.sqrt(coverage * (1.0 - coverage) / PILOT_KEPT)
+        misses.append(
+            1.0
+            - _averaged(
+                lambda value, kept=cell.kept, low=low, high=high: _pass_probability(
+                    min(value, 1.0 - 1e-6), kept, low, high
+                ),
+                coverage,
+                error,
+            )
+        )
+        if cell.calibrated:
+            misses.append(
+                1.0
+                - _averaged(
+                    lambda value, kept=cell.kept: _ratio_probability(value, kept),
+                    ratio,
+                    0.8 / math.sqrt(PILOT_KEPT),
+                )
+            )
+    for (name, _), coverage in PILOT_CONTROLS.items():
+        kept = study.CELLS[name].kept
+        error = math.sqrt(coverage * (1.0 - coverage) / PILOT_KEPT)
+        misses.append(
+            1.0
+            - _averaged(
+                lambda value, kept=kept: _pass_probability(value, kept, 0.0, study.NOMINAL),
+                coverage,
+                error,
+            )
+        )
+    assert sum(misses) <= 0.10, sum(misses)
