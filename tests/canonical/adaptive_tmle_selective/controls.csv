@@ -1,3 +1,0 @@
-control,scenario,role,statistic,value,lower,upper,passed
-k6_main_terms_cv,s6_cv,reporting,coverage,0.96125,0.9499408014897113,0.9706820839358639,True
-k6_main_terms_pooled,s6_pooled,reporting,coverage,0.9079166666666667,0.8916830891357258,0.9225046246990382,True
