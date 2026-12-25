@@ -6,8 +6,8 @@ refuses a fit whose predicted peak exceeds the memory available, which is what i
 the shard fails on whichever guarded test came next; past it, the runner is killed with no
 log. So the suite keeps each worker small:
 
-* nothing large is loaded at import, because collection imports every test module in every
-  worker, whatever the worker's shard runs;
+* nothing large is loaded at import, because collection imports every test module of the shard's
+  tier in every worker, whatever the worker's shard runs;
 * after each test the Arrow memory pool returns its freed pages (:func:`release_arrow_pool`).
   pandas holds string columns in Arrow, and pyarrow's mimalloc pool keeps what it frees: one
   read of a study's six million property rows left 3.5 GB resident in the worker for the rest
