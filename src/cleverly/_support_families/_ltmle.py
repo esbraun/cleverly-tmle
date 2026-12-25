@@ -429,19 +429,6 @@ def _categorical_long_rows() -> tuple[SupportRow, ...]:
     )
 
 
-#: The longitudinal rows: ``LTMLE`` (``G01`` to ``G21``, ``G27``), ``SDR`` (``G23`` to ``G26``),
-#: the sequential baselines (``G28``), the parametric g-formula (``G29``), repeated-outcome
-#: ``IPSI`` (``G37``), the continuous-dose price and tuned-cap rows (``G39`` to ``G41``), the
-#: structural nested mean model (``G42``), the categorical tilt (``G43``) and the long-horizon
-#: studies of ``LTMLE`` and ``SDR`` at three to five decisions (``G46``) and the learned regimens
-#: at two and three nodes (``G47``, ``G47.three_node``), the eliminated competing event
-#: (``G48``), separable effects (``G49``),
-#: collaborative TMLE of a risk curve (``G50``), the drift-corrected survival TMLE (``G51``),
-#: the working model over the hazard curve (``G60``), a modified treatment policy on the
-#: hazard path (``G61``), hazards with a treatment at several nodes (``G62``) and hazards with
-#: covariates after baseline, on a held design and beside a treatment at several nodes
-#: (``G63``).
-#:
 def _learned_regimen_rows() -> tuple[SupportRow, ...]:
     """The learned regimens of ``learned-regimen-ltmle`` (X11 (b), X11 PR K): ``G47`` at two nodes,
     and of ``learned-regimen-ltmle-three-node`` (X11 (b2)(1)): ``G47.three_node`` at three.

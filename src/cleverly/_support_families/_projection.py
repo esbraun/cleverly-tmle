@@ -19,8 +19,6 @@ CLUSTER_COUNTS: Final[Mapping[str, int]] = {
 }
 
 
-#: The point-treatment rows: ordinary TMLE (``T``), DR-TMLE (``D``), C-TMLE (``C``), the
-#: categorical tilt (``T35``) and the adaptive-propensity IPTW (``AI``).
 def _projection_rows() -> tuple[SupportRow, ...]:
     """The projection rows of ``conditional-projection`` (P1 part (a)): ``T49`` and ``T50``.
 

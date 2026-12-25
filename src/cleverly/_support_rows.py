@@ -39,11 +39,14 @@ from ._support import (
 )
 from ._support_families import (
     _adaptive_iptw,
+    _build,
     _ctmle,
     _drtmle,
+    _exempt,
     _gformula,
     _hazard,
     _ipsi,
+    _limits,
     _long_horizon,
     _ltmle,
     _mtp,
@@ -53,6 +56,7 @@ from ._support_families import (
     _sdr,
     _structural,
     _survival,
+    _theory,
     _tmle,
 )
 from ._support_families._build import (
@@ -189,6 +193,13 @@ FAMILY_TABLES: Final[frozenset[str]] = frozenset(
     }
 )
 
+#: The family tables that only point rows read, and those that only longitudinal rows read. The
+#: designs of a longitudinal row are in :mod:`cleverly._studied_widths`.
+_POINT_TABLES: Final = frozenset({"POINT_RATIOS", "PROJECTION_BAND_CELLS", "STUDIED_DESIGNS"})
+_LONGITUDINAL_TABLES: Final = frozenset(
+    {"MEASURED_BANDS", "RESTRICTED_CALIBRATIONS", "STUDIED_PLANS", "TARGETS"}
+)
+
 
 def _joined(name: str) -> dict[Any, Any]:
     """The entries of one table over every family, refusing a key that two families define."""
@@ -314,7 +325,7 @@ BAND_OPTION_DRAWS: Final[Mapping[str, int]] = _joined("BAND_OPTION_DRAWS")
 T_BAND_STUDY: Final[str] = "band-t-reference"
 
 #: The ``band-t-reference`` cells that license :data:`~cleverly._support.T_BAND_OPTION` on each
-#: row, written by :func:`_t_band` (Fix-2 plan, section 1.1 item 4). Every cell passed its joint
+#: row, written by ``_t_band`` (Fix-2 plan, section 1.1 item 4). Every cell passed its joint
 #: rule, and so did its gated pointwise control; the paired gain over the normal-reference
 #: control is reported and gates nothing. Each licence covers the whole row key, as a
 #: :data:`BAND_CELLS` licence does. A row named here licenses ``band``, cites
@@ -338,7 +349,7 @@ POLICY_NOTES: Final[Mapping[str, tuple[str, ...]]] = _joined("POLICY_NOTES")
 #: Notes of the default Wald interval from the ``mtp-policy-variance`` tail-size twins (Fix-5
 #: plan, section 7.3). Each names a quantity whose committed cell sits below twice its tail size
 #: and the twin that reads the interval at the gated n. Each twin passed, so no row gains a
-#: shortfall. A note stands first in its row's limits, as ``_lh_note`` does.
+#: shortfall. A note stands first in its row's limits, as ``_lh_note`` of ``G46`` does.
 TAIL_NOTES: Final[Mapping[str, tuple[str, ...]]] = _joined("TAIL_NOTES")
 
 #: The measured readings of ``few-cluster-adaptive-learners`` (X54 part (h)), stated on the
@@ -408,7 +419,7 @@ CLUSTER_LIMITS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
 CLUSTER_COUNTS: Final[Mapping[str, int]] = MappingProxyType(_joined("CLUSTER_COUNTS"))
 
 #: The ``projection-evidence`` band cells that license :data:`PROJECTION_BAND_OPTION` on each
-#: row, written by :func:`_band`.  Each gated band group fits the projection under the row's key
+#: row, written by ``_band``.  Each gated band group fits the projection under the row's key
 #: (``tests/studies/projection_evidence.py``, ``band_*`` groups), and every cell passed its joint
 #: rule beside a gated pointwise control that failed it.
 PROJECTION_BAND_CELLS: Final[Mapping[str, tuple[str, ...]]] = _joined("PROJECTION_BAND_CELLS")
@@ -669,8 +680,11 @@ STUDIED_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingProxyTy
 )
 
 
-def _check_families(families: Iterable[ModuleType], rows: Iterable[SupportRow]) -> None:
-    """Refuse a family table that the join would lose, or an entry that reaches no row.
+def _check_families(
+    families: Iterable[ModuleType],
+    shared: Iterable[ModuleType] = (_build, _exempt, _limits, _theory),
+) -> None:
+    """Refuse a family entry that the join would lose or that nothing would read.
 
     ``tests/unit/test_support_registry_layout.py`` checks the rest of the layout: that each
     entry names a row of its own family, and that every builder is listed above.
@@ -679,25 +693,36 @@ def _check_families(families: Iterable[ModuleType], rows: Iterable[SupportRow]) 
     ----------
     families : iterable of module
         The family modules.
-    rows : iterable of SupportRow
-        Every registered row.
+    shared : iterable of module
+        The modules beside them, which hold no entry of a row.
 
     Raises
     ------
     RuntimeError
-        For a public mapping whose name is not in :data:`FAMILY_TABLES`, such as a misspelt one,
-        and for an entry that names no registered row.
+        For a mapping whose name is not in :data:`FAMILY_TABLES`, such as a misspelt one, for a
+        family table in a shared module, and for an entry of a row that is not registered or
+        whose half of the registry does not read the table.
     """
-    known = {row.id for row in rows}
+    point, longitudinal = ({row.id for row in rows} for rows in (POINT_ROWS, LONGITUDINAL_ROWS))
+    for module in shared:
+        if found := FAMILY_TABLES & vars(module).keys():
+            raise RuntimeError(f"{module.__name__} defines {sorted(found)}, which no table joins")
     for module in families:
         for name, table in vars(module).items():
-            if not (name.isupper() and isinstance(table, Mapping)) or name.startswith("_"):
+            if not isinstance(table, Mapping) or name.startswith("__"):
                 continue
-            if name not in FAMILY_TABLES and table is not STUDIED_SHIFT_PAIRS:
+            if name not in FAMILY_TABLES:
+                private = name.startswith("_") and name.strip("_").upper() not in FAMILY_TABLES
+                if private or table is STUDIED_SHIFT_PAIRS:
+                    continue
                 raise RuntimeError(f"{module.__name__} defines {name}, which no table joins")
-            unknown = {key if isinstance(key, str) else key[0] for key in table} - known
+            read = {
+                **dict.fromkeys(_POINT_TABLES, point),
+                **dict.fromkeys(_LONGITUDINAL_TABLES, longitudinal),
+            }.get(name, point | longitudinal)
+            unknown = {key if isinstance(key, str) else key[0] for key in table} - read
             if unknown:
-                raise RuntimeError(f"{module.__name__}.{name} names no row: {sorted(unknown)}")
+                raise RuntimeError(f"{module.__name__}.{name} is not read for {sorted(unknown)}")
 
 
-_check_families(_FAMILIES, (*POINT_ROWS, *LONGITUDINAL_ROWS))
+_check_families(_FAMILIES)

@@ -404,9 +404,6 @@ _POLICY_CONDITION = (
 )
 
 
-# The point rows of the X76 option studies, one function per part, each registered from its
-# committed run: a declared stopping rule (T52), outcome_by_arm=True (T53), patience= on the
-# greedy path (C12) and treatment_adjustment= (T54).
 #: The limit every ``T52`` and ``G55`` row states first: what the interval is under a rule.
 _RULE_INTERVAL_LIMIT = (
     "Under a declared stopping rule the interval adds the remaining score to its half-width, "

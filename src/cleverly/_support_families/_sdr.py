@@ -318,8 +318,7 @@ def _end_of_study_targets() -> dict[str, tuple[MeasuredTarget, ...]]:
 def _measured_bands() -> dict[str, tuple[frozenset[Target], ...]]:
     """The bands whose own gated cell passed over a member that no check scored alone.
 
-    ``G23.cross_fitted`` has no check of the plan that treats once and then stops, and some
-    members of the two long-horizon bands gate a BCa interval only.
+    ``G23.cross_fitted`` has no check of the plan that treats once and then stops.
     """
     return {
         "G23.cross_fitted": _band_over("1", ("1", "0"), "rule", reference="0", visit=2),
