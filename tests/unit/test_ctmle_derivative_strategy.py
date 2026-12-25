@@ -543,6 +543,7 @@ def test_both_mechanisms_are_bounded_before_the_ratio(frame: pd.DataFrame) -> No
     # The mechanism is clipped at both bounds on some rows, and the partner crosses a bound
     # on rows where the mechanism does not. Each bound changes the derivative columns there.
     from cleverly.estimators._ctmle_derivative import derivative_update, fitted_update
+    from cleverly.estimators._outcome_floor import floor_source
     from cleverly.estimators.targeting import TargetingSpec
     from cleverly.fluctuation.submodel import mean_submodel
 
@@ -569,6 +570,7 @@ def test_both_mechanisms_are_bounded_before_the_ratio(frame: pd.DataFrame) -> No
         np.ones(len(frame), dtype=bool),
         np.ones(len(frame)),
         TargetingSpec(alpha=result.estimator.alpha, tol=result.estimator.tol),
+        floor_source(result.data, nuisance, "mean", result.estimator.alpha).at(),
     )
     rebuilt = fitted_update(
         result.data,

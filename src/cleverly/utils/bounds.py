@@ -293,7 +293,7 @@ def resolve_outcome_floor(
                 or _effective_residuals(yy, residual, v, k) < FEW_EVENTS
             )
     pair = (
-        (max(lower, LOGIT_GUARD), 1.0 - max(upper, LOGIT_GUARD))
+        (float(max(lower, LOGIT_GUARD)), float(1.0 - max(upper, LOGIT_GUARD)))
         if fixed is None
         else (fixed.lower, fixed.upper)
     )

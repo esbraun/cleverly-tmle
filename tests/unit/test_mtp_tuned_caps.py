@@ -43,6 +43,7 @@ from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen, sequential
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import regimen as regimen_module
+from cleverly.utils.bounds import OutcomeFloor
 
 from .. import law_q_tuned as lawq
 
@@ -339,7 +340,7 @@ def test_t75_f1_a_declared_rule_stops_each_fold_by_the_all_rows_threshold(
     zero off the fold, so ``sample_size`` reads ``|P_{n,v} S_v| <= 1/n_v`` and
     ``scaled_var`` reads the SD of the fold-masked column over the ``n`` units, longhand.
     The interval widens by the mean of the fold-average curve."""
-    result, fit = _fold_average_fit(frame, stopping=rule)
+    result, fit = _fold_average_fit(frame, stopping=rule, alpha=0.9995)
     n = result.data.n
     owner = np.asarray(result.folds.assignment)
     span = result.scaler.range
@@ -379,7 +380,7 @@ def test_m75_f1_the_fold_rows_count_loosens_the_rule(monkeypatch: pytest.MonkeyP
         "fitted_on": rows,
         "label": "r",
         "time": 1,
-        "alpha": 0.9995,
+        "floor": OutcomeFloor.fixed(0.9995),
         "max_iter": 50,
         "tol": 1e-10,
     }
@@ -971,6 +972,9 @@ def test_m_e3_a_pooled_fluctuation_leaves_a_fold_score(
     """M-e3: one pooled coefficient per node leaves some fold's own score unsolved."""
 
     def pooled(data: Any, plan: Any, node: Any, *, time: int, **kwargs: Any) -> Any:
+        floor = sequential.node_floor(
+            kwargs.pop("alpha"), node, data.weights, plan.drawn_probability(data)
+        )
         solve = sequential._fluctuate_node(
             node.pseudo_outcome,
             node.initial,
@@ -979,6 +983,7 @@ def test_m_e3_a_pooled_fluctuation_leaves_a_fold_score(
             label=plan.label,
             time=time,
             arms=node.initial_by_arm,
+            floor=floor,
             **kwargs,
         )
         return solve, tuple(float(solve.epsilon[0]) for _ in range(plan.folds.n_folds))

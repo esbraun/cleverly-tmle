@@ -39,6 +39,7 @@ from cleverly.fluctuation.node_arms import NodeArms
 from cleverly.fluctuation.submodel import FittingForm, Submodel, restrict, stitch
 from cleverly.learners.density import bin_edges, default_density_bins
 from cleverly.msm import MSM
+from cleverly.utils.bounds import OutcomeFloor
 
 # These checks read the first-order curve.
 pytestmark = pytest.mark.usefixtures("first_order_projections")
@@ -376,15 +377,31 @@ def test_the_efficient_score_is_solved_and_dropping_the_density_weights_fails() 
 
     submodel, initial = _scoring_and_initial(result, frame)
     np.testing.assert_allclose(submodel.observed, covariate, rtol=1e-12, atol=0)
-    start = efficient_score(initial.shrunk(ALPHA).observed)
+    start = efficient_score(initial.started(OutcomeFloor.fixed(ALPHA)).observed)
     assert np.max(np.abs(start)) > 0.02
-    solved = solve_fluctuation(y, initial, submodel, np.ones(y.size), max_iter=100, tol=1e-12)
+    solved = solve_fluctuation(
+        y,
+        initial,
+        submodel,
+        np.ones(y.size),
+        max_iter=100,
+        tol=1e-12,
+        floor=OutcomeFloor.fixed(0.9995),
+    )
     assert np.max(np.abs(efficient_score(solved.targeted.observed))) < 1e-10
     np.testing.assert_allclose(result.fluctuations["msm"].epsilon, solved.epsilon, atol=1e-10)
 
     assert submodel.fitting is not None
     mutated = replace(submodel, fitting=FittingForm(submodel.fitting.submodel, np.ones(y.size)))
-    unweighted = solve_fluctuation(y, initial, mutated, np.ones(y.size), max_iter=100, warn=False)
+    unweighted = solve_fluctuation(
+        y,
+        initial,
+        mutated,
+        np.ones(y.size),
+        max_iter=100,
+        warn=False,
+        floor=OutcomeFloor.fixed(0.9995),
+    )
     assert np.max(np.abs(efficient_score(unweighted.targeted.observed))) > 1e-3
 
 
@@ -428,7 +445,9 @@ def test_the_node_shift_is_bounded_where_the_old_covariates_is_huge() -> None:
     case = toy()
     y, submodel, initial = case["y"], case["submodel"], case["initial"]
     weights = np.ones(y.size)
-    new = solve_fluctuation(y, initial, submodel, weights, max_iter=100, tol=1e-12)
+    new = solve_fluctuation(
+        y, initial, submodel, weights, max_iter=100, tol=1e-12, floor=OutcomeFloor.fixed(0.9995)
+    )
     assert submodel.fitting is not None
     fitting = submodel.fitting.submodel
     bound = np.linalg.norm(new.epsilon) * max(
@@ -447,7 +466,15 @@ def test_the_node_shift_is_bounded_where_the_old_covariates_is_huge() -> None:
 
     # The old submodel: the covariate h phi / g at the rows and the nodes, unit weights.
     old_submodel = replace(submodel, fitting=None)
-    old = solve_fluctuation(y, initial, old_submodel, weights, max_iter=100, warn=False)
+    old = solve_fluctuation(
+        y,
+        initial,
+        old_submodel,
+        weights,
+        max_iter=100,
+        warn=False,
+        floor=OutcomeFloor.fixed(0.9995),
+    )
     old_shift = max(
         float(np.max(np.abs(old_submodel.arms[k] @ old.epsilon))) for k in old_submodel.arms
     )
@@ -462,7 +489,9 @@ def test_the_linear_fluctuation_is_the_weighted_least_squares_solve() -> None:
     with warnings.catch_warnings():
         # The toy's linear fit leaves the unit interval at some nodes, which it warns about.
         warnings.simplefilter("ignore", UserWarning)
-        solved = solve_fluctuation(y, initial, submodel, weights, kind="linear")
+        solved = solve_fluctuation(
+            y, initial, submodel, weights, kind="linear", floor=OutcomeFloor.fixed(0.9995)
+        )
     assert submodel.fitting is not None
     x = submodel.fitting.submodel.observed
     fit_weights = weights / g_obs
@@ -534,7 +563,9 @@ def test_a_zero_density_on_a_row_with_a_zero_numerator_gives_no_nan() -> None:
         ),  # type: ignore[arg-type]
     )
     for kind in ("logistic", "linear"):
-        solved = solve_fluctuation(y, initial, submodel, np.ones(a.size), kind=kind)
+        solved = solve_fluctuation(
+            y, initial, submodel, np.ones(a.size), kind=kind, floor=OutcomeFloor.fixed(0.9995)
+        )
         assert np.all(np.isfinite(solved.epsilon))
         assert np.all(np.isfinite(solved.targeted.arms.tile()))  # type: ignore[attr-defined]
         assert np.all(np.isfinite(solved.targeted.observed))

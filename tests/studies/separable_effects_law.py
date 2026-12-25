@@ -37,6 +37,7 @@ import pandas as pd
 
 from cleverly.longitudinal import Separable
 from cleverly.longitudinal.separable import SeparableInputs, SeparableState
+from cleverly.utils.bounds import OutcomeFloor
 from tests import discrete_law_point_survival as point
 
 RELAPSE, DEATH = 1, 2
@@ -219,7 +220,7 @@ def engine_inputs(frame: pd.DataFrame) -> tuple[SeparableInputs, SeparableState]
         observed=frame["A"].to_numpy(dtype=int),
         inverse=exact_inverse(frame),
         weights=np.ones(len(frame)),
-        alpha=1.0 - 1e-6,
+        floor=OutcomeFloor.fixed(1.0 - 1e-6),
     )
     none = np.zeros((len(HORIZONS), N_LEVELS), dtype=bool)
     state = SeparableState.from_hazards(

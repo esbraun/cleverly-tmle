@@ -54,6 +54,7 @@ import pytest
 from cleverly.fluctuation._score import score_columns
 from cleverly.fluctuation.iterative import InitialFit, solve_fluctuation
 from cleverly.fluctuation.submodel import submodel_for
+from cleverly.utils.bounds import OutcomeFloor
 from tests import discrete_law as law
 from tests.conftest import binary_means
 
@@ -233,7 +234,9 @@ class TestTruncationRegularisesRatherThanRetargets:
         bounded = submodel_for("mean", treatment, self._truncated()[covariate])
         exact = submodel_for("mean", treatment, law.G[covariate])
 
-        fit = solve_fluctuation(outcome, initial, bounded, weights)
+        fit = solve_fluctuation(
+            outcome, initial, bounded, weights, floor=OutcomeFloor.fixed(0.9995)
+        )
         mask = np.ones(law.N, dtype=bool)
         solved = score_columns(outcome, fit.targeted.observed, bounded.observed, weights, mask)
         unsolved = score_columns(outcome, fit.targeted.observed, exact.observed, weights, mask)

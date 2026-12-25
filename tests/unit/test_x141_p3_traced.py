@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from cleverly.fluctuation import _stacked, iterative
+from cleverly.utils.bounds import OutcomeFloor
 from tests.diagnostics.x141_p3_c1 import run, traced
 
 pytestmark = pytest.mark.filterwarnings("ignore::cleverly.exceptions.ConvergenceWarning")
@@ -149,7 +150,7 @@ def _inputs(seed: int = 7, r: int = 3, n: int = 400, *, spread: float = 0.1, uno
     return outcome, initial, loss, observed, tuple(f"e{j}" for j in range(r))
 
 
-OPTIONS = {"alpha": 0.9995, "max_iter": 20, "tol": 1e-10}
+OPTIONS = {"floor": OutcomeFloor.fixed(0.9995), "max_iter": 20, "tol": 1e-10}
 
 
 def _compare(*inputs, **options):

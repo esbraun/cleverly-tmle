@@ -37,6 +37,7 @@ from cleverly.longitudinal.separable import (
     walk_loss,
     walk_separable,
 )
+from cleverly.utils.bounds import OutcomeFloor
 from tests.discrete_law_point_survival import (
     CellMeans,
     CellProbabilities,
@@ -211,7 +212,9 @@ def _engine() -> tuple[Any, SeparableInputs, SeparableState]:
         event_d[:, k] = np.where(at_risk[:, k], died, 0.0)
         event_y[:, k] = np.where(at_risk[:, k], relapsed, 0.0)
         alive = at_risk[:, k] & ~died & ~relapsed
-    inputs = SeparableInputs(at_risk, event_d, event_y, a, inverse, np.ones(n), 1.0 - 1e-6)
+    inputs = SeparableInputs(
+        at_risk, event_d, event_y, a, inverse, np.ones(n), OutcomeFloor.fixed(1.0 - 1e-6)
+    )
     none = np.zeros((n_times, n_levels), dtype=bool)
     state = SeparableState.from_hazards(hazards, DEATH - 1, inputs.bounds, (none,) * 4)
     return law, inputs, state
@@ -841,7 +844,10 @@ def test_a_rare_cell_with_an_event_near_the_clip_is_not_separated() -> None:
     event_y[cell[0], 2] = 0.0
     root = np.log(1.0 / (len(cell) - 1.0))
     rare = replace(
-        inputs, event_d=event_d, event_y=event_y, alpha=float(1.0 / (1.0 + np.exp(root - 0.5)))
+        inputs,
+        event_d=event_d,
+        event_y=event_y,
+        floor=OutcomeFloor.fixed(float(1.0 / (1.0 + np.exp(root - 0.5)))),
     )
     targets = _saturating_targets()
     solved, record = walk_separable(exact, rare, targets, step_size=0.05, tol=1e-13, warn=False)

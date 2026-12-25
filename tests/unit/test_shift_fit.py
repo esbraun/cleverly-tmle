@@ -31,6 +31,7 @@ from cleverly.fluctuation.iterative import InitialFit, solve_fluctuation
 from cleverly.fluctuation.submodel import submodel_for
 from cleverly.interventions import PolicySet, Shift, Static, check_policy_support
 from cleverly.learners.density import ConditionalDensity
+from cleverly.utils.bounds import OutcomeFloor
 
 pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
 
@@ -419,7 +420,12 @@ class TestACoarsenedShiftFit:
                 missingness=pi,
             )
             fluctuation = solve_fluctuation(
-                np.nan_to_num(outcome), initial, submodel, np.ones(dose.size), observed
+                np.nan_to_num(outcome),
+                initial,
+                submodel,
+                np.ones(dose.size),
+                observed,
+                floor=OutcomeFloor.fixed(0.9995),
             )
             return float(np.mean(fluctuation.targeted.arms[1.0]))
 

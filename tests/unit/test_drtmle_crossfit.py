@@ -679,14 +679,13 @@ class _Script:
             real = solve(scaled, initial, submodel, *args, **kwargs)
             self.calls += 1
             epsilon = _scripted((-1) ** self.calls, submodel.dim)
-            alpha = args[2].alpha if len(args) > 2 else kwargs["spec"].alpha
             fits, owns = split_carry(kwargs.get("carry", ()), submodel)
             return replace(
                 real,
                 epsilon=epsilon,
-                targeted=apply_logistic(initial, submodel, epsilon, alpha),
+                targeted=apply_logistic(initial, submodel, epsilon, real.outcome_floor),
                 carried=tuple(
-                    apply_logistic(fit, own, epsilon, alpha)
+                    apply_logistic(fit, own, epsilon, real.outcome_floor)
                     for fit, own in zip(fits, owns, strict=True)
                 ),
             )

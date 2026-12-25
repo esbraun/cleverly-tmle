@@ -58,7 +58,7 @@ from cleverly.interventions import Incremental
 from cleverly.longitudinal import IPSI, LTMLE, SDR
 from cleverly.longitudinal.sequential import _fluctuate_node
 from cleverly.methods import IPSI_NO_FLUCTUATION, IPSIMethod, sdr_no_fluctuation_refusal
-from cleverly.utils.bounds import expit, logit
+from cleverly.utils.bounds import OutcomeFloor, expit, logit
 from tests.conftest import SELECTOR_CONFIGS, linear_in_sample
 from tests.unit import test_stopping_rule_engines as engines
 from tests.unit import test_stopping_rule_longitudinal as longitudinal
@@ -103,6 +103,7 @@ def reference_walk(
     mask: np.ndarray | None = None,
     fit_x: np.ndarray | None = None,
     fit_w: np.ndarray | None = None,
+    floor: OutcomeFloor | None = None,
 ) -> list[dict[str, Any]]:
     """The ``tmle3`` constrained walk, one record per step, from first principles.
 
@@ -110,13 +111,16 @@ def reference_walk(
     direction is ``s / ||s||_2``.  The length is the minimiser of the weighted mean quasi-loss
     along the direction, found by :func:`bisect_length` on its analytic slope, or ``delta``.
     The loss reads the fit's own covariate ``fit_x`` and weights ``fit_w``, which differ from
-    ``(x, w)`` only in the weighted form (``target_weights``).
+    ``(x, w)`` only in the weighted form (``target_weights``).  The start and every iterate are
+    clipped into ``[1 - ALPHA, ALPHA]``; a ``floor`` that follows the outcome clips the start only.
     """
     n = y.shape[0]
     seen = np.ones(n, dtype=bool) if mask is None else mask
     cov = x if fit_x is None else fit_x
     wt = w if fit_w is None else fit_w
-    p = np.clip(p0, 1.0 - ALPHA, ALPHA)
+    pair = OutcomeFloor.fixed(ALPHA) if floor is None else floor
+    held = (pair.lower, pair.upper) if pair.every_step else (0.0, 1.0)
+    p = np.clip(p0, pair.lower, pair.upper)
     epsilon = np.zeros(x.shape[1])
     records: list[dict[str, Any]] = []
     for _ in range(steps):
@@ -134,7 +138,7 @@ def reference_walk(
 
         length = bisect_length(slope, delta) if search else delta
         epsilon = epsilon + length * direction
-        p = np.clip(expit(logit(p) + length * covariate), 1.0 - ALPHA, ALPHA)
+        p = np.clip(expit(logit(p) + length * covariate), *held)
         records.append(
             {"t": length, "d": direction, "score": score, "epsilon": epsilon.copy(), "p": p.copy()}
         )
@@ -185,7 +189,15 @@ def setting(seed: int = 3, n_units: int = 60, per_unit: int = 4) -> dict[str, An
 def walk_solver(s: dict[str, Any], steps: int, **kwargs: Any) -> Any:
     submodel = mean_submodel(s["a"], s["g1"])
     return solve_fluctuation(
-        s["y"], s["initial"], submodel, s["ones"], None, max_iter=steps, warn=False, **kwargs
+        s["y"],
+        s["initial"],
+        submodel,
+        s["ones"],
+        None,
+        max_iter=steps,
+        warn=False,
+        floor=OutcomeFloor.fixed(0.9995),
+        **kwargs,
     )
 
 
@@ -296,6 +308,7 @@ class TestEachStepAgainstTheReference:
                 max_iter=60,
                 step_bound=0.1,
                 step_search=False,
+                floor=OutcomeFloor.fixed(0.9995),
             )
         assert not fit.converged and fit.n_iter == 60
         # The score stalls at the size of one step; no iterate lands inside the tolerance.
@@ -306,7 +319,9 @@ class TestEachStepAgainstTheReference:
         y = np.full(n, 0.4)
         initial = InitialFit(np.full(n, 0.4), {0.0: np.full(n, 0.4), 1.0: np.full(n, 0.4)})
         submodel = mean_submodel(np.tile([0.0, 1.0], n // 2), np.full(n, 0.5))
-        fit = solve_fluctuation(y, initial, submodel, np.ones(n), None, step_bound=0.1)
+        fit = solve_fluctuation(
+            y, initial, submodel, np.ones(n), None, step_bound=0.1, floor=OutcomeFloor.fixed(0.9995)
+        )
         assert fit.n_iter == 0 and fit.converged and fit.failure is None
         np.testing.assert_array_equal(fit.epsilon, np.zeros(2))
         assert fit.trace == (0.0,)
@@ -670,6 +685,7 @@ class TestWeightsAndMissingOutcomes:
                 max_iter=k,
                 warn=False,
                 step_bound=0.1,
+                floor=OutcomeFloor.fixed(0.9995),
             )
             np.testing.assert_allclose(fit.epsilon, record["epsilon"], atol=1e-10)
             np.testing.assert_allclose(fit.targeted.observed, record["p"], atol=1e-10)
@@ -714,6 +730,7 @@ class TestWeightsAndMissingOutcomes:
             warn=False,
             step_bound=0.1,
             step_search=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         moved = expit(
             logit(np.clip(carried.observed, 1 - ALPHA, ALPHA)) + submodel.observed @ fit.epsilon
@@ -792,6 +809,7 @@ def assert_node_walks(result: Any, delta: float, search: bool) -> None:
             search,
             fluctuation.n_iter,
             mask=trained,
+            floor=fluctuation.outcome_floor,
         )
         if fluctuation.n_iter and walk:
             np.testing.assert_allclose(
@@ -1014,6 +1032,7 @@ class TestRefusals:
                 None,
                 kind="linear",
                 step_bound=0.1,
+                floor=OutcomeFloor.fixed(0.9995),
             )
         assert str(raised.value) == LINEAR_RULE_REFUSAL.message()
 
@@ -1178,6 +1197,7 @@ class TestTheWarning:
                 None,
                 max_iter=2,
                 step_bound=0.01,
+                floor=OutcomeFloor.fixed(0.9995),
             )
 
     def test_a_walk_that_misses_a_declared_rule_uses_the_pinned_rule_text(self) -> None:
@@ -1199,6 +1219,7 @@ class TestTheWarning:
                 step_bound=0.01,
                 stopping="sample_size",
                 stop=StopContext(s["units"], SPAN),
+                floor=OutcomeFloor.fixed(0.9995),
             )
 
     def test_a_walk_that_meets_its_rule_is_silent(self) -> None:
@@ -1213,6 +1234,7 @@ class TestTheWarning:
                 None,
                 max_iter=500,
                 step_bound=0.15,
+                floor=OutcomeFloor.fixed(0.9995),
             )
         assert fit.converged
 
@@ -1254,6 +1276,7 @@ class TestPlumbing:
             np.ones(s["n"], dtype=bool),
             searched,
             warn=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         walk = reference_walk(
             s["y"], s["initial"].observed, submodel.observed, s["ones"], 0.3, False, 1
@@ -1267,6 +1290,7 @@ class TestPlumbing:
             np.ones(s["n"], dtype=bool),
             TargetingSpec(max_iter=1),
             warn=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert float(np.max(np.abs(plain.epsilon - fit.epsilon))) > 0.05
         # Dropping either field on the way to the solver is a different fit.
@@ -1285,6 +1309,7 @@ class TestPlumbing:
             np.ones(s["n"], dtype=bool),
             searched,
             warn=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert float(np.max(np.abs(broken.epsilon - walk[0]["epsilon"]))) > 1e-3
 
@@ -1296,7 +1321,14 @@ class TestPlumbing:
         spec = TargetingSpec(step_bound=0.05, max_iter=1)
         observed = np.ones(s["n"], dtype=bool)
         bounded = solve_submodel(
-            s["y"], s["initial"], submodel, s["ones"], observed, spec, warn=False
+            s["y"],
+            s["initial"],
+            submodel,
+            s["ones"],
+            observed,
+            spec,
+            warn=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         mutate(
             monkeypatch,
@@ -1306,7 +1338,14 @@ class TestPlumbing:
             [("step_bound=spec.step_bound,", "step_bound=None,")],
         )
         broken = solve_submodel(
-            s["y"], s["initial"], submodel, s["ones"], observed, spec, warn=False
+            s["y"],
+            s["initial"],
+            submodel,
+            s["ones"],
+            observed,
+            spec,
+            warn=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert float(np.linalg.norm(bounded.epsilon)) == pytest.approx(0.05, abs=1e-15)
         assert float(np.linalg.norm(broken.epsilon)) > 0.2
@@ -1425,7 +1464,15 @@ class TestEveryPointGroupFitsUnderABound:
         def at(max_iter: int) -> Any:
             spec = TargetingSpec(step_bound=0.01, stopping="sample_size", max_iter=max_iter)
             return solve_submodel(
-                s["y"], s["initial"], submodel, s["ones"], observed, spec, warn=False, stop=stop
+                s["y"],
+                s["initial"],
+                submodel,
+                s["ones"],
+                observed,
+                spec,
+                warn=False,
+                stop=stop,
+                floor=OutcomeFloor.fixed(0.9995),
             )
 
         def hand(fit: Any) -> float:

@@ -40,6 +40,7 @@ from cleverly.fluctuation._score import score_columns, score_scale
 from cleverly.fluctuation.iterative import InitialFit, solve_fluctuation
 from cleverly.fluctuation.one_step import solve_one_step
 from cleverly.fluctuation.submodel import Submodel
+from cleverly.utils.bounds import OutcomeFloor
 
 #: Enough rows for a covariate with real spread and few enough to keep the module instant.
 N = 200
@@ -107,6 +108,7 @@ def test_the_recorded_score_is_the_score_at_the_returned_state(
         observed=observed,
         kind=kind,
         target_weights=target_weights,
+        floor=OutcomeFloor.fixed(0.9995),
     )
     recomputed = score_columns(
         outcome, solved.targeted.observed, submodel.observed, weights, observed
@@ -126,7 +128,9 @@ def test_it_holds_for_the_one_step_solver_too() -> None:
     obviously true."""
     outcome, initial, submodel, weights, observed = _inputs(seed=3)
 
-    solved = solve_one_step(outcome, initial, submodel, weights, observed=observed)
+    solved = solve_one_step(
+        outcome, initial, submodel, weights, observed=observed, floor=OutcomeFloor.fixed(0.9995)
+    )
     recomputed = score_columns(
         outcome, solved.targeted.observed, submodel.observed, weights, observed
     )
@@ -147,7 +151,9 @@ def test_the_invariant_is_not_vacuous() -> None:
     """
     outcome, initial, submodel, weights, observed = _inputs()
 
-    solved = solve_fluctuation(outcome, initial, submodel, weights, observed=observed)
+    solved = solve_fluctuation(
+        outcome, initial, submodel, weights, observed=observed, floor=OutcomeFloor.fixed(0.9995)
+    )
     stale = score_columns(outcome, initial.observed, submodel.observed, weights, observed)
 
     assert np.max(np.abs(stale)) > 1e-3

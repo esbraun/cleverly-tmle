@@ -33,7 +33,7 @@ from cleverly.fluctuation import (
     submodel_for,
     weighted_form,
 )
-from cleverly.utils.bounds import expit, logit
+from cleverly.utils.bounds import OutcomeFloor, expit, logit
 
 
 @pytest.fixture
@@ -229,7 +229,9 @@ class TestNewtonSolver:
         n = a.shape[0]
         initial = _flat_initial(n)
         submodel = att_submodel(a, g1, arm_fractions=float(a.mean()))
-        fitted = solve_fluctuation(y, initial, submodel, np.ones(n))
+        fitted = solve_fluctuation(
+            y, initial, submodel, np.ones(n), floor=OutcomeFloor.fixed(0.9995)
+        )
 
         offset = logit(np.clip(initial.observed, 1e-9, 1 - 1e-9))
         covariate = submodel.observed[:, 0]
@@ -245,7 +247,9 @@ class TestNewtonSolver:
     def test_the_score_equation_is_solved(self, setting) -> None:
         a, g1, y = setting["a"], setting["g1"], setting["y"]
         n = a.shape[0]
-        fitted = solve_fluctuation(y, _flat_initial(n), mean_submodel(a, g1), np.ones(n))
+        fitted = solve_fluctuation(
+            y, _flat_initial(n), mean_submodel(a, g1), np.ones(n), floor=OutcomeFloor.fixed(0.9995)
+        )
         assert fitted.converged
         assert fitted.score_norm < 1e-10
 
@@ -253,8 +257,17 @@ class TestNewtonSolver:
         a, g1, y = setting["a"], setting["g1"], setting["y"]
         n = a.shape[0]
         submodel = mean_submodel(a, g1)
-        plain = solve_fluctuation(y, _flat_initial(n), submodel, np.ones(n))
-        weighted = solve_fluctuation(y, _flat_initial(n), submodel, np.ones(n), target_weights=True)
+        plain = solve_fluctuation(
+            y, _flat_initial(n), submodel, np.ones(n), floor=OutcomeFloor.fixed(0.9995)
+        )
+        weighted = solve_fluctuation(
+            y,
+            _flat_initial(n),
+            submodel,
+            np.ones(n),
+            target_weights=True,
+            floor=OutcomeFloor.fixed(0.9995),
+        )
         # Different submodels, so different epsilon and slightly different Q*, but both
         # must drive the same estimating equation to zero.
         assert plain.score_norm < 1e-10
@@ -268,7 +281,9 @@ class TestNewtonSolver:
         q1, q0 = setting["q1"], setting["q0"]
         n = a.shape[0]
         initial = InitialFit(np.where(a == 1.0, q1, q0), {1.0: q1, 0.0: q0})
-        fitted = solve_fluctuation(y, initial, mean_submodel(a, g1), np.ones(n))
+        fitted = solve_fluctuation(
+            y, initial, mean_submodel(a, g1), np.ones(n), floor=OutcomeFloor.fixed(0.9995)
+        )
         # With the truth plugged in, epsilon is pure sampling noise: O(1/sqrt(n)).
         assert np.max(np.abs(fitted.epsilon)) < 0.15
         assert fitted.score_norm < 1e-10
@@ -278,8 +293,12 @@ class TestNewtonSolver:
         n = a.shape[0]
         rng = np.random.default_rng(1)
         weights = rng.uniform(0.3, 2.0, n)
-        plain = solve_fluctuation(y, _flat_initial(n), mean_submodel(a, g1), np.ones(n))
-        weighted = solve_fluctuation(y, _flat_initial(n), mean_submodel(a, g1), weights)
+        plain = solve_fluctuation(
+            y, _flat_initial(n), mean_submodel(a, g1), np.ones(n), floor=OutcomeFloor.fixed(0.9995)
+        )
+        weighted = solve_fluctuation(
+            y, _flat_initial(n), mean_submodel(a, g1), weights, floor=OutcomeFloor.fixed(0.9995)
+        )
         assert not np.allclose(plain.epsilon, weighted.epsilon)
         assert weighted.score_norm < 1e-10
 
@@ -291,9 +310,21 @@ class TestNewtonSolver:
         corrupted = y.copy()
         corrupted[:200] = 999.0  # would wreck the fit if it were used
         fitted = solve_fluctuation(
-            corrupted, _flat_initial(n), mean_submodel(a, g1), np.ones(n), observed
+            corrupted,
+            _flat_initial(n),
+            mean_submodel(a, g1),
+            np.ones(n),
+            observed,
+            floor=OutcomeFloor.fixed(0.9995),
         )
-        clean = solve_fluctuation(y, _flat_initial(n), mean_submodel(a, g1), np.ones(n), observed)
+        clean = solve_fluctuation(
+            y,
+            _flat_initial(n),
+            mean_submodel(a, g1),
+            np.ones(n),
+            observed,
+            floor=OutcomeFloor.fixed(0.9995),
+        )
         assert np.allclose(fitted.epsilon, clean.epsilon)
 
     def test_all_missing_outcomes_is_refused(self, setting) -> None:
@@ -306,12 +337,15 @@ class TestNewtonSolver:
                 mean_submodel(a, g1),
                 np.ones(n),
                 np.zeros(n, dtype=bool),
+                floor=OutcomeFloor.fixed(0.9995),
             )
 
     def test_coefficients_are_reported_by_name(self, setting) -> None:
         a, g1, y = setting["a"], setting["g1"], setting["y"]
         n = a.shape[0]
-        fitted = solve_fluctuation(y, _flat_initial(n), mean_submodel(a, g1), np.ones(n))
+        fitted = solve_fluctuation(
+            y, _flat_initial(n), mean_submodel(a, g1), np.ones(n), floor=OutcomeFloor.fixed(0.9995)
+        )
         assert set(fitted.coefficients()) == {"h0", "h1"}
 
 
@@ -323,7 +357,12 @@ class TestLinearFluctuation:
             # The unbounded linear submodel is free to leave [0, 1], and does here --
             # which is exactly why the logistic fluctuation is the default.
             fitted = solve_fluctuation(
-                y, _flat_initial(n), mean_submodel(a, g1), np.ones(n), kind="linear"
+                y,
+                _flat_initial(n),
+                mean_submodel(a, g1),
+                np.ones(n),
+                kind="linear",
+                floor=OutcomeFloor.fixed(0.9995),
             )
         # The normal equations *are* the estimating equation, so one solve suffices.
         assert fitted.n_iter == 1
@@ -344,6 +383,7 @@ class TestLinearFluctuation:
                 mean_submodel(a, balanced),
                 np.ones(n),
                 kind="linear",
+                floor=OutcomeFloor.fixed(0.9995),
             )
         assert fitted.score_norm < 1e-10
 
@@ -353,8 +393,17 @@ class TestOneStep:
         a, g1, y = setting["a"], setting["g1"], setting["y"]
         n = a.shape[0]
         submodel = mean_submodel(a, g1)
-        iterative = solve_fluctuation(y, _flat_initial(n), submodel, np.ones(n))
-        one_step = solve_one_step(y, _flat_initial(n), submodel, np.ones(n), step_size=2e-3)
+        iterative = solve_fluctuation(
+            y, _flat_initial(n), submodel, np.ones(n), floor=OutcomeFloor.fixed(0.9995)
+        )
+        one_step = solve_one_step(
+            y,
+            _flat_initial(n),
+            submodel,
+            np.ones(n),
+            step_size=2e-3,
+            floor=OutcomeFloor.fixed(0.9995),
+        )
         assert one_step.converged
         assert one_step.score_norm < 1e-9
         # Two independent paths to the same root.
@@ -367,7 +416,12 @@ class TestOneStep:
         a, g1, y = setting["a"], setting["g1"], setting["y"]
         n = a.shape[0]
         fitted = solve_one_step(
-            y, _flat_initial(n), mean_submodel(a, g1), np.ones(n), step_size=5e-3
+            y,
+            _flat_initial(n),
+            mean_submodel(a, g1),
+            np.ones(n),
+            step_size=5e-3,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         trace = np.asarray(fitted.trace)
         # The universal least-favorable submodel rebuilds its direction each step, so the
@@ -378,7 +432,12 @@ class TestOneStep:
         a, g1, y = setting["a"], setting["g1"], setting["y"]
         n = a.shape[0]
         fitted = solve_one_step(
-            y, _flat_initial(n), mean_submodel(a, g1), np.ones(n), step_size=5e-3
+            y,
+            _flat_initial(n),
+            mean_submodel(a, g1),
+            np.ones(n),
+            step_size=5e-3,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert fitted.method == "one_step"
         assert fitted.n_iter > 1
@@ -394,19 +453,27 @@ class TestOneStep:
                 np.ones(n),
                 step_size=1e-4,
                 max_steps=5,
+                floor=OutcomeFloor.fixed(0.9995),
             )
 
     def test_a_non_positive_step_is_refused(self, setting) -> None:
         a, g1, y = setting["a"], setting["g1"], setting["y"]
         n = a.shape[0]
         with pytest.raises(ValueError, match="step_size must be positive"):
-            solve_one_step(y, _flat_initial(n), mean_submodel(a, g1), np.ones(n), step_size=0.0)
+            solve_one_step(
+                y,
+                _flat_initial(n),
+                mean_submodel(a, g1),
+                np.ones(n),
+                step_size=0.0,
+                floor=OutcomeFloor.fixed(0.9995),
+            )
 
 
 class TestInitialFit:
     def test_shrinking_keeps_the_logit_finite(self) -> None:
         fit = InitialFit(np.array([0.0]), {1.0: np.array([1.0]), 0.0: np.array([0.5])})
-        shrunk = fit.shrunk(0.9995)
+        shrunk = fit.started(OutcomeFloor.fixed(0.9995))
         assert shrunk.observed[0] == pytest.approx(0.0005)
         assert shrunk.arms[1.0][0] == pytest.approx(0.9995)
         assert np.all(np.isfinite(logit(shrunk.observed)))
@@ -414,4 +481,10 @@ class TestInitialFit:
     def test_length_mismatch_is_refused(self, setting) -> None:
         a, g1, y = setting["a"], setting["g1"], setting["y"]
         with pytest.raises(ValueError, match="same length"):
-            solve_fluctuation(y, _flat_initial(10), mean_submodel(a, g1), np.ones(a.shape[0]))
+            solve_fluctuation(
+                y,
+                _flat_initial(10),
+                mean_submodel(a, g1),
+                np.ones(a.shape[0]),
+                floor=OutcomeFloor.fixed(0.9995),
+            )

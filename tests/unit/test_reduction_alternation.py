@@ -41,6 +41,7 @@ from cleverly.estimators.targeting import (
 from cleverly.fluctuation._score import score_columns
 from cleverly.fluctuation.iterative import Fluctuation
 from cleverly.fluctuation.reduced import reduced_mechanism_covariate, reduced_outcome_submodel
+from cleverly.utils.bounds import OutcomeFloor
 from tests import discrete_law as law
 from tests.discrete_law_longitudinal import CellMeans
 from tests.unit.test_reduced_regressions import (
@@ -127,6 +128,7 @@ def plain(g_hat: np.ndarray, q_hat: np.ndarray) -> Fluctuation:
         data.weights,
         data.observed,
         SPEC,
+        floor=OutcomeFloor.fixed(0.9995),
     )
 
 

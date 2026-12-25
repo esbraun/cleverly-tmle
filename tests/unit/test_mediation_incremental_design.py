@@ -20,6 +20,7 @@ import pytest
 
 from cleverly.estimators import _mediation_targeting
 from cleverly.estimators._mediation_nuisance import fit_incremental_pseudo
+from cleverly.utils.bounds import OutcomeFloor
 from tests.studies import _mediation_incremental_law as law
 from tests.studies import _mediation_static_law as static
 from tests.studies import mediation_incremental as incremental
@@ -230,7 +231,12 @@ def test_law_s_draws_converge_with_no_inner_code(cell: str) -> None:
     if cell == "p1":
         fits = law.initial(target, target.draw(law.N, 102), cell, seed=2)
         g1 = 1.0 / (
-            1.0 + np.exp(-_mediation_targeting._shrunk_logit(fits.nuisance.oof.g[:, 1], 0.9995))
+            1.0
+            + np.exp(
+                -_mediation_targeting._shrunk_logit(
+                    fits.nuisance.oof.g[:, 1], OutcomeFloor.fixed(0.9995)
+                )
+            )
         )
         columns = _mediation_targeting._g_columns(
             g1, fits.pseudo.oof["ubar"], fits.pseudo.oof["q2"], law.DELTAS

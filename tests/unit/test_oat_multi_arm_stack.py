@@ -29,6 +29,7 @@ from cleverly.inference.multiplier import (
 )
 from cleverly.learners import ParametricMechanism, ParametricOutcome
 from cleverly.targets import TargetContext
+from cleverly.utils.bounds import OutcomeFloor
 from tests.studies import oat_multi_arm_quadrature as mq
 from tests.studies import oat_per_arm_laws as laws
 
@@ -154,7 +155,9 @@ class TestKW0SolvedSystem:
         stack = fitted_stack(three_arm)
         arms = list(stack.problem.arms)
         arms[1] = replace(arms[1], features=arms[2].features)
-        mutant = StackProblem(stack.problem.features, stack.problem.outcome, arms, 0.9995)
+        mutant = StackProblem(
+            stack.problem.features, stack.problem.outcome, arms, OutcomeFloor.fixed(0.9995)
+        )
         means = _block_means(mutant, stack.theta)
         assert means["gamma[1]"] > 1e-3 or means["eps[1]"] > 1e-3 or means["psi[1]"] > 1e-3
 
@@ -186,7 +189,7 @@ class _CoupledJacobian:
         arms = list(problem.arms)
         arms[0] = replace(arms[0], indicator=arms[0].indicator + arms[1].indicator)
         self._coupled = StackProblem(
-            problem.features, problem.outcome, arms, problem.alpha, mass=problem.mass
+            problem.features, problem.outcome, arms, problem.floor, mass=problem.mass
         )
         self._problem = problem
         self.mass = problem.mass
@@ -575,6 +578,6 @@ class TestTheComposition:
         stack = fitted_stack(composition)
         problem = stack.problem
         mutant = FoldStackProblem(
-            problem.features, problem.outcome, problem.arms, problem.alpha, folds=problem.labels
+            problem.features, problem.outcome, problem.arms, problem.floor, folds=problem.labels
         )
         assert max(_block_means(mutant, stack.theta).values()) > 1e-4

@@ -47,6 +47,7 @@ from cleverly.longitudinal.hazard import (
     scores,
     walk_loss,
 )
+from cleverly.utils.bounds import OutcomeFloor
 from tests.discrete_law_point_survival import CellMeans, CellProbabilities, PointLaw
 from tests.unit._source_mutation import mutate
 from tests.unit.test_hazard_survival_law import ArmOnly, _internals
@@ -119,7 +120,7 @@ def inputs_of(full: np.ndarray, node_bounds: HazardBounds | None = None) -> Haza
         np.ones((N, 2, 2)),
         np.full((1, N, 2), 0.5),
         WEIGHTS,
-        ALPHA,
+        OutcomeFloor.fixed(ALPHA),
         empty,
         full,
         node_bounds,

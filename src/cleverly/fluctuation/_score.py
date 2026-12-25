@@ -244,7 +244,9 @@ def finite_root(
     keep = (w > 0.0) & np.any(x != 0.0, axis=1)
     if not keep.any():
         return True
-    x, y, w = x[keep], y[keep], w[keep] / float(np.sum(w[keep]))
+    # A column that is zero on every fitting row poses no equation.
+    x = x[keep][:, np.any(x[keep] != 0.0, axis=0)]
+    y, w = y[keep], w[keep] / float(np.sum(w[keep]))
     if solved is not None:
         found = _root_step(x, y, w, logit(solved[keep]))
         if found is not None and found[1]:

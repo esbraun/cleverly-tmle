@@ -75,7 +75,7 @@ from cleverly.inference.multiplier import (
     _multipliers,
 )
 from cleverly.inference.results import estimate_covariance, smooth_contrast
-from cleverly.utils.bounds import OutcomeScaler, expit
+from cleverly.utils.bounds import OutcomeFloor, OutcomeScaler, expit
 from tests.conftest import binary_means
 
 #: The selector-path record, read where every raise and report reads it.
@@ -118,7 +118,9 @@ def _targeted(
         submodel = mean_submodel(a, g1)
     else:
         submodel = att_submodel(a, g1, arm_fractions=float(np.average(a, weights=weights)))
-    fluctuation = solve_fluctuation(y, initial, submodel, weights)
+    fluctuation = solve_fluctuation(
+        y, initial, submodel, weights, floor=OutcomeFloor(1e-5, 1.0 - 1e-5)
+    )
     return fluctuation.targeted, submodel
 
 

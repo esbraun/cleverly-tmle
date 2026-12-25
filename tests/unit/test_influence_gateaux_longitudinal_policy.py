@@ -34,7 +34,7 @@ from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import regimen as regimen_module
 from cleverly.longitudinal.regimen import resolve_plans, resolve_regimens
 from cleverly.provenance import fingerprint_array
-from cleverly.utils.bounds import bound, expit, logit, shrink_probabilities
+from cleverly.utils.bounds import OutcomeFloor, bound, expit, logit
 
 from .. import discrete_law_competing as competing
 from .. import discrete_law_longitudinal as binary_law
@@ -349,7 +349,7 @@ def _misspecified() -> Any:
 
 def _longhand_epsilon(step: Any, weights: np.ndarray) -> float:
     rows = step.trained_on
-    offset = logit(shrink_probabilities(step.initial[rows], ALPHA))
+    offset = logit(OutcomeFloor.fixed(ALPHA).start(step.initial[rows]))
     outcome = step.pseudo_outcome[rows]
     weight = (weights * step.clever)[rows]
 
@@ -369,7 +369,7 @@ def _targeting_errors(result: Any) -> dict[str, float]:
         errors["epsilon"] = max(errors["epsilon"], abs(epsilon - _longhand_epsilon(step, weights)))
         rows = step.at_risk
         moved = bound(
-            expit(logit(shrink_probabilities(step.initial_by_arm[rows], ALPHA)) + epsilon),
+            expit(logit(OutcomeFloor.fixed(ALPHA).start(step.initial_by_arm[rows])) + epsilon),
             1.0 - ALPHA,
             ALPHA,
         )

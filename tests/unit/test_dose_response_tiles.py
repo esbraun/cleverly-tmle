@@ -25,6 +25,7 @@ from cleverly.estimators._nuisance import NodePredictions, fit_nuisances
 from cleverly.exceptions import DataError
 from cleverly.learners._threads import thread_limit
 from cleverly.learners.density import bin_edges, default_density_bins
+from cleverly.utils.bounds import OutcomeFloor
 
 CURVE = DoseResponse(doses=(0.8, 1.5, 2.2), bandwidths=(0.5, 0.8), support=(0.3, 2.7))
 
@@ -125,6 +126,7 @@ def _untiled(
                 rule.weights[p],
                 data.weights * mask,
                 fluctuation=estimator.fluctuation,
+                floor=OutcomeFloor(1e-5, 1.0 - 1e-5),
             )
             name = engine._pair_cell_name(h, a0, data.stratum_label(code))
             out[name] = (fitted.psi, fitted.influence_curve)

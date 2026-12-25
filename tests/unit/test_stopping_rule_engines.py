@@ -58,7 +58,7 @@ from cleverly.fluctuation._score import StopContext
 from cleverly.fluctuation.reduced import missing_outcome_outcome_submodel
 from cleverly.interventions import Incremental, Shift
 from cleverly.msm import MSM
-from cleverly.utils.bounds import expit
+from cleverly.utils.bounds import OutcomeFloor, expit
 from tests.conftest import (
     SELECTOR_CONFIGS,
     linear_drtmle,
@@ -586,7 +586,11 @@ class TestTheSolversRecordTheirRatio:
         s = self._setting()
         submodel = mean_submodel(s["a"], s["g1"])
         stop = StopContext(s["units"], 2.0)
-        kwargs: dict[str, Any] = {"stopping": rule, "stop": stop}
+        kwargs: dict[str, Any] = {
+            "floor": OutcomeFloor.fixed(0.9995),
+            "stopping": rule,
+            "stop": stop,
+        }
         if solver == "iterative":
             fit = solve_fluctuation(s["y"], s["initial"], submodel, s["ones"], None, **kwargs)
         else:
@@ -613,7 +617,9 @@ class TestTheSolversRecordTheirRatio:
     def test_the_shipped_rule_records_no_ratio(self) -> None:
         s = self._setting()
         submodel = mean_submodel(s["a"], s["g1"])
-        fit = solve_fluctuation(s["y"], s["initial"], submodel, s["ones"], None)
+        fit = solve_fluctuation(
+            s["y"], s["initial"], submodel, s["ones"], None, floor=OutcomeFloor.fixed(0.9995)
+        )
         assert fit.rule_ratio is None and fit.thresholds is None
 
 
@@ -1174,5 +1180,13 @@ def test_a_declared_rule_without_the_helper_context_still_fails_loudly() -> None
     submodel = mean_submodel(s["a"], s["g1"])
     spec = TargetingSpec(stopping="scaled_var")
     with pytest.raises(ValueError, match=STOP_CONTEXT_MISSING[:40]):
-        solve_submodel(s["y"], s["initial"], submodel, s["ones"], np.ones(s["n"], bool), spec)
+        solve_submodel(
+            s["y"],
+            s["initial"],
+            submodel,
+            s["ones"],
+            np.ones(s["n"], bool),
+            spec,
+            floor=OutcomeFloor.fixed(0.9995),
+        )
     assert replace(spec, stopping="relative").stopping == "relative"

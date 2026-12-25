@@ -38,7 +38,6 @@ from cleverly.longitudinal.hazard import (
     HazardState,
     direction,
     hazard_bounds,
-    hazard_inputs,
     scores,
     solve_per_horizon,
     walk_curve,
@@ -48,6 +47,7 @@ from cleverly.longitudinal.sequential import NodeBound, constant_nodes
 from cleverly.utils.bounds import OutcomeScaler
 from tests.discrete_law_point_survival import CellMeans, CellProbabilities, PointLaw, static
 from tests.unit import test_hazard_full_cells as full_cells
+from tests.unit._hazard_walk_support import fitted_walk_inputs
 from tests.unit._source_mutation import mutate
 from tests.unit.test_hazard_survival_law import ArmOnly
 
@@ -154,14 +154,7 @@ def _bounds(result: Any, declared: dict[Any, Any] | None) -> HazardBounds | None
 
 def _internals(result: Any, bounds: HazardBounds | None) -> tuple[Any, HazardState]:
     """The targeting inputs and the initial state of ``result`` under ``bounds``."""
-    recipe = result.replay_recipe
-    cumulative = [
-        result.mechanism.cumulative(result.data, level, result.config.g_bounds)
-        for level in recipe.hazard.levels
-    ]
-    inputs = hazard_inputs(
-        result.data, recipe.plans, cumulative, alpha=recipe.alpha, node_bounds=bounds
-    )
+    inputs = fitted_walk_inputs(result, bounds)
     start = HazardState.from_hazards(
         result.initial_hazards.hazards, inputs.bounds, inputs.empty, inputs.full, bounds
     )

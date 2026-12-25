@@ -21,7 +21,7 @@ from sklearn.dummy import DummyRegressor
 
 from cleverly.longitudinal import LTMLE, msm
 from cleverly.msm import MSM
-from cleverly.utils.bounds import bound, expit, logit, shrink_probabilities
+from cleverly.utils.bounds import OutcomeFloor, bound, expit, logit
 
 from .. import discrete_law_longitudinal as binary_law
 from .. import discrete_law_longitudinal_multivalue as law
@@ -144,7 +144,7 @@ def test_a_policy_cell_carries_the_arms_moved_along_its_own_design(folds: int) -
         epsilon = step.fluctuation.epsilon
         moved = bound(
             expit(
-                logit(shrink_probabilities(step.initial_by_arm, ALPHA))
+                logit(OutcomeFloor.fixed(ALPHA).start(step.initial_by_arm))
                 + (fitted.fluctuation_design[:, position, :] @ epsilon)[:, None]
             ),
             1.0 - ALPHA,

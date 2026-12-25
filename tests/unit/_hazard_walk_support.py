@@ -40,6 +40,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from cleverly.fluctuation._score import StopContext
 from cleverly.longitudinal import hazard as hz
 from cleverly.longitudinal.hazard import HazardBounds, HazardInputs, HazardState, MSMTargets
+from cleverly.utils.bounds import OutcomeFloor
 
 #: The golden records, taken at ``55f03a8b``.
 GOLDEN_PATH = Path(__file__).parent / "golden" / "hazard_walk.json"
@@ -98,6 +99,22 @@ class Walk:
     horizons: tuple[int, ...]
     options: dict[str, Any]
     combination: MSMTargets | None = None
+
+
+def fitted_walk_inputs(result: Any, node_bounds: HazardBounds | None = None) -> HazardInputs:
+    """The targeting inputs of a hazard fit, with the interval its walks were clipped into."""
+    recipe = result.replay_recipe
+    cumulative = [
+        result.mechanism.cumulative(result.data, level, result.config.g_bounds)
+        for level in recipe.hazard.levels
+    ]
+    inputs = hz.hazard_inputs(
+        result.data, recipe.plans, cumulative, alpha=recipe.alpha, node_bounds=node_bounds
+    )
+    hazards = result.initial_hazards.hazards
+    horizons = sorted({fit.horizon for fit in result.fits.values()})
+    floors = hz.hazard_floors(recipe.alpha, inputs, hazards, horizons)
+    return replace(inputs, floor=hz.walk_floor(floors, inputs, hazards))
 
 
 def _hazards(rng: np.random.Generator, shape: tuple[int, ...], causes: int) -> np.ndarray:
@@ -175,7 +192,7 @@ def held_walk(
         inverse=inverse,
         q=q,
         weights=weights,
-        alpha=float(expit(4.0)),
+        floor=OutcomeFloor.fixed(float(expit(4.0))),
         empty=empty,
         full=full,
         node_bounds=node_bounds,
@@ -214,7 +231,7 @@ def slot_walk(seed: int, *, n: int = 53, times: int = 3, slots: int = 3, causes:
         inverse=1.0 / rng.uniform(0.2, 0.9, size=(n, times, slots)),
         q=rng.dirichlet(np.ones(slots), size=(1, n)),
         weights=weights,
-        alpha=float(expit(4.0)),
+        floor=OutcomeFloor.fixed(float(expit(4.0))),
         empty=empty,
         full=full,
         loss_weight=rng.uniform(0.3, 2.5, size=(n, times)),
@@ -273,7 +290,7 @@ def path_walk(seed: int, *, n: int = 47, causes: int = 2, trimmed: bool = False)
         inverse=1.0 / rng.uniform(0.2, 0.9, size=(n, times, slots)),
         q=rng.dirichlet(np.ones(slots), size=(regimens, n)),
         weights=weights,
-        alpha=float(expit(4.0)),
+        floor=OutcomeFloor.fixed(float(expit(4.0))),
         empty=empty,
         full=full,
         excluded=excluded,

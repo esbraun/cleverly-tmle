@@ -61,6 +61,7 @@ from cleverly.inference import implied_correlation, mover_ci
 from cleverly.learners import ParametricMechanism, ParametricOutcome
 from cleverly.learners.crossfit import SplitPlan, random_partition
 from cleverly.targets import builtin
+from cleverly.utils.bounds import OutcomeFloor
 from tests import discrete_law_oat as law
 from tests.studies.oat_per_arm_laws import (
     BINARY_ACTIVE,
@@ -428,6 +429,7 @@ def check_scalar_fluctuation(kind: str) -> None:
             data.weights,
             kind=kind,
             warn=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert fluctuation.epsilon[column] == pytest.approx(scalar.epsilon[0], abs=1e-9)
         np.testing.assert_allclose(

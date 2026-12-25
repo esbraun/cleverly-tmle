@@ -25,6 +25,7 @@ import pytest
 
 from cleverly.longitudinal import SurvivalDRTMLE, _kernel, drift
 from cleverly.longitudinal._kernel import BINS
+from cleverly.utils.bounds import OutcomeFloor
 from tests.unit.test_survival_drtmle import ARMS, container, glm, sample_frame
 
 GB = (0.01, 1.0)
@@ -311,6 +312,9 @@ def test_regressions_are_released_after_the_products(monkeypatch: pytest.MonkeyP
         held_treatment=False,
         held_censoring=np.zeros(k, dtype=bool),
         held_hazard=np.zeros(k, dtype=bool),
+        margin=5e-4,
+        floors={t: OutcomeFloor.fixed(0.9995) for t in range(1, k + 1)},
+        widest=OutcomeFloor.fixed(0.9995),
     )
 
     def regress(x: np.ndarray, y: np.ndarray, rows: np.ndarray) -> np.ndarray:
@@ -475,7 +479,6 @@ def _target(view: drift.PaperView, tau: int, **overrides: Any) -> bytes:
     settings: dict[str, Any] = {
         "label": "a1",
         "g_bounds": GB,
-        "alpha": 0.9995,
         "max_iter": 200,
         "n_folds": 2,
         "warn": False,
@@ -602,6 +605,9 @@ def _synthetic_view(n: int, tau: int, seed: int) -> drift.PaperView:
         held_treatment=False,
         held_censoring=np.zeros(k, dtype=bool),
         held_hazard=np.zeros(k, dtype=bool),
+        margin=5e-4,
+        floors={t: OutcomeFloor.fixed(0.9995) for t in range(1, k + 1)},
+        widest=OutcomeFloor.fixed(0.9995),
     )
 
 
@@ -718,7 +724,6 @@ def test_the_reductions_die_before_the_targeting_loop(monkeypatch: pytest.Monkey
         6,
         label="a1",
         g_bounds=GB,
-        alpha=0.9995,
         max_iter=5,
         n_folds=2,
         warn=False,

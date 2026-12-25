@@ -30,7 +30,9 @@ from cleverly.dose_response import (
     target_pair,
 )
 from cleverly.estimators.dose_response import _clever_observed
+from cleverly.utils.bounds import OutcomeFloor
 
+FLOOR = OutcomeFloor(BOUND, 1.0 - BOUND)
 SUPPORT = (0.0, 6.0)
 SIGMA = 0.8
 
@@ -81,7 +83,8 @@ def _target(toy: Toy, omega: np.ndarray, fluctuation: str = "logistic"):  # type
         toy.node_weight,
         toy.pair_weights,
         omega,
-        fluctuation=fluctuation,  # type: ignore[arg-type]
+        fluctuation=fluctuation,
+        floor=FLOOR,  # type: ignore[arg-type]
     )
 
 
@@ -112,11 +115,16 @@ def test_the_linear_fluctuation_is_the_hajek_one_step(toy: Toy) -> None:
 def test_the_node_shift_is_epsilon_times_the_weight(toy: Toy) -> None:
     omega = np.ones_like(toy.y)
     epsilon, _, converged = solve_fluctuation(
-        toy.y, toy.q_obs, _capped(toy, omega), toy.w_obs, omega
+        toy.y,
+        toy.q_obs,
+        _capped(toy, omega),
+        toy.w_obs,
+        omega,
+        floor=FLOOR,
     )
     assert converged
     assert abs(epsilon) > 0.1
-    targeted = _fluctuate(toy.q_nodes, toy.node_weight, epsilon, "logistic", BOUND)
+    targeted = _fluctuate(toy.q_nodes, toy.node_weight, epsilon, "logistic", FLOOR)
     shift = logit(targeted) - logit(np.clip(toy.q_nodes, BOUND, 1.0 - BOUND))
     np.testing.assert_allclose(
         shift, np.broadcast_to(epsilon * toy.node_weight, shift.shape), atol=1e-9
@@ -132,23 +140,25 @@ def test_the_fluctuation_solves_the_efficient_score(toy: Toy) -> None:
     omega = np.ones_like(toy.y)
 
     def score_at(epsilon: float) -> float:
-        fitted = _fluctuate(toy.q_obs, toy.w_obs, epsilon, "logistic", BOUND)
+        fitted = _fluctuate(toy.q_obs, toy.w_obs, epsilon, "logistic", FLOOR)
         return float(np.mean(toy.h_obs * (toy.y - fitted)))
 
     scale = float(np.std(toy.h_obs * (toy.y - toy.q_obs))) / np.sqrt(toy.y.size)
     assert abs(score_at(0.0)) > 0.25 * scale
-    epsilon, score, converged = solve_fluctuation(toy.y, toy.q_obs, toy.h_obs, toy.w_obs, omega)
+    epsilon, score, converged = solve_fluctuation(
+        toy.y, toy.q_obs, toy.h_obs, toy.w_obs, omega, floor=FLOOR
+    )
     assert converged
     assert abs(score_at(epsilon)) <= 1e-5 * scale
     assert score == pytest.approx(score_at(epsilon), abs=1e-15)
     # Mutation: scoring with w instead of H (dropping the 1/g weights) solves another score.
-    dropped, _, _ = solve_fluctuation(toy.y, toy.q_obs, toy.w_obs, toy.w_obs, omega)
+    dropped, _, _ = solve_fluctuation(toy.y, toy.q_obs, toy.w_obs, toy.w_obs, omega, floor=FLOOR)
     assert abs(score_at(dropped)) > 0.5 * scale
 
 
 def test_each_stratum_solves_its_own_score(toy: Toy) -> None:
     def score_at(epsilon: float, mask: np.ndarray) -> float:
-        fitted = _fluctuate(toy.q_obs, toy.w_obs, epsilon, "logistic", BOUND)
+        fitted = _fluctuate(toy.q_obs, toy.w_obs, epsilon, "logistic", FLOOR)
         return float(np.mean(mask * toy.h_obs * (toy.y - fitted)))
 
     masks = [(toy.w > 0.0).astype(float), (toy.w <= 0.0).astype(float)]
@@ -156,13 +166,25 @@ def test_each_stratum_solves_its_own_score(toy: Toy) -> None:
     epsilons = []
     for mask in masks:
         epsilon, _, converged = solve_fluctuation(
-            toy.y, toy.q_obs, toy.h_obs, toy.w_obs, mask / mask.mean()
+            toy.y,
+            toy.q_obs,
+            toy.h_obs,
+            toy.w_obs,
+            mask / mask.mean(),
+            floor=FLOOR,
         )
         assert converged
         assert abs(score_at(epsilon, mask)) <= 1e-5 * scale
         epsilons.append(epsilon)
     # Mutation: one pooled epsilon leaves each stratum's score away from zero.
-    pooled, _, _ = solve_fluctuation(toy.y, toy.q_obs, toy.h_obs, toy.w_obs, np.ones_like(toy.y))
+    pooled, _, _ = solve_fluctuation(
+        toy.y,
+        toy.q_obs,
+        toy.h_obs,
+        toy.w_obs,
+        np.ones_like(toy.y),
+        floor=FLOOR,
+    )
     assert all(abs(score_at(pooled, mask)) > 0.3 * scale for mask in masks)
     assert abs(epsilons[0] - epsilons[1]) > 0.1
 
@@ -170,7 +192,7 @@ def test_each_stratum_solves_its_own_score(toy: Toy) -> None:
 def test_the_curve_takes_the_initial_residual(toy: Toy) -> None:
     omega = np.ones_like(toy.y)
     fitted = _target(toy, omega)
-    targeted = _fluctuate(toy.q_nodes, toy.node_weight, fitted.epsilon, "logistic", BOUND)
+    targeted = _fluctuate(toy.q_nodes, toy.node_weight, fitted.epsilon, "logistic", FLOOR)
     integral = plug_in(targeted, toy.pair_weights, omega)
     h_obs = _capped(toy, omega)
     residual = h_obs * (toy.y - toy.q_obs)
@@ -179,7 +201,7 @@ def test_the_curve_takes_the_initial_residual(toy: Toy) -> None:
     assert abs(float(np.mean(fitted.influence_curve))) <= 1e-10 * float(np.std(expected))
     # Mutation: the targeted residual Y - Q* gives a materially different standard error here,
     # where the misspecified start puts Q* far from Q.
-    star = _fluctuate(toy.q_obs, toy.w_obs, fitted.epsilon, "logistic", BOUND)
+    star = _fluctuate(toy.q_obs, toy.w_obs, fitted.epsilon, "logistic", FLOOR)
     mutated = influence_curve(toy.y, star, h_obs, integral, fitted.psi, omega)
     ratio = float(np.std(mutated)) / float(np.std(fitted.influence_curve))
     assert abs(ratio - 1.0) > 0.05
@@ -212,6 +234,7 @@ def test_a_row_with_zero_weight_and_zero_density_stays_finite(toy: Toy) -> None:
         toy.pair_weights,
         np.ones_like(toy.y),
         fluctuation="logistic",
+        floor=FLOOR,
     )
     assert np.isfinite(fitted.psi)
     assert np.all(np.isfinite(fitted.influence_curve))
@@ -238,7 +261,12 @@ def test_the_old_covariate_saturates_where_the_new_one_does_not(a0: float) -> No
     used = toy.node_weight != 0.0
     old_shift = float(np.abs(old * toy.node_weight[used] / toy.g_nodes[:, used]).max())
     new, _, converged = solve_fluctuation(
-        toy.y, toy.q_obs, toy.h_obs, toy.w_obs, np.ones_like(toy.y)
+        toy.y,
+        toy.q_obs,
+        toy.h_obs,
+        toy.w_obs,
+        np.ones_like(toy.y),
+        floor=FLOOR,
     )
     assert converged
     new_shift = float(np.abs(new * toy.node_weight).max())
@@ -401,9 +429,15 @@ def test_the_cap_keeps_one_bad_row_from_setting_the_logistic_point() -> None:
     assert abs(fitted.psi - clean.psi) < 0.5 * se
     # Mutation: the logistic fluctuation solved on the uncapped weight moves by several SE.
     epsilon, _, converged = solve_fluctuation(
-        toy.y, toy.q_obs, planted.h_obs, toy.w_obs, omega, fluctuation="logistic"
+        toy.y,
+        toy.q_obs,
+        planted.h_obs,
+        toy.w_obs,
+        omega,
+        fluctuation="logistic",
+        floor=FLOOR,
     )
     assert converged
-    nodes = _fluctuate(toy.q_nodes, toy.node_weight, epsilon, "logistic", BOUND)
+    nodes = _fluctuate(toy.q_nodes, toy.node_weight, epsilon, "logistic", FLOOR)
     uncapped = float(np.mean(plug_in(nodes, toy.pair_weights, omega)))
     assert abs(uncapped - clean.psi) > 3.0 * se

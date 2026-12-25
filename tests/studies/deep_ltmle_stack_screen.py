@@ -117,6 +117,7 @@ import cleverly.longitudinal.sequential as sequential
 from cleverly.fluctuation.iterative import InitialFit, solve_fluctuation
 from cleverly.fluctuation.submodel import Submodel
 from cleverly.learners.torch.transformer import JointPredictions
+from cleverly.utils.bounds import OutcomeFloor
 from cleverly.utils.parallel import map_parallel
 from tests.studies import deep_ltmle_crossfit as base
 from tests.studies import deep_ltmle_stack as study
@@ -671,7 +672,7 @@ def _solve_columns(
         Submodel(columns, {arm: columns}, names, "sequential"),
         loss_weights,
         fitted_on,
-        alpha=alpha,
+        floor=OutcomeFloor.fixed(alpha),
         max_iter=max_iter,
         tol=tol,
     )
@@ -739,7 +740,7 @@ def strata_fluctuation(
             permuted=permuted,
             fixed_slope=fixed_slope,
         )
-        settings = {"alpha": alpha, "max_iter": max_iter, "tol": tol}
+        settings = {"floor": OutcomeFloor.fixed(alpha), "max_iter": max_iter, "tol": tol}
         if kind == "linear":
             names = (f"epsilon[{label}, t={time}]", f"epsilon_logH[{label}, t={time}]")
             return _solve_columns(

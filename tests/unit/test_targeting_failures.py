@@ -24,6 +24,7 @@ from cleverly.exceptions import ConvergenceWarning
 from cleverly.fluctuation.iterative import InitialFit, NewtonDetail, _classify, solve_fluctuation
 from cleverly.fluctuation.one_step import _classify_one_step
 from cleverly.fluctuation.submodel import Submodel
+from cleverly.utils.bounds import OutcomeFloor
 
 
 def _fit(values: np.ndarray) -> InitialFit:
@@ -58,10 +59,12 @@ class TestNamedFailures:
         current = _fit(values)
         epsilon = np.array([10.0])
 
-        assert _classify(epsilon, current, NewtonDetail(), 0.9995, 1, 2, mask) == (
-            "max_iter_reached"
+        assert _classify(
+            epsilon, current, NewtonDetail(), OutcomeFloor.fixed(0.9995), 1, 2, mask
+        ) == ("max_iter_reached")
+        assert _classify_one_step(epsilon, current, OutcomeFloor.fixed(0.9995), 1, 2, mask) == (
+            "line_search_exhausted"
         )
-        assert _classify_one_step(epsilon, current, 0.9995, 1, 2, mask) == ("line_search_exhausted")
 
     def test_separation_is_recognised_as_separation(self) -> None:
         """A perfectly separating covariate drives the logistic MLE to infinity."""
@@ -77,6 +80,7 @@ class TestNamedFailures:
                 np.ones(n),
                 max_iter=50,
                 tol=1e-12,
+                floor=OutcomeFloor.fixed(0.9995),
             )
         assert not fit.converged
         assert fit.failure in {"separation_suspected", "bounds_pinned"}
@@ -91,7 +95,12 @@ class TestNamedFailures:
         y = rng.uniform(0.2, 0.8, size=n)
         with np.errstate(all="ignore"):
             fit = solve_fluctuation(
-                y, _fit(np.full(n, 0.5)), _submodel(h, ("a", "b")), np.ones(n), warn=False
+                y,
+                _fit(np.full(n, 0.5)),
+                _submodel(h, ("a", "b")),
+                np.ones(n),
+                warn=False,
+                floor=OutcomeFloor.fixed(0.9995),
             )
         # Either the solve detects the singular Hessian, or it converges through the
         # pseudo-inverse; what must not happen is a silent claim of a well-posed fit.
@@ -110,6 +119,7 @@ class TestNamedFailures:
             max_iter=1,
             tol=1e-16,
             warn=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         if not fit.converged:
             assert fit.failure in {
@@ -124,7 +134,13 @@ class TestNamedFailures:
         n = 400
         h = rng.normal(size=n)[:, None]
         y = rng.uniform(0.3, 0.7, size=n)
-        fit = solve_fluctuation(y, _fit(np.full(n, 0.5)), _submodel(h, ("h",)), np.ones(n))
+        fit = solve_fluctuation(
+            y,
+            _fit(np.full(n, 0.5)),
+            _submodel(h, ("h",)),
+            np.ones(n),
+            floor=OutcomeFloor.fixed(0.9995),
+        )
         assert fit.converged
         assert fit.failure is None
         assert fit.describe_failure() == "converged"
@@ -138,7 +154,12 @@ class TestPolicyIsWarnNotRaise:
         y = (h[:, 0] > 0).astype(float)
         with pytest.warns(ConvergenceWarning):
             fit = solve_fluctuation(
-                y, _fit(np.full(n, 0.5)), _submodel(h, ("h",)), np.ones(n), max_iter=30
+                y,
+                _fit(np.full(n, 0.5)),
+                _submodel(h, ("h",)),
+                np.ones(n),
+                max_iter=30,
+                floor=OutcomeFloor.fixed(0.9995),
             )
         assert fit.targeted.observed.shape == (n,)
         assert np.all(np.isfinite(fit.epsilon))
@@ -151,7 +172,13 @@ class TestRecordedDiagnostics:
         n = 500
         h = rng.normal(size=n)[:, None]
         y = rng.uniform(0.2, 0.8, size=n)
-        return solve_fluctuation(y, _fit(np.full(n, 0.5)), _submodel(h, ("h",)), np.ones(n))
+        return solve_fluctuation(
+            y,
+            _fit(np.full(n, 0.5)),
+            _submodel(h, ("h",)),
+            np.ones(n),
+            floor=OutcomeFloor.fixed(0.9995),
+        )
 
     def test_the_initial_score_is_kept(self, fit) -> None:  # type: ignore[no-untyped-def]
         """Targeting that started near zero had nothing to do; say so."""
@@ -191,7 +218,12 @@ class TestOneStepAgrees:
         h = rng.normal(size=n)[:, None]
         y = rng.uniform(0.3, 0.7, size=n)
         fit = solve_one_step(
-            y, _fit(np.full(n, 0.5)), _submodel(h, ("h",)), np.ones(n), step_size=1e-2
+            y,
+            _fit(np.full(n, 0.5)),
+            _submodel(h, ("h",)),
+            np.ones(n),
+            step_size=1e-2,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert fit.score_initial is not None
         assert np.isfinite(fit.loglik)

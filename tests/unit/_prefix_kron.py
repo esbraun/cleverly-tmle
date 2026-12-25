@@ -16,6 +16,7 @@ import numpy as np
 
 from cleverly.fluctuation.iterative import Fluctuation, InitialFit, solve_fluctuation
 from cleverly.fluctuation.submodel import Submodel
+from cleverly.utils.bounds import OutcomeFloor
 
 __all__ = ["solve_kron"]
 
@@ -31,6 +32,7 @@ def solve_kron(
     **options: Any,
 ) -> Fluctuation:
     """``solve_stacked``'s problem on the kron design, through ``solve_fluctuation``."""
+    options.setdefault("floor", OutcomeFloor.fixed(0.9995))
     r, n = np.shape(outcome)
     stacked_outcome = np.asarray(outcome, dtype=float).reshape(-1).copy()
     stacked_initial = np.asarray(initial, dtype=float).reshape(-1).copy()

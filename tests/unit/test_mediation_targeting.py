@@ -29,7 +29,7 @@ from cleverly.estimators.mediation import MediationResult, MediationTMLE
 from cleverly.exceptions import DataError
 from cleverly.fluctuation import iterative
 from cleverly.fluctuation._score import score_columns
-from cleverly.utils.bounds import expit, logit, shrink_probabilities
+from cleverly.utils.bounds import OutcomeFloor, expit, logit
 from tests import discrete_law_mediation as law_module
 from tests.unit._mediation_support import CellMean, Shifted, oracle_learners
 from tests.unit._source_mutation import mutate
@@ -159,7 +159,7 @@ def _block_arrays(result: MediationResult, name: str, k: int) -> dict[str, np.nd
     if name == "q":
         h_z = clever.z(k, treated, treatment)
         return {
-            "offset": logit(shrink_probabilities(nuisance.oof.q[rows, index], 0.9995)),
+            "offset": logit(OutcomeFloor.fixed(0.9995).start(nuisance.oof.q[rows, index])),
             "column": indicator * np.sign(nuisance.oof_du[:, k]),
             "y": z,
             "weight": weights * np.abs(h_z),
@@ -168,12 +168,13 @@ def _block_arrays(result: MediationResult, name: str, k: int) -> dict[str, np.nd
     beta_q = result.targeting.tilts[f"q[{k}]"].coefficients[0]
     q = np.array(nuisance.oof.q, copy=True)
     q[:, treated] = expit(
-        logit(shrink_probabilities(q[:, treated], 0.9995)) + beta_q * np.sign(nuisance.oof_du[:, k])
+        logit(OutcomeFloor.fixed(0.9995).start(q[:, treated]))
+        + beta_q * np.sign(nuisance.oof_du[:, k])
     )
     h_y = clever.y(treated, control, treatment, z, q)
     b = nuisance.oof.b[rows, index, z.astype(int)]
     return {
-        "offset": logit(shrink_probabilities(b, 0.9995)),
+        "offset": logit(OutcomeFloor.fixed(0.9995).start(b)),
         "column": indicator,
         "y": np.asarray(result.data.outcome, dtype=float),
         "weight": weights * h_y,

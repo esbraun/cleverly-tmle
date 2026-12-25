@@ -29,6 +29,7 @@ from cleverly.estimators.targeting import TargetingSpec
 from cleverly.fluctuation.iterative import InitialFit
 from cleverly.fluctuation.submodel import mean_submodel
 from cleverly.inference.influence import counterfactual_means
+from cleverly.utils.bounds import OutcomeFloor
 from tests.canonical.ctmle_derivative_witness.regenerate import (
     ALPHA,
     BLOCKS,
@@ -81,6 +82,7 @@ def _seam(rows: pd.DataFrame) -> tuple[DerivativeUpdate, InitialFit, np.ndarray]
         np.ones(n, dtype=bool),
         np.ones(n),
         SPEC,
+        OutcomeFloor.fixed(0.9995),
     )
     means = counterfactual_means(rows["Ystar"].to_numpy(), result.targeted, base, np.ones(n))
     curve = means[1.0].influence_curve - means[0.0].influence_curve

@@ -48,6 +48,7 @@ from cleverly.interventions import Incremental
 from cleverly.longitudinal import IPSI, LTMLE, SDR, LongitudinalData
 from cleverly.longitudinal.sequential import _fluctuate_node, node_stop_context
 from cleverly.methods import IPSI_NO_FLUCTUATION, IPSIMethod, sdr_no_fluctuation_refusal
+from cleverly.utils.bounds import OutcomeFloor
 from tests.unit import test_long_panel as long_panel_module
 from tests.unit import test_longitudinal_msm as msm_module
 from tests.unit import test_repeated_outcome as repeated_module
@@ -510,7 +511,7 @@ def crafted_node(n: int = 400, seed: int = 4) -> dict[str, Any]:
         "fitted_on": np.ones(n, dtype=bool),
         "label": "r",
         "time": 1,
-        "alpha": 0.9995,
+        "floor": OutcomeFloor.fixed(0.9995),
         "max_iter": 20,
         "tol": 1e-10,
     }

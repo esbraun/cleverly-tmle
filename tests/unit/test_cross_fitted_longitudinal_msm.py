@@ -64,6 +64,7 @@ from cleverly.longitudinal import msm as longitudinal_msm
 from cleverly.longitudinal.msm import RegimenMSM
 from cleverly.longitudinal.sequential import Mechanism
 from cleverly.msm import MSM
+from cleverly.utils.bounds import OutcomeFloor
 from tests import discrete_law_longitudinal as discrete_law
 from tests.studies import canonical_ltmle_crossfit as subject_study
 from tests.studies import clustered_longitudinal_laws as cluster_law
@@ -97,6 +98,8 @@ TOL = 1e-10
 #: separate ones, which leaves a gap of the order of ``tol``: 1.1e-10 at ``tol=1e-10``.  At
 #: ``1e-11`` every reduction fit here converges, and the largest gaps measured 4.7e-12 on a
 #: coefficient and 4.7e-11 on a curve.  ``1e-12`` is below the attainable floor.
+#: These fits pin ``alpha``.  The default outcome floor of a working model is the smallest over
+#: its cells, and that of a per-regimen fit is its own, so their starts can differ by a clip.
 REDUCTION_TOL = 1e-11
 #: The reduction pins, as multiples of the solver tolerance.
 COEFFICIENT_GAP = 10 * REDUCTION_TOL
@@ -297,7 +300,7 @@ def _survival_pair(**overrides: Any) -> tuple[LongitudinalResult, LongitudinalRe
     frame, _ = make_longitudinal_survival(n=1500, seed=4)
     spec = {"always": 1, "never": 0}
     cells = tuple((label, horizon) for horizon in (1, 2) for label in spec)
-    configured = settings(tol=REDUCTION_TOL, **overrides)
+    configured = settings(tol=REDUCTION_TOL, alpha=0.9995, **overrides)
     plain = LTMLE(spec, reference="never", **configured).fit(frame, outcome=("Y1", "Y2"), **SHARED)
     model = LTMLE(spec, msm=saturated(cells), **configured).fit(
         frame, outcome=("Y1", "Y2"), **SHARED
@@ -310,7 +313,7 @@ def _competing_pair() -> tuple[LongitudinalResult, LongitudinalResult]:
     spec = {"always": 1, "never": 0}
     cells = tuple((label, horizon) for horizon in (1, 2) for label in spec)
     outcome = {"relapse": ("R1", "R2"), "death": ("D1", "D2")}
-    configured = settings(tol=REDUCTION_TOL)
+    configured = settings(tol=REDUCTION_TOL, alpha=0.9995)
     plain = LTMLE(spec, reference="never", **configured).fit(frame, outcome=outcome, **SHARED)
     model = LTMLE(spec, msm=saturated(cells), **configured).fit(frame, outcome=outcome, **SHARED)
     return plain, model
@@ -329,7 +332,7 @@ def _categorical_pair() -> tuple[LongitudinalResult, LongitudinalResult]:
     """A three-level first node, a static plan on its third level, and a dynamic rule."""
     frame = multivalue_panel(n=1500, seed=8)
     cells = tuple((label, 2) for label in CATEGORICAL_SPEC)
-    configured = settings(tol=REDUCTION_TOL)
+    configured = settings(tol=REDUCTION_TOL, alpha=0.9995)
     plain = LTMLE(CATEGORICAL_SPEC, reference="never", **configured).fit(
         frame, **CATEGORICAL_COLUMNS
     )
@@ -479,7 +482,7 @@ def test_m3_a_fold_targeted_carry_moves_the_stitched_initial_fit(
                 node.fitted_on,
                 label=cell.plan.label,
                 time=time,
-                alpha=0.9995,
+                floor=OutcomeFloor.fixed(0.9995),
                 max_iter=20,
                 tol=TOL,
             )
@@ -738,7 +741,7 @@ def test_weights_keep_the_saturated_reduction_and_the_weighted_score() -> None:
     assert np.ptp(frame["w"].to_numpy()) > 0.5
     spec = {"always": 1, "never": 0}
     cells = tuple((label, 2) for label in spec)
-    configured = settings(tol=REDUCTION_TOL)
+    configured = settings(tol=REDUCTION_TOL, alpha=0.9995)
     plain = LTMLE(spec, reference="never", **configured).fit(
         frame, outcome="Y", weights="w", **SHARED
     )
