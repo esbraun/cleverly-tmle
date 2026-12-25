@@ -3,15 +3,19 @@ name: row-hold
 # Fails a pull request whose audit row is on hold in the planning repository: a review found a
 # blocker, and the merge waits until it is settled. `scripts/check_row_hold.py` says how it finds
 # the row. This is its own workflow because it re-runs when the title or the body is edited, which
-# must not restart the test matrix, and because the hourly job re-runs it alone.
+# must not restart the test matrix, and because the `refresh` job re-runs it alone.
 #
 # A hold can be set or cleared without a push here, so the `refresh` job re-runs the check of
 # each open pull request whose last result no longer matches. It takes well under a minute.
+# GitHub starts scheduled runs late and drops many: an hourly entry ran once in six hours. So the
+# schedule asks four times an hour, and each merge to main starts the job too.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
   schedule:
-    - cron: "37 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions: {}
