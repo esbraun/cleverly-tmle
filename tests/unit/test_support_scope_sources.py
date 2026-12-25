@@ -15,7 +15,8 @@ the scope under test, the limits of the row, or a label. It comes from one of th
 
 Other modules check what is left out here: the arms, reference and stacking of a ratio
 (``test_point_ratio_evidence.py``), the multiplier, scale and draws of a band
-(``test_band_cell_mapping.py``), and the targets of a row (``test_measured_target_inventory.py``).
+(``test_band_cell_mapping.py``), the targets of a row (``test_measured_target_inventory.py``), and
+the limit that a row states for a red cell (``test_support_dispositions.py``).
 The ``derived`` kind of a longitudinal row is not compared: a longitudinal ratio is a target of its
 own, which that inventory reads.
 
@@ -379,10 +380,13 @@ def measured_bands(rows: Mapping[str, SupportRow]) -> Differences:
 
     A member counts as scored between two scored visits of the same target, as a declared range of
     visits does. The rows that declare no targets are left out (:data:`UNDECLARED`), because no
-    member of theirs is checked. The studentized band of ``G46.tmle.categorical_k5`` is another kind, which
+    member of theirs is checked. So are point bands, whose families :func:`band_families` compares.
+    The studentized band of ``G46.tmle.categorical_k5`` is another kind, which
     ``test_measured_targets.py`` checks.
     """
     from tests.unit import test_measured_target_inventory as inventory
+
+    assert UNDECLARED.isdisjoint(inventory.DECLARED)
 
     found: dict[str, set[frozenset[Any]]] = defaultdict(set)
     for bands in band_fits().values():
@@ -523,6 +527,21 @@ def _scorers(slug: str, cell: str, fits: Iterable[Classification]) -> dict[str, 
     return found
 
 
+#: The point ratio cells whose fit reads no row: unequal clusters, which take the ``t`` reference
+#: below the floor of ``T11.in_sample`` and hold a family that no row of that reference covers.
+UNREAD_RATIOS = frozenset(
+    "clustered-in-sample-tmle:few_cluster_reference/"
+    f"tmle_in_sample-log_{ratio}__{cell}__normal_reference"
+    for ratio in ("rr", "or")
+    for cell in (
+        "unequal_informative__j40",
+        "unequal_crt__j40",
+        "unequal_crt__j60",
+        "unequal_crt__j100",
+    )
+)
+
+
 @functools.cache
 def ratio_fits() -> Mapping[tuple[str, str], frozenset[str]]:
     """The families of the fits that scored each ratio, by row and ``"rr"`` or ``"or"``.
@@ -545,32 +564,26 @@ def ratio_fits() -> Mapping[tuple[str, str], frozenset[str]]:
                 held = frozenset(
                     _support._ARM_FAMILIES[stem] for stem in stems & _support._ARM_FAMILIES.keys()
                 )
-                red = [
-                    line["estimand"]
-                    for line in artifact(slug, "performance-tests.csv")
-                    if line["scenario"] == scenario
-                    and line["implementation"].startswith("cleverly")
-                    and line["estimand"].split("[")[0] in ("rr", "or")
-                    and line["passed"] == "False"
-                ]
-                assert not red or row.limits, (name, scenario, red)
                 for kind in stems & {"rr", "or"}:
                     found[name, kind] = found.get((name, kind), frozenset()) | held
+    unread = set()
     for slug in sorted({slug for row in ratios.values() for slug in row.evidence}):
-        # Coverage counts here and not the verdict, but a red cell needs a row with a limit.
-        verdicts = {
-            f"{line['property']}/{line['cell']}": line["passed"] == "True"
+        # Coverage counts here and not the verdict: a row may state the limit of a red cell.
+        names = frozenset(
+            f"{line['property']}/{line['cell']}"
             for line in artifact(slug, "properties.csv")
             if line["role"] == "positive"
             and line["property"] in ("interval_calibration", "few_cluster_reference")
             and re.search(r"(^|[_-])(rr|or)_", line["cell"])
-        }
-        names = frozenset(verdicts)
+        )
         for cell, seen in (study_fits(slug, names) if names else {}).items():
             kind = str(re.search(r"(?:^|[/_-])(rr|or)_", cell).group(1))  # type: ignore[union-attr]
-            for row_id, held in _scorers(slug, cell, seen.fits).items():
-                assert verdicts[cell] or ratios[row_id].limits, (row_id, cell)
+            scorers = _scorers(slug, cell, seen.fits)
+            if not scorers and any(fit.key.kind == "point" for fit in seen.fits):
+                unread.add(f"{slug}:{cell}")
+            for row_id, held in scorers.items():
                 found[row_id, kind] = found.get((row_id, kind), frozenset()) | held
+    assert unread == UNREAD_RATIOS
     return found
 
 
@@ -1156,10 +1169,17 @@ def test_a_scope_on_one_side_only_is_found(
     assert found[name] != check(*CHECKS[check]).get(name)
 
 
-def test_a_lost_kind_is_found() -> None:
+def test_a_lost_kind_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
     """The measured rows come from the studies, and not from the rows that hold the kind."""
-    lost = {name: replace(row, kinds=row.kinds - {"derived"}) for name, row in ROWS.items()}
-    assert "T08" in derived_families(lost)
+    lost = replace(ROWS["T08"], kinds=ROWS["T08"].kinds - {"derived"})
+    monkeypatch.setattr(sys.modules[__name__], "ROWS", {**ROWS, "T08": lost})
+    ratio_fits.cache_clear()
+    try:
+        stated, measured = derived_families(ROWS)["T08"]
+    finally:
+        ratio_fits.cache_clear()
+    assert stated is None
+    assert measured
 
 
 def test_every_check_has_a_mutation_in_each_direction() -> None:
