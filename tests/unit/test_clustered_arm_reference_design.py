@@ -618,19 +618,41 @@ def test_every_committed_truth_is_the_laws_own() -> None:
         assert row["min"] == row["max"] == study.truths(cell.name)[estimate], name
 
 
-def test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute() -> None:
-    columns = ("cell", "replicate", "estimate", "std_error", "covered", *properties.SIDE_COLUMNS)
-    rows = _committed(columns)
-    counts = rows.groupby("cell")["replicate"].agg(["size", "nunique"])
+def test_the_committed_run_kept_the_declared_fits() -> None:
+    counts = _committed(("cell", "replicate")).groupby("cell")["replicate"].agg(["size", "nunique"])
     for name, row in counts.iterrows():
         assert row["size"] == row["nunique"] == study.split_name(str(name))[0].kept, name
-    for table, file in (
-        (study.attempt_table(rows), study.ATTEMPTS_FILE),
-        (study.count_table(rows), study.COUNTS_FILE),
-        (study.reference_table(rows), study.REFERENCES_FILE),
-    ):
-        committed = pd.read_csv(study.STUDY.artifact(file))
-        pd.testing.assert_frame_equal(table, committed, check_dtype=False)
+
+
+# Each table reads its own columns: all of them at once pass the memory a test may use.
+@pytest.mark.parametrize(
+    ("table", "file", "columns"),
+    [
+        (
+            study.attempt_table,
+            study.ATTEMPTS_FILE,
+            ("fit_attempts", *(f"lost_{reason}" for reason in study.LOST)),
+        ),
+        (
+            study.count_table,
+            study.COUNTS_FILE,
+            ("estimate", "std_error", "covered", "widening", "count"),
+        ),
+        (
+            study.reference_table,
+            study.REFERENCES_FILE,
+            (
+                *("multiplier", "matched_df", "deciding_df", "outer_df", "count"),
+                *("labelled", "outranked", "row_floor", "count_floor"),
+            ),
+        ),
+    ],
+    ids=["attempts", "counts", "references"],
+)
+def test_a_committed_table_recomputes_from_the_committed_rows(table, file, columns) -> None:
+    rows = _committed(("cell", *columns))
+    committed = pd.read_csv(study.STUDY.artifact(file))
+    pd.testing.assert_frame_equal(table(rows), committed, check_dtype=False)
 
 
 def test_the_one_red_gate_is_the_declared_one() -> None:
