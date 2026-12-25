@@ -60,8 +60,11 @@ UNCAPPED = {
     "subset": "an estimate over its standard error, as a placebo",
     "evalue_limit": "a fixed function of the estimate's own interval",
     "msm_bound_limit": "its drift is outward, so the limits cover more",
-    "censored_pit_local": "a one-sided test on held-out rows: more nuisance error rejects less",
-    "path_step": "the same one-sided test on held-out rows",
+    "censored_pit_local": (
+        "a one-sided test of whether held-out residuals can be predicted: the estimation noise of a "
+        "correct model gives nothing to predict (measured)"
+    ),
+    "path_step": "the same one-sided test on held-out rows (assumed from censored_pit_local)",
 }
 
 
@@ -221,6 +224,15 @@ def test_the_boundary_is_covered_and_one_step_past_it_is_not(axis: str) -> None:
         assert slack, "no pair rounds past its cap, so the slack has no witness"
 
 
+def test_the_survival_calibration_page_states_the_boundary() -> None:
+    """The page gives 9 covariates at 20,000 rows, where ``p / n`` alone admits 30."""
+    rows = [row for row in ROWS if row.instrument == "censored_pit"]
+    assert len(rows) == 2
+    for row in rows:
+        assert row.scope.covers(_at(row.scope, 20_000, 9))
+        assert not row.scope.covers(_at(row.scope, 20_000, 10))
+
+
 def test_the_cells_of_the_strata_law_need_the_slack(monkeypatch: pytest.MonkeyPatch) -> None:
     (row,) = [row for row in ROWS if row.rule == "learned_rule+fold_evaluated_strata"]
     cell = _at(row.scope, 2000, 3, 9.0)
@@ -236,7 +248,29 @@ def test_the_cells_of_the_strata_law_need_the_slack(monkeypatch: pytest.MonkeyPa
 def _tilt_fit(scenario: str) -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return tilt_study.fit(tilt_study.draw_scenario(scenario, 1000, 0)[0], scenario)
+        frame = tilt_study.draw_scenario(scenario, _tilt_size(scenario), 0)[0]
+        return tilt_study.fit(frame, scenario)
+
+
+@cache
+def _tilt_size(scenario: str) -> int:
+    """The rows of a scenario's committed cells."""
+    table = pd.read_csv(tilt_study.STUDY.artifacts / "summary.csv")
+    (size,) = set(table.loc[table["scenario"] == scenario, "n"])
+    return int(size)
+
+
+def _recorded_sizes(row: VerdictEvidence) -> set[int]:
+    """The rows of the committed cells that a coverage row's caps are read from."""
+    if row.instrument == "missingness_tilt_interval":
+        return {_tilt_size(cell.split("/")[1]) for cell in row.cells if cell.startswith("primary/")}
+    study, cells = (
+        (learned.study.STUDY, learned._cited(row))
+        if row in learned._rows()
+        else (in_sample.ovb_study.STUDY, in_sample._cited(row).cells)
+    )
+    table = pd.read_csv(study.artifacts / "properties.csv")
+    return set(table.loc[(table["property"] + "/" + table["cell"]).isin(cells), "n"].astype(int))
 
 
 def _fits(row: VerdictEvidence) -> list[FitConfiguration]:
@@ -285,10 +319,29 @@ def test_each_cap_is_the_largest_of_its_cells(row: VerdictEvidence) -> None:
     assert scope.covariates_per_row_max == pytest.approx(
         max(fit.covariates_per_row for fit in fits), rel=1e-12
     )
-    assert max(fit.n for fit in fits) == scope.n_min
+    # Each fit is at the size of its committed cell, and the smallest of those is the row's floor.
+    assert {fit.n for fit in fits} == _recorded_sizes(row)
+    assert min(fit.n for fit in fits) == scope.n_min
     for fit in fits:
         found = scope.mismatches(fit)
         assert not [text for text in found if "per row" in text], found
+
+
+def test_control_the_larger_cells_alone_do_not_support_the_caps() -> None:
+    """At 4,000 rows the same models are a quarter as crowded, so those cells carry no such cap."""
+    (row,) = [
+        row
+        for row in ROWS
+        if row.rule == "contrast" and row.instrument == "missingness_tilt_interval"
+    ]
+    (record,) = row.studies
+    cells = tuple(cell for cell in record.cells if "/in_sample_4k/" in cell)
+    alone = replace(row, studies=(replace(record, cells=cells),))
+    assert cells and _recorded_sizes(alone) == {4000}
+    largest = _measured(_fits(alone))
+    assert largest == pytest.approx((0.001, 0.00625))
+    assert largest[0] < row.scope.covariates_squared_per_row_max
+    assert largest[1] < row.scope.columns_squared_per_row_max
 
 
 # ----------------------------------------------------------------------------- the tilt, end to end
@@ -308,7 +361,8 @@ def _tilted(covariates: int, folds: int = 10, products: bool = False) -> Any:
     frame = pd.concat([frame, pd.DataFrame(noise, columns=names)], axis=1)
     outcome: Any = _logistic()
     if products:
-        # Two covariates and the treatment at degree 4: 34 columns, 33 without the treatment.
+        # Two covariates at degree 4 give 14 terms, and the treatment 9 products with those of
+        # degree 3 or less. A power of a binary treatment repeats it, so 23 columns count.
         outcome = make_pipeline(PolynomialFeatures(4, include_bias=False), LogisticRegression())
     estimator = TMLE(
         estimands=("ate",),
@@ -355,6 +409,8 @@ def test_a_crowded_tilt_says_so_in_the_summary_and_the_figure(
     fit: dict[str, Any], axis: str, cause: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert _warned(missingness_tilt(_tilted(2), [1.0])) == []
+    recorded = fit_configuration(_tilted(**fit), "ate").fitted_columns
+    assert recorded == (23.0 if fit.get("products") else 10.0)
     tilt = missingness_tilt(_tilted(**fit), [1.0])
     assert tilt.descriptive == (("ate", 1.0),)
     assert _warned(tilt) == ["tilt_descriptive_crowding"]
@@ -371,6 +427,40 @@ def test_a_crowded_tilt_says_so_in_the_summary_and_the_figure(
     # Control: that cap alone withdraws the interval.
     _uncapped(monkeypatch, axis)
     assert missingness_tilt(_tilted(**fit), [1.0]).descriptive == ()
+
+
+@pytest.mark.parametrize(("fitted", "later", "columns"), [(4, 1, 23.0), (1, 4, 2.0)])
+def test_a_learner_changed_after_the_fit_changes_no_reading(
+    fitted: int, later: int, columns: float
+) -> None:
+    """The result keeps the caller's own pipeline, and the predictions are those of the fit."""
+    learner = make_pipeline(
+        PolynomialFeatures(fitted, include_bias=False), LogisticRegression(max_iter=1000)
+    )
+    estimator = TMLE(
+        estimands=("ate",),
+        outcome_learner=learner,
+        treatment_learner=_logistic(),
+        missingness_learner=_logistic(),
+        random_state=0,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = estimator.fit(
+            tilt_law.sample(5_000, 328),
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            delta="Delta",
+        ).single()
+    before = missingness_tilt(fit, [1.0]).readings
+    assert before[0][2].licensed == (fitted == 1)
+    learner.set_params(polynomialfeatures__degree=later)
+    assert fit.estimator.outcome_learner is learner
+    fit.assessment_cache.clear()
+    for result in (fit, pickle.loads(pickle.dumps(fit))):
+        assert fit_configuration(result, "ate").fitted_columns == columns
+        assert missingness_tilt(result, [1.0]).readings == before
 
 
 def test_the_covariates_are_no_cause_where_another_axis_differs() -> None:

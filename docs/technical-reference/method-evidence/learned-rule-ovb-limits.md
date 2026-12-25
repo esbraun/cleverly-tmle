@@ -367,8 +367,9 @@ limits.
 Two axes stay
 unkeyed, as in [omitted-variable bound limit coverage](ovb-limit-coverage.md): the law of the
 data, and $n$ above 2,000. Above 2,000 rows a row admits more covariates and columns, but only as
-the square root of $n$, which holds the bias of a limit at the size it had in the cells
-([the reason](../validation-methods.md#covariates-and-columns-against-the-rows)). `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a
+the square root of $n$, so that the bias of a limit does not grow with $n$ for a correct parametric
+model. Its size can still differ from that in the cells ([what the caps leave
+open](../validation-methods.md#covariates-and-columns-against-the-rows)). `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a
 declared fit of its cells, and a control for each keyed axis, fresh fits included, shows that a
 fit outside it prints descriptive.
 

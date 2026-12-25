@@ -238,7 +238,11 @@ size cell and a passing power cell:
 The squared counts are a precaution for the global readings, whose false alarms can grow with the
 covariates over the square root of $n$. They grow with the columns of a hazard model too, and these
 rows do not count them ([what that does](../validation-methods.md#covariates-and-columns-against-the-rows)).
-More nuisance error makes a per-step reading reject less.
+The per-step rows have no such cap. A per-step reading asks whether a regression predicts the residuals
+of held-out units, and the estimation noise of a correct model gives it nothing to predict. That is
+measured on the [censored local test](survival-calibration-local.md), whose rejections fell as the
+covariates grew, and assumed here. A model that leaves out an effect is rejected more often, as CF2 to
+CF4 show.
 
 Every row covers only ten-fold cross-fitted fits with unit weights, no clusters and no declared
 censoring node. The share ranges are those of the fitted size cells. The learners are a record,

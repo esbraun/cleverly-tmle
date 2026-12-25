@@ -36,7 +36,12 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
-from .._design_width import fitted_columns, states_unread_width, states_wide_design, wide_arm_events
+from .._design_width import (
+    arm_model_columns,
+    states_unread_width,
+    states_wide_design,
+    wide_arm_events,
+)
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
 from .._summary import distinct_texts
@@ -227,10 +232,10 @@ class FitConfiguration:
         Adjustment columns divided by ``n``.
     fitted_columns : float or None
         The most covariate columns that a model of the fit builds, such as the
-        products of a polynomial basis (:func:`cleverly._design_width.fitted_columns`). Infinite
-        where they cannot be read. ``None`` where every learner is known to build none, such as
-        a tree, and on a fit other than a point treatment with arms. A record of the fit until
-        a row caps it.
+        products of a polynomial basis (:func:`cleverly._design_width.fitted_columns`), as counted
+        when the fit ran. Infinite where they cannot be read. ``None`` where every learner is
+        known to build none, such as a tree, and on a fit other than a point treatment with arms.
+        A record of the fit until a row caps it.
     min_event_count : int or None
         The smallest count of events, or of non-events, in any arm. ``None`` for a
         continuous outcome.
@@ -515,6 +520,9 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
             chosen = getattr(estimator, "treatment_learner", None)
         intermediate_learner = learner_fingerprint(chosen, n)
     scheme = getattr(estimator, "targeting_scheme", None)
+    # The fit's own record. A learner changed since then changes no prediction of the fit.
+    recorded = getattr(getattr(result, "config", None), "fitted_columns", "unread")
+    columns = arm_model_columns(estimator, data) if isinstance(recorded, str) else recorded
     return FitConfiguration(
         method=method_axis(estimator),
         estimand_kind=str(getattr(estimate, "name", estimand)),
@@ -540,9 +548,7 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         targeting=None if scheme is None else str(scheme),
         procedure=", ".join(point_settings(result)) or None,
         target=declared_target(result, estimand),
-        fitted_columns=fitted_columns(estimator, data, known_mechanism=known)
-        if arm_codes
-        else None,
+        fitted_columns=columns,
     )
 
 
@@ -3791,7 +3797,7 @@ def _sh_rows() -> tuple[VerdictEvidence, ...]:
 #: the outcome regression Q, so its error keeps a term in the square of the error of Q beside the
 #: usual products: -(1 - pi) h''(Q) (Q_hat - Q)^2 / 2, with h(Q) = expit(logit Q + gamma). That term
 #: is of the order of the model's columns over n, so in standard errors it grows as the columns over
-#: the square root of n. The caps of these rows hold it at what the cells ran.
+#: the square root of n. The caps of these rows hold that factor at what the cells ran.
 _TILT_THEORY = (
     "docs/technical-reference/validation-methods.md, Targeted missingness tilt: the tilted "
     "parameter's efficient influence curve and the shared-coefficient submodel whose score is "

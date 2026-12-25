@@ -140,8 +140,8 @@ calibrated.
 
 The registry `VERDICT_EVIDENCE` holds the rows `censored_pit/survival` and
 `censored_pit/censoring`. Each names F1 to F3 and its two power cells. Each covers ten-fold
-cross-fitted `ContinuousSurvivalTMLE` fits with one or two causes, $n \ge 2000$ and at most 0.0015
-covariates per row, whose observed share lies inside the size cells' range. That share is the
+cross-fitted `ContinuousSurvivalTMLE` fits with one or two causes, $n \ge 2000$, at most 0.0015
+covariates per row and a squared covariate count over $n$ of at most 0.0045, whose observed share lies inside the size cells' range. That share is the
 events of any cause at or before the grid's end over $n$ for the survival run, 0.1725 to 0.5705,
 and the censorings for the censoring run, 0.236 to 0.6375. The learners are a record, not a scope
 axis.

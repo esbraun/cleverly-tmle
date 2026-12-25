@@ -2245,24 +2245,33 @@ keeps its `covariates` argument. `TestTheBenchmarkRowResolvesEachRequest` in
 ### Covariates and columns against the rows
 
 An end of a bound, the value of the optimal rule, a tilted interval and a global calibration test
-each carry a bias of second order in the nuisance errors, which their standard error leaves out. For a correct parametric model with $d$ columns the
-squared error is of order $d/n$, so the bias is of order $d/\sqrt{n}$ standard errors. A cap on $p/n$
-alone lets it grow with $n$. The caps on $p^2/n$ and $d^2/n$ stop that growth, at the values of the
-cells whose coverage was measured. The size of the bias also depends on which model holds the columns.
+each carry a bias of second order in the nuisance errors, which their standard error leaves out. For
+a correct parametric model with $d$ columns and good overlap, the squared error is of order $d/n$, so
+the bias is of order $d/\sqrt{n}$ standard errors. A cap on $p/n$ alone lets that factor grow with
+$n$. The caps on $p^2/n$ and $d^2/n$ hold it at the largest value of the cells whose coverage was
+measured.
+
+The caps bound this factor and not the bias itself, which also depends on the overlap and on which
+model holds the columns. One simulated fit inside both caps had 2 covariates at $n = 3{,}000$, weak
+overlap, and all terms of degree 2 in the treatment model alone. An end of its learned rule's bound
+was off by 0.15 standard errors, against about 0.05 in the cell. Its 95% limits still covered 0.946
+to 0.967.
 
 - An end of a bound moves by
   $\tfrac{s}{2}\{(\nu/\sigma)\lVert\hat{Q} - Q\rVert^2 - (\sigma/\nu)\lVert\hat{\alpha} - \alpha\rVert^2\}$
-  on a cross-fitted fit, with $s$ the bias multiplier. The two parts have opposite signs, so the
-  drift is mild.
-- The value of a learned rule falls short of the value of the optimal rule by the rule's regret, which
-  nothing offsets. The upper limit of `ey_optimal_rule` covers too little as it grows. In simulations
-  with 50 covariates at $n = 50{,}000$, a fit inside the old cap on $p/n$, the one-sided 95% upper
-  limit covered 0.88.
+  on a cross-fitted fit, with $s$ the bias multiplier. The two parts have opposite signs and offset
+  each other in part. The offset is small where one model holds most of the columns.
+- The value of a learned rule falls short of the value of the optimal rule by the rule's regret,
+  which nothing offsets. The regret is of order $d/n$ when the difference between the arms' risks has
+  a bounded density at zero, where the rule switches. The upper limit of `ey_optimal_rule` covers too
+  little as it grows. In simulations with 50 covariates at $n = 50{,}000$, a fit inside the old cap
+  on $p/n$, the one-sided 95% upper limit covered 0.88.
 
 A learner known to build no columns, such as a tree, answers to $p^2/n$ alone, under the rate
-condition. A model whose columns cannot be counted is outside these rows. The caps were checked by
-simulation up to 100,000 rows, with main terms and with all pairwise products. There the bias was
-about that of the cells or smaller.
+condition. A model whose columns cannot be counted is outside these rows. The columns are counted
+when the fit runs, so a learner that you change later does not move them. The caps were checked by
+simulation up to 100,000 rows, with main terms and with all pairwise products in the outcome model.
+There the bias was about that of the cells or smaller.
 
 Two kinds of row cap $p^2/n$ and count no columns, because the count covers only the models of a
 point-treatment fit with arms. They are the bound of a dose shift and the global calibration tests. There a model with many
