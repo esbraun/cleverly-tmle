@@ -599,6 +599,8 @@ def composition_count(
     divisor: FloatArray | None = None,
     rows: BoolArray | None = None,
     arms: Sequence[float] | None = None,
+    one_block: bool = False,
+    weights: FloatArray | None = None,
 ) -> float:
     """The smallest arm row count of a composition whose clever covariate divides by the arms.
 
@@ -608,6 +610,12 @@ def composition_count(
     ``d_a`` the column ``a`` of ``divisor`` (such as ``P(Delta_A = 1 | W)`` or
     ``P(Z = z | A = a, W)``). The count of a policy, an incremental tilt, a working model and an
     effect modifier reads every arm (X151-F5 0.2.12 plan, section 2.1).
+
+    The value of one deterministic regime, a learned rule's included, has the single clever
+    covariate ``1{A = d(W)} w / (g pi d)``. With ``one_block`` the count is the share of that one
+    weight over every row in ``rows``, as :func:`regime_counts` reads a known regime's followers.
+    An arm the rule assigns to few rows then counts by the variance its rows carry. On a
+    clustered fit the count is over clusters, which is never above the one over rows.
 
     Parameters
     ----------
@@ -625,6 +633,13 @@ def composition_count(
         ``(n,)`` mask of the rows the composition's clever covariate is nonzero on.
     arms : sequence of float or None, default=None
         The arm codes to read; ``None`` reads every arm.
+    one_block : bool, default=False
+        Whether the arms' rows carry one clever covariate, so their weights are one block. The
+        default takes each arm's rows as a block and returns the smallest count.
+    weights : ndarray or None, default=None
+        ``(n,)`` weights ``w`` of the reported estimate; ``None`` reads the observation weights.
+        A fold-evaluated estimate averages its folds equally, so a row's weight in it also
+        divides by the weight mass of its fold (and stratum).
 
     Returns
     -------
@@ -642,11 +657,12 @@ def composition_count(
     mechanism = _base_mechanism(nuisance, config, variance)
     missing = nuisance.bounded_missingness(config.missingness_bound)
     treatment = np.asarray(data.treatment, dtype=float)
-    weights = np.asarray(data.weights, dtype=float)
+    weights = np.asarray(data.weights if weights is None else weights, dtype=float)
     observed = np.ones(data.n, dtype=bool) if missing is None else np.asarray(data.observed, bool)
     scope = observed if rows is None else observed & np.asarray(rows, dtype=bool)
     extra = None if divisor is None else np.asarray(divisor, dtype=float)
-    smallest = math.inf
+    blocks: list[FloatArray] = []
+    masks: list[BoolArray] = []
     for arm in codes:
         j = prop.column_for(arm)
         mask = scope & (treatment == arm)
@@ -657,8 +673,15 @@ def composition_count(
             denominator = denominator * np.asarray(missing, dtype=float)[mask, j]
         if extra is not None:
             denominator = denominator * (extra[mask] if extra.ndim == 1 else extra[mask, j])
-        smallest = min(smallest, _share(weights[mask] / denominator))
-    return smallest
+        blocks.append(weights[mask] / denominator)
+        masks.append(mask)
+    if one_block and blocks:
+        block = np.concatenate(blocks)
+        if data.cluster is None:
+            return _share(block)
+        cluster = np.asarray(data.cluster)
+        return _share(block, np.concatenate([cluster[m] for m in masks]))
+    return min((_share(block) for block in blocks), default=math.inf)
 
 
 def regime_counts(
@@ -1123,10 +1146,11 @@ def label_sparse_arms(
     The rule for a composition whose clever covariate is not an arm indicator over a propensity
     (X151-F5 0.2.12 plan, section 2.1): the arm-mean derivation does not apply, so its estimates
     take no factor; they take :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` where the
-    smallest count among the arms its clever covariate divides by is under the floor, and a
-    well-supported fit is unchanged. A coefficient of a projection or a working model carries a
-    correction of its own, and takes the label too when the rows that decide it are under the
-    floor of :attr:`~cleverly.inference._projection_leverage.DecidingDesign.row_floor`.
+    smallest count among the arms its clever covariate divides by, or the count of all rows that
+    follow a rule for the value of one rule, is under the floor, and a well-supported fit is
+    unchanged. A coefficient of a projection or a working model carries a correction of its own,
+    and takes the label too when the rows that decide it are under the floor of
+    :attr:`~cleverly.inference._projection_leverage.DecidingDesign.row_floor`.
 
     Parameters
     ----------

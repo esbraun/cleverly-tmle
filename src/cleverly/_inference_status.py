@@ -45,6 +45,7 @@ __all__ = [
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
     "CONSTANT_NODE_STATUS",
+    "COUNTED_RULE_ROWS",
     "CROSS_FITTED_LTMLE_DESIGN",
     "DECIDING_ROWS_NOTE",
     "DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS",
@@ -2250,6 +2251,11 @@ SPARSE_ROWS_REASON: Final[str] = (
     "and reads a t distribution on their number, and no registered study supports it there. F44 "
     "in docs/roadmap.md holds the open question."
 )
+
+#: What the count of a :data:`SPARSE_ARM_STATUS` estimate counts when it is the value of one
+#: treatment rule: the rows that follow the rule, in whichever arm. A reader of
+#: ``support.reason`` recognizes the case by this text.
+COUNTED_RULE_ROWS: Final[str] = "rows that follow the rule"
 
 #: The status of an inverse-propensity arm estimate whose arm count is below
 #: :data:`ARM_SUPPORT_FLOOR`. The estimator stamps it by name, so the name lives here once.

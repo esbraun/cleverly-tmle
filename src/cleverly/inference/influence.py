@@ -78,7 +78,15 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
-from .._support import UNCLASSIFIED, Classification, Support, support_conditions, support_for
+from .._support import (
+    UNCLASSIFIED,
+    Classification,
+    Support,
+    rule_conditions,
+    support_conditions,
+    support_for,
+    with_rule_condition,
+)
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..data.replicates import ReplicateWeights
@@ -1402,7 +1410,9 @@ def carry_support(
 
     A result can label an estimate after its draws and side reports were stamped, as the
     sparse-arm rule does. A copy that read supported then takes the support record of the
-    result's estimate. A copy that is experimental keeps its own reason.
+    result's estimate. A copy that is experimental keeps its own reason. Every copy takes the
+    conditions on a one-sided learned rule that the result's estimate carries
+    (:data:`~cleverly._support.RULE_CONDITIONS`).
 
     Parameters
     ----------
@@ -1427,6 +1437,10 @@ def carry_support(
             and estimate.support.label == "supported"
         ):
             found[name] = replace(estimate, support=own.support)
+        if own is not None:
+            for text in rule_conditions(own.support.reason):
+                support = with_rule_condition(found[name].support, text)
+                found[name] = replace(found[name], support=support)
     return found
 
 

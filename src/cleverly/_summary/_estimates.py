@@ -19,6 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 from .._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
+    COUNTED_RULE_ROWS,
     DECIDING_ROWS_NOTE,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
@@ -28,6 +29,7 @@ from .._inference_status import (
 )
 from .._support import (
     CLUSTER_POPULATION,
+    RULE_CONDITIONS,
     UNCLASSIFIED,
     UNDECLARED_BOUNDS,
     Support,
@@ -204,6 +206,8 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
             if estimate.leverage.scales_variance:
                 return vocabulary.SPARSE_ARM_WIDENED
             return vocabulary.SPARSE_ARM_OWN_VARIANCE
+        if COUNTED_RULE_ROWS in estimate.support.reason:
+            return vocabulary.SPARSE_RULE_UNCORRECTED
         if estimate.support != UNCLASSIFIED:
             return vocabulary.SPARSE_ARM_UNCORRECTED
     return status_record(estimate.inference).plain_reason
@@ -689,6 +693,14 @@ def estimates_table(
     population = cluster_population_note(dict(items))
     if population is not None:
         notes.append(population)
+    for text, code in RULE_CONDITIONS.items():
+        ruled = [
+            name
+            for name, estimate in items
+            if inferential[name] and text in estimate.support.reason
+        ]
+        if ruled:
+            notes.append(note(code, f"{_names(ruled)}: {text}"))
     ratio = [
         name for name, estimate in items if estimate.scale == "ratio" and estimate.transform is None
     ]
