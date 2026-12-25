@@ -48,6 +48,15 @@ def warned_every_category() -> Any:
 
 
 @functools.cache
+def untargeted() -> Any:
+    """A fit that took no targeting step, so it leaves its score equation unsolved."""
+    from cleverly.estimators import TMLE
+
+    settings = point_tmle._learners(estimands=("ate",), max_iter=0)
+    return TMLE(**settings).fit(point_tmle._frame(), outcome="Y", treatment="A").single()
+
+
+@functools.cache
 def one_sided_learned_rule() -> Any:
     """A learned rule's value that carries both conditions on a one-sided rule."""
     from cleverly._support import RULE_CONDITIONS, with_rule_condition
@@ -394,6 +403,7 @@ def benchmark_clipped() -> Any:
 
 FIXTURES = {
     "warned_every_category": warned_every_category,
+    "untargeted": untargeted,
     "one_sided_learned_rule": one_sided_learned_rule,
     "natural_course_complete": Case(
         natural_course_complete, names=("Y", "A", "W1", "W2", "W3", "W4"), fidelity=read_question

@@ -417,18 +417,22 @@ def separated_columns(x: FloatArray, rows: BoolArray, separated: BoolArray) -> B
     Returns
     -------
     ndarray of bool, shape (k,)
-        Whether each column is left open.  All ``False`` when no scored row is separated.
+        Whether each column is left open.  All ``False`` when no scored row is separated, and
+        ``False`` for a column that is zero on every scored row, as for an arm that a fold
+        does not hold.
     """
     used = rows & np.any(x != 0.0, axis=1)
     if not np.any(used & separated):
         return np.zeros(x.shape[1], dtype=bool)
     fixed = x[used & ~separated]
+    # A column without a nonzero entry on these rows is no part of this score.
+    present = np.any(x[used] != 0.0, axis=0)
     if fixed.shape[0] == 0:
-        return np.ones(x.shape[1], dtype=bool)
+        return np.asarray(present, dtype=bool)
     scale = np.sqrt(np.sum(fixed**2, axis=0))
     open_ = scale == 0.0
     unit = fixed / np.where(open_, 1.0, scale)
-    return np.asarray(open_ | (np.sum(_null_space(unit) ** 2, axis=1) > 1e-8), dtype=bool)
+    return np.asarray(present & (open_ | (np.sum(_null_space(unit) ** 2, axis=1) > 1e-8)))
 
 
 def check_iterate(iterate: object, fluctuation: FluctuationKind | str) -> None:

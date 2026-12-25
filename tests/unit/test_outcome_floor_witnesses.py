@@ -16,7 +16,12 @@ import pytest
 from scipy.optimize import linprog
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly._support import FLOOR_OPENING, SEPARATION_OPENING
+from cleverly._support import (
+    FLOOR_OPENING,
+    SEPARATION_OPENING,
+    Classification,
+    registered_rows,
+)
 from cleverly.data.mediation_data import MediationData
 from cleverly.dose_response import DoseResponse
 from cleverly.estimators import TMLE, MediationTMLE, _mediation_targeting
@@ -28,6 +33,7 @@ from cleverly.fluctuation._score import separated_columns, separated_rows
 from cleverly.inference.multiplier import constant_arm_members
 from cleverly.interventions import Incremental, Rule, Static
 from cleverly.longitudinal import LTMLE, BlipProjection, sequential
+from cleverly.longitudinal import estimator as longitudinal_module
 from cleverly.longitudinal import hazard_backward as backward
 from cleverly.longitudinal import joint as joint_module
 from cleverly.msm import MSM
@@ -95,6 +101,10 @@ def test_a_column_is_open_when_the_other_rows_do_not_fix_it() -> None:
     np.testing.assert_array_equal(
         separated_columns(x, np.ones(6, dtype=bool), rows), [True, False, False]
     )
+    # A fold without the second arm says nothing about that arm's column.
+    np.testing.assert_array_equal(
+        separated_columns(x, np.arange(6) < 2, rows), [True, False, False]
+    )
 
 
 # ------------------------------------------------------------------- the withheld intervals
@@ -159,6 +169,31 @@ def test_an_arm_that_one_fold_cannot_solve_is_withheld() -> None:
     assert [record.separation is None for record in fluctuation.folds].count(False) == 3
     statuses = {name: estimate.inference for name, estimate in result.estimates.items()}
     assert statuses == {"ey[0]": SEPARATED, "ey[1]": "influence_curve", "ate": SEPARATED}
+
+
+@pytest.mark.parametrize("estimands", [("att",), ("ate", "att", "atc")], ids=["att", "all"])
+def test_an_effect_among_the_treated_beside_a_free_arm_reads_experimental(
+    estimands: tuple[str, ...],
+) -> None:
+    # One column holds both arms, so the costs of arm 1 give the step a solution.  The interval
+    # stands, and it leaves out the variance of the arm that costs nothing.
+    rng = np.random.default_rng(0)
+    a = rng.binomial(1, 0.5, 2000)
+    frame = pd.DataFrame({"y": a * rng.gamma(4.0, 100.0, 2000), "a": a, "w": rng.normal(size=2000)})
+    result = (
+        TMLE(
+            estimands=estimands,
+            q_bounds=(0.0, 3000.0),
+            outcome_learner=LinearRegression(),
+            treatment_learner=half(),
+            random_state=0,
+        )
+        .fit(frame, outcome="y", treatment="a", covariates=["w"])
+        .single()
+    )
+    assert result["att"].inference == "influence_curve"
+    assert result["att"].support.label == "experimental"
+    assert FLOOR_OPENING in result["att"].support.reason
 
 
 def one_stratum_without_events(n: int = 3000) -> pd.DataFrame:
@@ -229,6 +264,15 @@ def test_a_working_model_withholds_the_coefficient_of_a_cell_that_costs_nothing(
     status = {name: estimate.inference for name, estimate in result.estimates.items()}
     assert status.pop("msm_regimen[c01]") == SEPARATED
     assert set(status.values()) == {"influence_curve"}
+
+    # The other coefficients keep an interval beside the separated rows, so a fit that matches
+    # a registered row still reads experimental.  No row matches this one, so one is given.
+    matched = Classification(result.config.support_key, {}, registered_rows()[0], None, ())
+    updated, _, _ = longitudinal_module._with_score_verdict(
+        matched, "tmle", result.data, result.scaler, result.msm, result.repeats, None, policy=False
+    )
+    assert updated is not None
+    assert sum(c.condition.startswith(SEPARATION_OPENING) for c in updated.conditions) == 1
 
 
 def test_a_fold_of_a_regimen_that_costs_nothing_withholds_the_regimen() -> None:

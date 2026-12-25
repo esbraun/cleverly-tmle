@@ -1527,7 +1527,8 @@ def score_verdict_support(
 def _separated_outside_constant_arms(result: TMLEResult) -> bool:
     """Whether a targeting step has no finite solution on a row outside a constant arm.
 
-    A constant arm is left to its status: every estimate that averages its rows is withheld.
+    A constant arm of a yes/no outcome is left to its status, which withholds every estimate
+    that averages its rows (:func:`~cleverly.estimators._outcome_floor.constant_arm_rows`).
     Elsewhere an estimate can keep its interval and still average such rows, as a mean over
     the whole sample does when one stratum of its arm has no events.
 
