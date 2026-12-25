@@ -21,9 +21,12 @@ expected sum of squares of the corrected scores is :math:`V` exactly under the w
 any weights and between nodes.  At one node with equal weights :math:`R_i` is
 :math:`(1 - h_i)^{-1/2}`, the HC2 factor.
 
-A cluster stacks its rows.  Its root is the same one in the space of the scores, taken by
-:func:`~cleverly.inference._projection_leverage._unit_roots`.  A row uses the :math:`T \times T`
-form above, which is smaller.
+A cluster :math:`g` takes its root in the space of the scores.  With its score's working
+covariance :math:`V_g`, its pull :math:`P_g = \sum_{i \in g} U_i^\top D_i G^{-1} / n` and
+:math:`F_g = V_g - P_g V_g - V_g P_g^\top + P_g V P_g^\top`, the corrected score is
+:math:`(V_g F_g^{-1})^{1/2}` times the fitted one, and its covariance is :math:`V_g` exactly
+(:func:`~cleverly.inference._projection_leverage._unit_roots`).  With one row a cluster it equals
+the :math:`T \times T` form above, which a row uses because it is smaller.
 
 **The basis.**  Each node's own residual design is scaled to orthonormal columns
 (:attr:`Leverage.bases`), and every score here is in that basis, so features on very different
@@ -318,7 +321,9 @@ def corrected_scores(
         variance = (np.swapaxes(design, 1, 2) @ design) * spread
         root = _unit_roots(variance, reach, total)[0]
         scores = design * np.stack([r[rows] for r in residuals], axis=2)[:, :, node]
-        out[rows] = scores @ np.swapaxes(root, 1, 2)
+        # A node whose rows of the cluster hold no treatment variation keeps an exact zero.
+        read = np.diagonal(variance, axis1=1, axis2=2) > 0.0
+        out[rows] = (scores @ np.swapaxes(root, 1, 2)) * read[:, None, :]
     return out
 
 
@@ -382,21 +387,24 @@ def one_value_rows(design: FloatArray, weights: FloatArray, values: FloatArray) 
     shared = np.flatnonzero(np.bincount(codes) > 1)
     if not shared.size:
         return out
-    basis = design[kept]
-    length = np.linalg.norm(basis, axis=0)
-    basis = basis / np.where(length > 0.0, length, 1.0)
-    left, singular, _ = np.linalg.svd(basis, full_matrices=False)
-    basis = left[:, singular > _ALONE * singular[0]]
-    reach = np.linalg.norm(basis, axis=1)
+    held_rows = design if kept.size == design.shape[0] else design[kept]
+    length = np.linalg.norm(held_rows, axis=0)
+    length = np.where(length > 0.0, length, 1.0)
+    # The map to orthonormal columns, from the triangular factor alone to save a copy.
+    _, singular, right = np.linalg.svd(np.linalg.qr(held_rows / length, mode="r"))
+    full = singular > _ALONE * singular[0]
+    whiten = right[full].T / singular[full] / length[:, None]
     order = np.argsort(codes, kind="stable")
     ends = np.cumsum(np.bincount(codes))
     for value in shared.tolist():
         rows = order[(ends[value - 1] if value else 0) : ends[value]]
-        own = basis[rows]
+        own = held_rows[rows] @ whiten
         held, vectors = np.linalg.eigh(own.T @ own)
         alone = vectors[:, held > 1.0 - _ALONE]
         if alone.shape[1]:
-            out[kept[rows]] = np.linalg.norm(own @ alone, axis=1) > _READS * reach[rows]
+            out[kept[rows]] = np.linalg.norm(own @ alone, axis=1) > (
+                _READS * np.linalg.norm(own, axis=1)
+            )
     return out
 
 

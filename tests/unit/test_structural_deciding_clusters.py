@@ -89,7 +89,9 @@ def _fit(frame: pd.DataFrame, **settings: Any) -> StructuralNestedMeanResult:
         "simultaneous": False,
         **settings,
     }
-    columns = {"id": "id", "weights": options.pop("weights", None)}
+    columns = {"weights": options.pop("weights", None)}
+    if options.pop("clustered", True):
+        columns["id"] = "id"
     regimens = options.pop("regimens", {"always": [1, 1], "never": [0, 0]})
     options.setdefault("reference", "never")
     with warnings.catch_warnings():
@@ -426,7 +428,8 @@ def _quadratic(
 
 
 def _count(stage: Any, solution: Any, gradient: np.ndarray, cluster: np.ndarray) -> float:
-    record = module._reference_design(stage, solution, cluster, {}, {}, {})
+    ones = [np.ones((cluster.size, 1)) for _ in stage.z]
+    record = module._reference_design(stage, solution, cluster, {}, {}, {}, ones)
     record.loadings["e"] = np.concatenate([gradient, np.zeros(record.own.shape[1])])
     return float(record.deciding_df({"e": 1.0}))
 
@@ -536,9 +539,14 @@ def test_clusters_of_one_row_keep_the_reference_of_the_unclustered_fit() -> None
     frame = _panel((1,) * 1_000, 8, shared=0.0)
     result = _fit(frame)
     (cell,) = [w.message for w in result.fit_warnings if "worth of information" in w.message]
-    assert "small-sample correction" in cell and "sized by the clusters" not in cell
-    assert result.repeats[0].reference_design is None
+    assert "small-sample correction" in cell and "sized by the rows that decide them" in cell
+    assert result.repeats[0].reference_design.cluster is None
     assert all(estimate.reference_df is None for estimate in result.values())
+    plain = _fit(frame, clustered=False)
+    assert {name: e.deciding_df for name, e in result.items()} == {
+        name: e.deciding_df for name, e in plain.items()
+    }
+    assert result[MODIFIER].deciding_df == pytest.approx(7.0, abs=1.5)
 
 
 def test_a_fit_of_few_clusters_takes_the_smaller_count() -> None:

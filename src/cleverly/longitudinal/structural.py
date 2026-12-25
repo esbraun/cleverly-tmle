@@ -875,7 +875,8 @@ def _solve(
 
     The curves are solved in the basis where each node's own design is orthonormal, and an entry
     whose terms cancel is set to 0 (:func:`~cleverly.inference.cluster.cleared_sum`), so a row
-    that a coefficient does not read has an exact 0 whatever the scales of the features and the order of the rows.
+    that a coefficient does not read has an exact 0 whatever the scales of the features and the
+    order of the rows.
     """
     leverage = _leverage(stage, weights, cluster)
     w = leverage.weights
@@ -1160,7 +1161,7 @@ def _reference_design(
     blips: Mapping[str, int],
     levels: Mapping[str, _Loading],
     contrasts: Mapping[str, tuple[str, str]],
-    features: Sequence[FloatArray],
+    features: Iterable[FloatArray],
     row_floor: float = 0.0,
 ) -> _ReferenceDesign:
     """The record of one split that shows intervals.
@@ -3428,7 +3429,7 @@ class StructuralNestedMean:
                 columns,
                 loadings,
                 pairs,
-                [_phi(data, node) for node in nodes],
+                (_phi(data, node) for node in nodes),
                 _row_floor(data, cross_fitted),
             )
             decided = {name: design.decided({name: 1.0}) for name in estimates}
