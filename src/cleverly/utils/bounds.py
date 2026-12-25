@@ -187,7 +187,11 @@ class OutcomeFloor:
         return replace(self, clip_start=False)
 
 
-def combined_floor(floors: Sequence[OutcomeFloor], sizes: Sequence[int]) -> OutcomeFloor:
+def combined_floor(
+    floors: Sequence[OutcomeFloor],
+    sizes: Sequence[int],
+    scored: Sequence[FloatArray] | None = None,
+) -> OutcomeFloor:
     """One floor for several sets of rows: the widest interval, the fewest events, any warning.
 
     Parameters
@@ -196,6 +200,9 @@ def combined_floor(floors: Sequence[OutcomeFloor], sizes: Sequence[int]) -> Outc
         The floor of each set.
     sizes : sequence of int
         The rows of each set, which weight the share moved.
+    scored : sequence of ndarray, optional
+        The scored initial predictions of each set, for one solve over all the sets.  The
+        share moved is then the one the common interval moves, not the mean over the sets.
 
     Returns
     -------
@@ -203,12 +210,19 @@ def combined_floor(floors: Sequence[OutcomeFloor], sizes: Sequence[int]) -> Outc
         The floor of one solve over all the sets, or the record of one solve per set.
     """
     known = [floor.events for floor in floors if np.isfinite(floor.events)]
+    lower = min(floor.lower for floor in floors)
+    upper = max(floor.upper for floor in floors)
+    shares = (
+        [floor.moved for floor in floors]
+        if scored is None
+        else [float(np.mean((q < lower) | (q > upper))) if q.size else 0.0 for q in scored]
+    )
     return replace(
         floors[0],
-        lower=min(floor.lower for floor in floors),
-        upper=max(floor.upper for floor in floors),
+        lower=lower,
+        upper=upper,
         events=min(known) if known else float("nan"),
-        moved=float(np.average([floor.moved for floor in floors], weights=sizes)),
+        moved=float(np.average(shares, weights=sizes)),
         few_events=any(floor.few_events for floor in floors),
     )
 

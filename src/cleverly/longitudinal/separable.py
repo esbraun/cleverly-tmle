@@ -1176,7 +1176,7 @@ def walk_separable(
     ``2M`` factor scores and the fixed :math:`\\Sigma = \\operatorname{diag}(P_n D_f^2)` of
     each factor's part of the initial influence curve.  A step is accepted only when the
     :math:`\\Sigma`-norm of the score does not rise; otherwise it is halved.  Only a state whose
-    loss is at or below that of the start can be reported
+    loss is within the limit set by the start can be reported
     (:func:`~cleverly.longitudinal.hazard.loss_limit`).
 
     Parameters
@@ -1404,13 +1404,15 @@ def _factor_floor(
     )
     floors: list[OutcomeFloor] = []
     sizes: list[int] = []
+    scored: list[FloatArray] = []
     for outcome, initial, risk, used in factors:
         groups = [risk * (observed == level)[:, None] for level in sorted(used)]
         floors.extend(
             resolve_hazard_floors(alpha, outcome[:, :, None], initial[:, :, None], groups, horizons)
         )
         sizes.extend(int(np.count_nonzero(risk[:, :t])) for t in horizons)
-    return combined_floor(floors, sizes)
+        scored.extend(initial[:, :t][risk[:, :t] > 0.0] for t in horizons)
+    return combined_floor(floors, sizes, scored)
 
 
 def target_separable(

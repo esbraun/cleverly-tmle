@@ -920,7 +920,7 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics. A fixed bound narrower than the one the fit's studies ran, and than `"auto"` at the fit's sample size, makes the fit experimental: a bound inside the range of the true propensity leaves a first-order remainder that the interval does not include, and the estimate is no longer doubly robust |
 | `nuisance_bound=` | the lower bound on the fitted outcome-missingness, treatment-missingness and intermediate mechanisms | it changes the finite-sample procedure. Every study ran 0.01. A higher floor on a fit with one of these mechanisms makes the fit experimental: a floor inside the range of the true probability leaves a first-order remainder that the interval does not include |
 | `q_bounds=` | the outcome scaling | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
-| `submodel_alpha=` | the interval that holds the starting predictions of a logistic update on the unit scale. `"auto"` resolves it from the outcomes. See [the outcome floor](#the-outcome-floor) | no at `"auto"`, whose clip of the start vanishes faster than the standard error. A fixed number leaves a bias where a mean lies below it. The linear update ignores this bound |
+| `submodel_alpha=` | the interval that holds the starting predictions of a logistic update on the unit scale. `"auto"` resolves it from the outcomes. See [the outcome floor](#the-outcome-floor) | no at `"auto"`, whose clip of the start shrinks faster than the standard error until it reaches $10^{-12}$ of the range. A fixed number leaves a bias where a mean lies below it. The linear update ignores this bound |
 | `screen_treatment=`, `min_retain=` | keeps the treatment-mechanism covariates that predict the outcome with the treatment held fixed. See [covariate screening](#covariate-screening) | no. It changes the treatment-mechanism estimator |
 | `stopping=` | the rule that decides the score equation is solved. `"relative"` is the shipped test | it changes when the targeting stops and how the result judges the residual. See [stopping rules](#stopping-rules-step-bound-and-best-iterate) |
 | `step_bound=`, `step_search=` | the longest step of one iteration, and whether a line search sets its length | it changes the path of the iteration. The score equation is the same |
@@ -964,7 +964,10 @@ probability enters.
 **Why this rate.** A clip at $f$ moves a group's plug-in mean by at most $f$. The first term of the
 minimum is the group mean over $\sqrt{E}$, about the standard error of a rare mean, and the second
 covers an outcome that the covariates nearly fix. Dividing by $\log E$ makes the clip small
-against the standard error as events accumulate. A smaller floor would let a learner that
+against the standard error as events accumulate. Two cases fall outside this argument. The rule reads rows
+and not clusters, so with `id=` it does not cover residuals that cancel within the clusters of an arm. And no
+floor is below $10^{-12}$, so a `q_bounds` more than about $10^{10}$ times a mean can still move that mean without a
+convergence warning. A smaller floor would let a learner that
 memorizes start at a logit that a few contrary rows drag back over a long way.
 
 **What is clipped.** `"auto"` clips the start of the first update and nothing after it. A later

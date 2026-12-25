@@ -7,9 +7,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LogisticRegression
 from sklearn.tree import DecisionTreeClassifier
 
-from cleverly.longitudinal import LTMLE, LongitudinalData, separable
+from cleverly.longitudinal import LTMLE, LongitudinalData, SurvivalCTMLE, separable
 from cleverly.longitudinal import hazard as hz
 from tests.discrete_law_point_survival import survival_law
 from tests.unit.test_outcome_floor_fits import KnownClass, half
@@ -85,6 +86,27 @@ class TestTheLikelihoodCheck:
     def test_without_it_a_draw_reports_a_risk_of_one(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(hz, "loss_limit", lambda initial: np.inf)
         assert max(risks(tree_fit(-5.0, 1000, 836))) > 0.9
+
+    @pytest.mark.parametrize("seed", [2, 12])
+    def test_it_lets_a_later_link_reach_a_root_just_above_its_start(self, seed: int) -> None:
+        """A collaborative link starts at a targeted fit, whose loss a nearby root can exceed."""
+        rng = np.random.default_rng(seed)
+        n = 400
+        w = rng.normal(size=(n, 3))
+        a = rng.binomial(1, expit(w[:, 0] + 0.6 * w[:, 1]))
+        hazard = 0.01 * np.exp(0.8 * w[:, 1] + 0.5 * w[:, 2] + 0.3 * a)
+        first = rng.random(n) < hazard
+        both = first | (rng.random(n) < hazard)
+        frame = pd.DataFrame(w, columns=["W1", "W2", "W3"]).assign(A=a, Y1=first * 1, Y2=both * 1)
+        result = SurvivalCTMLE(
+            {"a1": 1, "a0": 0},
+            reference="a0",
+            outcome_learner=LogisticRegression(),
+            horizons=[2],
+            random_state=0,
+            simultaneous=False,
+        ).fit(frame, outcome=["Y1", "Y2"], treatment="A", baseline=["W1", "W2", "W3"])
+        assert all(fit.hazard.converged for fit in result.fits.values())
 
 
 def test_a_risk_near_one_keeps_its_ceiling() -> None:

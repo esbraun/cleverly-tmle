@@ -344,6 +344,11 @@ def separated_rows(x: FloatArray, y: FloatArray, w: FloatArray) -> BoolArray:
     columns = columns[:, np.any(columns != 0.0, axis=0)]
     columns = columns / np.max(np.abs(columns), axis=0)
     columns = columns / np.max(np.abs(columns), axis=1, keepdims=True)
+    # Columns that nearly repeat each other leave no direction a visible move at coefficients of
+    # order one, so the search runs in an orthonormal basis of the same column space.
+    span, sizes, _ = np.linalg.svd(columns, full_matrices=False)
+    columns = span[:, sizes > max(columns.shape) * np.finfo(float).eps * sizes[0]]
+    columns = columns / np.max(np.abs(columns), axis=1, keepdims=True)
     inside = (outcome > 0.0) & (outcome < 1.0)
     # A row with an outcome inside the range holds every direction that moves it.
     basis = _null_space(columns[inside]) if np.any(inside) else np.eye(columns.shape[1])
