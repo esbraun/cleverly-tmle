@@ -726,69 +726,89 @@ def _newton_passes(
     """Newton's iteration of :func:`_newton` over a design's row blocks of the active columns.
 
     ``blocks()`` yields ``(rows, x)``, ``x`` the active columns of the design on ``rows``.  A
-    design passed as one block gives the sums of a dense fit bit for bit.
+    design passed as one block gives the sums of a dense fit bit for bit.  Each trial reads the
+    design once (:func:`_sweep`), and the accepted one's score and information give the next
+    step, so an iteration without a halving is one pass over the blocks.
     """
-    width = int(np.count_nonzero(active))
-    coef = np.zeros(width)
+    coef = np.zeros(int(np.count_nonzero(active)))
     converged = False
-    deviance = _deviance_blocks(blocks, coef, target, weights)
+    current = _sweep(blocks, coef, target, weights)
     for _ in range(_GLM_MAX_ITER):
-        score = np.zeros(width)
-        information = np.zeros((width, width))
-        for at, x in blocks():
-            mu = expit(x @ coef)
-            w = weights[at]
-            score += x.T @ (w * (target[at] - mu))
-            information += (x * (w * mu * (1.0 - mu))[:, None]).T @ x
         try:
-            move = np.linalg.solve(information, score)
+            move = np.linalg.solve(current.information, current.score)
         except np.linalg.LinAlgError:
-            move = np.linalg.lstsq(information, score, rcond=None)[0]
+            move = np.linalg.lstsq(current.information, current.score, rcond=None)[0]
         if not np.all(np.isfinite(move)):
             break
         # Halve a step whose deviance is not finite; a finite full step is taken as Newton
-        # takes it, so a well-posed fit follows the GLM iteration exactly.
+        # takes it, so a well-posed fit follows the GLM iteration exactly.  Nothing reads the
+        # score and information of a rejected trial.
         for _ in range(_GLM_HALVINGS):
-            trial = _deviance_blocks(blocks, coef + move, target, weights)
-            if np.isfinite(trial):
+            trial = _sweep(blocks, coef + move, target, weights)
+            if np.isfinite(trial.deviance):
                 break
             move = move / 2.0
         else:
             break
         coef = coef + move
-        deviance = trial
+        current = trial
         if np.max(np.abs(move)) <= _GLM_TOL * (1.0 + np.max(np.abs(coef))):
             converged = True
             break
-    if not np.isfinite(deviance):
+    if not np.isfinite(current.deviance) or current.separated:
         converged = False
-    for at, x in blocks():
-        eta = x @ coef
-        if np.any(np.abs(eta[weights[at] > 0]) > _SEPARATION_ETA):
-            converged = False
-            break
     return _Logistic(np.asarray(coef, dtype=float), np.asarray(active, dtype=bool), converged)
 
 
-def _deviance(x: FloatArray, coef: FloatArray, target: FloatArray, weights: FloatArray) -> float:
-    """The weighted binomial deviance at ``coef``, ``inf`` where any term is not finite."""
-    return _deviance_blocks(lambda: iter([(slice(None), x)]), coef, target, weights)
+class _Sweep(NamedTuple):
+    """What Newton's iteration reads at one coefficient vector, from one pass over the design."""
+
+    deviance: float
+    score: FloatArray
+    information: FloatArray
+    #: Whether a row of positive weight has a linear predictor past the separation limit.
+    separated: bool
 
 
-def _deviance_blocks(
+def _sweep(
     blocks: Callable[[], Iterator[tuple[slice, FloatArray]]],
     coef: FloatArray,
     target: FloatArray,
     weights: FloatArray,
-) -> float:
-    """The weighted binomial deviance at ``coef``, summed over blocks, ``inf`` if not finite."""
+) -> _Sweep:
+    """The deviance, score, information and separation check at ``coef``, summed over blocks."""
     total = 0.0
+    score = np.zeros(coef.size)
+    information = np.zeros((coef.size, coef.size))
+    separated = False
+    for at, x in blocks():
+        w, y = weights[at], target[at]
+        eta = x @ coef
+        total += _deviance_sum(eta, y, w)
+        mu = expit(eta)
+        score += x.T @ (w * (y - mu))
+        information += (x * (w * mu * (1.0 - mu))[:, None]).T @ x
+        separated = separated or bool(np.any(np.abs(eta[w > 0]) > _SEPARATION_ETA))
+    return _Sweep(_finite_deviance(total), score, information, separated)
+
+
+def _deviance_sum(eta: FloatArray, target: FloatArray, weights: FloatArray) -> float:
+    """Half the weighted binomial deviance at the linear predictor ``eta``."""
     with np.errstate(all="ignore"):
-        for at, x in blocks():
-            eta = x @ coef
-            total += np.sum(weights[at] * (np.logaddexp(0.0, eta) - target[at] * eta))
-        value = float(2.0 * total)
+        return float(np.sum(weights * (np.logaddexp(0.0, eta) - target * eta)))
+
+
+def _finite_deviance(total: float) -> float:
+    """Twice ``total``, ``inf`` where that is not finite."""
+    value = 2.0 * total
     return value if np.isfinite(value) else np.inf
+
+
+def _deviance(x: FloatArray, coef: FloatArray, target: FloatArray, weights: FloatArray) -> float:
+    """The weighted binomial deviance at ``coef``, ``inf`` where any term is not finite."""
+    with np.errstate(all="ignore"):
+        eta = x @ coef
+    return _finite_deviance(_deviance_sum(eta, target, weights))
 
 
 def _finite_argmin(values: Sequence[float] | FloatArray) -> int:
