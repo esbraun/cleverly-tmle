@@ -697,9 +697,8 @@ def _scarce_share(
     assert nuisance.regimes is not None
     assigned = np.asarray(nuisance.regimes.values, dtype=float)[scope][:, :, regime]
     masses = np.asarray(weights, dtype=float)[scope] @ assigned
-    scarce = masses.sum() - masses.max()
-    # An exact zero, whatever the rounding of the masses.
-    return float(scarce / masses.sum()) if np.count_nonzero(assigned.any(axis=0)) > 1 else 0.0
+    # The sum of the other arms, so that a rule with one arm reads an exact zero.
+    return float(np.delete(masses, np.argmax(masses)).sum() / masses.sum())
 
 
 def _own_regime(
@@ -5558,7 +5557,7 @@ class TMLE:
                 # A learned rule that gives nearly every row one treatment: its variance is not
                 # short, but the sample that learned such a rule can misstate its value
                 # (docs/technical-reference/inference.md, "Arm leverage correction").
-                if classification is not None and shares and min(shares) <= ONE_SIDED_SHARE:
+                if classification is not None and shares and min(shares) <= ONE_SIDED_SHARE + 1e-12:
                     text = RULE_SELECTION if max(shares) > 0.0 else RULE_ONE_TREATMENT
                     for name in learned:
                         support = with_rule_condition(out[name].support, text)

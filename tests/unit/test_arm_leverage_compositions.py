@@ -778,6 +778,12 @@ def test_the_scarce_share_reads_what_the_rule_gives() -> None:
     assert share(nuisance, 0, w, np.arange(8) < 4) == pytest.approx(0.5)
     assert share(nuisance, 0, np.where(assigned == 1, 3.0, 1.0), everyone) == pytest.approx(0.5)
     assert share(nuisance, 0, np.full(8, 0.1), assigned == 0) == 0.0
+    # One row in twenty is 5% at every weight, whatever the rounding of the sums.
+    one = SimpleNamespace(regimes=SimpleNamespace(values=np.eye(2)[[1] + [0] * 19][:, :, None]))
+    for weight in (0.1, 0.3, 1.0, 1 / 3):
+        read = share(one, 0, np.full(20, weight), np.ones(20, dtype=bool))
+        assert read <= TMLE_MODULE.ONE_SIDED_SHARE + 1e-12
+        assert read == pytest.approx(0.05, abs=1e-12)
 
 
 def _level_frame(n: int = 800) -> pd.DataFrame:

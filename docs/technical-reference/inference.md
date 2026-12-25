@@ -661,8 +661,8 @@ sparse arm, which a count of weights does not see.
 A learned rule that gives nearly every row the same treatment raises another concern. In S5 the
 samples that learned such a rule tended to overstate its value, although the standard error was not
 short in the simulations. On a cross-fitted fit the value of such a rule keeps its label and carries
-a condition, which `summary()` prints: the warning `one_sided_rule` when at most 5% of the rows get
-another treatment than the most common one in at least one sample split, and the note
+a condition, which `summary()` prints: the warning `one_sided_rule` when at most 5% of the rows, by
+weight, get another treatment than the most common one in at least one sample split, and the note
 `one_treatment_rule` when none does. The bounds and the robustness value of omitted confounding read
 that estimate, so they repeat it (`SensitivityBounds.rule_conditions`). The rule's contrasts and
 in-sample fits carry no condition. The linked section gives the measured coverage.

@@ -445,10 +445,10 @@ CLUSTER_POPULATION: Final = (
     "however many rows each cluster has."
 )
 RULE_SELECTION: Final = (
-    "In at least one sample split, the rule learned from this sample gives at most 5% of the rows "
-    "another treatment than its most common one. If the sample led to such a rule by overrating "
-    "that treatment, the value can be too high: in one simulation of a learned rule's value, 95% "
-    "intervals covered about 87% on such samples."
+    "In at least one sample split, the rule learned from this sample gives at most 5% of the rows, "
+    "by weight, another treatment than its most common one. If the sample led to such a rule by "
+    "overrating that treatment, the value can be too high: in one simulation of a learned rule's "
+    "value, 95% intervals covered about 87% on such samples."
 )
 RULE_ONE_TREATMENT: Final = (
     "The rule learned from this sample gives every row the same treatment. This is expected when "

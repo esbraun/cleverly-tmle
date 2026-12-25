@@ -268,13 +268,17 @@ def test_a_one_sided_rule_carries_the_caution() -> None:
             result.sensitivity.omitted_confounding(name, cf_y=0.03, cf_d=0.03).summary(),
             result.sensitivity.robustness_value(name).summary(),
         ):
-            printed = {"one_sided_rule", "one_treatment_rule"} & set(summary.note_codes)
-            assert printed == ({code} if code else set())
+            rule_codes = [
+                c for c in summary.note_codes if c in ("one_sided_rule", "one_treatment_rule")
+            ]
+            assert rule_codes == ([code] if code else [])
         # The other reports of the same fit repeat the value, so they carry it as well.
         copies = [result.cv_targeting.summary(), result.repeats[0].estimates[name].summary()]
         for copy in copies:
-            printed = {"one_sided_rule", "one_treatment_rule"} & set(copy.note_codes)
-            assert printed == ({code} if code else set())
+            rule_codes = [
+                c for c in copy.note_codes if c in ("one_sided_rule", "one_treatment_rule")
+            ]
+            assert rule_codes == ([code] if code else [])
 
 
 def test_a_rate_sentence_survives_a_combination_with_a_one_sided_rule() -> None:

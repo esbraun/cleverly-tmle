@@ -399,8 +399,8 @@ one 0.996.
 
 The summary reads the share of rows that the rule gives another treatment than its most common one. Where
 that share is above 0 and at most 5%, it prints the warning `one_sided_rule`: the value covers 0.867
-(99% interval 0.829 to 0.899) on 647 such S5 draws of the two studies at $z = 1$, and all but one of
-the 86 misses are too high. The
+(99% interval 0.829 to 0.899) on 654 such S5 draws of the two studies at $z = 1$, and all but one of
+the 87 misses are too high. The
 5% is provisional. Between 5% and 10% this study's value covers 0.930 on 171 draws, without a warning.
 In stratum 2 of S4, 38 draws with a small arm count cover 0.895, and their values are too low by 0.8
 standard errors on average, so the direction is a finding of S5 alone.
