@@ -282,10 +282,10 @@ class TestTheStoredRules:
         original = tmle_module.learned_rule_treat
 
         def corrupting(*args: Any, **kwargs: Any) -> Any:
-            treat, margin, rules = original(*args, **kwargs)
+            treat, margin, rules, spread = original(*args, **kwargs)
             rules = np.array(rules)
             rules[:, :] = ~rules
-            return treat, margin, rules
+            return treat, margin, rules, spread
 
         monkeypatch.setattr(tmle_module, "learned_rule_treat", corrupting)
         with pytest.raises(RuntimeError, match="defect in cleverly"):
