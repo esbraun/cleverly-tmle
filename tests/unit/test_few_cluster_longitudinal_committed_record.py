@@ -185,15 +185,21 @@ def test_the_working_model_entries_are_the_recorded_floors() -> None:
 
 def test_the_working_model_bounds_are_the_pilots() -> None:
     """A working model's plans read S-l3's own pilot bounds. The study left the adverse rule out,
-    so a rule's bound reads the measured rule alone."""
+    so a rule's bound reads the measured rule alone. The stricter of it and the plan means' bound ships."""
     here = msm.STUDY.artifacts
     follow = pd.read_csv(here / pilot.FOLLOW)
     without = {(family, design.name): True for family in designs.FAMILIES for design in law.DESIGNS}
     declared = pilot.follow_bounds(follow, without)
-    assert dict(status.MEASURED_MODEL_PLANS) == {
-        (family, law.DESIGNS_BY_NAME[name].package, regimen): bound
-        for (family, name, regimen), bound in declared.items()
-    }
+    expected = {}
+    for (family, name, regimen), bound in declared.items():
+        key = (family, law.DESIGNS_BY_NAME[name].package)
+        if regimen == "policy":
+            mean = status.MEASURED_SHIFT_BOUNDS[(*key, "policy_mean")]
+            expected[(*key, regimen)] = min(bound, mean)
+        else:
+            mean = status.MEASURED_FOLLOW_SHARES[(*key, f"{regimen}_mean")]
+            expected[(*key, regimen)] = max(bound, mean)
+    assert dict(status.MEASURED_MODEL_PLANS) == expected
     assert msm.EXCLUDED == ("adverse",)
 
 

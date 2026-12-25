@@ -38,6 +38,9 @@ RegimenClass = Literal["always", "never", "static", "rule", "stochastic", "polic
 OUTSIDE: Final[str] = "outside the measured magnitudes"
 NO_STUDY: Final[str] = "no floor study"
 DESIGNS: Final[str] = "outside the measured designs"
+TWO_NON_STATIC: Final[str] = "two non-static regimens"
+#: The relative size below which a variance share or a projection weight is rounding error.
+_FLAT: Final[float] = 1e-9
 
 #: The largest assigned probability a stochastic kind admits, past rounding.
 _PROBABILITY_CAP: Final[float] = cast(float, KIND_RANGES["stochastic_probability"]) + 1e-9
@@ -174,15 +177,18 @@ class FloorScope:
 
     def read_model(
         self, kind: str, model: Any, fits: Sequence[Any], data: Any
-    ) -> tuple[str | None, str | None]:
-        """The kind and reason of a working model's coefficients on this fit.
+    ) -> list[tuple[str | None, str | None]]:
+        """The kind and reason of each coefficient of a working model on this fit.
 
         Every coefficient pools every plan of the model, so the kind keeps its name only when the
         study covers each of them: a static plan, a known rule or density followed at least as often
         as the measured one, or a ``Shift`` on the measured route within the measured size
         (:data:`~cleverly._inference_status.MEASURED_MODEL_PLANS`). Each plan is read as the fit ran
-        it (:func:`regimen_kind`). The study gave every plan and row the same projection weight, so
-        a model with unequal ones is outside the measured magnitudes.
+        it (:func:`regimen_kind`). The study gave every plan and row the same projection weight, and
+        its covariates vary within clusters, so a model with unequal weights or a term that varies
+        only between clusters (:func:`_between_cluster_term`) is outside the measured magnitudes.
+        A coefficient that reads two rules or densities and no static plan is their contrast, which
+        has no kind of its own (:func:`contrast_kind`), so it has none here.
 
         Parameters
         ----------
@@ -197,27 +203,36 @@ class FloorScope:
 
         Returns
         -------
-        tuple of (str or None, str or None)
-            The kind and no reason, or no kind and its reason.
+        list of tuple of (str or None, str or None)
+            For each term in order, the kind and no reason, or no kind and its reason.
         """
+        terms = len(model.terms)
         measured, reason = self.read(kind, None, data)
         if measured is None or self.design is None:
-            return measured, reason
+            return [(measured, reason)] * terms
+        outside: list[tuple[str | None, str | None]] = [(None, OUTSIDE)] * terms
         weights = np.asarray(model.weights, dtype=float)
         if not np.allclose(weights, weights.flat[0], rtol=1e-12, atol=0.0):
-            return None, OUTSIDE
+            return outside
+        if _between_cluster_term(model.design, data):
+            return outside
+        static: set[str] = set()
+        moving: set[str] = set()
         # A curve's plan has one cell per horizon, and every cell holds the same plan.
         for fit in {fit.regimen.label: fit for fit in fits}.values():
             klass, why, follow = regimen_kind(fit.regimen, self.design, data, fit)
             if klass is None:
-                return None, why
+                return [(None, why)] * terms
             if klass in _STATIC:
+                static.add(fit.regimen.label)
                 continue
+            if klass != "policy":
+                moving.add(fit.regimen.label)
             bound = _inference_status.MEASURED_MODEL_PLANS.get(
                 (cast(str, self.family), self.design, klass)
             )
             if bound is None:
-                return None, OUTSIDE
+                return outside
             if klass == "policy":
                 inside = (
                     self.policy_route == KIND_RANGES["policy_route"]
@@ -226,8 +241,87 @@ class FloorScope:
             else:
                 inside = follow is not None and follow >= bound
             if not inside:
-                return None, OUTSIDE
-        return kind, None
+                return outside
+        if len(moving) < 2:
+            return [(kind, None)] * terms
+        reads = _plans_read(model)
+        return [
+            (None, TWO_NON_STATIC)
+            if not plans & static and len(plans & moving) > 1
+            else (kind, None)
+            for plans in reads
+        ]
+
+
+def _between_cluster_term(design: Any, data: Any) -> bool:
+    """Whether some combination of a working model's terms varies only between clusters.
+
+    Such a term, like a site's size, has one value per cluster, so its coefficient is learned
+    from as many points as there are clusters. The floor study's covariates vary within clusters.
+
+    Parameters
+    ----------
+    design : ndarray
+        ``(n, cells, terms)``, the evaluated working model.
+    data : LongitudinalData
+        The fit's prepared panel.
+
+    Returns
+    -------
+    bool
+        ``True`` when, in some cell, the terms span fewer directions within clusters than over
+        the rows.
+    """
+    if data.cluster is None:
+        return False
+    rows = np.asarray(data.weights, dtype=float) > 0
+    cluster = np.unique(np.asarray(data.cluster)[rows], return_inverse=True)[1]
+    size = np.bincount(cluster).astype(float)
+    for cell in range(design.shape[1]):
+        values = np.asarray(design[rows, cell, :], dtype=float)
+        centred = values - values.mean(axis=0)
+        spread = np.sqrt(np.mean(centred**2, axis=0))
+        varies = spread > _FLAT * np.maximum(1.0, np.abs(values).max(axis=0))
+        if not varies.any():
+            continue
+        centred = centred[:, varies] / spread[varies]
+        # The share of each direction's variance that lies within clusters.
+        total = centred.T @ centred
+        sums = np.stack([np.bincount(cluster, weights=column) for column in centred.T], axis=1)
+        within = total - (sums / size[:, None]).T @ sums
+        roots, axes = np.linalg.eigh(total)
+        kept = roots > _FLAT * roots[-1]
+        white = axes[:, kept] / np.sqrt(roots[kept])
+        if np.linalg.eigvalsh(white.T @ within @ white)[0] < _FLAT:
+            return True
+    return False
+
+
+def _plans_read(model: Any) -> list[set[str]]:
+    """The plans each coefficient of an equally weighted working model reads.
+
+    A least-squares coefficient is a sum over cells and rows of the plan's mean times
+    :math:`(X^\\top X)^{-1} x_{c,i}`. A plan whose every such weight is zero does not move it.
+
+    Parameters
+    ----------
+    model : RegimenMSM
+        The evaluated working model.
+
+    Returns
+    -------
+    list of set of str
+        For each term in order, the labels of the plans it reads.
+    """
+    design = np.asarray(model.design, dtype=float)
+    gram = np.einsum("icp,icq->pq", design, design)
+    loads = np.abs(design @ np.linalg.pinv(gram)).max(axis=0)
+    largest = loads.max(axis=0)
+    out: list[set[str]] = [set() for _ in range(design.shape[2])]
+    for cell, load in zip(model.cells, loads, strict=True):
+        for term in np.flatnonzero(load > _FLAT * largest):
+            out[term].add(cell.label)
+    return out
 
 
 def measured_cumulative_bounds(data: Any, g_bounds: tuple[float, float]) -> bool:
@@ -236,7 +330,8 @@ def measured_cumulative_bounds(data: Any, g_bounds: tuple[float, float]) -> bool
     The studies estimated every mechanism under ``g_bounds="auto"``. A smaller fixed bound admits
     weights they never met, and on an estimated mechanism one cluster with a fitted probability
     near zero can then carry the whole standard error. A larger bound clips more rows, which
-    :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS` reads. They also ran the true
+    :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS` reads for a mean or a
+    contrast, and which takes a working-model coefficient off its entry. They also ran the true
     mechanism without truncation, so a fit whose every node factor is declared known is covered
     at any bound.
 
@@ -525,7 +620,7 @@ def contrast_kind(
     if one == "policy" and two == "policy":
         if _natural(second) or _natural(first):
             return "policy_contrast", None, None
-        return None, "two non-static regimens", None
+        return None, TWO_NON_STATIC, None
     if one in _STATIC or two in _STATIC:
         other, follow = (two, two_follow) if one in _STATIC else (one, one_follow)
         if other == "rule":
@@ -533,4 +628,4 @@ def contrast_kind(
         if other == "stochastic":
             return "stochastic_contrast", None, follow
         return None, NO_STUDY, None
-    return None, "two non-static regimens", None
+    return None, TWO_NON_STATIC, None

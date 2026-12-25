@@ -63,6 +63,7 @@ from tests.studies import few_cluster_floor
 from tests.studies import few_cluster_floor_ltmle as xl
 from tests.studies import few_cluster_floor_tmle as source
 from tests.studies import few_cluster_longitudinal_designs as designs
+from tests.studies import few_cluster_longitudinal_msm as working_models
 from tests.studies.clustered_crossfit_ltmle import ID, NODES
 from tests.studies.evidence.properties import within_cluster_df
 
@@ -1183,17 +1184,29 @@ class TestTheWorkingModelScope:
             weights_kind=None if weights is None else "known",
         )
 
-    def fit(self, name: str, plans: dict[str, Any], msm: Any, **overrides: Any) -> Any:
+    def fit(
+        self,
+        name: str,
+        plans: dict[str, Any],
+        msm: Any,
+        *,
+        family: str | None = None,
+        frame: pd.DataFrame | None = None,
+        **overrides: Any,
+    ) -> Any:
         design = law.DESIGNS_BY_NAME[name]
         nodes: dict[str, Any] = law.columns(design)
         outcome = nodes.pop("outcome")
         if design.continuous:
             nodes["continuous_treatment"] = list(nodes["treatment"])
         estimator = designs.subject(
-            design, 14, self.FAMILY, "estimated", reference=None, msm=msm, **overrides
+            design, 14, family or self.FAMILY, "estimated", reference=None, msm=msm, **overrides
         )
         estimator.regimens = plans
-        frame = law.draw(design, 14, "equal40", 3)
+        if frame is None:
+            frame = law.draw(design, 14, "equal40", 3)
+        else:
+            nodes["baseline"] = [*nodes["baseline"], "V"]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             return estimator.fit(frame, outcome=outcome, id=law.ID, **nodes)
@@ -1286,6 +1299,97 @@ class TestTheWorkingModelScope:
         assert self.reads(self.fit(name, plans(1.5), model)) == outside
         assert self.reads(self.fit(name, plans(0.2), model, ratio="density")) == outside
 
+    @pytest.mark.parametrize(("bound", "measured"), [("auto", True), (0.02, True), (0.2, False)])
+    def test_a_bound_that_clips_reads_no_entry(
+        self, monkeypatch: pytest.MonkeyPatch, bound: Any, measured: bool
+    ) -> None:
+        """A coefficient has no truncation status, so the truncation that withholds the plan
+        means' intervals takes it off its entry."""
+        name = "k3_l2_censored_end"
+        self.ship(monkeypatch, name)
+        plans = {"never": 0, "always": 1}
+        bounds = bound if bound == "auto" else (bound, 1.0)
+        result = self.fit(name, plans, self.saturated(tuple(plans)), g_bounds=bounds)
+        want = (self.ENTRY, None) if measured else (FEW_CLUSTER_THRESHOLD, self.OUTSIDE)
+        assert self.reads(result) == want
+        means = self.fit_means(name, plans, g_bounds=bounds)
+        clipped = "truncated_cumulative_plugin"
+        assert (means["ey_regimen[always]"].inference == clipped) == (not measured)
+
+    @pytest.mark.parametrize("form", ["row", "cluster", "combined"])
+    def test_a_term_between_clusters_reads_no_entry(
+        self, monkeypatch: pytest.MonkeyPatch, form: str
+    ) -> None:
+        """A covariate with one value per cluster is learned from the clusters alone, also where
+        only a difference of two terms has one value per cluster."""
+        from cleverly.msm import MSM
+
+        name = "k2_l2_none_end"
+        self.ship(monkeypatch, name)
+        frame = law.draw(law.DESIGNS_BY_NAME[name], 14, "equal40", 3)
+        generator = np.random.default_rng(5)
+        if form == "row":
+            frame["V"] = generator.standard_normal(len(frame))
+        else:
+            codes = frame[law.ID].astype("category").cat.codes
+            frame["V"] = generator.standard_normal(14)[codes]
+            if form == "combined":
+                frame["V"] += frame["W1"]
+
+        def design(label: Any, horizon: int, w: pd.DataFrame) -> np.ndarray:
+            treated = float(str(label) == "always")
+            v, w1 = w["V"].to_numpy(float), w["W1"].to_numpy(float)
+            return np.column_stack([np.ones(len(w)), np.full(len(w), treated), v, treated * v, w1])
+
+        model = MSM(design=design, terms=("1", "s", "V", "sV", "W1"), design_kind="known")
+        result = self.fit(name, {"never": 0, "always": 1}, model, frame=frame)
+        want = (self.ENTRY, None) if form == "row" else (FEW_CLUSTER_THRESHOLD, self.OUTSIDE)
+        assert self.reads(result) == want
+
+    def test_a_contrast_of_two_moving_plans_has_no_entry(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With the rule as the baseline plan, the density's coefficient is their contrast, which
+        reads 40 as a contrast. The other coefficients keep the entry."""
+        name = "k2_l2_none_end"
+        self.ship(monkeypatch, name, rule=0.0, stochastic=0.0)
+        density = TestAFitReadsItsOwnScope.density(0.6)
+        moving = DynamicRegimen("q", (density, density))
+        rule = self.cut(0.0)
+        first = self.fit(
+            name,
+            {"rule": rule, "never": 0, "q": moving},
+            self.saturated(("rule", "never", "q")),
+        )
+        name_of = "msm_regimen[{}]".format
+        assert first.estimand_floors[name_of("q")] == FEW_CLUSTER_THRESHOLD
+        assert first.estimand_floor_reasons == {name_of("q"): "two non-static regimens"}
+        assert {first.estimand_floors[name_of(t)] for t in ("1", "never")} == {self.ENTRY}
+        static = self.fit(
+            name,
+            {"never": 0, "rule": rule, "q": moving},
+            self.saturated(("never", "rule", "q")),
+        )
+        assert self.reads(static) == (self.ENTRY, None)
+
+    @pytest.mark.parametrize("family", ["ltmle_in_sample", "ltmle_cross_fitted"])
+    def test_a_curve_reads_its_entry_on_both_families(self, family: str) -> None:
+        """The study's own model on a competing-risks curve, with the shipped tables."""
+        name, link = "k2_l2_none_competing", "log"
+        design = law.DESIGNS_BY_NAME[name]
+        nodes: dict[str, Any] = law.columns(design)
+        outcome = nodes.pop("outcome")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = working_models.subject(design, 39, f"{family}_estimated_{link}").fit(
+                law.draw(design, 39, "equal40", 4), outcome=outcome, id=law.ID, **nodes
+            )
+        entry = _inference_status.LONGITUDINAL_ESTIMAND_FLOORS[
+            (family, design.package, f"msm_{link}")
+        ]
+        assert entry < FEW_CLUSTER_THRESHOLD
+        assert self.reads(result) == (entry, None)
+
     def test_another_term_count_reads_forty(self, monkeypatch: pytest.MonkeyPatch) -> None:
         name = "k2_l2_none_end"
         self.ship(monkeypatch, name)
@@ -1319,11 +1423,11 @@ class TestTheWorkingModelScope:
             if not kind.startswith("msm_"):
                 assert entries[(family, design, "msm_identity")] >= entry, (family, design, kind)
 
-    def fit_means(self, name: str, plans: dict[str, Any]) -> Any:
+    def fit_means(self, name: str, plans: dict[str, Any], **overrides: Any) -> Any:
         design = law.DESIGNS_BY_NAME[name]
         nodes: dict[str, Any] = law.columns(design)
         outcome = nodes.pop("outcome")
-        estimator = designs.subject(design, 14, self.FAMILY, "estimated")
+        estimator = designs.subject(design, 14, self.FAMILY, "estimated", **overrides)
         estimator.regimens = plans
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

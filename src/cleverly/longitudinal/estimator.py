@@ -6908,9 +6908,11 @@ def _msm_estimates(
     scope : FloorScope, default FloorScope()
         The fit's floor scope, as in :func:`_estimates`. A coefficient reads
         ``msm_<link>`` when the working model has the measured term count on the design
-        (:data:`~cleverly._inference_status.KIND_RANGES`) and the floor study covers its plans
-        and weights (:meth:`~cleverly.longitudinal._estimand_kinds.FloorScope.read_model`), and
-        no kind otherwise.
+        (:data:`~cleverly._inference_status.KIND_RANGES`) and the floor study covers its plans,
+        terms and weights
+        (:meth:`~cleverly.longitudinal._estimand_kinds.FloorScope.read_model`), and no kind
+        otherwise. A coefficient takes no truncation status, so one that meets a trigger of
+        :func:`_truncation_status` under any bound reads no kind either.
 
     Returns
     -------
@@ -6929,23 +6931,34 @@ def _msm_estimates(
         measured_terms = KIND_RANGES[
             "end_msm_terms" if design is None or design.outcome == "end" else "curve_msm_terms"
         ]
-        kind: str | None = None
-        reason: str | None = "outside the measured magnitudes"
+        outside: tuple[str | None, str | None] = (None, "outside the measured magnitudes")
+        kinds = [outside] * terms
         if terms == measured_terms:
-            kind, reason = scope.read_model(
-                f"msm_{msm_fit.model.link}", msm_fit.model, msm_fit.fits, data
-            )
-        floor, below, why = estimand_interval_floor(
-            family, kind, longitudinal=True, design=design, reason=reason
-        )
-        inference = unmeasured_estimand_status(
-            fit_status,
-            _effective(data),
-            longitudinal=True,
-            floor=floor,
-            below=below,
-        )
+            kinds = scope.read_model(f"msm_{msm_fit.model.link}", msm_fit.model, msm_fit.fits, data)
+        flags = [_cumulative_truncation(fit) for fit in msm_fit.fits]
         for column, term in enumerate(msm_fit.model.terms):
+            curve = msm_fit.influence_curves[:, column]
+            # A coefficient carries no truncation status, so a truncation that would withhold a
+            # mean's interval takes it outside what the floor study covers.
+            truncated = _truncation_status(
+                "influence_curve",
+                curve,
+                flags,
+                truncation="auto",
+                name=term,
+                cluster=data.cluster,
+            )
+            kind, reason = kinds[column] if truncated == "influence_curve" else outside
+            floor, below, why = estimand_interval_floor(
+                family, kind, longitudinal=True, design=design, reason=reason
+            )
+            inference = unmeasured_estimand_status(
+                fit_status,
+                _effective(data),
+                longitudinal=True,
+                floor=floor,
+                below=below,
+            )
             # Composed forward, as every other name here is: a term may contain a
             # bracket, and a cause may contain the separator.
             inside = term if msm_fit.cause is None else f"{term}{CAUSE_INFIX}{msm_fit.cause}"
@@ -6957,7 +6970,7 @@ def _msm_estimates(
             estimates[name] = make_estimate(
                 name,
                 float(msm_fit.beta[column]),
-                msm_fit.influence_curves[:, column],
+                curve,
                 n=data.n,
                 cluster=data.cluster,
                 scale="level",

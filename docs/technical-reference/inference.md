@@ -1855,8 +1855,9 @@ In a fit with one split (`repeats=1`), the same reason covers an unmeasured trun
 truncation. A fixed lower bound under the one `"auto"` resolves to therefore reads 40, unless
 `treatment_probabilities=` and `censoring_probabilities=` declare every factor. A learner that returns
 the true probabilities is not a declaration, and neither is `mechanism_law="sample"` beside weights,
-where the fit estimates the tilt. A larger fixed bound keeps the entries, because the
-truncation status already withholds an interval whose bound clips more than 5% of a node's rows. A
+where the fit estimates the tilt. A larger fixed bound keeps the entries of a mean or a contrast,
+because the truncation status already withholds an interval whose bound clips more than 5% of a
+node's rows. A
 truncation curve reads the status at each bound it replays, and a refit at the bound it kept.
 
 The entries are measured on the default interval from the influence curve. A fit with
@@ -1870,12 +1871,20 @@ its bound in `MEASURED_MODEL_PLANS`, with the same limit on the probabilities as
 needs the classifier ratio route and a size within its bound. Any other model reads 40 with the reason
 `"outside the measured magnitudes"`, or with the reason of its unmeasured plan.
 
+Three more conditions keep a coefficient off its entry:
+
+- A combination of the terms varies only between clusters, such as a site-level covariate. Its
+  coefficient is learned from one point per cluster, and its interval covers too little.
+- The truncation of a plan would give that plan's mean the status `"truncated_cumulative_plugin"`. A
+  coefficient takes no truncation status of its own.
+- The coefficient reads two rules or stochastic plans and no static plan. It is then their contrast, which
+  reads 40 with the reason `"two non-static regimens"`.
+
 On the survival and competing-risks designs, most of these floors say where the fit starts to run
 reliably. `LTMLE` refuses a working-model fit when all followers at risk of one plan have the same
 outcome at a horizon, and the study counts a refused fit as a miss. The
 [study page](method-evidence/few-cluster-longitudinal-msm.md#floors-set-by-refused-fits) names the
-floors that rest on refusals alone. A coefficient takes no truncation status, so its label does not
-show that the fit was heavily truncated.
+floors that rest on refusals alone.
 
 ### How the status is read
 

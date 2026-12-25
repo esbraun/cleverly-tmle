@@ -633,19 +633,26 @@ MEASURED_FOLLOW_SHARES: Final[Mapping[tuple[object, ...], float]] = MappingProxy
 #: The magnitude bounds of the plans inside an ``LTMLE`` working model, by family, design and the
 #: plan's class: the smallest follow share of a rule or a stochastic plan, and the largest
 #: :math:`\max_k |\delta_k| / \mathrm{sd}(A_k)` of a shift. ``few-cluster-longitudinal-msm``'s pilot
-#: declared them as the two tables above were. A model that holds a plan outside its bound, or of a
-#: class without one, reads no entry.
+#: declared them as the two tables above were, and the stricter of its bound and the one of the
+#: plan means holds, so a plan outside the measured range of a mean is outside it here too. A model
+#: that holds a plan outside its bound, or of a class without one, reads no entry.
 MEASURED_MODEL_PLANS: Final[Mapping[tuple[str, PanelDesign, str], float]] = MappingProxyType(
     {
-        (family, PanelDesign(*design), regimen): bound
+        (family, PanelDesign(*design), regimen): max(bound, mean)
         for family, design, _ in _longitudinal_floors.MODEL_FLOORS
         if design in _longitudinal_floors.MODEL_FOLLOW_BOUNDS
-        for regimen, bound in zip(
-            ("rule", "stochastic"), _longitudinal_floors.MODEL_FOLLOW_BOUNDS[design], strict=True
+        for regimen, bound, mean in zip(
+            ("rule", "stochastic"),
+            _longitudinal_floors.MODEL_FOLLOW_BOUNDS[design],
+            _longitudinal_floors.FOLLOW_BOUNDS[design],
+            strict=True,
         )
     }
     | {
-        (family, PanelDesign(*design), "policy"): _longitudinal_floors.MODEL_SHIFT_BOUNDS[design]
+        (family, PanelDesign(*design), "policy"): min(
+            _longitudinal_floors.MODEL_SHIFT_BOUNDS[design],
+            _longitudinal_floors.SHIFT_BOUNDS[design],
+        )
         for family, design, _ in _longitudinal_floors.MODEL_FLOORS
         if design in _longitudinal_floors.MODEL_SHIFT_BOUNDS
     }
@@ -1736,13 +1743,13 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "measured range, whose panel lies outside the measured designs, or that was "
                 "derived after the fit. A registered study may have measured such an estimate "
                 "at one cluster count, which sets no floor. The estimate records its reason, "
-                "one of UNMEASURED_REASONS, in estimand_floor_reasons. X54 in docs/roadmap.md "
+                "one of UNMEASURED_REASONS, in estimand_floor_reasons. F28 in docs/roadmap.md "
                 "records the studies that set the floors."
             ),
             assessment_note=(
                 "the reported interval is experimental: no registered study sets an interval "
                 f"floor for this estimate of the fit below {FEW_CLUSTER_THRESHOLD} clusters, and "
-                "the estimate records why; X54 in the roadmap records the studies that set the "
+                "the estimate records why; F28 in the roadmap records the studies that set the "
                 "floors"
             ),
             bootstrap_note=(
@@ -1758,7 +1765,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "for J clusters: the df column of the summary, or in a frame the smaller of "
                 "reference_df and leverage_df. No registered study sets an interval floor for "
                 f"this estimate below {FEW_CLUSTER_THRESHOLD} clusters, and a study at one "
-                "cluster count does not set one; the estimate's floor reason says why. X54 in "
+                "cluster count does not set one; the estimate's floor reason says why. F28 in "
                 "docs/roadmap.md records the studies that set the floors."
             ),
         ),
@@ -1787,7 +1794,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             assessment_note=(
                 "the reported interval is experimental: no registered study supports this "
                 "estimate of the fit below its own floor (POINT_ESTIMAND_FLOORS or "
-                "LONGITUDINAL_ESTIMAND_FLOORS); X54 in the roadmap records the floors"
+                "LONGITUDINAL_ESTIMAND_FLOORS); F28 in the roadmap records the floors"
             ),
             bootstrap_note=(
                 "a diagnostic; no result validates the bootstrap coverage of this estimate at so "
@@ -1802,7 +1809,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "for J clusters: the df column of the summary, or in a frame the smaller of "
                 "reference_df and leverage_df. No registered study supports this estimate's "
                 "interval below its own floor (POINT_ESTIMAND_FLOORS or "
-                "LONGITUDINAL_ESTIMAND_FLOORS), and the estimate reads fewer clusters. X54 in "
+                "LONGITUDINAL_ESTIMAND_FLOORS), and the estimate reads fewer clusters. F28 in "
                 "docs/roadmap.md records the floors."
             ),
         ),
