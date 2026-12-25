@@ -9,6 +9,14 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the [bound
+ratio](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). It
+withholds the t = 3 interval of `law_s` in 0.035 of the 1,600 draws and of `calibration_s` in 3 of
+20 replayed draws. The coverage gates read the plug-in interval of every draw, which the change
+leaves alone, so the result stands. The simultaneous band of `band_s` is read over all of its
+declared estimates. On a draw with a withheld estimate, the library now shows a band over the
+others.
+
 The recorded run also predates the [few-row
 correction](../inference.md#leverage-of-a-projection-coefficient) of the working-model
 coefficients (X319). A paired probe of the committed draws at both versions (1,200 intervals)

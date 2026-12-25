@@ -1,5 +1,13 @@
 # Cross-fitted weighted end-of-study longitudinal TMLE
 
+**Recorded before** the [bound
+ratio](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). It
+withholds the interval of `always` and of the contrast in 1 of 20 replayed draws of
+`weighted_learners` and of its control. The gates of these cells read the bias of every draw, which
+the change leaves alone, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This reporting study evaluates `cleverly`'s cross-fitted weighted LTMLE on a selected sample from
 a known two-time-point law. The canonical comparison uses R `lmtp` 1.5.4. Each replication
 contains exactly 2,000 selected rows, and both implementations use the identical rowwise

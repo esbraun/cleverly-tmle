@@ -10,6 +10,12 @@ t quantile and a skew term of order 1/n, so the result stands. The [recorded-bef
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the [bound
+ratio](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). It
+withholds one estimate of the one replayed draw of the reporting cell
+`support_loss:static__k5__n4000`, whose ratio is 0.926. No scored row was clipped in the other
+cells that were replayed, so the result stands.
+
 The recorded run also predates the [few-row
 correction](../inference.md#leverage-of-a-projection-coefficient) of the working-model
 coefficients (X319). A paired probe of the committed draws at both versions (236 intervals) moves

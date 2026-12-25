@@ -1,5 +1,14 @@
 # Full-refit bootstrap and derived contrasts
 
+**Recorded before** the [bound
+ratio](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). It
+withholds the plug-in interval of `never` and of its contrast with `treat_if_l2` in 4 of 8 replayed
+draws of `boot_crossfit`. The former rule already withheld `always` and its contrast in all 8. The
+gates of the cell read the percentile interval of the refits, which the change leaves alone, so the
+result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures four post-fit outputs against known truth. The outputs are the log-scale ratio
 of two regimen levels (`LongitudinalResult.ratio`), the RMST and its contrast
 (`LongitudinalResult.rmst`), the percentile interval of the `LTMLE` full-refit bootstrap, and the

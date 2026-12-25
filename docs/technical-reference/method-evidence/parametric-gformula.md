@@ -6,6 +6,12 @@ within 1e-13 relative, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the [bound
+ratio](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). It
+withholds intervals of the `LTMLE` arm in 10 of 20 replayed draws of `shared_g1` and in all 20 of
+`shared_g2`. That arm is a comparison that no gate reads, and the g-formula takes no such status,
+so the result stands.
+
 This study validates `ParametricGFormula` (NICE), the parametric g-formula of Robins (1986). It
 simulates forward in time from node-specific main-terms models and averages the simulated outcome
 under each plan. The page
