@@ -327,8 +327,10 @@ class TestFewClustersShowALabelledLongitudinalInterval:
             )
         )
         assert result.data.n_clusters == FEW_CLUSTER_THRESHOLD - 1
-        # No study measured this design, so below 40 its estimates are labelled (X54 (l)).
-        assert_shows_interval(result, UNMEASURED_ESTIMAND_STATUS, 37)
+        # Its panel is measured, and every floor of it lies below 39 (X54 (l)).
+        assert {e.inference for e in result.estimates.values()} == {"influence_curve"}
+        assert {e.reference_df for e in result.estimates.values()} == {37}
+        assert all(low < high for low, high in (e.ci for e in result.estimates.values()))
         assert result.simultaneous is None
         assert NO_T_REFERENCE_BANDS in result.summary(detail="full").section("Settings").lines
 
@@ -396,7 +398,7 @@ CONTRAST = "ate_regimen[always vs never]"
 def one_node_panel(n: int = N, *, seed: int = 11, levels: int = 2) -> pd.DataFrame:
     """The design the in-sample floor rests on: one binary treatment node, no censoring.
 
-    ``levels=3`` draws a three-level node instead, a design no floor cell measured.
+    Another ``levels`` draws a node of that many levels instead. No floor cell measured four.
     """
     rng = np.random.default_rng(seed)
     w1 = rng.standard_normal(n)
@@ -447,18 +449,34 @@ class TestTheFloorHoldsForTheMeasuredContrast:
     @pytest.mark.parametrize(
         "fit",
         [
-            pytest.param(lambda k: fit_one_node(k, levels=3), id="three-level node"),
-            pytest.param(fit_end_of_study, id="two nodes with censoring"),
+            pytest.param(lambda k: fit_one_node(k, levels=4), id="four-level node"),
+            pytest.param(fit_end_of_study, id="two nodes of unlike levels"),
         ],
     )
     def test_an_unmeasured_design_reads_forty(self, fit: Any) -> None:
-        """m1: the in-sample floor rests on one binary node without censoring. A fit of
-        another design reads every estimate, the contrast included, at 40."""
+        """m1: a fit of a design no floor study measured reads every estimate, the contrast
+        included, at 40."""
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             result = fit(IN_SAMPLE_FLOOR)
         assert {e.inference for e in result.estimates.values()} == {UNMEASURED_ESTIMAND_STATUS}
         assert set(result.estimand_floors.values()) == {FEW_CLUSTER_THRESHOLD}
+
+    def test_another_measured_design_reads_its_own_entries(self) -> None:
+        """A three-level node is measured apart from the family's own design, so its contrast
+        and means read that design's entries."""
+        result = fit_one_node(IN_SAMPLE_FLOOR, levels=3)
+        design = panel_design(result.data)
+        assert design != IN_SAMPLE_LTMLE_DESIGN
+        # The plans give levels 0 and 1, and 1 is not the top level.
+        kinds = {
+            "ey_regimen[never]": "arm_mean_always_never",
+            "ey_regimen[always]": "arm_mean_static",
+            CONTRAST: "contrast_static",
+        }
+        for name, kind in kinds.items():
+            entry = LONGITUDINAL_ESTIMAND_FLOORS["ltmle_in_sample", design, kind]
+            assert result.estimand_floors[name] == entry
 
     def test_an_unmeasured_design_claims_no_measured_effect(self) -> None:
         """C1: a fit off the measured design has no measured effect, so the note must not say
@@ -480,11 +498,11 @@ class TestTheFloorHoldsForTheMeasuredContrast:
 
     def test_a_design_read_as_measured_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The mutation that reads every panel as the measured design certifies the
-        three-level contrast."""
+        four-level contrast."""
         monkeypatch.setattr(
             longitudinal_estimator_module, "panel_design", lambda data: IN_SAMPLE_LTMLE_DESIGN
         )
-        result = fit_one_node(IN_SAMPLE_FLOOR, levels=3)
+        result = fit_one_node(IN_SAMPLE_FLOOR, levels=4)
         assert result[CONTRAST].inference == "influence_curve"
 
     def test_a_shown_parameter_status_warns_nothing(self) -> None:
@@ -511,11 +529,30 @@ class TestTheFloorHoldsForTheMeasuredContrast:
         assert three is not None and three.levels == 3
         assert panel_design(fit_end_of_study(IN_SAMPLE_FLOOR).data) != IN_SAMPLE_LTMLE_DESIGN
 
-    @pytest.mark.parametrize("kind", ["survival", "competing risks", "msm"])
-    def test_a_curve_or_a_coefficient_reads_forty(self, kind: str) -> None:
+    @pytest.mark.parametrize("kind", ["survival", "competing risks"])
+    def test_a_curve_reads_the_entries_of_its_design(self, kind: str) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             result = FITS[kind](IN_SAMPLE_FLOOR)
+        design = panel_design(result.data)
+        assert design is not None
+        assert design.outcome == {"survival": "survival", "competing risks": "competing"}[kind]
+        assert set(result.estimand_floors) == set(result.estimates)
+        for name, floor in result.estimand_floors.items():
+            read = "contrast" if " vs " in name else "arm_mean"
+            key = ("ltmle_in_sample", design, f"{read}_always_never")
+            assert floor == LONGITUDINAL_ESTIMAND_FLOORS[key], name
+            low = result.data.n_clusters < floor
+            assert result[name].inference == (
+                FEW_CLUSTER_ESTIMAND_STATUS if low else "influence_curve"
+            )
+        assert result.estimand_floor_reasons == {}
+        assert {e.support.label for e in result.estimates.values()} == {"experimental"}
+
+    def test_a_coefficient_reads_forty(self) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = FITS["msm"](IN_SAMPLE_FLOOR)
         assert {e.inference for e in result.estimates.values()} == {UNMEASURED_ESTIMAND_STATUS}
         assert {e.support.label for e in result.estimates.values()} == {"experimental"}
 
@@ -591,8 +628,8 @@ def fit_one_node_curve(k: int) -> Any:
 class TestTheArmMeansReadTheirOwnFloor:
     """X54 part (k): on its measured design an ``LTMLE`` family's always-treat and never-treat
     means read its arm-mean floor
-    (:data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS`). Every other design and a
-    curve read 40 (X54 (l)). The tests ship their own floor in the table."""
+    (:data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS`). A design no study
+    measured reads 40 (X54 (l)). The tests ship their own floor in the table."""
 
     def test_on_the_measured_design_the_means_read_the_arm_mean_floor(
         self, monkeypatch: pytest.MonkeyPatch

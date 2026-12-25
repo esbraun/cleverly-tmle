@@ -671,7 +671,7 @@ class TestTheJointStrengthSentence:
                 mechanisms=mechanisms
             )
 
-    def test_the_shipped_bound_prints_no_sentence(self) -> None:
+    def test_a_bound_without_a_feature_says_that_no_study_covers_it(self) -> None:
         frame, _ = make_missing_outcome(n=300, seed=4)
         frame = frame.drop(columns="Delta").dropna()
         result = (
@@ -687,11 +687,14 @@ class TestTheJointStrengthSentence:
         )
         bound = ov.omitted_variable_bounds(result, "ate")
         assert bound.features == ()
-        assert bound.limit_reading is None
+        # n = 300 lies below every row, so the limits print and read descriptive.
+        assert bound.limit_descriptive
+        assert bound.limit_reading.causes.configuration
         assert "joint strength" not in bound.summary()
-        assert "confidence limits:" not in bound.summary()
+        assert bound.summary().note_codes.count("limits_descriptive") == 1
         assert "features" not in bound.to_dict()
-        assert "limit_licensed" not in ov.robustness_value(result, "ate")
+        value = ov.robustness_value(result, "ate")
+        assert value["limit_licensed"] is False and value["limit_sentence"]
 
 
 def every_configuration(

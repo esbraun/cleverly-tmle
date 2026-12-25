@@ -100,7 +100,6 @@ from .._inference_status import (
     TRIMMED_RATIO_STATUS,
     TRUNCATED_CUMULATIVE_STATUS,
     InferenceStatus,
-    PanelDesign,
     cluster_interval_floor,
     estimand_interval_floor,
     is_labelled,
@@ -392,7 +391,13 @@ from ..utils.bounds import (
 from ..utils.frames import columns_of
 from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, phase, profile_phases
-from ._estimand_kinds import contrast_kind, level_kind, panel_design
+from ._estimand_kinds import (
+    FloorScope,
+    contrast_kind,
+    level_kind,
+    measured_cumulative_bounds,
+    panel_design,
+)
 from ._fit_cache import in_fit_cache
 from ._node_widths import NodeWidths, WidthLog, logging_widths
 from ._target_descriptors import reported_targets
@@ -5994,8 +5999,7 @@ def _estimates(
     classification: Classification | None = None,
     policy: _PolicyMatrix | None = None,
     boundary_reach: str | None = None,
-    design: PanelDesign | None = None,
-    family: str | None = None,
+    scope: FloorScope = FloorScope(),
     truncation: str = "off",
 ) -> _Reported:
     """Compose every reported name, its estimate, its index and its fits, in one pass.
@@ -6030,12 +6034,10 @@ def _estimates(
         else the key of :data:`~cleverly._inference_status.BOUNDARY_NODE_OUT_OF_REACH` under
         which it keeps the constant-node status.  Under ``policy`` it is
         ``"policy_weighted"``.
-    design : PanelDesign or None, default None
-        The fit's panel design (:func:`~cleverly.longitudinal._estimand_kinds.panel_design`),
-        ``None`` outside the measured designs.
-    family : str or None, default None
-        The fit's floor family (:func:`~cleverly._inference_status.longitudinal_floor_family`).
-        Each estimate reads its kind's floor on ``design`` in the family's table
+    scope : FloorScope, default FloorScope()
+        The fit's floor family, panel design, policy-ratio route and curve recursion
+        (:class:`~cleverly.longitudinal._estimand_kinds.FloorScope`). Each estimate reads its
+        kind's floor on the design in the family's table
         (:data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS`).
     truncation : {"off", "fixed", "auto"}, default "off"
         Whether, and under which triggers, an estimate that reads a regimen whose cumulative
@@ -6051,6 +6053,7 @@ def _estimates(
     # The fit's status at its family floor stands for the always-treat versus never-treat
     # contrast of the measured design; every other estimate reads its kind's floor on the
     # fit's design, or 40 when no study sets it (estimand_interval_floor, X54 (l)).
+    family = scope.family
     cluster = data.cluster
     effective = _effective(data)
     floor_records: dict[str, tuple[int | None, str | None]] = {}
@@ -6065,7 +6068,7 @@ def _estimates(
         own_effective: EffectiveClusters | None,
     ) -> tuple[InferenceStatus, int, str | None]:
         floor, below, why = estimand_interval_floor(
-            family, kind, longitudinal=True, design=design, follow=follow, reason=reason
+            family, kind, longitudinal=True, design=scope.design, follow=follow, reason=reason
         )
         own = unmeasured_estimand_status(
             inference,
@@ -6154,9 +6157,9 @@ def _estimates(
         bounds = parameter_bounds("mean", data.family)
         arms_of[name] = _follow_arms(data, (fit,))
         effective_of[name] = _effective(data, arms_of[name])
-        own_level, floor, why = floor_status(
-            *level_kind(fit.regimen, design, data, fit), effective_of[name]
-        )
+        kind, reason, follow = level_kind(fit.regimen, scope.design, data, fit)
+        kind, reason = scope.read(kind, reason, data, fit.regimen)
+        own_level, floor, why = floor_status(kind, reason, follow, effective_of[name])
         floor_records[name] = (floor, why)
         level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
         status = _truncation_status(
@@ -6203,7 +6206,10 @@ def _estimates(
         # estimate on its bound included, before its own range check. A contrast with a kind
         # reads its levels at its own floor, which can lie below theirs where a cluster effect
         # cancels in the difference; one without a kind is unmeasured.
-        kind, reason, follow = contrast_kind(fit.regimen, base.regimen, design, data, (fit, base))
+        kind, reason, follow = contrast_kind(
+            fit.regimen, base.regimen, scope.design, data, (fit, base)
+        )
+        kind, reason = scope.read(kind, reason, data, fit.regimen, base.regimen)
         arms_of[name] = _follow_arms(data, (fit, base))
         effective_of[name] = _effective(data, arms_of[name])
         own, floor, why = floor_status(kind, reason, follow, effective_of[name])
@@ -6897,8 +6903,7 @@ def _msm_estimates(
     alpha_sig: float,
     inference: InferenceStatus,
     classification: Classification | None = None,
-    design: PanelDesign | None = None,
-    family: str | None = None,
+    scope: FloorScope = FloorScope(),
     corrected: bool = True,
 ) -> _Reported:
     """One estimate per working-model term per cause, and no contrasts.
@@ -6927,11 +6932,9 @@ def _msm_estimates(
         :func:`_estimates` gives.
     classification : Classification or None, default None
         The fit's classification, as in :func:`_estimates`.
-    design : PanelDesign or None, default None
-        The fit's panel design, as in :func:`_estimates`.
-    family : str or None, default None
-        The fit's floor family, as in :func:`_estimates`. A coefficient reads
-        ``msm_<link>`` when the working model has the measured term count on ``design``
+    scope : FloorScope, default FloorScope()
+        The fit's floor scope, as in :func:`_estimates`. A coefficient reads
+        ``msm_<link>`` when the working model has the measured term count on the design
         (:data:`~cleverly._inference_status.KIND_RANGES`), and no kind otherwise.
     corrected : bool, default True
         Whether the coefficients take the curve with the leverage correction
@@ -6951,6 +6954,7 @@ def _msm_estimates(
     contributors: dict[str, tuple[RegimenFit, ...]] = {}
     reference_df = _reference_df(data, inference)
     fit_status = inference
+    family, design = scope.family, scope.design
     floor_records: dict[str, tuple[int | None, str | None]] = {}
     decides = data.replicates is not None or supplies_inference(fit_status)
     for msm_fit in msm_fits:
@@ -6967,12 +6971,11 @@ def _msm_estimates(
                 msm_fit.influence_curves
             )
             record = record.keeping(own, data.replicates)
+        kind, reason = scope.read(
+            kind, None if kind is not None else "outside the measured magnitudes", data
+        )
         floor, below, why = estimand_interval_floor(
-            family,
-            kind,
-            longitudinal=True,
-            design=design,
-            reason=None if kind is not None else "outside the measured magnitudes",
+            family, kind, longitudinal=True, design=design, reason=reason
         )
         inference = unmeasured_estimand_status(
             fit_status,
@@ -10573,7 +10576,13 @@ class _SequentialEstimator:
             cross_fitted=not folds.is_single,
             repeated=getattr(self, "repeats", 1) != 1,
         )
-        design = panel_design(prepared)
+        scope = FloorScope(
+            family=floor_family,
+            design=panel_design(prepared),
+            policy_route=self.ratio_route(prepared).route,
+            measured_curve=self.survival_model == "iterated_mean" and not self.isotonic,
+            measured_bounds=measured_cumulative_bounds(prepared, bounds),
+        )
         unprojected_fits = fits
         moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
         if self.isotonic:
@@ -10597,8 +10606,7 @@ class _SequentialEstimator:
                     classification=classification,
                     policy=policy,
                     boundary_reach=boundary_reach,
-                    design=design,
-                    family=floor_family,
+                    scope=scope,
                     truncation=truncation,
                 )
                 if model is None
@@ -10608,8 +10616,7 @@ class _SequentialEstimator:
                     alpha_sig=self.alpha_sig,
                     inference=status,
                     classification=classification,
-                    design=design,
-                    family=floor_family,
+                    scope=scope,
                     corrected=self.cluster_variance != "jackknife"
                     and self.replicate_variance != "refit",
                 )
@@ -10626,8 +10633,7 @@ class _SequentialEstimator:
                     inference=status,
                     classification=classification,
                     boundary_reach=boundary_reach,
-                    design=design,
-                    family=floor_family,
+                    scope=scope,
                     truncation=truncation,
                 ).estimates
                 if moves
@@ -14954,6 +14960,17 @@ def _refit_bound(
         cross_fitted=not draw.folds.is_single,
         repeated=result.config.repeats != 1,
     )
+    route = result.config.ratio_route
+    truncation = _replay_truncation_mode(result, recipe.estimator, bounds)
+    replay_scope = FloorScope(
+        family=replay_family,
+        design=panel_design(result.data),
+        policy_route=None if route is None else route.route,
+        measured_curve=(
+            result.config.survival_model == "iterated_mean" and not result.config.isotonic
+        ),
+        measured_bounds=measured_cumulative_bounds(result.data, bounds),
+    )
     # The status the fit stamped, recomputed from the same data and folds, so the replay at
     # the fitted bound equals the fit in every field ``_fitted_replay_matches`` compares.
     status = _trimmed_status(
@@ -14978,9 +14995,8 @@ def _refit_bound(
             alpha_sig=result.config.alpha_sig,
             inference=status,
             boundary_reach=recipe.boundary_reach,
-            design=panel_design(result.data),
-            family=replay_family,
-            truncation=_replay_truncation_mode(result, recipe.estimator, bounds),
+            scope=replay_scope,
+            truncation=truncation,
             policy=(
                 _policy_matrix(
                     result.data,
@@ -14999,6 +15015,7 @@ def _refit_bound(
             msm_fits,
             alpha_sig=result.config.alpha_sig,
             inference=status,
+            scope=replay_scope,
             corrected=all(item.jackknife is None for item in result.estimates.values()),
         )
     replayed = dict(reported.estimates)
