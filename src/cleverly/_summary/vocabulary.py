@@ -642,6 +642,11 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
             "cross-validation or a final learner you supply, so cleverly marks {names} "
             "experimental whatever a study shows."
         ),
+        "learned_rule": (
+            "When treatment effects are small, an interval for the value of a learned rule can "
+            "miss it more often than its level says, and nothing in the fit shows when, so "
+            "cleverly marks {names} experimental."
+        ),
     }
 )
 

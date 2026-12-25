@@ -24,17 +24,20 @@ Truth: the value of the fit's own fold rules, by quadrature on the exact law
 (:mod:`tests.studies._learned_rule_fold_covariance_law`). Every fit uses the known mechanism
 except ``estimated_mechanism``. No comparator computes this variance.
 
+No cell sets a support label. Every fit of the learned rule's own value is experimental whatever
+this study reads (:data:`cleverly._support.LEARNED_RULE_REASON`).
+
 Red cells, read as declared before the run. A coverage leg is red when its interval does not meet
 the gate, so a cell whose estimate is above 0.92 and whose lower end is below it is red.
 
 - The primary, or a coverage leg of ``unsettled_coverage`` at 2,000 rows: the term does not ship.
-- A coverage leg of ``contrast_calls``: the term ships for the reported estimates, and
-  ``result.contrast()`` on a learned value stays experimental, with the number in its limits.
-- A coverage leg of ``no_effect_500_rows``: the term ships, and the limits say that it fails at
+- A coverage leg of ``contrast_calls``: the term ships for the reported estimates, and the docs
+  give the number for ``result.contrast()`` on a learned value.
+- A coverage leg of ``no_effect_500_rows``: the term ships, and the docs say that it fails at
   500 rows.
 - A coverage leg of ``rule_learner_coverage`` or ``composition_coverage``, or a row of
-  ``composition_contrasts`` whose interval lies wholly below 0.92: the term ships, and that
-  learner or composition loses its support row until the cell is diagnosed.
+  ``composition_contrasts`` whose interval lies wholly below 0.92: the term ships, and
+  the docs name that learner or composition with its number until the cell is diagnosed.
 - ``settled_calibration``, any SE ratio wholly outside its band, or the primary's bias leg: the
   term waits for a diagnosis. An SE-ratio interval that only straddles an edge of the band is
   inconclusive, and the term waits too. No draws are added to a finished run.
@@ -67,25 +70,28 @@ PRIMARY_N = law.CELLS[PRIMARY_CELL].n
 SCENARIOS = {PRIMARY_SCENARIO: (law.VALUE,)}
 
 #: Why a declared run is refused, or empty once the study is declared.
-DECLARATION_PENDING = "the sizing pilot and the design review are open"
+DECLARATION_PENDING = ""
 
-#: The draws of each fitted setting.
+#: The draws of each fitted setting, sized from ``learned_rule_fold_covariance_pilot.csv`` so that
+#: every gated property cell passes together with a chance of at least 0.90
+#: (``tests/unit/test_learned_rule_fold_covariance_design.py``). A setting whose coverage or SE ratio
+#: sits closest to its edge takes the most.
 CELL_REPLICATES = {
     "settled": 8_000,
-    "settled_20_covariates": 8_000,
-    "no_effect": 20_000,
+    "settled_20_covariates": 16_000,
+    "no_effect": 30_000,
     "weak_effect": 20_000,
-    "constant_effect": 20_000,
+    "constant_effect": 100_000,
     "no_effect_5_folds": 8_000,
-    "no_effect_500_rows": 20_000,
+    "no_effect_500_rows": 30_000,
     "blip_learner": 12_000,
     "classification_learner": 12_000,
-    "ep_learner": 8_000,
-    "weights": 8_000,
-    "strata": 8_000,
+    "ep_learner": 16_000,
+    "weights": 40_000,
+    "strata": 12_000,
     "levels": 8_000,
     "clusters_200": 8_000,
-    "fold_targeting": 8_000,
+    "fold_targeting": 40_000,
     "stacked": 8_000,
     "estimated_mechanism": 8_000,
     "five_splits": 8_000,

@@ -100,10 +100,13 @@ def reason_kind(reason: str) -> str:
     str
         ``"no_row"`` when no validation study covers the configuration, ``"family"`` when
         the study covers other outcome types or interval kinds, ``"target"`` when it covers
-        the configuration but did not measure this estimate, ``"condition"`` otherwise.
+        the configuration but did not measure this estimate, ``"learned_rule"`` for a fit of the
+        value of a rule it learned, ``"condition"`` otherwise.
     """
     if reason.startswith("No registered study"):
         return "no_row"
+    if reason.startswith("This fit targets the value of a rule that it learned"):
+        return "learned_rule"
     if " licenses the " in reason or " licenses no " in reason:
         return "family"
     if _UNMEASURED_TARGET.search(reason):

@@ -555,26 +555,6 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         "",
     ),
     (
-        "learned-rule-cvtmle-boundary",
-        "truth",
-        "cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]",
-        "T24",
-        ("wald",),
-        EXPERIMENTAL,
-        "",
-        "Q6",
-    ),
-    (
-        "learned-rule-cvtmle-boundary",
-        "truth",
-        "cleverly-learned-rule-cvtmle/weak_blip/ey_learned_rule[learned rule]",
-        "T24",
-        ("wald",),
-        EXPERIMENTAL,
-        "",
-        "Q6",
-    ),
-    (
         "policy-point-mtp",
         "property",
         "interval_calibration/halve__correctly_specified",
@@ -1665,11 +1645,6 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
         if entry.disposition == EXPERIMENTAL and entry.row.startswith("D0")
     },
     **{
-        key: "the exceptional and weak-blip laws are laws of the data, which the key cannot read"
-        for key, entry in DISPOSITIONS.items()
-        if entry.row == "T24"
-    },
-    **{
         key: "the cell is a cross-fitted or clustered bootstrap, outside the configuration of the row"
         for key, entry in DISPOSITIONS.items()
         if entry.row == "T01.binary" and entry.disposition == EXPERIMENTAL
@@ -1710,7 +1685,6 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
 ROW_STUDY: Mapping[str, tuple[str, ...]] = {
     "clustered-arm-reference": ("clustered-few-cluster-tmle",),
     "clustered-site-composition": ("clustered-few-cluster-tmle",),
-    "learned-rule-cvtmle-boundary": ("learned-rule-cvtmle",),
 }
 
 

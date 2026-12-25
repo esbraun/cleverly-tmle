@@ -2438,6 +2438,9 @@ _ARM_FAMILIES: Final[Mapping[str, str]] = {
     "paf": "P4",
 }
 
+#: The target family of the value of the rule that the fit learned.
+LEARNED_RULE_FAMILY: Final = "P11"
+
 #: The target family of each other parameter axis. The regime axis is ``P5`` unless a
 #: regime declares a known stochastic density, which makes it ``P6``.
 _AXIS_FAMILIES: Final[Mapping[str, str]] = {
@@ -2446,7 +2449,7 @@ _AXIS_FAMILIES: Final[Mapping[str, str]] = {
     "rr_tilt": "P8",
     "ipsi": "P9",
     "msm": "P10",
-    "learned_rule": "P11",
+    "learned_rule": LEARNED_RULE_FAMILY,
     "effect_modification": "P13",
 }
 
@@ -2454,6 +2457,28 @@ _AXIS_FAMILIES: Final[Mapping[str, str]] = {
 #: The target family of the value of the optimal rule (X11 (f)).  It shares the learned-rule
 #: axis and arithmetic, and it is another target, so no ``P11`` row covers it.
 OPTIMAL_RULE_FAMILY: Final = "P12"
+
+#: Why every fit of the learned rule's own value is experimental (X332).  The interval of a
+#: cross-fitted fit adds the covariance between folds, and at small effects it covers a little
+#: less than its level for a model with treatment-by-covariate terms and clearly less for one
+#: without them.  A label that read the learner, or the size of the effects, would be read from
+#: the sample whose interval it judges, and would select the samples whose interval misses.
+LEARNED_RULE_REASON: Final = (
+    "This fit targets the value of a rule that it learned from the data. Where effects are small "
+    "its interval can miss that value more often than its level allows, and no number of the fit "
+    "shows whether it does."
+)
+
+#: What :data:`LEARNED_RULE_REASON` adds on a cross-fitted fit that carries
+#: :data:`NO_FOLD_COVARIANCE`.
+NO_FOLD_COVARIANCE_REASON: Final = (
+    "Its standard error also leaves out the covariance between the folds that learned the rule."
+)
+
+#: The names of the values beside a learned rule in one fit, whose rules are fixed, so
+#: :data:`LEARNED_RULE_REASON` is not theirs.  The label is ``experimental`` all the same, because
+#: no registered row covers a fit of the family.
+_FIXED_RULE_VALUES: Final = ("ey_known_regime", "ey_natural_course")
 
 
 def stochastic_comparators(regimes: Sequence[Any]) -> bool:
@@ -2493,13 +2518,18 @@ def _point_families(estimator: Any, estimands: Sequence[str]) -> frozenset[str]:
     """The target families of a point fit: its parameter axis and, on the arm axis, its names.
 
     On the learned-rule axis, a fit of the value of the optimal rule is :data:`OPTIMAL_RULE_FAMILY`.
+    The estimator's own declaration decides it, so a retarget that names only the contrast or a
+    known regime keeps the family of its fit.
     On the effect-modification axis, a log-CRR projection is :data:`LOG_CRR_PROJECTION_FAMILY`.
     """
     axis = str(estimator._axis)
     if axis == "arm":
         return frozenset(_ARM_FAMILIES.get(str(name), f"?{name}") for name in estimands)
-    if axis == "learned_rule" and "ey_optimal_rule" in estimands:
-        return frozenset({OPTIMAL_RULE_FAMILY})
+    if axis == "learned_rule":
+        from .interventions.learned import optimal_rule_requested
+
+        if optimal_rule_requested(estimator) or "ey_optimal_rule" in estimands:
+            return frozenset({OPTIMAL_RULE_FAMILY})
     if axis == "effect_modification" and "log_crr_projection" in estimands:
         return frozenset({LOG_CRR_PROJECTION_FAMILY})
     if axis == "regime" and any(
@@ -4506,7 +4536,15 @@ def _configuration_support(
     row = classification.row
     reasons: list[str] = []
     evidence: list[str] = []
-    if row is None:
+    if (
+        row is None
+        and LEARNED_RULE_FAMILY in classification.key.family
+        and not (estimand or "").startswith(_FIXED_RULE_VALUES)
+    ):
+        reasons.append(LEARNED_RULE_REASON)
+        if NO_FOLD_COVARIANCE in classification.key.qualifiers:
+            reasons.append(NO_FOLD_COVARIANCE_REASON)
+    elif row is None:
         text = "No registered study covers this configuration."
         if classification.nearest is not None:
             nearest_id, axes = classification.nearest
@@ -5865,7 +5903,7 @@ def resolved_fold_covariance(
     """
     if (
         classification is None
-        or not classification.key.family & {"P11", OPTIMAL_RULE_FAMILY}
+        or not classification.key.family & {LEARNED_RULE_FAMILY, OPTIMAL_RULE_FAMILY}
         or "in_sample" in classification.key.splitting
         or NO_FOLD_COVARIANCE in classification.key.qualifiers
         or all(getattr(nuisance.regimes, "pair_rules", None) is not None for nuisance in nuisances)

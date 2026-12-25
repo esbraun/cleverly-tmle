@@ -573,185 +573,17 @@ def _t_rows() -> tuple[SupportRow, ...]:
             cells=["binary_incremental_odds"],
         )
     )
-    rows.append(
-        point_row(
-            "T24",
-            ["learned-rule-cvtmle"],
-            families=("P11",),
-            splitting=("fold_evaluated",),
-            cells=["non_exceptional", "misspecified_limit"],
-            # Roadmap: F27.
-            limits=["The exceptional and weak-blip laws are red."],
-        )
-    )
-    # X11 (h), (k) and (l): the learned-rule value with fold targeting, known weights and
-    # clusters. Unequal cluster sizes key the qualifier ``unequal_clusters``, which only the
-    # stacked row T42.clustered declares, and a weighted clustered fit has no row either.
-    equal_sizes = (
-        "The study draws equal cluster sizes only. A fit with unequal sizes is experimental, "
-        "because sizes that depend on the outcome put a ratio bias in the fold-evaluated point. "
-        "The stacked report (cv_evaluation=False) at unequal sizes has its own row, T42.clustered."
-    )
-    rows.append(
-        point_row(
-            "T37.fold_targeted",
-            ["learned-rule-compositions"],
-            families=("P11",),
-            splitting=("fold_targeted_evaluated",),
-            cells=["fold_targeted"],
-            # Roadmap: X11.
-            limits=[
-                "The study measures coverage with a logistic outcome learner at one law. An "
-                "outcome learner that omits W1 is measured for bias only."
-            ],
-        )
-    )
-    rows.append(
-        point_row(
-            "T37.weighted",
-            ["learned-rule-compositions"],
-            families=("P11",),
-            weighting="fixed",
-            splitting=("fold_evaluated",),
-            cells=["weighted"],
-            # Roadmap: X11.
-            limits=[
-                "The study measures a known observation weight only. A fit with weights declared "
-                "estimated keys weighting='estimated', which no row covers, and reads "
-                "experimental.",
-                "A weighted fit with clusters is experimental.",
-            ],
-        )
-    )
-    rows.append(
-        point_row(
-            "T37.clustered",
-            ["learned-rule-compositions"],
-            families=("P11",),
-            splitting=("fold_evaluated",),
-            dependence="clustered",
-            # J - V degrees of freedom at every cluster count: t_190 at 200 clusters in 10 folds.
-            kinds=_WALD_T,
-            cells=["clustered"],
-            # Roadmap: X11.
-            limits=[equal_sizes],
-        )
-    )
-    rows.append(
-        point_row(
-            "T37.few_cluster",
-            ["learned-rule-compositions"],
-            families=("P11",),
-            splitting=("fold_evaluated",),
-            dependence="t",
-            kinds=_WALD_T,
-            cells=["clustered_few__declared"],
-            # Roadmap: X11.
-            limits=[
-                "The study measures 30 clusters of 34 rows in 10 folds, with 20 degrees of "
-                "freedom.",
-                "One law at one count sets no floor: below 40 clusters the learned-rule value "
-                "reads unmeasured_estimand_plugin, so a fit at 30 clusters reads experimental "
-                "until the X54 learned-rule cells set its floor.",
-                equal_sizes,
-            ],
-        )
-    )
-    # X11 (e): the stacked report of the learned-rule value keys ``stacked``. The rows T42 of
-    # the ``learned-rule-stacked`` study cover it on rows, with a known weight and with clusters.
-    # X11 (a): the in-sample fit of one rule learned on every row keys ``in_sample`` and the
-    # learner families (``outcome_learner_family``, ``treatment_learner_family`` and, for a rule
-    # learner, ``rule_learner_family``). The row T43 of the ``learned-rule-in-sample`` study
-    # covers the plug-in rule with a parametric outcome and a parametric treatment learner.
-    # X11 (c): known regimes beside a learned rule (``interventions=``) key the qualifier
-    # ``known_regimes``. The rows T44 of the ``learned-rule-contrast`` study cover such a fit on
-    # rows under each report, and every other composition with known regimes matches no row.
-    # X11 (d): the plug-in rule over K > 2 arms keys ``treatment=("arms{K}",)``. No row covers
-    # it: the row T45 of the ``learned-rule-arms`` study was withdrawn when its conservative
-    # coverage cell failed under the shipped logit interval (EXEMPT_STUDIES).
+    # No row declares the value of a learned rule (family ``P11``), so every fit of it reads
+    # experimental with a reason of its own (``LEARNED_RULE_REASON``, X332). The interval allows
+    # for the covariance between the folds, and where effects are small it can still miss more
+    # often than its level allows: with an outcome model that gives everyone the same effect, or a
+    # learner that selects a model. No number of a fit shows it, and a label that reads the learner
+    # or the sample picks the fits that miss. The studies of the value stay as evidence
+    # (EXEMPT_STUDIES).
     # X11 (f): the value of the optimal rule (``ey_optimal_rule``) keys family ``P12`` in place
     # of ``P11``. The row T46 of the ``learned-rule-optimal-value`` study covers the
     # fold-evaluated report on rows with a known treatment mechanism (``known_mechanism``), and
     # every other composition of the optimal value, an estimated g among them, matches no row.
-    # X11 (j): the plug-in rule with the intermediate held at each level (``intermediate=``) keys
-    # ``missing=("intermediate",)``. The row T47 of the ``learned-rule-intermediate`` study covers
-    # the fold-evaluated report on rows at each level, and the row T48 covers a known regime
-    # through the same fold-evaluated controlled-direct-effect path. Every other composition with
-    # an intermediate matches no row.
-    # X11 (i): the learned-rule value as the mean over R splits. The key reads ``repeated``
-    # beside ``fold_evaluated``, so fold targeting, weights and clusters, which key other
-    # splitting, weighting and dependence axes, match no row.
-    rows.append(
-        point_row(
-            "T38.split_mean",
-            ["learned-rule-split-mean"],
-            families=("P11",),
-            splitting=("fold_evaluated", "repeated"),
-            cells=["non_exceptional", "misspecified_limit"],
-            # Roadmap: X11.
-            limits=[
-                "The study measures unweighted rows with pooled targeting and no id, at ten "
-                "folds and repeats=5. A fit with weights, fold targeting or clusters at "
-                "repeats above 1 matches no row and is experimental, and clusters refuse.",
-                "The key holds neither the fold count nor the repeat count, so a fit at "
-                "another repeat count reads supported on the linearity argument, which covers "
-                "any fixed repeat count, and no cell measures it.",
-                "The band cannot separate the declared variance from the mean of the split "
-                "variances, which was 1.2% to 1.6% higher in the pilot. The formula and the "
-                "per-split truth rest on the unit witnesses.",
-                "The exceptional and weak-blip laws are not measured.",
-            ],
-        )
-    )
-    # X11 (g): the learned-rule value when a blip or a weighted-classification rule learner
-    # sets each fold's rule. The qualifier ``rule_learner_<loss>`` keys the loss, so the plug-in
-    # row T24 never covers these fits and each loss has its own row. The splitting axis reads
-    # ``fold_evaluated`` without ``repeated``, and weights, clusters and fold targeting key
-    # other axes, so a fit that composes a rule learner with any of them matches no row.
-    # SE ratio and coverage of each loss at n = 4,000 (``interval_calibration``), 2,000 (primary)
-    # and 1,000 (``small_sample_diagnostic``), from the committed results of the study.
-    measured = {
-        "blip": (
-            "1.0080 and 0.9501 at n = 4,000, 0.9644 and 0.9375 at n = 2,000, and 0.9615 and "
-            "0.9410 at n = 1,000"
-        ),
-        "weighted_classification": (
-            "0.9886 and 0.9456 at n = 4,000, 0.9525 and 0.9380 at n = 2,000, and 0.9557 and "
-            "0.9325 at n = 1,000"
-        ),
-    }
-    for loss, reading in measured.items():
-        rows.append(
-            point_row(
-                f"T39.{loss}",
-                ["learned-rule-learners"],
-                families=("P11",),
-                splitting=("fold_evaluated",),
-                qualifiers=[f"rule_learner_{loss}"],
-                cells=[loss],
-                # Roadmap: X11.
-                limits=[
-                    "The study measures unweighted rows with pooled targeting, repeats=1 and no "
-                    "id. A rule-learner fit with weights, fold targeting, clusters or repeats "
-                    "above 1 matches no row and is experimental.",
-                    "The interval is calibrated at n = 4,000. At n = 1,000 and 2,000 the "
-                    "standard error is about 3.5% to 5% small and the coverage about 0.93 to "
-                    f"0.94. The SE ratio and the coverage are {reading}. The key holds no sample "
-                    "size, so a smaller fit also reads supported.",
-                    "The deficit is the covariance between folds, because each fold's rule is "
-                    "fitted on the other folds' validation rows. It is a second-order remainder "
-                    "of relative order about 1/n, larger for a pseudo-outcome rule learner than "
-                    "for the plug-in rule, and it grows with the learner's variability.",
-                    "The study measures a linear regression or a logistic regression on a "
-                    "quadratic basis of two covariates, at one law. A more flexible rule learner "
-                    "rests on the theory alone and may need a larger n for the same calibration.",
-                    "The fold-locality control shows that the instrument resolves a rule learned "
-                    "on the validation rows. The subtler leak, outer nuisances reused for the "
-                    "pseudo-outcome, rests on the unit witnesses W-g3 and W-g4.",
-                    "The value gain over the plug-in rule is descriptive and carries no test.",
-                ],
-            )
-        )
     # X28 (X11 PR E1): fold-evaluated CV-TMLE with baseline strata. The qualifier ``strata``
     # and the splitting ``fold_evaluated`` key the fit, so the unstratified T03 never covers it.
     # The study fits the arm means and the ATE (P1). A regime mean with strata keys P5 and
@@ -824,424 +656,6 @@ def _t_rows() -> tuple[SupportRow, ...]:
                     limits=[*strata_limits, *outcome_limits[kind], *weight_limits],
                 )
             )
-    # X11 (m) (X11 PR E2): the learned-rule value inside baseline strata, E1's construction
-    # with the fold rule as the regime. The qualifier ``strata`` keys it, so T24 never covers
-    # it. A rule learner keys ``rule_learner_<loss>`` beside ``strata``, fold targeting and
-    # clusters key other axes and ``repeats`` above 1 keys ``repeated``, so each of those
-    # compositions matches no row. The rows run over the outcome kind and the weighting,
-    # because each outcome has a weighted cell. The numbers are the committed results of the
-    # study (``tests/canonical/learned_rule_strata``).
-    learned_strata_limits = [
-        "The study measures the plug-in rule learner (LearnedRule()) on rows or with a known "
-        "weight, with pooled targeting, complete data, no id and repeats=1. A rule-learner "
-        "loss, fold targeting, clusters or repeats above 1 with strata matches no row.",
-        "The target is data-adaptive: the boundary stratum's value varies with the learned "
-        "rules, and a stratum the rules treat alike has a fixed target. Intervals are "
-        "pointwise (simultaneous=False); the band and repeats > 1 are not measured. The rule "
-        "boundary was never placed in the smallest stratum.",
-        "Every outcome learner of the study is a correctly specified parametric model on "
-        "(A, W1, W2, S). A flexible learner rests on the theory alone.",
-        "The unnormalised-curve control and, on the bounded outcome, the share-dropped "
-        "control show that the instrument resolves a gross normalisation error and a missing "
-        "share term. The fold-local stratum share rests on the unit witnesses.",
-        "The targeting control's learner sees neither W1 nor the stratum, and each of its "
-        "truths is the harness refit with that learner. It shows that targeting repairs a "
-        "stratum-blind initial fit at a learned rule, not a subtle misspecification within a "
-        "stratum.",
-    ]
-    learned_outcome_limits = {
-        "binary": [
-            "Measured at n = 1,000 with 5 folds and three strata whose smallest share is 0.2, "
-            "on laws whose blip has a nonzero slope at the rule boundary: 1.5 on a bounded "
-            "outcome and 3.0 on the logit scale on a binary outcome. The boundary fell in a "
-            "stratum of share 0.35 (bounded) or 0.45 (binary), and the five fold rules "
-            "disagreed on about 8% and 14% of that stratum's rows. With a weaker margin the "
-            "fold rules disagree on more of the sample, the target moves with them, and the "
-            "interval under-covers because the variance of learning the rule is not yet "
-            "negligible. At the binary blip 0.1 - 0.3 W1 the study's diagnostic cell reads "
-            "coverage 0.915 to 0.939 in every stratum and marginally, with the fold rules "
-            "disagreeing on 44% of the boundary stratum. At -0.6 + 1.5 W1 the boundary "
-            "stratum reads an SE ratio of 0.968 while the other strata are calibrated. The "
-            "unstratified learned-rule fit under-covers alike on the same draws, so this is "
-            "the finite-sample weak-margin limit of the learned-rule value (roadmap F27, the "
-            "weak_blip row of the learned-rule boundary study), not of the stratified "
-            "construction.",
-            "The share term of the marginal curve carries too little of the variance on the "
-            "binary outcome to be resolved there. It is tested on the bounded outcome.",
-        ],
-        "continuous": [
-            "Measured at n = 1,000 with 5 folds and three strata whose smallest share is 0.2, "
-            "on a beta law on (0, 1) with q_bounds=(0, 1) whose blip has slope 1.5 at the rule "
-            "boundary. The boundary fell in a stratum of share 0.35, and the five fold rules "
-            "disagreed on about 8% of that stratum's rows. With a weaker margin the fold rules "
-            "disagree on more of the sample and the interval under-covers, as the "
-            "unstratified learned-rule fit does (roadmap F27, the weak_blip row of the "
-            "learned-rule boundary study).",
-        ],
-    }
-    for weighted in (False, True):
-        for kind, outcome in (("binary", BINARY), ("continuous", BOUNDED)):
-            scenario = ("binary_steep" if kind == "binary" else "") + (
-                ("_weighted" if kind == "binary" else "weighted")
-                if weighted
-                else ("" if kind == "binary" else "unweighted")
-            )
-            weight_limits = (
-                [
-                    "The study measures the known weight 1 + 1.5 W2, which varies inside every "
-                    "stratum."
-                ]
-                if weighted
-                else []
-            )
-            rows.append(
-                point_row(
-                    f"T41.{kind}_weighted" if weighted else f"T41.{kind}",
-                    ["learned-rule-strata"],
-                    families=("P11",),
-                    outcome=outcome,
-                    weighting="fixed" if weighted else "none",
-                    splitting=("fold_evaluated",),
-                    qualifiers=["strata"],
-                    cells=[scenario],
-                    # Roadmap: X11, F27.
-                    limits=[
-                        *learned_strata_limits,
-                        *learned_outcome_limits[kind],
-                        *weight_limits,
-                    ],
-                )
-            )
-    # X11 (e) (X11 PR F1): the stacked report of the learned-rule value, ``cv_evaluation=False``
-    # with pooled targeting, keyed ``stacked``. Fold targeting keys ``fold_targeted``, strata
-    # key ``strata``, a rule learner keys ``rule_learner_<loss>`` and ``repeats`` above 1 keys
-    # ``repeated``, so each of those compositions matches no row, and neither does a weighted
-    # clustered fit or one under the t reference. The study's cluster cell passed every clause
-    # of its pre-declared ``UNEQUAL_CLUSTERS_RULE`` (``tests/studies/learned_rule_stacked.py``),
-    # so ``T42.clustered`` declares ``unequal_clusters`` with the measured scope in its limits,
-    # and ``point_key`` still adds the qualifier, which keeps every fold-evaluated row off such
-    # a fit. The numbers are the committed results (``tests/canonical/learned_rule_stacked``).
-    stacked_limits = [
-        "The study measures the pointwise stacked interval of the plug-in rule (LearnedRule()) "
-        "at nominal n = 2,000 with 10 folds, repeats=1, pooled targeting, complete data and "
-        "the RM30 logistic learners, in three settings: equal folds on rows, a known weight, "
-        "and 200 clusters. Strata, fold targeting, a rule-learner loss, repeats above 1 and "
-        "weights with clusters under the stacked report match no row. The key holds neither "
-        "the fold count, the sample size nor the learner, so another n, V or learner reads "
-        "supported and was not measured.",
-        "The target is data-adaptive: sum_v (W_v/W) Psi_{d_v}(P0), each fold weighted by its "
-        "share of the rows (of the weight mass under weights=). At unequal folds it is not the "
-        "fold-evaluated target. The calibration verdicts cannot tell the two targets apart in "
-        "these cells. The weighting rests on the unit witnesses and the harness's fold-weight "
-        "check.",
-        "The stacked variance is not guaranteed to be at least the fold-evaluated second "
-        "moment, because the cross term of the variance identity can be negative. Over the "
-        "primary replications the mean cross term is -0.09% to -0.16% and the between-fold "
-        "term +0.02% to +0.03% of that second moment, which moves the SE by under 0.1%, far "
-        "below the study's resolution, so no calibration reading is attributed to them. Both "
-        "terms scale as V/n and are unmeasured at a smaller n or a larger V.",
-        "The omitted-variable bound of a stacked fit weights each fold rule by its fold's "
-        "share of the weight mass; this study does not measure it.",
-        "No comparator: R polle's Algorithm 4 is the construction's source, not a pinned "
-        "comparator.",
-    ]
-    unequal_clusters_limits = [
-        "The cluster cell passed the study's pre-declared unequal_clusters rule, so this row "
-        "declares unequal cluster sizes. It claims only the measured scope: about 200 clusters "
-        "of size 5 to 15 in 10 folds, the size rising with the cluster's outcome effect "
-        "(size-curve correlation 0.891, curve ICC 0.077), with no weights. Fits with 40 to 199 "
-        "clusters share the key. The law's oracle puts the stacked ratio bias at about -0.03 SD "
-        "at 40 clusters, but the interval was not measured there. A fit under the t reference "
-        "(fewer than 40 clusters) matches no row.",
-        "The fold-evaluated report keeps unequal_clusters by theory, not by a failed verdict: "
-        "its ratio bias grows as V/sqrt(J) in SDs. On the same draws its error minus the "
-        "stacked report's error is -0.00213 (MC SE 0.000015), about -0.11 stacked SDs, and the "
-        "oracle puts its bias at about -0.29 SD at 40 clusters. At 200 clusters its interval "
-        "would pass the same bands.",
-    ]
-    for suffix, weighting, dependence, qualifiers, cell, extra in (
-        ("rows", "none", "iid", (), "rows", []),
-        (
-            "weighted",
-            "fixed",
-            "iid",
-            (),
-            "weighted",
-            [
-                "The study measures the known weight w = 1 + 1.5 * 1{W1 > 0} at the "
-                "misspecified_limit law. Its calibration SE ratio below 1 (0.986) matches the "
-                "fold-evaluated compositions cell of the same law (0.969) and is a property of "
-                "that law. A fit with weights declared estimated reads experimental."
-            ],
-        ),
-        (
-            "clustered",
-            "none",
-            "clustered",
-            ("unequal_clusters",),
-            "clustered",
-            unequal_clusters_limits,
-        ),
-        (
-            "clustered_equal_sizes",
-            "none",
-            "clustered",
-            (),
-            "clustered",
-            [
-                "The cluster cell draws unequal sizes that rise with the outcome effect. Equal "
-                "sizes are the case in which neither report carries a ratio bias, and the same "
-                "variance rule applies, but no cell draws them under the stacked report. A "
-                "weighted clustered fit or a fit under the t reference matches no row.",
-            ],
-        ),
-    ):
-        rows.append(
-            point_row(
-                f"T42.{suffix}",
-                ["learned-rule-stacked"],
-                families=("P11",),
-                weighting=weighting,
-                splitting=("stacked",),
-                dependence=dependence,
-                qualifiers=qualifiers,
-                cells=[cell],
-                # Roadmap: X11.
-                limits=[*stacked_limits, *extra],
-            )
-        )
-    # X11 (a) (X11 PR F2): the in-sample fit of one plug-in rule learned on every row,
-    # ``cross_fit=False``, keyed ``in_sample`` with the learner families. The row declares both
-    # families ``parametric`` and nothing else, because the study's declared support condition
-    # held: both primary tests, every ``interval_calibration`` verdict and the
-    # ``targeting_necessity`` verdicts passed. An adaptive learner keys ``adaptive``, known
-    # treatment probabilities key ``known`` and ``known_mechanism``, and a rule learner keys
-    # ``rule_learner_family`` and ``rule_learner_<loss>``, so each of those fits matches no row.
-    # The numbers are the committed results (``tests/canonical/learned_rule_in_sample``).
-    rows.append(
-        point_row(
-            "T43",
-            ["learned-rule-in-sample"],
-            families=("P11",),
-            splitting=("in_sample",),
-            options={
-                "outcome_learner_family": "donsker",
-                "treatment_learner_family": "donsker",
-            },
-            cells=["non_exceptional", "misspecified_limit"],
-            # Roadmap: X11.
-            limits=[
-                "The study measures the pointwise in-sample interval of the plug-in rule "
-                "(LearnedRule(), cross_fit=False) at n = 2,000 on two RM30 laws: one whose "
-                "interaction logistic outcome model is correct (non_exceptional) and one whose "
-                "model cannot represent the blip (misspecified_limit), both marked parametric, "
-                "with a correct logistic treatment model. Binary outcome and treatment, iid "
-                "rows, no weights. Rule learners, known treatment probabilities, weights, "
-                "clusters, strata, continuous outcomes and more than two arms match no row. "
-                "A fit with fewer than 2,000 rows, or an outcome model of more than 6 columns, "
-                "reads experimental. Within that size the key holds neither n nor the learner "
-                "beyond its family, so a larger n or another parametric learner reads supported "
-                "and was not measured.",
-                "The target is Psi_{d_n}(P0), the value of the one rule learned on every row. "
-                "At this size the calibration verdicts cannot tell it from the fold-average "
-                "target of the cross-fitted fit: the SD of the gap between the two targets is "
-                "0.008 (non_exceptional) and 0.015 (misspecified_limit) error SDs. The unit "
-                "witnesses establish which rule the truth reads, and that known treatment "
-                "probabilities enter the clever covariate; no verdict here sees either.",
-                "The in-sample point is optimistic: the primary standardized bias is +0.16 "
-                "(non_exceptional) and +0.21 (misspecified_limit) error SDs. A passed bias leg "
-                "means within 0.25 SD at n = 2,000, not unbiased. The bias was measured at "
-                "n = 2,000 only. Theory makes it vanish beside the SE as n grows once the rule "
-                "settles (C3a), and smaller samples lean further.",
-                "The interval needs the learned rule to settle (C3a). For a fixed-form outcome "
-                "model whose limit benefit is near zero, the rule changes between samples and "
-                "the point leans further: with RM30's drop_w1 learner the rule flipped in "
-                "19.4% of draws, and the targeted bias was +0.13 SD on settled draws, +1.07 SD "
-                "on flipped ones and +0.31 SD overall, with coverage 0.938. The row covers such "
-                "fits, and no check in the package detects them.",
-                "The necessity learner WithoutW1MainLogistic replaced the plan's drop_w1 "
-                "learner before the run, because the drop_w1 rule does not settle at this n "
-                "(C3a): from the law it flips in about 17.5% of samples. Cross-fitted, the same "
-                "drop_w1 learner on the same law reads -0.009 SD (learned-rule-cvtmle).",
-                "Adaptive in-sample outcome learners are outside the row: they key adaptive "
-                "and warn (InSampleLearnerWarning), and the interpolating control's SE ratio "
-                "of 0.391, with coverage 0, shows why.",
-                "One declared misspecified_limit calibration draw of 7,200 raised two lbfgs "
-                "convergence warnings, in the fit and in its truth refit, and was kept. No "
-                "primary fit warned.",
-                "No comparator: no maintained package fits the in-sample learned-rule TMLE.",
-            ],
-        )
-    )
-    # X11 (c) (X11 PR G): the learned rule beside known regimes (``interventions=``), with each
-    # known value and each contrast ``ate_learned_rule``, keyed ``known_regimes``. One row for
-    # each report, because the study's declared support condition held for both: the five
-    # primary tests, every ``interval_calibration``, ``conservative_coverage`` and
-    # ``contrast_covariance`` verdict of that report's labels, and the ``targeting_necessity``
-    # verdicts passed. A row labels every estimate of a fit, so each covers the three P11 names.
-    # Weights, clusters, strata, fold targeting, a rule learner, repeats above 1, the in-sample
-    # fit and known treatment probabilities key other axes or qualifiers, so each of those
-    # compositions matches no row. The numbers are the committed results
-    # (``tests/canonical/learned_rule_contrast``).
-    contrast_limits = [
-        "The study measures the pointwise intervals of the plug-in rule (LearnedRule()) beside "
-        "Static(1) and Static(0) at n = 2,000 with 10 equal folds, repeats=1, pooled "
-        "targeting, the RM30 interaction logistic outcome model and a correct logistic "
-        "treatment model fitted by maximum likelihood, on two RM30 laws. Binary outcome and "
-        "treatment, iid rows, no weights. The key holds neither n, the fold count nor the "
-        "learner, so another n, V or learner reads supported and was not measured.",
-        "The key also covers compositions no cell measured: reference= naming the learned "
-        "rule (sign-flipped contrasts), known dynamic Rule regimes and more than two known "
-        "regimes. Each rests on the unit witnesses W-c1 and W-c2 and the linearity argument, as "
-        "T38.split_mean does for its repeat count. A Stochastic regime, a subclass of Static "
-        "or Rule and a user-written known density key known_stochastic_regimes, and a "
-        "NaturalCourse() keys natural_course, so none of them matches these rows; the rows T58 "
-        "of the learned-rule-contrast-comparators study cover them.",
-        "On the misspecified_limit law (conservative_coverage) the cells claim coverage of each "
-        "parameter at or above 0.92 when the outcome model cannot represent the treated arm, "
-        "not SE calibration, and the study does not show that these intervals are "
-        "conservative. The reported curves omit the treatment model's projection term. "
-        "Corollary 2 (eq. 11) of van der Laan and Luedtke (2015) makes that variance "
-        "conservative for a maximum-likelihood g in a correct model, and the paper extends "
-        "this to the cross-validated TMLE by analogy only; the contrasts' version is the "
-        "research session's own derivation, not a statement in the paper. On this law the "
-        "omitted term is negligible (predicted SE ratio at most 1.0005), so the study tests "
-        "neither conservativeness nor the analogy.",
-        "The known_0 cells read an outcome arm the model represents correctly (the two laws "
-        "share Qbar0(0, W)), so they are not misspecified-outcome evidence.",
-        "The misspecified-outcome coverage was measured only with a correct parametric g "
-        "fitted by maximum likelihood. A known g (treatment_probabilities=, which keys "
-        "known_mechanism and matches no row) and a super-learner g were not measured.",
-        "The necessity pair reads the contrast against Static(0) only. Against Static(1) the "
-        "drop_w1 learner's limit rule is Static(1), so that contrast is degenerate: it was "
-        "exactly zero in 62% of the 4,000 pilot draws.",
-        "Pointwise intervals: the simultaneous band of a contrast fit refuses. No comparator: "
-        "no maintained package fits a cross-validated TMLE of a learned rule beside known "
-        "regimes.",
-        "The harness counts solver warnings: one necessity draw of 1,200 raised two and was "
-        "kept, and no primary, calibration or coverage draw warned. No rule reads the counts.",
-    ]
-    # The realized SE ratio and coverage of each positive, in the order value, Static(1),
-    # Static(0), the contrast against Static(1), the contrast against Static(0).
-    contrast_measured = {
-        "fold_evaluated": (
-            "The non_exceptional calibration positives read SE ratios of 0.975, 0.999, 1.004, "
-            "0.996 and 0.993 with coverage 0.946, 0.950, 0.956, 0.948 and 0.953 (5,600 draws). "
-            "The misspecified_limit positives read SE ratios of 0.997, 1.004, 1.003, 0.996 and "
-            "0.991 with coverage 0.950, 0.951, 0.951, 0.947 and 0.942 (3,200 draws). The lowest "
-            "primary cell, the contrast against Static(0), read SE ratio 0.970 and coverage "
-            "0.937 at 1,200 draws, inside the primary rules; its calibration cell reads 0.993 "
-            "and 0.953."
-        ),
-        "stacked": (
-            "The non_exceptional calibration positives read SE ratios of 0.975, 0.999, 1.004, "
-            "0.996 and 0.993 with coverage 0.946, 0.950, 0.956, 0.948 and 0.953 (5,600 draws). "
-            "The misspecified_limit positives read SE ratios of 0.997, 1.004, 1.003, 0.995 and "
-            "0.991 with coverage 0.950, 0.951, 0.951, 0.947 and 0.942 (3,200 draws). The "
-            "stacked point equals the fold-evaluated one at equal folds without weights, as in "
-            "every draw here, so the primary and necessity verdicts read it too. Without weights "
-            "or clusters the folds of a covered fit differ by a few rows, and only the variance "
-            "rule differs."
-        ),
-    }
-    for report in ("fold_evaluated", "stacked"):
-        rows.append(
-            point_row(
-                f"T44.{report}",
-                ["learned-rule-contrast"],
-                families=("P11",),
-                splitting=(report,),
-                qualifiers=["known_regimes"],
-                cells=["non_exceptional", "misspecified_limit"],
-                # Roadmap: X11.
-                limits=[contrast_measured[report], *contrast_limits],
-            )
-        )
-    # X123 (d): the learned rule beside known stochastic regimes (``known_stochastic_regimes``)
-    # and the natural course (``natural_course``), each beside ``known_regimes``. Three rows per
-    # report, as ``SUPPORT_ROWS`` of ``tests/studies/learned_rule_contrast_comparators.py``
-    # declared them before the run, because each declared condition held: the primary tests of
-    # the row's tags, every ``interval_calibration`` verdict of its tags under that report, every
-    # ``conservative_coverage`` and ``contrast_covariance`` verdict of its contrasts under that
-    # report, and, for the combined and stochastic rows, the ``targeting_necessity`` verdicts. A
-    # row labels every estimate of a fit. The numbers are the committed results
-    # (``tests/canonical/learned_rule_contrast_comparators``).
-    comparator_limits = [
-        "The study measures the pointwise intervals of the plug-in rule (LearnedRule()) at "
-        "n = 2,000 with 10 equal folds, repeats=1, pooled targeting, the RM30 interaction "
-        "logistic outcome model and a correct logistic treatment model fitted by maximum "
-        "likelihood, on two RM30 laws, in two fits per draw: beside Static(0), coin (treat "
-        "with probability 0.5), offer (treat with probability 0.5 where W1 > 0) and "
-        "NaturalCourse(), and beside NaturalCourse() alone. Binary outcome and treatment, iid "
-        "rows, no weights. The key holds neither n, the fold count, the learner nor the "
-        "density, so another n, V, learner or known density reads supported and was not "
-        "measured.",
-        "The primary tests (1,600 draws, all eleven parameters) read coverage 0.939 to 0.955, "
-        "SE ratios 0.974 to 1.035 and standardized biases -0.018 to +0.029. The necessity pair "
-        "reads the contrast against offer: the targeted fit with the drop_w1 learner reads "
-        "standardized bias -0.020 and its untargeted plug-in +3.58.",
-        "On the misspecified_limit law (conservative_coverage, 4,000 draws) the cells claim "
-        "coverage of each contrast at or above 0.92 when the outcome model cannot represent the "
-        "treated arm, not SE calibration or conservativeness. The contrasts read coverage "
-        "0.943 to 0.949 and SE ratios 0.979 to 1.007 under either report.",
-        "The covariance is needed: read at correlation one the contrasts cover 0.047 to 0.529, "
-        "and read as independent their SE ratios are 1.34 to 2.25.",
-        "One misspecified_limit draw of 4,000 raised five lbfgs convergence warnings and six "
-        "necessity draws of 1,200 one or two; each was kept, and removing them moves no verdict. "
-        "No primary or calibration draw warned. Pointwise intervals only. No comparator: no "
-        "maintained package fits a cross-validated TMLE of a learned rule beside these "
-        "comparators.",
-    ]
-    comparator_measured = {
-        "stochastic": (
-            "The non_exceptional calibration positives (10,000 draws) of coin, offer and the "
-            "contrasts against Static(0), coin and offer read SE ratios of 1.010, 1.012, 0.994, "
-            "0.987 and 0.977 with coverage 0.953, 0.955, 0.947 to 0.948. The contrast against "
-            "offer reads 0.977 with 99% interval 0.959 to 0.996 under either report, inside the "
-            "band, so its SE is about 2% small at n = 2,000. The misspecified-law cells measure "
-            "coverage only; the shared-g projection term is predicted negligible on that law."
-        ),
-        "natural_course": (
-            "The non_exceptional calibration positives (10,000 draws) of the natural-course mean "
-            "and the contrast against it read SE ratios of 1.008 to 1.010 and 0.986 to 0.989 "
-            "with coverage 0.952 and 0.947, from either fit and report. With a misspecified "
-            "outcome model and a maximum-likelihood g there is no conservativeness result: the "
-            "reported variance misses Var(P) - 2 Cov(D_N, P), of either sign, predicted about "
-            "0.998 as an SE ratio on misspecified_limit, where the contrasts read 0.980 to 0.983 "
-            "and coverage 0.946 to 0.947. A natural course beside a static or rule regime shares "
-            "this key without being fitted; its learned column moves through the joint "
-            "fluctuation by about 0.05 SE, and the row rests that composition on the stacking "
-            "argument."
-        ),
-    }
-    comparator_rows = {
-        "combined": (
-            ("known_regimes", "known_stochastic_regimes", "natural_course"),
-            [comparator_measured["stochastic"], comparator_measured["natural_course"]],
-        ),
-        "stochastic": (
-            ("known_regimes", "known_stochastic_regimes"),
-            [comparator_measured["stochastic"]],
-        ),
-        "natural_course": (
-            ("known_regimes", "natural_course"),
-            [comparator_measured["natural_course"]],
-        ),
-    }
-    for comparator_row, (comparator_qualifiers, comparator_texts) in comparator_rows.items():
-        for report in ("fold_evaluated", "stacked"):
-            rows.append(
-                point_row(
-                    f"T58.{comparator_row}.{report}",
-                    ["learned-rule-contrast-comparators"],
-                    families=("P11",),
-                    splitting=(report,),
-                    qualifiers=comparator_qualifiers,
-                    cells=["non_exceptional", "misspecified_limit"],
-                    # Roadmap: X123.
-                    limits=[*comparator_texts, *comparator_limits],
-                )
-            )
     # X11 (f) (X11 PR I): the value of the optimal rule, the fixed parameter Psi_d0, read from the
     # fold-evaluated CV-TMLE of the learned-rule value, keyed family ``P12``. One row, for the
     # fold-evaluated report on rows with the known treatment mechanism, because the study's
@@ -1302,16 +716,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
             ],
         )
     )
-    # X11 (j) (X11 PR J): the plug-in rule at A with a binary intermediate held at each level
-    # (``intermediate=``), keyed ``missing=("intermediate",)``, and a known regime through the
-    # same fold-evaluated controlled-direct-effect path. Two rows, for the fold-evaluated report
-    # on rows, because the study's declared support conditions held: for T47 the primary bias
-    # leg, coverage floor and SE sanity at both levels, every learned ``interval_calibration``
-    # verdict and the ``targeting_necessity`` verdicts; for T48 every known-rule
-    # ``interval_calibration`` verdict. Weights, clusters, strata, fold targeting, repeats above
-    # 1, the stacked and in-sample reports, more than two arms, a known g and a rule learner key
-    # other axes or qualifiers or refuse, so each of those compositions matches no row. The
-    # numbers are the committed results (``tests/canonical/learned_rule_intermediate``).
+    # X11 (j) (X11 PR J): a known regime with a binary intermediate held at each level
+    # (``intermediate=``), keyed ``missing=("intermediate",)``, through the fold-evaluated
+    # controlled-direct-effect path that a learned rule takes too. The learned rule's own row, T47,
+    # was withdrawn with every row of ``P11``. The numbers are the committed results
+    # (``tests/canonical/learned_rule_intermediate``).
     intermediate_limits = [
         "The study measures one law at n = 2,000: a binary treatment, outcome and intermediate, "
         "ten equal folds, pooled targeting, repeats=1, iid rows, and no weights, clusters, "
@@ -1328,44 +737,6 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "experimental. No comparator: no maintained package fits a learned rule with an "
         "intermediate held fixed. No draw failed or raised a solver warning.",
     ]
-    rows.append(
-        point_row(
-            "T47",
-            ["learned-rule-intermediate"],
-            families=("P11",),
-            missing=("intermediate",),
-            splitting=("fold_evaluated",),
-            cells=["cde_z0", "cde_z1", "learned_z0", "learned_z1", "drop_w1_z0", "drop_w1_z1"],
-            # Roadmap: X11.
-            limits=[
-                "The study measures the pointwise interval of the plug-in rule (LearnedRule()) "
-                "fitted with intermediate=, one result per level of the intermediate. Each "
-                "level's interval targets the value of that level's own fold rules, V^-1 sum_v "
-                "E0 Qbar0(d^z_nv(W), z, W). That is neither the value of the optimal rule at "
-                "that level nor the jointly optimal pair of treatment and intermediate. The "
-                "optimal rules at the two levels differ on 30% of the population.",
-                intermediate_limits[0],
-                "The calibration positive reads SE ratio 0.998 (99% interval 0.985 to 1.010) "
-                "and coverage 0.949 at z = 0, and 0.983 (0.971 to 0.996) and 0.946 at z = 1 "
-                "(20,000 draws). The primary cells read coverage 0.946 and 0.931 and SE ratio "
-                "1.002 and 0.977 (1,200 draws). Plug-in learned rules read slightly below 1 at "
-                "n = 2,000, the between-fold covariance that T39 describes.",
-                "Coverage is an average over samples. In samples whose learned rule sent few "
-                "rows to one arm, the interval covered less, because the same sample that "
-                "favors a one-sided rule overstates its value. At z = 1, 80 of 4,000 draws "
-                "were such samples and covered 0.86 (section 'Draws whose rule sends few rows to "
-                "one arm' of learned-rule-ovb-limits).",
-                "The control without the factor 1{Z = z} / q of the clever covariate reads SE "
-                "ratio 0.591 and 0.731, so the instrument resolves a variance missing that "
-                "factor. With an outcome model that omits W1, a confounder of A, Z and Y, the "
-                "untargeted plug-in is biased by +0.099 and -0.024 and targeting removes it; its "
-                "limit rules treat everyone at z = 0 and nobody at z = 1, so the pair tests a "
-                "gross misspecification, not a subtle one.",
-                intermediate_limits[1],
-                intermediate_limits[2],
-            ],
-        )
-    )
     rows.append(
         point_row(
             "T48",
@@ -1524,23 +895,13 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 **declared,
             )
         )
-    # P1 (c): the learned-rule value when the EP curve sets each fold's rule
-    # (``LearnedRule(loss="ep", modifiers=...)``), keyed ``rule_learner_ep``. The plan named these
-    # rows T49; the conditional-projection rows took T49 and T50 first. Two rows, for the
-    # fold-evaluated report on rows, because every declared verdict of ``learned-rule-ep``
-    # passed: the primary bias leg, coverage floor and SE sanity at both laws, every
-    # ``interval_calibration`` positive at n = 16,000, the shrunken-SE and noise controls, and the
-    # fold-locality control. The sizing reading admitted the rows (``T49_ADMITTED`` of
-    # ``tests/studies/learned_rule_ep_properties.py``), and every row carries its ``T49_LIMITS``
-    # sentence. The support key holds neither the sieve nor the final learner. The registered
-    # ``learned-rule-ep-declared`` study measured a declared fixed-size sieve and a declared
-    # final learner (P1 PR 1 part (v)): every gated cell passed, so both rows cite it, and any
-    # declared sieve or final learner reads supported (plan 8.5). Its optimal-value cell with
-    # the learner states no verdict, so ``ep_rule_condition`` of
-    # ``cleverly.interventions.learned`` labels that one fit experimental. Weights, clusters,
-    # fold targeting, repeats above 1, known regimes, a continuous outcome and an estimated g
-    # for the optimal value key other axes or qualifiers, and three or more arms, an
-    # intermediate and strata refuse. The numbers are the committed results
+    # P1 (c): the value of the optimal rule when the EP curve sets each fold's rule
+    # (``LearnedRule(loss="ep", modifiers=...)``), keyed ``rule_learner_ep``. Two studies measured
+    # it, ``learned-rule-ep`` and ``learned-rule-ep-declared`` with a declared fixed-size sieve, and
+    # the row carries the ``T49_LIMITS`` sentences of
+    # ``tests/studies/learned_rule_ep_properties.py``. Its optimal-value cell with a declared final
+    # learner states no verdict, so ``ep_rule_condition`` of ``cleverly.interventions.learned``
+    # labels that one fit experimental. The numbers are the committed results
     # (``tests/canonical/learned_rule_ep`` and ``tests/canonical/learned_rule_ep_declared``).
     ep_limits = [
         "The study measures LearnedRule(loss='ep', modifiers=Modifiers(['W1', 'W2'], ...)) with "
@@ -1570,51 +931,6 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "its inner fold, rest on the unit witnesses W-c2 and W-c3. No comparator: no maintained "
         "package fits a cross-validated TMLE of the value of an EP rule.",
     ]
-    rows.append(
-        point_row(
-            "T51",
-            ["learned-rule-ep", "learned-rule-ep-declared"],
-            families=("P11",),
-            splitting=("fold_evaluated",),
-            qualifiers=["rule_learner_ep"],
-            cells=[
-                "non_exceptional",
-                "misspecified_limit",
-                "non_exceptional__declared",
-                "misspecified_limit__declared",
-                "S_nonexc_2k",
-                "S_misspec_2k",
-                "L_nonexc_2k",
-                "L_misspec_2k",
-                "nonexc__S",
-                "misspec__S",
-                "nonexc__L",
-                "misspec__L",
-            ],
-            # Roadmap: P1.
-            limits=[
-                "The target is the fold average of the value of the rules the fit learned, not "
-                "the value of the optimal rule. Only the T51.optimal cell sees whether the EP "
-                "rule is a good rule: a learner that treats nobody still covers its own value.",
-                *ep_limits[:3],
-                "At n = 16,000 the SE ratio is 0.999 (99% interval 0.978 to 1.020) at "
-                "non_exceptional and 1.008 (0.988 to 1.030) at misspecified_limit, with "
-                "coverage 0.951 and 0.954 (7,200 draws each). At n = 2,000 it is 0.994 and "
-                "0.983 with coverage 0.951 and 0.944, and at n = 1,000 it is 0.987 and 0.911 "
-                "with coverage 0.948 and 0.918 (2,000 draws each), so at n = 1,000 at the "
-                "misspecified law the SE is about 9% small. The key holds no sample size, so a "
-                "smaller fit also reads supported.",
-                "With the declared sieve (S) and the declared learner (L), at n = 16,000 the SE "
-                "ratio is 0.996 and 0.992 for S and 0.998 and 0.996 for L at non_exceptional and "
-                "misspecified_limit, with coverage 0.948 to 0.950 (12,000 draws each). At "
-                "n = 2,000 the SE ratios are 0.929 and 0.952 for S and 1.010 and 0.954 for L, "
-                "with coverage 0.9305 to 0.954 (2,000 draws each), so at that size the SE is up "
-                "to about 7% small.",
-                *ep_limits[3:],
-                "The value gain over the plug-in rule is descriptive and carries no test.",
-            ],
-        )
-    )
     rows.append(
         point_row(
             "T51.optimal",
@@ -2019,10 +1335,6 @@ CLUSTER_LIMITS: Final[Mapping[str, tuple[float, float]]] = {
     "T11.stacked": (3.34, 3.34),
     "T11.fold_evaluated": (1.0, 1.0),
     "T12": (2.61, 2.61),
-    "T37.clustered": (1.0, 1.0),
-    "T37.few_cluster": (1.0, 1.0),
-    "T42.clustered": (1.64, 1.64),
-    "T42.clustered_equal_sizes": (1.64, 1.64),
     "T29.clustered": (1.0, 1.0),
 }
 
@@ -2035,10 +1347,6 @@ CLUSTER_COUNTS: Final[Mapping[str, int]] = {
     "T11.stacked": 10,
     "T11.fold_evaluated": 10,
     "T12": 40,
-    "T37.clustered": 200,
-    "T37.few_cluster": 30,
-    "T42.clustered": 200,
-    "T42.clustered_equal_sizes": 200,
     "T29.clustered": 100,
 }
 

@@ -277,6 +277,33 @@ def test_a_contrast_wholly_below_the_floor_is_listed() -> None:
     assert properties.losing_contrasts(summary) == ("weights__none",)
 
 
+def test_the_gated_cells_pass_together_at_the_declared_draws() -> None:
+    """The pilot gives every gated property cell together a chance of 0.90 or more to pass.
+
+    A cell's misses are added over all cells, so the chance is a lower bound: cells of one setting
+    read the same draws, and a contrast of ``contrast_calls`` repeats a reported one.
+    """
+    assert study.DECLARATION_PENDING == ""
+    read = pd.read_csv(pilot.PILOT_CSV)
+    assert (read["failed"] == 0).all()
+    gated = [
+        (family, cell)
+        for family, cells in study.PROPERTY_CELLS.items()
+        if family not in study.REPORTED
+        for cell in cells
+    ]
+    rows = read.set_index(["property", "cell"], drop=False).loc[gated]
+    settings = rows["cell"].str.split("__").str[0]
+    misses = [
+        1.0 - pilot.chance_to_pass(row, study.CELL_REPLICATES[setting])
+        for setting, (_, row) in zip(settings, rows.iterrows(), strict=True)
+    ]
+    assert 1.0 - sum(misses) >= 0.90
+    # The control: a fifth of the declared draws are too few for the cell nearest its edge.
+    nearest = rows.loc[(study.UNSETTLED, "constant_effect__all")]
+    assert pilot.chance_to_pass(nearest, 20_000) < 0.90
+
+
 def test_a_failed_pilot_draw_is_counted_and_does_not_stop_the_part(
     monkeypatch: Any, tmp_path: Any
 ) -> None:

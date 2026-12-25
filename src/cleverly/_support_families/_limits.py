@@ -20,8 +20,8 @@ DESIGN_WIDTH_LIMIT: Final[float] = 0.02
 CLUSTER_WIDTH_CAP: Final[float] = 0.20
 
 
-#: The most columns and the fewest rows of the studies of an in-sample learned rule (``T43`` and
-#: ``T57.in_sample``). A rule learned and scored on the same rows is biased upward, which no ratio
+#: The most columns and the fewest rows of the study of the in-sample optimal value
+#: (``T57.in_sample``). A rule learned and scored on the same rows is biased upward, which no ratio
 #: describes, so the label goes no further than this design.
 LEARNED_RULE_DESIGN: Final[tuple[int, int]] = (6, 2000)
 

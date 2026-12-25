@@ -219,6 +219,44 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "no Target and no fit of a point row. cleverly.effect_curves.SCORE_COMPOSITIONS_MEASURED, "
         "not a support row, records the compositions the study licenses."
     ),
+    "learned-rule-cvtmle": (
+        "It measured the interval of the value of a learned rule, before the interval counted the "
+        "covariance between folds. Where effects are small the interval can miss more often than "
+        "its level allows, and no number of a fit shows it, so no fit of that value has a row."
+    ),
+    "learned-rule-compositions": (
+        "It measured the value of a learned rule with fold-specific targeting, with weights and "
+        "with clusters, and no fit of that value has a row, for the reason given at "
+        "learned-rule-cvtmle."
+    ),
+    "learned-rule-split-mean": (
+        "It measured the value of a learned rule averaged over repeated splits, and no fit of "
+        "that value has a row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-learners": (
+        "It measured the value of a rule learned by a blip or a classification learner, and no "
+        "fit of that value has a row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-strata": (
+        "It measured the value of a learned rule within strata, and no fit of that value has a "
+        "row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-stacked": (
+        "It measured the value of a learned rule under stacked evaluation, and no fit of that "
+        "value has a row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-in-sample": (
+        "It measured the value of a rule learned and evaluated on the same rows, and no fit of "
+        "that value has a row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-contrast": (
+        "It measured the contrast of a learned rule with treating everyone or no one, and no fit "
+        "of that value has a row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-contrast-comparators": (
+        "It measured the contrast of a learned rule with random plans and with current practice, "
+        "and no fit of that value has a row, for the reason given at learned-rule-cvtmle."
+    ),
     "learned-rule-arms": (
         "It registered the plug-in rule over three arms, whose row needed both "
         "conservative_coverage verdicts to pass. Under the shipped logit interval of a bounded "
