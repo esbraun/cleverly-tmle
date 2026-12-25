@@ -158,12 +158,47 @@ below the bound does not by itself prove a node-level positivity failure, and cl
 every scored row and make the clever covariate constant.
 `res.diagnostics.support().to_frame()["share_truncated"]` reports the effect per regimen and node.
 
-An `LTMLE` or `SDR` estimate takes the withheld status `"truncated_cumulative_plugin"` when the
-resolved bound clips more than 5% of a scored node's rows of a regimen it reads, under any bound,
-or when, under `"auto"`, the regimen admits a cumulative probability below 0.01 and a few rows
-carry the influence curve (relative SD of the variance above 0.125). The estimate then reports no
-interval, p-value or standard error, and the plug-in standard error stays as a diagnostic. A
-contrast takes the status when either regimen does. [Inference status](inference.md) holds the
+An `LTMLE` or `SDR` estimate takes the withheld status `"truncated_cumulative_plugin"` when its
+bound ratio is below 0.95, under any bound, or when, under `"auto"`, a regimen it reads admits a
+cumulative probability below 0.01 and a few rows carry the influence curve (relative SD of the
+variance above 0.125). The estimate then reports no interval, p-value or standard error, and the
+plug-in standard error stays as a diagnostic. A contrast has a bound ratio of its own and also
+takes the status when either regimen does.
+
+**The bound ratio.** Let $g_t$ be the fitted cumulative probability at node $t$,
+$g_{b,t}$ its bounded value and $e_t = Q^*_{t+1} - Q^*_t$ the residual. The bound removes from the
+influence curve $D_b$ the *omitted curve*
+
+$$O = \sum_t I_t\, e_t \left(\frac{1}{g_t} - \frac{1}{g_{b,t}}\right),$$
+
+which is 0 off the clipped rows. $D_b + O$ is the curve at the unclipped weights with the same
+residuals. When the mechanism is right, the mean $\bar O$ estimates minus the bias
+$(1 - g/g_b)(Q^* - Q_0)$ that the clipping leaves, and $D_b + O$ has the variance that it hides. The
+bound ratio compares the reported standard error with the error at the unclipped weights:
+
+$$R = \frac{\widehat{SE}(D_b)}{\sqrt{\widehat{SE}(D_b + O)^2 + \bar O^2}}.$$
+
+The standard errors read cluster sums when the fit has clusters. `estimate.bound_ratio` holds $R$,
+1 where no scored row is clipped, and `estimate.omitted_curve` holds $O$. A derived contrast or
+ratio combines the omitted curves of its inputs by its gradient and gets its own $R$, and a
+repeated fit reports the smallest $R$ of its draws. The cut follows from the absolute coverage line
+of 0.935 in the study above: whether the shortfall is all variance or all bias, an interval at
+$R = 0.95$ covers 0.937 under a normal limit, and 0.94 would give 0.9346.
+
+The number of clipped rows does not decide. A cell of 0.1% of the followers with a probability far
+below the bound can hold most of the variance, and a bound just above the probabilities of half the
+followers leaves almost nothing out.
+
+A cross-fitted learner that saw no unit take an arm in some cell of its training rows predicts
+exactly 0 there, and a held-out unit of the cell can still take it. For the omitted curve alone, that 0
+becomes the weighted share, among the units at risk that read a 0 for the arm at the node, of those that took
+it. No estimate, weight or influence curve reads this share.
+
+The ratio has three limits. It reads followers, so a clipped cell that holds almost none is
+invisible to it, and the unclipped fit misses there as well. It needs a consistent mechanism. With
+a parametric outcome model that borrows from other rows, $D_b + O$ is wider than the true error, so
+the rule can withhold an interval that would cover. On a cap tuned to the population, the
+derivative term of the curve stays at the bounded mechanism. [Inference status](inference.md) holds the
 record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
 bound-selection rule that carries interval theory. An MSM fit, `SurvivalCTMLE` and
 `SurvivalDRTMLE` with its drift correction do not read this status. `SurvivalDRTMLE(guard=())`
