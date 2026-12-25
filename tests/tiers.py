@@ -411,6 +411,7 @@ ONCE: frozenset[str] = frozenset(
         "weighted_ltmle_method_study",
         "weighted_ltmle_targeting_design",
         "weighted_tmle_method_study",
+        "uncounted_learner_limits_registry",
         "x16_lasso_coverage_reading",
         "x26_crossfit_bias_reading",
         "x326_moved_mean_limits_reading",

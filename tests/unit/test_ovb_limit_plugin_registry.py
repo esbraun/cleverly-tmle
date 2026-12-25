@@ -160,6 +160,7 @@ def test_the_row_equals_its_cells_on_every_axis() -> None:
         {"n": 999},
         {"covariates_per_row": 0.005},
         {"fitted_columns": 5.0},
+        {"uncounted_models": frozenset({"treatment"})},
         {"strength": 0.72},
         {"level": 0.95},
     ],

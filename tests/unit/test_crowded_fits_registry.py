@@ -21,6 +21,7 @@ import matplotlib
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
@@ -351,9 +352,18 @@ def _logistic() -> LogisticRegression:
     return LogisticRegression(C=np.inf, solver="newton-cholesky", max_iter=200)
 
 
+def _boosting() -> HistGradientBoostingClassifier:
+    return HistGradientBoostingClassifier(max_iter=20, max_leaf_nodes=4, random_state=0)
+
+
 @cache
-def _tilted(covariates: int, folds: int = 10, products: bool = False) -> Any:
-    """A cross-fitted ATE at n = 5,000 on the tilt study's law, with noise covariates."""
+def _tilted(
+    covariates: int, folds: int = 10, products: bool = False, boosted: str | None = None
+) -> Any:
+    """A cross-fitted ATE at n = 5,000 on the tilt study's law, with noise covariates.
+
+    ``boosted`` names the one model that boosting fits.
+    """
     n = 5_000
     frame = tilt_law.sample(n, 328)
     names = [f"X{index}" for index in range(covariates - 2)]
@@ -364,14 +374,14 @@ def _tilted(covariates: int, folds: int = 10, products: bool = False) -> Any:
         # Two covariates at degree 4 give 14 terms, and the treatment 9 products with those of
         # degree 3 or less. A power of a binary treatment repeats it, so 23 columns count.
         outcome = make_pipeline(PolynomialFeatures(4, include_bias=False), LogisticRegression())
-    estimator = TMLE(
-        estimands=("ate",),
-        outcome_learner=outcome,
-        treatment_learner=_logistic(),
-        missingness_learner=_logistic(),
-        n_folds=folds,
-        random_state=0,
-    )
+    learners = {
+        "outcome_learner": outcome,
+        "treatment_learner": _logistic(),
+        "missingness_learner": _logistic(),
+    }
+    if boosted is not None:
+        learners[boosted] = _boosting()
+    estimator = TMLE(estimands=("ate",), n_folds=folds, random_state=0, **learners)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fit = estimator.fit(
@@ -463,6 +473,50 @@ def test_a_learner_changed_after_the_fit_changes_no_reading(
         assert missingness_tilt(result, [1.0]).readings == before
 
 
+def _reads(monkeypatch: pytest.MonkeyPatch, instrument: str, models: set[str] | None) -> None:
+    """Mutation: the counted rows of one instrument ask for a count of these models instead."""
+    counted = None if models is None else frozenset(models)
+    monkeypatch.setattr(
+        interpretation,
+        "VERDICT_EVIDENCE",
+        tuple(
+            replace(row, scope=replace(row.scope, counted_models=counted))
+            if row.instrument == instrument and row.scope.counted_models is not None
+            else row
+            for row in VERDICT_EVIDENCE
+        ),
+    )
+
+
+def test_a_tilt_needs_a_column_count_for_its_outcome_model_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The remainder squares the error of that model; the other two enter through products (X341)."""
+    fits = {
+        name: _tilted(2, boosted=f"{name}_learner")
+        for name in ("outcome", "treatment", "missingness")
+    }
+
+    def descriptive() -> set[str]:
+        return {name for name, fit in fits.items() if missingness_tilt(fit, [1.0]).descriptive}
+
+    assert descriptive() == {"outcome"}
+    tilt = missingness_tilt(fits["outcome"], [1.0])
+    assert _warned(tilt) == ["tilt_descriptive_crowding"]
+    text = tilt.summary().note("tilt_descriptive_crowding").text
+    assert text == (
+        "No validation study licenses the interval off a gamma of zero for ate: the outcome model "
+        "has no column count to check, as with a tree, a forest, boosting or the default library. "
+        "This can add a bias that a tilted interval leaves out, so read those rows as descriptive."
+    )
+    # Mutation controls: a row that reads another model, and one that reads none.
+    with monkeypatch.context() as patch:
+        _reads(patch, "missingness_tilt_interval", {"treatment"})
+        assert descriptive() == {"treatment"}
+    _reads(monkeypatch, "missingness_tilt_interval", None)
+    assert descriptive() == set()
+
+
 def test_the_covariates_are_no_cause_where_another_axis_differs() -> None:
     """Five folds have no row, so a fit with ten covariates gets the general note."""
     tilt = missingness_tilt(_tilted(10, folds=5), [1.0])
@@ -493,6 +547,8 @@ def test_the_tipping_row_names_the_covariates(monkeypatch: pytest.MonkeyPatch) -
         assert crossing is not None and crossing != 0.0
     assert "descriptive" not in few[1]
     assert CROWDING_CLAUSES["covariates"] in many[1]
+    flexible = _tipping_detail(_tilted(2, boosted="outcome_learner"))[1]
+    assert CROWDING_CLAUSES["flexible_outcome"] in flexible
     _uncapped(monkeypatch, SQUARES[0])
     assert "descriptive" not in _tipping_detail(_tilted(10))[1]
     _tilted(10).assessment_cache.clear()
@@ -504,7 +560,7 @@ OPTIMAL = "ey_optimal_rule[learned rule]"
 
 
 @cache
-def _optimal(covariates: int, products: bool = False) -> Any:
+def _optimal(covariates: int, products: bool = False, boosted: bool = False) -> Any:
     """The value of the optimal rule at n = 8,000 on the study's law, with noise covariates."""
     n = 8_000
     frame = rule_law.draw("non_exceptional", n, 328)
@@ -512,7 +568,7 @@ def _optimal(covariates: int, products: bool = False) -> Any:
     noise = np.random.default_rng(328).normal(size=(n, len(names)))
     frame = pd.concat([frame, pd.DataFrame(noise, columns=names)], axis=1)
     g = rule_law.g0(frame["W1"].to_numpy(), frame["W2"].to_numpy())
-    outcome: Any = _logistic()
+    outcome: Any = _boosting() if boosted else _logistic()
     if products:
         # Four covariates and the treatment: 15 columns, 14 without the treatment.
         outcome = make_pipeline(
@@ -559,7 +615,7 @@ def test_the_optimal_rule_needs_few_covariates_for_its_rows(
     assert _optimal_licences(_optimal(5)) == (False, False, False)
     assert _optimal_licences(_optimal(4, products=True)) == (False, False, False)
     reading = ov.omitted_variable_bounds(_optimal(5), OPTIMAL).limit_reading
-    assert "squared covariates per row" in reading.sentence
+    assert CROWDING_CLAUSES["covariates"] in reading.sentence
     copied = pickle.loads(pickle.dumps(_optimal(5)))
     assert ov.omitted_variable_bounds(copied, OPTIMAL).limit_reading == reading
     # Controls: each cap alone withdraws its fit.
@@ -572,12 +628,26 @@ def test_the_optimal_rule_needs_few_covariates_for_its_rows(
     assert _optimal_licences(_optimal(5)) == (False, False, False)
 
 
+def test_the_optimal_rule_needs_a_column_count_for_its_outcome_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The regret of the learned rule follows the squared error of that model (X341)."""
+    fit = _optimal(2, boosted=True)
+    assert _optimal_licences(fit) == (False, False, False)
+    reading = ov.omitted_variable_bounds(fit, OPTIMAL).limit_reading
+    assert reading.causes == interpretation.LimitCauses(crowding="flexible_outcome")
+    # Mutation control: the models that the other bounds name.
+    _reads(monkeypatch, "ovb_limit", {"treatment"})
+    assert _optimal_licences(fit) == (True, True, True)
+
+
 @pytest.mark.parametrize(
     ("width", "crowding", "stated"),
     [
         (None, "columns", "columns"),
         ("wide", "columns", None),
         ("unread", "uncounted", None),
+        ("unread", "flexible_outcome", None),
         ("wide", "covariates", "covariates"),
     ],
 )
@@ -594,5 +664,6 @@ def test_a_capped_row_says_which_models_it_leaves_out() -> None:
     """A sentence that covers another learner names the columns that its cap refuses."""
     for row in ROWS:
         counted = row.scope.columns_squared_per_row_max is not None
+        assert (row.scope.counted_models is not None) == counted, _name(row)
         assert ("cannot be counted is not" in row.sentence) == counted, _name(row)
         assert ("are not counted" in row.sentence) == (not counted), _name(row)

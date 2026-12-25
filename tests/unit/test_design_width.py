@@ -61,6 +61,7 @@ from cleverly._design_width import (
     design_width,
     design_width_reason,
     fitted_columns,
+    uncounted_models,
 )
 from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import classify, support_for
@@ -1431,12 +1432,150 @@ def test_the_columns_that_a_cross_fitted_fit_builds(
     assert fitted_columns(estimator, data) == count
 
 
+#: Learners that hold a part with no column count, whatever a search sets.
+FLEXIBLE: tuple[Any, ...] = (
+    None,
+    RandomForestClassifier(),
+    GradientBoostingClassifier(),
+    MLPClassifier(),
+    SuperLearner(),
+    SuperLearner([RandomForestClassifier(), GLM(interactions=2)]),
+    SuperLearner([RandomForestClassifier(), _hidden(LogisticRegression())]),
+    make_pipeline(
+        PolynomialFeatures(2), SuperLearner([RandomForestClassifier(), GLM()], n_folds=2)
+    ),
+    _hidden(RandomForestClassifier()),
+    _products(GradientBoostingClassifier()),
+    _products(SuperLearner()),
+    _search(RandomForestClassifier()),
+    _swapping([RandomForestClassifier(max_depth=2)]),
+    GridSearchCV(RandomForestClassifier(), {"min_samples_leaf": [5, 50]}),
+    CalibratedClassifierCV(RandomForestClassifier()),
+)
+#: Learners with a count, and learners whose columns cannot be read, which every cap refuses.
+NOT_FLEXIBLE: tuple[Any, ...] = (
+    LogisticRegression(),
+    _products(LogisticRegression()),
+    SGDClassifier(),
+    DeclaredLogistic(),
+    SuperLearner([LogisticRegression(), GLM(interactions=2)]),
+    _search(LogisticRegression()),
+    DummyClassifier(),
+    BrokenDeclaration(),
+    UndeclaredLogistic(),
+    _hidden(LogisticRegression()),
+    _search(_products(LogisticRegression())),
+    _swapping([RandomForestClassifier(), GLM()]),
+    MLPClassifier(activation="identity"),
+    GradientBoostingClassifier(init=LogisticRegression()),
+    HoldsAModel(),
+    CalibratedClassifierCV(),
+    BaggingClassifier(_products(LogisticRegression())),
+    LinearSVC(),
+)
+
+
+@pytest.mark.parametrize(
+    ("learner", "flexible"),
+    [*((item, True) for item in FLEXIBLE), *((item, False) for item in NOT_FLEXIBLE)],
+    ids=str,
+)
+def test_the_models_with_no_column_count(learner: Any, flexible: bool) -> None:
+    """A model is named by its own learner alone, and only a part known to have no count names it."""
+    data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
+    plain = LogisticRegression()
+    for name in ("outcome", "treatment"):
+        chosen = {"outcome_learner": plain, "treatment_learner": plain, f"{name}_learner": learner}
+        estimator = SimpleNamespace(**chosen)
+        assert uncounted_models(estimator, data) == ({name} if flexible else set())
+
+
+def test_the_response_and_intermediate_models_are_named_too() -> None:
+    """Each falls back to the treatment learner, and a model that does not run is not named."""
+    forest, plain = RandomForestClassifier(), LogisticRegression()
+    frame = frame_of(200, 4)
+    seen = (np.arange(len(frame)) % 10 != 0).astype(float)
+    missing = CausalData.from_frame(
+        frame.assign(Seen=seen, Y=frame["Y"].where(seen == 1.0)),
+        outcome="Y",
+        treatment="A",
+        delta="Seen",
+    )
+    held = CausalData.from_frame(
+        frame.assign(Z=(frame.index % 2).astype(float)),
+        outcome="Y",
+        treatment="A",
+        intermediate="Z",
+    )
+    recorded = CausalData.from_frame(
+        frame.assign(DeltaA=seen, A=frame["A"].where(seen == 1.0)),
+        outcome="Y",
+        treatment="A",
+        treatment_delta="DeltaA",
+    )
+    whole = CausalData.from_frame(frame, outcome="Y", treatment="A")
+    for data, name, learner in (
+        (missing, "response", "missingness_learner"),
+        (held, "intermediate", "intermediate_learner"),
+        (recorded, "response", "missingness_learner"),
+    ):
+        fallback = SimpleNamespace(outcome_learner=plain, treatment_learner=forest)
+        assert uncounted_models(fallback, data) == {"treatment", name}
+        # A declared mechanism fits no treatment model, and the other still falls back to it.
+        assert uncounted_models(fallback, data, known_mechanism=True) == {name}
+        own = SimpleNamespace(**vars(fallback), **{learner: plain})
+        assert uncounted_models(own, data) == {"treatment"}
+        only = SimpleNamespace(outcome_learner=plain, treatment_learner=plain, **{learner: forest})
+        assert uncounted_models(only, data) == {name}
+        assert uncounted_models(only, whole) == set()
+
+
+@pytest.mark.parametrize("step", [(1, False), ((1, 1), False), (1, True)], ids=str)
+@pytest.mark.parametrize(
+    "rest",
+    [
+        [SplineTransformer(n_knots=2, degree=1), LogisticRegression()],
+        [SplineTransformer(n_knots=5, degree=3), LogisticRegression()],
+        [PolynomialFeatures(2, include_bias=False), LogisticRegression()],
+        [GLM(interactions=2)],
+    ],
+    ids=["two knots", "cubic", "products", "GLM"],
+)
+def test_a_step_that_returns_its_input_adds_no_column(step: Any, rest: list[Any]) -> None:
+    """The count is the rank that the model spans beside its intercept, as without the step."""
+    degree, bias = step
+    first = PolynomialFeatures(degree, include_bias=bias)
+    x = np.random.default_rng(0).uniform(size=(400, 10))
+    alone = design_columns(make_pipeline(*rest), 10).total
+    built = np.asarray(make_pipeline(*rest[:-1]).fit_transform(x)) if rest[:-1] else x
+    if isinstance(rest[-1], GLM):
+        built = PolynomialFeatures(2, interaction_only=True).fit_transform(x)
+    rank = np.linalg.matrix_rank(np.column_stack([np.ones(len(x)), built])) - 1
+    assert alone == rank
+    counted = design_columns(make_pipeline(first, *rest), 10).total
+    # With the constant column the design is another one, whose count stays an upper bound.
+    assert counted >= rank if bias else counted == rank
+
+
+def test_a_step_that_returns_its_input_keeps_the_treatment_columns() -> None:
+    """The indicators stay indicators, so a spline of one still spans a single column."""
+    spline = SplineTransformer(n_knots=5, degree=3)
+    step = PolynomialFeatures(1, include_bias=False)
+    for learner in (LogisticRegression(), GLM(interactions=2)):
+        plain, behind = (
+            design_columns(make_pipeline(*front, spline, learner), 6, 2, indicators=True)
+            for front in ([], [step])
+        )
+        assert behind == plain
+
+
 def test_a_random_search_that_draws_numbers_keeps_a_forest_without_columns() -> None:
     """Apart from the cases above, because a distribution has no stable name for a test."""
     data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
     search = RandomizedSearchCV(RandomForestClassifier(), {"max_depth": randint(2, 9)})
     learners = {"outcome_learner": LogisticRegression(), "treatment_learner": search}
     assert fitted_columns(SimpleNamespace(**learners), data) == 4.0
+    assert uncounted_models(SimpleNamespace(**learners), data) == {"treatment"}
 
 
 def test_a_regression_per_arm_reads_no_treatment_column() -> None:
