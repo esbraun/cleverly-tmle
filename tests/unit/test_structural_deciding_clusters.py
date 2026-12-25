@@ -136,6 +136,26 @@ def test_the_closed_form_is_the_two_moment_match(count: int) -> None:
         assert deciding_clusters_df(shares) == pytest.approx(_moments_df(shares), rel=1e-10)
 
 
+def test_the_match_is_close_and_not_exact_under_unequal_weights() -> None:
+    """A row pulls a weighted mean by its weight and holds the variance of its squared weight."""
+
+    def exact(weights: np.ndarray) -> float:
+        pull, share = weights / weights.sum(), weights**2 / np.sum(weights**2)
+        fitted = np.eye(weights.size) - pull[:, None] - pull + np.sum(pull**2)
+        scaled = np.sqrt(share / np.diag(fitted))
+        return float(1.0 / np.sum((scaled[:, None] * fitted * scaled) ** 2))
+
+    few = np.array([1.0, 1.0, 1.0, 2.0])
+    assert deciding_clusters_df(few**2) == pytest.approx(2.0)
+    assert exact(few) == pytest.approx(1.96552, abs=1e-5)
+    assert (
+        exact(np.ones(6)) == pytest.approx(deciding_clusters_df(np.ones(6))) == pytest.approx(5.0)
+    )
+    for seed in range(20):
+        weights = np.random.default_rng(seed).lognormal(0.0, 1.0, 12)
+        assert deciding_clusters_df(weights**2) == pytest.approx(exact(weights), rel=0.15)
+
+
 def test_equal_shares_give_one_less_than_the_clusters_at_any_scale() -> None:
     for count in (2, 3, 6, 40, 1_000):
         assert deciding_clusters_df(np.ones(count)) == count - 1

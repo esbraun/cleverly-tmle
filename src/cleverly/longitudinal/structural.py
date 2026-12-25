@@ -1144,6 +1144,10 @@ class _ReferenceDesign:
             seen = h.copy()
             seen[:, :times][self.silent] = 0.0
             silent = max(0.0, 1.0 - float(variances(seen).sum()) / total)
+        elif np.any(h[:, : self.silent.shape[1]][self.silent]):
+            # Every residual the estimate reads is exactly 0, and rows of one outcome value are
+            # among them.  An estimate that reads no node, such as a zero contrast, stays.
+            silent = 1.0
         return _Decided(
             df=rows if self.cluster is None else combination_df(h, sigma, self.cluster),
             rows=rows + 1.0,
@@ -5306,6 +5310,17 @@ class StructuralNestedMeanResult:
                     f"fold splits, and split {index + 1} failed: {error}"
                 ) from error
             for name in names:
+                own_status = structural_fit.estimates[name].inference
+                if not supplies_inference(own_status):
+                    # The reported statuses passed above, so this is one of the further splits.
+                    raise CapabilityError(
+                        f"the model check refits on {len(splits) - 1} further fold splits, and on "
+                        f"split {index + 1} the contrast {name!r} takes the {own_status!r} status, "
+                        "so it supplies no interval to compare with.",
+                        reason=RefusalReason.INFERENCE_GAP,
+                        alternative=status_record(own_status).alternative
+                        or "Drop the regimen that rests on few rows.",
+                    )
                 if not fit[name].supplies_inference:
                     raise CapabilityError(
                         f"the nonparametric fit takes the {fit[name].inference!r} status, so "

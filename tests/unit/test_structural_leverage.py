@@ -1174,3 +1174,30 @@ def test_the_model_check_reads_the_first_order_curves(monkeypatch: pytest.Monkey
         stage_free = _fit(_frame(None, n=400), n_folds=1).check_model()
     assert np.array_equal(check.covariance, stage_free.covariance)
     assert check.reason == stage_free.reason
+
+
+@pytest.mark.parametrize("rows", [1, 4], ids=["clusters of one row", "clusters of four"])
+@pytest.mark.parametrize("scale", [1e-4, 1e-6, 1e-9])
+def test_a_node_with_a_far_smaller_residual_keeps_its_variance(rows: int, scale: float) -> None:
+    """The correction of a node does not depend on the size of another node's residual."""
+    rng = np.random.default_rng(1)
+    n = 400
+    first, second = (np.tile([-0.5, 0.5], n // 2), np.tile([-0.5, -0.5, 0.5, 0.5], n // 4))
+    noise = rng.normal(size=(n, 2))
+    z_res = {(1, 1): first[:, None], (1, 2): second[:, None], (2, 2): second[:, None]}
+
+    def solve(size: float) -> np.ndarray:
+        stage = module._Stage(
+            y=noise[:, 0],
+            z=[first[:, None], second[:, None]],
+            y_res=[noise[:, 0], size * noise[:, 1]],
+            z_res=z_res,
+        )
+        cluster = np.arange(n) // rows
+        solution = module._solve(stage, np.ones(n), correct=True, cluster=cluster)
+        curve: np.ndarray = solution.reported_curve
+        return curve[:, 1] / size
+
+    # The first node's residual changes by the fitted second blip, which is of the small size.
+    far, near = solve(scale), solve(1.0)
+    assert np.std(far) == pytest.approx(np.std(near), rel=1e-3)

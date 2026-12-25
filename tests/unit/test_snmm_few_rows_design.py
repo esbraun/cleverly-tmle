@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.linalg import sqrtm
 
 from cleverly.exceptions import CleverlyError
 from cleverly.longitudinal import structural
@@ -203,15 +204,16 @@ def test_the_risks_stay_inside_the_ranges_the_study_states() -> None:
 # ---- one kept fit --------------------------------------------------------------------------------
 
 
-def _first_fit(name: str, replicate: int = 0) -> Any:
+def _first_fit(name: str, replicate: int = 0) -> tuple[pd.DataFrame, Any, dict[Any, np.ndarray]]:
+    """The sample, the fit and its residual designs."""
     cell = study.CELLS[name]
     for attempt in range(20):
         rng = _rng(name, replicate, attempt)
         frame = study.draw_law(name, rng)
         try:
-            with np.testing.suppress_warnings() as quiet:
+            with np.testing.suppress_warnings() as quiet, study.residual_designs() as z_res:
                 quiet.filter(UserWarning)
-                return frame, study.fit(cell, frame, int(rng.integers(2**31)))
+                return frame, study.fit(cell, frame, int(rng.integers(2**31))), z_res
         except CleverlyError as error:
             assert near.refusal_kind(error) != "unclassified"
     raise AssertionError(name)
@@ -219,7 +221,7 @@ def _first_fit(name: str, replicate: int = 0) -> Any:
 
 def test_the_uncorrected_control_drops_the_deciding_rows() -> None:
     """With them a wider t would hide the missing correction."""
-    frame, result = _first_fit("rare0")
+    frame, result, _ = _first_fit("rare0")
     name = study.ESTIMATES["first"]
     assert result[name].deciding_df is not None
     control = near.uncorrected(result, name, frame)
@@ -227,27 +229,54 @@ def test_the_uncorrected_control_drops_the_deciding_rows() -> None:
     assert np.diff(control.ci) < 0.95 * np.diff(result[name].ci)
 
 
-def test_the_former_interval_keeps_the_curve_of_an_unweighted_fit() -> None:
-    frame, result = _first_fit("silent0")
-    for short in EARLY:
-        now, before = result[study.ESTIMATES[short]], None
-        before = study.former(result, study.ESTIMATES[short], frame)
-        assert before.deciding_df is None and before.variance == now.variance
-        assert np.isfinite(before.plugin_interval).all()
+def test_the_former_residuals_are_the_principal_root_of_one_minus_the_pull() -> None:
+    """A residual at the later node alone moves the earlier one, by the entry above the diagonal."""
+    pull = np.array([[[0.1, 0.1], [0.0, 0.2]]])
+    corrected = study.former_residuals(pull, np.array([[0.0, 1.0]]))[0]
+    assert corrected == pytest.approx(np.linalg.inv(sqrtm(np.eye(2) - pull[0]))[:, 1])
+    assert corrected[0] == pytest.approx(0.064, abs=0.001)
+
+
+@pytest.mark.parametrize("name", ["silent0", "weighted12"])
+def test_the_former_curve_reads_the_pull_between_the_nodes(name: str) -> None:
+    """The root of each row's explicit matrix, on the fit's own residual designs."""
+    frame, result, z_res = _first_fit(name)
+    record = result.repeats[0].reference_design
+    label, n = study.ESTIMATES["first"], study.N
+    inverse = np.linalg.inv(record.gram)
+    parts, own = record._curve_parts({label: 1.0})
+    curve = np.empty(n)
+    for i in range(n):
+        derivative = np.zeros((2, 3))
+        derivative[0] = np.r_[z_res[1, 1][i], z_res[1, 2][i]]
+        derivative[1, 1:] = z_res[2, 2][i]
+        score = np.zeros((2, 3))
+        score[0, :1], score[1, 1:] = z_res[1, 1][i], z_res[2, 2][i]
+        pull = record.weights[i] * derivative @ inverse @ score.T / n
+        root = np.linalg.inv(np.real(sqrtm(np.eye(2) - pull)))
+        curve[i] = parts[i] @ np.r_[root @ own[i, :2], own[i, 2:]]
+    former = study.former_curve(result, label, z_res)
+    assert former == pytest.approx(curve, abs=1e-9 * np.abs(curve).max())
+    diagonal = study.pulls(record, z_res)
+    diagonal[:, 0, 1] = 0.0
+    corrected = np.column_stack([study.former_residuals(diagonal, own[:, :2]), own[:, 2:]])
+    assert np.abs(np.sum(parts * corrected, axis=1) - former).max() > 1e-6 * np.abs(former).max()
+    before = study.former(result, label, frame, z_res)
+    assert before.deciding_df is None and np.isfinite(before.plugin_interval).all()
 
 
 def test_the_former_curve_is_right_at_equal_weights_and_short_at_unequal_ones() -> None:
-    """At equal weights the row-by-row division gives the shipped standard error. Under weights of
-    log SD 1 it is short on average, which is the defect the control shows."""
+    """At equal weights the earlier root gives the shipped standard error to under 1%. Under weights
+    of log SD 1 it is short on average, which is the defect the control shows."""
     ratios: dict[str, list[float]] = {"binary0": [], "weighted12": []}
     for name, held in ratios.items():
         for replicate in range(1 if name == "binary0" else 12):
-            frame, result = _first_fit(name, replicate)
+            frame, result, z_res = _first_fit(name, replicate)
             estimate = result[study.ESTIMATES["first"]]
-            curve = study.former_curve(result, study.ESTIMATES["first"])
+            curve = study.former_curve(result, study.ESTIMATES["first"], z_res)
             former = near.rebuilt(estimate, curve, frame)
             held.append(former.plugin_std_error / estimate.plugin_std_error)
-    assert ratios["binary0"] == pytest.approx([1.0], abs=0.005)
+    assert ratios["binary0"] == pytest.approx([1.0], abs=0.01)
     assert np.mean(ratios["weighted12"]) < 0.995
 
 
@@ -283,9 +312,67 @@ def test_a_kept_fit_counts_the_decisions_on_every_returned_attempt(
     for short in EARLY:
         assert kept.decisions[short, "withheld"] == 1
         assert kept.decisions[short, "mismatched"] == 0
+        assert kept.decisions[short, "shown_covers"] in (0, 1)
         first, shown = kept.readings[short, study.FORMER], kept.readings[short, study.SHIPPED]
         assert first["estimate"] != shown["estimate"] and math.isnan(first["deciding"])
         assert shown["deciding"] < 40
+
+
+def test_a_fit_that_refuses_every_constant_sample_fails_the_gate_of_cases(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The decision gate alone would pass: nothing is left to decide."""
+    cell, fit = study.CELLS["silent_continuous"], study.fit
+
+    def refusing(cell: study.Cell, frame: pd.DataFrame, state: int) -> Any:
+        if len(set(frame["Y"].to_numpy()[study.thin_rows(cell.name, frame)])) == 1:
+            raise CleverlyError("the information matrix is singular")
+        return fit(cell, frame, state)
+
+    gates = {}
+    for name, used in (("shipped", fit), ("refusing", refusing)):
+        monkeypatch.setattr(study, "fit", used)
+        rows = [
+            row
+            for replicate in range(12)
+            for row in properties._fit((cell.name, replicate, 12, study.SMOKE_SEED), None)
+        ]
+        table = study.gate_table(pd.DataFrame(rows))
+        gates[name] = dict(zip(table["gate"], table["passed"], strict=True))
+    assert gates["shipped"] == {"decision": True, "cases": True, "refusals": True}
+    assert gates["refusing"] == {"decision": True, "cases": False, "refusals": True}
+    assert sum(row["constant_refused"] for row in rows) > 0
+
+
+def test_an_estimate_shown_beside_a_withheld_one_keeps_its_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first attempt shows the modifier alone: its interval counts, and the fit is not kept."""
+    cell, fit = study.CELLS["silent0"], study.fit
+    frames: list[pd.DataFrame] = []
+
+    def half(cell: study.Cell, frame: pd.DataFrame, state: int) -> Any:
+        frame = frame.assign(Y=np.random.default_rng(state).permutation(frame["Y"].to_numpy()))
+        thin = study.thin_rows(cell.name, frame)
+        frame.loc[thin, "Y"] = (np.arange(thin.sum()) < 4).astype(float)
+        result = fit(cell, frame, state)
+        frames.append(frame)
+        if len(frames) > 1:
+            return result
+        hidden = dataclasses.replace(
+            result["blip[A1:1:intercept]"], inference="few_deciding_units_plugin", deciding_df=None
+        )
+        return dataclasses.replace(
+            result, estimates={**result.estimates, "blip[A1:1:intercept]": hidden}
+        )
+
+    monkeypatch.setattr(study, "fit", half)
+    monkeypatch.setattr(study, "truths", lambda name: {"first": 0.24, "modifier": -0.24})
+    kept = study.kept_fit(cell, lambda attempt: _rng("silent0", 5, attempt))
+    assert kept.returned == 2 and kept.lost["withheld"] == 1
+    assert kept.decisions["first", "withheld"] == 1 and kept.decisions["modifier", "withheld"] == 0
+    assert kept.decisions["modifier", "shown_covers"] == 2
+    assert kept.decisions["first", "shown_covers"] == 1
 
 
 def test_a_key_writes_exactly_the_cells_it_names() -> None:
@@ -321,6 +408,8 @@ def _calibrated(
                     "deciding": 7.0,
                     "returned": 2,
                     "constant": 1,
+                    "constant_refused": 1,
+                    "shown_covers": 1,
                     "withheld": 1,
                     "mismatched": 0,
                     "labelled": 1,
@@ -358,19 +447,30 @@ def test_every_gate_passes_on_calibrated_rows_and_fails_on_its_defect(
     rows["lost_unclassified"] = 1
     assert _verdicts(rows, monkeypatch)["refusals"] == {False}
 
-    good = {"coverage": {True}, "decision": {True}, "refusals": {True}, "control": {True}}
+    good = {
+        "coverage": {True},
+        "decision": {True},
+        "cases": {True},
+        "refusals": {True},
+        "control": {True},
+    }
     assert _verdicts(_calibrated(silent, scale=1.3), monkeypatch) == good
     assert _verdicts(_calibrated(silent, scale=0.95), monkeypatch)["coverage"] == {False}
     # One wrong decision in 20,000 returned attempts.
     rows = _calibrated(silent, scale=1.3)
     rows.loc[rows["replicate"] == 7, "mismatched"] = 1
     assert _verdicts(rows, monkeypatch)["decision"] == {False}
+    # No constant sample returned, or no varying one.
+    for constant in (0, 2):
+        rows = _calibrated(silent, scale=1.3).assign(constant=constant)
+        verdict = _verdicts(rows, monkeypatch)
+        assert verdict["decision"] == {True} and verdict["cases"] == {False}
 
 
 def test_a_reported_cell_states_no_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _verdicts(_calibrated(study.CELLS["saturated"]), monkeypatch) == {}
     cost = _verdicts(_calibrated(study.CELLS["silent_continuous"], scale=0.5), monkeypatch)
-    assert cost == {"decision": {True}, "refusals": {True}}
+    assert cost == {"decision": {True}, "cases": {True}, "refusals": {True}}
 
 
 def test_the_synthetic_rows_read_through_every_table() -> None:
@@ -380,7 +480,7 @@ def test_the_synthetic_rows_read_through_every_table() -> None:
     assert summary.loc[summary["role"] == "diagnostic", "passed"].all()
     attempts, decisions = study.attempt_table(rows), study.decision_table(rows)
     assert list(attempts["cell"]) == list(study.CELLS)
-    assert (attempts["share_kept"] == 1.0).all()
+    assert (attempts["share_kept"] == 0.5).all()
     assert len(decisions) == sum(len(cell.estimates) for cell in study.CELLS.values())
 
 
@@ -392,6 +492,9 @@ def test_the_tables_count_what_the_kept_fits_leave_out() -> None:
     decisions = study.decision_table(rows).set_index(["cell", "estimate"])
     assert (decisions["share_withheld"] == 0.5).all() and (decisions["returned"] == 100).all()
     assert decisions.loc[("silent0", "first"), "share_mismatched"] == 0.0
+    # One of the two returned attempts shows the estimate, and one of two constant samples refuses.
+    assert (decisions["share_shown_covers"] == 1.0).all()
+    assert (decisions["share_constant_refused"] == 0.5).all()
     assert math.isnan(decisions.loc[("saturated", "contrast"), "share_mismatched"])
     assert math.isnan(decisions.loc[("silent_continuous", "feature"), "share_mismatched"])
 

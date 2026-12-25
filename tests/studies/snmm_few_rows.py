@@ -44,7 +44,10 @@ returned attempt.
 **Readings.** ``shipped`` is the reported interval on the kept fit. ``uncorrected`` is the first-order
 curve of the kept fit at its own degrees of freedom. ``former`` is the interval before this rule, on the
 replicate's first returned attempt whether or not the rule withholds it: no deciding rows, no
-withholding, and the leverage correction that is exact at equal weights only.
+withholding, and the earlier leverage correction, which is exact at one node with equal weights.
+
+The coverage of a cell is that of fits that show every estimate it reads. ``decisions.csv`` also gives
+the coverage of each estimate over every returned attempt that shows it, whatever the others do.
 
 **Gates** (:func:`gate_table`, published as ``gates.csv``), fixed in the plan.
 
@@ -56,6 +59,10 @@ withholding, and the leverage correction that is exact at equal weights only.
 * *decision*: on the silent cells, over every returned attempt, an estimate is withheld if and only if
   the thin rows hold one outcome value. ``silent_continuous`` states no verdict on coverage, because a
   cost is skewed.
+* *cases*: on the same cells, at least :data:`LEAST_CASES` of the returned attempts have thin rows of
+  one outcome value, and at least as many have thin rows that vary. Without both kinds the decision
+  gate has nothing to decide. ``decisions.csv`` publishes the share of the constant samples that a fit
+  refused.
 * *control*: the 99% upper limit of a control lies below 0.95, and the control covers less than the
   shipped interval. ``uncorrected`` is the control on the three laws of the near-floor study, and
   ``former`` on ``silent0``, ``silent1``, ``silent40``, ``silent_dose`` and the first blip of
@@ -77,11 +84,12 @@ no package reports this interval.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import math
 import warnings
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -91,7 +99,7 @@ import pandas as pd
 from cleverly._inference_status import SPARSE_ARM_STATUS
 from cleverly.exceptions import CleverlyError
 from cleverly.learners import GLM
-from cleverly.longitudinal import StructuralNestedMean
+from cleverly.longitudinal import StructuralNestedMean, structural
 from tests.parallel import STUDY_JOBS
 from tests.studies import snmm_near_floor as near
 from tests.studies.evidence import replication
@@ -346,6 +354,9 @@ LOWER: Final[tuple[float, float]] = (0.94, 1.0)
 SE_RATIO_BAND: Final[tuple[float, float]] = (0.93, 1.07)
 NOMINAL: Final[float] = 0.95
 UNCLASSIFIED_LIMIT: Final[float] = 0.01
+#: The least share of a decision cell's returned attempts whose thin rows hold one outcome value, and
+#: the least share whose thin rows vary. The declared laws give 0.09 to 0.36 and more than 0.6.
+LEAST_CASES: Final[float] = 0.05
 
 NEAR_KEPT: Final[int] = 30_000
 BINARY_KEPT: Final[int] = 60_000
@@ -483,47 +494,89 @@ def fit(cell: Cell, frame: pd.DataFrame, random_state: int) -> Any:
     )
 
 
-def former_curve(result: Any, name: str) -> np.ndarray:
-    r"""The curve of ``name`` under the correction that is exact at equal weights only.
+@contextlib.contextmanager
+def residual_designs() -> Iterator[dict[tuple[int, int], np.ndarray]]:
+    """The residual designs ``(t, j)`` of the last fit in the block, which a result does not keep."""
+    seen: dict[tuple[int, int], np.ndarray] = {}
+    real = structural.corrected_scores
 
-    Each row's node residual is divided by :math:`(1 - w_i h_{it})^{1/2}`, with
-    :math:`w_i h_{it}` its share of the node's own Jacobian block. That was the library's
-    correction, up to the product of two nodes' shares, and unequal weights leave it short: the
-    variance that a weighted fit takes from a row is not its share.
+    def reading(leverage: Any, *arguments: Any) -> Any:
+        seen.clear()
+        seen.update(leverage.z_res)
+        return real(leverage, *arguments)
+
+    structural.corrected_scores = reading
+    try:
+        yield seen
+    finally:
+        structural.corrected_scores = real
+
+
+def pulls(record: Any, z_res: Mapping[tuple[int, int], np.ndarray]) -> np.ndarray:
+    r"""The ``(n, 2, 2)`` pull :math:`H_i` of each row on its own two node residuals.
+
+    Entry ``(s, t)`` is :math:`\frac{w_i}{n} \sum_{j \ge s} \tilde Z_{s,j,i}^\top (G^{-1})_{jt}
+    \tilde Z_{t,t,i}`, which is 0 below the diagonal.
+    """
+    n = record.weights.shape[0]
+    inverse = np.linalg.inv(record.gram)
+    blocks = [slice(*pair) for pair in zip(record.offsets[:-1], record.offsets[1:], strict=True)]
+    out = np.zeros((n, 2, 2))
+    for s, t in ((0, 0), (0, 1), (1, 1)):
+        reach = sum(z_res[s + 1, j + 1] @ inverse[blocks[j], blocks[t]] for j in range(s, t + 1))
+        out[:, s, t] = record.weights * np.sum(reach * z_res[t + 1, t + 1], axis=1) / n
+    return out
+
+
+def former_residuals(pull: np.ndarray, residuals: np.ndarray) -> np.ndarray:
+    r""":math:`(I - H_i)^{-1/2} r_i` with the principal root, for upper triangular ``2 x 2`` pulls."""
+    first = np.sqrt(1.0 - pull[:, 0, 0])
+    second = np.sqrt(1.0 - pull[:, 1, 1])
+    later = residuals[:, 1] / second
+    earlier = (residuals[:, 0] + pull[:, 0, 1] / (first + second) * later) / first
+    return np.column_stack([earlier, later])
+
+
+def former_curve(result: Any, name: str, z_res: Mapping[tuple[int, int], np.ndarray]) -> np.ndarray:
+    r"""The curve of ``name`` under the earlier correction :math:`(I - H_i)^{-1/2}`.
+
+    It took the variance that a fit takes from a row as the row's pull, which holds at one node with
+    equal weights. ``z_res`` are the residual designs of the fit (:func:`residual_designs`).
     """
     record = result.repeats[0].reference_design
     parts, own = record._curve_parts({name: 1.0})
-    size = record.weights.shape[0]
-    scale = np.ones_like(own)
-    for t, (start, stop) in enumerate(zip(record.offsets[:-1], record.offsets[1:], strict=True)):
-        design = record.design[:, start:stop]
-        solved = np.linalg.solve(record.gram[start:stop, start:stop], design.T).T
-        share = record.weights * np.sum(solved * design, axis=1) / size
-        scale[:, t] = 1.0 / np.sqrt(1.0 - share)
-    return np.asarray(np.sum(parts * own * scale, axis=1))
+    corrected = own.copy()
+    corrected[:, :2] = former_residuals(pulls(record, z_res), own[:, :2])
+    return np.asarray(np.sum(parts * corrected, axis=1))
 
 
-def former(result: Any, name: str, frame: pd.DataFrame) -> Any:
+def former(
+    result: Any, name: str, frame: pd.DataFrame, z_res: Mapping[tuple[int, int], np.ndarray]
+) -> Any:
     """The estimate ``name`` as the library reported it before this rule."""
     plain = dataclasses.replace(result[name], deciding_df=None)
-    if "weight" not in frame:
-        return plain
-    return near.rebuilt(plain, former_curve(result, name), frame)
+    return near.rebuilt(plain, former_curve(result, name, z_res), frame)
 
 
 #: What the rule did with one estimate, counted over the returned attempts of a replicate.
-DECISIONS: Final[tuple[str, ...]] = ("withheld", "mismatched", "labelled")
+#: ``shown_covers`` counts the attempts that show it with an interval that holds the truth.
+DECISIONS: Final[tuple[str, ...]] = ("withheld", "mismatched", "labelled", "shown_covers")
 
 
 @dataclass(frozen=True)
 class Kept:
-    """One kept fit: its readings, its attempts, and the decisions on every returned attempt."""
+    """One kept fit: its readings, its attempts, and the decisions on every returned attempt.
+
+    ``constant`` counts the returned attempts whose thin rows hold one outcome value, and
+    ``constant_refused`` the refused ones.
+    """
 
     readings: Mapping[tuple[str, str], Mapping[str, float]]
     attempts: int
     lost: Mapping[str, int]
     returned: int
     constant: int
+    constant_refused: int
     decisions: Mapping[tuple[str, str], int]
 
 
@@ -560,19 +613,21 @@ def kept_fit(cell: Cell, rngs: Any) -> Kept:
     readings: dict[tuple[str, str], dict[str, float]] = {}
     lost = dict.fromkeys(LOST, 0)
     decisions = dict.fromkeys(((short, kind) for short in names for kind in DECISIONS), 0)
-    returned = constant = 0
+    truth = truths(cell.name)
+    returned = constant = refused = 0
     for attempt in range(MAX_ATTEMPTS):
         rng = rngs(attempt)
         frame = draw_law(cell.name, rng)
+        thin = frame["Y"].to_numpy()[thin_rows(cell.name, frame)]
+        one_value = bool(thin.size) and bool(np.all(thin == thin[0]))
         try:
-            with warnings.catch_warnings():
+            with warnings.catch_warnings(), residual_designs() as z_res:
                 warnings.simplefilter("ignore")
                 result = fit(cell, frame, int(rng.integers(2**31)))
         except CleverlyError as error:
             lost[near.refusal_kind(error)] += 1
+            refused += one_value
             continue
-        thin = frame["Y"].to_numpy()[thin_rows(cell.name, frame)]
-        one_value = bool(thin.size) and bool(np.all(thin == thin[0]))
         constant += one_value
         for short, name in names.items():
             estimate = result[name]
@@ -580,8 +635,11 @@ def kept_fit(cell: Cell, rngs: Any) -> Kept:
             decisions[short, "withheld"] += hidden
             decisions[short, "mismatched"] += hidden != one_value
             decisions[short, "labelled"] += estimate.inference == SPARSE_ARM_STATUS
+            if not hidden:
+                _, low, high = reported_inference(estimate)
+                decisions[short, "shown_covers"] += low <= truth[short] <= high
             if FORMER in second and returned == 0:
-                readings[short, FORMER] = _reading(former(result, name, frame))
+                readings[short, FORMER] = _reading(former(result, name, frame, z_res))
         returned += 1
         if not all(result[name].supplies_inference for name in names.values()):
             lost["withheld"] += 1
@@ -590,7 +648,7 @@ def kept_fit(cell: Cell, rngs: Any) -> Kept:
             readings[short, SHIPPED] = _reading(result[name])
             if UNCORRECTED in second:
                 readings[short, UNCORRECTED] = _reading(near.uncorrected(result, name, frame))
-        return Kept(readings, attempt + 1, lost, returned, constant, decisions)
+        return Kept(readings, attempt + 1, lost, returned, constant, refused, decisions)
     raise AssertionError(f"{cell.name}: no attempt of {MAX_ATTEMPTS} was kept; lost {lost}")
 
 
@@ -654,6 +712,12 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
         if estimate in cell.decided:
             share = float(group["mismatched"].sum()) / float(group["returned"].sum())
             out.append(("decision", name, share, math.nan, math.nan, math.nan, 0.0, share == 0.0))
+            constant = float(group["constant"].sum()) / float(group["returned"].sum())
+            fewer = min(constant, 1.0 - constant)
+            out.append(
+                ("cases", name, fewer, math.nan, math.nan, LEAST_CASES, math.nan,
+                 fewer >= LEAST_CASES)
+            )  # fmt: skip
         share = float(group["lost_unclassified"].sum()) / float(group["fit_attempts"].sum())
         out.append(
             ("refusals", name, share, math.nan, math.nan, math.nan, UNCLASSIFIED_LIMIT,
@@ -694,6 +758,8 @@ def decision_table(rows: pd.DataFrame) -> pd.DataFrame:
     ``share_constant`` is the share of returned attempts whose thin rows hold one outcome value, and
     ``share_mismatched`` the share where the estimate's withholding differs from it. The second is
     published for the estimates with a decision gate, because nothing else is meant to match.
+    ``share_shown_covers`` is the coverage over the returned attempts that show the estimate, and
+    ``share_constant_refused`` the share of the samples with one outcome value that raised a refusal.
     ``median_deciding`` is the median count of deciding rows over the kept fits that read a t, and
     ``share_t`` the share of kept fits that do.
     """
@@ -708,8 +774,15 @@ def decision_table(rows: pd.DataFrame) -> pd.DataFrame:
                 "estimate": estimate,
                 "returned": returned,
             }
-            for kind in ("constant", *DECISIONS):
-                _share(record, kind, int(group[kind].sum()), returned)
+            counts = {kind: int(group[kind].sum()) for kind in ("constant", *DECISIONS)}
+            for kind, count in counts.items():
+                shown = returned - counts["withheld"]
+                _share(record, kind, count, shown if kind == "shown_covers" else returned)
+            refused = int(group["constant_refused"].sum())
+            if refused + counts["constant"]:
+                _share(record, "constant_refused", refused, refused + counts["constant"])
+            else:
+                record["share_constant_refused"] = record["se_constant_refused"] = math.nan
             if estimate not in cell.decided:
                 record["share_mismatched"] = record["se_mismatched"] = math.nan
             _share(record, "t", int(group["deciding"].notna().sum()), len(group))

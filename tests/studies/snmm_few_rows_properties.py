@@ -48,6 +48,7 @@ SIDE_COLUMNS: Final[tuple[str, ...]] = (
     "deciding",
     "returned",
     "constant",
+    "constant_refused",
     *study.DECISIONS,
     "fit_attempts",
     *(f"lost_{reason}" for reason in study.LOST),
@@ -96,6 +97,7 @@ def _fit(key: Key, drawn: Any) -> list[dict[str, Any]]:
                 "deciding": value["deciding"],
                 "returned": kept.returned,
                 "constant": kept.constant,
+                "constant_refused": kept.constant_refused,
                 **{kind: kept.decisions[estimate, kind] for kind in study.DECISIONS},
                 "fit_attempts": kept.attempts,
                 **{f"lost_{reason}": count for reason, count in kept.lost.items()},
@@ -241,14 +243,17 @@ def differential_cells() -> tuple[str, ...]:
 
 
 def synthetic_columns(spec: DeclaredCell, rng: Any) -> dict[str, Any]:
-    """The side columns of a synthetic row: a first attempt that is kept and nothing withheld."""
+    """The side columns of a synthetic row: a constant sample is withheld and the next one kept."""
     return {
         "deciding": 7.0,
-        "returned": 1,
-        "constant": 0,
+        "returned": 2,
+        "constant": 1,
+        "constant_refused": 0,
         **dict.fromkeys(study.DECISIONS, 0),
-        "fit_attempts": 1,
-        **{f"lost_{reason}": 0 for reason in study.LOST},
+        "withheld": 1,
+        "shown_covers": 1,
+        "fit_attempts": 2,
+        **{f"lost_{reason}": int(reason == "withheld") for reason in study.LOST},
     }
 
 

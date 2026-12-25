@@ -249,6 +249,10 @@ is the HC2 variance of the slope. The code puts the pooled $\hat\Sigma$ of the f
 $\Sigma$. A scale of $\hat\Sigma$ cancels in $R_i$. Every $R_i - I$ is $O(1/n)$ under average positivity,
 so the first-order limit theory is unchanged.
 
+The expectation is that of the uncentred sum of squares at a
+given $\Sigma$. The reported variance centres the curve and divides by $n - 1$, which moves it by a term of
+order $1/n$, and $\hat\Sigma$ is itself an estimate.
+
 | case | what the correction does |
 | --- | --- |
 | residuals whose covariance differs over rows, such as a binary outcome | approximate. $\Sigma$ is the pooled covariance |
@@ -285,8 +289,9 @@ $10^{-12}$ of the largest ([small-sample scale](inference.md#small-sample-scale)
 **One unit alone.** At an eigenvalue of 1 a single row or cluster identifies a direction of a blip,
 its residual there is 0 whatever the outcome, and the correction does not exist. The fit
 [refuses](#refusals) it. `result.structural_diagnostics.largest_share` reports the largest
-eigenvalue at each node. A status that withholds the interval keeps the first-order curve as its
-diagnostic, and the refusal does not apply to it.
+eigenvalue at each node. A status that withholds every interval of the fit keeps the first-order curves as
+diagnostics, and the refusal does not apply to it. An estimate that is withheld alone, because
+[too few rows decide it](#deciding-rows-and-clusters), keeps its corrected curve.
 
 ### Deciding rows and clusters
 
@@ -304,7 +309,8 @@ p_g = \frac{\sum_{i \in g} H_i^\top \hat\Sigma H_i}{\sum_i H_i^\top \hat\Sigma H
 $$
 
 of a working variance with independent rows. The degrees of freedom are those of the scaled $\chi^2$
-whose first two moments match the leverage-corrected variance (Bell and McCaffrey, 2002):
+whose first two moments match the leverage-corrected variance (Bell and McCaffrey, 2002), when one
+direction decides the estimate and each unit pulls on it by its share $p_g$:
 
 $$
 d = \Bigl(\sum_g p_g^2 + \sum_{g \ne h} c_g c_h\Bigr)^{-1}, \qquad c_g = \frac{p_g^2}{1 - p_g}.
@@ -325,13 +331,13 @@ residual cannot move the count much.
 `result.contrast()` counts the units of the contrast itself, so the difference of two levels equals the
 regimen contrast in every number. A repeated fit takes the smallest degrees of freedom of its splits. A fit
 whose clusters all hold one row is a fit without clusters. The default simultaneous band is left out when any
-estimate in it reads a $t$ ([few clusters](inference.md#few-clusters)), and `band_reference="t"` gives
-each estimate its own $t$.
+estimate in it reads a $t$ ([few clusters](inference.md#few-clusters)). On data without clusters
+`band_reference="t"` gives each estimate its own $t$. A clustered fit with such an estimate reports no band.
 
 The [study of few deciding clusters](method-evidence/snmm-clustered-thin.md) gates this rule on clusters.
 Estimates that about four to six of 150 to 250 clusters decide covered 0.951 to 0.955. At the
 reference of the whole fit the same estimates covered 0.851 to 0.899. Its gate is an exact 99%
-interval inside $[0.94, 0.97]$. The rule has four limits:
+interval inside $[0.94, 0.97]$. The rule has five limits:
 
 - **Skewed outcomes.** With centred exponential noise the thin estimates covered 0.933 and 0.935.
   The match assumes normal totals, and few clusters give no central limit theorem.
@@ -343,7 +349,11 @@ interval inside $[0.94, 0.97]$. The rule has four limits:
   fold-evaluated one. Most estimates of a balanced fit of 40 equal clusters fall just below it:
   three of four targets were about 3% wider than at the reference of the whole fit, and the default
   band is left out.
-- **Several directions.** $d$ is exact when one direction decides the estimate. With several thin
+- **Unequal weights.** The pull of a row on a weighted mean is its share of the weights, and its share of
+  the variance goes with the squared weights. $d$ is then an approximation, also with one direction. With
+  12 rows and lognormal weights of log SD 1 it reads 2% low at the median and at most a little high, and the
+  coverage moves by 0.001.
+- **Several directions.** $d$ is exact when one direction decides the estimate at equal weights. With several thin
   cells it is an approximation that can read high, which makes the interval slightly narrow. In
   `tests/unit/test_structural_deciding_clusters.py` it is within 3% with 6 thin rows of 400, and 5%
   high with 6 of 120.

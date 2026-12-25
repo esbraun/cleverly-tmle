@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.dummy import DummyClassifier, DummyRegressor
 
 import cleverly
 from cleverly._inference_status import (
@@ -29,7 +30,12 @@ from cleverly._summary import vocabulary
 from cleverly._summary._estimates import plain_status_reason
 from cleverly.exceptions import CapabilityError
 from cleverly.inference import make_estimate, satterthwaite_df
-from cleverly.inference.cluster import carrying_rows, cluster_reads, influence_variance
+from cleverly.inference.cluster import (
+    carrying_rows,
+    cleared_sum,
+    cluster_reads,
+    influence_variance,
+)
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean, StructuralNestedMeanResult
 from cleverly.longitudinal import structural as module
@@ -450,6 +456,28 @@ def test_a_constant_cell_beside_a_varying_one_needs_the_silent_share() -> None:
     assert _reported(record).inference == FEW_DECIDING_UNITS_STATUS
 
 
+def test_a_fit_with_no_residual_at_all_withholds_what_reads_a_node() -> None:
+    """Y = A2 with constant nuisances: every residual is exactly 0, and so is each share."""
+    n = 1_000
+    a1, a2 = np.tile([0, 0, 1, 1], n // 4), np.tile([0, 1, 0, 1], n // 4)
+    row = np.arange(n)
+    frame = pd.DataFrame({"W": row % 8 // 4, "A1": a1, "L2": row % 5, "A2": a2, "Y": 1.0 * a2})
+    result = _fit(
+        frame,
+        (),
+        outcome_learner=DummyRegressor(),
+        regression_learner=DummyRegressor(),
+        treatment_learner=DummyClassifier(strategy="prior"),
+        family="gaussian",
+    )
+    second = result[SECOND]
+    assert second.psi == 1.0 and second.plugin_std_error == 0.0
+    assert _decided(result, **{SECOND: 1.0}).silent == 1.0
+    assert second.inference == result[CONTRAST].inference == FEW_DECIDING_UNITS_STATUS
+    # A combination that is 0 by algebra reads no row, so nothing in it is unseen.
+    assert _decided(result, **{SECOND: 0.0}).silent == 0.0
+
+
 def test_the_silent_share_keeps_the_covariance_between_the_nodes() -> None:
     """Node residuals that correlate at .99 and nearly cancel in the silent rows."""
     n = 400
@@ -588,6 +616,55 @@ def test_the_named_contrast_equals_the_derived_one(shown: StructuralNestedMeanRe
     assert derived.inference == own.inference
     assert derived.deciding_df == pytest.approx(own.deciding_df, rel=1e-6)
     assert derived.std_error == pytest.approx(own.std_error, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    "options", [{}, {"id": "id"}, {"repeats": 3}], ids=["rows", "id", "repeats"]
+)
+def test_a_dense_function_of_labelled_estimates_drops_the_label(options: dict[str, Any]) -> None:
+    """The effect at A1 = 1 is the sum of two thin coefficients and one coefficient of 1 - A1."""
+    frame = _panel(_binary(0.3), thin=12).assign(id=np.arange(N) // 5)
+    stratum = np.random.default_rng(2).choice(N, 20, replace=False)
+    frame["W"] = 1
+    frame.loc[stratum, "W"] = 0
+    frame["A2"] = np.random.default_rng(3).integers(0, 2, N)
+    frame.loc[stratum, "A2"] = np.arange(20) % 2
+    frame["Y"] = (np.random.default_rng(4).random(N) < 0.3).astype(float)
+    frame.loc[stratum, "Y"] = np.arange(20) % 4 // 2
+    names = [SECOND, "blip[A2:1:W]"]
+    settings: dict[str, Any] = {"regimens": None, **options}
+    result = _fit(frame, ["W"], **settings)
+    direct = _fit(frame.assign(W=1 - frame["W"]), ["W"], **settings)[SECOND]
+    assert [result[name].inference for name in names] == [SPARSE_ARM_STATUS] * 2
+    derived = result.contrast(_sum, names)
+    assert derived.inference == direct.inference == "influence_curve"
+    assert SPARSE_ROWS_REASON not in derived.support.reason
+    assert derived.support.label == direct.support.label
+    assert derived.ci == pytest.approx(direct.ci, rel=1e-6)
+    thin = result.contrast(_difference, names)
+    assert thin.inference == SPARSE_ARM_STATUS and SPARSE_ROWS_REASON in thin.support.reason
+
+
+@pytest.mark.parametrize("events", [2, None], ids=["binary", "skewed"])
+def test_ids_of_one_row_each_keep_the_reference_of_a_derived_estimate(events: int | None) -> None:
+    """The curve holds fewer degrees of freedom than the rows, and both routes read the smaller."""
+    if events is None:
+        outcome: Any = lambda rng, frame, cell: rng.exponential(size=N) + frame["A2"]  # noqa: E731
+        frame, family = _panel(outcome), "gaussian"
+    else:
+        frame, family = _panel(_binary(_events(events))), "binomial"
+    result = _fit(frame.assign(id=np.arange(N)), id="id", family=family)
+    named = result[MODIFIER]
+    assert named.effective_df < named.deciding_df - 1.0
+    identity = result.contrast(lambda v: float(v[0]), [MODIFIER])
+    levels = result.contrast(_difference, ["ey_regimen[always]", "ey_regimen[never]"])
+    for derived, own in ((identity, named), (levels, result[CONTRAST])):
+        assert derived.reference_df is None and own.reference_df is None
+        assert derived.deciding_df == pytest.approx(own.deciding_df, rel=1e-6)
+        assert derived.effective_df == pytest.approx(own.effective_df, rel=1e-6)
+        assert derived.ci == pytest.approx(own.ci, rel=1e-6)
+        assert derived.pvalue == pytest.approx(own.pvalue, rel=1e-6)
+        assert derived.wald_test(0.1).pvalue == pytest.approx(own.wald_test(0.1).pvalue, rel=1e-6)
 
 
 @pytest.mark.parametrize("part", ["events", "silent"])
@@ -807,6 +884,33 @@ def test_a_withheld_estimate_draws_as_a_point(silent: StructuralNestedMeanResult
     pyplot.close(figure)
 
 
+def test_the_model_check_refuses_a_further_split_that_withholds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The report shows the contrast, and the third split does not."""
+    rng = np.random.default_rng(6)
+    frame = _panel(_binary(0.0)).assign(
+        A2=rng.integers(0, 2, N), Y=(rng.random(N) < 0.4).astype(float)
+    )
+    result = _fit(frame)
+    assert np.isfinite(result.check_model(n_splits=3).pvalue)
+    real, calls = module.StructuralNestedMeanResult._refit, []
+
+    def refit(self: Any, folds: Any) -> Any:
+        calls.append(folds)
+        with monkeypatch.context() as patch:
+            if len(calls) == 2:
+                patch.setattr(module._Decided, "withheld", property(lambda own: True))
+            return real(self, folds)
+
+    monkeypatch.setattr(module.StructuralNestedMeanResult, "_refit", refit)
+    with pytest.raises(
+        CapabilityError, match=f"split 3 the contrast .*{FEW_DECIDING_UNITS_STATUS}"
+    ):
+        result.check_model(n_splits=3)
+    assert result[CONTRAST].supplies_inference
+
+
 # -------------------------------------------------------------------------------- rounding
 
 
@@ -837,6 +941,29 @@ def test_the_order_of_the_rows_does_not_move_the_degrees_of_freedom(year: bool) 
         read.append(satterthwaite_df(curve[:, 0], rows=carrying_rows(curve[:, 0])))
         assert np.count_nonzero(carrying_rows(curve[:, 0])) == np.count_nonzero(m == 0)
     assert np.allclose(read, read[0], rtol=1e-6)
+
+
+@pytest.mark.parametrize("gap", [1e-3, 1e-8, 1e-9, 1e-10])
+def test_the_contrast_of_two_close_doses_is_the_multiple_of_the_dose_blip(gap: float) -> None:
+    """Every row's terms nearly cancel, and what is left is the whole curve."""
+    frame = _dose_frame(3, 12, 1.0, lambda dose: 0.3 + 0.1 * dose)
+    regimens = {"high": [1, 0.5 + gap], "low": [1, 0.5]}
+    result = _fit(frame, (), dose=True, regimens=regimens, reference="low")
+    size = (0.5 + gap) - 0.5
+    named = result["ate_regimen[high vs low]"]
+    levels = ["ey_regimen[high]", "ey_regimen[low]"]
+    derived = result.contrast(_difference, levels, gradient=lambda v: np.array([1.0, -1.0]))
+    for estimate in (named, derived):
+        assert estimate.psi == pytest.approx(size * result[DOSE].psi, rel=1e-4)
+        assert estimate.std_error == pytest.approx(size * result[DOSE].std_error, rel=1e-4)
+
+
+def test_a_curve_that_is_rounding_noise_in_every_row_is_cleared() -> None:
+    size = np.array([1.0, 2.0, 1.0])
+    assert cleared_sum(np.array([1e-16, -3e-16, 0.0]), size).tolist() == [0.0, 0.0, 0.0]
+    assert cleared_sum(np.array([1e-10, -3e-10, 1e-17]), size).tolist() == [1e-10, -3e-10, 0.0]
+    columns = cleared_sum(np.array([[1.0, 1e-10], [1e-10, 2e-10]]), np.ones((2, 2)))
+    assert columns.tolist() == [[1.0, 1e-10], [0.0, 2e-10]]
 
 
 def test_a_contrast_of_blips_has_exact_zeros_where_they_cancel() -> None:

@@ -170,22 +170,36 @@ def carrying_rows(curve: FloatArray) -> BoolArray:
 CANCELLED_RTOL: Final[float] = 1e-9
 
 
+#: The size of an entry, relative to the largest entry of its curve, above which it is not cleared.
+#: A curve whose terms nearly cancel in every row, such as that of two close doses, is real.
+KEPT_RTOL: Final[float] = 1e-6
+
+#: The largest entry of a curve, relative to the largest summed sizes of its terms, at or below
+#: which the whole curve is rounding noise.
+NOISE_RTOL: Final[float] = 1e-12
+
+
 def cleared_sum(total: FloatArray, size: FloatArray) -> FloatArray:
     """``total`` with an exact 0 where its terms cancel.
 
     Parameters
     ----------
     total : ndarray
-        A sum of terms, entry by entry.
+        A sum of terms, entry by entry: ``(n,)``, or ``(n, k)`` with one curve a column.
     size : ndarray
         The sum of the absolute values of the same terms.
 
     Returns
     -------
     ndarray
-        ``total``, and 0 where it is at most 1e-9 of ``size``.
+        ``total``, and 0 where it is at most 1e-9 of ``size`` and 1e-6 of the largest entry of
+        its curve. A curve whose largest entry is at most 1e-12 of the largest ``size`` is 0.
     """
-    return np.asarray(np.where(np.abs(total) <= CANCELLED_RTOL * size, 0.0, total), dtype=float)
+    entry = np.abs(total)
+    top = entry.max(axis=0, initial=0.0)
+    noise = top <= NOISE_RTOL * np.max(size, axis=0, initial=0.0)
+    cleared = (entry <= CANCELLED_RTOL * size) & ((entry <= KEPT_RTOL * top) | noise)
+    return np.asarray(np.where(cleared, 0.0, total), dtype=float)
 
 
 def cluster_sums(influence_curve: FloatArray, cluster: IntArray) -> FloatArray:
@@ -2572,7 +2586,8 @@ def deciding_clusters_df(shares: FloatArray) -> float:
     so :math:`d` is the degrees of freedom of the scaled chi-square with the same two moments,
     the Bell-McCaffrey match. :math:`K` equal shares give :math:`K - 1`, and two clusters give 1
     at any split. :math:`d + 1` is the number of clusters that decide the estimate. When several
-    directions decide it, :math:`d` is an approximation.
+    directions decide it, or unequal weights make the pull of a cluster on the estimate differ from
+    its share :math:`p_g`, :math:`d` is an approximation.
 
     Parameters
     ----------
