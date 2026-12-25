@@ -397,9 +397,13 @@ def _row(nodes: int, regimens: Any = REGIMENS, **settings: Any) -> str | None:
 def test_only_a_stacked_five_node_fit_matches_its_row() -> None:
     """``G68`` keys structure alone: the stack, five censored survival nodes, cross-fitting.
 
-    The plain joint fit and a stacked fit at three nodes are its negative controls.
+    The plain joint fit, a stacked fit at three nodes and a declared ``alpha`` are its negative
+    controls. ``"auto"``, the default, matches the row.
     """
-    assert _row(5, joint_initial="stack", outcome_learner=GLM()) == "G68"
+    stacked = {"joint_initial": "stack", "outcome_learner": GLM()}
+    assert _row(5, **stacked) == "G68"
+    assert _row(5, **stacked, alpha="auto") == "G68"
+    assert _row(5, **stacked, alpha=0.9995) != "G68"
     assert _row(5) != "G68"
     assert _row(3, joint_initial="stack", outcome_learner=GLM()) != "G68"
 

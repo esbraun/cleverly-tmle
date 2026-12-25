@@ -161,6 +161,7 @@ inputs are the canonical gradient and the second-order remainder above.
    score at its solution.
    On the logistic path the initial predictions start inside the
    [outcome floor](point-treatment-tmle.md#the-outcome-floor), which this curve caps at $10^{-5}$ instead of $5 \times 10^{-4}$.
+   Clipped predictions that rest on too few events make every pair and the band read `experimental`.
 5. Form each pair's interval from its cross-fitted influence curve
    $H\{Y - \bar Q(A, W)\} + \int_D w_{h,a_0}\bar Q^*(\cdot, W) - \hat\theta_h(a_0)$, whose residual is
    the initial out-of-fold regression's. The interval is the skew-widened $t$ of

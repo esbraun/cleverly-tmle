@@ -124,7 +124,8 @@ blocks share one fold draw and one set of initial nuisances. For each fold $j$:
 Each tilt's offset starts inside its own [outcome floor](point-treatment-tmle.md#the-outcome-floor), with the observed arms
 as groups. A tilt without a finite solution raises a `CleverlyError`. The incremental loop runs this check once, after
 its last pass, and keeps its treatment tilt in a fixed interval, because no outcome bears on it. An explicit
-`submodel_alpha` skips the check.
+`submodel_alpha` skips the check and reads `experimental`, and so does a fit whose clipped predictions rest on too
+[few events](point-treatment-tmle.md#the-outcome-floor). `result.diagnostics.score_equations()` shows each tilt's floor.
 
 Each weighted score equals the clever-covariate score: for the $q$ tilt,
 $\sum_i |H_Z^{(k)}|\, 1\{A_i = a'_k\} \operatorname{sign}(\Delta \hat u_k)(Z_i - \tilde q_k) =

@@ -524,6 +524,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "oat_population_weighted",
         "oat_repeated_stack",
         "oat_stack",
+        "outcome_floor_witnesses",
         "omitted_variable_part_g",
         "option_adjustment_witness",
         "option_fixtures",
