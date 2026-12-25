@@ -523,7 +523,12 @@ def test_a_limit_refusal_is_a_recorded_outcome(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(law.LimitRefused, match="value: fold_norm") as caught:
         study._primary(study.STUDY, ("S1", 0, law.N), frame)
     assert recordable(caught.value)
-    assert pickle.loads(pickle.dumps(caught.value)).refused == {"value": "fold_norm"}
+    # A worker process raises it, so it crosses to the driver by pickle.
+    loaded = pickle.loads(pickle.dumps(caught.value))
+    assert type(loaded) is law.LimitRefused
+    assert loaded.refused == {"value": "fold_norm"}
+    assert loaded.refusal == caught.value.refusal and str(loaded) == str(caught.value)
+    assert vars(loaded) == vars(caught.value)
 
 
 def _calibration_rows(withheld: int, total: int, cell: str) -> pd.DataFrame:
