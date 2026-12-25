@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+from types import SimpleNamespace
 from typing import Any
 
 from cleverly import NaturalCourseMean
@@ -48,12 +49,18 @@ def warned_every_category() -> Any:
 
 
 @functools.cache
-def untargeted() -> Any:
-    """A fit that took no targeting step, so it leaves its score equation unsolved."""
-    from cleverly.estimators import TMLE
-
-    settings = point_tmle._learners(estimands=("ate",), max_iter=0)
-    return TMLE(**settings).fit(point_tmle._frame(), outcome="Y", treatment="A").single()
+def unsolved_score() -> Any:
+    """A fit whose own check reports an unsolved score equation, which no fixture fit leaves."""
+    result = dataclasses.replace(point_tmle.single_ate())
+    result.__dict__["score_verdict"] = SimpleNamespace(
+        rows=(),
+        declared=False,
+        passed=False,
+        failures=(SimpleNamespace(name="ate"),),
+        rule_failures=(),
+        alpha_sig=0.05,
+    )
+    return result
 
 
 @functools.cache
@@ -403,7 +410,7 @@ def benchmark_clipped() -> Any:
 
 FIXTURES = {
     "warned_every_category": warned_every_category,
-    "untargeted": untargeted,
+    "unsolved_score": unsolved_score,
     "one_sided_learned_rule": one_sided_learned_rule,
     "natural_course_complete": Case(
         natural_course_complete, names=("Y", "A", "W1", "W2", "W3", "W4"), fidelity=read_question
