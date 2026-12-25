@@ -6908,7 +6908,9 @@ def _msm_estimates(
     scope : FloorScope, default FloorScope()
         The fit's floor scope, as in :func:`_estimates`. A coefficient reads
         ``msm_<link>`` when the working model has the measured term count on the design
-        (:data:`~cleverly._inference_status.KIND_RANGES`), and no kind otherwise.
+        (:data:`~cleverly._inference_status.KIND_RANGES`) and the floor study covers its plans
+        and weights (:meth:`~cleverly.longitudinal._estimand_kinds.FloorScope.read_model`), and
+        no kind otherwise.
 
     Returns
     -------
@@ -6927,10 +6929,12 @@ def _msm_estimates(
         measured_terms = KIND_RANGES[
             "end_msm_terms" if design is None or design.outcome == "end" else "curve_msm_terms"
         ]
-        kind = f"msm_{msm_fit.model.link}" if terms == measured_terms else None
-        kind, reason = scope.read(
-            kind, None if kind is not None else "outside the measured magnitudes", data
-        )
+        kind: str | None = None
+        reason: str | None = "outside the measured magnitudes"
+        if terms == measured_terms:
+            kind, reason = scope.read_model(
+                f"msm_{msm_fit.model.link}", msm_fit.model, msm_fit.fits, data
+            )
         floor, below, why = estimand_interval_floor(
             family, kind, longitudinal=True, design=design, reason=reason
         )

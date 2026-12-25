@@ -238,6 +238,9 @@ CURRENT: dict[str, str] = {
     "few-cluster-longitudinal-designs": "run under the shipped intervals (X54 (l) S-l2 declared "
     "runs: the primary reads the estimate's shipped interval; the property cells read the study's "
     "own reference intervals from the moments)",
+    "few-cluster-longitudinal-msm": "run under the shipped intervals (X54 (l) S-l3 declared "
+    "runs: the primary reads the estimate's shipped interval; the property cells read the study's "
+    "own reference intervals from the moments)",
     "replicate-weight-tmle": "run under the shipped intervals (X2 S1 declared run at 9e1de8e9)",
     "replicate-weight-ltmle": "run under the shipped intervals (X2 S2 declared run at 5a7d6609)",
     # X182-F8: every positive row reads the fit's reported interval (``reported_inference``,

@@ -172,6 +172,63 @@ class FloorScope:
                 return None, OUTSIDE
         return kind, reason
 
+    def read_model(
+        self, kind: str, model: Any, fits: Sequence[Any], data: Any
+    ) -> tuple[str | None, str | None]:
+        """The kind and reason of a working model's coefficients on this fit.
+
+        Every coefficient pools every plan of the model, so the kind keeps its name only when the
+        study covers each of them: a static plan, a known rule or density followed at least as often
+        as the measured one, or a ``Shift`` on the measured route within the measured size
+        (:data:`~cleverly._inference_status.MEASURED_MODEL_PLANS`). Each plan is read as the fit ran
+        it (:func:`regimen_kind`). The study gave every plan and row the same projection weight, so
+        a model with unequal ones is outside the measured magnitudes.
+
+        Parameters
+        ----------
+        kind : str
+            ``msm_<link>``, for a model with the measured term count.
+        model : RegimenMSM
+            The evaluated working model.
+        fits : sequence of RegimenFit
+            The fit of each cell of the model.
+        data : LongitudinalData
+            The fit's prepared panel.
+
+        Returns
+        -------
+        tuple of (str or None, str or None)
+            The kind and no reason, or no kind and its reason.
+        """
+        measured, reason = self.read(kind, None, data)
+        if measured is None or self.design is None:
+            return measured, reason
+        weights = np.asarray(model.weights, dtype=float)
+        if not np.allclose(weights, weights.flat[0], rtol=1e-12, atol=0.0):
+            return None, OUTSIDE
+        # A curve's plan has one cell per horizon, and every cell holds the same plan.
+        for fit in {fit.regimen.label: fit for fit in fits}.values():
+            klass, why, follow = regimen_kind(fit.regimen, self.design, data, fit)
+            if klass is None:
+                return None, why
+            if klass in _STATIC:
+                continue
+            bound = _inference_status.MEASURED_MODEL_PLANS.get(
+                (cast(str, self.family), self.design, klass)
+            )
+            if bound is None:
+                return None, OUTSIDE
+            if klass == "policy":
+                inside = (
+                    self.policy_route == KIND_RANGES["policy_route"]
+                    and policy_magnitude((fit.regimen,), data) <= bound
+                )
+            else:
+                inside = follow is not None and follow >= bound
+            if not inside:
+                return None, OUTSIDE
+        return kind, None
+
 
 def measured_cumulative_bounds(data: Any, g_bounds: tuple[float, float]) -> bool:
     """Whether the floor studies cover a fit's lower bound on the cumulative probability.
