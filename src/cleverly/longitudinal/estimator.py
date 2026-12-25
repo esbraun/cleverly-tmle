@@ -6834,8 +6834,9 @@ def _warn_parameter_statuses(
 
     The text after the names is the status record's reason, as ``summary()`` prints it.  A
     constant-node warning names the kind of fit that keeps the status (``boundary_reach``),
-    and a truncation warning gives each estimate's bound ratio.  Estimates with the boundary-node supplement get one warning of their own, with each flagged
-    node's unit count :math:`m_t` and hazard bound :math:`\hat h_U`.
+    and a truncation warning gives each estimate's bound ratio.  Estimates with the
+    boundary-node supplement get one warning of their own, with each flagged node's unit count
+    :math:`m_t` and hazard bound :math:`\hat h_U`.
     """
     _warn_boundary_nodes(estimates)
     for status in sorted(PARAMETER_STATUSES):
