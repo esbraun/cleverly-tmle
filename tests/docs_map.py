@@ -385,6 +385,7 @@ AREAS: tuple[Area, ...] = (
             S + "estimators/direct_effect.py",
             S + "estimators/two_phase.py",
             S + "_pooled_targeting.py",
+            S + "_score_cells.py",
             S + "targets/*",
         ),
         (TR + "point-treatment-tmle.md",),

@@ -22,6 +22,8 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple
 
 import numpy as np
@@ -31,6 +33,7 @@ from scipy.stats import f as f_distribution
 
 from ._assessment_cache import AssessmentCache
 from ._inference_status import (
+    CONSTANT_ARM_CELL_STATUS,
     FEW_CLUSTER_THRESHOLD,
     FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
@@ -38,9 +41,20 @@ from ._inference_status import (
     REPLICATE_DF_FLOOR,
     SPARSE_ROWS_REASON,
     STATUS_RECORDS,
+    InferenceStatus,
+    precedent_status,
+    status_record,
     supplies_inference,
 )
 from ._pooled_targeting import PooledFit, arm_span_basis, solve_pooled, span_basis
+from ._score_cells import (
+    BIAS_SHARE,
+    SilentCells,
+    constant_gap,
+    outcome_room,
+    risk_move,
+    silent_cells,
+)
 from ._support import (
     CLUSTER_SIZE,
     REPLICATE_BELOW_FLOOR_REASON,
@@ -67,6 +81,7 @@ from .inference._projection_leverage import (
     DecidingCombination,
     PointLeverage,
     ScorePiece,
+    Unread,
     correct,
     empty_cells,
     pooled_covariance,
@@ -1515,7 +1530,11 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
     ),
     "few_deciding": (
         f"a t reference, because fewer than {FEW_CLUSTER_THRESHOLD} rows or clusters decide the "
-        "coefficient, which no study of the score assessment measures"
+        "estimate, which no study of the score assessment measures"
+    ),
+    "constant_cell": (
+        "an arm whose rows show one outcome value at a value of the score, which leaves the "
+        "estimates that read it without an interval"
     ),
     "missing": (
         "missing outcomes: the fluctuation divides by the response mechanism, with no study "
@@ -1640,8 +1659,8 @@ def score_assessment_codes(
         :data:`SCORE_CLUSTER_COUNT`, the clusters that cell drew, adds the code
         ``"cluster_count"`` (X182-F14).
     few_deciding : bool, default False
-        Whether the row is a calibration coefficient with a t reference because few rows or
-        clusters decide it.  It adds the code ``"few_deciding"``, which no study lifts.
+        Whether the row has a t reference because few rows or clusters decide it.  It adds the
+        code ``"few_deciding"``, which no study lifts.
 
     Returns
     -------
@@ -2212,6 +2231,40 @@ def _alternate_log_ratio(
     return _TargetedScores(pooled, betas, span)
 
 
+class _ScoreLoading(NamedTuple):
+    """What the risk difference and the calibration of one score read, by row.
+
+    Parameters
+    ----------
+    risk : tuple of ndarray
+        The derivative of the risk difference in the outcome mean of each arm.
+    plug_in : ndarray
+        The centred plug-in term of its curve.
+    slopes : tuple of ndarray
+        The ``(n, 2)`` numerators of the calibration equations at each arm.
+    phi : ndarray
+        The ``(n, 2)`` design ``(1, s)``.
+    residual, slope : ndarray
+        The residual of the calibration projection and its derivative.
+    jacobian : ndarray
+        The Jacobian of the calibration equations.
+    sign : float
+        The sign of the bracket in the calibration's curve.
+    constant : tuple of float
+        The derivative of the best constant's risk in each arm mean.
+    """
+
+    risk: tuple[FloatArray, FloatArray]
+    plug_in: FloatArray
+    slopes: tuple[FloatArray, FloatArray]
+    phi: FloatArray
+    residual: FloatArray
+    slope: FloatArray
+    jacobian: FloatArray
+    sign: float
+    constant: tuple[float, float]
+
+
 def _one_step_estimates(
     q_t: FloatArray,
     q_r: FloatArray,
@@ -2412,8 +2465,7 @@ def score_assessment(
         return float(np.mean(w * values))
 
     inference, reference_df = _cluster_inference(data.cluster, raw)
-    corrects = supplies_inference(inference) and data.replicates is None
-    records: list[Corrected | None] = []
+    loadings: list[_ScoreLoading] = []
     # Each score's (name, point, curve) triples; then the paired row's.
     blocks: list[list[tuple[str, float, FloatArray]]] = []
     risks: list[tuple[float, FloatArray]] = []
@@ -2432,12 +2484,19 @@ def score_assessment(
             ).T
             risks.append((risk, augmented))
             blocks.append(_score_block(name, risk + ate**2, curve, beta, calibration))
-            records.append(
-                _corrected_calibration(
-                    fit, data, pooled, phi, phi, -phi, w, tau - phi @ beta, np.ones(n), gram, 1.0
+            omega = -2.0 * (s - ate)
+            loadings.append(
+                _ScoreLoading(
+                    risk=(omega, -omega),
+                    plug_in=s**2 - 2.0 * (s - ate) * tau - (risk + 2.0 * ate**2),
+                    slopes=(phi, -phi),
+                    phi=phi,
+                    residual=tau - phi @ beta,
+                    slope=np.ones(n),
+                    jacobian=gram,
+                    sign=1.0,
+                    constant=(-2.0 * ate, 2.0 * ate),
                 )
-                if corrects
-                else None
             )
     else:
         c = float(np.log(mean(q_t) / mean(q_r)))
@@ -2464,13 +2523,19 @@ def score_assessment(
             risks.append((risk, augmented))
             blocks.append(_score_block(name, risk - risk_c, curve, beta, calibration))
             at_t, at_r = phi * (e - 1.0)[:, None], phi * e[:, None]
-            slope = total * e * (1.0 - e)
-            records.append(
-                _corrected_calibration(
-                    fit, data, pooled, phi, at_t, at_r, w, total * e - q_t, slope, jacobian, -1.0
+            at_c = float(np.logaddexp(0.0, -c)), float(np.logaddexp(0.0, c))
+            loadings.append(
+                _ScoreLoading(
+                    risk=(np.logaddexp(0.0, -s) - at_c[0], np.logaddexp(0.0, s) - at_c[1]),
+                    plug_in=(plug_in(s) - risk) - (plug_in(constant) - risk_c),
+                    slopes=(at_t, at_r),
+                    phi=phi,
+                    residual=total * e - q_t,
+                    slope=total * e * (1.0 - e),
+                    jacobian=jacobian,
+                    sign=-1.0,
+                    constant=at_c,
                 )
-                if corrects
-                else None
             )
     paired: tuple[str, float, FloatArray] | None = None
     if len(names) == 2:
@@ -2481,6 +2546,17 @@ def score_assessment(
             psi,
             w * ((augmented_1 - augmented_2) - psi),
         )
+    # A row of the first arm has a weight there, and any other row that informs the pooled
+    # fluctuation is of the reference arm.
+    received = pooled.weight_t > 0.0
+    informs = np.asarray(data.observed, dtype=bool) & (received | (pooled.weight_r > 0.0))
+    arm = np.where(informs, received.astype(float), np.nan)
+    record = (
+        _corrected_scores(fit, data, pooled, w, loadings, arm)
+        if data.replicates is not None or supplies_inference(inference)
+        else None
+    )
+    silent = _SilentScores(data, arm, w, np.column_stack([q_t, q_r]), arrays, loadings, scale)
     configuration: dict[str, Any] = {
         "scale": scale,
         "outcome": "binary" if getattr(data, "family", "") == "binomial" else "continuous",
@@ -2534,20 +2610,32 @@ def score_assessment(
         block: list[tuple[str, float, FloatArray]],
         extra: tuple[str, float, FloatArray] | None,
         codes: tuple[str, ...],
-        record: Corrected | None,
+        index: int,
     ) -> ScoreAssessment:
         estimates = {
             label: estimate(label, psi, curve, single_support) for label, psi, curve in block
         }
         if record is not None:
-            for column, (label, psi, curve) in enumerate(block[1:]):
+            for column, (label, psi, curve) in enumerate(block, start=3 * index):
                 own = np.ascontiguousarray(record.curve[:, column])
                 estimates[label] = replace(
                     estimate(label, psi, own, single_support),
                     **record.coefficient(column, curve),
                 )
         if extra is not None:
-            estimates[extra[0]] = estimate(*extra, paired_support)
+            label, psi, curve = extra
+            if record is None:
+                estimates[label] = estimate(label, psi, curve, paired_support)
+            else:
+                # The risk of the first score less that of the second.
+                own = record.curve[:, 0] - record.curve[:, 3]
+                unit = np.zeros(record.curve.shape[1])
+                unit[[0, 3]] = 1.0, -1.0
+                estimates[label] = replace(
+                    estimate(label, psi, own, paired_support),
+                    deciding=(DecidingCombination(record.design, unit),),
+                    score_offset=float(np.mean(own) - np.mean(curve)),
+                )
         if data.cluster is not None and data.replicates is None:
             estimates = restamp_cluster_reference(
                 estimates,
@@ -2565,7 +2653,7 @@ def score_assessment(
                 else item
                 for label, item in estimates.items()
             }
-        elif record is not None:
+        elif record is not None and data.replicates is None:
             estimates = restamp_cluster_reference(estimates, None)
         if record is not None:
             few = [
@@ -2592,6 +2680,23 @@ def score_assessment(
                     reason = f"{item.support.reason} {REPLICATE_BELOW_FLOOR_REASON}".strip()
                     support = replace(item.support, label="experimental", reason=reason)
                     estimates[label] = replace(item, support=support)
+        # Last, because a replicate variance reads each status again.
+        for label, found in (
+            (block[0][0], silent.risk(index)),
+            *(() if extra is None else ((extra[0], silent.paired()),)),
+        ):
+            estimates[label] = _withhold_silent_risk(estimates[label], found)
+        constant = silent.constant_arm()
+        read = silent.calibration(index)
+        for column, label in enumerate(estimates):
+            if constant or (label != block[0][0] and float(column - 1) in read):
+                estimates[label] = _withheld(estimates[label], CONSTANT_ARM_CELL_STATUS)
+        held = {item.inference for item in estimates.values()}
+        flags = {
+            "few_deciding": FEW_DECIDING_UNITS_STATUS in held,
+            "constant_cell": CONSTANT_ARM_CELL_STATUS in held,
+        }
+        codes = tuple(code for code in SCORE_REASONS if code in codes or flags.get(code, False))
         return ScoreAssessment(
             column=name,
             scale=scale,
@@ -2602,81 +2707,252 @@ def score_assessment(
             backend=data.backend,
         )
 
-    compared = (
-        None if len(names) == 1 else built(names[1], blocks[1], None, single_codes, records[1])
-    )
+    compared = None if len(names) == 1 else built(names[1], blocks[1], None, single_codes, 1)
     primary = built(
         names[0],
         blocks[0],
         paired,
         paired_codes if paired is not None else single_codes,
-        records[0],
+        0,
     )
     return replace(primary, compare=None if compared is None else names[1], compared=compared)
 
 
-def _corrected_calibration(
+def _corrected_scores(
     fit: Any,
     data: Any,
     pooled: PooledFit,
-    phi: FloatArray,
-    at_t: FloatArray,
-    at_r: FloatArray,
     weights: FloatArray,
-    residual: FloatArray,
-    slope: FloatArray,
-    jacobian: FloatArray,
-    sign: float,
+    loadings: Sequence[_ScoreLoading],
+    arm: FloatArray,
 ) -> Corrected:
-    """The leverage-corrected curves of one score's two calibration coefficients.
+    """The leverage-corrected curves of each score's risk difference and calibration.
 
-    The coefficients' equations read the numerators ``at_t`` and ``at_r``, which are a map of the
-    ones the fluctuation solved.  ``phi`` is the design ``(1, s)``.  ``residual`` and ``slope`` are
-    the projection's residual and its derivative, and ``sign`` is the sign of the curve's bracket.
+    Three columns a score, as :func:`_score_block` orders them.  Their equations read numerators
+    that are a map of the ones the fluctuation solved.  The paired row is the difference of two
+    risk columns, so one record serves every row of the call.
+
+    Parameters
+    ----------
+    fit : TMLEResult
+        The ATE fit.
+    data : CausalData
+        Its rows.
+    pooled : PooledFit
+        The pooled fluctuation.
+    weights : ndarray
+        ``(n,)`` weights of mean 1.
+    loadings : sequence of _ScoreLoading
+        What each score's rows read.
+    arm : ndarray
+        ``(n,)``: 1 on a row that informs the first arm, 0 on one of the second, ``nan`` elsewhere.
     """
     spec = fit.config.targeting_spec
     lower, span = float(fit.nuisance.scaler.lower), float(fit.nuisance.scaler.range)
     basis_t, basis_r = pooled.numerators_t, pooled.numerators_r
     metric = basis_t.T @ basis_t + basis_r.T @ basis_r
-    loading = np.linalg.solve(metric, basis_t.T @ at_t + basis_r.T @ at_r).T
-    received = pooled.weight_t > 0.0
-    fitted = np.where(received, pooled.q_t, pooled.q_r)
+    count = len(loadings)
+    at_t, at_r = (
+        np.column_stack([part for item in loadings for part in (item.risk[k], item.slopes[k])])
+        for k in (0, 1)
+    )
+    signs = np.concatenate([[1.0, item.sign, item.sign] for item in loadings])
+    loading = signs[:, None] * np.linalg.solve(metric, basis_t.T @ at_t + basis_r.T @ at_r).T
+    observed = np.asarray(data.observed, dtype=bool)
+    fitted = np.where(pooled.weight_t > 0.0, pooled.q_t, pooled.q_r)
     leverage = PointLeverage(
         binary=data.family == "binomial",
         linear=spec.fluctuation == "linear",
         target_weights=spec.target_weights,
     )
+    positive = weights > 0.0
+    active = positive.astype(float)[:, None]
     pieces = [
         leverage.fluctuation(
             basis_t * pooled.weight_t[:, None] + basis_r * pooled.weight_r[:, None],
             weights,
             (fitted - lower) / span,
-            np.where(np.asarray(data.observed, dtype=bool), pooled.y - fitted, 0.0),
-            np.asarray(data.observed, dtype=bool),
-            loading=sign * loading,
+            np.where(observed, pooled.y - fitted, 0.0),
+            observed,
+            loading=loading,
             metric=metric / weights.size,
-        ),
-        ScorePiece(
-            phi[:, None, :],
-            weights[:, None],
-            slope[:, None],
-            residual[:, None],
-            pooled_covariance(residual[:, None], (weights > 0.0).astype(float)[:, None], weights),
-            sign * np.eye(2),
-        ),
+        )
     ]
-    # A row of the first arm has a weight there, and any other row that informs the pooled
-    # fluctuation is of the reference arm.
-    informs = np.asarray(data.observed, dtype=bool) & (received | (pooled.weight_r > 0.0))
-    arm = np.where(informs, received.astype(float), np.nan)
+    jacobian, whole = np.eye(3 * count), np.eye(3 * count)
+    unread: list[Unread] = []
+    for index, item in enumerate(loadings):
+        own = slice(3 * index + 1, 3 * index + 3)
+        jacobian[own, own] = item.jacobian
+        pieces.append(
+            ScorePiece(
+                item.phi[:, None, :],
+                weights[:, None],
+                item.slope[:, None],
+                item.residual[:, None],
+                pooled_covariance(item.residual[:, None], active, weights),
+                item.sign * whole[:, own],
+            )
+        )
+        # The risk rows load on no such direction: :func:`_withhold_silent_risks` reads them.
+        unread.extend(
+            entry._replace(read=whole[:, own] @ entry.read, whole=whole[:, own] @ entry.whole)
+            for entry in empty_cells(item.phi, positive, arm, (1.0, 0.0))
+        )
+    # The plug-in terms of two scores are correlated, so they enter as one piece.
+    plug_in = np.column_stack([item.plug_in for item in loadings])
+    pieces.append(
+        ScorePiece(
+            np.broadcast_to(np.eye(count), (weights.size, count, count)),
+            np.repeat(weights[:, None], count, axis=1),
+            np.ones_like(plug_in),
+            plug_in,
+            pooled_covariance(plug_in, np.repeat(active, count, axis=1), weights),
+            whole[:, ::3],
+        )
+    )
     return correct(
         pieces,
         jacobian,
         weights.size,
-        unread=empty_cells(phi, weights > 0.0, arm, (1.0, 0.0)),
+        unread=tuple(unread),
         cluster=data.cluster,
         centring=data.weights if data.is_weighted else None,
         cross_fitted=bool(getattr(fit.config, "cross_fit", True)),
+        replicates=data.replicates,
+    )
+
+
+def _withheld(estimate: ParameterEstimate, status: InferenceStatus) -> ParameterEstimate:
+    """``estimate`` without its interval, when ``status`` is stricter than its own."""
+    if precedent_status((estimate.inference, status)) != status or estimate.inference == status:
+        return estimate
+    return replace(
+        estimate,
+        inference=status,
+        design_status=estimate.design_status or estimate.inference,
+        reference_df=None,
+        deciding_df=None,
+        support=experimental_for(estimate.support, status_record(status).reason),
+    )
+
+
+@dataclass(frozen=True)
+class _SilentScores:
+    """The rows of a score assessment that cells without information withhold.
+
+    Parameters
+    ----------
+    data : CausalData
+        The rows.
+    arm : ndarray
+        ``(n,)`` as :func:`_corrected_scores` reads it.
+    weights : ndarray
+        ``(n,)`` weights of mean 1.
+    predictions : ndarray
+        The ``(n, 2)`` targeted predictions, by arm.
+    scores : sequence of ndarray
+        The scores.
+    loadings : sequence of _ScoreLoading
+        What each score's rows read.
+    scale : {"difference", "log_ratio"}
+        The scale of the scores.
+    """
+
+    data: Any
+    arm: FloatArray
+    weights: FloatArray
+    predictions: FloatArray
+    scores: Sequence[FloatArray]
+    loadings: Sequence[_ScoreLoading]
+    scale: str
+
+    @cached_property
+    def _binary(self) -> bool:
+        return bool(self.data.family == "binomial")
+
+    @cached_property
+    def _outcome(self) -> FloatArray:
+        return np.asarray(self.data.outcome, dtype=float)
+
+    @cached_property
+    def _limits(self) -> tuple[float, float]:
+        """The range of the outcome: a log ratio reads no negative one."""
+        low = 0.0 if self._binary or self.scale == "log_ratio" else -math.inf
+        return low, 1.0 if self._binary else math.inf
+
+    @cached_property
+    def _room(self) -> tuple[FloatArray, FloatArray]:
+        informs = np.isfinite(self.arm) & (self.weights > 0.0)
+        reach = 1.0
+        if not self._binary:
+            y, w = self._outcome[informs], self.weights[informs]
+            middle = np.average(y, weights=w)
+            reach = float(np.sqrt(np.average((y - middle) ** 2, weights=w)))
+        return outcome_room(self.predictions, reach, *self._limits)
+
+    def _cells(self, sets: Sequence[FloatArray]) -> SilentCells:
+        return silent_cells(sets, self.arm, self.weights > 0.0, self._outcome, binary=self._binary)
+
+    def constant_arm(self) -> bool:
+        """Whether the rows of one arm show one value of a binary outcome."""
+        informs = np.isfinite(self.arm) & (self.weights > 0.0)
+        seen = (self._outcome[informs & (self.arm == code)] for code in (1.0, 0.0))
+        return self._binary and any(values.size and np.ptp(values) == 0.0 for values in seen)
+
+    def calibration(self, index: int) -> frozenset[float]:
+        """The coefficients, 0 or 1, of a score of two values that read a constant cell."""
+        from .estimators.tmle import _coefficients_on_constant_cells
+
+        if not self._binary:
+            return frozenset()
+        phi = self.loadings[index].phi
+        return _coefficients_on_constant_cells(
+            self._outcome,
+            self.arm,
+            np.isfinite(self.arm) & (self.weights > 0.0),
+            self.weights > 0.0,
+            msm=None,
+            contrast=SimpleNamespace(design=phi, pair=(1.0, 0.0)),  # type: ignore[arg-type]
+        )
+
+    def risk(self, index: int) -> tuple[SilentCells, float]:
+        """The silent cells of one score's risk difference, and the bound on its move."""
+        item = self.loadings[index]
+        cells = self._cells([self.scores[index][:, None]])
+
+        def gap() -> float:
+            low, high = self._limits
+            return constant_gap(
+                self.weights,
+                cells.silent,
+                self._room,
+                self.predictions,
+                item.constant,
+                scale=self.scale,
+                low=low,
+                high=high,
+            )
+
+        loading = np.column_stack(item.risk)
+        return cells, risk_move(self.weights, cells.silent, loading, self._room, gap)
+
+    def paired(self) -> tuple[SilentCells, float]:
+        """The same of the difference of two risks, in which the constant cancels."""
+        joint = np.column_stack(self.scores)
+        cells = self._cells([joint, *(score[:, None] for score in self.scores)])
+        first, second = (np.column_stack(item.risk) for item in self.loadings)
+        return cells, risk_move(self.weights, cells.silent, first - second, self._room)
+
+
+def _withhold_silent_risk(
+    estimate: ParameterEstimate, found: tuple[SilentCells, float]
+) -> ParameterEstimate:
+    """A risk row without its interval, when silent cells can move it by too much of its error."""
+    cells, move = found
+    if not estimate.supplies_inference or move <= BIAS_SHARE * estimate.std_error:
+        return estimate
+    return _withheld(
+        estimate, FEW_DECIDING_UNITS_STATUS if cells.empty.any() else CONSTANT_ARM_CELL_STATUS
     )
 
 
