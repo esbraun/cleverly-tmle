@@ -1429,17 +1429,19 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "truncated_cumulative_plugin": StatusRecord(
             plain_reason=(
-                "The cumulative bound (g_bounds=) clipped more than 5% of a regimen's scored "
-                "rows, or admitted weights so large that a few rows carry the influence curve, "
-                "and no result gives an interval for that fit. Lower a bound that clips, or "
-                "add data."
+                "The cumulative bound (g_bounds=) leaves too much out of the estimate or of a "
+                "level it reads (bound_ratio below 0.95), or admits weights so large that a few "
+                "rows carry the influence curve, and no result gives an interval for that fit. "
+                "Lower a bound that clips, or add data."
             ),
             reason=(
                 "An LTMLE or SDR estimate reports no confidence interval, no p-value and no "
-                "standard error when its regimen's cumulative bound (g_bounds=) clips more "
-                "than 5% of a scored node's rows, or when the resolved bound lies below 0.01, "
-                "the regimen admits a cumulative probability below 0.01, and a few rows carry "
-                "the influence curve (relative SD of the variance above 0.125). A binding "
+                "standard error in three cases. First, its bound_ratio is below 0.95: the "
+                "ratio of its standard error to the error that the same residuals give at the "
+                "weights before the cumulative bound (g_bounds=). Second, it is a contrast of a "
+                "level that is withheld. Third, the resolved bound lies below 0.01, "
+                "a regimen it reads admits a cumulative probability below 0.01, and a few rows "
+                "carry the influence curve (relative SD of the variance above 0.125). A binding "
                 "bound leaves the term (1 - g/g_b)(Q* - Q0) on the clipped rows, of the size "
                 "of the error of the outcome regressions, and the plug-in curve omits it; "
                 "large admitted weights make the plug-in standard error run low. No result "
@@ -1451,9 +1453,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             assessment_note=(
                 "the reported curve is a truncated-mechanism diagnostic: no confidence "
-                "interval or p-value is available for a regimen whose cumulative bound binds "
-                "or admits weights that a few rows dominate, and F33 in the roadmap is the "
-                "condition that reopens it"
+                "interval or p-value is available for an estimate that the cumulative bound "
+                "leaves too much out of, or whose bound admits weights that a few rows "
+                "dominate, and F33 in the roadmap is the condition that reopens it"
             ),
             bootstrap_note=(
                 "a sensitivity check; the full-refit bootstrap repairs the variance at the "
@@ -2224,9 +2226,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
 #: The status of a longitudinal fit whose ``ratio_trim=`` moved a positive per-node ratio.
 #: The estimator stamps it by name, so the name lives here once.
 TRIMMED_RATIO_STATUS: Final = "trimmed_ratio_plugin"
-#: The status of an LTMLE or SDR estimate whose regimen's cumulative bound clips more than
-#: 5% of a scored node's rows, or whose sub-0.01 "auto" bound admits weights that a few rows
-#: dominate. A parameter status, which the estimator stamps by name.
+#: The status of an LTMLE or SDR estimate whose bound ratio is below 0.95
+#: (:func:`~cleverly.inference.influence.omitted_ratio`), or whose sub-0.01 "auto" bound admits
+#: weights that a few rows dominate. A parameter status, which the estimator stamps by name.
 TRUNCATED_CUMULATIVE_STATUS: Final = "truncated_cumulative_plugin"
 #: The status of a sequential g-computation or IPW fit that reads a regression fitted by a
 #: learner other than :class:`~cleverly.learners.GLM`.
@@ -2358,7 +2360,7 @@ ESTIMAND_FLOOR_STATUSES: Final[frozenset[str]] = frozenset(
 #: The statuses one parameter takes beside the status of its fit. Every other status holds
 #: for the whole fit. :data:`CONSTANT_NODE_STATUS` marks a longitudinal parameter whose
 #: recursion read a constant node regression, and :data:`TRUNCATED_CUMULATIVE_STATUS` one
-#: whose regimen's cumulative bound binds; the other parameters of that fit keep their
+#: that a cumulative bound leaves too much out of; the other parameters of that fit keep their
 #: status. A derived estimate that reads such a parameter takes it too. A reader therefore
 #: asks each estimate's ``supplies_inference``, and never the fit's status alone.
 PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(

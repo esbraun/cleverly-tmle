@@ -6833,8 +6833,8 @@ def _warn_parameter_statuses(
     r"""Warn once per parameter status of the fit, with a count and the first names.
 
     The text after the names is the status record's reason, as ``summary()`` prints it.  A
-    constant-node warning names the kind of fit that keeps the status (``boundary_reach``).
-    Estimates with the boundary-node supplement get one warning of their own, with each flagged
+    constant-node warning names the kind of fit that keeps the status (``boundary_reach``),
+    and a truncation warning gives each estimate's bound ratio.  Estimates with the boundary-node supplement get one warning of their own, with each flagged
     node's unit count :math:`m_t` and hazard bound :math:`\hat h_U`.
     """
     _warn_boundary_nodes(estimates)
@@ -6847,6 +6847,13 @@ def _warn_parameter_statuses(
         if not names:
             continue
         shown = ", ".join(names[:_WARNED_NAMES])
+        if status == TRUNCATED_CUMULATIVE_STATUS:
+            shown = ", ".join(
+                f"{name} (bound_ratio {ratio:.2f})"
+                if (ratio := estimates[name].bound_ratio) is not None
+                else name
+                for name in names[:_WARNED_NAMES]
+            )
         more = f", and {len(names) - _WARNED_NAMES} more" if len(names) > _WARNED_NAMES else ""
         if status != CONSTANT_NODE_STATUS:
             # Something other than the data's outcome values withholds this interval, so the
@@ -8616,10 +8623,7 @@ class _SequentialEstimator:
 
         if self._estimator not in ("gcomp", "parametric_gformula"):
             # A g-computation estimate divides by no mechanism, so a bound moves none of it.
-            self._warn_on_truncation(
-                [repeat.fits for repeat in repeats],
-                withholds=self._truncation_mode() != "off",
-            )
+            self._warn_on_truncation([repeat.fits for repeat in repeats])
         # Not a bound but the data: a g-computation estimate extrapolates for those units too.
         g_bounds_spec: Literal["auto"] | tuple[float, float] = (
             "auto" if self.g_bounds == "auto" else bounds
@@ -11502,17 +11506,15 @@ class _SequentialEstimator:
 
     @staticmethod
     def _warn_on_truncation(
-        draws: Sequence[Mapping[str, RegimenFit]], *, withholds: bool = False
+        draws: Sequence[Mapping[str, RegimenFit]],
     ) -> None:
         """Warn once with every regimen/node whose scored rows are materially clipped.
 
         Of the out-of-fold mechanism, for the reason
         :meth:`LongitudinalResult._max_truncated` gives: this says how much of the mechanism
         the fit divided by the bounds moved.  On a repeated fit the share is the largest
-        over the draws, and the warning names the draws that exceeded it.  Under
-        ``withholds`` (LTMLE and SDR) the warning also says that the estimates reading these
-        regimens take :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`, whose
-        5% threshold is this one.
+        over the draws, and the warning names the draws that exceeded it.  The share decides no
+        interval: the warning of the status names the estimates that lose theirs.
         """
         found: dict[tuple[str, int], tuple[float, bool]] = {}
         exceeded: dict[tuple[str, int], set[int]] = {}
@@ -11565,13 +11567,7 @@ class _SequentialEstimator:
             "material truncation can trade reduced weight extremes for truncation bias and "
             "can make plug-in "
             "influence-curve inference unreliable."
-            + (
-                f" The estimates that read these regimens take the "
-                f"{TRUNCATED_CUMULATIVE_STATUS!r} status and report no interval."
-                if withholds
-                else ""
-            )
-            + " Inspect "
+            " Inspect "
             "res.diagnostics.support().to_frame(), report "
             "the configured bounds, and refit the full backward recursion under "
             "substantively justified alternatives.",
@@ -12317,10 +12313,12 @@ class LTMLE(_SequentialEstimator):
         weights is this package's extension, and a censored panel resolves at all its units
         rather than at its observed outcomes.  A bootstrap replicate, a refit,
         a truncation-curve replay and a derived contrast keep the resolved pair.  A scalar
-        ``b`` means ``(b, 1)``, and a pair is used as given.  A regimen whose bound clips more
-        than 5% of a scored node's rows, or, under ``"auto"``, admits a cumulative probability
-        below 0.01 on a sparse influence curve, gives its estimates the
-        ``"truncated_cumulative_plugin"`` status, with no interval.
+        ``b`` means ``(b, 1)``, and a pair is used as given.  An estimate takes
+        the ``"truncated_cumulative_plugin"`` status, with no interval, when its
+        :attr:`~cleverly.inference.ParameterEstimate.bound_ratio` is below 0.95: the bound then
+        leaves too much out of its standard error or its value.  Under ``"auto"`` it also takes
+        it when a regimen it reads admits a cumulative probability below 0.01 and its influence
+        curve is sparse.  A contrast takes it with either of its levels.
     q_bounds : tuple of float or None
         The bounds that map a continuous outcome onto the ``[0, 1]`` scale of the
         recursion.  ``None`` widens the observed range by 10 % on each side.  Above one fold, a

@@ -568,10 +568,10 @@ class Mechanism:
             ``raw`` itself when it holds no 0.  A 0 stays where the node has a density in
             place of arm probabilities, and on rows that no fit scores.
         """
-        if bool(np.all(raw > 0.0)):
+        if not bool(np.any(raw <= 0.0)):
             return raw
         filled = cached("zero_filled", (self, data), (), lambda: self._zero_filled(data))
-        return np.where(raw > 0.0, raw, filled)
+        return np.where(raw <= 0.0, filled, raw)
 
     def _zero_filled(self, data: LongitudinalData) -> FloatArray:
         """The product of :meth:`zero_filled` at every row's observed history."""
@@ -5381,9 +5381,9 @@ def omitted_curve(
     total: FloatArray | None = None
     for step in steps:
         column = step.time - 1
-        clipped = np.asarray(step.trained_on, dtype=bool) & (
-            unbounded[:, column] != bounded[:, column]
-        )
+        # Two comparisons, so that the missing mechanism of a direct Riesz fit is not clipped.
+        raw, limited = unbounded[:, column], bounded[:, column]
+        clipped = np.asarray(step.trained_on, dtype=bool) & ((raw < limited) | (raw > limited))
         if not clipped.any():
             continue
         total = np.zeros(clipped.size) if total is None else total
