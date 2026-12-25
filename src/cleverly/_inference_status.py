@@ -1781,8 +1781,13 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "estimator that exposes no fitted treatment mechanism to the count takes the "
                 "label on every such estimate, without a correction, because the count is not "
                 "available. The sparse-arm-support study registered for X151-F5 pins all three "
-                "floors. The estimate stays in the simultaneous band, which takes the label with "
-                "it. F44 in docs/roadmap.md holds the measurements below the floor."
+                "floors. A structural nested mean model reads two counts of its own in place of "
+                "the arm's. With a binary outcome or unequal weights it takes the label when "
+                "fewer rows decide an estimate than ATT_ARM_FLOOR, or 40 for an in-sample fit. "
+                "With any outcome it takes the label when cells whose outcome never varies hold "
+                "between 1% and 10% of the estimate's working variance. The estimate stays in "
+                "the simultaneous band, which takes the label with it. F44 in docs/roadmap.md "
+                "holds the measurements below the floor."
             ),
             assessment_note=(
                 "the reported interval is experimental: the inverse-propensity weights of an "
