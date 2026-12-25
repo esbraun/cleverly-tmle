@@ -1056,7 +1056,7 @@ def smooth_contrast(
         shared_leverage(
             inputs,
             [
-                float(slope) * _reported_slope(item)
+                float(slope) * item.reported_slope
                 for slope, item in zip(slopes, inputs, strict=True)
             ],
         ),
@@ -1752,20 +1752,6 @@ def _reported_curve(estimate: ParameterEstimate) -> FloatArray:
     return curve
 
 
-def _reported_slope(estimate: ParameterEstimate) -> float:
-    """The slope of an input's reported value in its inference-scale value.
-
-    The factor :func:`_reported_curve` multiplies the curve by: ``1 / slope`` of a transform,
-    ``psi`` of a ratio, 1 otherwise. ``nan`` where the map has no finite slope.
-    """
-    if estimate.transform is not None:
-        slope = float(estimate.transform.slope(estimate.psi))
-        return 1.0 / slope if np.isfinite(slope) and slope != 0.0 else float("nan")
-    if estimate.scale == "ratio":
-        return float(estimate.psi)
-    return 1.0
-
-
 def _reported_vector(estimate: ParameterEstimate, curve: FloatArray) -> FloatArray:
     """``curve``, a vector on the estimate's inference scale, mapped to its reported scale.
 
@@ -1954,7 +1940,7 @@ def ratio_contrast(
         replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters([top, bottom])),
         shared_leverage(
             [top, bottom],
-            [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
+            [slopes[0] * top.reported_slope, slopes[1] * bottom.reported_slope],
         ),
     )
 

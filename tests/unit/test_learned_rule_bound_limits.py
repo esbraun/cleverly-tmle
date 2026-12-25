@@ -830,7 +830,11 @@ class TestTheClampAtThePointEnd:
         assert before.robustness_value_ci < before.robustness_value
         monkeypatch.setattr(ov, "_limit_scale", shrunk)
         lower, upper, ci_lower, ci_upper = self._ends(optimal, name, 0.3)
-        assert (ci_lower if side < 0 else ci_upper) == (lower if side < 0 else upper)
+        # The allowance for regret (X331) goes on after the clamp, on the upper side here.
+        regret = optimal[name].regret
+        assert regret is not None and regret.below == 0.0 and regret.above > 0.0
+        allowance = 0.0 if side < 0 else regret.above
+        assert (ci_lower if side < 0 else ci_upper) == (lower if side < 0 else upper + allowance)
         clamped = ov.omitted_variable_bounds(
             optimal, name, cf_y=0.3, cf_d=0.3, null_hypothesis=null
         )
@@ -841,7 +845,10 @@ class TestTheClampAtThePointEnd:
         assert clamped.limit_scale is not None
         assert row["limit_scale"] == clamped.limit_scale
         assert "limit_clamped" not in before.to_dict()
-        assert clamped.robustness_value_ci == pytest.approx(clamped.robustness_value, abs=1e-9)
+        nearer = ov.omitted_variable_bounds(
+            optimal, name, cf_y=0.3, cf_d=0.3, null_hypothesis=null - allowance
+        )
+        assert clamped.robustness_value_ci == pytest.approx(nearer.robustness_value, abs=1e-9)
         self._unclamped(monkeypatch)
         _, _, raw_lower, raw_upper = self._ends(optimal, name, 0.3)
         assert (raw_lower > lower) if side < 0 else (raw_upper < upper)

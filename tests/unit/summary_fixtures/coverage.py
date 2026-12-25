@@ -65,6 +65,27 @@ def one_sided_learned_rule() -> Any:
 
 
 @functools.cache
+def optimal_rule_allowance() -> Any:
+    """An optimal rule's value, whose interval allows for the regret of the learned rules."""
+    from tests.unit import _learned_rule_support as support
+
+    return support.fit(estimands=["ey_optimal_rule"])
+
+
+@functools.cache
+def optimal_rule_copies_comparator() -> Any:
+    """An optimal rule that treats no row in any fold, beside the arm that treats no one."""
+    from cleverly.interventions import Static
+    from tests.unit import _learned_rule_support as support
+
+    return support.fit(
+        estimands=["ey_optimal_rule"],
+        interventions=[Static(0)],
+        outcome_learner=support.CovariatesOnly(max_iter=1000),
+    )
+
+
+@functools.cache
 def natural_course_complete() -> Any:
     """The natural-course mean with every outcome recorded: as treated, needing no model."""
     return setup_fixtures.point_study().identify(NaturalCourseMean())
@@ -395,6 +416,8 @@ def benchmark_clipped() -> Any:
 FIXTURES = {
     "warned_every_category": warned_every_category,
     "one_sided_learned_rule": one_sided_learned_rule,
+    "optimal_rule_allowance": optimal_rule_allowance,
+    "optimal_rule_copies_comparator": optimal_rule_copies_comparator,
     "natural_course_complete": Case(
         natural_course_complete, names=("Y", "A", "W1", "W2", "W3", "W4"), fidelity=read_question
     ),

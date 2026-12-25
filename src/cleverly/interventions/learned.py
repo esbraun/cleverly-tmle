@@ -1529,7 +1529,8 @@ class LearnedRuleRecord:
                 "Target: a replay of the frozen fold rules of a fit of the value of the "
                 f"optimal rule. The rules are held fixed and learn nothing, so the estimate "
                 f"is the value of those fixed rules, {report}{splits}. "
-                f"{self._shares(over)}{self._describe_level()}{self._replay_composition()}"
+                f"{self._shares(over)}{self._describe_level()}{self._replay_composition()} The "
+                "interval does not allow for the gap between those rules and the best rule."
             )
         shown = ""
         if self.scheme != "in_sample":
@@ -1559,7 +1560,30 @@ class LearnedRuleRecord:
             f"optimal value only when the learned {learned} to the optimal rule, {tie}, and "
             f"{fast} its limit fast enough (van der Laan and Luedtke 2015, "
             f"Section 7.2). Where {zero} the interval can "
-            f"under-cover.{self._optimal_composition()}{shown} {self._shares(over)}"
+            f"under-cover. {self._regret_sentence()}{self._optimal_composition()}{shown} "
+            f"{self._shares(over)}"
+        )
+
+    def _regret_sentence(self) -> str:
+        """Whether the interval allows for the regret of the learned rules, in words."""
+        why = (
+            "one rule learned on every row shows no difference between folds"
+            if self.scheme == "in_sample"
+            else "the package has no estimate of it at more than two arms"
+            if len(self.arms) != 2
+            else "a classifier's score is not an effect"
+            if self.loss == "weighted_classification"
+            else None
+        )
+        if why is not None:
+            return (
+                "The interval does not allow for the gap between the learned rules and the best "
+                f"rule: {why}."
+            )
+        return (
+            "The interval adds an estimate of the gap between the learned rules and the best "
+            "rule, read from how much the folds' effects differ. That estimate can be far too "
+            "low when the learner selects variables, and low with fewer than 5 folds."
         )
 
     def _optimal_target(self) -> str:

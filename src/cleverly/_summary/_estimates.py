@@ -10,6 +10,7 @@ status's plain reason from ``STATUS_RECORDS``.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
@@ -431,6 +432,39 @@ def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
     return note("cluster_population", " ".join(sentences))
 
 
+def _regret_note(estimates: Mapping[str, Any]) -> Note:
+    """The note of what intervals add for the regret of the learned rules.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The rows with a positive allowance
+        (:attr:`~cleverly.inference.ParameterEstimate.regret`).
+
+    Returns
+    -------
+    Note
+        For each row, the amount at each end, the same in standard errors on the reported
+        scale, and the share of rows on which the rule could go either way.
+    """
+    parts = []
+    for name, estimate in estimates.items():
+        record = estimate.regret
+        spread = float(estimate.std_error) * abs(estimate.reported_slope)
+        in_errors = math.isfinite(spread) and spread > 0.0
+        ends = " and ".join(
+            f"{amount:.2g}"
+            + (f" ({amount / spread:.2f} standard errors)" if in_errors else "")
+            + f" at the {end} end"
+            for end, amount in (("lower", record.below), ("upper", record.above))
+            if amount > 0.0
+        )
+        parts.append(f"{name} {ends}, unsettled on {record.unsettled:.0%} of the rows")
+    return note(
+        "regret_allowance", vocabulary.NOTE_TEXTS["regret_allowance"].format(rows="; ".join(parts))
+    )
+
+
 def estimates_table(
     estimates: Mapping[str, Any],
     *,
@@ -458,7 +492,8 @@ def estimates_table(
     -------
     tuple
         The table (``kind="estimates"``) and the notes: ``no_inference``,
-        ``experimental``, ``spread_scale`` and ``t_reference``, each only when it applies.
+        ``experimental``, ``spread_scale``, ``regret_allowance`` and ``t_reference``, each only
+        when it applies.
     """
     items = list(estimates.items())
     inferential = {name: bool(estimate.supplies_inference) for name, estimate in items}
@@ -719,6 +754,28 @@ def estimates_table(
     ]
     if mover:
         notes.append(note("mover", vocabulary.NOTE_TEXTS["mover"].format(names=_names(mover))))
+    allowed = {
+        name: estimate
+        for name, estimate in items
+        if inferential[name] and estimate.regret is not None and estimate.regret.total > 0.0
+    }
+    if allowed:
+        notes.append(_regret_note(allowed))
+    copied = [
+        name
+        for name, estimate in items
+        if inferential[name]
+        and estimate.regret is not None
+        and estimate.regret.total == 0.0
+        and estimate.std_error == 0.0
+        and estimate.psi == 0.0
+    ]
+    if copied:
+        notes.append(
+            note(
+                "regret_copied", vocabulary.NOTE_TEXTS["regret_copied"].format(names=_names(copied))
+            )
+        )
     if t_reference:
         # A replicate fit's reference is its design df, which no cluster count sets (X2).
         replicate = replicate_reference_note(dict(items))

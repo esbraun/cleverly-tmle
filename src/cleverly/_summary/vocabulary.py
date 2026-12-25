@@ -450,6 +450,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "skew_widened": "note",
         "curve_t": "note",
         "mover": "note",
+        "regret_allowance": "note",
+        "regret_copied": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
         "dose_few_rows": "note",
@@ -806,6 +808,16 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "and it is widened further on the side where {cause} makes misses more "
             "likely, so it need not be centred on the estimate. The p-value is the level at "
             "which the interval would just reach the null value."
+        ),
+        "regret_allowance": (
+            "Some intervals include an estimate of the gap between the learned rules and the "
+            "best rule: {rows}. Unsettled means that the folds disagree so much that the rule "
+            "could go either way."
+        ),
+        "regret_copied": (
+            "{names}: every learned rule gave the comparator's treatment to every row, so the "
+            "estimate, its std. error and its interval are zero. That says nothing about how much "
+            "a better rule could gain."
         ),
         "skew_widened_large_df": (
             "The interval of {names} is widened on the side where {cause} makes misses "

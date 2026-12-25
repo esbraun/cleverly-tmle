@@ -174,7 +174,7 @@ class TestWf1Identity:
         a, b = learned.estimates[LEARNED], optimal.estimates[OPTIMAL]
         assert a.psi == b.psi
         assert a.variance == b.variance
-        assert a.ci == b.ci
+        support.assert_only_the_allowance_differs(a, b, estimated=name != "three_arms")
         assert np.array_equal(a.influence_curve, b.influence_curve)
         record_a, record_b = learned.extra["learned_rule"], optimal.extra["learned_rule"]
         assert record_b == replace(record_a, estimand=OPTIMAL_RULE_TARGET)

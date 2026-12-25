@@ -2196,6 +2196,7 @@ class ParameterEstimate:
     std_error : float
     plugin_std_error : float
     inference_value : float
+    reported_slope : float
     ci : tuple of float
     plugin_interval : tuple of float
     pvalue : float
@@ -3152,6 +3153,19 @@ class ParameterEstimate:
                 raise ValueError("a ratio-scale estimate requires log_psi for inference")
             return float(self.log_psi)
         return float(self.psi)
+
+    @property
+    def reported_slope(self) -> float:
+        """The slope of the reported value in the inference-scale value.
+
+        ``1 / slope`` of a transform, :attr:`psi` of a ratio and 1 otherwise, so that
+        ``std_error * reported_slope`` is the standard error on the reported scale. ``nan``
+        where the transform has no finite nonzero slope.
+        """
+        if self.transform is not None:
+            slope = float(self.transform.slope(self.psi))
+            return 1.0 / slope if np.isfinite(slope) and slope != 0.0 else float("nan")
+        return float(self.psi) if self.scale == "ratio" else 1.0
 
     @property
     def ci(self) -> tuple[float, float]:

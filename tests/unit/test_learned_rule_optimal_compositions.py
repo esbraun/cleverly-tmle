@@ -331,7 +331,9 @@ class TestWf3IdIdentity:
             b = optimal.estimates[_optimal_name(key)]
             assert a.psi == b.psi, key
             assert a.variance == b.variance, key
-            assert a.ci == b.ci, key
+            support.assert_only_the_allowance_differs(
+                a, b, estimated=name != "in_sample" and "known_regime" not in key
+            )
             np.testing.assert_array_equal(a.influence_curve, b.influence_curve)
         record_a, record_b = learned.extra["learned_rule"], optimal.extra["learned_rule"]
         assert record_b == replace(record_a, estimand=OPTIMAL_RULE_TARGET)
