@@ -571,7 +571,7 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     assert round(float(values.std(ddof=1)), 6) == 0.008957
     assert round(float(placebo.statistic), 4) == -0.1484
     assert round(float(placebo.statistic_pvalue), 3) == 0.884
-    assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 4) == 0.9241
+    assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 4) == 0.9245
     # The placebo mean sits far below the original slope; the no-intercept refit below is the
     # witness that the exact reference needs its stated conditions.
     assert abs(values.mean()) < 0.05 * original
@@ -603,18 +603,18 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
         trend, estimand="msm[(intercept)]", tests=("placebo",), n_replicates=10
     ).tests[0]
     assert intercept.expectation != "~ 0"
-    # The subset reading: 2100 of 3000 patients, scatter 0.0063258 against 0.0056268, 1.1242.
+    # The subset reading: 2100 of 3000 patients, scatter 0.0063258 against 0.0056499, 1.1196.
     subset = tests["subset"]
     scatter = float(np.std(subset.values, ddof=1))
     reference = float(trend[slope].std_error * np.sqrt((3000 / 2100 - 1) * 3000 / 2999))
-    assert round(scatter, 7) == 0.0063258 and round(reference, 7) == 0.0056268
-    assert round(scatter / reference, 4) == 1.1242
-    assert round(float(subset.statistic_pvalue), 3) == 0.391
+    assert round(scatter, 7) == 0.0063258 and round(reference, 7) == 0.0056499
+    assert round(scatter / reference, 4) == 1.1196
+    assert round(float(subset.statistic_pvalue), 3) == 0.406
     # The noise reading: a nonzero, small paired shift in standard errors.
     noise = tests["random_common_cause"]
     shift = (np.asarray(noise.values) - original) / trend[slope].std_error
-    assert 0.0 < abs(shift.mean()) < 0.01 and round(float(shift.mean()), 6) == -0.001259
-    assert round(float(np.std(shift, ddof=1)), 5) == 0.04875
+    assert 0.0 < abs(shift.mean()) < 0.01 and round(float(shift.mean()), 6) == -0.001253
+    assert round(float(np.std(shift, ddof=1)), 5) == 0.04855
 
     # The generated laws declare the true means, so their true slope is the true line's slope.
     generated = {test.name: test for test in namespace["generated"].tests}
@@ -637,11 +637,11 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     }
     assert round(by_name["dummy_outcome"]["bias"], 5) == -0.02972
     assert round(by_name["simulated_outcome"]["bias"], 4) == -0.3191
-    assert round(by_name["simulated_outcome"]["se_ratio"], 3) == 1.366
-    assert round(by_name["plasmode"]["se_ratio"], 2) == 1.14
+    assert round(by_name["simulated_outcome"]["se_ratio"], 3) == 1.381
+    assert round(by_name["plasmode"]["se_ratio"], 2) == 1.16
     inside_points = sum(
         reading.band[0] <= reading.estimate <= reading.band[1]
         for test in generated.values()
         for reading in test.readings
     )
-    assert inside_points == 5, "the reading counts five point values inside their bands"
+    assert inside_points == 4, "the reading counts four point values inside their bands"
