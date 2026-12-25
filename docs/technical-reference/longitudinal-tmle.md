@@ -4563,14 +4563,15 @@ $$
 $$
 
 where the workers term is the baseline of $\min(j, F)$ worker processes when $j > 1$ workers run
-$F > 1$ outer folds, and 0 otherwise. $c_{\text{stack}}$ is not fitted: it counts the four row
-vectors of a stacked row. The other constants solve a linear program over 25 whole-fit peaks of
+$F > 1$ outer folds, and 0 otherwise. $c_{\text{stack}}$ is not fitted: it counts the four row vectors
+of a stacked row. The other constants solve a linear program over 25 whole-fit peaks of
 `discrete_survival` from the audit harness, with a binomial GLM outcome learner and one worker.
-Eleven cells at 2,000 and 4,000 units are `tracemalloc` peaks, and fourteen at 2,000 to 30,000
-units are resident-set peaks, including the default of every horizon at 5, 10 and 20 nodes.
+Eleven cells at 2,000 and 4,000 units are `tracemalloc` peaks, and fourteen at 2,000 to 30,000 units
+are resident-set peaks, including the default of every horizon at 5, 10 and 20 nodes.
 `tests/diagnostics/x169_f2_memory/` holds the probes, their outputs and `fit.py`, which solves the
-constants from the original records; the guard test replays both those and the later peaks. As in the other families, the draw before the
-margin covers each traced peak, and the margined prediction covers each resident-set peak.
+constants from the original records; the guard test replays both those and the later peaks. As in
+the other families, the draw before the margin covers each traced peak, and the margined prediction
+covers each resident-set peak.
 
 | constant | value |
 | --- | --- |

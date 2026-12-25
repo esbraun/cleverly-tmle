@@ -372,7 +372,7 @@ def test_the_price_reads_the_columns_and_the_spread_of_each_term(
             patch.setattr(_selection_cost, priced, cost)
             return _selection_cost.selection_core_seconds(
                 n=100,
-                n_times=4,
+                n_times=6,
                 levels=2,
                 w=w,
                 horizons=(4,),
@@ -390,6 +390,11 @@ def test_the_price_reads_the_columns_and_the_spread_of_each_term(
     assert columns == expected("retention", fewest, most)
     kept = price("build_seconds", lambda cells, terms: terms)
     assert kept == expected("build", *winner_terms(w))
+    # Whole fits read every node and level, whatever the horizon.
+    cells = price("build_seconds", lambda cells, terms: cells)
+    assert cells == expected("build", 8 * 100 * 6 * 2, 8 * 100 * 6 * 2)
+    whole = price("solve_seconds", lambda n, n_times: n * n_times)
+    assert whole == expected("solve", 8 * 100 * 6, 8 * 100 * 6)
     assert price("trial_seconds", lambda *_: 1.0) == expected("trial", 28, 28)
     assert price("solve_seconds", lambda *_: 1.0) == expected("solve", 8, 8)
     # One path per branch fixes the Newton fits: 6 treatment sets and 11 censoring sets.
@@ -408,10 +413,14 @@ TIMED = (
     ("build", _selection_cost.build_seconds(320_000, 10), 0.0672),
     ("treatment_newton", _selection_cost.newton_seconds(8_000, 12, stacked=False), 0.00544),
     ("censoring_newton", _selection_cost.newton_seconds(89_617, 30, stacked=True), 0.233),
+    # The check cell (n = 100,000, w = 100), where the treatment law prices half of this.
+    ("censoring_newton", _selection_cost.newton_seconds(1_113_938, 120, stacked=True), 33.3),
 )
 
 
-@pytest.mark.parametrize("term, priced, measured", TIMED, ids=[row[0] for row in TIMED])
+@pytest.mark.parametrize(
+    "term, priced, measured", TIMED, ids=lambda v: v if isinstance(v, str) else ""
+)
 def test_each_term_prices_a_calibration_timing(term: str, priced: float, measured: float) -> None:
     assert term in _selection_cost.SPREAD
     assert priced / 2 <= measured <= 2 * priced
@@ -497,8 +506,8 @@ def test_r0_price_states_its_extrapolation() -> None:
 
 @pytest.fixture
 def realized(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """The ``(rows, columns, stacked)`` of every Newton fit the fit makes, its candidate builds, and the
-    shapes the price read."""
+    """The ``(rows, columns, stacked)`` of every Newton fit the fit makes, its candidate
+    builds, and the shapes the price read."""
     seen: dict[str, Any] = {"newton": [], "builds": 0, "positions": 0, "price": {}}
     newton, blocked = module._newton, module._newton_blocked
     candidate, price = module._Mechanisms.candidate, module.selection_core_seconds

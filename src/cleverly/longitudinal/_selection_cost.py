@@ -34,14 +34,14 @@ The last two are small beside the trials.
 
 Calibration (X140, by the method of X169-F1): plans ``rows/X140/price/calibrate.py`` and
 ``fit.py``, timings in ``rows/X140/price/calibration``, on the audit harness's
-discrete-survival law, one BLAS thread, n in {2,000, 8,000, 32,000} by w in {7, 20, 50} at
-T = 20, w = 100 at n = 2,000, and T in {10, 40} at n = 8,000, w = 20.  Trials and positions
-were timed at horizons T/4 and T.  Each term is a least-squares fit of log seconds; the held-out
-cell (n = 8,000, w = 50) ran 1.07, 1.01, 1.16, 0.80, 0.85 and 0.88 times the prices of the terms
-above, in their order.  :data:`SPREAD` is each term's 5th to 95th percentile of measured over
-priced seconds.  A check at n = 100,000, w = 100 ran 1.31, 0.89, 0.98, 0.86, 1.29 and 1.14 times.
-The law of the treatment fits is fitted to both kinds of Newton fit together, because one fitted
-to them alone ran 2.76 times its price at the check.
+discrete-survival law, one BLAS thread, n in {2,000, 8,000, 32,000} by w in {7, 20, 50} at T =
+20, w = 100 at n = 2,000, and T in {10, 40} at n = 8,000, w = 20.  Trials and positions were
+timed at horizons T/4 and T.  Each term is a least-squares fit of log seconds; the held-out
+cell (n = 8,000, w = 50) ran 1.07, 1.01, 1.16, 0.80, 0.85 and 0.88 times the prices of the
+terms above at the median, in their order.  :data:`SPREAD` is each term's 5th to 95th
+percentile of measured over priced seconds.  A check at n = 100,000, w = 100 ran 1.31, 0.89,
+0.98, 0.86, 1.29 and 1.14 times. The law of the treatment fits is fitted to both kinds of
+Newton fit together, because one fitted to them alone ran 2.76 times its price at the check.
 
 Two caveats.  The terms were timed on one BLAS thread, so a fit whose Newton fits use more
 threads runs that part faster than priced.  The cost per cell of a build and of the censoring

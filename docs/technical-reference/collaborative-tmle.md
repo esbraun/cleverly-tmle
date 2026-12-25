@@ -693,8 +693,8 @@ position. The calibration met no trial of the first kind, and the other two are 
 
 The calibration covers $n$ from 2,000 to 32,000 by $w$ from 7 to 50 at 20 nodes, $w = 100$ at
 $n = 2{,}000$, and 10 and 40 nodes, on one BLAS thread. A held-out cell ($n = 8{,}000$,
-$w = 50$) ran 0.80 to 1.16 times its price, term by term, and a check at $n = 100{,}000$,
-$w = 100$ ran 0.86 to 1.31 times. A price past $nT = 640{,}000$, past $w = 100$, or past
+$w = 50$) ran at a median 0.80 to 1.16 times its price, term by term, and a check at
+$n = 100{,}000$, $w = 100$ at 0.86 to 1.31 times. A price past $nT = 640{,}000$, past $w = 100$, or past
 $w = 50$ above $nT = 40{,}000$ is marked extrapolated. Two caveats: Newton fits on more BLAS
 threads run faster than priced, and the cost per cell of a build and of the censoring predictions
 rose sharply from $n = 8{,}000$ to 32,000, a cache effect their exponents carry on, so those parts
