@@ -7042,8 +7042,9 @@ def _msm_estimates(
         (:data:`~cleverly._inference_status.KIND_RANGES`) and the floor study covers its plans,
         terms and weights
         (:meth:`~cleverly.longitudinal._estimand_kinds.FloorScope.read_model`), and no kind
-        otherwise. A coefficient takes no truncation status, so one that meets a trigger of
-        :func:`_truncation_status` under any bound reads no kind either.
+        otherwise. A coefficient takes no truncation status, so one whose
+        cells clip more than 5% of a node's scored rows, or that meets T2 of
+        :func:`_truncation_status` under any bound, reads no kind either.
     corrected : bool, default True
         Whether the coefficients take the leverage correction
         (:mod:`cleverly.inference._projection_leverage`).  ``False`` under a cluster jackknife,
@@ -7076,7 +7077,13 @@ def _msm_estimates(
         if terms == measured_terms:
             kinds = scope.read_model(f"msm_{msm_fit.model.link}", msm_fit.model, msm_fit.fits, data)
             reads = cells_read(msm_fit.model, data)
-        flags = [_cumulative_truncation(fit) for fit in msm_fit.fits]
+        # The floor study's cells clipped no row, so a cell past the line that the positivity
+        # warning uses is outside it.  No coefficient has a bound ratio yet.
+        clipped = any(
+            LongitudinalResult._max_truncated(fit)[0] > _TRUNCATION_WARN_FRACTION
+            for fit in msm_fit.fits
+        )
+        admits = [_admits_small(fit) for fit in msm_fit.fits]
         for column, term in enumerate(msm_fit.model.terms):
             first_order = msm_fit.influence_curves[:, column]
             # A coefficient carries no truncation status, so a truncation that would withhold a
@@ -7084,7 +7091,8 @@ def _msm_estimates(
             truncated = _truncation_status(
                 "influence_curve",
                 first_order,
-                flags,
+                0.0 if clipped else 1.0,
+                admits,
                 truncation="auto",
                 name=term,
                 cluster=data.cluster,
