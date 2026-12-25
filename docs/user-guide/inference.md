@@ -309,12 +309,15 @@ When the model of who receives each treatment (the propensity model) puts a trea
 weight on a few rows, a TMLE interval for that group's mean, or for an effect that reads it, is
 widened for the leverage of those rows and read from a t distribution. Below a floor of effective
 rows the estimate is labelled `experimental` (`sparse_arm_plugin`), and the note under the table
-says so. An estimate whose weight is not one treatment group's, such as a learned rule, a
-stochastic policy, or a plan's mean from an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is
-not widened, but it takes the same label below the floor. For the value of a learned rule on a
-cross-fitted fit, the rows counted are all those whose treatment agrees with the rule. When a
-learned rule gives nearly every row the same treatment, the summary warns that its value may be too
-high. A coefficient of an effect curve or of a marginal structural model has
+says so.
+
+An estimate whose weight is not one treatment group's, such as a learned rule, a stochastic policy,
+or a plan's mean from an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is not widened, but it takes the
+same label below the floor. For the value of a learned rule on a cross-fitted fit, the rows counted
+are all those whose treatment agrees with the rule. When a learned rule gives nearly every row the
+same treatment, the summary warns that its value may be too high.
+
+A coefficient of an effect curve or of a marginal structural model has
 [a widening of its own](conditional-effects.md#a-modifier-value-that-few-rows-have), for the rows
 that share its modifier values. A fit with no count of those rows, such as one that estimates the
 weights directly (`DirectRiesz`), takes the label too, and its note says that the count is missing.

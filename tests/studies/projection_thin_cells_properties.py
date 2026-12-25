@@ -288,7 +288,9 @@ DIFFERENTIAL_BUDGET = 50
 def differential_cells() -> tuple[str, ...]:
     """One pair of readings in four: one clause judges every cell, so the rest add only time.
 
-    The stride reaches every family, layout, kind and gate, as the verification budget's does.
+    The stride reaches every family, layout, kind and gate, as the verification budget's does. The
+    verdict recomputation reads every cell in the ``verification`` job, and the design tests build
+    synthetic rows of every cell.
     """
     pairs = PROPERTY_GROUPS[study.FAMILY][::4]
     return tuple(f"{study.FAMILY}/{cell}" for pair in pairs for cell in pair)

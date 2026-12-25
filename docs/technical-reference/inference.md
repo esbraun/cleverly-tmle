@@ -719,8 +719,8 @@ withholds the interval gets no correction. `StructuralNestedMean` has
 weights.
 
 The registered [study of few deciding rows](method-evidence/projection-thin-cells.md) measures the
-resulting intervals, curve points and joint tests on 42 fit sets, and against the same fits without the
-correction.
+resulting intervals, curve points and joint tests on 25 gated and 17 reported sets of fits, each read
+against the same fits without the correction.
 
 **The pieces.** With the nuisance fits held fixed, the curve of the coefficient vector is a sum
 over pieces $k$,

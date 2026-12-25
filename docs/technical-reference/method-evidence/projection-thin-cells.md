@@ -15,7 +15,7 @@ interval for a targeted projection.
 Each cell fits its declared number of *kept fits*: samples are redrawn until a fit returns every
 interval. Coverage is conditional on such a fit. A *thin* feature V is 1 on a few rows, set at random
 and never from the outcome's noise. Treatment is assigned at random to 40% of the rows and declared
-to the fit. Every effect also varies with a covariate that the projection leaves out, so the
+to the fit, except in the two `estimated_g` cells. Every effect also varies with a covariate that the projection leaves out, so the
 projection is not the true effect at each row.
 
 | cell | estimator | units | thin rows | kept fits | gated |
@@ -333,20 +333,40 @@ All 261 gates pass. The thin estimates cover 0.9456 to 0.9612 and the dense ones
 Without the correction, and at the reference of the whole fit, the packed estimates cover 0.8340 to
 0.8927 on the same fits, so every control fails as declared. The four gated joint tests reject 4.9%
 to 5.2% of the time at 5%, where the first-order chi-square test rejects 10.1% to 17.8% in the three
-control cells. No dense interval is more than 0.47% wider than before.
+control cells. No dense interval is more than 0.5% wider than before.
+
+The correction matters most where clusters decide. On independent rows, the gated estimates cover
+0.937 to 0.952 even without it. `rows_binary` goes from 0.9369 to 0.9512.
 
 **What decides a thin estimate.** In the packed cells a median of 4.9 to 8.4 clusters does. In the
 cells of independent rows a median of 25 to 50 rows does. The coefficient of V in a working
 model rests on the thin rows of one arm, so its count is below the number of thin rows.
 
-**Below 24 deciding rows.** An estimate there reads `experimental`, and its coverage depends on the
-family. Coverage given a low count is not the coverage of the interval, because a low count is itself
-a feature of the sample.
+**Where the label is `experimental`.** A coefficient of a cross-fitted fit reads `experimental` below
+24 deciding rows. On a fit in sample the limit is a count that rounds below 40. Most intervals for V in
+the hazard cells therefore carry the label: 75% in `rows_hazard`, and 88% and 90% in `rows_competing`.
+
+**Below 24 deciding rows.** Coverage there depends on the family, and it can be far below 95%.
+Coverage given a low count is not the coverage of the interval, because a low count is itself a
+feature of the sample. These are the cells with the most such fits, or the worst coverage in them:
 
 - `rows_binary`: 0.786 on the 6% of the fits below 24, and 0.961 on the others.
+- `rows_competing`: 0.30 for A V on the 0.2% to 0.3% below 24, and 0.953 and 0.957 on the others.
+- `packed_msm`: 0.837 for V on the 1.6% below 24, and 0.947 on the others.
+- `rows_ratio_32`: 0.857 on the 11% below 24, and 0.999 on the others.
 - `rows_msm`: 0.900 for V on the 8% below 24, and 0.958 on the others.
-- `rows_blip`: 0.936 for V on the 25% below 24, and 0.963 on the others.
+- `rows_blip`: 0.936 for V on the 25% below 24, and 0.963 on the others. `blip_censored` covers 0.947
+  on the 31% below.
 - `labelled_rows` and `labelled_clusters`: 0.957 and 0.942, with 12 thin rows and about 11 that decide.
+
+[`counts.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/projection_thin_cells/counts.csv)
+gives the split of every cell at 24.
+
+**The counts behind the supported label.** For a projection with a declared treatment mechanism and a
+binary outcome, `rows_binary` is the evidence. In its supported fits the count ran from 24 to about 28.
+It covered 0.931 at counts of
+24 to 26 and 0.974 at 26 to 28. Only 13 of the 60,000 fits had more than 30. Between 30 and 40 the $t$ rests on the theory and on the
+other cells.
 
 **Hazard models with rare events.** With two causes, the coefficient of A V has the lowest SE ratio of
 the study, 0.960. In 0.05% of the attempts no treated thin row had an event of one cause. The library
@@ -363,11 +383,12 @@ Seventeen cells carry no gate:
 - **`SDR(msm=)`.** Coverage is 0.955 and 0.946 with 40 thin rows.
 - **A regimen without thin followers.** In `regimen_gap`, 14% of the kept fits have one. The coefficient
   of duration times V covers 0.924 over all fits and 0.904 on those, and 2.4% of the attempts are
-  withheld. Every estimate there reads `experimental`.
+  withheld. V and duration times V always fall below 24 there, so they read `experimental`.
 
 ## Fitting failures
 
-No fit failed for a reason outside the declared refusals. In `blip_censored` 1.1% of the attempts were
+No fit failed for a reason outside the declared refusals. `rows_binary` lost 0.5% of its attempts,
+where the library withheld the coefficient. In `blip_censored` 1.1% of the attempts were
 refused because a training fold separated a learner's outcome, so its coverage describes the samples on
 which the fit returns.
 
@@ -486,9 +507,9 @@ the committed results and checked at the precision printed.
 
 | limit | what it means for use |
 | --- | --- |
-| fewer than 24 deciding rows | the estimate keeps its interval and reads `experimental` |
-| binary outcomes with few events | a coefficient that only cells without an event set is withheld. Where an event is merely rare, the $t$ is approximate |
-| thin log ratios | the interval runs wide, so the gate reads it from below |
+| few deciding rows | below 24, or a count that rounds below 40 on a fit in sample, the estimate keeps its interval and reads `experimental` |
+| binary outcomes with few events | a coefficient that only cells without an event set is withheld. Where an event is merely rare, the interval can cover far below its level on the few samples with a low count |
+| thin log ratios | the interval runs wide on average, so the gate reads it from below. Below 24 deciding rows it is too narrow |
 | nuisance models fitted in sample | the reported cells measure them. The correction does not reach the nuisance fit's own error |
 | one packing for each family | the packed cells hold five to eight thin clusters of nearly equal size. One cluster that holds most of the thin rows is not measured |
 | conditional on a fit that returns | samples that the library refuses or withholds are left out, and `attempts.csv` counts them |
