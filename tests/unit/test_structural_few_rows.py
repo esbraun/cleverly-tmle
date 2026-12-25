@@ -644,6 +644,23 @@ def test_clusters_of_one_row_read_the_fields_of_the_fit_without_clusters(n: int)
         assert df < n - 1
 
 
+def test_a_withheld_level_enters_a_contrast_at_the_weights_mass() -> None:
+    """Under 3 clusters decide one level, and its contrast rests on more."""
+    frame = _panel(_normal, n=1_000, thin=40, seed=3)
+    rng = np.random.default_rng(3)
+    cluster = rng.integers(0, 40, 1_000)
+    thin = ((frame["A1"] == 1) & (frame["A2"] == 1)).to_numpy()
+    cluster[thin] = rng.choice(3, int(thin.sum()))
+    frame = frame.assign(id=cluster, weight=rng.lognormal(0.0, 0.8, 40)[cluster])
+    result = _fit(frame, family="gaussian", id="id", weights="weight")
+    levels = ["ey_regimen[always]", "ey_regimen[never]"]
+    assert result[levels[0]].inference == FEW_DECIDING_UNITS_STATUS
+    derived, own = result.contrast(_difference, levels), result[CONTRAST]
+    assert own.supplies_inference
+    assert derived.std_error == pytest.approx(own.std_error, rel=1e-8)
+    assert derived.ci == pytest.approx(own.ci, rel=1e-6)
+
+
 # --------------------------------------------------------------------------------- repeats
 
 
@@ -710,6 +727,23 @@ def test_a_repeated_contrast_that_cancels_a_thin_cell_is_shown() -> None:
     assert {result[name].inference for name in names} == {FEW_DECIDING_UNITS_STATUS}
     assert result.contrast(_sum, names).inference == "influence_curve"
     assert result.contrast(_difference, names).inference == FEW_DECIDING_UNITS_STATUS
+
+
+@pytest.mark.parametrize("thinnest", [0, 1, 2])
+def test_a_repeated_contrast_reads_the_label_of_every_split(
+    thinnest: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _fit(_panel(_binary(_events(4))), repeats=3)
+    real = module._ReferenceDesign.decided
+    designs = [id(part.reference_design) for part in result.repeats]
+
+    def counted(self: Any, coefficients: Any) -> Any:
+        rows = 7.0 if designs.index(id(self)) == thinnest else 19.0
+        return real(self, coefficients)._replace(rows=rows)
+
+    monkeypatch.setattr(module._ReferenceDesign, "decided", counted)
+    derived = result.contrast(_sum, [SECOND, MODIFIER])
+    assert "About 7 rows decide it" in derived.support.reason
 
 
 def test_one_withheld_split_withholds_the_estimate(monkeypatch: pytest.MonkeyPatch) -> None:
