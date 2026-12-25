@@ -8,7 +8,6 @@ method-specific reporting and diagnostics separate.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from itertools import chain
@@ -905,14 +904,12 @@ class DerivedStamp(NamedTuple):
     """What the rows or clusters that decide a derived estimate give it.
 
     ``withheld`` is the status that withholds its interval, or ``None``. ``reference_df`` and
-    ``deciding_df`` are its fields of those names. ``note`` says why it takes the
-    :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` label, or is ``None``.
+    ``deciding_df`` are its fields of those names.
     """
 
     withheld: InferenceStatus | None = None
     reference_df: float | None = None
     deciding_df: float | None = None
-    note: str | None = None
 
 
 #: ``(slopes, curve) -> DerivedStamp``: the reference of a derived estimate read from its own
@@ -1027,8 +1024,9 @@ def smooth_contrast(
     combined (:func:`~cleverly._support.before_target_check`).
     ``reference_of`` replaces the smallest degrees of freedom of the inputs by the derived
     estimate's own (:data:`DerivedReference`).  It is read only when the status of the inputs
-    supplies inference.  A function of projection coefficients needs none: it reads the units
-    that decide it from the records its inputs carry
+    supplies inference, and the caller passes the inputs without the label of a sparse count,
+    which it reads for the result itself.  A function of projection coefficients needs none: it
+    reads the units that decide it from the records its inputs carry
     (:func:`~cleverly.inference.influence.derived_deciding`).
 
     Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
@@ -1114,9 +1112,6 @@ def smooth_contrast(
         reference_df, decided = stamp.reference_df, {"deciding_df": stamp.deciding_df}
         if stamp.withheld is not None:
             decided["design_status"], status = status, stamp.withheld
-        elif stamp.note is not None:
-            status = precedent_status((status, SPARSE_ARM_STATUS))
-            support = experimental_for(support, stamp.note)
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
@@ -1430,18 +1425,7 @@ def _with_fewest_rows_support(results: Sequence[ParameterEstimate]) -> list[Para
     """
     counted = [result for result in results if result.deciding and result.supplies_inference]
     if not counted:
-        # A structural nested mean model reads its rows from the split's record and keeps the
-        # label alone.
-        labelled = [result for result in results if result.inference == SPARSE_ARM_STATUS]
-        if not labelled:
-            return list(results)
-        fewest = min(labelled, key=lambda item: item.deciding_df or math.inf)
-        return [
-            replace(result, support=fewest.support)
-            if result.inference == SPARSE_ARM_STATUS
-            else result
-            for result in results
-        ]
+        return list(results)
     fewest = min(counted, key=lambda item: min(part.row_count for part in item.deciding))
     return [
         replace(result, support=fewest.support) if result.supplies_inference else result

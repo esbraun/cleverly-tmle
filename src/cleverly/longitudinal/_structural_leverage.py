@@ -272,13 +272,14 @@ def corrected_scores(
     """
     n, times, size = leverage.weights.shape[0], leverage.n_times, leverage.offsets[-1]
     out = np.zeros((n, size))
-    # The root commutes with the scale of each node, so the nodes are put on one scale.
+    # The root is equivariant in the scale of each node, so the nodes are put on one scale.
     scale = np.sqrt(np.diag(sigma))
     scale = np.where(scale > 0.0, scale, 1.0)
     unit = sigma / np.outer(scale, scale)
     total = _summed_variance(leverage, sigma)
     node = np.repeat(np.arange(times), np.diff(leverage.offsets))
-    spread = sigma[np.ix_(node, node)]
+    column = scale[node]
+    spread = unit[np.ix_(node, node)]
     for rows in leverage.units():
         own, cross = _whitened(leverage, rows)
         w = leverage.weights[rows]
@@ -319,11 +320,13 @@ def corrected_scores(
                 left = design[:, :, leverage.block(s)]
                 reach[:, leverage.block(s), leverage.block(t)] = np.swapaxes(left, 1, 2) @ block / n
         variance = (np.swapaxes(design, 1, 2) @ design) * spread
-        root = _unit_roots(variance, reach, total)[0]
-        scores = design * np.stack([r[rows] for r in residuals], axis=2)[:, :, node]
+        root = _unit_roots(
+            variance, reach * (column / column[:, None]), total / np.outer(column, column)
+        )[0]
+        scores = design * (np.stack([r[rows] for r in residuals], axis=2)[:, :, node] / column)
         # A node whose rows of the cluster hold no treatment variation keeps an exact zero.
         read = np.diagonal(variance, axis1=1, axis2=2) > 0.0
-        out[rows] = (scores @ np.swapaxes(root, 1, 2)) * read[:, None, :]
+        out[rows] = (scores @ np.swapaxes(root, 1, 2)) * (read[:, None, :] * column)
     return out
 
 
@@ -399,6 +402,9 @@ def one_value_rows(design: FloatArray, weights: FloatArray, values: FloatArray) 
     for value in shared.tolist():
         rows = order[(ends[value - 1] if value else 0) : ends[value]]
         own = held_rows[rows] @ whiten
+        # The trace bounds the largest eigenvalue.
+        if np.vdot(own, own) <= 1.0 - _ALONE:
+            continue
         held, vectors = np.linalg.eigh(own.T @ own)
         alone = vectors[:, held > 1.0 - _ALONE]
         if alone.shape[1]:

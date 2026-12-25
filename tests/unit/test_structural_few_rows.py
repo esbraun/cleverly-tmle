@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -28,7 +29,7 @@ from cleverly._summary import vocabulary
 from cleverly._summary._estimates import plain_status_reason
 from cleverly.exceptions import CapabilityError
 from cleverly.inference import make_estimate, satterthwaite_df
-from cleverly.inference.cluster import carrying_rows
+from cleverly.inference.cluster import carrying_rows, cluster_reads, influence_variance
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean, StructuralNestedMeanResult
 from cleverly.longitudinal import structural as module
@@ -82,7 +83,9 @@ def _events(count: int, thin: int = 12) -> np.ndarray:
 
 def _fit(frame: pd.DataFrame, features: Any = ("A1",), **settings: Any) -> Any:
     family = settings.pop("family", "binomial")
-    columns = {key: settings.pop(key) for key in ("weights", "id") if key in settings}
+    columns = {
+        key: settings.pop(key) for key in ("weights", "weights_estimated", "id") if key in settings
+    }
     dose = settings.pop("dose", False)
     options: dict[str, Any] = {
         "blip_features": {1: [], 2: list(features)},
@@ -604,6 +607,43 @@ def test_a_loaded_result_withholds_the_same_function(part: str, tmp_path: Any) -
     assert loaded[name].inference == FEW_DECIDING_UNITS_STATUS
 
 
+def test_a_dense_function_of_labelled_estimates_has_no_label() -> None:
+    """Each blip reads the 12 rows with A1 = 1 and A2 = 0, and their sum does not."""
+    names = ["blip[A1:1:intercept]", MODIFIER]
+    result = _fit(_panel(_binary(_events(4)), rare=0))
+    assert [result[name].inference for name in names] == [SPARSE_ARM_STATUS] * 2
+    derived = result.contrast(_sum, names)
+    assert derived.inference == "influence_curve"
+    assert SPARSE_ROWS_REASON not in derived.support.reason
+    thin = result.contrast(_difference, names)
+    assert thin.support.reason.count(SPARSE_ROWS_REASON) == 1
+
+
+@pytest.mark.parametrize("n", [2_000, 39])
+def test_clusters_of_one_row_read_the_fields_of_the_fit_without_clusters(n: int) -> None:
+    """The skew-widened interval stays, and the fit's own Student t binds where it is smaller."""
+    frame = _panel(_normal, n=n, thin=8)
+    settings: dict[str, Any] = {"family": "gaussian"}
+    if n < 40:
+        settings.update(features=(), n_folds=1)
+    levels = ["ey_regimen[always]", "ey_regimen[never]"]
+    results = [_fit(frame, **settings), _fit(frame.assign(id=np.arange(n)), id="id", **settings)]
+    for result in results:
+        derived, own = result.contrast(_difference, levels), result[CONTRAST]
+        assert derived.ci == pytest.approx(own.ci, rel=1e-6)
+        for field in ("reference_df", "deciding_df"):
+            held, named = getattr(derived, field), getattr(own, field)
+            assert (held is None) == (named is None)
+            assert named is None or held == pytest.approx(named, rel=1e-6)
+    if n > 40:
+        assert results[1][CONTRAST].deciding_df is not None
+    else:
+        alone = results[1]
+        df = _decided(alone, **{CONTRAST: 1.0}).df
+        assert alone[CONTRAST].reference_df == pytest.approx(min(df, n - 1), rel=1e-6)
+        assert df < n - 1
+
+
 # --------------------------------------------------------------------------------- repeats
 
 
@@ -615,6 +655,61 @@ def test_a_repeated_fit_reads_the_fewest_rows_of_its_splits() -> None:
     assert result[MODIFIER].inference == SPARSE_ARM_STATUS
     derived = result.contrast(_sum, [SECOND, MODIFIER])
     assert derived.inference == SPARSE_ARM_STATUS
+
+
+def _record_of(**fields: float) -> Any:
+    dense = {"df": 90.0, "rows": 91.0, "events": 30.0, "silent": 0.0, "floor": 24.0}
+    return module._Decided(**{**dense, **fields})
+
+
+def test_a_singleton_fit_reads_the_smaller_of_its_two_references() -> None:
+    estimate = _estimate()
+    for fitted, own in [(20.0, 30.0), (30.0, 20.0)]:
+        (sized,) = module._sized(
+            {"x": replace(estimate, reference_df=fitted)},
+            {"x": _record_of(df=own)},
+            lambda status: estimate.support,
+            clustered=False,
+        ).values()
+        assert (sized.reference_df, sized.deciding_df) == (20.0, None)
+
+
+def test_the_label_reads_the_fewest_rows_and_the_largest_share_of_the_splits() -> None:
+    note = module._label_note([_record_of(), _record_of(rows=20.0), _record_of(rows=12.0)])
+    assert note is not None and "About 12 rows" in note
+    assert CONSTANT_OUTCOME_REASON not in note
+    shares = [_record_of(silent=share) for share in (0.0, 0.05, 0.005)]
+    assert module._label_note(shares) == CONSTANT_OUTCOME_REASON
+    assert module._label_note(shares[::2]) is None
+    assert module._label_note([]) is None
+
+
+@pytest.mark.parametrize("shown_status", ["few_cluster_plugin", "estimated_weight_plugin"])
+def test_a_repeated_contrast_keeps_a_status_that_outranks_the_label(shown_status: str) -> None:
+    """The splits count different rows, and the contrast has one record."""
+    frame = _panel(_binary(_events(4)))
+    if shown_status == "few_cluster_plugin":
+        settings: dict[str, Any] = {"id": "id"}
+        frame["id"] = np.arange(N) % 12
+    else:
+        settings = {"weights": "weight", "weights_estimated": True}
+        frame["weight"] = np.random.default_rng(0).uniform(0.8, 1.2, N)
+    result = _fit(frame, repeats=3, **settings)
+    derived = result.contrast(_difference, ["ey_regimen[always]", "ey_regimen[never]"])
+    own = result[CONTRAST]
+    assert derived.inference == own.inference == shown_status
+    assert SPARSE_ROWS_REASON in own.support.reason
+    assert derived.support.label == own.support.label == "experimental"
+    assert derived.support.reason.count(SPARSE_ROWS_REASON) == 1
+
+
+def test_a_repeated_contrast_that_cancels_a_thin_cell_is_shown() -> None:
+    """Every split withholds both blips.  Their sum reads neither the cell nor their status."""
+    result = _fit(_panel(_binary(0.0), rare=0), repeats=3)
+    names = ["blip[A1:1:intercept]", MODIFIER]
+    assert {result[name].inference for name in names} == {FEW_DECIDING_UNITS_STATUS}
+    assert result.contrast(_sum, names).inference == "influence_curve"
+    assert result.contrast(_difference, names).inference == FEW_DECIDING_UNITS_STATUS
 
 
 def test_one_withheld_split_withholds_the_estimate(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -716,6 +811,68 @@ def test_a_contrast_of_blips_has_exact_zeros_where_they_cancel() -> None:
     derived = result.contrast(_sum, [SECOND, MODIFIER])
     idle = result.data.treatment[:, 0] == 0
     assert np.array_equal(derived.influence_curve == 0.0, idle)
+
+
+def _year_solution() -> tuple[Any, np.ndarray, np.ndarray]:
+    """One node saturated in a binary treatment and a modifier, with a year among the features.
+
+    The propensity and the outcome mean are the cell's own, so the reference mean reads no
+    treated row, a treated level reads no untreated row, and a blip at m = 1 no row with m = 0.
+    """
+    rng = np.random.default_rng(5)
+    m = np.repeat([0.0, 1.0], 400)
+    a = np.tile([0.0, 0.0, 1.0, 1.0], 200)
+    year = np.where(m == 1.0, 2024.0, 2020.0)
+    phi = np.column_stack([np.ones(800), year])
+    noise = rng.standard_t(4, size=(200, 4))
+    y = np.zeros(800)
+    for column, cell in enumerate((m + 2 * a == code) for code in range(4)):
+        y[cell] = noise[:, column] - noise[:, column].mean()
+    y += a
+    centred = y - 0.5
+    design = a[:, None] * phi
+    stage = module._Stage(
+        y=y, z=[design], y_res=[centred], z_res={(1, 1): (a - 0.5)[:, None] * phi}
+    )
+    return module._solve(stage, np.ones(800)), phi, a
+
+
+def test_the_levels_have_exact_zeros_where_their_terms_cancel() -> None:
+    solution, phi, a = _year_solution()
+    assert np.array_equal(solution.mu0_curve == 0.0, a == 1.0)
+    treated = module._RegimenInputs(phi=[phi], coding=[np.ones(1)])
+    level = module._level_curve(solution, treated, solution.psi_curve, solution.mu0_curve)[1]
+    assert np.array_equal(level == 0.0, a == 0.0)
+
+
+def test_a_regimen_contrast_has_exact_zeros_where_its_levels_cancel() -> None:
+    """The two regimens differ in the second dose at A1 = 1, which no row with A1 = 0 sets."""
+    late = {"always": [1, 1], "early": [1, 0]}
+    result = _fit(_panel(_normal, thin=200), family="gaussian", regimens=late, reference="early")
+    idle = result.data.treatment[:, 0] == 0
+    named = result["ate_regimen[always vs early]"]
+    derived = result.contrast(_difference, ["ey_regimen[always]", "ey_regimen[early]"])
+    for curve in (named.influence_curve, derived.influence_curve):
+        assert np.array_equal(curve == 0.0, idle)
+
+
+@pytest.mark.parametrize("site", ["interval", "clusters"])
+def test_a_count_of_the_rows_does_not_read_rounding_noise(site: str) -> None:
+    rng = np.random.default_rng(6)
+    exact = np.where(np.arange(60) < 12, rng.gamma(2.0, size=60), 0.0)
+    noise = np.where(np.arange(60) < 12, exact, 1e-17)
+    if site == "interval":
+        limits = [
+            make_estimate("x", 0.0, curve, n=60, curve_t_reference=True, rule_widened=False).ci
+            for curve in (exact, noise)
+        ]
+        assert limits[1] == pytest.approx(limits[0], rel=1e-12)
+        return
+    cluster, mass = np.repeat(np.arange(20), 3), (np.arange(60) < 30).astype(float)
+    for curve in (exact, noise):
+        assert cluster_reads(curve, cluster, mass)[1].sum() == 10
+    spread = [influence_variance(curve, cluster, centring=mass) for curve in (exact, noise)]
+    assert spread[1] == pytest.approx(spread[0], rel=1e-12)
 
 
 # ---------------------------------------------------------------------- deliberate mutations

@@ -499,6 +499,32 @@ def test_a_root_that_drops_a_term_misses_the_variance(
     assert np.max(np.abs(ratios - 1.0)) > 0.01, ratios
 
 
+@pytest.mark.parametrize("clustered", [False, True], ids=["rows", "clusters"])
+def test_the_correction_does_not_read_the_units_of_a_node(clustered: bool) -> None:
+    """Residuals 1e5 times as large at the first node as at the second."""
+    weights = np.random.default_rng(1).lognormal(0.0, 0.75, 24)
+    cluster = np.repeat(np.arange(8), 3) if clustered else None
+    units = np.array([1e5, 1.0])
+    sigma = np.array([[1.0, 0.6], [0.6, 1.0]]) * np.outer(units, units)
+    ratios = _working_ratios(_small_stage(2), weights, sigma, cluster)
+    assert np.allclose(ratios, 1.0, rtol=1e-8)
+
+
+def test_a_cluster_with_no_variation_at_a_node_keeps_exact_zeros_there() -> None:
+    """Its root mixes the nodes, so rounding could fill the scores that are 0 by algebra."""
+    weights = np.random.default_rng(1).lognormal(0.0, 0.75, 24)
+    cluster = np.repeat(np.arange(8), 3)
+    for seed in range(8):
+        stage = _stage(24, seed=seed)
+        idle = cluster == 0
+        for t in (1, 2):
+            stage.z_res[(t, 2)][idle] = 0.0
+        leverage = module._leverage(stage, weights, cluster)
+        scores = leverage_module.corrected_scores(leverage, stage.y_res, SIGMA)
+        assert np.all(scores[idle][:, leverage.block(2)] == 0.0)
+        assert np.all(scores[idle][:, leverage.block(1)] != 0.0)
+
+
 def test_unequal_weights_are_corrected_in_full() -> None:
     """With unequal weights a row's variance grows as the square of its weight."""
     design = _saturated()

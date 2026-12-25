@@ -373,6 +373,9 @@ direction that only rows of its outcome value read. A missing share $s$ shortens
 a nominal 95% interval covers 0.944 at $s = 0.05$ and 0.937 at $s = 0.10$. A lower cut would hide many average
 effects of rare outcomes that cover well.
 
+The rates in this section and in [the model check](#the-model-check) that name no study come from simulations of 400 to
+2,400 fits made while the rule was built. No committed artifact holds them.
+
 **The cost.** With several binary modifiers and a rare outcome an average effect over all rows can lose its
 interval. In 2,000 rows that happened to 17% of the fits with three modifiers and a risk of 0.02, and to 35% with two
 modifiers and a risk of 0.01. With weights of log SD 1 and 20 to 30 rows at the rare level, 9% to 40% of the
@@ -856,8 +859,8 @@ The prepared panel and a fixed allowance are resident in both. Each term is a co
 before any learner (units, nodes, history columns, blip coefficients, folds, repeats and
 regimens) times a constant fitted to 86 measured fits with `GLM` learners
 (`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is 1.55
-times the larger phase, plus the fold workers at `n_jobs > 1`, and exceeds the measured peaks by
-at most 2.5 times. Twelve more fits, at six settings that set no constant (one of them with
+times the larger phase, plus the fold workers at `n_jobs > 1`, and is
+at most 2.5 times any measured peak of 16 MiB or more. Twelve more fits, at six settings that set no constant (one of them with
 scikit-learn's linear and logistic learners), read 1.22 to 2.34 times their measured peaks. The measured fits span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102
 history columns, 3 to 90 blip coefficients, 1 to 10 folds, 1 to 3 repeats, up to 64 regimens,
 2 or 3 treatment levels and up to 6 workers; outside that range the refusal says the prediction

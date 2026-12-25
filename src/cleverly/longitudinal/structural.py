@@ -131,7 +131,6 @@ from ..inference.results import (
     DerivedReference,
     DerivedStamp,
     RepeatSpread,
-    as_reported,
     check_transform_scale,
     estimate_covariance,
     estimate_curves,
@@ -1022,7 +1021,7 @@ def _label_note(decided: Sequence[_Decided]) -> str | None:
         fewest = min(sparse, key=lambda part: part.rows)
         held, floor = distinct_texts(fewest.rows, fewest.floor, spec=".0f")
         notes.append(f"{SPARSE_ROWS_REASON} About {held} rows decide it (floor {floor}).")
-    if max(part.silent for part in decided) > _LABELLED_SHARE:
+    if any(part.silent > _LABELLED_SHARE for part in decided):
         notes.append(CONSTANT_OUTCOME_REASON)
     return " ".join(notes) or None
 
@@ -1271,20 +1270,22 @@ def _labelled(
     """
     out = dict(estimates)
     for name, estimate in estimates.items():
-        if not estimate.supplies_inference:
-            continue
-        note = _label_note([d.decided({name: 1.0}) for d in designs if d is not None] or [_DENSE])
-        if note is not None:
-            out[name] = replace(
-                estimate,
-                inference=precedent_status((estimate.inference, SPARSE_ARM_STATUS)),
-                support=experimental_for(estimate.support, note),
-            )
+        out[name] = _with_label(
+            estimate, [d.decided({name: 1.0}) for d in designs if d is not None]
+        )
     return out
 
 
-#: What an estimate of a split with no record reads: nothing withholds or labels it.
-_DENSE = _Decided(df=math.inf, rows=math.inf, events=math.inf, silent=0.0, floor=0.0)
+def _with_label(estimate: ParameterEstimate, decided: Sequence[_Decided]) -> ParameterEstimate:
+    """``estimate`` with the sparse label if its records, one a split, give a reason for it."""
+    note = _label_note(decided)
+    if note is None or not estimate.supplies_inference:
+        return estimate
+    return replace(
+        estimate,
+        inference=precedent_status((estimate.inference, SPARSE_ARM_STATUS)),
+        support=experimental_for(estimate.support, note),
+    )
 
 
 def _regimen_inputs(
@@ -2077,15 +2078,19 @@ class StructuralNestedMean:
     times slower than holding every history at 100,000 rows by 100 covariates.
 
     A unit pulls the linear fit toward itself, so its residual is too small by its own leverage.
-    The reported curves multiply unit :math:`i`'s curve of the blips by
-    :math:`(I - M_i)^{-1/2}`, where :math:`M_i` is its share of the Jacobian (a cluster's, with
-    ``id=``).  The correction vanishes with ``n`` where every cell holds many rows.  A fit in
-    which one row or cluster alone identifies a blip is refused.  With a binary outcome and no
-    clusters the intervals also read a Student t at the curve's degrees of freedom.  With ``id=``
-    each estimate counts the clusters that decide it: under 40 its interval reads a Student t at
-    that count less one or at the fit's own reference, whichever is smaller, and under 3 it
-    reports no interval.
-    ``result.psi_curve`` is the curve without the correction.
+    The reported curves undo that pull exactly for noise with one covariance of the node
+    residuals in every row and no correlation between rows, whatever the weights are: a root of
+    the unit's leverage scales its scores (a cluster's, with ``id=``).  The correction vanishes
+    with ``n`` where every cell holds many rows.  A fit in which one row or cluster alone
+    identifies a blip is refused.  ``result.psi_curve`` is the curve without the correction.
+
+    Each estimate counts the rows that decide it, or the clusters with ``id=``.  Under 40 its
+    interval reads a Student t at that count less one, or at a smaller reference of the fit or
+    the curve.  It reports no interval (``few_deciding_units_plugin``) in three cases: under 3
+    units decide it, less than half an event lies behind it, or cells whose outcome never varies
+    hold more than 10% of its working variance.  Its interval is experimental
+    (``sparse_arm_plugin``) when such cells hold 1% to 10%.  With a binary outcome or unequal
+    weights it is also experimental when fewer than 24 rows decide it, or 40 with ``n_folds=1``.
 
     Examples
     --------
@@ -4907,15 +4912,14 @@ class StructuralNestedMeanResult:
         )
 
     def _draw_estimates(self) -> list[dict[str, ParameterEstimate]]:
-        """Each split's estimates of the reported names, under the reported status.
+        """Each split's estimates of the reported names, under the precedent of their statuses.
 
-        A derived estimate reads every split under the reported estimate's status and support
-        record, so its splits carry one record and the median can combine them.
+        They carry no sparse label: the report takes it after the splits are combined, and a
+        derived estimate reads it for itself (:meth:`contrast`).
         """
-        return [
-            {name: as_reported(repeat.estimates[name], self.estimates[name]) for name in self}
-            for repeat in self.repeats
-        ]
+        return with_precedent_status(
+            [{name: repeat.estimates[name] for name in self} for repeat in self.repeats]
+        )
 
     # ------------------------------------------------------------- mapping API
 
@@ -5059,62 +5063,52 @@ class StructuralNestedMeanResult:
         Returns
         -------
         ParameterEstimate
-            The derived estimate, with the inference status of the selected estimates.  On a
-            clustered fit it counts the clusters that decide the contrast itself, so its degrees
-            of freedom can differ from its inputs', and it is withheld when fewer than 3 decide
-            it.  On a repeated fit it is computed in every split from that split's estimates and
+            The derived estimate.  It counts the rows or clusters that decide the contrast
+            itself, so its degrees of freedom, its label and whether its interval is withheld
+            can differ from its inputs' (Notes of :class:`StructuralNestedMean`).  On a
+            repeated fit it is computed in every split from that split's estimates and
             combined by the median rule on its inference scale: the median of the per-split
             values, not the function of the median estimates.
         """
-        if self.n_repeats > 1:
-            check_transform_scale(scale, transform)
-            select_estimates(self.estimates, names)
+        records: list[_Decided] = []
+        check_transform_scale(scale, transform)
+        select_estimates(self.estimates, names)
 
-            def per_draw(
-                index: int, estimates: Mapping[str, ParameterEstimate]
-            ) -> ParameterEstimate:
-                return smooth_contrast(
-                    estimates,
-                    function,
-                    names,
-                    n=self.n,
-                    cluster=self.data.cluster,
-                    alpha=self.config.alpha_sig,
-                    name=name,
-                    scale=scale,
-                    gradient=gradient,
-                    reference_of=self._derived_reference(index, names),
-                )
-
-            return median_derived(
-                self._draw_estimates(),
-                indexed=per_draw,
-                transform=transform,
+        def per_draw(index: int, estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
+            return smooth_contrast(
+                estimates,
+                function,
+                names,
+                n=self.n,
                 cluster=self.data.cluster,
+                alpha=self.config.alpha_sig,
+                name=name,
+                scale=scale,
+                gradient=gradient,
+                transform=None if self.n_repeats > 1 else transform,
+                reference_of=self._derived_reference(index, names, records),
             )
-        return smooth_contrast(
-            self.estimates,
-            function,
-            names,
-            n=self.n,
-            cluster=self.data.cluster,
-            alpha=self.config.alpha_sig,
-            name=name,
-            scale=scale,
-            gradient=gradient,
-            transform=transform,
-            reference_of=self._derived_reference(0, names),
-        )
 
-    def _derived_reference(self, index: int, names: Sequence[str]) -> DerivedReference | None:
+        draws = self._draw_estimates()
+        if self.n_repeats > 1:
+            derived = median_derived(
+                draws, indexed=per_draw, transform=transform, cluster=self.data.cluster
+            )
+        else:
+            derived = per_draw(0, draws[0])
+        return _with_label(derived, records)
+
+    def _derived_reference(
+        self, index: int, names: Sequence[str], records: list[_Decided]
+    ) -> DerivedReference | None:
         """The status and degrees of freedom of a function of ``names`` on one split.
 
         The smallest degrees of freedom of the inputs is the wrong rule.  A difference of two
         levels cancels their dense own terms and keeps the thin noise, so it can rest on fewer
         units than either level, and a combination of two withheld blips can rest on many.  The
         derived estimate therefore reads its own gradient and its own curve, as every reported
-        estimate does.  ``None`` keeps the rule of the inputs: a split with no
-        :attr:`StructuralRepeat.reference_design`.
+        estimate does.  What decides it is added to ``records``, for its label.  ``None`` keeps
+        the rule of the inputs: a split with no :attr:`StructuralRepeat.reference_design`.
         """
         design = self.repeats[index].reference_design
         if design is None:
@@ -5127,17 +5121,20 @@ class StructuralNestedMeanResult:
             for name, slope in zip(names, slopes, strict=True):
                 coefficients[name] = coefficients.get(name, 0.0) + float(slope)
             decided = design.decided(coefficients)
+            records.append(decided)
             withheld, df = deciding_df_reference(decided.df)
             if withheld is not None or decided.withheld:
                 return DerivedStamp(withheld=FEW_DECIDING_UNITS_STATUS)
-            note = _label_note([decided])
             if clusters is None:
-                return DerivedStamp(deciding_df=df, note=note)
-            own = replace(clusters, deciding_df={_DERIVED: decided.df})
-            reference_df = own.reference_df(_DERIVED, curve)
-            if clustered or reference_df is not None:
-                return DerivedStamp(reference_df=reference_df, note=note)
-            return DerivedStamp(deciding_df=df, note=note)
+                return DerivedStamp(deciding_df=df)
+            if clustered:
+                own = replace(clusters, deciding_df={_DERIVED: decided.df})
+                return DerivedStamp(reference_df=own.reference_df(_DERIVED, curve))
+            # Clusters of one row each: the fields of the fit without clusters, as in _sized.
+            fitted = clusters.reference_df(_DERIVED, curve)
+            if df is None or fitted is None:
+                return DerivedStamp(reference_df=fitted, deciding_df=df)
+            return DerivedStamp(reference_df=min(df, fitted))
 
         return reference
 

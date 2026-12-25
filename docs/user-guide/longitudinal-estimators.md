@@ -292,10 +292,10 @@ cannot show how uncertain the estimate is, and the fit reports it without an int
 the interval is shown, and it tends to be too wide rather than too narrow. An average effect over everyone can
 lose its interval as well, when the event is rare and the model has many subgroups. Fewer subgroups help.
 
-One case can still give an interval that is too short: a continuous dose that only a few people took at a high
+A few cases can still give an interval that is too short. The likeliest is a continuous dose that only a few people took at a high
 level, with no event among them, while events are common at low doses. Check for it before you
 report the effect of such a dose
-([rare events](../technical-reference/structural-dynamic-effects.md#rare-events-and-constant-cells)).
+([the full list](../technical-reference/structural-dynamic-effects.md#rare-events-and-constant-cells)).
 
 The [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
 includes binary treatments, treatments with three levels, doses, known weights and clustered
