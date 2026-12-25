@@ -15,7 +15,9 @@ from typing import Any
 
 import matplotlib
 import numpy as np
+import pandas as pd
 import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
 from cleverly import plotting
@@ -24,6 +26,7 @@ from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.inference.influence import has_t_reference
 from cleverly.learners import GLM
 from cleverly.longitudinal import BlipProjection, BlipProjectionResult
+from cleverly.longitudinal import blip as blip_module
 
 matplotlib.use("Agg")
 
@@ -218,3 +221,44 @@ def test_a_few_cluster_fit_reports_no_band_at_the_default(clusters: int, banded:
         ).fit(frame, id="c", **COLUMNS)
     assert (fit.simultaneous is not None) is banded
     assert all(np.isfinite(fit[name].std_error) for name in fit)
+
+
+@pytest.mark.parametrize("own_status", [True, False])
+def test_an_empty_cell_of_one_node_leaves_the_other_node_its_intervals(
+    own_status: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Few rows decide every coefficient of node 1's stage-A fit, and only its slope here."""
+    if not own_status:
+        # The mutation: the stage-A coefficients' own status holds for the whole fit.
+        monkeypatch.setattr(blip_module, "_node_status", lambda fit: fit.inference_status)
+    rng = np.random.default_rng(0)
+    n = 4_000
+    top = np.arange(n) % 2
+    a1 = np.where(top == 1, 1, rng.binomial(1, 0.5, n))
+    a2 = rng.binomial(1, 0.5, n)
+    later = rng.normal(size=n) + a1
+    frame = pd.DataFrame({"V": np.array([36.6, 36.7])[top], "A1": a1, "L2": later, "A2": a2})
+    frame["Y"] = a1 * (0.5 + 0.6 * top) + a2 + later + rng.normal(size=n)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = BlipProjection(
+            nodes=[1, 2],
+            features={1: ["V"], 2: ["V"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            q_bounds=(-10.0, 12.0),
+            n_folds=2,
+            random_state=0,
+        ).fit(frame, outcome="Y", treatment=["A1", "A2"], baseline=["V"], time_varying=[[], ["L2"]])
+    names = list(fit)
+    assert len(names) == 4
+    shown = [fit[name].supplies_inference for name in names]
+    assert shown == ([False, False, True, True] if own_status else [False] * 4)
+    if not own_status:
+        return
+    for level, held in ((36.6, True), (36.7, False)):
+        slopes = np.array([1.0, level])
+        at = fit.contrast(
+            lambda t, s=slopes: float(s @ t), names[:2], gradient=lambda t, s=slopes: s
+        )
+        assert at.supplies_inference is held

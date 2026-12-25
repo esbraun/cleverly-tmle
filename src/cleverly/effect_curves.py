@@ -68,6 +68,7 @@ from .inference._projection_leverage import (
     PointLeverage,
     ScorePiece,
     correct,
+    empty_cells,
     pooled_covariance,
 )
 from .inference.cluster import (
@@ -2651,10 +2652,15 @@ def _corrected_calibration(
             sign * np.eye(2),
         ),
     ]
+    # A row of the first arm has a weight there, and any other row that informs the pooled
+    # fluctuation is of the reference arm.
+    informs = np.asarray(data.observed, dtype=bool) & (received | (pooled.weight_r > 0.0))
+    arm = np.where(informs, received.astype(float), np.nan)
     return correct(
         pieces,
         jacobian,
         weights.size,
+        unread=empty_cells(phi, weights > 0.0, arm, (1.0, 0.0)),
         cluster=data.cluster,
         centring=data.weights if data.is_weighted else None,
         cross_fitted=bool(getattr(fit.config, "cross_fit", True)),

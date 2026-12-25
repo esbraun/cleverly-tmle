@@ -264,7 +264,9 @@ A blip coefficient rests on the rows where its feature varies among those at ris
 curve carries the [leverage correction](inference.md#leverage-of-a-projection-coefficient) of those rows,
 with one piece for each later node and one for the projection. The interval reads a Student $t$ on
 their number when it is below 40, and fewer than 3 withhold it. A contrast of two nodes'
-coefficients reads the smaller count of the two, because no joint record links the nodes. With
+coefficients reads the smaller count of the two, because no joint record links the nodes. A feature
+value without a row of one treatment level at one node withholds what reads it there, and the other
+nodes keep their intervals. With
 censoring before the node, the regressions of the pre-node stage are held fixed by the correction.
 
 After the node the remainder is the shipped product of the outcome-regression and mechanism errors,

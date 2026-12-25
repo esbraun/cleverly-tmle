@@ -74,6 +74,7 @@ import numpy as np
 from .._assessment_cache import AssessmentCache
 from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
+    FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
     InferenceStatus,
     precedent_status,
@@ -1406,7 +1407,7 @@ class BlipProjection:
             # access, so only one node's is alive while the next node fits.
             node_fits[-1] = _slim(fit)
             del fit, stage
-        status = precedent_status(tuple(fit.inference_status for fit in node_fits))
+        status = precedent_status(tuple(_node_status(fit) for fit in node_fits))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
         config = BlipConfig(
             nodes=nodes,
@@ -2313,6 +2314,21 @@ def _node_counts(
 def _stage_a_scope(time: int, scope: str) -> str:
     """The scope of a stage-A preview row of node ``time`` in the blip projection's record."""
     return f"node {time} stage A: {scope}"
+
+
+def _node_status(fit: LongitudinalResult) -> InferenceStatus:
+    """The status that a node's stage-A fit gives the blip projection.
+
+    The blip coefficients count the units that decide them on their own curves.  When too few
+    units decide every coefficient of the stage-A fit, that count is not the fit's status, and
+    each coefficient gives the status it had before it.
+    """
+    status = fit.inference_status
+    if status != FEW_DECIDING_UNITS_STATUS:
+        return status
+    return precedent_status(
+        estimate.design_status or estimate.inference for estimate in fit.estimates.values()
+    )
 
 
 def _at_node(node: BlipNode, call: Callable[[], Any]) -> Any:

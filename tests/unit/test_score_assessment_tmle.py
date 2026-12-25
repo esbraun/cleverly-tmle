@@ -1629,3 +1629,41 @@ def test_x182_f14_the_count_is_the_cell_draw() -> None:
     cluster = np.asarray(frame["cluster"])
     assert set(np.unique(cluster, return_counts=True)[1]) == {5}
     assert fewest_clusters(cluster) == ec.SCORE_CLUSTER_COUNT
+
+
+@pytest.mark.parametrize("levels", [(0.0, 1.0), (36.6, 36.7)])
+@pytest.mark.parametrize(("high", "checked"), [(0, True), (40, True), (0, False)])
+def test_a_calibration_coefficient_that_reads_an_empty_arm_has_no_interval(
+    levels: tuple[float, float], high: int, checked: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every row at the high score is treated, so nothing shows the untreated mean there."""
+    if not checked:
+        monkeypatch.setattr(ec, "empty_cells", lambda *args, **kwargs: ())
+    rng = np.random.default_rng(0)
+    n = 2_000
+    top = np.arange(n) % 2
+    a = np.where(top == 1, 1, rng.binomial(1, 0.5, n))
+    # ``high`` untreated rows at the high score fill the cell again.
+    a[np.flatnonzero(top)[:high]] = 0
+    w = rng.uniform(-1, 1, n)
+    frame = pd.DataFrame({"A": a, "W": w, "S": np.array(levels)[top]})
+    frame["Y"] = rng.binomial(1, expit(-0.5 + 0.5 * w + a * (0.3 + 0.6 * top)))
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W", "S"))
+    ).identify(ConditionalContrast(Modifiers(["S"])))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        found = effect.assess_score(
+            "S",
+            computed_from=["S"],
+            score_kind="external",
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            cross_fit=False,
+            random_state=0,
+        ).estimates
+    # Without the check the slope would keep its interval.
+    assert found["calibration[S]"].supplies_inference is (high > 0 or not checked)
+    # At a score of 0 the intercept is the contrast of the low rows, which both arms hold.
+    if levels[0] == 0.0:
+        assert found["calibration[(intercept)]"].supplies_inference

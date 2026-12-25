@@ -650,7 +650,8 @@ $t$ reference on $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal mass
 effective clusters it is labelled
 `few_cluster_plugin`, and below 3 only the point estimate is reported. The calibration
 coefficients also carry the [leverage correction](inference.md#leverage-of-a-projection-coefficient)
-and its count of deciding rows or clusters. The clustered score
+and its count of deciding rows or clusters. When a two-valued score has no row of one arm at one
+of its values, a coefficient that reads that value has no interval. The clustered score
 assessment was measured on 800 equal clusters of 5, so from 40 clusters the clustered
 composition lifts only on equal clusters: an assessment whose largest cluster is more than 1.00
 times the mean cluster size, by rows or by weight (two decimals), reads `experimental` and names
