@@ -569,7 +569,7 @@ from the committed results and checked at the precision printed.
 | Two levels | A limit at 90% or 99% reads descriptive |
 | Two strengths | A strength between them, or below the first, rests on the pointwise theory. A stronger confounder is outside every row |
 | The coverage band is 0.92 to 0.98 | A licensed 95% limit may cover as little as the table above says |
-| One law and size per cell | The rows do not check the law of the data |
+| One law and size per cell | The rows do not check the law of the data. Above 2,000 rows they admit more covariates and columns than the cells had, as the square root of $n$ |
 | The settings of the two earlier studies | Their pages list what each cell ran and what stays outside |
 
 ## Reproduction
