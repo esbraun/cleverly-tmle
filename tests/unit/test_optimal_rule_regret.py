@@ -32,6 +32,7 @@ from typing import Any
 import numpy as np
 import pytest
 from scipy import integrate, stats
+from scipy.special import expit
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import PolynomialFeatures
@@ -57,6 +58,7 @@ from cleverly.inference.results import transform_estimate
 from cleverly.interventions import LearnedRule, NaturalCourse, Static
 from cleverly.sensitivity import _limits as limits_module
 from cleverly.sensitivity import omitted_variable_bounds
+from cleverly.validation import refute
 from tests.unit import _learned_rule_support as support
 from tests.unit.test_learned_rule_ep import FIXED, ep_rule
 from tests.unit.test_learned_rule_intermediate import fit_cde
@@ -906,3 +908,42 @@ class TestTheFitsWithoutAnAllowance:
         assert row["regret_above"] == 0.0
         assert row["unsettled_share"] == contrast.regret.unsettled
         assert "regret_below" not in result[ALWAYS].to_dict()
+
+    def test_the_forest_draws_the_moved_interval(self) -> None:
+        pytest.importorskip("matplotlib")
+        from tests.unit.test_plotting_core import _interval_segments
+
+        fig = _of("contrast").plot()
+        drawn = {
+            text.get_text(): segment[:, 0]
+            for ax in fig.axes
+            for text, segment in zip(
+                ax.get_yticklabels(),
+                sorted(_interval_segments(ax), key=lambda seg: -seg[0, 1]),
+                strict=True,
+            )
+        }
+        estimate = _of("contrast")[CONTRAST]
+        ends = next(value for name, value in drawn.items() if name.startswith("ate_optimal_rule"))
+        assert ends == pytest.approx(estimate.ci)
+        low, high = estimate.psi - ends[0], ends[1] - estimate.psi
+        assert high - low == pytest.approx(estimate.regret.above)
+
+    def test_a_negative_control_outcome_reads_the_test_with_the_allowance(self) -> None:
+        """An unrelated outcome: the z is after the allowance, and the text says so."""
+        frame = support.law_frame(400, 4)
+        treated = expit(0.3 * frame["W1"].to_numpy() - 0.2 * frame["W2"].to_numpy())
+        known = {"treatment_probabilities": np.column_stack([1.0 - treated, treated])}
+        result = _fit(frame, known, interventions=[Static(1)])
+        control = np.random.default_rng(0).binomial(1, 0.5, len(frame)).astype(float)
+        report = refute(
+            result,
+            estimand=CONTRAST,
+            tests=("negative_control_outcome",),
+            negative_control_outcome=control,
+        )
+        (test,) = report.tests
+        assert "after the allowance for the regret of the learned rules" in test.detail
+        without = float(test.detail.split("the estimate is ")[1].split(" standard")[0])
+        assert without < test.statistic < 0.0
+        assert test.statistic_pvalue == pytest.approx(2.0 * stats.norm.sf(-test.statistic))
