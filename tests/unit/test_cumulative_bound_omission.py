@@ -315,105 +315,171 @@ def test_an_omitted_curve_that_is_not_finite_gives_a_ratio_of_zero() -> None:
 
 
 def _zero_frame() -> pd.DataFrame:
-    """One treated row in the cell ``W = 1`` and one retained treated row in ``W = 2``.
+    """Two visits, with rows whose own cell shows no other row that did what they did.
 
-    With folds and cell means, the row's own training folds hold no other such row, so its
-    probability is estimated as exactly 0.
+    The thin stratum 1 holds one row treated at visit 1 in 300.  Each of the small strata 10 to
+    21 holds one in 12.  Stratum 2 holds one row treated at visit 2 after a treated visit 1, and
+    stratum 3 one treated row that stays in the study.  With folds and cell means, a lone row's
+    training folds hold no other, so its probability is estimated as exactly 0.
     """
     rng = np.random.default_rng(4)
-    n = 1_200
-    w = np.repeat([0.0, 1.0, 2.0], n // 3)
-    a = rng.binomial(1, 0.5, n)
-    a[w == 1.0] = 0
-    a[n // 3] = 1
-    c = np.ones(n, dtype=int)
-    treated = np.flatnonzero((w == 2.0) & (a == 1))
-    c[treated[1:]] = 0
-    y = np.where(c == 1, rng.binomial(1, 0.4 + 0.2 * a), np.nan)
-    weight = rng.uniform(0.5, 1.5, n)
-    return pd.DataFrame({"W": w, "A1": a, "C1": c, "Y": y, "weight": weight})
+    small = np.repeat(np.arange(10.0, 22.0), 12)
+    w = np.concatenate([np.repeat([0.0, 1.0, 2.0, 3.0], 300), small])
+    n = w.size
+    a1, a2 = rng.binomial(1, 0.5, n), rng.binomial(1, 0.5, n)
+    c1 = np.ones(n, dtype=int)
+    thin = np.flatnonzero(w == 1.0)
+    a1[thin] = 0
+    a1[thin[0]] = a2[thin[0]] = 1
+    first = np.flatnonzero(w >= 10.0)[::12]
+    a1[w >= 10.0] = a2[w >= 10.0] = 0
+    a1[first] = a2[first] = 1
+    second = np.flatnonzero((w == 2.0) & (a1 == 1))
+    a2[second] = 0
+    a2[second[0]] = 1
+    kept = np.flatnonzero((w == 3.0) & (a1 == 1))
+    c1[kept[1:]] = 0
+    a2[kept[0]] = 1
+    y = rng.binomial(1, 0.3 + 0.1 * a1 + 0.2 * a2 + 0.02 * np.minimum(w, 5.0)).astype(float)
+    frame = pd.DataFrame({"W": w, "A1": a1, "C1": c1, "A2": a2, "C2": 1, "Y": y})
+    frame["weight"] = rng.uniform(0.5, 1.5, n)
+    frame[["A2", "C2", "Y"]] = frame[["A2", "C2", "Y"]].where(frame["C1"] == 1)
+    return frame
 
 
-def _zero_fit(frame: pd.DataFrame, method: type = LTMLE) -> Any:
+class _BlindCells(CellProbabilities):
+    """Cell probabilities that give the treated arm 0 in stratum 1, whatever they saw."""
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        out = np.array(super().predict_proba(X))
+        blind = np.asarray(X, dtype=float)[:, 0] == 1.0
+        out[blind] = [1.0, 0.0]
+        return out
+
+
+def _zero_fit(method: type = LTMLE, folds: int = 3, learner: Any = None) -> Any:
     estimator = method(
-        {"always": 1, "never": 0},
+        {"always": (1, 1), "never": (0, 0)},
         g_bounds=(0.1, 1.0),
-        n_folds=3,
-        outcome_learner=CellMeans(),
-        treatment_learner=CellProbabilities(),
+        n_folds=folds,
+        outcome_learner=LogisticRegression(),
+        pseudo_learner=LinearRegression(),
+        treatment_learner=learner or CellProbabilities(),
         censoring_learner=CellMeans(),
         simultaneous=False,
         random_state=0,
     )
-    columns = {"outcome": "Y", "treatment": ["A1"], "baseline": ["W"], "censoring": ["C1"]}
-    return _quiet(lambda: estimator.fit(frame, weights="weight", **columns))
+    columns = {
+        "outcome": "Y",
+        "treatment": ["A1", "A2"],
+        "baseline": ["W"],
+        "time_varying": [[], []],
+        "censoring": ["C1", "C2"],
+    }
+    return _quiet(lambda: estimator.fit(_zero_frame(), weights="weight", **columns))
 
 
-def _hand_zero(frame: pd.DataFrame, result: Any) -> np.ndarray:
-    """The omitted curve of ``always`` with each 0 read as the weighted share that took it."""
-    fit = next(f for f in result.repeats[0].fits.values() if f.regimen.label == "always")
-    owner = np.asarray(result.folds.assignment)
-    w, a, c = (frame[name].to_numpy() for name in ("W", "A1", "C1"))
+def _hand_reference(result: Any) -> tuple[np.ndarray, set[str]]:
+    """``(n, 2)`` cumulative probability of ``always`` with each 0 replaced, and what replaced it."""
+    frame, mechanism = _zero_frame(), result.repeats[0].mechanism
     weight = np.asarray(result.data.weights, dtype=float)
-    treated = int(np.flatnonzero((w == 1.0) & (a == 1))[0])
-    kept = int(np.flatnonzero((w == 2.0) & (a == 1) & (c == 1))[0])
-    step = fit.steps[0]
-    residual = step.pseudo_outcome - step.targeted
-    out = np.zeros(len(frame))
-    for row, pool in (
-        (treated, (w == 1.0) & (owner == owner[treated])),
-        (kept, (w == 2.0) & (a == 1) & (owner == owner[kept])),
-    ):
-        assert fit.cumulative_unbounded[row, 0] == 0.0
-        share = weight[row] / weight[pool].sum()
-        if row == kept:
-            train = (w == 2.0) & (owner != owner[row])
-            share *= weight[train & (a == 1)].sum() / weight[train].sum()
-        else:
-            train = (w == 1.0) & (a == 1) & (owner != owner[row])
-            assert not train.any()
-            share *= _retention(result, row)
-        out[row] = weight[row] * residual[row] * (1.0 / share - 1.0 / fit.cumulative[row, 0])
-    return out
+    a1, a2, c1 = (frame[name].to_numpy() for name in ("A1", "A2", "C1"))
+    everyone, stayed = np.ones(len(frame), dtype=bool), c1 == 1
+    first = [frame["W"].to_numpy()]
+    chosen: set[str] = set()
+
+    def factor(raw: np.ndarray, did: np.ndarray, risk: np.ndarray, cell: list[Any]) -> np.ndarray:
+        """The raw factor, a 0 of a row that ``did`` it read by hand from the frame."""
+        out, pool = np.array(raw, dtype=float), risk & (raw == 0.0)
+        for row in np.flatnonzero(pool & did):
+            share = weight[pool & did].sum() / weight[pool].sum()
+            own = risk & np.logical_and.reduce([column == column[row] for column in cell])
+            whole = weight[own & did].sum() / weight[own].sum()
+            chosen.add("share" if share < whole else "whole")
+            out[row] = min(share, whole)
+        return out
+
+    treat = mechanism.treatment_observed
+    one = factor(treat[0][:, 1], a1 == 1, everyone, first)
+    one = one * factor(mechanism.censoring_observed[0], stayed, everyone, [*first, a1])
+    two = one * factor(treat[1][:, 1], a2 == 1, stayed, [*first, a1])
+    return np.column_stack([one, two * mechanism.censoring_observed[1]]), chosen
 
 
-def _retention(result: Any, row: int) -> float:
-    return float(np.asarray(result.repeats[0].mechanism.censoring_observed[0])[row])
+def _check_zero(method: type) -> None:
+    result = _zero_fit(method)
+    fits = {fit.regimen.label: fit for fit in result.repeats[0].fits.values()}
+    fit, never = fits["always"], fits["never"]
+    reference, chosen = _hand_reference(result)
+    assert chosen == {"share", "whole"}
+    want, zeros = np.zeros(len(reference)), []
+    for step in fit.steps:
+        column, rows = step.time - 1, np.asarray(step.trained_on, dtype=bool)
+        zeros.append(int(np.sum(fit.cumulative_unbounded[rows, column] == 0.0)))
+        gap = 1.0 / reference[rows, column] - 1.0 / fit.cumulative[rows, column]
+        want[rows] += ((step.pseudo_outcome - step.targeted)[rows]) * gap
+    want *= np.asarray(result.data.weights, dtype=float)
+    # Rows of the thin and the small strata at visit 1, and one more of stratum 2 at visit 2.
+    assert zeros[0] >= 10 and zeros[1] == zeros[0] + 1
+    np.testing.assert_allclose(fit.omitted_curve_scaled, want, rtol=1e-9, atol=1e-9)
+    assert 0.0 < result[ALWAYS].bound_ratio < BOUND_RATIO_CUT
+    # The rows that read a 0 for the other arm take nothing from ``never``.
+    assert never.omitted_curve_scaled is None and result[NEVER].bound_ratio == 1.0
 
 
 @pytest.mark.parametrize("method", [LTMLE, SDR])
-def test_a_probability_of_zero_is_read_as_the_share_that_took_the_arm(method: type) -> None:
-    frame = _zero_frame()
-    result = _zero_fit(frame, method)
-    fits = {fit.regimen.label: fit for fit in result.repeats[0].fits.values()}
-    want = _hand_zero(frame, result)
-    assert np.max(np.abs(want)) > 1.0
-    np.testing.assert_allclose(fits["always"].omitted_curve_scaled, want, rtol=1e-9, atol=1e-9)
-    assert 0.0 < result[ALWAYS].bound_ratio < BOUND_RATIO_CUT
-    # The rows that read a 0 for the other arm take nothing from ``never``.
-    assert fits["never"].omitted_curve_scaled is None
-    assert result[NEVER].bound_ratio == 1.0
+def test_a_zero_is_read_as_the_smaller_of_its_two_estimates(method: type) -> None:
+    _check_zero(method)
 
 
-def _unweighted(factor: Any, zero: Any, took: Any, weights: Any) -> Any:
-    return WITH_SHARE(factor, zero, took, np.ones_like(weights))
-
-
-def _over_all(factor: Any, zero: Any, took: Any, weights: Any) -> Any:
-    share = float(np.average(took, weights=weights))
-    return np.where(zero & took, share, factor)
-
-
-WITH_SHARE = sequential_module._with_share
-
-
-@pytest.mark.parametrize("mutant", [lambda factor, *_: factor, _unweighted, _over_all])
+@pytest.mark.parametrize(
+    "mutant",
+    [
+        lambda share, in_sample: np.zeros_like(in_sample),
+        lambda share, in_sample: np.full_like(in_sample, share),
+        lambda share, in_sample: in_sample,
+        np.maximum,
+    ],
+    ids=["left in place", "the share alone", "the learner alone", "the larger one"],
+)
 def test_the_zero_witness_catches_another_reading(
     monkeypatch: pytest.MonkeyPatch, mutant: Any
 ) -> None:
-    monkeypatch.setattr(sequential_module, "_with_share", mutant)
+    monkeypatch.setattr(sequential_module, "_stand_in", mutant)
     with pytest.raises(AssertionError):
-        test_a_probability_of_zero_is_read_as_the_share_that_took_the_arm(LTMLE)
+        _check_zero(LTMLE)
+
+
+def test_a_zero_that_the_learner_keeps_on_every_row_withholds() -> None:
+    result = _zero_fit(learner=_BlindCells())
+    assert result[ALWAYS].bound_ratio == 0.0 and result[ALWAYS].inference == TRUNCATED
+    assert np.isinf(result[ALWAYS].omitted_curve).any()
+    assert result[NEVER].bound_ratio == 1.0
+
+
+def test_the_learners_run_again_only_when_a_row_reads_a_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One more mechanism fit with a 0, none without one, and no estimate reads it."""
+    calls: list[bool] = []
+    shipped = sequential_module.fit_mechanism
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(kwargs["folds"].is_single)
+        return shipped(*args, **kwargs)
+
+    monkeypatch.setattr(sequential_module, "fit_mechanism", counted)
+    result = _zero_fit()
+    assert calls == [True]
+    calls.clear()
+    _zero_fit(folds=1)
+    _two(n_folds=3)
+    assert calls == []
+    monkeypatch.setattr(sequential_module.Mechanism, "reads_a_zero", lambda self, data: False)
+    without = _zero_fit()
+    for name, estimate in result.estimates.items():
+        assert estimate.psi == without[name].psi
+        assert np.array_equal(estimate.influence_curve, without[name].influence_curve)
 
 
 # ------------------------------------------------------- repeats, replay, a saved artifact

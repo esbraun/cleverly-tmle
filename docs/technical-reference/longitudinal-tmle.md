@@ -190,9 +190,12 @@ below the bound can hold most of the variance, and a bound just above the probab
 followers leaves almost nothing out.
 
 A cross-fitted learner that saw no unit take an arm in some cell of its training rows predicts
-exactly 0 there, and a held-out unit of the cell can still take it. For the omitted curve alone, that 0
-becomes the weighted share, among the units at risk that read a 0 for the arm at the node, of those that took
-it. No estimate, weight or influence curve reads this share.
+exactly 0 there, and a held-out unit of the cell can still take it. For the omitted curve alone, the
+smaller of two estimates replaces that 0: the weighted share, among the units at risk that read a 0 for
+the arm at the node, of those that took it, and the prediction of the same learner fitted on every
+row. The share is too large for a thin cell among cells that read a 0 by chance, and the refitted
+learner is too large where it overfits the row. If the refitted learner still predicts 0, $R$ is 0.
+No estimate, weight or influence curve reads this number.
 
 The ratio has three limits. It reads followers, so a clipped cell that holds almost none is
 invisible to it, and the unclipped fit misses there as well. It needs a consistent mechanism. With

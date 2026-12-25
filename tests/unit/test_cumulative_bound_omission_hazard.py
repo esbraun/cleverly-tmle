@@ -89,6 +89,7 @@ ROUTES: dict[str, tuple[Callable[[], Any], Any, dict[str, Any], float]] = {
     "held_two_causes": (lambda: _point(2), ARMS, {**GLM, "targeting": "one_step"}, 0.35),
     "paths": (_panel, PATHS, {**GLM, "targeting": "one_step"}, 0.15),
     "policy": (_point, UP, {**GLM, "targeting": "one_step"}, 0.35),
+    "trimmed": (_point, ARMS, {**GLM, "targeting": "one_step", "ratio_trim": 0.95}, 0.35),
     "separable": (lambda: _point(2), SEPARABLE, {**GLM, "targeting": "one_step"}, 0.35),
     "backward": (_held, ARMS, {**CELLS, "targeting": "one_step"}, 0.3),
     "backward_two_causes": (lambda: _held(2), ARMS, {**CELLS, "targeting": "one_step"}, 0.3),
@@ -174,12 +175,13 @@ def _expected(route: str, result: Any, spy: _Spy, raw: _Spy) -> dict[Any, np.nda
     for index, ((state, inputs, horizons), (_, other, _)) in enumerate(
         zip(walks, opens, strict=True)
     ):
-        at_raw = replace(inputs, inverse=other.inverse)
+        # A trimmed fit reads a weight in place of the inverse probability.
+        at_raw = replace(inputs, inverse=other.inverse, weight=other.weight)
         gap = (
             hazard_module.influence(state, at_raw, horizons)[1]
             - hazard_module.influence(state, inputs, horizons)[1]
         )
-        labels = [plans[index]] if route == "policy" else plans
+        labels = [plans[index]] if route in ("policy", "trimmed") else plans
         for r, label in enumerate(labels):
             for j, cause in enumerate(causes):
                 for h, t in enumerate(horizons):
@@ -278,7 +280,9 @@ def _lone_follower() -> Any:
 def _check_lone_follower(result: Any) -> None:
     row = 300
     owner = np.asarray(result.folds.assignment)
-    share = 1.0 / np.sum((owner == owner[row]) & (np.arange(owner.size) // 300 == 1))
+    # The cell holds 300 rows, fewer than read the 0 in the row's own fold times three.
+    share = 1.0 / 300.0
+    assert share < 1.0 / np.sum((owner == owner[row]) & (np.arange(owner.size) // 300 == 1))
     for fit in result.fits.values():
         ratio = result.estimates[f"risk_regimen[{fit.regimen.label} @ t={fit.horizon}]"].bound_ratio
         if fit.regimen.label == "a0":

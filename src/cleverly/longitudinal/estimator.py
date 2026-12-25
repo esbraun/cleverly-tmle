@@ -6029,8 +6029,8 @@ def clips_materially(result: LongitudinalResult) -> bool:
 
     The condition under which the structural model check
     (:meth:`~cleverly.longitudinal.StructuralNestedMeanResult.check_model`) was measured.  The
-    check reads the curves of an LTMLE fit and not its intervals, and the bound ratio does not
-    mark the draws on which it errs, so it keeps this condition.
+    check reads the curves of an LTMLE fit and not its intervals, so a bound ratio below its cut
+    does not stop it.
 
     Parameters
     ----------
