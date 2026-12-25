@@ -1992,7 +1992,7 @@ boundary-node-ltmle,boundary_node,firing floor,se_low
 boundary-node-ltmle,boundary_node,node variance matters,shift/3
 boundary-node-ltmle,boundary_node,paired gain,positive_diffuse
 boundary-node-ltmle,boundary_node,zero-cell coverage,coverage/0.925
-few-cluster-fold-variance,fold_variance_calibration,all-draw coverage floor,se_high
+few-cluster-fold-variance,fold_variance_calibration,all-draw coverage floor,none
 few-cluster-fold-variance,fold_variance_calibration,deflated variance fails the positive rule,se_high
 few-cluster-fold-variance,fold_variance_calibration,median paired iid/cluster se ratio under its ceiling,pair_collapse
 few-cluster-fold-variance,fold_variance_calibration,shown coverage in band,se_high
@@ -2482,12 +2482,12 @@ few-cluster-arm-means,few_cluster_reference,bias equivalent,none
 few-cluster-arm-means,few_cluster_reference,coverage floor,mixed/4
 few-cluster-arm-means,few_cluster_reference,paired iid/cluster se ratio under its ceiling,mixed/4
 few-cluster-arm-means,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
-few-cluster-floor-stacked,few_cluster_candidate,candidate coverage gain over the reference,none
+few-cluster-floor-stacked,few_cluster_candidate,candidate coverage gain over the reference,se_low
 few-cluster-floor-stacked,few_cluster_candidate_pooled,pooled candidate coverage gain over the reference,none
 few-cluster-floor-stacked,few_cluster_reference,bias equivalent,none
 few-cluster-floor-stacked,few_cluster_reference,coverage floor,none
 few-cluster-floor-stacked,few_cluster_reference,paired iid/cluster se ratio under its ceiling,mixed/4
-few-cluster-floor-stacked,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
+few-cluster-floor-stacked,few_cluster_reference,paired positive se ratio at most the sanity ceiling,se_high
 case-control-known-prevalence,design_bias,bias discriminated,affine
 case-control-known-prevalence,interval_calibration,coverage in calibration band,shift/0.7
 case-control-known-prevalence,interval_calibration,noise se ratio below band,se_high
