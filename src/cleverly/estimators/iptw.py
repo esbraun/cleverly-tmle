@@ -101,7 +101,7 @@ from ..targets import TARGETS, TargetContext, _off_axis_reason, parameter_stem, 
 from ..targets.base import READS_SINK, stratum_alias
 from ..utils.bounds import OutcomeScaler, resolve_g_bounds
 from ._estimand_kinds import point_arms_read
-from ._nuisance import NuisanceEstimates, UnfittedOutcome, fit_fold_mechanisms
+from ._nuisance import NuisanceEstimates, UnfittedOutcome, WeightedOutcome, fit_fold_mechanisms
 from ._option_support import point_option_conditions
 from ._strata import (
     check_stratified_targets,
@@ -764,6 +764,28 @@ def _ht_terms(solved: _Solved, form: str) -> tuple[FloatArray, FloatArray, Float
     return x, d, g
 
 
+def _residual_parts(
+    solved: Sequence[_Solved], form: str
+) -> dict[float, tuple[FloatArray, FloatArray]]:
+    """Each mean's residual part ``I (T - Q_r) / g`` and the values it averages, by owner code.
+
+    A curve ``x - d - psi`` is ``I (T - Q_r) / g + Q_r - psi``. A mean over several keys sums
+    theirs.
+    """
+    out: dict[float, tuple[FloatArray, FloatArray]] = {}
+    for item in solved:
+        owner = item.spec.owner
+        if owner is None:
+            continue
+        x, d, _ = _ht_terms(item, form)
+        regression = item.regression_initial if form == "one_step" else item.regression
+        part, values = x - d - regression, x - d
+        if owner in out:
+            part, values = part + out[owner][0], values + out[owner][1]
+        out[owner] = (part, values)
+    return out
+
+
 def _owner_values(
     solved: Sequence[_Solved],
     form: str,
@@ -964,9 +986,11 @@ class AdaptiveIPTW(TMLE):
     their inner folds vary with the draw.  The reduced regression takes the estimator's own
     ``random_state`` in every draw, as in :class:`~cleverly.estimators.DRTMLE`, so that
     :meth:`retarget` refits each draw's reduced regression as that draw fitted it.  A
-    coordinatewise median keeps no identity between estimates, so ``covariance()``,
-    ``contrast()``, ``ratio()`` and a simultaneous band over two or more estimates of a known
-    mechanism are refused.  ``result.extra["adaptive_iptw"]`` describes draw 0.
+    coordinatewise median keeps no identity between estimates, so
+    ``contrast()`` and ``ratio()`` are built in every draw and combined as the report is,
+    ``covariance()`` takes the matrix median rule over the draws, and a simultaneous band over two
+    or more estimates of a known mechanism is refused.
+    ``result.extra["adaptive_iptw"]`` describes draw 0.
 
     Parameters
     ----------
@@ -2180,7 +2204,9 @@ class AdaptiveIPTW(TMLE):
         converged = all(relative_score(item.score, item.scale) <= self.tol for item in solved)
         return IptwFluctuation(
             epsilon=np.asarray(epsilon, dtype=float),
-            targeted=UnfittedOutcome(),
+            targeted=UnfittedOutcome()
+            if data.cluster is None
+            else WeightedOutcome(_residual_parts(solved, self.form)),
             score=np.concatenate(score) if score else np.zeros(0),
             converged=converged,
             n_iter=max((len(item.steps) for item in solved), default=0),

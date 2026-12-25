@@ -523,15 +523,6 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         "crc32(cell)]), an entropy pair that no SeedSequence(entropy=root, spawn_key=...) draw "
         "of ep-outcome-types reproduces, and draws no study sample",
     ),
-    20261210: SharedRoot(
-        _holders(
-            _study("ep-outcome-types", *RESAMPLING),
-            _module(f"{PILOT}sparse_arm_support", "POWER_SEED"),
-        ),
-        "auxiliary: sparse_arm_support's power forecast seeds default_rng([POWER_SEED, "
-        "crc32(estimand)]), an entropy pair that no SeedSequence(entropy=root, spawn_key=...) "
-        "draw of ep-outcome-types reproduces, and draws no study sample",
-    ),
 }
 
 
