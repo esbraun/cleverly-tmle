@@ -38,6 +38,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from tests.studies import _learned_rule_fold_covariance_law as law
 from tests.studies import learned_rule_fold_covariance as study
@@ -206,6 +207,50 @@ def summarize(directory: Path) -> pd.DataFrame:
             for (family, cell), group in rows.groupby(["property", "cell"], sort=True)
         ]
     )
+
+
+def chance_to_pass(row: pd.Series, draws: int) -> float:
+    """The chance that one gated cell passes at ``draws``, with the pilot's own error averaged in.
+
+    Parameters
+    ----------
+    row : Series
+        The cell's row of :data:`PILOT_CSV`.
+    draws : int
+        The declared draws of the cell.
+
+    Returns
+    -------
+    float
+        The chance that the coverage leg passes, from the beta-binomial law of the declared count
+        given the pilot's, less the chance that the SE-ratio leg misses, from the normal law of
+        the logarithm of the ratio. The two misses are added, so the value is a lower bound.
+    """
+    family, cell = str(row["property"]), str(row["cell"])
+    floor, ceiling = study.STUDY.margins.calibration_coverage
+    low, high = np.log(study.STUDY.margins.calibration_se_ratio)
+    level = 1.0 - study.STUDY.margins.confidence_level
+    counts = np.arange(draws + 1)
+    lower = stats.beta.ppf(level / 2, np.maximum(counts, 1e-9), draws - counts + 1)
+    upper = stats.beta.ppf(1 - level / 2, counts + 1, np.maximum(draws - counts, 1e-9))
+    ratio = study.reads_se_ratio(family, cell)
+    passes = lower >= floor
+    if family == study.SETTLED:
+        passes &= upper <= ceiling
+    if family == study.NECESSITY:
+        passes = np.ones(draws + 1, dtype=bool) if ratio else upper < floor
+    missed = float(row["draws"] - row["covered"])
+    predicted = stats.betabinom(draws, row["covered"] + 0.5, missed + 0.5)
+    chance = float(predicted.pmf(counts)[passes].sum())
+    if ratio:
+        spread = float(row["log_ratio_sd"])
+        half = stats.norm.ppf(1 - level / 2) * spread / np.sqrt(draws)
+        law_of = stats.norm(np.log(row["se_ratio"]), spread * np.sqrt(1 / draws + 1 / row["draws"]))
+        if family == study.NECESSITY:
+            chance -= float(law_of.cdf(high + half))
+        else:
+            chance -= 1.0 - float(max(law_of.cdf(high - half) - law_of.cdf(low + half), 0.0))
+    return max(chance, 0.0)
 
 
 def main() -> None:

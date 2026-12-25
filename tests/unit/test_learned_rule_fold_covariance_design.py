@@ -20,6 +20,7 @@ from tests.studies import _learned_rule_fold_covariance_law as law
 from tests.studies import learned_rule_fold_covariance as study
 from tests.studies import learned_rule_fold_covariance_pilot as pilot
 from tests.studies import learned_rule_fold_covariance_properties as properties
+from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.registry import registered
 from tests.studies.evidence.seeds import stream_seed
 
@@ -297,6 +298,53 @@ def test_a_failed_pilot_draw_is_counted_and_does_not_stop_the_part(
 
 
 # --------------------------------------------------------------------------- the seeds
+
+
+@pytest.mark.parametrize(
+    ("family", "cell", "covered", "ratio"),
+    [
+        (study.UNSETTLED, "no_effect__value", 0.9375, 0.985),
+        (study.SETTLED, "settled__value", 0.952, 1.045),
+        (study.NECESSITY, "no_effect__value__squared_transfers", 0.98, 1.10),
+        (study.NECESSITY, "no_effect__value__curve_alone", 0.905, 0.82),
+    ],
+)
+def test_the_chance_to_pass_is_the_simulated_one(
+    family: str, cell: str, covered: float, ratio: float
+) -> None:
+    """Both legs near an edge: the declared draws are simulated, with the pilot's own error."""
+    pilot_draws, draws, spread, repeats = 4_000, 3_000, 0.75, 4_000
+    row = pd.Series(
+        {
+            "property": family,
+            "cell": cell,
+            "draws": pilot_draws,
+            "covered": round(covered * pilot_draws),
+            "se_ratio": ratio,
+            "log_ratio_sd": spread,
+        }
+    )
+    rng = np.random.default_rng(11)
+    truth = rng.beta(row["covered"] + 0.5, pilot_draws - row["covered"] + 0.5, repeats)
+    hits = rng.binomial(draws, truth)
+    centre = np.log(ratio) + rng.normal(0, spread * np.sqrt(1 / pilot_draws + 1 / draws), repeats)
+    half = 2.5758 * spread / np.sqrt(draws)
+    passed = []
+    for count, middle in zip(hits, centre, strict=True):
+        interval = clopper_pearson(int(count), draws, confidence_level=0.99)
+        summary = pd.Series(
+            {
+                "coverage_ci_lower": interval.low,
+                "coverage_ci_upper": interval.high,
+                "se_ratio_ci_lower": np.exp(middle - half),
+                "se_ratio_ci_upper": np.exp(middle + half),
+            }
+        )
+        passed.append(properties.row_passes(family, cell, summary))
+    chance = pilot.chance_to_pass(row, draws)
+    assert 0.05 < chance < 0.999
+    # The two misses are added, which counts a draw that misses both twice.
+    assert -0.06 < chance - np.mean(passed) < 0.03
 
 
 def test_the_record_seeds_are_unused() -> None:
