@@ -450,8 +450,8 @@ def test_a_draw_without_a_count_labels_the_report(
     module = sys.modules[TMLE.__module__]
     counts = iter(draws)
     monkeypatch.setattr(module, "composition_count", lambda *args, **kwargs: next(counts))
-    monkeypatch.setattr(module, "_regime_rows", lambda nuisance, data: None)
-    draw = SimpleNamespace(treatment_observation=None, intermediate=None)
+    monkeypatch.setattr(module, "_regime_rows", lambda nuisance, data, regime: None)
+    draw = SimpleNamespace(treatment_observation=None, intermediate=None, regimes=None)
     report = {"ey1": _plain_estimate()}
     labelled = TMLE._composition_labelled(
         TMLE(**FAST_KWARGS),
@@ -499,7 +499,8 @@ def test_a_policy_reads_only_the_arms_it_assigns() -> None:
     seen: list[Any] = []
     original = TMLE_MODULE._regime_rows
 
-    def recording(nuisance: Any, data: Any) -> Any:
+    def recording(nuisance: Any, data: Any, regime: int | None = None) -> Any:
+        assert regime is None
         seen.append(original(nuisance, data))
         return seen[-1]
 
@@ -514,6 +515,410 @@ def test_a_policy_reads_only_the_arms_it_assigns() -> None:
                 covariates=["x", "v"],
             )
     assert seen and all(r is not None and r.all() for r in seen)
+
+
+# ------------------------------------------------- the value of one rule is one block (X329)
+
+
+def _follower_calls(fit: Any) -> tuple[Any, list[dict[str, Any]]]:
+    """The result of ``fit()`` and every :func:`composition_count` call it made."""
+    calls: list[dict[str, Any]] = []
+    original = TMLE_MODULE.composition_count
+
+    def count(nuisance: Any, data: Any, config: Any, **kwargs: Any) -> float:
+        value = original(nuisance, data, config, **kwargs)
+        calls.append(dict(kwargs, nuisance=nuisance, data=data, config=config, value=value))
+        return value
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(TMLE_MODULE, "composition_count", count)
+        return fit(), calls
+
+
+def _by_arm(patch: pytest.MonkeyPatch) -> None:
+    """The mutation: every estimate goes back to the smaller arm's count."""
+    patch.setattr(TMLE_MODULE, "_own_regime", lambda *args, **kwargs: None)
+
+
+def _learned_fit(kind: str) -> Any:
+    """A cross-fitted learned-rule fit whose rule treats a minority, by the factor it adds."""
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.interventions import LearnedRule
+
+    rng = np.random.default_rng(11)
+    n = 900
+    x, s = rng.uniform(-1, 1, n), rng.binomial(1, 0.5, n)
+    arms = 3 if kind == "three_arms" else 2
+    a = np.where(rng.uniform(size=n) < 0.4 + 0.15 * x, 1, 0)
+    if arms == 3:
+        a = np.where(rng.uniform(size=n) < 0.3, 2, a)
+    y = rng.binomial(1, 1 / (1 + np.exp(-(0.4 + (a == 1) * (2.5 * x - 1.2) - 0.5 * (a == 2)))))
+    frame = pd.DataFrame({"x": x, "S": s, "a": a, "y": y})
+    options: dict[str, Any] = {"n_folds": 3, "cv_evaluation": True}
+    keywords: dict[str, Any] = {}
+    if kind == "weights":
+        keywords["weights"] = "w"
+        frame["w"] = rng.uniform(0.3, 3.0, n)
+    elif kind == "strata":
+        keywords["strata"] = ["S"]
+    elif kind == "optimal":
+        options["estimands"] = ("ey_optimal_rule",)
+    elif kind == "repeats":
+        options["repeats"] = 2
+    elif kind == "clusters":
+        keywords["id"] = "g"
+        frame["g"] = np.repeat(np.arange(n // 5), 5)
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import PolynomialFeatures
+
+    options["outcome_learner"] = make_pipeline(
+        PolynomialFeatures(2, include_bias=False), LogisticRegression(C=10.0, max_iter=2000)
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fitted = TMLE(**{**FAST_KWARGS, **options}, learned_rule=LearnedRule()).fit(
+            frame, outcome="y", treatment="a", covariates=["x", "S"], **keywords
+        )
+    return fitted.single()
+
+
+@pytest.mark.parametrize(
+    "kind", ["plain", "weights", "three_arms", "strata", "optimal", "repeats", "clusters"]
+)
+def test_a_learned_rules_value_counts_its_followers_as_a_known_rule_does(kind: str) -> None:
+    """The count of a cross-fitted learned rule's value is the hand count of ``w / (g pi)`` over
+    every row that follows the rule, with ``w`` the weight of the reported estimate. At equal
+    fold masses it equals the label count that ``regime_counts`` gives the same rule declared as
+    a known regime. The smaller arm's count differs on every case. With
+    clusters the count is over clusters."""
+    from cleverly.estimators import _arm_leverage
+    from cleverly.inference.influence import arm_variance_share
+
+    result, calls = _follower_calls(lambda: _learned_fit(kind))
+    assert calls and all(call["one_block"] for call in calls)
+    assert len(calls) == {"strata": 3, "repeats": 2}.get(kind, 1)
+    for call in calls:
+        nuisance, data, config = call["nuisance"], call["data"], call["config"]
+        rows = np.asarray(call["rows"], dtype=bool)
+        a = np.asarray(data.treatment, dtype=int)
+        index = np.arange(data.n)
+        follows = np.asarray(nuisance.regimes.values, dtype=float)[index, a, 0] == 1.0
+        columns = np.array([nuisance.propensity.column_for(float(c)) for c in data.arm_codes])
+        g = _arm_leverage._base_mechanism(nuisance, config, None)[index, columns[a]]
+        # The report averages the folds equally, so a row's weight divides by its fold's mass, and
+        # on a stratified fit by the mass of its fold in its stratum, times the stratum's share.
+        w = np.asarray(data.weights, dtype=float)
+        cells = np.zeros(data.n) if data.strata is None else np.asarray(data.strata)
+        reported = w.copy()
+        for _, test in nuisance.folds:
+            for cell in set(cells[test].tolist()):
+                inside = test[cells[test] == cell]
+                reported[inside] *= w[cells == cell].sum() / w[inside].sum()
+        h = reported / g
+        block = rows
+        if kind in ("weights", "strata"):
+            assert call["value"] != pytest.approx(arm_variance_share((w / g)[block]), rel=1e-6)
+        assert not np.any(rows & ~follows)
+        if kind == "clusters":
+            count = arm_variance_share(h[block], np.asarray(data.cluster)[block])
+            assert call["value"] == pytest.approx(count, rel=1e-10)
+            assert count < 0.9 * arm_variance_share(h[block])
+            continue
+        assert call["value"] == pytest.approx(arm_variance_share(h[block]), rel=1e-10)
+        by_arm = min(arm_variance_share(h[block & (a == c)]) for c in set(a[block].tolist()))
+        assert by_arm < 0.9 * call["value"]
+        if rows.sum() == follows.sum() and kind not in ("weights", "strata"):
+            known = _arm_leverage.regime_counts(nuisance, data, config)
+            assert known is not None
+            label = nuisance.regimes.labels[0.0]
+            count = known[0][f"ey_regime[{label}]"].label_count
+            assert call["value"] == pytest.approx(count, rel=1e-10)
+    assert SPARSE_ARM_STATUS not in {e.inference for e in result.estimates.values()}
+
+
+def _block_count(monkeypatch: pytest.MonkeyPatch, g: Any, **data: Any) -> float:
+    """The one-block count over every row at the propensities ``g`` of a constant arm 0."""
+    from types import SimpleNamespace
+
+    from cleverly.estimators import _arm_leverage
+
+    n = len(g)
+    monkeypatch.setattr(_arm_leverage, "_base_mechanism", lambda *args: np.asarray(g)[:, None])
+    nuisance = SimpleNamespace(
+        riesz=None,
+        propensity=SimpleNamespace(arms=(0.0,), column_for=lambda arm: 0),
+        bounded_missingness=lambda bound: None,
+    )
+    weights = data.pop("weights", None)
+    frame = SimpleNamespace(
+        n=n, arm_codes=(0.0,), treatment=np.zeros(n), weights=np.ones(n), cluster=None
+    )
+    for name, value in data.items():
+        setattr(frame, name, value)
+    config = SimpleNamespace(missingness_bound=0.0)
+    return _arm_leverage.composition_count(
+        nuisance,  # type: ignore[arg-type]
+        frame,  # type: ignore[arg-type]
+        config,
+        one_block=True,
+        weights=weights,
+    )
+
+
+def test_a_small_fold_of_a_stratum_carries_its_weight(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Followers 2, 10, 10, 10, 10 of a stratum whose folds hold 4, 20, 20, 20, 20 rows. The two
+    in the small fold weigh five times the others, so the 42 followers count for 8100 / 1290,
+    under the floor. The observation weights alone read 42."""
+    from cleverly.estimators._strata import fold_evaluated_stratum_weights
+    from cleverly.inference.influence import arm_variance_share
+
+    folds = np.repeat(np.arange(5), [4, 20, 20, 20, 20])
+    data: Any = type("Data", (), {})()
+    data.n, data.n_strata, data.strata = 84, 1, np.zeros(84, dtype=int)
+    data.weights = np.ones(84)
+    with pytest.MonkeyPatch.context() as patch:
+        module = sys.modules[fold_evaluated_stratum_weights.__module__]
+        patch.setattr(module, "stratum_probabilities", lambda data: np.array([1.0]))
+        weights = fold_evaluated_stratum_weights(
+            data, [np.flatnonzero(folds == v) for v in range(5)]
+        )
+    follows = np.arange(84) % 2 == 0
+    count = _block_count(monkeypatch, np.full(42, 0.5), weights=weights[follows])
+    assert count == pytest.approx(8100 / 1290)
+    assert _block_count(monkeypatch, np.full(42, 0.5)) == pytest.approx(42.0)
+    assert arm_variance_share(weights[follows]) == pytest.approx(count)
+
+
+def test_a_clustered_block_counts_its_clusters(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ten followers of one cluster weigh ten times the 990 others, five in each of 198 clusters.
+    The rows count for 39.2 and the clusters for under 4. The same weights spread over clusters
+    pass the floor."""
+    g = np.repeat([0.05, 0.5], [10, 990])
+    together = np.concatenate([np.zeros(10), 1 + np.repeat(np.arange(198), 5)])
+    assert _block_count(monkeypatch, g) == pytest.approx(39.21, abs=0.01)
+    assert _block_count(monkeypatch, g, cluster=together) < 4.0
+    apart = np.concatenate([np.arange(10), 10 + np.repeat(np.arange(198), 5)])
+    assert _block_count(monkeypatch, g, cluster=apart) > 20.0
+
+
+@pytest.mark.parametrize("densities", [(0.5, 0.01), (0.01, 0.5)])
+def test_each_draw_divides_by_its_own_intermediate_density(
+    monkeypatch: pytest.MonkeyPatch, densities: tuple[float, float]
+) -> None:
+    """The draw with the small density labels the report whichever comes first."""
+    from types import SimpleNamespace
+
+    seen: list[float] = []
+
+    def count(*args: Any, divisor: Any, **kwargs: Any) -> float:
+        seen.append(float(divisor.min()))
+        return 1000.0 * seen[-1]
+
+    monkeypatch.setattr(TMLE_MODULE, "composition_count", count)
+    monkeypatch.setattr(TMLE_MODULE, "_regime_rows", lambda nuisance, data, regime: None)
+    draws = [
+        SimpleNamespace(
+            treatment_observation=None,
+            regimes=None,
+            intermediate_density=lambda value, lower, q=q: np.full((4, 2), q),
+        )
+        for q in densities
+    ]
+    labelled = TMLE._composition_labelled(
+        TMLE(**FAST_KWARGS),
+        {"ey1": _plain_estimate()},
+        SimpleNamespace(strata=None, n=4, intermediate=np.ones(4)),  # type: ignore[arg-type]
+        SimpleNamespace(cross_fit=True, missingness_bound=0.0),  # type: ignore[arg-type]
+        draws,  # type: ignore[arg-type]
+        [None, None],
+        None,
+        1.0,
+    )
+    assert seen == list(densities)
+    assert labelled["ey1"].inference == SPARSE_ARM_STATUS
+
+
+@pytest.mark.parametrize("kind", ["plain", "optimal", "strata", "repeats"])
+@pytest.mark.parametrize("shares", [(0.05, 0.4), (0.4, 0.05), (0.0, 0.0), (0.06, 0.4)])
+def test_the_share_a_learned_rule_leaves_sets_its_condition(
+    monkeypatch: pytest.MonkeyPatch, kind: str, shares: tuple[float, float]
+) -> None:
+    """At most 5% in any draw gives the warning, none in every draw the note, and neither
+    condition sets the label. A contrast carries none."""
+    from itertools import cycle
+
+    from cleverly._support import RULE_ONE_TREATMENT, RULE_SELECTION, rule_conditions
+
+    plain = _learned_fit(kind)
+    values = [n for n in plain.estimates if n.startswith(("ey_learned_rule", "ey_optimal_rule"))]
+    assert values and not any(rule_conditions(plain[n].support.reason) for n in values)
+    draws = cycle(shares if kind == "repeats" else shares[:1])
+    monkeypatch.setattr(TMLE_MODULE, "_scarce_share", lambda *args: next(draws))
+    marked = _learned_fit(kind)
+    read = shares if kind == "repeats" else shares[:1]
+    expected = () if min(read) > 0.05 else (RULE_SELECTION,) if max(read) else (RULE_ONE_TREATMENT,)
+    for name in marked.estimates:
+        found = rule_conditions(marked[name].support.reason)
+        assert found == (expected if name in values else ()), name
+        assert marked[name].support.label == plain[name].support.label
+        assert marked[name].inference == plain[name].inference
+
+
+def test_the_scarce_share_reads_what_the_rule_gives() -> None:
+    """The share is of the rule's assignments in scope, weighted, not of a count of followers: a
+    balanced rule on a small sample reads one half."""
+    from types import SimpleNamespace
+
+    assigned = np.array([1, 1, 0, 0, 0, 0, 0, 0])
+    nuisance = SimpleNamespace(regimes=SimpleNamespace(values=np.eye(3)[assigned][:, :, None]))
+    everyone, w = np.ones(8, dtype=bool), np.ones(8)
+    share = TMLE_MODULE._scarce_share
+    assert share(nuisance, 0, w, everyone) == pytest.approx(0.25)
+    assert share(nuisance, 0, w, np.arange(8) < 4) == pytest.approx(0.5)
+    assert share(nuisance, 0, np.where(assigned == 1, 3.0, 1.0), everyone) == pytest.approx(0.5)
+    assert share(nuisance, 0, np.full(8, 0.1), assigned == 0) == 0.0
+    # One row in twenty is 5% at every weight, whatever the rounding of the sums.
+    one = SimpleNamespace(regimes=SimpleNamespace(values=np.eye(2)[[1] + [0] * 19][:, :, None]))
+    for weight in (0.1, 0.3, 1.0, 1 / 3):
+        read = share(one, 0, np.full(20, weight), np.ones(20, dtype=bool))
+        assert read <= TMLE_MODULE.ONE_SIDED_SHARE + 1e-12
+        assert read == pytest.approx(0.05, abs=1e-12)
+
+
+def _level_frame(n: int = 800) -> pd.DataFrame:
+    rng = np.random.default_rng(5)
+    frame = pd.DataFrame({"x": rng.normal(size=n), "a": rng.binomial(1, 0.5, n)})
+    frame["Z"] = rng.binomial(1, 0.5, n).astype(float)
+    frame["y"] = rng.binomial(1, 0.3 + 0.2 * frame["a"])
+    return frame
+
+
+def _treating(count: int, name: str = "rule") -> Rule:
+    """Treats ``count`` treated rows at Z = 0, and assigns arm 0 to every other row."""
+    frame = _level_frame()
+    chosen = frame.loc[(frame["a"] == 1) & (frame["Z"] == 0.0), "x"].to_numpy()[:count]
+    return Rule(lambda w: np.isin(w["x"], chosen).astype(int), name=name, rule_kind="known")
+
+
+def _following(count: int, name: str = "few") -> Rule:
+    """Agrees with the treatment of ``count`` rows at Z = 0, and with no other row there."""
+    frame = _level_frame()
+    chosen = frame.loc[frame["Z"] == 0.0, "x"].to_numpy()[:count]
+    treated = frame.loc[frame["a"] == 1, "x"].to_numpy()
+
+    def assign(w: Any) -> Any:
+        return (np.isin(w["x"], treated) == np.isin(w["x"], chosen)).astype(int)
+
+    return Rule(assign, name=name, rule_kind="known")
+
+
+def _level_fit(*rules: Any, **options: Any) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return TMLE(**{**FAST_KWARGS, **options}, interventions=list(rules)).fit(
+            _level_frame(), outcome="y", treatment="a", covariates=["x"], intermediate="Z"
+        )[0.0]
+
+
+def test_one_block_reads_the_intermediate_density() -> None:
+    """At an intermediate level the block is ``w / (g q_z)`` over the followers at the level.
+    A cross-fitted rule refuses missing outcomes, so no observation factor joins it."""
+    from cleverly.estimators import _arm_leverage
+    from cleverly.inference.influence import arm_variance_share
+
+    _, calls = _follower_calls(lambda: _level_fit(_dynamic(0.3, "rule")))
+    assert len(calls) == 2
+    for call in calls:
+        nuisance, data, config = call["nuisance"], call["data"], call["config"]
+        a, index = np.asarray(data.treatment, dtype=int), np.arange(data.n)
+        x = _level_frame()["x"].to_numpy()
+        (level,) = set(np.asarray(data.intermediate, dtype=float)[call["rows"]].tolist())
+        rows = (a == (x > 0.3)) & (np.asarray(data.intermediate) == level)
+        assert np.array_equal(rows, call["rows"]) and call["one_block"]
+        g = _arm_leverage._base_mechanism(nuisance, config, None)[index, a]
+        q = np.asarray(call["divisor"], dtype=float)[index, a]
+        assert call["value"] == pytest.approx(arm_variance_share((1 / (g * q))[rows]), rel=1e-10)
+        assert not np.isclose(call["value"], arm_variance_share((1 / g)[rows]), rtol=1e-6)
+
+
+def test_a_retarget_at_the_fits_bounds_keeps_the_rules_label() -> None:
+    """The sweep's label step reads the same block, so it leaves a passing value unlabelled."""
+    fitted = _level_fit(_treating(1))
+    engine = TMLE(**FAST_KWARGS, interventions=[_treating(1)])
+    again = engine._retarget_leverage(fitted, fitted.estimates)
+    assert again["ey_regime[rule]"].inference == fitted["ey_regime[rule]"].inference
+    with pytest.MonkeyPatch.context() as patch:
+        _by_arm(patch)
+        moved = engine._retarget_leverage(fitted, fitted.estimates)
+    assert moved["ey_regime[rule]"].inference == SPARSE_ARM_STATUS
+
+
+def test_a_rule_that_treats_a_row_or_two_reads_as_one_that_treats_none() -> None:
+    """The count does not jump as the rule gains its first treated row. By arm, a rule with no
+    treated follower passes and one with a single treated follower is labelled."""
+    name = "ey_regime[rule]"
+    for treated in (0, 1, 2):
+        assert _level_fit(_treating(treated))[name].inference != SPARSE_ARM_STATUS, treated
+    with pytest.MonkeyPatch.context() as patch:
+        _by_arm(patch)
+        assert _level_fit(_treating(0))[name].inference != SPARSE_ARM_STATUS
+        assert _level_fit(_treating(1))[name].inference == SPARSE_ARM_STATUS
+
+
+def test_a_declared_rule_carries_no_selection_caution() -> None:
+    """The caution is on a rule the same sample learned. The declared rule treats one row too."""
+    from cleverly._support import RULE_SELECTION
+
+    assert RULE_SELECTION not in _level_fit(_treating(1))["ey_regime[rule]"].support.reason
+
+
+def test_a_rule_few_rows_follow_is_labelled_on_its_own_followers() -> None:
+    """Twelve rows follow the rule ``few`` at Z = 0 and none follows ``none``. Each is labelled
+    beside ``Static(0)``, whose followers fill its own arm, and ``Static(0)`` is not. The rows
+    that follow any rule of the fit would pass ``none``'s value unlabelled."""
+    from cleverly._summary import vocabulary
+
+    fit = _level_fit(_following(12), _following(0, "none"), Static(0, name="ctrl"))
+    few = fit["ey_regime[few]"]
+    assert few.inference == SPARSE_ARM_STATUS and few.support.label == "experimental"
+    assert "rows that follow the rule at the intermediate level" in few.support.reason
+    assert vocabulary.SPARSE_RULE_UNCORRECTED in fit.summary().note("experimental").text
+    assert fit["ey_regime[none]"].inference == SPARSE_ARM_STATUS
+    assert fit["ey_regime[ctrl]"].inference != SPARSE_ARM_STATUS
+
+
+def test_an_in_sample_rule_keeps_the_count_by_arm() -> None:
+    """The in-sample floor guards against nuisances that overfit a sparse arm, which the count of
+    one weight does not see. The mutation that drops the condition passes the fit unlabelled."""
+    rule = _treating(60)
+    name = "ey_regime[rule]"
+    assert _level_fit(rule, cross_fit=False)[name].inference == SPARSE_ARM_STATUS
+    own = TMLE_MODULE._own_regime
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            TMLE_MODULE,
+            "_own_regime",
+            lambda name, stratum, nuisance, cross_fit: own(name, stratum, nuisance, cross_fit=True),
+        )
+        assert _level_fit(rule, cross_fit=False)[name].inference != SPARSE_ARM_STATUS
+
+
+def test_contrasts_and_stochastic_regimes_keep_the_count_by_arm() -> None:
+    from cleverly.interventions import Stochastic
+
+    coin = Stochastic(lambda w: np.full((len(w["x"]), 2), 0.5), name="coin", density_kind="known")
+    result, calls = _follower_calls(lambda: _level_fit(_treating(1), Static(0, name="ctrl"), coin))
+    at_zero = [c for c in calls if np.asarray(c["data"].intermediate)[c["rows"]].max() == 0.0]
+    assert [c["one_block"] for c in at_zero].count(True) == 2
+    assert [c["one_block"] for c in at_zero].count(False) == 1
+    nuisance = result.nuisance
+    owned = {
+        n
+        for n in result.estimates
+        if TMLE_MODULE._own_regime(n, None, nuisance, cross_fit=True) is not None
+    }
+    assert owned == {"ey_regime[rule]", "ey_regime[ctrl]"}
 
 
 # ---------------------------------------------------------------------------- longitudinal

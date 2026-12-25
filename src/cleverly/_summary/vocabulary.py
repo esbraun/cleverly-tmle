@@ -148,6 +148,11 @@ SPARSE_ARM_UNCORRECTED: Final = (
     "no validation study supports it there. Its standard error carries no correction for the "
     "leverage of those rows."
 )
+SPARSE_RULE_UNCORRECTED: Final = (
+    "The inverse-propensity weights behind this estimate sit on few effective rows of those that "
+    "follow the treatment rule, so cleverly marks its interval experimental: no validation study "
+    "supports it there. Its standard error carries no correction for the leverage of those rows."
+)
 SPARSE_ARM_OWN_VARIANCE: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
@@ -433,6 +438,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "experimental": "note",
         "outcome_assumption": "note",
         "cluster_population": "note",
+        "one_sided_rule": "warning",
+        "one_treatment_rule": "note",
         "in_sample_flexible": "warning",
         "wide_design": "warning",
         "weights_capped": "note",

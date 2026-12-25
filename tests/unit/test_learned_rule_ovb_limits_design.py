@@ -5,13 +5,15 @@ sections 4.9 and 5). The grid laws are checked against the law modules they reus
 the necessity displacements and the controls' power are computed from declared inputs and, once
 it is committed, from the sizing pilot (``tests/studies/learned_rule_ovb_limits_pilot.csv``);
 one pilot draw per cell checks the support labels, the bound configuration and the truth
-harness; the declared seeds are only computed, never drawn from.
+harness. The declared seeds are only computed, except that two finished property draws are
+refitted to check their support label.
 """
 
 from __future__ import annotations
 
 import math
 import pickle
+import sys
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
@@ -21,6 +23,7 @@ import pandas as pd
 import pytest
 from scipy.stats import binom, norm
 
+from cleverly.estimators import TMLE
 from cleverly.sensitivity import omitted_variable as ov
 from cleverly.utils.quantiles import beta_quantile
 from cleverly.validation._failures import recordable
@@ -210,6 +213,89 @@ def test_each_cells_estimate_reads_the_label_its_role_needs(
         expected = "supported" if _cell(scenario) in law.GATED else "experimental"
         assert set(law.configurations(measured.readings).values()) == {expected}, scenario
         study.check_support(scenario, measured)
+
+
+@pytest.mark.parametrize(("scenario", "replicate"), [("S5", 1), ("S4", 1010)])
+def test_a_draw_whose_rule_treats_few_rows_passes_the_support_check(
+    scenario: str, replicate: int
+) -> None:
+    """A property draw of the study whose learned rule sends under 20 effective rows to one arm
+    (X329). The value counts every row that follows the rule, so it reads ``supported``; the
+    mutation that counts by arm reads ``experimental`` and stops the run, as main once did."""
+    keys = [k for k in properties._payloads(study.STUDY, None) if k[0][1] == scenario]
+    key = keys[replicate]
+    frame = properties._draw(key)
+    study.check_support(scenario, law.measured(scenario, frame, key[0][6]))
+    with pytest.MonkeyPatch.context() as patch:
+        module = sys.modules[TMLE.__module__]
+        patch.setattr(module, "_own_regime", lambda *args, **kwargs: None)
+        measured = law.measured(scenario, frame, key[0][6])
+        with pytest.raises(law.HarnessMismatch, match="reads 'experimental'"):
+            study.check_support(scenario, measured)
+
+
+def test_a_one_sided_rule_carries_the_caution() -> None:
+    """The value of a one-sided learned rule reads ``supported`` and says that the sample which
+    learned it can misstate it (X329). A draw whose rule treats many rows carries no caution, and a
+    combination of the two records keeps the label and the caution."""
+    from cleverly._support import RULE_ONE_TREATMENT, RULE_SELECTION, combine_support
+
+    keys = [k for k in properties._payloads(study.STUDY, None) if k[0][1] == "S5"]
+    name = law.parameter("S5", "z1").name
+    # The rules treat 28%, 3% and none of the rows.
+    draws = (0, 1, 834)
+    results = [law.fit("S5", properties._draw(keys[i]), keys[i][0][6])[1.0] for i in draws]
+    usual, one_sided, none = (result[name].support for result in results)
+    treated = [np.asarray(r.nuisance.regimes.values)[:, 1, 0].mean() for r in results]
+    assert treated[0] > 0.2 and 0.0 < treated[1] < 0.05 and treated[2] == 0.0
+    assert none.label == "supported"
+    assert RULE_ONE_TREATMENT in none.reason and RULE_SELECTION not in none.reason
+    assert "one_treatment_rule" in results[2].summary().note_codes
+    assert usual.label == one_sided.label == "supported"
+    assert RULE_SELECTION not in usual.reason and one_sided.reason.count(RULE_SELECTION) == 1
+    assert replace(one_sided, reason=usual.reason) == usual
+    codes = [result.summary().note_codes for result in results]
+    assert "one_sided_rule" not in codes[0]
+    assert codes[1].count("one_sided_rule") == 1 and "one_sided_rule" not in codes[2]
+    for pair in ([usual, one_sided], [one_sided, usual]):
+        assert combine_support(pair) == one_sided
+    both = combine_support([one_sided, none])
+    assert both.label == "supported"
+    assert RULE_ONE_TREATMENT in both.reason and RULE_SELECTION in both.reason
+    # The bounds and the robustness value read the same estimate, so their summaries say it too.
+    for result, code in zip(results, (None, "one_sided_rule", "one_treatment_rule"), strict=True):
+        for summary in (
+            result.sensitivity.omitted_confounding(name, cf_y=0.03, cf_d=0.03).summary(),
+            result.sensitivity.robustness_value(name).summary(),
+        ):
+            rule_codes = [
+                c for c in summary.note_codes if c in ("one_sided_rule", "one_treatment_rule")
+            ]
+            assert rule_codes == ([code] if code else [])
+        # The other reports of the same fit repeat the value, so they carry it as well.
+        copies = [result.cv_targeting.summary(), result.repeats[0].estimates[name].summary()]
+        for copy in copies:
+            rule_codes = [
+                c for c in copy.note_codes if c in ("one_sided_rule", "one_treatment_rule")
+            ]
+            assert rule_codes == ([code] if code else [])
+
+
+def test_a_rate_sentence_survives_a_combination_with_a_one_sided_rule() -> None:
+    """The combination keeps the fuller record, whichever carries the caution."""
+    from cleverly._support import (
+        RATE_CONDITION_SENTENCE,
+        RULE_SELECTION,
+        Support,
+        combine_support,
+        with_rule_condition,
+    )
+
+    bare = Support("supported", "Covered.", ("study-a",), row="R1")
+    rated = replace(bare, reason=f"Covered. {RATE_CONDITION_SENTENCE}")
+    marked = with_rule_condition(bare, RULE_SELECTION)
+    for pair in ([rated, marked], [marked, rated]):
+        assert combine_support(pair) == with_rule_condition(rated, RULE_SELECTION)
 
 
 def test_the_support_check_stops_a_cell_whose_label_moved(
