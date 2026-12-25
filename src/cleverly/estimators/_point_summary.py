@@ -888,6 +888,7 @@ def _fit_notes(
             )
         )
     if config.parameter_axis == "learned_rule":
+        notes.extend(_fold_covariance_note(result, spread))
         notes.extend(_copied_comparator_notes(result))
     if config.cross_fit and config.crossfit.n_folds != config.n_folds:
         # Replicate strata deal whole PSUs within strata, so the smallest stratum caps the
@@ -939,32 +940,53 @@ def _fit_notes(
     return notes
 
 
+def _fold_covariance_note(result: TMLEResult, spread: str) -> list[Note]:
+    """The two parts of each standard error that adds the covariance between folds."""
+    curves = {
+        name: estimate.curve_std_error
+        for name, estimate in result.estimates.items()
+        if estimate.folds is not None and estimate.folds.added > 0.0
+    }
+    if not curves:
+        return []
+    return [
+        note(
+            "fold_covariance",
+            vocabulary.NOTE_TEXTS["fold_covariance"].format(
+                spread=spread,
+                names=_listed(curves),
+                curves=_listed(f"{value:.3g}" for value in curves.values()),
+            ),
+        )
+    ]
+
+
 def _copied_comparator_notes(result: TMLEResult) -> list[Note]:
     """The notes on each contrast whose learned rule treats as its comparator does.
 
     The densities the fit stored are compared row by row in every split, on the rows the
-    contrast reads. An estimate near 0 is no evidence that the two treatments agree.
+    contrast reads. An estimate near 0 is no evidence that the two treatments agree. The natural
+    course gets no note: it is the mean of the observed outcomes, so a rule that repeats the
+    observed treatment in every row still leaves a difference.
     """
+    from ..sensitivity._rule_bound import NATURAL_COURSE_CODE
     from ..sensitivity.omitted_variable import axis_parameters
     from ..targets.base import stratum_alias
 
     data = result.data
-    observed = np.asarray(data.treatment)[:, None] == np.asarray(data.arm_codes)[None, :]
     whole: list[str] = []
     within: list[str] = []
     for name, parameter in axis_parameters(result).items():
         if parameter.versus is None:
             continue
         code = parameter.versus or parameter.arm
+        if code == NATURAL_COURSE_CODE:
+            continue
         differs = np.zeros(data.n, dtype=bool)
         for repeat in result.repeats:
             regimes = repeat.nuisance.regimes
             assert regimes is not None
-            other = (
-                regimes.values[:, :, list(regimes.codes).index(code)]
-                if code in regimes.codes
-                else observed
-            )
+            other = regimes.values[:, :, list(regimes.codes).index(code)]
             differs |= np.any(regimes.values[:, :, 0] != other, axis=1)
         if not differs.any():
             whole.append(name)

@@ -6424,6 +6424,11 @@ class TMLE:
             reading=reading,
             kept_density=kept_density,
             kept_ratio=kept_ratio,
+            pairs=sum(
+                int(f.n_folds) * (len(data.intermediate_levels) if data.has_intermediate else 1)
+                for f, _ in draws
+                if self._fits_rule_pairs(f)
+            ),
         )
         return point_memory.predict(counts)
 

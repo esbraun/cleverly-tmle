@@ -229,6 +229,26 @@ def test_one_split_without_its_pairs_takes_them_from_the_whole_result(
     assert [pair_rules(split.nuisance) for split in result.repeats] == [None, None, None]
 
 
+def test_a_curve_that_cannot_be_fitted_for_a_pair_keeps_the_fit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An EP curve refuses rows without one of its levels, which a pair alone can take away."""
+    original = learners_module.fit_fold_rule
+
+    def rare_level(*args: Any, **settings: Any) -> Any:
+        if settings.get("fold") is None:
+            raise DataError("the level W2 = 1 has no row")
+        return original(*args, **settings)
+
+    monkeypatch.setattr(learners_module, "fit_fold_rule", rare_level)
+    modifiers = Modifiers(["W1"], domains={"W1": (-1.0, 1.0)})
+    rule = LearnedRule(loss="ep", modifiers=modifiers)
+    with pytest.warns(UserWarning, match="has no row"):
+        result = fit(law_frame(300, 11), n_folds=3, learned_rule=rule)
+    assert pair_rules(result.repeats[0].nuisance) is None
+    assert result.estimates["ey_learned_rule[learned rule]"].folds is None
+
+
 def test_only_a_data_or_capability_error_of_a_pair_is_a_gap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

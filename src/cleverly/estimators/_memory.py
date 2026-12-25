@@ -202,6 +202,9 @@ class PointCounts:
     kept_ratio : int
         One draw's classifier ratios at every policy, kept through the later phases; 0 off
         the classifier route.
+    pairs : int
+        The ``int8`` columns of a learned rule's fold pairs, over every draw and intermediate
+        level; 0 without them.
     """
 
     n: int
@@ -226,6 +229,7 @@ class PointCounts:
     reading: int = 0
     kept_density: int = 0
     kept_ratio: int = 0
+    pairs: int = 0
 
 
 @dataclass(frozen=True)
@@ -323,6 +327,8 @@ def training_rows(n: int, folds: int) -> float:
 def vector_count(counts: PointCounts) -> int:
     """The ``n``-vectors a fit keeps: ``repeats (2 keys + 3 estimates) + VECTORS_BASE``.
 
+    The one-byte columns of a learned rule's fold pairs count as eighths of a vector.
+
     A fold loop holds every fold's predictions of a key and then the key's whole vector, so a
     key counts twice; each estimate keeps its influence curve and the targeted fit's vectors
     it reads; each draw keeps its own.
@@ -337,7 +343,8 @@ def vector_count(counts: PointCounts) -> int:
     int
         Vectors of ``n`` doubles.
     """
-    return counts.repeats * (2 * counts.keys + 3 * counts.estimates) + VECTORS_BASE
+    pairs = -(-counts.pairs // 8)
+    return counts.repeats * (2 * counts.keys + 3 * counts.estimates) + pairs + VECTORS_BASE
 
 
 def fold_jobs(counts: PointCounts) -> int:

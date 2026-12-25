@@ -65,6 +65,26 @@ def one_sided_learned_rule() -> Any:
 
 
 @functools.cache
+def learned_rule_that_copies() -> Any:
+    """A learned rule that treats every row, beside the known rule that does the same."""
+    from cleverly.interventions import Static
+    from tests.unit import _learned_rule_support as support
+
+    fit = support.fit(
+        support.law_frame(403, 1),
+        interventions=[Static(1.0, name="all")],
+        estimands=("ey_learned_rule", "ey_known_regime", "ate_learned_rule"),
+    )
+    regimes = fit.nuisance.regimes
+    values = regimes.values.copy()
+    values[:, :, 0] = values[:, :, 1]
+    copied = dataclasses.replace(regimes, values=values, pair_rules=None)
+    nuisance = dataclasses.replace(fit.nuisance, regimes=copied)
+    repeat = dataclasses.replace(fit.repeats[0], nuisance=nuisance)
+    return dataclasses.replace(fit, repeats=(repeat,))
+
+
+@functools.cache
 def natural_course_complete() -> Any:
     """The natural-course mean with every outcome recorded: as treated, needing no model."""
     return setup_fixtures.point_study().identify(NaturalCourseMean())
@@ -395,6 +415,7 @@ def benchmark_clipped() -> Any:
 FIXTURES = {
     "warned_every_category": warned_every_category,
     "one_sided_learned_rule": one_sided_learned_rule,
+    "learned_rule_that_copies": learned_rule_that_copies,
     "natural_course_complete": Case(
         natural_course_complete, names=("Y", "A", "W1", "W2", "W3", "W4"), fidelity=read_question
     ),

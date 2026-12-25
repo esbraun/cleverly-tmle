@@ -990,19 +990,19 @@ class ClusterReference:
 def _restamped_variance(
     estimate: ParameterEstimate, reference: ClusterReference, name: str
 ) -> float | None:
-    """The cluster-robust variance a stamp gives an estimate whose centring is not one per row.
+    """The cluster-robust curve variance a stamp gives an estimate not centred at one per row.
 
     ``name`` is the reported estimate whose centring mass is read: a component of a difference
     reads its parent's, because its own name is not one the report holds.
 
     ``None`` keeps the stored variance: an estimate whose variance is not the plain centred
-    curve variance (a node, fold, jackknife, replicate, policy or switched record, or another rule),
-    and one whose centring is one per row, which its builder already used.
+    curve variance (a node, jackknife, replicate, policy or switched record, or another rule),
+    and one whose centring is one per row, which its builder already used. The covariance between
+    folds of a learned rule is added to the returned variance (:func:`_with_curve_variance`).
     """
     if (
         estimate.covariance_rule != "centered"
         or estimate.node is not None
-        or estimate.folds is not None
         or estimate.jackknife is not None
         or estimate.replicate is not None
         or estimate.policy is not None
@@ -1017,6 +1017,14 @@ def _restamped_variance(
     return reference.variance(name, curve)
 
 
+def _with_curve_variance(estimate: ParameterEstimate, variance: float) -> dict[str, Any]:
+    """The changes that give ``estimate`` a curve variance, with what its folds add to it."""
+    if estimate.folds is None:
+        return {"variance": variance}
+    folds = estimate.folds.at(variance)
+    return {"variance": folds.variance, "folds": folds}
+
+
 def _restamped_variances(
     estimate: ParameterEstimate, reference: ClusterReference
 ) -> dict[str, Any]:
@@ -1025,12 +1033,16 @@ def _restamped_variances(
     if variance is None:
         return {}
     centring = reference.centring(estimate.name)
-    changes: dict[str, Any] = {"variance": variance, "centring": centring}
+    changes = {**_with_curve_variance(estimate, variance), "centring": centring}
     if estimate.components is not None:
         parts = []
         for part in estimate.components:
             own = _restamped_variance(part, reference, estimate.name)
-            parts.append(part if own is None else replace(part, variance=own, centring=centring))
+            parts.append(
+                part
+                if own is None
+                else replace(part, **_with_curve_variance(part, own), centring=centring)
+            )
         changes["components"] = tuple(parts)
     return changes
 

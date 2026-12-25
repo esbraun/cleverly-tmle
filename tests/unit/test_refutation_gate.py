@@ -649,6 +649,7 @@ class TestVerdictThroughACoveringRow:
             fitted.estimates["ate"] = SimpleNamespace(
                 psi=fitted["ate"].psi + 0.5,
                 plugin_std_error=fitted["ate"].plugin_std_error,
+                curve_std_error=fitted["ate"].curve_std_error,
                 inference="influence_curve",
             )
             return fitted

@@ -451,6 +451,7 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "curve_t": "note",
         "mover": "note",
         "copied_comparator": "note",
+        "fold_covariance": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
         "dose_few_rows": "note",
@@ -845,8 +846,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "repeated_splits_mean": (
             "Each row is the mean over {repeats} random splits into folds. Each split learns "
             "its own treatment rules, so each split has its own target, and the row estimates "
-            "the mean of those targets. Its {spread} is computed from each observation's "
+            "the mean of those targets. Its {spread} starts from each observation's "
             "contribution to the estimate, averaged over the splits."
+        ),
+        "fold_covariance": (
+            "The {spread} of {names} allows for treatment rules that change with the rows they "
+            "are learned from. Without that part it would be {curves}."
         ),
         "copied_comparator": (
             "{names}: The learned rule gave the same treatment as the comparator on every row "
@@ -861,8 +866,8 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "its own treatment rules, so the learned rule's value and each difference with it "
             "have their own target in each split, and the row estimates the mean of those "
             "targets. A fixed rule's value has the same target in every split. Its {spread} "
-            "is computed from each observation's contribution to the estimate, averaged over "
-            "the splits."
+            "starts from each observation's contribution to the estimate, averaged over the "
+            "splits."
         ),
         "dose_few_rows": (
             "A few rows carry most of the uncertainty of the interval of {names}, because of a "

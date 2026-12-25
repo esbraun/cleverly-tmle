@@ -25,6 +25,7 @@ def stub_estimate(psi: float, standard_error: float) -> SimpleNamespace:
         psi=psi,
         std_error=standard_error,
         plugin_std_error=standard_error,
+        curve_std_error=standard_error,
         inference="influence_curve",
     )
 

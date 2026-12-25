@@ -8,7 +8,10 @@ notes and the plots.
 from __future__ import annotations
 
 import ast
+import copy
+import dataclasses
 import functools
+import importlib
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -23,9 +26,12 @@ from sklearn.preprocessing import PolynomialFeatures
 
 import cleverly
 from cleverly.bases import Modifiers
-from cleverly.inference.delta import implied_correlation, mover_ci
+from cleverly.estimators import _nuisance as nuisance_module
+from cleverly.inference import influence_variance
+from cleverly.inference.delta import Transform, implied_correlation, mover_ci
+from cleverly.inference.results import transform_estimate
 from cleverly.interventions import LearnedRule, NaturalCourse, Static
-from cleverly.interventions.learned import freeze_learned_rule
+from cleverly.interventions.learned import freeze_learned_rule, without_fold_covariance
 from cleverly.sensitivity import benchmark
 from cleverly.validation import refute
 from tests.unit._learned_rule_support import COVARIATES, NAME, fit, learned_tmle
@@ -38,6 +44,9 @@ from tests.unit.test_learned_rule_fold_covariance import (
     effect_frame,
     fitted,
 )
+
+# ``cleverly.validation.refute`` names the function, so read the module by its path.
+refute_module = importlib.import_module("cleverly.validation.refute")
 
 pytestmark = pytest.mark.xdist_group("learned_rule_fold_covariance_readers")
 
@@ -251,6 +260,44 @@ def test_a_clustered_interval_contains_the_curve_s() -> None:
     assert value.ci[0] < bare.ci[0] < bare.ci[1] < value.ci[1]
 
 
+def test_a_clustered_weighted_stacked_fit_keeps_its_centring_mass() -> None:
+    """The curve's part is recomputed on the clusters' weight, as without the term."""
+    rng = np.random.default_rng(5)
+    frame = effect_frame(480, 5)
+    frame["c"] = np.r_[np.repeat(np.arange(100), 2), 100 + np.repeat(np.arange(4), 70)]
+    frame["weight"] = np.where(frame["c"] < 100, 0.3, 3.0) * rng.uniform(0.8, 1.2, 480)
+    columns = {"outcome": "Y", "treatment": "A", "covariates": COVARIATES, "id": "c"}
+    ours, today = (
+        learned_tmle(
+            cv_evaluation=False,
+            learned_rule=LearnedRule(fold_covariance=on),
+            interventions=[Static(1.0, name="all")],
+            estimands=("ey_learned_rule", "ey_known_regime", "ate_learned_rule"),
+        )
+        .fit(frame, weights="weight", weights_estimated=False, **columns)
+        .single()
+        for on in (True, False)
+    )
+    for name in (NAME, DIRECT):
+        value, bare = ours[name], today[name]
+        assert value.folds.influence_variance == pytest.approx(bare.variance, rel=1e-12)
+        assert value.variance == value.folds.variance
+        np.testing.assert_array_equal(value.centring, bare.centring)
+    built = ours.contrast(lambda p: p[0] - p[1], [NAME, KNOWN])
+    assert built.folds.influence_variance == pytest.approx(today[DIRECT].variance, rel=1e-6)
+    # Control: the variance on one mass per row is another number.
+    plain = influence_variance(ours[NAME].influence_curve, frame["c"].to_numpy())
+    assert plain != pytest.approx(today[NAME].variance, rel=1e-2)
+
+
+def test_a_transform_scales_the_term_by_its_slope_squared() -> None:
+    value = fitted("fold_evaluated")[NAME]
+    mapped = transform_estimate(
+        value, Transform("three times", lambda x: 3.0 * x, lambda x: x / 3.0)
+    )
+    assert mapped.folds.covariance == pytest.approx(9.0 * value.folds.covariance)
+
+
 # ------------------------------------------------------------------------ the refits
 
 
@@ -280,8 +327,10 @@ def _report(result: Any, test: str, estimand: str = NAME, **options: Any) -> Any
 def test_the_subset_test_and_its_ladder_read_the_curve_s_error() -> None:
     """The refits hold the fold rules, so their scatter carries no covariance between folds."""
     ours, today = (_report(r, "subset", subset_fraction=(0.5, 0.8)) for r in _pair())
-    assert str(ours) == str(today)
-    assert list(ours.values) == list(today.values)
+    names = [item.name for item in dataclasses.fields(ours)]
+    assert ours.statistic is not None and "statistic_pvalue" in names
+    for name in names:
+        assert repr(getattr(ours, name)) == repr(getattr(today, name)), name
 
 
 def test_the_placebo_learns_its_rules_again_and_keeps_its_verdict() -> None:
@@ -297,8 +346,39 @@ def test_the_placebo_learns_its_rules_again_and_keeps_its_verdict() -> None:
 
 
 def test_the_noise_shift_is_in_units_of_the_reported_error() -> None:
-    ours, today = (_report(r, "random_common_cause") for r in _pair())
+    pair = _pair()
+    ours, today = (_report(r, "random_common_cause") for r in pair)
     assert list(ours.values) == list(today.values)
+    label, spread = ours.extras[0]
+    assert label.endswith("(SE units)")
+    raw = [
+        test.extras[0][1] * r[NAME].std_error for test, r in zip((ours, today), pair, strict=True)
+    ]
+    assert raw[0] == pytest.approx(raw[1], rel=1e-9)
+    assert spread < 0.99 * today.extras[0][1]
+
+
+def test_a_changed_outcome_or_treatment_drops_the_pairs_of_a_frozen_rule() -> None:
+    estimator = copy.copy(_pair()[0].estimator)
+    estimator.learned_rule = freeze_learned_rule(_pair()[0])
+    assert estimator.learned_rule.pair_rules is not None
+    replay = refute_module._in_place_replay(estimator)
+    assert replay.learned_rule.pair_rules is None and replay.learned_rule.pair_folds == ()
+
+
+def test_a_refit_that_reads_a_point_fits_no_pair(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    original = nuisance_module.check_pair_support
+
+    def counted(*args: Any) -> None:
+        calls.append(1)
+        original(*args)
+
+    monkeypatch.setattr(nuisance_module, "check_pair_support", counted)
+    data = fit(effect_frame(), learned_rule=LearnedRule()).data
+    assert len(calls) == 1
+    without_fold_covariance(learned_tmle()).fit(data)
+    assert len(calls) == 1
 
 
 def test_the_benchmark_runs_on_a_fit_with_the_term() -> None:
@@ -367,7 +447,18 @@ def test_the_note_reads_each_stratum_and_the_observed_treatment() -> None:
         .fit(frame, outcome="Y", treatment="A", covariates=(*COVARIATES, "S"))
         .single()
     )
-    assert "copied_comparator" in _codes(natural)
+    # The natural course averages the observed outcomes, so equal treatments leave a difference.
+    assert natural["ate_learned_rule[learned rule vs natural course]"].psi != 0.0
+    assert "copied_comparator" not in _codes(natural)
+
+
+def test_the_summary_names_both_parts_of_the_standard_error() -> None:
+    ours, today = _pair()
+    text = ours.summary().note("fold_covariance").text
+    assert text.endswith(
+        f"it would be {ours[NAME].curve_std_error:.3g} and {ours[DIRECT].curve_std_error:.3g}."
+    )
+    assert "fold_covariance" not in _codes(today)
 
 
 # ------------------------------------------------------------------------ the plots
