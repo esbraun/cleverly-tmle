@@ -347,7 +347,7 @@ def _moment_key_table(record: StudyRecord) -> list[str]:
                     f"`{row.family}/{row.design}/{row.kind}`",
                     "key",
                     f"every `{row.kind}` cell of the `{row.package_family}` fits on `{row.design}`",
-                    "every cell from the floor up passes",
+                    "every cell from the floor up passes, or is a control its law cannot power",
                     f"floor {int(row.floor)} ({row.route}{shipped}); "
                     + (f"{reds} red cells" if reds else "no red cell")
                     + (f", {open_cells} cells not decided" if open_cells else ""),
