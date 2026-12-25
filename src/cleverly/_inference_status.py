@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Literal, cast
 
+from . import _longitudinal_floors
 from ._adaptive_evidence import ADAPTIVE_MEASURED_COUNTS
 from ._refusal import NO_ALTERNATIVE, RefusalReason
 
@@ -44,12 +45,13 @@ __all__ = [
     "CONSTANT_NODE_STATUS",
     "COUNTED_RULE_ROWS",
     "CROSS_FITTED_LTMLE_DESIGN",
+    "DECIDING_ROWS_NOTE",
     "DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS",
     "DEFAULT_POINT_INTERVAL_CLUSTERS",
     "ESTIMAND_FLOOR_STATUSES",
     "FEW_CLUSTER_ESTIMAND_STATUS",
     "FEW_CLUSTER_THRESHOLD",
-    "FEW_DECIDING_CLUSTERS_STATUS",
+    "FEW_DECIDING_UNITS_STATUS",
     "FLOOR_FAMILY_NAMES",
     "HELD_OUT_SCALE",
     "IN_SAMPLE_LTMLE_DESIGN",
@@ -80,6 +82,7 @@ __all__ = [
     "REPLICATE_REFIT_FLOOR_STATUS",
     "REPLICATE_REFIT_STATUS",
     "SPARSE_ARM_STATUS",
+    "SPARSE_ROWS_REASON",
     "STACKED_MEASURED_G_BOUNDS",
     "STACK_FAILURE_STATUS",
     "STATUS_RECORDS",
@@ -121,7 +124,7 @@ InferenceStatus = Literal[
     "truncated_cumulative_plugin",
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
-    "few_deciding_clusters_plugin",
+    "few_deciding_units_plugin",
     "few_cluster_plugin",
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
@@ -426,6 +429,14 @@ IN_SAMPLE_LTMLE_DESIGN: Final[PanelDesign] = PanelDesign(1, 2, "none", "end")
 #: censoring, an end-of-study outcome.
 CROSS_FITTED_LTMLE_DESIGN: Final[PanelDesign] = PanelDesign(2, 2, "censored", "end")
 
+
+def _longitudinal_kinds(design: _longitudinal_floors.Design) -> tuple[str, ...]:
+    """The kinds of a floor row on ``design``, in column order."""
+    if design in _longitudinal_floors.SHIFT_BOUNDS:
+        return _longitudinal_floors.POLICY_KINDS
+    return _longitudinal_floors.CATEGORICAL_KINDS
+
+
 #: The estimate kinds of a point-treatment fit (X54 (l) plan 1.2 item 2). A kind is one floor,
 #: and it covers only estimates that a study measures together.
 POINT_ESTIMAND_KINDS: Final[frozenset[str]] = frozenset(
@@ -496,6 +507,8 @@ KIND_RANGES: Final[Mapping[str, object]] = MappingProxyType(
         "tilt_ratio": (0.5, 2.0),
         "shift_route": "classifier",
         "policy_route": "classifier",
+        # The largest probability the study's one density assigns at a node, expit(1.2).
+        "stochastic_probability": 0.7685247834990175,
         "point_msm_terms": 4,
         "projection_terms": 2,
         "end_msm_terms": 5,
@@ -507,6 +520,7 @@ KIND_RANGES: Final[Mapping[str, object]] = MappingProxyType(
 #: each ``LTMLE`` policy kind on :math:`\max_k |\delta_k| / \mathrm{sd}(A_k)`, by family.
 #: The point entries are ``few-cluster-point-estimands``' (X54 (l)): the smallest, over the
 #: family's ladder, of the 95th percentile of the realized ratio on the dose laws' pilot draws.
+#: The ``LTMLE`` entries are ``few-cluster-longitudinal-designs``', read the same way.
 MEASURED_SHIFT_BOUNDS: Final[Mapping[tuple[object, ...], float]] = MappingProxyType(
     {
         ("tmle_fold_evaluated", "shift_contrast"): 0.37883895645903076,
@@ -515,6 +529,12 @@ MEASURED_SHIFT_BOUNDS: Final[Mapping[tuple[object, ...], float]] = MappingProxyT
         ("tmle_in_sample", "shift_mean"): 0.3785880938390012,
         ("tmle_stacked", "shift_contrast"): 0.3785880938390012,
         ("tmle_stacked", "shift_mean"): 0.3785880938390012,
+        **{
+            (family, PanelDesign(*design), kind): _longitudinal_floors.SHIFT_BOUNDS[design]
+            for family, design, _ in _longitudinal_floors.FLOORS
+            if design in _longitudinal_floors.SHIFT_BOUNDS
+            for kind in _longitudinal_floors.POLICY_KINDS
+        },
     }
 )
 
@@ -527,7 +547,8 @@ MEASURED_SHIFT_BOUNDS: Final[Mapping[tuple[object, ...], float]] = MappingProxyT
 #: ``few-cluster-point-estimands``' (X54 (l)): per ladder count the smallest, over the measured
 #: regimens and laws, of a regimen's 5th percentile of the realized follow share, and the largest
 #: of those over the ladder. The learned-rule kinds of a family share one bound, read from
-#: ``learned_rule_mean``.
+#: ``learned_rule_mean``. The ``LTMLE`` entries are ``few-cluster-longitudinal-designs``', read the
+#: same way.
 MEASURED_FOLLOW_SHARES: Final[Mapping[tuple[object, ...], float]] = MappingProxyType(
     {
         ("tmle_fold_evaluated", "learned_rule_contrast_natural"): 0.3767948717948718,
@@ -545,6 +566,15 @@ MEASURED_FOLLOW_SHARES: Final[Mapping[tuple[object, ...], float]] = MappingProxy
         ("tmle_stacked", "learned_rule_mean"): 0.3767948717948718,
         ("tmle_stacked", "regime_contrast"): 0.27692307692307694,
         ("tmle_stacked", "regime_mean"): 0.27692307692307694,
+        **{
+            (family, PanelDesign(*design), f"{regimen}_{effect}"): bound
+            for family, design, _ in _longitudinal_floors.FLOORS
+            if design in _longitudinal_floors.FOLLOW_BOUNDS
+            for regimen, bound in zip(
+                ("rule", "stochastic"), _longitudinal_floors.FOLLOW_BOUNDS[design], strict=True
+            )
+            for effect in ("contrast", "mean")
+        },
     }
 )
 
@@ -682,15 +712,17 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
 )
 
 #: The interval floor of each measured ``LTMLE`` estimate kind, by ``(family, design, kind)``.
-#: The ``arm_mean_always_never`` entries are ``few-cluster-arm-means-cross-fitted-ltmle``'s and
-#: ``few-cluster-arm-means``'s (X54 part (k)); the ``contrast_always_never`` entries are the
-#: family floors their contrast studies measured on those designs.
+#: Each entry is the floor ``few-cluster-longitudinal-designs`` measured for the key (X54 (l), its
+#: ``point-floors.csv``; :mod:`cleverly._longitudinal_floors` holds the rows). Four keys were
+#: measured before it, by ``few-cluster-floor-tmle``, ``few-cluster-floor-cross-fitted-ltmle``
+#: and the two arm-mean studies, and keep the larger of the two floors. No entry lies below its
+#: family's floor (:data:`CLUSTER_INTERVAL_FLOORS`).
 LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] = MappingProxyType(
     {
-        ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "contrast_always_never"): 6,
-        ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never"): 12,
-        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "contrast_always_never"): 5,
-        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "arm_mean_always_never"): 5,
+        (family, PanelDesign(*design), kind): floor
+        for family, design, floors in _longitudinal_floors.FLOORS
+        for kind, floor in zip(_longitudinal_kinds(design), floors, strict=True)
+        if floor is not None
     }
 )
 
@@ -970,10 +1002,10 @@ T_REFERENCE_NOTE: Final[str] = (
     "fewer when the mass is concentrated in some clusters or the treated rows in few of them "
     "(Nugent et al. (2024), Section 2.2's J - 2, carried to the effective count). Where the "
     "influence curve is correlated within clusters and a few clusters carry its variance, the "
-    "degrees of freedom are smaller still, at least 1, and the interval is wider. An estimate of "
-    "a clustered structural nested mean model can rest on a few of the fit's clusters: when "
-    f"fewer than {FEW_CLUSTER_THRESHOLD} clusters decide it, its degrees of freedom are at most "
-    "that number less one. An estimate "
+    "degrees of freedom are smaller still, at least 1, and the interval is wider. A coefficient "
+    "of a projection, a marginal structural model or a structural nested mean model can rest on "
+    f"a few of the fit's clusters: when fewer than {FEW_CLUSTER_THRESHOLD} clusters decide it, "
+    "its degrees of freedom are at most that number less one. An estimate "
     "averaged over V cross-fitting folds takes J - V at every cluster count, or less below "
     f"{FEW_CLUSTER_THRESHOLD} effective clusters. "
     "The fit has {clusters} clusters with positive weight "
@@ -991,6 +1023,14 @@ T_REFERENCE_NOTE: Final[str] = (
 #: The clause :data:`T_REFERENCE_NOTE` adds on a fit with strata.
 T_REFERENCE_STRATUM: Final[str] = ", and the fewest in one reported stratum is {fewest}"
 
+#: What a result summary says when a few rows decide a coefficient of a fit with no clusters.
+DECIDING_ROWS_NOTE: Final[str] = (
+    "A coefficient of a projection or a marginal structural model can rest on a few of the fit's "
+    f"rows. When fewer than {FEW_CLUSTER_THRESHOLD} rows decide it, its interval and p-value use a "
+    "Student t reference whose degrees of freedom are at most that number less one. The df "
+    "column gives each estimate's degrees of freedom."
+)
+
 #: Where ``q_bounds=None`` takes the scale of a continuous outcome from. Both outcome-scale
 #: refusals of :class:`~cleverly.TMLE` say it, so the two name one fact in one wording.
 HELD_OUT_SCALE: Final[str] = "from every observed outcome, held-out rows included"
@@ -1007,10 +1047,9 @@ NO_SIMULTANEOUS_BANDS: Final[str] = (
 #: carries a Student t reference.
 NO_T_REFERENCE_BANDS: Final[str] = (
     "No simultaneous bands: an estimate of this fit uses a t reference, because it is based on "
-    f"fewer than {FEW_CLUSTER_THRESHOLD} effective clusters, because fewer than that decide it, "
-    "or because it is "
-    "averaged over cross-fitting folds, and no source gives a band calibrated to a t "
-    "reference, so the fit reports one-at-a-time intervals only."
+    f"fewer than {FEW_CLUSTER_THRESHOLD} effective clusters, because fewer clusters or rows than "
+    "that decide it, or because it is averaged over cross-fitting folds, and no source gives a "
+    "band calibrated to a t reference, so the fit reports one-at-a-time intervals only."
 )
 
 #: The line a result summary prints when a replicate-weight fit has no simultaneous band: its
@@ -1503,44 +1542,58 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             reopened_by="F28",
             alternative=NO_ALTERNATIVE,
         ),
-        "few_deciding_clusters_plugin": StatusRecord(
+        "few_deciding_units_plugin": StatusRecord(
             plain_reason=(
-                f"Fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters decide this estimate, "
-                "although the fit holds more. One or two clusters carry most of what "
-                "identifies it, so its variance cannot be estimated and no interval is reported. "
-                "The thin-cell check of the fit names the rows. Dropping the blip feature, or "
-                "merging treatment levels, can give an estimate that more clusters decide."
+                f"Fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters (rows, on data without "
+                "clusters) decide this estimate, although the fit holds more, or one of them "
+                "alone sets a coefficient that it reads, or no row of one treatment group holds a "
+                "feature that it reads, or every outcome of such a group is the same, as with no "
+                "event. The variance of the estimate cannot be "
+                "read from so few, so no interval is reported. "
+                "Dropping the feature that rests on them, or merging its levels with others, can "
+                "give an estimate that more of the data decide."
             ),
             reason=(
-                "An estimate of a clustered structural nested mean model reports no confidence "
+                "A coefficient of a projection, a marginal structural model or a structural "
+                "nested mean model, or a function of such coefficients, reports no confidence "
                 "interval, no p-value and no standard error when fewer than "
-                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters decide it. The number of clusters that "
-                "decide an estimate is the Bell-McCaffrey degrees of freedom of its variance "
-                "plus one, read from each cluster's share of the working variance "
-                "(cleverly.inference.cluster.deciding_clusters_df). A blip coefficient can rest "
-                "on the rows of a few clusters in a fit that holds many, and the clusters that "
-                "do not inform it add nothing to its variance estimate. The point estimate "
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} units decide it. The unit is the cluster, and "
+                "the row on data without clusters. The number of units that decide an estimate "
+                "is the Bell-McCaffrey degrees of freedom of its variance plus one, read from "
+                "each unit's share of the working variance "
+                "(cleverly.inference.cluster.deciding_clusters_df). A coefficient can rest "
+                "on the rows of a few units in a fit that holds many, and the units that "
+                "do not inform it add nothing to its variance estimate. The interval is withheld "
+                "too when more than 1% of the working variance lies where one unit alone sets a "
+                "coefficient, such as a level with one row: the residual there is 0 whatever the "
+                "outcome is, so its variance cannot be read. It is withheld too when the estimate "
+                "reads a cell of the modifiers in which no row received one of the arms, because "
+                "no outcome shows how far the fitted mean there is from the truth. A coefficient "
+                "of a longitudinal working model that only cells of one outcome value set, such as "
+                "cells with no event, is withheld for the same reason: the residuals there are 0. "
+                "The point "
+                "estimate "
                 "stands, and so do the intervals of the fit's other estimates. The plug-in "
                 "standard error of the reported curve remains as a diagnostic under "
-                "plugin_std_error and plugin_interval. "
+                "plugin_std_error and plugin_interval. On a structural nested mean model "
                 "structural_diagnostics.limiting_cell names the thinnest cell of each node and "
                 "the estimates that rest on it. F28 in docs/roadmap.md holds estimates that "
-                f"fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters decide."
+                f"fewer than {MINIMUM_T_REFERENCE_CLUSTERS} units decide."
             ),
             assessment_note=(
                 "the reported curve is a diagnostic: no confidence interval or p-value is "
                 f"available for an estimate that fewer than {MINIMUM_T_REFERENCE_CLUSTERS} "
-                "clusters decide, and F28 in the roadmap is the condition that reopens it"
+                "clusters or rows decide, and F28 in the roadmap is the condition that reopens it"
             ),
             bootstrap_note=(
                 "a diagnostic; no result validates the bootstrap of an estimate that fewer than "
-                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters decide"
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters or rows decide"
             ),
-            diagnostic_noun="few-deciding-clusters plug-in diagnostic",
+            diagnostic_noun="few-deciding-units plug-in diagnostic",
             reopened_by="F28",
             alternative=(
-                "Drop the blip feature that rests on those clusters, or merge treatment levels, "
-                "so that more clusters decide the estimate."
+                "Drop the feature that rests on those clusters or rows, or merge its levels or "
+                "the treatment levels, so that more of them decide the estimate."
             ),
         ),
         "few_cluster_plugin": StatusRecord(
@@ -1626,8 +1679,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "derived after the fit. A registered study may have measured such an estimate "
                 "at one cluster count, which sets no floor. The estimate records its reason, "
                 "one of UNMEASURED_REASONS, in estimand_floor_reasons. X54 in docs/roadmap.md "
-                "holds the few-cluster-point-estimands, few-cluster-longitudinal-designs and "
-                "few-cluster-longitudinal-msm cells that would measure a floor."
+                "holds the cells that would measure a floor, few-cluster-longitudinal-msm among "
+                "them."
             ),
             assessment_note=(
                 "the reported interval is experimental: no registered study sets an interval "
@@ -1662,13 +1715,14 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             reason=(
                 "A clustered fit of a measured fit family that reads at least its family's "
                 "interval floor in positive-mass clusters shows, under the experimental label, "
-                "the interval of every measured estimate other than its family's contrast that "
-                "reads fewer clusters than the estimate's own floor, on the Student t reference "
+                "the interval of every measured estimate that reads fewer clusters than the "
+                "estimate's own floor, on the Student t reference "
                 "of its effective clusters, at most J - 2 degrees of freedom. The floor is "
                 "the estimate kind's entry in "
                 "POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS: the smallest count from "
-                "which every count its registered study measured passes (few-cluster-arm-means "
-                "and few-cluster-arm-means-cross-fitted-ltmle for the arm means). A fit outside "
+                "which every count its registered study measured passes "
+                "(few-cluster-point-estimands, few-cluster-longitudinal-designs and the two "
+                "few-cluster-arm-means studies). A fit outside "
                 f"every floor family takes the default floor of its kind ({floor_table()}). X54 "
                 "in docs/roadmap.md records the floors."
             ),
@@ -2186,6 +2240,15 @@ ARM_COUNT_UNAVAILABLE_REASON: Final[str] = (
     "docs/roadmap.md holds the measurements by count."
 )
 
+#: What the experimental label of :data:`SPARSE_ARM_STATUS` says when few rows decide a
+#: coefficient of a projection or a working model, whatever its arms hold. A reader of
+#: ``support.reason`` recognizes the case by this text.
+SPARSE_ROWS_REASON: Final[str] = (
+    "Few rows decide this estimate. Its interval carries the leverage correction of those rows "
+    "and reads a t distribution on their number, and no registered study supports it there. F44 "
+    "in docs/roadmap.md holds the open question."
+)
+
 #: What the count of a :data:`SPARSE_ARM_STATUS` estimate counts when it is the value of one
 #: treatment rule: the rows that follow the rule, in whichever arm. A reader of
 #: ``support.reason`` recognizes the case by this text.
@@ -2283,7 +2346,7 @@ UNMEASURED_ESTIMAND_STATUS: Final[InferenceStatus] = "unmeasured_estimand_plugin
 #: fit that fewer than :data:`MINIMUM_T_REFERENCE_CLUSTERS` clusters decide
 #: (:func:`~cleverly.inference.cluster.deciding_clusters_df`), whatever the fit's own count is. A
 #: parameter status: the other estimates of the fit keep their intervals.
-FEW_DECIDING_CLUSTERS_STATUS: Final[InferenceStatus] = "few_deciding_clusters_plugin"
+FEW_DECIDING_UNITS_STATUS: Final[InferenceStatus] = "few_deciding_units_plugin"
 
 #: The parameter statuses of an estimate below its own floor rather than its fit's: a measured
 #: estimate below its kind's entry, or one no study gives a floor below 40 clusters. A reader that
@@ -2304,7 +2367,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         TRUNCATED_CUMULATIVE_STATUS,
         FEW_CLUSTER_ESTIMAND_STATUS,
         UNMEASURED_ESTIMAND_STATUS,
-        FEW_DECIDING_CLUSTERS_STATUS,
+        FEW_DECIDING_UNITS_STATUS,
         "stack_failure_plugin",
         "jackknife_refit_plugin",
         "replicate_refit_plugin",

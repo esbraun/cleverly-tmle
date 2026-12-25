@@ -10,6 +10,13 @@ t quantile and a skew term of order 1/n, so the result stands. The [recorded-bef
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [few-row
+correction](../inference.md#leverage-of-a-projection-coefficient) of the working-model
+coefficients (X319). A paired probe of the committed draws at both versions (236 intervals) moves
+the median standard error of a cell by at most 0.1 percent, moves no point estimate and changes
+the coverage of no interval. Rescaling the committed standard error ratios by that shift leaves
+every verdict as it is, so the result stands.
+
 This study validates `LTMLE` with binary treatment nodes at three, four and five decisions. It also
 validates the duration working model of the marginal structural model (MSM) at five decisions. The laws come
 from `tests/discrete_law_longitudinal_horizon.py`, which gives the exact truth of every estimand. The

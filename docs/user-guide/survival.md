@@ -385,7 +385,8 @@ on the log-odds scale, and `coefficients(scale="ratio")` then reports odds ratio
 events each cause gets its own coefficients, as the subsection "A working model over the hazard
 curve" of
 [hazard-based survival targeting](../technical-reference/longitudinal-tmle.md#hazard-based-survival-targeting)
-explains.
+explains. A coefficient that few people decide gets a wider interval or none, as for
+[an effect curve](conditional-effects.md#a-modifier-value-that-few-rows-have).
 
 The hazard model refuses a trend line under the default `targeting="iterative"`, beside a plan
 that changes each person's dose, and on a design with a covariate measured after baseline.

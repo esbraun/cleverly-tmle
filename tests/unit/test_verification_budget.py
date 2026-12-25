@@ -15,6 +15,8 @@ import pytest
 
 from tests.studies import few_cluster_arm_means as arm_means
 from tests.studies import few_cluster_arm_means_properties as arm_means_properties
+from tests.studies import projection_thin_cells as thin_study
+from tests.studies import projection_thin_cells_properties as thin_properties
 from tests.studies.evidence import registry, verification
 from tests.studies.evidence.manifest import read_rows
 
@@ -180,6 +182,36 @@ def test_the_longitudinal_width_stride_reaches_every_family() -> None:
     )
     kept = verification.select(published, {}, verification.VERIFICATION_BUDGETS[study.slug])
     assert {family for family, _ in kept} == set(published["property"])
+
+
+def test_the_thin_projection_stride_reaches_every_family_layout_kind_and_gate() -> None:
+    """Of the committed cells, all read green, the stride alone reaches each axis."""
+    published = pd.read_csv(thin_study.STUDY.artifact("properties.csv")).assign(
+        passed=True, property_passed=True
+    )
+    groups = thin_properties.PROPERTY_GROUPS
+
+    def axes(cells: Iterable[str]) -> set[tuple[str, object]]:
+        out: set[tuple[str, object]] = set()
+        for name in cells:
+            cell, target, reading = thin_study.split_name(name)
+            role = thin_study.role_of(cell, target, reading)
+            gate = "joint" if target == thin_study.JOINT else "coefficient"
+            out |= {
+                ("family", cell.law.family),
+                ("clustered", cell.law.clusters is not None),
+                ("kind", cell.kind),
+                ("role", (gate, role)),
+            }
+        return out
+
+    budget = verification.VERIFICATION_BUDGETS[thin_study.STUDY.slug]
+    kept = verification.select(published, groups, budget)
+    assert len(kept) == 56
+    assert axes(cell for _, cell in kept) == axes(published["cell"])
+    # Mutation: the next stride misses an axis.
+    five = verification.select(published, groups, dataclasses.replace(budget, stride=5))
+    assert axes(cell for _, cell in five) < axes(published["cell"])
 
 
 def _rows() -> pa.Table:

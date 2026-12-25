@@ -495,6 +495,11 @@ class TestEveryEstimateCarriesItsReference:
         )
         assert all(estimate.supplies_inference for estimate in result.estimates.values())
         assert result.estimates
+        if kind == "LTMLE working model":
+            # Fewer clusters decide a coefficient, whose own df is smaller than the design's.
+            assert {e.design_df for e in result.estimates.values()} == {clusters - 2}
+            assert all(1.0 < df < clusters - 2 for df in reference_dfs(result).values())
+            return
         assert set(reference_dfs(result).values()) == {clusters - 2}, reference_dfs(result)
         report = getattr(result, "cv_targeting", None)
         if report is not None:

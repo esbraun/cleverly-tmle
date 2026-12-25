@@ -1,5 +1,14 @@
 # Longitudinal modified treatment policies
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the working-model coefficients (X319). A paired probe of the committed draws at both versions
+(200 intervals) moves the median standard error of a cell by at most 0.2 percent, moves no point
+estimate and changes the coverage of no interval. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is, so the result stands. Some of these fits now carry the
+`sparse_arm_plugin` label. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates longitudinal TMLE under modified treatment policies at its nodes. The main
 law has two nodes, a dose at each node, a covariate between them, and a binary outcome. The
 [modified treatment policies at a node](../longitudinal-tmle.md#modified-treatment-policies-at-a-node)

@@ -228,8 +228,10 @@ An estimate that reads a regimen few rows follow through every time takes the `s
 label and keeps its interval. The count is the Kish count of the followers' weights $w/\prod g$
 at the final node, the smallest over the regimens the estimate reads and the draws, against
 `ARM_SUPPORT_FLOOR` (20) with or without cross-fitting. The leverage factor of the point-treatment
-fit is not applied, because it is not derived for a sequential recursion ([arm
-leverage correction](inference.md#arm-leverage-correction)).
+fit is not applied to a regimen mean, because it is not derived for a sequential recursion ([arm
+leverage correction](inference.md#arm-leverage-correction)). A coefficient of a working model (`msm=`)
+does carry a [leverage correction](inference.md#leverage-of-a-projection-coefficient), derived for
+the solved scores of each node, and a reference for the rows or clusters that decide it.
 
 You choose and validate the nuisance learners for your data. A support label does not certify
 them. The [learner checks](nuisance-learners.md#checks-of-one-fits-learners) help locate errors
@@ -2513,7 +2515,7 @@ lists every case.
 | the interval | `bootstrap_interval="percentile"` (default) takes `np.quantile` of the finite values for each estimate. `"bca"` reads bias-corrected and accelerated limits as order statistics, with the acceleration from each estimate's own influence curve. With `id=` the bootstrap resamples clusters, so the acceleration reads the cluster sums of the curve. A derived estimate reads its own curve on the scale of its draws, with a ratio's log and a decreasing `transform=` undone. A draw equal to the estimate counts for half in $z_0$. `"bca"` without `n_bootstrap` raises `ValueError` |
 | the band | with `simultaneous=True` and two or more estimates that supply inference, `result.bootstrap_band` holds the studentized sup-t band. Its critical value is the $\lceil (1-\alpha)(B+1) \rceil$-th order statistic of $\max_j \lvert\psi^*_{bj}-\hat\psi_j\rvert / SE^*_{bj}$. The multiplier band in `result.simultaneous` does not change. A `CausalStudy` result recomputes the band over the rows it reports, as [reporting a subset of a family](inference.md#reporting-a-subset-of-a-family) states, so a `RegimeContrast` fit's band holds its contrasts and none of the levels the engine built |
 | a failed replicate | the fit warns and drops it without replacement, or raises if all fail. `n_failed_refits` counts these failures. A derived summary also counts missing inputs and undefined transformations in `n_failed` ([inference status](inference.md#inference-status)). A resample that leaves a regimen with no followers fails |
-| status | a replicate carries no status. The fit's status names the bootstrap columns. Below the estimate's interval floor (for the always-versus-never contrast on its measured design, 6 clusters for an in-sample `LTMLE` and 5 for a cross-fitted one; 20 for every other estimate and every other fit) the bootstrap is a diagnostic whatever the status, and so it is under a status that withholds the interval: the summary's bootstrap table reads `bootstrap SD (diagnostic)` and `percentile range (diagnostic)`, or `BCa range (diagnostic)`, with a `bootstrap_diagnostic` note. An estimate with a Student $t$ reference, from its floor to 39 clusters, prints `bootstrap SE` and a percentile CI |
+| status | a replicate carries no status. The fit's status names the bootstrap columns. Below the estimate's interval floor ([floors of `LTMLE` estimates](inference.md#floors-of-ltmle-estimates); 40 for an `LTMLE` estimate no study measured, and 20 for a fit outside the floor families) the bootstrap is a diagnostic whatever the status, and so it is under a status that withholds the interval: the summary's bootstrap table reads `bootstrap SD (diagnostic)` and `percentile range (diagnostic)`, or `BCa range (diagnostic)`, with a `bootstrap_diagnostic` note. An estimate with a Student $t$ reference, from its floor to 39 clusters, prints `bootstrap SE` and a percentile CI |
 | replay | `truncation_curve()` does not rerun the bootstrap. Its check at the fitted bound compares the estimates without their bootstrap summaries |
 | random draws | `run_bootstrap` spawns the stream from `random_state`. The stream draws nothing the fit uses, so every analytic field of the fit is unchanged. `tests/unit/test_ltmle_bootstrap.py` pins a committed `canonical-ltmle` row at `n_bootstrap=0` and at `n_bootstrap=2` |
 | parallel layers | the replicates run in parallel over `n_jobs`, and each replicate fit runs with one worker |
@@ -3373,7 +3375,7 @@ unit, in sample and under cross-fitting. The table gives each part of a clustere
 | inner Super Learner folds | grouped on the same labels, at every mechanism and node regression |
 | targeting | the pooled fluctuation over every follower of each node, as on an unclustered fit |
 | curve and variance | the row curve summed within each cluster. The variance is $J\,\widehat{\mathrm{var}}(S_c)/n^2$, with $S_c = \sum_{i \in c} D_i$ and $J$ clusters, when the clusters hold equal masses, and the [general form](inference.md#unequal-cluster-sizes) otherwise |
-| status, reference and bands | the rules of [clusters](inference.md#clusters) for a longitudinal fit. Below 40 effective clusters $K$, the Kish count of the subjects' squared-weight masses, the reference is Student $t$ with $\max(K_{df}-2,1)$ degrees of freedom, $J - 2$ at equal masses. The label also reads the dominance factor $I$. Each estimate's count also reads the follow indicator, at every node through its horizon, of each regimen it reads: when the indicators' shares vary by cluster, $K$ is the smallest arm count over them, as for the treatment arms of a point fit. A plan with a stochastic policy node or a modified treatment policy has no follow indicator and reads the weights alone. Below its floor the fit takes `"few_cluster_plugin"`: 6 clusters in sample and 5 cross-fitted for the always-against-never contrast, the counts from which the registered floor studies pass. The lower floor holds only on the design each study measured: one binary node without censoring in sample, two binary nodes with censoring cross-fitted. The always and never means read their own floors there, 12 in sample and 5 cross-fitted, and take `"few_cluster_estimand_plugin"` below them. Every other estimate, and every estimate on any other design, reads 40 and takes `"unmeasured_estimand_plugin"` below it. Simultaneous bands need 40 or more |
+| status, reference and bands | the rules of [clusters](inference.md#clusters) for a longitudinal fit. Below 40 effective clusters $K$, the Kish count of the subjects' squared-weight masses, the reference is Student $t$ with $\max(K_{df}-2,1)$ degrees of freedom, $J - 2$ at equal masses. The label also reads the dominance factor $I$. Each estimate's count also reads the follow indicator, at every node through its horizon, of each regimen it reads: when the indicators' shares vary by cluster, $K$ is the smallest arm count over them, as for the treatment arms of a point fit. A plan with a stochastic policy node or a modified treatment policy has no follow indicator and reads the weights alone. Below its floor the fit takes `"few_cluster_plugin"`: 6 clusters in sample and 5 cross-fitted for the always-against-never contrast, the counts from which the registered floor studies pass. Every other estimate reads its own floor by panel design and kind, and takes `"few_cluster_estimand_plugin"` below it ([floors of `LTMLE` estimates](inference.md#floors-of-ltmle-estimates)). An estimate no study measured, such as a working-model coefficient or any estimate on a panel of four nodes, reads 40 and takes `"unmeasured_estimand_plugin"` below it. Simultaneous bands need 40 or more |
 | jackknife | `cluster_variance="jackknife"` replaces the cluster influence-curve variance, as [cluster jackknife](inference.md#cluster-jackknife) states. A study declares it as `Inference(cluster_variance="jackknife")` |
 | bootstrap | no support row lists `bootstrap` for a clustered cross-fitted fit, so the percentile interval is shown with the label `experimental`. Each replicate redraws a grouped split over its resampled clusters, so two copies of one cluster can land in different folds |
 
@@ -3410,7 +3412,7 @@ tilt.
 
 Two side effects follow from the cross-fitted default. A fit with fewer than 10 clusters warns that
 it reduces `n_folds` to the cluster count. 3 clusters take `"few_cluster_plugin"`, and fewer
-than 3 take `"no_cluster_variance_plugin"`, which withholds the interval. On a two-binary-node censored panel the always and never means take `"few_cluster_estimand_plugin"` below 9, and every other estimate except the always-against-never contrast takes `"unmeasured_estimand_plugin"` below 40: each such $t$ interval is shown under the `experimental` label. At few clusters a training fold can lack a first-node
+than 3 take `"no_cluster_variance_plugin"`, which withholds the interval. An estimate below its own floor takes `"few_cluster_estimand_plugin"`, and one without a floor takes `"unmeasured_estimand_plugin"` below 40: each such $t$ interval is shown under the `experimental` label. At few clusters a training fold can lack a first-node
 level. The fit then raises `LongitudinalError` after the draw, and the message names the
 in-sample fit. A training fold whose followers all hold one outcome value reads that value, as
 [a node with no event](#a-node-with-no-event) states.
@@ -3426,7 +3428,7 @@ mutation control that fails it.
 | the curve is cluster-summed | the variance of every reported and derived estimate equals the cluster-sum variance of its curve to `rel=1e-12`. At 60 clusters of 10 to 70 rows it exceeds the row variance by a factor above 3 |
 | the size term is carried | the variance reads $A_c - N_c\hat\psi$, which differs from $A_c$ by more than 10% at unequal sizes |
 | every target kind | end of study (static, dynamic, categorical), survival, competing risks with `incidence_total()`, weights with a zero-mass cluster, ratios, RMST and RMTL, at 40 and 21 clusters |
-| the floor | the cross-fitted floor of 5 keeps $t_3$ and 4 clusters take `"few_cluster_plugin"`; the in-sample floor is 6. The arm means keep their arm-mean floors, 5 cross-fitted and 12 in sample, and every other estimate keeps 20. A fit that reads the point-treatment floor of 10 fails it |
+| the floor | the cross-fitted floor of 5 keeps $t_3$ and 4 clusters take `"few_cluster_plugin"`; the in-sample floor is 6. Every other estimate keeps the floor of its design and kind. A fit that reads the point-treatment floor of 10 fails it |
 
 Two registered studies measure the fit, and both publish under `reporting`. The
 [clustered cross-fitted study](method-evidence/clustered-cross-fitted-longitudinal-tmle.md) pairs
@@ -3444,7 +3446,7 @@ $t$ reference at 20 and 30 clusters, and all 8 scored cells pass.
 | no informative-size cell | the size enters no longitudinal study law. `clustered-unequal-cvtmle` measures the row-weighted target for point treatment |
 | no bootstrap licence | the `cluster_cross_fit` kind has no study cell |
 | the `lmtp` pair at equal sizes only | `ife` aggregates cluster means, which equal cluster sums at equal sizes only |
-| 5 to 19 clusters | [`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md) measures every count from 4 for always against never, which passes at each count from 5, so its floor is 5. [`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) measures the two static regimen means from 4, and their floor is 5. Every other estimate keeps 20 under `"few_cluster_estimand_plugin"`, and [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) part (l) holds those cells |
+| 5 to 19 clusters | [`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md) measures every count from 4 for always against never, which passes at each count from 5, so its floor is 5. [`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) measures the two static regimen means from 4, and their floor is 5. [`few-cluster-longitudinal-designs`](method-evidence/few-cluster-longitudinal-designs.md) measures every other estimate but a working-model coefficient on 30 panel designs. A coefficient reads 40, and [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) part (l) holds its cells |
 
 [Discharge to readmission](../examples/discharge-to-readmission.ipynb) fits a clustered
 two-decision program at 100 teams, and compares its interval with the fit that leaves `cluster=`
@@ -4126,16 +4128,16 @@ because its call counted the replicates.
 the hazard fit with one treatment node, with a backward pass, with path fits and with separable
 arms), `SDR`, `IPSI`, `SurvivalDRTMLE` ([its drift loop](#the-drift-correction-in-the-guard)),
 and every route that builds them. `SurvivalCTMLE` runs a guard of its own with the same budget
-([the collaborative selection in the guard](#the-collaborative-selection-in-the-guard)). The guard
-does not cover the [sequential baselines](sequential-baselines.md) or `ParametricGFormula`.
+([the collaborative selection in the guard](#the-collaborative-selection-in-the-guard)).
+`SequentialGComputation`, `SequentialIPW` and `ParametricGFormula` run a guard of their own with the
+same budget and the same `LongitudinalMemoryError`
+([the baselines' memory](sequential-baselines.md#memory)).
 `BlipProjection` and `StructuralNestedMean` run guards of their own, each with its own
 phase-by-phase family and the same `LongitudinalMemoryError`
 ([blip projection memory](blip-projections.md#memory),
 [structural nested mean memory](structural-dynamic-effects.md#memory)). `BlipProjection` reads each
 declared node's counts from the inner `LTMLE`'s preview, composes one prediction for the whole
-fit, and turns the inner fits' own guard off, so the budget is checked once. `CausalStudy.planned_fits` still counts the learner
-fits of the baselines and `ParametricGFormula` before they run
-(`tests/unit/test_planned_fits_longitudinal.py`). The guard predicts one call. A caller that runs guarded refits in
+fit, and turns the inner fits' own guard off, so the budget is checked once. The guard predicts one call. A caller that runs guarded refits in
 parallel processes owns their sum.
 
 The guard does not count the fold learners a fit keeps under `keep_learners=True`, which stay on
@@ -4219,7 +4221,9 @@ Each family has its own constants. The family is `hazard_separable` for a hazard
 separable arm, `hazard_one_node`, `hazard_backward` or `hazard_paths` for any other hazard fit (one
 treatment node; several nodes with covariates after baseline; several nodes without them), `ipsi`
 for `IPSI`, and `ltmle` or `sdr`, with `_continuous` when a node is continuous or mixed, for the
-rest. A continuous family also names the route its density step takes, as [the density
+rest. For a working model with $p$ coefficients over its causes the prediction of a draw then adds
+$8n\,(p + p(p+1)/2)$ bytes, the corrected curves and the record of the rows that decide each
+[coefficient](inference.md#leverage-of-a-projection-coefficient). A continuous family also names the route its density step takes, as [the density
 route](#the-density-route) describes. Fixed term in MiB, the others in units of $8n$ bytes per count:
 
 | count | `ltmle` | `ltmle_continuous` | `sdr` | `sdr_continuous` | `ipsi` | `hazard_one_node` | `hazard_backward` | `hazard_paths` | `hazard_separable` |
@@ -4775,26 +4779,25 @@ ones within 0.1% traced and 1.1% resident. A default-library binned fit with any
 its measured range gets the extrapolation clause; the counts were not measured jointly at
 every corner.
 
-A main-terms `GLM` as treatment learner on the binned density route takes a term of the same form
-(X166-F8, refitted in X142 part H), `GLM_FIXED` plus `GLM_ALLOWANCE` per training row, bin and
-pooled-design column: 15.55 bytes for `LTMLE` and 15.69 for `SDR`, with a fixed part of 0.19 MB
-for `LTMLE` and none for `SDR`. `GLM.fit` holds several copies of the
-pooled design it is given: the full design, the active-column copy, the weighted copies inside the
-information, and the alias relation's least squares (the bin indicators always alias one column).
+A main-terms `GLM` as treatment learner on the binned density route takes a term of its own
+(X166-F8). `GLM.fit` reads the pooled design by row blocks and holds a few copies of one block of at
+most 4,096 rows (or as many as the columns) and of its information matrix. So the term does
+not grow with the units: it is `GLM_FIXED` plus `GLM_ALLOWANCE` times the bytes of one block and
+the information, 2.44 times for `LTMLE` and 3.8 for `SDR`, with a fixed part of 1.38 MB for `LTMLE`
+and none for `SDR`.
 
-Without the term, the prediction read 0.30 to 0.86 times the peak of one-worker cells. The
-constants come from the same linear program on 123 base and check cells (`glm/allowance.jsonl` and
+Without the term, the prediction read 0.90 to 2.33 times the peak of one-worker cells: the bare
+prediction's own slack covers the block on large fits and not on small ones. The
+constants come from the same linear program on 125 base and check cells (`glm/allowance.jsonl` and
 the width cells of `glm/allowance-h.jsonl`: 2,000 to 20,000 units, two to four nodes, two or four
-regimens, one or three folds, 31 to 140 bins, 5 to 100 design columns, up to four workers). They
-include X166-F8's four sealed final cells, which were read once against the constants they were
-sealed for. Left out of the refit, one of them (`SDR`, 15,000 units, two design columns) read 1.32
-traced, under the margin, so all four entered the fit and part H's two cells became the sealed set.
+regimens, one or three folds, 31 to 140 bins, 5 to 100 design columns, up to four workers). X137
+measured every cell again after `GLM` began to fit by row blocks, and sealed two new
+configurations (`glm/allowance-x137.jsonl`) that the fit does not read.
 
-On them the prediction reads 1.35 to 1.74 times the traced peak at one worker and
-1.10 to 2.11 times the resident rise. The resident cells with two or four workers read 1.89 to
-2.11. Part H's two sealed final cells read 1.45 traced and 1.37 resident, both at 60 design
-columns.
-The largest reading sets `GLM_FACTOR` at 1.75, under the 3.5 the refusal states.
+On them the prediction reads 1.35 to 2.01 times the traced peak at one worker and
+1.10 to 1.96 times the resident rise. The resident cells with two or four workers read 1.28 to 1.54.
+The two sealed final cells read 2.38 traced and 1.62 resident.
+The largest reading sets `GLM_FACTOR` at 2.5, under the 3.5 the refusal states.
 
 A `GLM` fit outside that box gets the extrapolation clause "with a GLM density
 learner". A `GLM` that was not measured puts the fit outside the calibrated range: one with

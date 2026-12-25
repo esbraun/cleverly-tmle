@@ -74,9 +74,11 @@ import numpy as np
 from .._assessment_cache import AssessmentCache
 from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
+    FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
     InferenceStatus,
     precedent_status,
+    supplies_inference,
 )
 from .._summary import Detail, Summary, check_detail
 from .._support import (
@@ -92,13 +94,23 @@ from .._typing import BoolArray, CumulativeGBounds, FloatArray, Learner
 from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
+from ..estimators._arm_leverage import label_sparse_rows
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
+from ..inference._projection_leverage import (
+    Corrected,
+    ScorePiece,
+    Unread,
+    constant_cells,
+    correct_working_model,
+    in_block,
+    working_model_piece,
+)
 from ..inference.delta import Transform
 from ..inference.influence import (
     ParameterEstimate,
     Scale,
+    bars_default_band,
     family_of,
-    has_t_reference,
     make_estimate,
     restamp_cluster_reference,
 )
@@ -144,7 +156,7 @@ from .estimator import (
     _reference_df,
     refuse_unsupported,
 )
-from .msm import cell_terms
+from .msm import cell_outcomes, cell_terms, node_pieces
 from .regimen import _same_label
 
 if TYPE_CHECKING:
@@ -465,13 +477,16 @@ class _NodePieces:
     """What one node's fit gives the report.
 
     ``curve`` is on every row of the full panel, zero on a row not in the study at the node
-    after the pre-node part, with the observation weight multiplied in.
+    after the pre-node part, with the observation weight multiplied in.  It is the first-order
+    curve.  ``corrected`` holds the leverage-corrected curves, one record for each cause, whose
+    columns are the cause's slots, then levels, then features.
     """
 
     beta: FloatArray
     alpha: FloatArray
     curve: FloatArray
     gram: FloatArray
+    corrected: tuple[Corrected, ...] = ()
     prefix: PrefixFit | None = None
 
 
@@ -583,20 +598,23 @@ class _SlotValues:
 
     ``raw`` is the targeted first-node value, ``residual`` the summed residual terms,
     ``untargeted`` the untargeted first-node value, and ``fold_first`` each fold's
-    ``(K, n_t, J)`` untargeted first-node value (``None`` in sample).
+    ``(K, n_t, J)`` untargeted first-node value (``None`` in sample).  ``observed`` marks the rows
+    that showed each level its outcome, and ``outcomes`` holds those outcomes.
     """
 
     raw: FloatArray
     residual: FloatArray
     untargeted: FloatArray
     fold_first: FloatArray | None
+    observed: BoolArray
+    outcomes: FloatArray
 
 
 def _slot_values(node: BlipNode, fit: LongitudinalResult) -> list[_SlotValues]:
     """Each slot's stage-A pieces, read from the working-model fit of its cause."""
     sub = fit.data
     by_cause = {msm_fit.cause: msm_fit for msm_fit in fit.msm_fits}
-    cache: dict[str | None, tuple[FloatArray, FloatArray, FloatArray]] = {}
+    cache: dict[str | None, tuple[FloatArray, FloatArray, FloatArray, BoolArray, FloatArray]] = {}
     out: list[_SlotValues] = []
     for cause, horizon in node.slots:
         msm_fit = by_cause[cause]
@@ -605,8 +623,8 @@ def _slot_values(node: BlipNode, fit: LongitudinalResult) -> list[_SlotValues]:
             untargeted = fit.scaler.unscale_levels(
                 np.column_stack([cell.steps[0].initial for cell in msm_fit.fits])
             )
-            cache[cause] = (raw, residual, untargeted)
-        raw, residual, untargeted = cache[cause]
+            cache[cause] = (raw, residual, untargeted, *cell_outcomes(sub, msm_fit.fits))
+        raw, residual, untargeted, observed, outcomes = cache[cause]
         wanted = None if horizon is None else horizon - node.time + 1
         cells = msm_fit.model.cells
         columns = [
@@ -623,6 +641,8 @@ def _slot_values(node: BlipNode, fit: LongitudinalResult) -> list[_SlotValues]:
                 residual=residual[:, columns],
                 untargeted=untargeted[:, columns],
                 fold_first=None if msm_fit.fold_first is None else msm_fit.fold_first[..., columns],
+                observed=observed[:, columns],
+                outcomes=outcomes[:, columns],
             )
         )
     return out
@@ -637,6 +657,8 @@ def _read_node(
     weight: FloatArray,
     kappa: FloatArray,
     prefix: Callable[[FloatArray, FloatArray], PrefixFit] | None = None,
+    *,
+    cross_fitted: bool,
 ) -> _NodePieces:
     """The coefficients, the reference projection and the curve of one node.
 
@@ -678,11 +700,15 @@ def _read_node(
                 curve[rows] = np.linalg.solve(gram, (scaled * bracket[:, None]).T).T
                 curves.append(curve)
                 betas.append(beta)
+        curve = np.concatenate(curves, axis=1)
         return _NodePieces(
             beta=np.column_stack(betas),
             alpha=np.column_stack(alphas),
-            curve=np.concatenate(curves, axis=1),
+            curve=curve,
             gram=gram,
+            corrected=_corrected(
+                node, data, rows, fit, phi, weight, slots, betas, gram, cross_fitted=cross_fitted
+            ),
         )
     targeted = _targets(node, phi, weight, [values.raw for values in slots])
     stacked = [np.asarray(values.fold_first) for values in slots if values.fold_first is not None]
@@ -718,7 +744,7 @@ def _read_node(
             for values in slots
         ]
     )
-    betas, curves = [], []
+    betas, curves, brackets = [], [], []
     flat = [difference for slot_differences in differences for difference in slot_differences]
     for l, difference in enumerate(flat):
         beta = np.linalg.solve(gram, b[l])
@@ -726,6 +752,7 @@ def _read_node(
         post = np.zeros((n, p))
         post[rows] = phi * (weight * kappa * difference)[:, None]
         bracket = observation[:, None] * (pre + post)
+        brackets.append(observation[:, None] * pre)
         curves.append(np.linalg.solve(gram, bracket.T).T)
         betas.append(beta)
     return _NodePieces(
@@ -734,7 +761,160 @@ def _read_node(
         curve=np.concatenate(curves, axis=1),
         gram=gram,
         prefix=stage,
+        corrected=_corrected(
+            node,
+            data,
+            rows,
+            fit,
+            phi,
+            weight * kappa,
+            slots,
+            betas,
+            gram,
+            before=np.concatenate(brackets, axis=1),
+            cross_fitted=cross_fitted,
+        ),
     )
+
+
+def _corrected(
+    node: BlipNode,
+    data: LongitudinalData,
+    rows: BoolArray,
+    fit: LongitudinalResult,
+    phi: FloatArray,
+    weight: FloatArray,
+    slots: Sequence[_SlotValues],
+    betas: Sequence[FloatArray],
+    gram: FloatArray,
+    *,
+    before: FloatArray | None = None,
+    cross_fitted: bool,
+) -> tuple[Corrected, ...]:
+    r"""The leverage-corrected curves of a node's coefficients, one record for each cause.
+
+    The stage-A fit solved the stacked scores of the reference block and of the level blocks.  The
+    curve of level :math:`a` reads :math:`\varphi (D^a - D^r)`.  The score of the reference block
+    is the sum over every cell, so :math:`\varphi D^r` is that sum less every level's score.
+
+    Parameters
+    ----------
+    node : BlipNode
+        The declared node.
+    data : LongitudinalData
+        The full panel.
+    rows : BoolArray
+        ``(n,)`` the rows in the study at the node.
+    fit : LongitudinalResult
+        The node's stage-A fit.
+    phi, weight : FloatArray
+        The features and the projection weight on ``rows``, the inverse retention included.
+    slots : sequence of _SlotValues
+        The stage-A pieces of each slot.
+    betas : sequence of FloatArray
+        The coefficients of each slot and level.
+    gram : FloatArray
+        The matrix the projection inverted.
+    before : FloatArray or None, default None
+        ``(n, q)`` the pre-node part of the bracket of every coefficient, on a node with a
+        pre-node stage.  On the rows at the node it takes the correction of the projection.  The
+        rows that left before it solved no projection score, so their part enters as it stands.
+    cross_fitted : bool
+        Whether the regressions are out of fold.
+    """
+    contrasts, p = node.contrasts, node.p
+    place = np.flatnonzero(rows)
+    observation = np.asarray(data.weights, dtype=float)[rows]
+    reference = _level_index(node, node.reference)
+    width = p * (1 + len(contrasts))
+    # The sub-panel's weights average one over its rows, and the curve reads the full panel's.
+    restored = float(observation.sum() / np.sum(np.asarray(fit.data.weights, dtype=float)))
+    causes = list(dict.fromkeys(cause for cause, _ in node.slots))
+    by_cause = {msm_fit.cause: msm_fit for msm_fit in fit.msm_fits}
+    out = []
+    for cause in causes:
+        own = [k for k, slot in enumerate(node.slots) if slot[0] == cause]
+        count = len(own) * len(contrasts)
+        loading = np.zeros((count * p, width * max(len(node.horizons), 1)))
+        for block, (k, level) in enumerate((k, l) for k in own for l in range(len(contrasts))):
+            horizon = node.slots[k][1]
+            first = 0 if horizon is None else node.horizons.index(horizon) * width
+            at = slice(block * p, (block + 1) * p)
+            loading[at, first : first + p] = -np.eye(p)
+            for other in range(len(contrasts)):
+                start = first + (1 + other) * p
+                loading[at, start : start + p] = np.eye(p) * (1.0 + (other == level))
+        msm_fit = by_cause[cause]
+        pieces = [
+            replace(piece, loading=restored * loading, rows=place)
+            for piece in node_pieces(
+                fit.data, msm_fit.model, [cell.steps for cell in msm_fit.fits], fit.scaler
+            )
+        ]
+        residual = np.column_stack(
+            [
+                slots[k].raw[:, _level_index(node, level)]
+                - slots[k].raw[:, reference]
+                - phi @ betas[k * len(contrasts) + l]
+                for k in own
+                for l, level in enumerate(contrasts)
+            ]
+        )
+        projection: ScorePiece = replace(
+            working_model_piece(
+                phi[:, None, :],
+                weight[:, None],
+                observation,
+                lambda at: np.ones((at.size, 1)),
+                residual,
+                causes=count,
+            ),
+            rows=place,
+        )
+        gone = None
+        if before is not None:
+            columns = slice(own[0] * len(contrasts) * p, (own[-1] + 1) * len(contrasts) * p)
+            bracket = before[:, columns]
+            plain = (residual[:, :, None] * phi[:, None, :]).reshape(place.size, -1)
+            plain *= (observation * weight)[:, None]
+            projection = replace(projection, offset=bracket[rows] - plain)
+            left = np.where(rows[:, None], 0.0, bracket).reshape(data.n, count, p)
+            gone = np.linalg.solve(gram, left.reshape(-1, p).T).T.reshape(data.n, -1)
+        out.append(
+            correct_working_model(
+                [*pieces, projection],
+                np.asarray(np.kron(np.eye(count), gram), dtype=float),
+                data,
+                fixed=gone,
+                unread=_constant_levels(node, phi, observation * weight, [slots[k] for k in own]),
+                cross_fitted=cross_fitted,
+            )
+        )
+    return tuple(out)
+
+
+def _constant_levels(
+    node: BlipNode, phi: FloatArray, weight: FloatArray, slots: Sequence[_SlotValues]
+) -> tuple[Unread, ...]:
+    """What the coefficients of one cause's slots read from cells of constant outcomes.
+
+    A slot's coefficients are the level blocks of the working model that holds the features and
+    their products with each level, so :func:`constant_cells` reads that model, and the block of
+    the reference level is dropped.
+    """
+    p, levels = node.p, len(node.levels)
+    design = np.zeros((phi.shape[0], levels, p * levels))
+    design[:, :, :p] = phi[:, None, :]
+    for block, level in enumerate(node.contrasts):
+        design[:, _level_index(node, level), p * (block + 1) : p * (block + 2)] = phi
+    out: list[Unread] = []
+    for k, slot in enumerate(slots):
+        found = constant_cells(
+            design, np.repeat(weight[:, None], levels, axis=1), slot.observed, slot.outcomes
+        )
+        kept = [item._replace(read=item.read[p:], whole=item.whole[p:]) for item in found]
+        out.extend(in_block(kept, k, len(slots)))
+    return tuple(out)
 
 
 def _relayed(time: int, treatment: str, run: Callable[[], Any]) -> Any:
@@ -765,7 +945,8 @@ class BlipProjection:
     H_t]` onto the features :math:`\\varphi_t(H_t)`.  Treatment before :math:`t` is natural
     and every later node is held at its reference level.  The target needs no blip model;
     where the blip is linear in the features it is the structural nested mean model's
-    coefficient vector, for every weight.
+    coefficient vector, for every weight.  A coefficient that few rows or clusters decide gets
+    a wider interval on a Student t reference, and none when fewer than 3 do.
 
     Parameters
     ----------
@@ -1209,12 +1390,24 @@ class BlipProjection:
                 if retention is not None and node.time in prefixed
                 else None
             )
-            pieces.append(_read_node(node, prepared, rows, fit, phi, weight, kappa, stage))
+            pieces.append(
+                _read_node(
+                    node,
+                    prepared,
+                    rows,
+                    fit,
+                    phi,
+                    weight,
+                    kappa,
+                    stage,
+                    cross_fitted=not folds.is_single,
+                )
+            )
             # The sub-panel's baseline is a full-history design; the result rebuilds it on
             # access, so only one node's is alive while the next node fits.
             node_fits[-1] = _slim(fit)
             del fit, stage
-        status = precedent_status(tuple(fit.inference_status for fit in node_fits))
+        status = precedent_status(tuple(_node_status(fit) for fit in node_fits))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
         config = BlipConfig(
             nodes=nodes,
@@ -1579,14 +1772,23 @@ class BlipProjection:
         df = _reference_df(data, status)
         support = support_for(classification, status, df)
         estimates: dict[str, ParameterEstimate] = {}
+        corrected = supplies_inference(status)
         for node, piece in zip(nodes, pieces, strict=True):
-            for l, (slot, level) in enumerate(_blocks(node)):
+            blocks = _blocks(node)
+            causes = list(dict.fromkeys(cause for cause, _ in node.slots))
+            each = len(blocks) // len(causes)
+            for l, (slot, level) in enumerate(blocks):
+                record = piece.corrected[l // each] if corrected and piece.corrected else None
                 for k, feature in enumerate(node.features):
                     name = blip_name(node, level, feature, slot)
-                    estimates[name] = make_estimate(
+                    first_order = np.array(piece.curve[:, l * node.p + k])
+                    position = (l % each) * node.p + k
+                    estimate = make_estimate(
                         name,
                         float(piece.beta[k, l]),
-                        np.array(piece.curve[:, l * node.p + k]),
+                        first_order
+                        if record is None
+                        else np.ascontiguousarray(record.curve[:, position]),
                         n=data.n,
                         cluster=data.cluster,
                         scale="difference",
@@ -1597,15 +1799,21 @@ class BlipProjection:
                         outcome_family=family_of(data),
                         rule_widened=False,
                     )
+                    estimates[name] = (
+                        estimate
+                        if record is None
+                        else replace(estimate, **record.coefficient(position, first_order))
+                    )
         # The status is the strictest of the node fits', each at its own floor on its
         # sub-panel, so the restamp adds no floor of its own: it withholds a coefficient below
         # three effective clusters and labels one whose dominance condition fails.
-        return restamp_cluster_reference(
+        estimates = restamp_cluster_reference(
             estimates,
             _cluster_reference(data),
             lambda own, own_df: support_for(classification, own, own_df),
             minimum=MINIMUM_T_REFERENCE_CLUSTERS,
         )
+        return label_sparse_rows(estimates, classification)
 
     def _bands(
         self,
@@ -1616,9 +1824,13 @@ class BlipProjection:
     ) -> SimultaneousBands | None:
         """Joint multiplier bands over every reported coefficient."""
         chosen = {name: estimate for name, estimate in estimates.items() if band_member(estimate)}
-        # A few-cluster fit reads a Student t reference, which the multiplier band does not
+        # An estimate with a Student t reference is one that the multiplier band does not
         # cover (X165-F2): the fit reports no band, as the structural nested mean does.
-        if not self.simultaneous or len(chosen) < 2 or has_t_reference(chosen):
+        if (
+            not self.simultaneous
+            or len(chosen) < 2
+            or bars_default_band(chosen, self.band_reference)
+        ):
             return None
         bands = simultaneous_bands(
             chosen,
@@ -2072,9 +2284,14 @@ _INNER_DEFAULTS: dict[str, Any] = {
 }
 
 
-def _capture(captured: dict[str, Any], prepared: LongitudinalData, **counts: Any) -> None:
-    """A stage-A fit's memory check that keeps its counts and checks nothing."""
-    del prepared
+def _capture(
+    captured: dict[str, Any], prepared: LongitudinalData, *, resolved: Any = None, **counts: Any
+) -> None:
+    """A stage-A fit's memory check that keeps its counts and checks nothing.
+
+    ``resolved``, the plans that only the sequential baselines' check reads, is not a count.
+    """
+    del prepared, resolved
     captured.update(counts)
 
 
@@ -2102,6 +2319,21 @@ def _node_counts(
 def _stage_a_scope(time: int, scope: str) -> str:
     """The scope of a stage-A preview row of node ``time`` in the blip projection's record."""
     return f"node {time} stage A: {scope}"
+
+
+def _node_status(fit: LongitudinalResult) -> InferenceStatus:
+    """The status that a node's stage-A fit gives the blip projection.
+
+    The blip coefficients count the units that decide them on their own curves.  When too few
+    units decide every coefficient of the stage-A fit, that count is not the fit's status, and
+    each coefficient gives the status it had before it.
+    """
+    status = fit.inference_status
+    if status != FEW_DECIDING_UNITS_STATUS:
+        return status
+    return precedent_status(
+        estimate.design_status or estimate.inference for estimate in fit.estimates.values()
+    )
 
 
 def _at_node(node: BlipNode, call: Callable[[], Any]) -> Any:
@@ -2452,7 +2684,8 @@ class BlipProjectionResult:
         dataframe
             Columns ``level``, ``feature``, ``name``, ``estimate``, ``std_error``,
             ``ci_lower`` and ``ci_upper``, in the backend the data came from.  On a curve
-            outcome, ``cause`` and ``horizon`` come first.
+            outcome, ``cause`` and ``horizon`` come first.  A coefficient without inference has
+            ``nan`` in the last three.
         """
         declared = self.config.nodes[self._node(node)]
         curve = bool(declared.horizons)
@@ -2473,7 +2706,8 @@ class BlipProjectionResult:
                 for feature in declared.features:
                     name = blip_name(declared, other, feature, slot)
                     estimate = self.estimates[name]
-                    low, high = estimate.ci
+                    shown = estimate.supplies_inference
+                    low, high = estimate.ci if shown else (np.nan, np.nan)
                     if curve:
                         rows["cause"].append(slot[0])
                         rows["horizon"].append(slot[1])
@@ -2481,7 +2715,7 @@ class BlipProjectionResult:
                     rows["feature"].append(feature)
                     rows["name"].append(name)
                     rows["estimate"].append(float(estimate.psi))
-                    rows["std_error"].append(float(estimate.std_error))
+                    rows["std_error"].append(float(estimate.std_error) if shown else np.nan)
                     rows["ci_lower"].append(float(low))
                     rows["ci_upper"].append(float(high))
         return self.data.frame_like(rows)

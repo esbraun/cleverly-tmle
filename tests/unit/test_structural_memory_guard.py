@@ -154,7 +154,7 @@ def test_the_refusal_names_the_band_when_the_band_sets_the_peak() -> None:
 
 
 def test_the_shipped_constants_are_the_linear_program_of_the_records() -> None:
-    rows = structural_fit.records(RECORDS)
+    rows = structural_fit.fitted(structural_fit.records(RECORDS))
     for phase, shipped in (("draw", guard.DRAW), ("band", guard.BAND)):
         fitted = structural_fit.fit_phase(structural_fit.readings(rows, phase), list(shipped))
         assert np.allclose(fitted, list(shipped.values()), rtol=1e-9, atol=1e-9), phase

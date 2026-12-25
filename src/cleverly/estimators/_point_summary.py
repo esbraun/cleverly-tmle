@@ -26,6 +26,7 @@ from .._design_width import (
 )
 from .._inference_status import (
     BOUNDARY_NODE_BAND_NOTE,
+    DECIDING_ROWS_NOTE,
     DEFAULT_POINT_INTERVAL_CLUSTERS,
     NO_CONSTANT_ARM_BANDS,
     NO_JACKKNIFE_BANDS,
@@ -74,6 +75,7 @@ from ..inference.influence import (
     BOOTSTRAP_INTERVAL_LABELS,
     bootstrap_diagnostic_reason,
     bootstrap_is_diagnostic,
+    has_t_reference,
 )
 from ..inference.multiplier import (
     band_member,
@@ -1167,7 +1169,9 @@ def _settings(result: TMLEResult, clipping: _Clipping) -> SummarySection:
         )
     lines.extend(_band_settings(result))
     estimates = result.estimates
-    if any(estimate.reference_df is not None for estimate in estimates.values()):
+    if data.cluster is None and has_t_reference(estimates):
+        lines.append(DECIDING_ROWS_NOTE)
+    elif has_t_reference(estimates):
         assert data.cluster is not None
         lines.append(
             T_REFERENCE_NOTE.format(
@@ -1284,7 +1288,7 @@ def _band_settings(result: TMLEResult) -> list[str]:
     if getattr(result.estimator, "simultaneous", None) is False:
         # Bands were not asked for, so no reason why the fit has none applies.
         return []
-    t_reference = any(estimate.reference_df is not None for estimate in estimates.values())
+    t_reference = has_t_reference(estimates)
     if not supplies_inference(result.inference_status):
         return [NO_SIMULTANEOUS_BANDS]
     estimator = result.estimator

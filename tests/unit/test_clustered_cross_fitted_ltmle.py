@@ -90,7 +90,8 @@ def subject(regimens: Any = None, **settings: Any) -> LTMLE:
         "censoring_learner": subject_study.KnownLongitudinalMechanism("censoring"),
         "n_folds": 5,
         "learner_folds": 2,
-        "g_bounds": subject_study.G_BOUNDS,
+        # The floors were measured under the default bound (``measured_cumulative_bounds``).
+        "g_bounds": "auto",
         "simultaneous": False,
         "max_iter": 100,
         "tol": 1e-10,
@@ -529,9 +530,7 @@ def _msm(clusters: int, **settings: Any) -> Any:
 
 
 #: The kinds whose every estimate no floor study measured below 40 clusters.
-_UNMEASURED_KINDS = frozenset(
-    {"end of study, categorical", "survival", "competing risks", "msm_regimen"}
-)
+_UNMEASURED_KINDS = frozenset({"end of study, categorical", "msm_regimen"})
 KINDS = {
     "end of study, static and dynamic": _end_of_study,
     "end of study, categorical": _categorical,
@@ -608,6 +607,11 @@ class TestEveryTargetKind:
         assert_cluster_summed(everything, result.data.cluster, weights)
         count = positive_mass_clusters(result)
         dfs = {e.reference_df for e in everything.values()}
+        if kind == "msm_regimen":
+            # Fewer clusters decide a coefficient of the working model than the fit holds, so
+            # each reads a smaller df of its own.  The design's df follows the count.
+            assert all(df is None or 2.0 <= df <= count - 2 for df in dfs), dfs
+            dfs = {e.design_df for e in everything.values()}
         if count >= FEW_CLUSTER_THRESHOLD:
             assert dfs == {None}
         else:

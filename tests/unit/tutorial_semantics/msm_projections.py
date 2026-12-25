@@ -21,6 +21,7 @@ from cleverly.datasets.synthetic import multi_arm_dgp
 from cleverly.msm import MSM
 from cleverly.sensitivity.omitted_variable import OMITTED_VARIABLE_OPERATIONS
 from cleverly.validation import refute
+from tests.conftest import _first_order_curves
 from tests.documents import ROOT
 from tests.unit.tutorial_semantics import (
     EXAMPLES,
@@ -248,6 +249,10 @@ def check(namespace: dict[str, Any]) -> None:
     }
     # The per-schedule standard errors read the calibrated treatment model and the MSM
     # coefficients read the fitted one, so the influence curves agree with the calibration off.
+    # The coefficients' own curves carry the leverage correction, so the comparison reads the
+    # first-order ones.
+    with _first_order_curves():
+        first_order = study.identify(MSMProjection(namespace["saturated"])).estimate(method=method)
     raw_method = replace(method, inference=Inference(calibrate_propensity=False))
     raw_means = study.identify(CounterfactualMean()).estimate(method=raw_method)
     raw_contrasts = study.identify(ATE(reference="low")).estimate(method=raw_method)
@@ -260,14 +265,15 @@ def check(namespace: dict[str, Any]) -> None:
         coefficient = saturated[name]
         assert coefficient.psi == pytest.approx(counterpart.psi, rel=1e-12, abs=1e-12)
         np.testing.assert_allclose(
-            coefficient.influence_curve,
+            first_order[name].influence_curve,
             raw_counterparts[name].influence_curve,
             rtol=1e-12,
             atol=1e-12,
         )
-        # X151-F5: the per-schedule intervals take the arm leverage correction and the MSM
-        # coefficients do not yet, so each counterpart's interval contains the coefficient's and
-        # is at most about 20% wider ("The counterparts' intervals are wider").
+        # The per-schedule intervals take the arm leverage correction and the calibrated chances.
+        # The coefficients take a smaller leverage correction alone, so each counterpart's
+        # interval contains the coefficient's and is at most about 20% wider ("The counterparts'
+        # intervals are wider").
         assert counterpart.ci[0] <= coefficient.ci[0] < coefficient.ci[1] <= counterpart.ci[1]
         width_ratio = (counterpart.ci[1] - counterpart.ci[0]) / (
             coefficient.ci[1] - coefficient.ci[0]
@@ -565,7 +571,7 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     assert round(float(values.std(ddof=1)), 6) == 0.008957
     assert round(float(placebo.statistic), 4) == -0.1484
     assert round(float(placebo.statistic_pvalue), 3) == 0.884
-    assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 4) == 0.9241
+    assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 4) == 0.9245
     # The placebo mean sits far below the original slope; the no-intercept refit below is the
     # witness that the exact reference needs its stated conditions.
     assert abs(values.mean()) < 0.05 * original
@@ -597,18 +603,18 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
         trend, estimand="msm[(intercept)]", tests=("placebo",), n_replicates=10
     ).tests[0]
     assert intercept.expectation != "~ 0"
-    # The subset reading: 2100 of 3000 patients, scatter 0.0063258 against 0.0056268, 1.1242.
+    # The subset reading: 2100 of 3000 patients, scatter 0.0063258 against 0.0056499, 1.1196.
     subset = tests["subset"]
     scatter = float(np.std(subset.values, ddof=1))
     reference = float(trend[slope].std_error * np.sqrt((3000 / 2100 - 1) * 3000 / 2999))
-    assert round(scatter, 7) == 0.0063258 and round(reference, 7) == 0.0056268
-    assert round(scatter / reference, 4) == 1.1242
-    assert round(float(subset.statistic_pvalue), 3) == 0.391
+    assert round(scatter, 7) == 0.0063258 and round(reference, 7) == 0.0056499
+    assert round(scatter / reference, 4) == 1.1196
+    assert round(float(subset.statistic_pvalue), 3) == 0.406
     # The noise reading: a nonzero, small paired shift in standard errors.
     noise = tests["random_common_cause"]
     shift = (np.asarray(noise.values) - original) / trend[slope].std_error
-    assert 0.0 < abs(shift.mean()) < 0.01 and round(float(shift.mean()), 6) == -0.001259
-    assert round(float(np.std(shift, ddof=1)), 5) == 0.04875
+    assert 0.0 < abs(shift.mean()) < 0.01 and round(float(shift.mean()), 6) == -0.001253
+    assert round(float(np.std(shift, ddof=1)), 5) == 0.04855
 
     # The generated laws declare the true means, so their true slope is the true line's slope.
     generated = {test.name: test for test in namespace["generated"].tests}
@@ -631,11 +637,11 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     }
     assert round(by_name["dummy_outcome"]["bias"], 5) == -0.02972
     assert round(by_name["simulated_outcome"]["bias"], 4) == -0.3191
-    assert round(by_name["simulated_outcome"]["se_ratio"], 3) == 1.366
-    assert round(by_name["plasmode"]["se_ratio"], 2) == 1.14
+    assert round(by_name["simulated_outcome"]["se_ratio"], 3) == 1.381
+    assert round(by_name["plasmode"]["se_ratio"], 2) == 1.16
     inside_points = sum(
         reading.band[0] <= reading.estimate <= reading.band[1]
         for test in generated.values()
         for reading in test.readings
     )
-    assert inside_points == 5, "the reading counts five point values inside their bands"
+    assert inside_points == 4, "the reading counts four point values inside their bands"

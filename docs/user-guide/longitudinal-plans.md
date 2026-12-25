@@ -500,7 +500,10 @@ Instead of one mean per plan, you can fit a straight line through the plans' mea
 mean outcome against how many time points a plan treats. You choose the line's form, called a
 working model (`MSM`), and ask for its coefficients with `MSMProjection`. The coefficients estimate the best line through the true plan
 means, with each plan weighted equally, whether or not those means fall on a line. Only when they
-do is the slope the effect of one more treated time point.
+do is the slope the effect of one more treated time point. If the model lets the effect differ by a
+trait that few people have, that coefficient's interval widens to match, and with fewer than 3 such
+people it has none ([the rows behind a
+coefficient](conditional-effects.md#a-modifier-value-that-few-rows-have)).
 
 ```python
 import numpy as np

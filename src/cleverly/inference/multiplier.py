@@ -217,10 +217,11 @@ T_REFERENCE_BAND_REFUSAL = Refusal(
     "simultaneous_bands() has no joint result for an estimate with a Student t reference. "
     f"The estimate reads fewer than {FEW_CLUSTER_THRESHOLD} effective clusters (the count "
     "of clusters with positive weight mass, corrected for how unevenly the mass is spread), "
-    "fewer than that many clusters decide it in a structural nested mean model, "
+    "fewer than that many clusters or rows decide it, "
     "or it is averaged over cross-fitting folds, and no source read here gives a "
     "simultaneous band calibrated to a t reference.",
-    alternative="Report the pointwise intervals, which use the t reference.",
+    alternative="Report the pointwise intervals, which use the t reference. On a fit with no "
+    "clusters, band_reference='t' gives each estimate its own t critical value.",
     roadmap="F28",
 )
 
@@ -1018,7 +1019,9 @@ def simultaneous_bands(
         If any estimate's ``supplies_inference`` is ``False``. A simultaneous band is
         a confidence statement, and the package supplies no inference for such an
         estimate. Also if any estimate carries a Student t reference
-        (:attr:`~cleverly.inference.ParameterEstimate.reference_df`), because no source
+        (:attr:`~cleverly.inference.ParameterEstimate.reference_df`), or under
+        ``band_reference="normal"`` a
+        :attr:`~cleverly.inference.ParameterEstimate.deciding_df`, because no source
         gives a t-calibrated band. Also, with code ``inference_gap``, if any estimate
         declares ``covariance_rule="second_moment"``. The multiplier draws center each
         influence curve, which matches the raw second moment only on a mean-zero curve,
@@ -1042,6 +1045,7 @@ def simultaneous_bands(
     _check_band_scale(band_scale)
     check_band_reference(band_reference)
     items = _checked_items(estimates)
+    _refuse_few_deciding(items, band_reference)
     _refuse_out_of_range(items, band_scale)
     n = items[0][1].n
     ic = np.column_stack([estimate.influence_curve for _, estimate in items])
@@ -1329,6 +1333,12 @@ def _t_bands(
     """The ``"t"`` band: the shipped band body once per estimate, at its own :math:`c_j`."""
     centring, cluster_scores = _band_terms(items, cluster)
     nus, values = t_critical_values(critical, ic, cluster, centring, cluster_scores)
+    # An estimate that few rows decide reads that many rows less one, with no floor: the count
+    # of its curve does not see how few of them set the curve (X319).
+    for position, (_, estimate) in enumerate(items):
+        if estimate.deciding_df is not None and estimate.deciding_df < nus[position]:
+            nus[position] = estimate.deciding_df
+            values[position] = _t_quantile(critical, float(estimate.deciding_df))
     bands: dict[str, tuple[float, float]] = {}
     scales: dict[str, str] = {}
     for item, value in zip(items, values, strict=True):
@@ -1633,6 +1643,18 @@ def out_of_range(estimates: Mapping[str, ParameterEstimate], band_scale: str) ->
     return tuple(out)
 
 
+def _refuse_few_deciding(
+    items: Sequence[tuple[str, ParameterEstimate]], band_reference: str
+) -> None:
+    """Refuse a normal-reference band over an estimate that few rows decide.
+
+    A repeated fit reads only the combined estimates here: a draw that few rows decide lowers
+    the df of the combined estimate, which then carries it.
+    """
+    if band_reference == "normal" and any(item.deciding_df is not None for _, item in items):
+        raise CapabilityError.from_refusal(T_REFERENCE_BAND_REFUSAL)
+
+
 def _refuse_out_of_range(items: Sequence[tuple[str, ParameterEstimate]], band_scale: str) -> None:
     """Refuse a logit band over a bounded estimate that sits on or outside its range."""
     named = dict(items)
@@ -1774,6 +1796,7 @@ def median_bands(
     _check_band_scale(band_scale)
     check_band_reference(band_reference)
     items = _checked_items(combined)
+    _refuse_few_deciding(items, band_reference)
     _refuse_out_of_range(items, band_scale)
     names = [name for name, _ in items]
     stamped = with_precedent_status([{name: draw[name] for name in names} for draw in per_draw])

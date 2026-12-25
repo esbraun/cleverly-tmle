@@ -477,6 +477,9 @@ needed 16,000 rows for the intervals to reach their nominal coverage.
 An in-sample fit, a competing-risk or repeated outcome, `eliminate=`, clusters and observation
 weights read `experimental`. [Status](../technical-reference/blip-projections.md#status) lists the
 settings.
+A coefficient whose feature few people share gets a wider interval, or none when fewer than 3 people
+or clusters decide it ([the rows behind a
+coefficient](conditional-effects.md#a-modifier-value-that-few-rows-have)).
 [Blip projections](../technical-reference/blip-projections.md) gives the estimand, the curve and
 each refusal.
 

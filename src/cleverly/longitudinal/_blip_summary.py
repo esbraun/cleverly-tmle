@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .._inference_status import NO_SIMULTANEOUS_BANDS, T_REFERENCE_NOTE, supplies_inference
+from .._inference_status import (
+    DECIDING_ROWS_NOTE,
+    NO_SIMULTANEOUS_BANDS,
+    NO_T_REFERENCE_BANDS,
+    T_REFERENCE_NOTE,
+    supplies_inference,
+)
 from .._summary import (
     Cell,
     Detail,
@@ -21,10 +27,11 @@ from .._summary import (
     note,
     vocabulary,
 )
-from .._summary._estimates import additional_support_reason, estimates_table
+from .._summary._estimates import estimates_table, experimental_reason_lines
 from .._summary._learners import is_parametric, learner_name
 from ..estimators._point_summary import _bands, _decimals_of, _warning_notes
 from ..inference.cluster import clusters_text
+from ..inference.influence import has_t_reference
 from ._summary import (
     _covariates,
     _time_points,
@@ -208,13 +215,15 @@ def _settings(result: BlipProjectionResult) -> SummarySection:
         )
     )
     estimates = result.estimates
-    t_reference = any(estimate.reference_df is not None for estimate in estimates.values())
+    t_reference = has_t_reference(estimates)
     if (
         result.simultaneous is None
         and len(estimates) > 1
         and not supplies_inference(result.inference_status)
     ):
         lines.append(NO_SIMULTANEOUS_BANDS)
+    elif result.simultaneous is None and len(estimates) > 1 and t_reference:
+        lines.append(NO_T_REFERENCE_BANDS)
     if t_reference and data.cluster is not None:
         lines.append(
             T_REFERENCE_NOTE.format(
@@ -224,15 +233,9 @@ def _settings(result: BlipProjectionResult) -> SummarySection:
                 stratum="",
             )
         )
-    reasons = list(
-        dict.fromkeys(
-            estimate.support.reason
-            for estimate in estimates.values()
-            if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason
-        )
-    )
-    for reason in reasons:
-        lines.append(f"Why the rows are experimental: {additional_support_reason(reason)}")
+    elif t_reference:
+        lines.append(DECIDING_ROWS_NOTE)
+    lines.extend(experimental_reason_lines(estimates))
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 

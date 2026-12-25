@@ -485,7 +485,9 @@ def ldisc() -> Any:
 class TestTheHeterogeneityTestOnTwoModifiers:
     """Plan 4.2: L-disc with ``Linear(V, W2)``, df 2 and the exact noncentrality."""
 
-    def test_the_statistic_is_the_exact_noncentrality(self, ldisc: Any) -> None:
+    @pytest.mark.usefixtures("first_order_projection")
+    def test_the_statistic_is_the_exact_noncentrality(self) -> None:
+        ldisc = ldisc_fit()
         beta = ldisc_beta(LDISC_PROBS)
         eif = law.contamination_eif(ldisc_beta, LDISC_PROBS, LDISC_SUPPORT)
         mass = np.array([LDISC_PROBS[cell] for cell in LDISC_SUPPORT])
@@ -545,21 +547,26 @@ class TestTheClusteredProjection:
     def test_a_few_cluster_heterogeneity_test_reads_the_hotelling_reference(
         self, clusters: int, status: str, df: int
     ) -> None:
-        """Below 40 clusters the coefficients read t(nu), nu = J - 2; the joint test reads the
-        Hotelling law, T (nu - q + 1) / (nu q) against F(q, nu - q + 1)."""
+        """Below 40 clusters the coefficients read t(nu), nu = J - 2; the joint p-value is the
+        larger of the Hotelling law's, T (nu - q + 1) / (nu q) against F(q, nu - q + 1), and of
+        the statistic's own law, which cannot resolve a value below about 0.0008."""
         labels = np.random.default_rng(clusters).permutation(LDISC_N) % clusters
         fit = ldisc_fit(cluster="C", columns={"C": labels})
         assert {e.inference for e in fit.estimates.values()} == {status}
         assert {e.reference_df for e in fit.estimates.values()} == {df}
         test = fit.heterogeneity_test()
         assert test.reference_df == df and test.df == 2
-        assert test.p_value == pytest.approx(
-            float(stats.f.sf(test.statistic * (df - 1) / (2 * df), 2, df - 1)), rel=1e-12
-        )
+        hotelling = float(stats.f.sf(test.statistic * (df - 1) / (2 * df), 2, df - 1))
+        if clusters == 5:
+            assert test.p_value == pytest.approx(hotelling, rel=1e-12)
+            assert not test.p_value_is_bound
+            assert f"Hotelling F reference on 2 and {df - 1} df" in str(test)
+        else:
+            assert hotelling < 1e-6 < test.p_value < 1e-3
+            assert test.p_value_is_bound and "p < 0.0008" in str(test)
         # The chi-square and the F(q, nu) readings it replaces are both anticonservative.
         assert test.p_value > float(stats.f.sf(test.statistic / 2, 2, df))
         assert test.p_value > float(stats.chi2.sf(test.statistic, 2))
-        assert f"Hotelling F reference on 2 and {df - 1} df" in str(test)
 
     def test_a_many_cluster_heterogeneity_test_keeps_the_chi_square(
         self, ldisc_clustered: Any
@@ -578,7 +585,7 @@ class TestTheClusteredProjection:
         fit = ldisc_fit(cluster="C", columns={"C": labels})
         names = tuple(fit.estimates)
         estimates = {
-            name: replace(estimate, reference_df=nu) for name, estimate in fit.estimates.items()
+            name: replace(estimate, design_df=nu) for name, estimate in fit.estimates.items()
         }
         with pytest.raises(CapabilityError, match="no reference law") as caught:
             heterogeneity_test(
@@ -780,6 +787,7 @@ def score_curves(assessment: Any, names: tuple[str, ...] = SCORE_NAMES) -> np.nd
 
 
 class TestTheScoreAssessment:
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_the_point_is_the_functional_and_the_curve_its_derivative(self, scale: str) -> None:
         assessment = assess(scale)
@@ -791,6 +799,7 @@ class TestTheScoreAssessment:
             score_curves(assessment), law.gateaux_eif(functional), atol=1e-11, rtol=0
         )
 
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_missing_outcomes_enter_through_the_observation_mechanism(self, scale: str) -> None:
         """The MAR law: the curve is the derivative only with ``1 / Pi`` in the residual term.

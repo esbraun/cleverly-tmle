@@ -1,5 +1,13 @@
 # The clustered interval floor of the arm means
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. A run of ten replicates of its property
+phase stops on both versions with the same separation refusal. Every `GLM` fit of the study is
+logistic, on at most 433 rows, and so on one block, where the two versions are bit-identical. So the
+result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study sets the clustered interval floors of the two arm means of each point floor family and
 of in-sample `LTMLE`: `ey1` and `ey0` of a point fit, and `ey_regimen[always]` and
 `ey_regimen[never]` of an `LTMLE` fit on its measured design. A floor is the smallest
@@ -5044,7 +5052,9 @@ from the committed results and checked at the precision printed.
 
 - **Two arm means per family.** The floors hold for `ey1` and `ey0`, and for the always-treat and
   never-treat means of in-sample `LTMLE` on one node without censoring. The ATT, the ATC, the
-  `rr` and `or` ratios, other regimens, curves and other designs keep the default floor.
+  `rr` and `or` ratios, other regimens, curves and other designs read the floors of
+  [`few-cluster-point-estimands`](few-cluster-point-estimands.md) and
+  [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md).
 - **Parametric learners.** Every nuisance is a main-terms GLM or the law's own mechanism.
   [`few-cluster-adaptive-learners`](few-cluster-adaptive-learners.md) measures the default
   learner library from 10 clusters.

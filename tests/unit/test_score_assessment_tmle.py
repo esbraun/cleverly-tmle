@@ -158,6 +158,7 @@ def law_dtilde_terms(scale: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 class TestTheThreeCellLaw:
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_t1_the_paired_point_is_the_functional_and_its_curve_the_derivative(
         self, scale: str
@@ -240,6 +241,7 @@ class TestTheThreeCellLaw:
         assert np.max(np.abs(term)) > 0.1
         assert np.max(np.abs((reported + term) - expected)) > 0.1
 
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_t10_missing_outcomes_enter_the_paired_curve_through_the_response_mechanism(
         self, scale: str
@@ -749,6 +751,7 @@ class TestTheSixCellWitnessLaw:
         # One round on the full span, then one on each reduced span (one per score).
         assert "after 3 rounds" in str(caught.value)
 
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     @_quiet
     def test_t11_integer_weights_equal_the_duplicated_frame(self, scale: str) -> None:
@@ -893,8 +896,15 @@ def test_t12_clustered_rows_sum_the_curve_and_take_the_few_cluster_reference(
     clusters: int, status: str, df: int | None
 ) -> None:
     assessment, site = _clustered(clusters)
+    design = df
     for _, _, estimate in assessment.rows():
+        df = design
         assert estimate.inference == status
+        if df is not None and estimate.deciding:
+            # A calibration coefficient reads the clusters that decide it.
+            assert estimate.design_df == df
+            assert estimate.reference_df == min(df, estimate.deciding[0].deciding_df)
+            df = estimate.reference_df
         assert estimate.reference_df == df
         curve = np.asarray(estimate.influence_curve)
         n = curve.size
@@ -1242,6 +1252,8 @@ def test_t20_a_fitted_clustered_assessment_counts_its_clusters(
     # Isolate the threshold from the cell's own count (800, X182-F14): a fit of 400 rows
     # cannot reach it. test_x182_f14_a_fit_reads_its_cluster_count covers that rule.
     monkeypatch.setattr(ec, "SCORE_CLUSTER_COUNT", 40)
+    # A 40-cluster fit leaves fewer that decide its slope, which has a code of its own.
+    monkeypatch.setattr(ec, "deciding_reference", lambda parts: (None, None))
     assessment, _ = _clustered(clusters, cross_fit=True)
     assert assessment.status == status, assessment.status_reason
     # Witness: in sample at 40 clusters two measured compositions stack, and a stack stays
@@ -1507,6 +1519,8 @@ def test_x182_f18_a_fit_reads_its_cluster_sizes(monkeypatch: pytest.MonkeyPatch)
     # Isolate the sizes from the cell's own count (800, X182-F14): a fit of 400 rows cannot
     # reach it. test_x182_f14_a_fit_reads_its_cluster_count covers that rule.
     monkeypatch.setattr(ec, "SCORE_CLUSTER_COUNT", 40)
+    # A 40-cluster fit leaves fewer that decide its slope, which has a code of its own.
+    monkeypatch.setattr(ec, "deciding_reference", lambda parts: (None, None))
     equal, _ = _clustered(40, cross_fit=True)
     assert equal.status == "supported"
     unequal, _ = _clustered(40, cross_fit=True, dominant=30)
@@ -1580,6 +1594,8 @@ def test_x182_f14_the_count_is_a_lower_bound(clusters: int, codes: tuple[str, ..
 def test_x182_f14_a_fit_reads_its_cluster_count(monkeypatch: pytest.MonkeyPatch) -> None:
     # 40 equal cross-fitted clusters of 10 read experimental with the count reason alone. The
     # mutation that lowers the cell's count to 40 lifts the row, so the label is the count's.
+    # A 40-cluster fit leaves fewer that decide its slope, which has a code of its own.
+    monkeypatch.setattr(ec, "deciding_reference", lambda parts: (None, None))
     few, _ = _clustered(40, cross_fit=True)
     assert few.status == "experimental"
     assert _COUNT_REASON in few.status_reason
@@ -1588,6 +1604,18 @@ def test_x182_f14_a_fit_reads_its_cluster_count(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(ec, "SCORE_CLUSTER_COUNT", 40)
     mutated, _ = _clustered(40, cross_fit=True)
     assert mutated.status == "supported"
+
+
+def test_a_calibration_slope_that_few_clusters_decide_is_experimental() -> None:
+    """The slope's own t is a reason of its own, and the risk difference does not carry it."""
+    assessment, _ = _clustered(40, cross_fit=True)
+    slope = assessment.estimates["calibration[S]"]
+    assert slope.design_df is None and slope.reference_df is not None
+    reason = ec.SCORE_REASONS["few_deciding"]
+    assert ec._sentence(reason) in slope.support.reason
+    assert reason in assessment.status_reason
+    risk = assessment.estimates["risk_difference"]
+    assert risk.reference_df is None and ec._sentence(reason) not in risk.support.reason
 
 
 def test_x182_f14_the_count_is_the_cell_draw() -> None:
@@ -1601,3 +1629,41 @@ def test_x182_f14_the_count_is_the_cell_draw() -> None:
     cluster = np.asarray(frame["cluster"])
     assert set(np.unique(cluster, return_counts=True)[1]) == {5}
     assert fewest_clusters(cluster) == ec.SCORE_CLUSTER_COUNT
+
+
+@pytest.mark.parametrize("levels", [(0.0, 1.0), (36.6, 36.7)])
+@pytest.mark.parametrize(("high", "checked"), [(0, True), (40, True), (0, False)])
+def test_a_calibration_coefficient_that_reads_an_empty_arm_has_no_interval(
+    levels: tuple[float, float], high: int, checked: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every row at the high score is treated, so nothing shows the untreated mean there."""
+    if not checked:
+        monkeypatch.setattr(ec, "empty_cells", lambda *args, **kwargs: ())
+    rng = np.random.default_rng(0)
+    n = 2_000
+    top = np.arange(n) % 2
+    a = np.where(top == 1, 1, rng.binomial(1, 0.5, n))
+    # ``high`` untreated rows at the high score fill the cell again.
+    a[np.flatnonzero(top)[:high]] = 0
+    w = rng.uniform(-1, 1, n)
+    frame = pd.DataFrame({"A": a, "W": w, "S": np.array(levels)[top]})
+    frame["Y"] = rng.binomial(1, expit(-0.5 + 0.5 * w + a * (0.3 + 0.6 * top)))
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W", "S"))
+    ).identify(ConditionalContrast(Modifiers(["S"])))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        found = effect.assess_score(
+            "S",
+            computed_from=["S"],
+            score_kind="external",
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            cross_fit=False,
+            random_state=0,
+        ).estimates
+    # Without the check the slope would keep its interval.
+    assert found["calibration[S]"].supplies_inference is (high > 0 or not checked)
+    # At a score of 0 the intercept is the contrast of the low rows, which both arms hold.
+    if levels[0] == 0.0:
+        assert found["calibration[(intercept)]"].supplies_inference

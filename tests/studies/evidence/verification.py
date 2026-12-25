@@ -143,6 +143,10 @@ VERIFICATION_BUDGETS: Mapping[str, VerificationBudget] = {
     # four minutes and the mutation controls eight, near the budget of one CI unit.  One cell in
     # three is kept, 47 in all, and they reach each of the eight families.
     "in-sample-design-width-longitudinal": VerificationBudget(stride=3),
+    # 109 pairs of readings, 9.6 million rows, none red and no floor.  The interval screen of every
+    # pair takes 11 minutes and 5.8 GB.  One pair in four is kept, 28 in all (2.2 million rows), and
+    # they reach each of the nine fit families, both layouts, and each kind of gate and control.
+    "projection-thin-cells": VerificationBudget(stride=4),
 }
 
 

@@ -124,7 +124,9 @@ def estimate_reference_text(estimate: ParameterEstimate) -> str:
     if estimate.n_clusters < estimate.n or estimate.reference_df is not None:
         return reference_text(estimate._capped_reference())
     if (
-        estimate.curve_t_reference or estimate.leverage is not None
+        estimate.curve_t_reference
+        or estimate.leverage is not None
+        or estimate.deciding_df is not None
     ) and estimate.effective_df is not None:
         return reference_text(estimate.effective_df)
     return reference_text(None)
@@ -560,7 +562,9 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         (vocabulary.INTERVAL_LEVEL, f"{summary.level * 100:g}%"),
     ]
     if diagnostic:
-        if summary.below_floor:
+        if summary.withheld:
+            reason = "withheld"
+        elif summary.below_floor:
             reason = "below_floor"
         elif summary.boundary_node:
             reason = "boundary_node"

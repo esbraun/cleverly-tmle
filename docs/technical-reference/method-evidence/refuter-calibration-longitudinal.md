@@ -8,6 +8,10 @@ The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 2e-10 relative, so the result stands.
+
 This study calibrates three decision rules that `cleverly.refute` prints on a longitudinal fit.
 Each rule reads a refutation statistic and rejects at the 0.05 level. The
 [refutation operations](../validation-methods.md#refutation-operations) section of the validation

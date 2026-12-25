@@ -260,6 +260,15 @@ A row outside the sub-panel has a zero curve, and the stack's covariance is the 
 the stacked curves, so the nodes' coefficients are read jointly by `covariance()`, `contrast()` and
 the simultaneous bands. With `id=` the variance sums the curve within clusters.
 
+A blip coefficient rests on the rows where its feature varies among those at risk at the node. Its
+curve carries the [leverage correction](inference.md#leverage-of-a-projection-coefficient) of those rows,
+with one piece for each later node and one for the projection. The interval reads a Student $t$ on
+their number when it is below 40, and fewer than 3 withhold it. A contrast of two nodes'
+coefficients reads the smaller count of the two, because no joint record links the nodes. A feature
+value without a row of one treatment level at one node withholds what reads it there, and the other
+nodes keep their intervals. With
+censoring before the node, the regressions of the pre-node stage are held fixed by the correction.
+
 After the node the remainder is the shipped product of the outcome-regression and mechanism errors,
 so a fit with either the regressions or the mechanisms right is exact on an exact law (test B11).
 The Wald intervals are asymptotic. They need that remainder to be $o_P(n^{-1/2})$ at each node,
@@ -305,6 +314,10 @@ resident when it runs:
   pre-node regressions, with $q_t$ the blip coefficients and the upper triangle of $M_t$;
 - **the end**: the influence curves of the coefficients and the simultaneous band.
 
+The corrected curves and the record of the rows that decide each coefficient have no term of their
+own. For up to 17 features a node they are smaller than the pre-node targets the count already
+holds, and on 60,000 units the measured peak stayed below the prediction.
+
 Resident throughout are the prepared panel, each node's features and weights, the retention
 factors, and the record each earlier node keeps. Each term is a count the fit fixes before any
 learner times a constant fitted to 86 measured fits with `GLM` learners
@@ -312,6 +325,8 @@ learner times a constant fitted to 86 measured fits with `GLM` learners
 largest phase, plus, when `n_jobs=` starts fold workers, the fixed allowance of a worker
 process for each of the `n_jobs` processes loky starts, one allowance for their coordinator, and
 a tenth of that phase for each busy worker (at most one a fold). It exceeds the measured peaks by at most 2 times.
+Twelve more fits, at six settings that set no constant (one of them with scikit-learn's linear and
+logistic learners), read 1.29 to 1.59 times their measured peaks.
 
 The measured fits span 5,000 to
 300,000 units, 1 to 8 declared nodes with the last at node 2 to 8, 11 to 102 history columns,

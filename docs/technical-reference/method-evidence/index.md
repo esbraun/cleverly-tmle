@@ -111,6 +111,7 @@ few-cluster-floor-cross-fitted-ltmle
 few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
+few-cluster-longitudinal-designs
 few-cluster-point-estimands
 ```
 
@@ -236,6 +237,7 @@ learned-rule-strata
 projection-compositions
 projection-evidence
 projection-methods
+projection-thin-cells
 score-assessment
 score-assessment-compositions
 targeting-curves

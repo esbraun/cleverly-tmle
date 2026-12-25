@@ -34,6 +34,9 @@ from .. import discrete_law_longitudinal_ipsi as law
 from .. import discrete_law_survival as survival
 from ..longitudinal_ipsi import COLUMNS, known_treatment, regimens
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 POINT = 1e-12
 CURVE = 1e-10
 NO_TRUNCATION = (1e-8, 1.0)

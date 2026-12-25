@@ -1,6 +1,6 @@
 # Structural nested mean model
 
-**Recorded before** three changes, listed in the [recorded-before
+**Recorded before** four changes, listed in the [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) that
 identifies the recorded run. The result stands under each:
 
@@ -14,6 +14,11 @@ identifies the recorded run. The result stands under each:
   errors.** On these laws it raises the variance by under 0.5% at n = 2,000, by about 0.1% on the
   200-cluster law and by up to 1.3% in the ladder cells at n = 500. The standard-error ratios below
   stay inside every gate.
+- **The row-block `GLM` (X137).** Ten replicates of the primary phase on both versions give the same
+  estimates and standard errors within 1e-13, and the same coverage indicators. The interval limits
+  move by up to 4e-6 relative, because the count of rows behind the Student $t$ degrees of freedom
+  reads rounding noise in both versions. The result stands. The property phase stops on both
+  versions at the refusal of a one-split two-fold fit.
 
 This study validates `StructuralNestedMean`, the linear structural nested mean model of Lewis and
 Syrgkanis (2021). The estimator fits the blip coefficients by g-estimation with cross-fitted
