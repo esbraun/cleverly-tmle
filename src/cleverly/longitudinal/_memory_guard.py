@@ -3019,10 +3019,10 @@ SELECTION_RANGE: dict[str, tuple[int, int]] = {
 }
 
 #: How far the margined selection prediction may exceed a measured peak over its cells, which
-#: the refusal states.  The widest reading (1.90) is the 40-node, 20-column cell: the width term
-#: is per ``n T`` cell, which the traced 20-node cells need, and it overstates the resident set
-#: at 40 nodes.
-SELECTION_FACTOR = 1.9
+#: the refusal states.  The widest reading (2.05) is the 8,000-unit, 20-node, 20-column cell:
+#: the constants were fitted before X140 lowered the search's peaks, and were kept because they
+#: still cover every cell.
+SELECTION_FACTOR = 2.1
 
 
 @dataclass(frozen=True)
@@ -3104,15 +3104,16 @@ def selection_prediction(
 ) -> SelectionPrediction:
     """The predicted peak of a ``SurvivalCTMLE`` call, with :data:`MARGIN`.
 
-    The search holds each candidate's targeted position (the candidate's treatment and
-    censoring predictions and cumulative products, the targeted hazard state and the targeting
-    inputs, each ``n x T`` per treatment level) only while it can still read it: the latest
-    accepted position, the best of the pass in progress and the one being scored.  The
-    selected full-data position of each arm and horizon is kept until the end.  The pooled
-    censoring fits read the design one block of rows at a time beside four doubles per stacked
-    row (target, weights, linear predictor, mean), and their cached fits keep only
-    coefficients; the block added nothing to a measured peak, which the selection's
-    positions set, so only the row vectors count.  So the call is
+    The search holds a candidate's targeted position (the candidate's treatment and censoring
+    predictions and cumulative products, the targeted hazard state and the targeting inputs,
+    each ``n x T`` per treatment level) only while it can still read it: the latest accepted
+    position, the best of the pass in progress and one under construction.  The other moves are
+    scored as trials, on one arm and the nodes up to the horizon.  The selected full-data
+    position of each arm and horizon is kept until the end.  The pooled censoring fits read the
+    design one block of rows at a time beside four doubles per stacked row (target, weights,
+    linear predictor, mean), and their cached fits keep only coefficients; the block added
+    nothing to a measured peak, which the selection's positions set, so only the row vectors
+    count.  So the call is
 
         MARGIN * (8 n T (base + plan * plans + width * w)
                   + 8 n T kept * plans * horizons

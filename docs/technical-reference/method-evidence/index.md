@@ -359,6 +359,7 @@ omitted-variable-bound-plugin-standard-error
 omitted-variable-bound-standard-error
 ovb-limit-coverage
 ovb-limit-default-level
+ovb-limit-plain
 refuter-calibration-band
 refuter-calibration-continuous-survival
 refuter-calibration-longitudinal

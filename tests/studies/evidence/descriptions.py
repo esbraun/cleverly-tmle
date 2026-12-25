@@ -16110,6 +16110,145 @@ def _dl_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 STUDY_CELLS.update(_dl_cells())
 
 
+# ------------------------------------------------- omitted-variable limits of a plain fit
+#: ``ovb-limit-plain`` (X326): the same limits, on a fit with no feature. Mirrored from
+#: ``tests.studies.ovb_limit_plain``, which this module cannot import.
+_PL_SLUG = "ovb-limit-plain"
+_PL_STRENGTHS = {
+    **_DL_STRENGTHS,
+    "strong": "at cf_y 0.5, cf_d 0.5, rho 1",
+}
+_PL_WEAK = ("default", "measured")
+#: Each cell to its words, its strengths, and the strength of its two level controls.
+_PL_CELLS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    "C5": (
+        "a continuous outcome, linear and logistic nuisances, 10 covariates, five folds, n = 2,000",
+        _PL_WEAK,
+        "measured",
+    ),
+    "C10": (
+        "a continuous outcome, linear and logistic nuisances, 10 covariates, ten folds, n = 2,000",
+        _PL_WEAK,
+        "measured",
+    ),
+    "B5": (
+        "a binary outcome, logistic nuisances, 10 covariates, five folds, n = 2,000",
+        _PL_WEAK,
+        "measured",
+    ),
+    "B10": (
+        "a binary outcome, logistic nuisances, 10 covariates, ten folds, n = 2,000",
+        _PL_WEAK,
+        "measured",
+    ),
+    "B0": (
+        "a binary outcome, logistic nuisances, 10 covariates, in sample, n = 2,000",
+        (*_PL_WEAK, "strong"),
+        "measured",
+    ),
+    "LC10": (
+        "a continuous outcome, linear and logistic nuisances, 20 covariates, ten folds, n = 8,000",
+        _PL_WEAK,
+        "measured",
+    ),
+    "LB10": (
+        "a binary outcome, logistic nuisances, 20 covariates, ten folds, n = 8,000",
+        _PL_WEAK,
+        "measured",
+    ),
+    "LB0": (
+        "a binary outcome, logistic nuisances, 20 covariates, in sample, n = 8,000",
+        ("default", "strong"),
+        "strong",
+    ),
+    "AC10": (
+        "a continuous outcome on a nonlinear law, cross-validated spline nuisances, 3 covariates, "
+        "ten folds, n = 2,000",
+        _PL_WEAK,
+        "measured",
+    ),
+    "AB10": (
+        "a binary outcome on a nonlinear law, cross-validated spline nuisances, 3 covariates, ten "
+        "folds, n = 2,000",
+        _PL_WEAK,
+        "measured",
+    ),
+}
+_PL_ENDS = {
+    f"{estimand}_{end}": f"{end} omitted-variable bound on {words}"
+    for estimand, words in (
+        ("ate", "the ATE"),
+        ("att", "the ATT"),
+        ("atc", "the ATC"),
+        ("ey1", "the arm-1 mean"),
+        ("ey0", "the arm-0 mean"),
+    )
+    for end in ("lower", "upper")
+}
+#: The cells and the end that the rule before X326 is read on.
+_PL_OLD_RULE = ("B5_ey1_lower", "B10_ey1_lower")
+IMPLEMENTATIONS["cleverly-ovb-limit-plain"] = (
+    "`cleverly` omitted-variable bound limits of a plain fit"
+)
+STUDY_SCENARIOS.update({(_PL_SLUG, cell): words for cell, (words, *_) in _PL_CELLS.items()})
+STUDY_ESTIMANDS.update(
+    {(_PL_SLUG, end): f"{words}, {_PL_STRENGTHS['default']}" for end, words in _PL_ENDS.items()}
+)
+PROPERTIES["moved_logit_control"] = (
+    "the coverage band fails the logit interval at the moved end, the rule before X326"
+)
+
+
+def _pl_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Every property cell of ``ovb-limit-plain``, keyed as ``STUDY_CELLS`` is."""
+    rules = {
+        "default_level_coverage": (
+            "the reported 95% limit",
+            "one-sided coverage interval inside 0.92 to 0.98, the refusal rate's upper end below "
+            "0.015, at least 0.90 of the draws in the scope of the registry row, and a 97.5% "
+            "limit that covers more often on the same draws",
+        ),
+        "upper_level_coverage": (
+            "the reported 97.5% limit",
+            "one-sided coverage interval with its lower end at or above 0.955",
+        ),
+        "level_control": (
+            "the limit read at the level 0.85",
+            "one-sided coverage interval must fall below 0.92",
+        ),
+        "wide_level_control": (
+            "the limit read at the level 0.995",
+            "one-sided coverage interval must fall above 0.98",
+        ),
+    }
+    coverage = ("default_level_coverage", "upper_level_coverage")
+    table = {}
+    for cell, (_, strengths, control) in _PL_CELLS.items():
+        for end, words in _PL_ENDS.items():
+            for family, (read, rule) in rules.items():
+                for strength in strengths if family in coverage else (control,):
+                    table[(_PL_SLUG, family, f"{cell}_{end}__{strength}")] = (
+                        f"{words}, {_PL_STRENGTHS[strength]}: {read}",
+                        rule,
+                    )
+    for end in _PL_OLD_RULE:
+        words = f"{_PL_ENDS[end.split('_', 1)[1]]}, {_PL_STRENGTHS['strong']}"
+        for family in coverage:
+            table[(_PL_SLUG, family, f"{end}__strong")] = (
+                f"{words}: {rules[family][0]}",
+                "reported with no verdict: no registry row covers a cross-fitted bound at this "
+                "strength",
+            )
+        table[(_PL_SLUG, "moved_logit_control", f"{end}__strong")] = (
+            f"{words}: the 95% limit of the rule before X326",
+            "one-sided coverage interval must fall below 0.92",
+        )
+    return table
+
+
+STUDY_CELLS.update(_pl_cells())
+
+
 # ------------------------------------------------------------------ R1: riesz_tmle studies
 #: ``riesz-point``, ``riesz-regimen`` and ``riesz-weak-overlap`` (R1 plan 5.2, 5.4, 5.5).
 #: Mirrored from the study modules' ``ARMS``, ladders and estimands, which this module cannot

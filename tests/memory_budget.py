@@ -127,6 +127,17 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[ovb-limit-default-level]": 1840,
+    # The 5.4 million property rows of the study, read whole to recompute its verdicts and its
+    # failure accounting, on a 4-core cloud machine.
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
+    "[ovb-limit-plain]": 3498,
+    "tests/unit/test_method_evidence.py::TestPropertyFailures::"
+    "test_each_shared_rule_reproduces_the_committed_verdicts[ovb-limit-plain]": 2136,
+    "tests/unit/test_method_evidence.py::TestPropertyFailures::"
+    "test_each_paired_clause_reads_one_positive_and_one_control[ovb-limit-plain]": 2121,
+    "tests/unit/test_method_evidence.py::TestPropertyFailures::"
+    "test_each_se_ratio_candidate_at_no_loss_reproduces_the_published_ratio[ovb-limit-plain]": 2120,
     # The longitudinal inverse-weight calibration study's rows, read whole and rewritten to check
     # the writer: +1512 MiB on main 21e74e26, +1537 and +1538 on #1010 and #1011, and 1,566 and
     # 1,570 MiB on two later CI runs.
