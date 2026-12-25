@@ -238,6 +238,7 @@ from ..inference.cluster_jackknife import (
 )
 from ..inference.delta import Transform
 from ..inference.influence import (
+    BOUND_RATIO_CUT,
     ArmsRead,
     ClusterReference,
     ParameterEstimate,
@@ -249,6 +250,7 @@ from ..inference.influence import (
     has_t_reference,
     make_estimate,
     median_estimates,
+    omitted_ratio,
     parameter_bounds,
     restamp_cluster_reference,
     spread_name,
@@ -4829,7 +4831,7 @@ def _run_hazard(
                 plan,
                 initial,
                 inputs,
-                cumulative,
+                (*cumulative, mechanism.zero_filled(data, cumulative[0])),
                 node_ratio=node_ratios(data, plan, mechanism),
                 horizons=horizons,
                 algorithm=algorithm,
@@ -4856,6 +4858,7 @@ def _run_hazard(
         observed = np.asarray(np.nan_to_num(data.treatment[:, 0], nan=0.0), dtype=np.int64)
         unbounded = np.stack([pair[0] for pair in pairs], axis=2)[rows, :, observed]
         bounded = np.stack([pair[1] for pair in pairs], axis=2)[rows, :, observed]
+    observed_triple = (unbounded, bounded, mechanism.zero_filled(data, unbounded))
     # Separable regimens refuse ratio_trim=, so only the shared walk and msm= read the trim.
     trimmed = None if separable else trimmed_weights(data, plans, levels, mechanism, g_bounds)
     if separable:
@@ -4867,7 +4870,7 @@ def _run_hazard(
             separable,
             initial.hazards,
             [pair[1] for pair in pairs],
-            (unbounded, bounded),
+            observed_triple,
             horizons=horizons,
             alpha=alpha,
             tol=tol,
@@ -4885,7 +4888,7 @@ def _run_hazard(
             plans,
             initial,
             [pair[1] for pair in pairs],
-            (unbounded, bounded),
+            observed_triple,
             msm,
             horizons=horizons,
             alpha=alpha,
@@ -4911,7 +4914,7 @@ def _run_hazard(
         plans,
         initial,
         columns,
-        (unbounded, bounded),
+        observed_triple,
         horizons=horizons,
         algorithm=algorithm,
         alpha=alpha,
@@ -5900,12 +5903,12 @@ def _reference_df(data: LongitudinalData, inference: InferenceStatus) -> float |
     return cluster_reference_df(effective)
 
 
-def _cumulative_truncation(fit: RegimenFit) -> tuple[bool, bool]:
-    """Whether a regimen's cumulative bound binds materially, and whether it admits small g.
+def _admits_small(fit: RegimenFit) -> bool:
+    """Whether a regimen's bound admits a scored cumulative probability below 0.01.
 
-    The two per-regimen inputs of
-    :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`, both read on the scored
-    rows of the out-of-fold mechanism the fit retained, the one its targeting divided by.
+    A per-regimen input of :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`,
+    read on the scored rows of the out-of-fold mechanism the fit retained, the one its
+    targeting divided by.
 
     Parameters
     ----------
@@ -5914,30 +5917,61 @@ def _cumulative_truncation(fit: RegimenFit) -> tuple[bool, bool]:
 
     Returns
     -------
-    tuple of (bool, bool)
-        Whether more than ``_TRUNCATION_WARN_FRACTION`` (5%) of a scored node's rows had
-        their cumulative prefix replaced by the bound, the share
-        :meth:`LongitudinalResult._max_truncated` reports and :meth:`LTMLE._warn_on_truncation`
-        warns at; and whether a scored row keeps a bounded cumulative probability below
+    bool
+        Whether a scored row keeps a bounded cumulative probability below
         :data:`~cleverly.utils.bounds.CUMULATIVE_BOUND_CAP`, a weight the studied bound
         ``(0.01, 1)`` would have clipped.
     """
-    clipped = False
-    admits = False
     for node in fit.scored_nodes:
-        rows = _clipped_prefix(fit.cumulative_unbounded, fit.cumulative, node.time, node.trained_on)
-        if rows.size and float(np.mean(rows)) > _TRUNCATION_WARN_FRACTION:
-            clipped = True
         bounded = fit.cumulative[:, node.time - 1][node.trained_on]
         if bounded.size and float(np.min(bounded)) < CUMULATIVE_BOUND_CAP:
-            admits = True
-    return clipped, admits
+            return True
+    return False
+
+
+def _omitted_of(
+    scaler: OutcomeScaler, fit: RegimenFit, base: RegimenFit | None = None
+) -> FloatArray | None:
+    """The omitted curve of a level, or of the contrast ``fit - base``, on the outcome scale.
+
+    ``None`` when the bound clips no scored row of a fit it reads.
+
+    Raises
+    ------
+    AssertionError
+        When a fit clips a scored row and files no omitted curve.
+    """
+    curves = []
+    for read in (fit,) if base is None else (fit, base):
+        curve = read.omitted_curve_scaled
+        if curve is None and any(
+            _clipped_prefix(
+                read.cumulative_unbounded, read.cumulative, node.time, node.trained_on
+            ).any()
+            for node in read.scored_nodes
+        ):
+            raise AssertionError(
+                f"the bound clips a scored row of regimen {read.regimen.label!r} "
+                f"({'hazard' if read.hazard is not None else 'iterated-mean'} fit), and the "
+                "engine filed no omitted curve"
+            )
+        curves.append(curve)
+    if all(curve is None for curve in curves):
+        return None
+    first, *rest = [np.zeros_like(fit.influence_curve_scaled) if c is None else c for c in curves]
+    # A row at which both curves are infinite has no difference, and stays infinite.
+    unbounded = np.isinf(first)
+    for other in rest:
+        unbounded = unbounded | np.isinf(other)
+        first = np.where(unbounded, 0.0, first) - np.where(unbounded, 0.0, other)
+    return scaler.unscale_influence(np.where(unbounded, np.inf, first))
 
 
 def _truncation_status(
     status: InferenceStatus,
     curve: FloatArray,
-    flags: Sequence[tuple[bool, bool]],
+    ratio: float | None,
+    admits: Sequence[bool],
     *,
     truncation: str,
     name: str,
@@ -5945,10 +5979,10 @@ def _truncation_status(
 ) -> InferenceStatus:
     """``status``, or :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`.
 
-    The status takes the parameter when a regimen it reads meets T1 (its bound clips more
-    than 5% of a scored node's rows, under any bound source), or under ``truncation="auto"``
-    meets T2: the regimen admits a scored cumulative probability below 0.01 and the
-    estimate's influence curve has ``variance_rel_sd`` above
+    The status takes the parameter when it meets T1, a bound ratio below
+    :data:`~cleverly.inference.influence.BOUND_RATIO_CUT` under any bound source, or under
+    ``truncation="auto"`` T2: a regimen it reads admits a scored cumulative probability below
+    0.01 and the estimate's influence curve has ``variance_rel_sd`` above
     :data:`~cleverly.inference.sparse.SPARSE_INFLUENCE_THRESHOLD`.  T2 reads only the
     rate-based default, the one configuration that admits weights the shipped ``(0.01, 1)``
     clipped; a bound the user set below 0.01 keeps the status it had.  A status that withholds
@@ -5961,8 +5995,11 @@ def _truncation_status(
         The parameter's status before this check.
     curve : FloatArray
         ``(n,)`` influence curve of the estimate.
-    flags : sequence of tuple of (bool, bool)
-        :func:`_cumulative_truncation` of each regimen the parameter reads.
+    ratio : float or None
+        The estimate's bound ratio (:func:`_bound_ratio`).  ``None`` where the rule does not
+        run.
+    admits : sequence of bool
+        :func:`_admits_small` of each regimen the parameter reads.
     truncation : {"off", "fixed", "auto"}
         ``"off"`` outside LTMLE and SDR, ``"fixed"`` under a numeric bound, ``"auto"``
         under ``g_bounds="auto"``.
@@ -5976,15 +6013,22 @@ def _truncation_status(
     str
         The parameter's status.
     """
-    if truncation == "off" or not flags:
+    if truncation == "off" or ratio is None:
         return status
-    flagged = any(clipped for clipped, _ in flags)
-    if not flagged and truncation == "auto" and any(admits for _, admits in flags):
+    flagged = ratio < BOUND_RATIO_CUT
+    if not flagged and truncation == "auto" and any(admits):
         row = influence_row(name, np.asarray(curve, dtype=float), cluster=cluster)
         flagged = bool(row.variance_rel_sd > SPARSE_INFLUENCE_THRESHOLD)
     if not flagged:
         return status
     return precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
+
+
+def _bound_ratio(
+    curve: FloatArray, omitted: FloatArray | None, cluster: IntArray | None, truncation: str
+) -> float | None:
+    """:func:`~cleverly.inference.influence.omitted_ratio`, ``None`` where the rule is off."""
+    return None if truncation == "off" else omitted_ratio(curve, omitted, cluster)
 
 
 def _estimates(
@@ -6142,12 +6186,9 @@ def _estimates(
                 reads = True
         return {"node": node, "node_gradient": gradient} if reads else {}
 
-    # Each regimen's T1 and admitted-weight flags, read once and shared by its level and
-    # every contrast that reads it.
-    truncated = {
-        id(fit): (_cumulative_truncation(fit) if truncation != "off" else (False, False))
-        for fit in fits.values()
-    }
+    # Each regimen's admitted-weight flag, read once and shared by its level and every
+    # contrast that reads it.
+    admits = {id(fit): truncation == "auto" and _admits_small(fit) for fit in fits.values()}
     for fit in fits.values():
         name = level_name[id(fit)]
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
@@ -6161,12 +6202,15 @@ def _estimates(
         own_level, floor, why = floor_status(kind, reason, follow, effective_of[name])
         floor_records[name] = (floor, why)
         level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
+        omitted = None if truncation == "off" else _omitted_of(scaler, fit)
+        ratio = _bound_ratio(level_curve, omitted, cluster, truncation)
         status = _truncation_status(
             bounded_status(
                 _parameter_status(own_level, fit, supplemented=supplemented), level, bounds
             ),
             level_curve,
-            (truncated[id(fit)],),
+            ratio,
+            (admits[id(fit)],),
             truncation=truncation,
             name=name,
             cluster=cluster,
@@ -6186,6 +6230,8 @@ def _estimates(
             bounds=bounds,
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit),
+            omitted_curve=omitted,
+            bound_ratio=ratio,
         )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
@@ -6229,6 +6275,8 @@ def _estimates(
         contrast_curve = scaler.unscale_influence(
             fit.influence_curve_scaled - base.influence_curve_scaled
         )
+        omitted = None if truncation == "off" else _omitted_of(scaler, fit, base)
+        ratio = _bound_ratio(contrast_curve, omitted, data.cluster, truncation)
         status = _truncation_status(
             bounded_status(
                 precedent_status(
@@ -6241,7 +6289,8 @@ def _estimates(
                 bounds,
             ),
             contrast_curve,
-            (truncated[id(fit)], truncated[id(base)]),
+            ratio,
+            (admits[id(fit)], admits[id(base)]),
             truncation=truncation,
             name=name,
             cluster=cluster,
@@ -6261,6 +6310,8 @@ def _estimates(
             bounds=bounds,
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit) or _rule_widened(base),
+            omitted_curve=omitted,
+            bound_ratio=ratio,
         )
         # A bounded contrast is the difference of the two levels in its estimate and its
         # curve, so its interval reads them (correlated MOVER on their logit intervals).
@@ -6379,20 +6430,20 @@ def _policy_estimates(
 
     positions = {id(fit): position for position, fit in enumerate(ordered)}
     level_of: dict[int, ParameterEstimate] = {}
-    truncated = {
-        id(fit): (_cumulative_truncation(fit) if truncation != "off" else (False, False))
-        for fit in ordered
-    }
+    admits = {id(fit): truncation == "auto" and _admits_small(fit) for fit in ordered}
     for fit, name in zip(ordered, level_names, strict=True):
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
         contributors[name] = (fit,)
         level = scaler.unscale_level(fit.psi_scaled)
         bounds = parameter_bounds("mean", data.family)
         level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
+        omitted = None if truncation == "off" else _omitted_of(scaler, fit)
+        ratio = _bound_ratio(level_curve, omitted, data.cluster, truncation)
         status = _truncation_status(
             bounded_status(_parameter_status(inference, fit), level, bounds),
             level_curve,
-            (truncated[id(fit)],),
+            ratio,
+            (admits[id(fit)],),
             truncation=truncation,
             name=name,
             cluster=data.cluster,
@@ -6412,6 +6463,8 @@ def _policy_estimates(
             bounds=bounds,
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit),
+            omitted_curve=omitted,
+            bound_ratio=ratio,
         )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
@@ -6431,6 +6484,8 @@ def _policy_estimates(
         contrast_curve = scaler.unscale_influence(
             fit.influence_curve_scaled - base.influence_curve_scaled
         )
+        omitted = None if truncation == "off" else _omitted_of(scaler, fit, base)
+        ratio = _bound_ratio(contrast_curve, omitted, data.cluster, truncation)
         status = _truncation_status(
             bounded_status(
                 precedent_status(
@@ -6444,7 +6499,8 @@ def _policy_estimates(
                 bounds,
             ),
             contrast_curve,
-            (truncated[id(fit)], truncated[id(base)]),
+            ratio,
+            (admits[id(fit)], admits[id(base)]),
             truncation=truncation,
             name=name,
             cluster=data.cluster,
@@ -6464,6 +6520,8 @@ def _policy_estimates(
             bounds=bounds,
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit) or _rule_widened(base),
+            omitted_curve=omitted,
+            bound_ratio=ratio,
         )
         # As in _estimates: the contrast's interval reads its two levels by MOVER, on their
         # influence-curve spreads, joined with the normal interval at its policy-weighted SE.

@@ -108,6 +108,8 @@ from .hazard import (
     _score_terms,
     clipped_shares,
     event_indicators,
+    excess_share,
+    filed_omitted,
     fit_hazards,
     influence,
     is_multinode,
@@ -1659,6 +1661,8 @@ def _regimen_fits(
 ) -> dict[tuple[str, str | None, int], RegimenFit]:
     """One :class:`RegimenFit` per cause and horizon of one regimen's pass."""
     cumulative = mechanism.cumulative_with_unbounded(data, plan, g_bounds)
+    observed = (*cumulative, mechanism.zero_filled(data, cumulative[0]))
+    omitted = _omitted(data, fit, excess_share(*observed), horizons, len(causes))
     at_risk, _ = event_indicators(data)
     numerator = plan.cumulative_numerator(data)
     support = plan.support(data) if plan.has_policy else None
@@ -1695,5 +1699,30 @@ def _regimen_fits(
                 cumulative_numerator=numerator,
                 node_ratio=ratio,
                 at_risk_support=support,
+                omitted_curve_scaled=filed_omitted(omitted[j, h], clever, observed),
             )
     return out
+
+
+def _omitted(
+    data: LongitudinalData,
+    fit: BackwardFit,
+    share: FloatArray,
+    horizons: tuple[int, ...],
+    n_causes: int,
+) -> FloatArray:
+    """``(J, H, n)`` what the cumulative bound leaves out of the pass's influence curves.
+
+    A node's panel multiplies every sub-node by the clever weight of the node, so the share of
+    the node applies to the whole panel.
+    """
+    curves = np.zeros((n_causes, len(horizons), data.n))
+    for panel, state in zip(fit.panels, fit.states, strict=True):
+        own = share[panel.rows, panel.node - 1]
+        if not own.any():
+            continue
+        by_node = np.repeat(own[:, None], panel.inputs.n_times, axis=1)
+        terms = node_curve_terms(state, panel.inputs.excess(by_node), panel.horizons)
+        for position, t in enumerate(panel.reported):
+            curves[:, horizons.index(t), panel.rows] += terms[:, position]
+    return curves * np.asarray(data.weights, dtype=float)

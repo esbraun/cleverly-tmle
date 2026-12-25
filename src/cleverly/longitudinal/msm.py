@@ -141,6 +141,7 @@ from .sequential import (
     _policy_arm,
     _probe_arms,
     constant_target,
+    omitted_curve,
     pooled_node_inputs,
     prepare_node,
     seed_carried,
@@ -871,6 +872,10 @@ def fit_regimens_msm(
             cause,
             cumulative_unbounded,
             cumulative,
+            {
+                label: mechanism.zero_filled(data, raw)
+                for label, raw in cumulative_unbounded.items()
+            },
             numerators,
             plan_of,
             k,
@@ -1305,6 +1310,7 @@ def _cell_fit(
     cause: str | None,
     cumulative_unbounded: dict[str, FloatArray],
     cumulative: dict[str, FloatArray],
+    references: dict[str, FloatArray],
     numerators: dict[str, FloatArray | None],
     plan_of: dict[str, Plan],
     index: int,
@@ -1338,6 +1344,13 @@ def _cell_fit(
         cumulative_numerator=numerators[cell.label],
         tuning_term=tuned[0],
         tuning_derivatives=tuned[1],
+        omitted_curve_scaled=omitted_curve(
+            cell_steps,
+            cumulative_unbounded[cell.label],
+            cumulative[cell.label],
+            references[cell.label],
+            data.weights,
+        ),
     )
 
 

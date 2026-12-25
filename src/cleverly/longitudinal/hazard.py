@@ -210,6 +210,10 @@ __all__ = [
 #: The two hazard targeting algorithms.
 HazardAlgorithm = Literal["per_horizon", "one_step", "untargeted"]
 
+#: The ``(n, T)`` cumulative mechanism at each unit's observed history: raw, bounded, and raw
+#: with its zeros filled (:meth:`~cleverly.longitudinal.sequential.Mechanism.zero_filled`).
+ObservedCumulative = tuple[FloatArray, FloatArray, FloatArray]
+
 #: The refusal of ``step_bound=`` beside the one-step hazard walk, which already walks the
 #: universal least favorable submodel in steps of ``step_size``.  The same code and shape as
 #: :data:`~cleverly.fluctuation._score.STEP_BOUND_ONE_STEP_REFUSAL`, in the hazard keywords.
@@ -723,6 +727,28 @@ class HazardInputs:
     def multinode(self) -> bool:
         """Whether the slots are treatment paths of a design with several treatment nodes."""
         return self.prefix is not None
+
+    def excess(self, share: FloatArray) -> HazardInputs:
+        """The inputs whose score terms are what the cumulative bound leaves out.
+
+        The score terms are linear in the clever weight at each row and node, so the terms at
+        the weight times ``share`` are the terms at the raw weight less those at the bounded
+        one.
+
+        Parameters
+        ----------
+        share : FloatArray
+            ``(n, T)``, or ``(R, n, T)`` on a trimmed fit, from :func:`excess_share`.
+
+        Returns
+        -------
+        HazardInputs
+            The inputs with the clever weight multiplied by ``share``.
+        """
+        if self.weight is None:
+            return replace(self, inverse=self.inverse * share[:, :, None])
+        by_regimen = np.broadcast_to(share, (self.n_regimens, *self.at_risk.shape))
+        return replace(self, weight=self.weight * by_regimen[..., None])
 
     def observed_slot(self) -> IntArray:
         """``(n, T)`` a slot carrying each unit's observed prefix at each node.
@@ -3215,6 +3241,90 @@ def influence(
     return levels, curves * inputs.weights
 
 
+def excess_share(unbounded: FloatArray, bounded: FloatArray, reference: FloatArray) -> FloatArray:
+    r"""``(n, T)`` :math:`g_b / g - 1`, what the raw weight adds to the bounded one, relatively.
+
+    Zero where the bound does not bind.
+
+    Parameters
+    ----------
+    unbounded : FloatArray
+        ``(n, T)`` raw cumulative mechanism at each unit's observed history.
+    bounded : FloatArray
+        ``(n, T)`` the same after the bound.
+    reference : FloatArray
+        ``unbounded`` with its zeros filled
+        (:meth:`~cleverly.longitudinal.sequential.Mechanism.zero_filled`).
+
+    Returns
+    -------
+    FloatArray
+        The shares.  A reference that is still 0 gives 0 here, and :func:`filed_omitted`
+        makes the curve of a row that reads it infinite.
+    """
+    share = np.zeros(np.shape(bounded))
+    np.divide(bounded, reference, out=share, where=(bounded != unbounded) & (reference > 0.0))
+    return np.where(share != 0.0, share - 1.0, 0.0)
+
+
+def filed_omitted(
+    curve: FloatArray | None, clever: FloatArray, observed: ObservedCumulative
+) -> FloatArray | None:
+    """A cell's omitted curve as its :class:`RegimenFit` files it.
+
+    Parameters
+    ----------
+    curve : FloatArray or None
+        ``(n,)`` the cell's omitted curve, ``None`` when the walk computed none.
+    clever : FloatArray
+        ``(n, t)`` the cell's clever weight at each node up to its horizon.
+    observed : tuple of FloatArray
+        The raw, bounded and filled cumulative mechanism the cell reads.
+
+    Returns
+    -------
+    FloatArray or None
+        ``None`` when no scored row is clipped, else the curve, infinite on a scored row whose
+        filled probability is still 0.
+    """
+    unbounded, bounded, reference = (array[:, : clever.shape[1]] for array in observed)
+    clipped = (clever != 0.0) & (unbounded != bounded)
+    if not clipped.any():
+        return None
+    assert curve is not None
+    return np.where((clipped & (reference <= 0.0)).any(axis=1), np.inf, curve)
+
+
+def omitted_curves(
+    state: HazardState,
+    inputs: HazardInputs,
+    horizons: Sequence[int],
+    share: FloatArray | None,
+) -> FloatArray | None:
+    """``(R, J, H, n)`` what the cumulative bound leaves out of each influence curve.
+
+    Parameters
+    ----------
+    state : HazardState
+        The reported hazards.
+    inputs : HazardInputs
+        The targeting inputs.
+    horizons : sequence of int
+        The target horizons, counted from one.
+    share : FloatArray or None
+        :func:`excess_share` of the fit, ``None`` when the bound clips no row.
+
+    Returns
+    -------
+    FloatArray or None
+        The curves on the scale of :func:`influence`, ``None`` without a share.
+    """
+    if share is None:
+        return None
+    terms, _ = _score_terms(state, inputs.excess(share), horizons)
+    return np.asarray(terms * inputs.weights, dtype=float)
+
+
 def direction(
     state: HazardState, inputs: HazardInputs, horizons: Sequence[int], coefficients: FloatArray
 ) -> FloatArray:
@@ -4669,7 +4779,7 @@ def target_regimens(
     plans: Sequence[Plan],
     initial: InitialHazards,
     cumulative: list[FloatArray],
-    observed_cumulative: tuple[FloatArray, FloatArray],
+    observed_cumulative: ObservedCumulative,
     *,
     horizons: Sequence[int],
     algorithm: HazardAlgorithm,
@@ -4703,7 +4813,7 @@ def target_regimens(
         it is emptied once the targeting inputs are built, so a caller that holds no other
         reference has the columns released before the walk.
     observed_cumulative : tuple of FloatArray
-        The unbounded and bounded ``(n, T)`` :math:`g G_k` at each unit's observed level,
+        The raw, bounded and filled ``(n, T)`` :math:`g G_k` at each unit's observed level,
         for the diagnostics.
     horizons : sequence of int
         The reported horizons, counted from one.
@@ -4765,6 +4875,7 @@ def target_regimens(
         handoff,
         inputs,
         horizons,
+        share=_fit_share(inputs, observed_cumulative, trimmed),
         algorithm=algorithm,
         max_iter=max_iter,
         tol=tol,
@@ -4787,6 +4898,7 @@ def _target(
     inputs: HazardInputs,
     horizons: tuple[int, ...],
     *,
+    share: FloatArray | None,
     algorithm: HazardAlgorithm,
     max_iter: int,
     tol: float,
@@ -4802,7 +4914,8 @@ def _target(
     Each report holds the targeted state's levels and influence curves, from
     :func:`influence` over every horizon, and not the state: a per-horizon fit keeps only its
     own horizon's slice, so the targeted states of earlier horizons are released as the loop
-    moves on rather than held until every horizon is solved.
+    moves on rather than held until every horizon is solved.  With ``share``
+    (:func:`_fit_share`) a report also holds the omitted curves of the same state.
     """
     causes: tuple[str | None, ...] = data.cause_labels or (None,)
     reports: dict[int, tuple[_Report, HazardFit]] = {}
@@ -4820,8 +4933,10 @@ def _target(
             iterate=iterate,
         )
         levels, curves = influence(state, inputs, horizons)
+        omitted = omitted_curves(state, inputs, horizons, share)
         del state
-        shared = (_Report(levels, curves, {t: h for h, t in enumerate(horizons)}), record)
+        columns = {t: h for h, t in enumerate(horizons)}
+        shared = (_Report(levels, curves, omitted, columns), record)
         return dict.fromkeys(horizons, shared)
     start = handoff.pop()
     for t in horizons:
@@ -4840,9 +4955,12 @@ def _target(
             iterate=iterate,
         )
         levels, curves = influence(state, inputs, horizons)
+        omitted = omitted_curves(state, inputs, (t,), share)
         del state
         h = horizons.index(t)
-        own = _Report(levels[:, :, h : h + 1].copy(), curves[:, :, h : h + 1].copy(), {t: 0})
+        own = _Report(
+            levels[:, :, h : h + 1].copy(), curves[:, :, h : h + 1].copy(), omitted, {t: 0}
+        )
         del levels, curves
         reports[t] = (own, record)
     return reports
@@ -4851,14 +4969,35 @@ def _target(
 class _Report(NamedTuple):
     """The levels and influence curves of one targeted state, by reported horizon.
 
-    ``levels`` is ``(R, J, K)`` and ``curves`` ``(R, J, K, n)``, and ``column`` maps a horizon to
-    its index ``k`` along the third axis: every horizon of a one-step walk, whose one state
-    serves them all, or the one horizon a per-horizon fit solved.
+    ``levels`` is ``(R, J, K)``, ``curves`` and ``omitted`` (:func:`omitted_curves`) are
+    ``(R, J, K, n)``, with ``omitted`` ``None`` when the bound clips no row.  ``column`` maps a
+    horizon to its index ``k`` along the third axis: every horizon of a one-step walk, whose
+    one state serves them all, or the one horizon a per-horizon fit solved.
     """
 
     levels: FloatArray
     curves: FloatArray
+    omitted: FloatArray | None
     column: dict[int, int]
+
+
+def _fit_share(
+    inputs: HazardInputs, observed: ObservedCumulative, trimmed: TrimmedWeights | None
+) -> FloatArray | None:
+    """:func:`excess_share` of a fit, ``None`` when the bound clips no row at risk.
+
+    ``(n, T)``, or ``(R, n, T)`` under a trim, whose implied mechanism is each regimen's own.
+    """
+    if trimmed is None:
+        share = excess_share(*observed)
+    else:
+        share = np.stack(
+            [
+                excess_share(*_trimmed_observed(inputs, trimmed, r, observed))
+                for r in range(inputs.n_regimens)
+            ]
+        )
+    return share if bool(np.any(share * inputs.at_risk)) else None
 
 
 def target_mtp(
@@ -4866,7 +5005,7 @@ def target_mtp(
     plan: Plan,
     initial: InitialHazards,
     inputs: HazardInputs,
-    observed_cumulative: tuple[FloatArray, FloatArray],
+    observed_cumulative: ObservedCumulative,
     *,
     node_ratio: FloatArray | None,
     horizons: Sequence[int],
@@ -4901,7 +5040,7 @@ def target_mtp(
     inputs : HazardInputs
         The policy's weighted inputs from :func:`mtp_inputs`.
     observed_cumulative : tuple of FloatArray
-        The unbounded and bounded ``(n, T)`` cumulative mechanism of the plan, for the
+        The raw, bounded and filled ``(n, T)`` cumulative mechanism of the plan, for the
         diagnostics.
     node_ratio : FloatArray or None
         The plan's raw per-node ratio, for the diagnostics.
@@ -4944,6 +5083,7 @@ def target_mtp(
         handoff,
         inputs,
         horizons,
+        share=_fit_share(inputs, observed_cumulative, None),
         algorithm=algorithm,
         max_iter=max_iter,
         tol=tol,
@@ -4974,7 +5114,7 @@ def _cell_fits(
     inputs: HazardInputs,
     reports: dict[int, tuple[_Report, HazardFit]],
     horizons: tuple[int, ...],
-    observed_cumulative: tuple[FloatArray, FloatArray],
+    observed_cumulative: ObservedCumulative,
     *,
     numerator: FloatArray | None = None,
     node_ratio: FloatArray | None = None,
@@ -5010,11 +5150,12 @@ def _cell_fits(
         # A policy node keeps the rows whose observed arm the policy can draw, which the
         # at-risk positivity check reads; the support is the plan's, not the numerator's.
         support = plan.support(data) if plan.has_policy else None
-        unbounded, bounded = (
+        own = (
             observed_cumulative
             if trimmed is None
             else _trimmed_observed(inputs, trimmed, r, observed_cumulative)
         )
+        unbounded, bounded, _ = own
         for j, cause in enumerate(causes):
             for t in horizons:
                 report, record = reports[t]
@@ -5040,6 +5181,9 @@ def _cell_fits(
                     cumulative_numerator=numerator,
                     node_ratio=node_ratio,
                     at_risk_support=support,
+                    omitted_curve_scaled=filed_omitted(
+                        None if report.omitted is None else report.omitted[r, j, h], clever, own
+                    ),
                 )
     return out
 
@@ -5048,9 +5192,9 @@ def _trimmed_observed(
     inputs: HazardInputs,
     trimmed: TrimmedWeights,
     regimen: int,
-    shared: tuple[FloatArray, FloatArray],
-) -> tuple[FloatArray, FloatArray]:
-    """The raw and bounded ``(n, T)`` cumulative mechanism of one regimen of a trimmed fit.
+    shared: ObservedCumulative,
+) -> ObservedCumulative:
+    """The raw, bounded and filled ``(n, T)`` cumulative mechanism of one regimen of a trimmed fit.
 
     Where the trim moved the cell of the observed level, or of a slot of the regimen that
     carries the observed prefix, it is the implied cumulative of that cell and its bound;
@@ -5071,7 +5215,11 @@ def _trimmed_observed(
         moved = trimmed.moved[regimen][rows, :, inputs.observed]
         implied = trimmed.implied[regimen][rows, :, inputs.observed]
         bounded = trimmed.bounded[regimen][rows, :, inputs.observed]
-    return np.where(moved, implied, shared[0]), np.where(moved, bounded, shared[1])
+    return (
+        np.where(moved, implied, shared[0]),
+        np.where(moved, bounded, shared[1]),
+        np.where(moved, implied, shared[2]),
+    )
 
 
 def trimmed_weights(
@@ -5123,7 +5271,7 @@ def target_hazard_msm(
     plans: Sequence[Plan],
     initial: InitialHazards,
     cumulative: Sequence[FloatArray],
-    observed_cumulative: tuple[FloatArray, FloatArray],
+    observed_cumulative: ObservedCumulative,
     model: RegimenMSM,
     *,
     horizons: Sequence[int],
@@ -5165,7 +5313,7 @@ def target_hazard_msm(
     cumulative : sequence of FloatArray
         One ``(n, T)`` bounded :math:`g G_k` per treatment level.
     observed_cumulative : tuple of FloatArray
-        The unbounded and bounded ``(n, T)`` :math:`g G_k` at each unit's observed level.
+        The raw, bounded and filled ``(n, T)`` :math:`g G_k` at each unit's observed level.
     model : RegimenMSM
         The working model, evaluated at every ``(regimen, horizon)`` cell.
     horizons : sequence of int
@@ -5227,7 +5375,10 @@ def target_hazard_msm(
     )
     state, record = shared
     levels, curves = influence(state, inputs, horizons)
-    report = _Report(levels, curves, {t: h for h, t in enumerate(horizons)})
+    omitted = omitted_curves(
+        state, inputs, horizons, _fit_share(inputs, observed_cumulative, trimmed)
+    )
+    report = _Report(levels, curves, omitted, {t: h for h, t in enumerate(horizons)})
     reports = dict.fromkeys(horizons, (report, record))
     fits = _cell_fits(data, plans, inputs, reports, horizons, observed_cumulative, trimmed=trimmed)
     terms, _ = _score_terms(state, inputs, horizons)

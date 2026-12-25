@@ -540,6 +540,77 @@ class Mechanism:
             bounded_columns.append(bound(running, lower, upper))
         return np.column_stack(raw_columns), np.column_stack(bounded_columns)
 
+    def zero_filled(self, data: LongitudinalData, raw: FloatArray) -> FloatArray:
+        r"""``raw`` with every exact 0 replaced by an estimate that can be divided by.
+
+        A learner that never saw an arm in some cell of its training rows predicts exactly 0
+        there, and a held-out row of the cell can still take the arm.  The raw weight of such
+        a row does not exist, although the row itself shows that its probability is not 0.
+        The rows at risk that read a 0 for one arm at one node, taken together, estimate that
+        probability: it is the weighted share of them that took the arm.  A retention factor
+        of 0 is read in the same way.  The product runs over the nodes as the raw one does,
+        so only the zero factors change.
+
+        The omitted curve (:func:`omitted_curve`) divides by this array.  No estimate, weight
+        or influence curve does.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+        raw : FloatArray
+            ``(n, T)`` raw cumulative probabilities at each row's observed history, of a plan
+            on its followers or of a hazard fit.
+
+        Returns
+        -------
+        FloatArray
+            ``raw`` itself when it holds no 0.  A 0 stays where the node has a density in
+            place of arm probabilities, and on rows that no fit scores.
+        """
+        if bool(np.all(raw > 0.0)):
+            return raw
+        filled = cached("zero_filled", (self, data), (), lambda: self._zero_filled(data))
+        return np.where(raw > 0.0, raw, filled)
+
+    def _zero_filled(self, data: LongitudinalData) -> FloatArray:
+        """The product of :meth:`zero_filled` at every row's observed history."""
+        rows = np.arange(data.n)
+        weights = np.asarray(data.weights, dtype=float)
+        running = np.ones(data.n)
+        columns = []
+        for time in range(1, data.n_times + 1):
+            at_risk = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+            matrix = np.asarray(self.treatment_observed[time - 1], dtype=float)
+            if matrix.shape[1] and data.node_kind(time) == "categorical":
+                codes = np.nan_to_num(data.node_codes(time), nan=0.0).astype(np.int64)
+                present = at_risk & data.node_present(time)
+                own = matrix[rows, codes]
+                for arm in np.unique(codes[present & (own <= 0.0)]):
+                    zero = present & (matrix[:, arm] <= 0.0)
+                    own = _with_share(own, zero, codes == arm, weights)
+                running = running * own
+            elif matrix.shape[1]:
+                running = running * next(iter(self.treatment[time - 1].values()))
+            if data.censoring_names:
+                retention = np.asarray(self.censoring_observed[time - 1], dtype=float)
+                stayed = np.asarray(data.uncensored[:, time - 1], dtype=bool)
+                running = running * _with_share(
+                    retention, at_risk & (retention <= 0.0), stayed, weights
+                )
+            columns.append(running)
+        return np.column_stack(columns)
+
+
+def _with_share(
+    factor: FloatArray, zero: BoolArray, took: BoolArray, weights: FloatArray
+) -> FloatArray:
+    """``factor`` with the ``zero`` rows that ``took`` the arm at their weighted share."""
+    mass = float(np.sum(weights[zero]))
+    if mass <= 0.0:
+        return factor
+    return np.where(zero & took, float(np.sum(weights[zero & took])) / mass, factor)
+
 
 #: The warning and the failure text of a node whose declared bound excludes the data.
 BOUND_EXCLUDES_DATA = (
@@ -1308,6 +1379,12 @@ class RegimenFit:
     #: On a fold-average plan, each outer fold's estimate on its own held-out rows, on the
     #: ``[0, 1]`` scale.  :attr:`psi_scaled` is their equal average.  Empty elsewhere.
     fold_estimates: tuple[float, ...] = ()
+    #: ``(n,)`` what the cumulative bound leaves out of :attr:`influence_curve_scaled`, on its
+    #: scale: the sum over the scored rows that the bound clips of the residual times the raw
+    #: weight minus the bounded one (:func:`omitted_curve`).  Added to the curve it gives the
+    #: curve at the raw weights with the same residuals.  ``None`` when the bound clips no
+    #: scored row.
+    omitted_curve_scaled: FloatArray | None = None
     #: On an inverse probability weighted fit, the nodes whose term read a constant event
     #: indicator or outcome among the followers, which :func:`constant_nodes` returns.  Such
     #: a fit has no node regression to read.  ``None`` on every other fit.
@@ -5268,6 +5345,60 @@ def constant_target(target: FloatArray, fitted_on: BoolArray) -> float | None:
     return None
 
 
+def omitted_curve(
+    steps: Sequence[SequentialStep],
+    unbounded: FloatArray,
+    bounded: FloatArray,
+    reference: FloatArray,
+    factor: FloatArray,
+) -> FloatArray | None:
+    r"""What the cumulative bound leaves out of an iterated-mean influence curve.
+
+    :math:`\sum_t I_t\, e_t\, (1 / g_t - 1 / g_{b,t})` over the scored rows that the bound
+    clips, with :math:`e_t` the node's residual.  On a policy node :attr:`SequentialStep.clever`
+    holds the ratio's numerator, so the same sum serves it.
+
+    Parameters
+    ----------
+    steps : sequence of SequentialStep
+        The retained steps.
+    unbounded : FloatArray
+        ``(n, T)`` raw cumulative probabilities.
+    bounded : FloatArray
+        ``(n, T)`` the same after the bound, which the clever covariates divide by.
+    reference : FloatArray
+        ``unbounded`` with its zeros filled (:meth:`Mechanism.zero_filled`).
+    factor : FloatArray
+        ``(n,)`` what multiplies a residual term in the influence curve: the weights, and
+        the fold factor on a fold-average plan.
+
+    Returns
+    -------
+    FloatArray or None
+        The ``(n,)`` curve, ``None`` when no scored row is clipped.  It is infinite on a row
+        whose reference is still 0.
+    """
+    total: FloatArray | None = None
+    for step in steps:
+        column = step.time - 1
+        clipped = np.asarray(step.trained_on, dtype=bool) & (
+            unbounded[:, column] != bounded[:, column]
+        )
+        if not clipped.any():
+            continue
+        total = np.zeros(clipped.size) if total is None else total
+        term = (factor * step.clever * (step.pseudo_outcome - step.targeted))[clipped]
+        total[clipped] += _excess_term(term, bounded[clipped, column], reference[clipped, column])
+    return total
+
+
+def _excess_term(term: FloatArray, bounded: FloatArray, reference: FloatArray) -> FloatArray:
+    """``term * (bounded / reference - 1)``, and 0 where ``term`` is 0."""
+    with np.errstate(divide="ignore"):
+        ratio = np.asarray(bounded, dtype=float) / np.asarray(reference, dtype=float)
+    return np.where(term != 0.0, np.where(term != 0.0, term, 1.0) * (ratio - 1.0), 0.0)
+
+
 def _finish_regimen_fit(
     data: LongitudinalData,
     plan: Plan,
@@ -5275,11 +5406,16 @@ def _finish_regimen_fit(
     cumulative_unbounded: FloatArray,
     cumulative: FloatArray,
     *,
+    reference: FloatArray,
     horizon: int,
     cause: str | None,
     numerator: FloatArray | None = None,
 ) -> RegimenFit:
-    """Assemble one regimen estimate and influence curve from its targeted steps."""
+    """Assemble one regimen estimate and influence curve from its targeted steps.
+
+    ``reference`` is the raw cumulative mechanism with its zeros filled
+    (:meth:`Mechanism.zero_filled`), which the omitted curve divides by.
+    """
     retained = tuple(steps)
     if plan.fold_average:
         return _finish_fold_average(
@@ -5288,6 +5424,7 @@ def _finish_regimen_fit(
             retained,
             cumulative_unbounded,
             cumulative,
+            reference=reference,
             horizon=horizon,
             cause=cause,
             numerator=numerator,
@@ -5325,6 +5462,9 @@ def _finish_regimen_fit(
         cumulative_numerator=numerator,
         tuning_term=term,
         tuning_derivatives=derivatives,
+        omitted_curve_scaled=omitted_curve(
+            retained, cumulative_unbounded, cumulative, reference, data.weights
+        ),
     )
 
 
@@ -5424,6 +5564,7 @@ def _finish_fold_average(
     cumulative_unbounded: FloatArray,
     cumulative: FloatArray,
     *,
+    reference: FloatArray,
     horizon: int,
     cause: str | None,
     numerator: FloatArray | None,
@@ -5446,9 +5587,11 @@ def _finish_fold_average(
         raw = raw + step.clever * (step.pseudo_outcome - step.targeted)
     estimates = []
     influence = np.zeros(data.n)
+    factor = np.zeros(data.n)
     for k in range(n_folds):
         rows = owner == k
         mass = float(np.sum(data.weights[rows]))
+        factor = np.where(rows, data.n * data.weights / (n_folds * mass), factor)
         psi_k = float(np.average(steps[0].value[rows], weights=data.weights[rows]))
         estimates.append(psi_k)
         influence = np.where(
@@ -5470,6 +5613,9 @@ def _finish_fold_average(
         policy=plan.policy,
         cumulative_numerator=numerator,
         fold_estimates=tuple(estimates),
+        omitted_curve_scaled=omitted_curve(
+            steps, cumulative_unbounded, cumulative, reference, factor
+        ),
     )
 
 
@@ -5664,6 +5810,7 @@ def fit_regimen(
         steps,
         cumulative_unbounded,
         cumulative,
+        reference=mechanism.zero_filled(data, cumulative_unbounded),
         horizon=horizon,
         cause=cause,
         numerator=numerator,
@@ -6439,6 +6586,7 @@ def _fit_regimen_crossfit(
         steps,
         cumulative_unbounded,
         cumulative,
+        reference=mechanism.zero_filled(data, cumulative_unbounded),
         horizon=horizon,
         cause=cause,
         numerator=numerator,
