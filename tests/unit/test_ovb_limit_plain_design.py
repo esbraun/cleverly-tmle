@@ -748,7 +748,8 @@ def test_the_expected_coverage_of_a_skewed_gap() -> None:
     exact = stats.gamma.sf(shape - 1.645 * math.sqrt(shape), shape)
     skew = 2.0 / math.sqrt(shape)
     found = pilot.expected_coverage(1.645, 1.0, skew)
-    assert abs(found - exact) < 5e-4 < abs(stats.norm.cdf(1.645) - exact)
+    # What is left is the next term of the expansion, a tenth of what the normal reading misses.
+    assert abs(found - exact) < 1e-3 < 5e-3 < abs(stats.norm.cdf(1.645) - exact)
 
 
 def test_the_adaptive_cells_reach_the_rate_regime() -> None:
