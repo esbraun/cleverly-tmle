@@ -9,7 +9,6 @@ nearly equal values of the primitive or use the endpoint likelihood as a loss.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from functools import partial
 from heapq import merge
 from math import fsum
 
@@ -236,7 +235,7 @@ def _solve(
     tol: float,
     verified: Callable[[FloatArray], bool],
 ) -> FloatArray | None:
-    """Solve a connected block with the full sample normalization."""
+    """Solve a block with the full sample normalization."""
     size = x.shape[1]
     theta = np.zeros(size)
     t = offset
@@ -396,10 +395,35 @@ def recover_bounded_root(
                 np.all(abs(scaled[columns]) <= tol) and np.all(abs(original[columns]) <= tol)
             )
 
-        def check_block(columns: BoolArray, theta: FloatArray) -> bool:
-            candidate = epsilon.copy()
-            candidate[columns] = theta / scale[columns]
-            return verified(candidate, columns)
+        def solve_block(
+            rows: BoolArray,
+            columns: BoolArray,
+            certificate: Callable[[FloatArray], bool] | None = None,
+        ) -> bool:
+            def check_block(theta: FloatArray) -> bool:
+                candidate = epsilon.copy()
+                candidate[columns] = theta / scale[columns]
+                return verified(candidate, columns) and (
+                    certificate is None or certificate(candidate)
+                )
+
+            try:
+                theta = _solve(
+                    a[rows],
+                    o[rows],
+                    x[rows][:, columns],
+                    mass[rows],
+                    bounds,
+                    float(np.min(limits[columns])),
+                    tol,
+                    check_block,
+                )
+            except _Separated:
+                return False
+            if theta is None:
+                return False
+            epsilon[columns] = theta / scale[columns]
+            return True
 
         # Expand through shared positive-weight rows until the block closes.
         support = h != 0
@@ -413,26 +437,26 @@ def recover_bounded_root(
                 if np.array_equal(columns, linked):
                     break
                 columns = linked
-            try:
-                theta = _solve(
-                    a[rows],
-                    o[rows],
-                    x[rows][:, columns],
-                    mass[rows],
-                    bounds,
-                    float(np.min(limits[columns])),
-                    tol,
-                    partial(check_block, columns),
-                )
-            except _Separated:
+            if not solve_block(rows, columns):
                 return None
-            if theta is None:
-                return None
-            epsilon[columns] = theta / scale[columns]
             pending[columns] = False
 
         # The extra test may couple columns across disconnected supports.
         # Only the assembled coefficient is a candidate for that test.
         if not verified(epsilon, np.ones_like(active)):
             return None
-    return epsilon if qualify is None or qualify(epsilon) else None
+    if qualify is None or qualify(epsilon):
+        return epsilon
+    if not np.any(active):
+        return None
+
+    # A small moment can leave a large correction in the design span.
+    # Retry from zero with all active columns so even a plateau probe
+    # must pass the certificate on the complete coefficient.
+    with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
+        epsilon = np.zeros_like(epsilon)
+        if not solve_block(np.any(support, axis=1), active, qualify):
+            return None
+        if not verified(epsilon, np.ones_like(active)):
+            return None
+    return epsilon if qualify(epsilon) else None
