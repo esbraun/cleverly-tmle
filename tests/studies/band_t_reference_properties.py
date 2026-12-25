@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import math
 import time
+import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -143,7 +144,12 @@ def constant_arm_cells(source: str, frame: pd.DataFrame) -> tuple[str, ...]:
     if source == "cde_z0":
         kept = frame.loc[(frame["Z"] == 0) & (frame["Delta"] == 1)]
         return _constant(kept, ("A",), levels=frame)
-    if source in {"categorical_ltmle", "categorical_ltmle_crossfit", "six_regimens"}:
+    if source in {
+        "categorical_ltmle",
+        "categorical_ltmle_crossfit",
+        "six_regimens",
+        "static_and_stochastic_ltmle",
+    }:
         return ()
     raise KeyError(source)
 
@@ -209,8 +215,60 @@ def _six_regimens() -> Shape:
     return Shape(draw=draw, fit=fit, arms=lambda frame: ())
 
 
+#: The known stochastic plans fitted beside the static ones, on the law that both share.
+STOCHASTIC_PLANS = ("mix", "taper")
+
+
+def _static_and_stochastic() -> Shape:
+    from cleverly.longitudinal import LTMLE
+    from tests import discrete_law_longitudinal_multivalue as law
+    from tests import discrete_law_longitudinal_policy as policy
+    from tests import longitudinal_policies as policies
+    from tests.studies import categorical_longitudinal_common as categorical
+
+    reference = categorical.REFERENCE
+    truths = {name: float(value) for name, value in law.TRUTH.items()}
+    for label in STOCHASTIC_PLANS:
+        for name in (f"ey_regimen[{label}]", f"ate_regimen[{label} vs {reference}]"):
+            truths[name] = float(policy.TRUTH[name])
+
+    def draw(n: int, seed: int) -> Sample:
+        return law.sample(law.PROBS, n, seed), dict(truths)
+
+    def fit(frame: pd.DataFrame) -> Any:
+        outcome, pseudo, treatment = categorical._learners("primary")
+        stochastic = {label: policies.regimen(label) for label in STOCHASTIC_PLANS}
+        estimator = LTMLE(
+            {**categorical.REGIMENS, **stochastic},
+            reference=reference,
+            outcome_learner=outcome,
+            pseudo_learner=pseudo,
+            treatment_learner=treatment,
+            n_folds=1,
+            learner_folds=2,
+            g_bounds=categorical.G_BOUNDS,
+            simultaneous=True,
+            max_iter=100,
+            tol=1e-10,
+            random_state=0,
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return estimator.fit(
+                frame,
+                outcome="Y",
+                treatment=["A1", "A2"],
+                baseline=["W"],
+                time_varying=[[], ["L2"]],
+            )
+
+    return Shape(draw=draw, fit=fit, arms=lambda frame: ())
+
+
 def shape(source: str) -> Shape:
     """The fit shape a cell's ``source`` names."""
+    if source == "static_and_stochastic_ltmle":
+        return _static_and_stochastic()
     if source in {"strata", "crossfit_strata"}:
         return _strata(source == "crossfit_strata")
     if source == "six_regimens":
@@ -299,7 +357,7 @@ def payloads(
     chosen = (
         declaration.cells if labels is None else tuple(CELL_BY_LABEL[label] for label in labels)
     )
-    total = study.PILOT_REPLICATES if pilot else declaration.replicates
+    total = declaration.pilot_replicates if pilot else declaration.replicates
     count = total if budget is None else min(budget, total)
     return [
         (
@@ -492,7 +550,7 @@ def smoke(
 
 
 def run_pilot(declaration: Declaration = DECLARATION, *, n_jobs: int = STUDY_JOBS) -> pd.DataFrame:
-    """The declared pilot (plan 5.1): every cell at 800 on the study's salted stream."""
+    """The declared pilot (plan 5.1): every cell at its declared size on the study's salted stream."""
     with recording(declaration.record.implementation, witness=PROPERTY_WITNESS):
         rows, records = _fit_all(
             payloads(pilot=True, declaration=declaration), n_jobs, checkpoint=None
