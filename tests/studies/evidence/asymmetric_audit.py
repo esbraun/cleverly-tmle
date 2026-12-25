@@ -232,9 +232,13 @@ CURRENT: dict[str, str] = {
     "; the limits of a binary mean changed in #1310, see recorded-before.md",
     "ovb-limit-default-level": "run under the intervals shipped at 3c19a0c6 (X321 declared run)"
     "; the limits of a binary mean changed in #1310, see recorded-before.md",
+    "ovb-limit-plain": "run under the shipped intervals (X326 declared run at d533fa17)",
     "few-cluster-point-estimands": "run under the shipped intervals (X54 (l) S-l1 declared runs: "
     "the primary at fda49c30c reads each estimate's shipped interval; the property cells read "
     "the study's own reference intervals from the moments)",
+    "few-cluster-longitudinal-designs": "run under the shipped intervals (X54 (l) S-l2 declared "
+    "runs: the primary reads the estimate's shipped interval; the property cells read the study's "
+    "own reference intervals from the moments)",
     "replicate-weight-tmle": "run under the shipped intervals (X2 S1 declared run at 9e1de8e9)",
     "replicate-weight-ltmle": "run under the shipped intervals (X2 S2 declared run at 5a7d6609)",
     # X182-F8: every positive row reads the fit's reported interval (``reported_inference``,
@@ -271,6 +275,7 @@ CURRENT: dict[str, str] = {
     "structural-nested-mean-repeated": "run under the shipped intervals (X165-F10b declared "
     "run at caaa4a2f)",
     "dose-response-near-floor": "run under the shipped intervals (X290 declared run at 0a173895)",
+    "projection-thin-cells": "run under the shipped intervals (X319 declared run at b5268477)",
     "snmm-clustered-thin": "run under the shipped intervals (X318 declared run at b19edeba)",
     "clustered-arm-reference": "run under the shipped intervals (X313 declared run at 4a5c1f63)",
     "snmm-near-floor": "run under the shipped intervals (X231 declared run at 2ab5edb8)",
@@ -301,6 +306,7 @@ BOUND_END_STUDIES = frozenset(
         "marginal-bound-limit-coverage",
         "learned-rule-ovb-limits",
         "ovb-limit-default-level",
+        "ovb-limit-plain",
     }
 )
 

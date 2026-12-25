@@ -125,7 +125,8 @@ T_REFERENCE_SLUGS = frozenset(
 #: law fold-evaluated, so its interval takes ``J - V`` (190 at 200 clusters in 10 folds) at any
 #: cluster count; ``longitudinal-sdr`` takes ``J - 2`` below 40 clusters, at 20 but not at 200.
 #: ``snmm-clustered-thin`` reads a t in every fit of its gated thin cells, and in most fits of three
-#: estimates of ``dense40`` (``references.csv``).
+#: estimates of ``dense40`` (``references.csv``). ``projection-thin-cells`` reads one in most fits of
+#: these gated thin targets (``counts.csv``).
 T_REFERENCE_CELLS: Mapping[str, frozenset[str]] = {
     "learned-rule-compositions": frozenset(
         {"interval_calibration/clustered__declared", "interval_calibration/clustered_few__declared"}
@@ -142,6 +143,26 @@ T_REFERENCE_CELLS: Mapping[str, frozenset[str]] = {
         }.items()
         for estimate in estimates
     ),
+    "projection-thin-cells": frozenset(
+        f"thin_projection_calibration/{cell}__{target}__corrected"
+        for cell, targets in {
+            "rows_binary": ("V",),
+            "rows_difference": ("V", "curve"),
+            "rows_msm": ("V", "a_V"),
+            "rows_ltmle": ("d_V",),
+            "rows_hazard": ("V",),
+            "rows_competing": ("V_1", "V_2"),
+            "rows_blip": ("V_1", "R_2"),
+            "blip_censored": ("V_1", "R_2"),
+            "packed": ("V", "curve"),
+            "packed_weighted": ("V",),
+            "packed_ratio": ("V",),
+            "packed_msm": ("V", "a_V"),
+            "packed_ltmle": ("V", "d_V"),
+            "packed_blip": ("V_1", "R_2"),
+        }.items()
+        for target in targets
+    ),
 }
 #: The property families whose positive cell is the coverage of a Wald interval.
 _WALD_CALIBRATION_FAMILIES = frozenset(
@@ -151,6 +172,7 @@ _WALD_CALIBRATION_FAMILIES = frozenset(
         "replicate_variance",
         "clustered_thin_calibration",
         "clustered_arm_calibration",
+        "thin_projection_calibration",
     }
 )
 
@@ -1222,8 +1244,9 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
 #: price study on 2026-10-16. Since the regeneration under the shipped intervals (Fix-9) the two
 #: level cells pass on the logit interval, so the two contrast cells remain. To flip it to a stated
 #: limit, set this to ``LIMIT``. Then move each sentence of
-#: ``SHORTFALLS`` for ``G39.ltmle.tau5`` and ``G39.sdr.tau5`` in ``src/cleverly/_support_rows.py``
-#: to ``MEASURED_LIMITS`` under the same row id, with the text of ``_PRICE_DOWN_LIMIT``.
+#: ``SHORTFALLS`` for ``G39.ltmle.tau5`` and ``G39.sdr.tau5`` in
+#: ``src/cleverly/_support_families/_mtp.py`` to ``MEASURED_LIMITS`` under the same row id, with
+#: the text of ``_PRICE_DOWN_LIMIT``.
 _X40_PRICE_DOWN: Choice = EXPERIMENTAL
 _PRICE_DOWN_LIMIT = {
     "G39.ltmle.tau5": "mtp-pricing-calibration: coverage 0.9200, SE ratio 0.9310",

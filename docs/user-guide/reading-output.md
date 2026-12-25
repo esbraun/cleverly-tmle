@@ -186,7 +186,9 @@ no patient.
 Numbered notes follow the table, and they appear only when something changes how to read a number,
 with any warning first. The quickstart's first note explains why the interval is experimental.
 The second describes how skew affects its width. A note can also say that a row has no interval
-and why: where the effective number of clusters is the reason, the note gives that number.
+and why: where the effective number of clusters is the reason, the note gives that number. A `df`
+column on an effect curve's coefficients means that few rows or clusters decide one of them
+([how the interval changes](conditional-effects.md#a-modifier-value-that-few-rows-have)).
 `summary(detail="full")` adds the assumptions under which the effect can be read as caused by the
 treatment, one per line, and the settings that change how to read the numbers, such as the limits on
 predicted chances and how many patients reached them.

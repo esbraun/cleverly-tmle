@@ -875,8 +875,8 @@ def _assert_whole_clusters(result: LongitudinalResult) -> None:
         assert np.unique(result.folds.assignment[cluster == label]).size == 1
 
 
-def test_forty_clusters_cross_fit_whole_clusters_with_a_normal_band() -> None:
-    result = _clustered(40, simultaneous=True)
+def test_sixty_clusters_cross_fit_whole_clusters_with_a_normal_band() -> None:
+    result = _clustered(60, simultaneous=True)
     _assert_whole_clusters(result)
     _assert_cluster_se(result)
     assert result.inference_status == "influence_curve"
@@ -884,24 +884,40 @@ def test_forty_clusters_cross_fit_whole_clusters_with_a_normal_band() -> None:
     assert result.simultaneous is not None
 
 
+def test_forty_clusters_that_leave_fewer_deciding_ones_take_their_t_reference() -> None:
+    """The clusters are above the few-cluster rule, and those that decide a term are not."""
+    result = _clustered(40, simultaneous=True)
+    _assert_whole_clusters(result)
+    _assert_cluster_se(result)
+    for term in TERMS:
+        estimate = result[f"msm_regimen[{term}]"]
+        assert estimate.design_df is None
+        assert estimate.reference_df == estimate.deciding[0].deciding_df
+        assert 25.0 < estimate.reference_df < 38.5
+    assert result.simultaneous is None
+
+
 def test_twenty_one_clusters_take_the_t_reference_and_skip_the_band() -> None:
     result = _clustered(21, simultaneous=True)
     _assert_whole_clusters(result)
     _assert_cluster_se(result)
-    assert {result[f"msm_regimen[{term}]"].reference_df for term in TERMS} == {19}
+    for term in TERMS:
+        estimate = result[f"msm_regimen[{term}]"]
+        assert estimate.design_df == 19
+        assert estimate.reference_df == estimate.deciding[0].deciding_df < 19
     assert result.simultaneous is None
     assert NO_T_REFERENCE_BANDS in result.summary(detail="full").section("Settings").lines
 
 
 def test_nineteen_clusters_show_a_labelled_t_interval_for_every_coefficient() -> None:
-    """Below 40 clusters, a working-model fit shows t(17) at 19 clusters.
+    """Below 40 clusters, a working-model fit shows a t interval of at most 17 df at 19.
 
     The cross-fitted family floor holds only for the always-versus-never contrast, and no
     floor study measured a coefficient, so each reads 40 under the unmeasured label.
     """
     result = _clustered(19)
     _assert_whole_clusters(result)
-    assert_shows_interval(result, "unmeasured_estimand_plugin", 17)
+    assert_shows_interval(result, "unmeasured_estimand_plugin", 15.0, df_tolerance=2.0)
 
 
 def test_m8_a_row_level_split_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

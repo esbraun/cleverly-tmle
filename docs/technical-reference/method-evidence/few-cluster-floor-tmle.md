@@ -1,5 +1,13 @@
 # The clustered interval floor of point TMLE and in-sample LTMLE
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. A run of ten replicates of its property
+phase stops on both versions with the same separation refusal. Every `GLM` fit of the study is
+logistic, on at most 433 rows, and so on one block, where the two versions are bit-identical. So the
+result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study sets the clustered interval floor of each point-treatment fit family and of in-sample
 `LTMLE`: the smallest positive-mass cluster count from which the interval on $t_{J-2}$ carries no
 experimental label ([few clusters](../inference.md#few-clusters)). It measures every count of a
@@ -10,7 +18,9 @@ Wang et al.'s inflated variance (B) and the delete-one-cluster jackknife (C).
 No other implementation computes these intervals at these counts, so the study has no comparator.
 The publication policy is `reporting`. Every property cell reads one contrast: the ATE for the point
 fits, and always against never for `LTMLE`. `CLUSTER_INTERVAL_FLOORS` ships each measured floor for
-that contrast alone, and every other estimate keeps 10 or 20.
+that contrast alone. The other estimates read their own floors, from
+[`few-cluster-point-estimands`](few-cluster-point-estimands.md) and
+[`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md).
 
 The committed record is a rerun with the variance of
 [clustered arm estimates](../inference.md#clustered-arm-estimates), on the same seeds as the runs before it.
@@ -1744,7 +1754,7 @@ from the committed results and checked at the precision printed.
 ## Limitations
 
 - **One measured contrast.** Every property cell reads the ATE or always against never. The arm
-  means and every other estimate keep the old floors, and the one arm-mean measurement below them
+  means and the other estimates read floors from other studies, and the one arm-mean measurement here
   failed on the pre-X151 record.
 - **Parametric learners.** Every fit uses unpenalized logistic regressions or a quasibinomial GLM.
   Wang et al. (2024), Remark 3, caution against flexible learners at about 20 clusters.
@@ -1753,7 +1763,8 @@ from the committed results and checked at the precision printed.
 - **Two size laws and binary outcomes.** `equal10` and `unequal_informative` only, a binary
   treatment, no weights, strata or missing outcomes; the fold-evaluated fit on equal sizes only.
 - **One-node in-sample `LTMLE`.** The in-sample `LTMLE` cells fit one binary treatment node
-  without censoring, so the floor of 6 holds on that design alone and any other keeps 20.
+  without censoring, so the floor of 6 holds on that design alone. The others read theirs in
+  [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md).
 - **Stacked floor re-measured elsewhere.** The stacked floor and its jackknife are those of
   [`few-cluster-floor-stacked`](few-cluster-floor-stacked.md), not this study's.
 - **Coverage a little below 0.95.** At few clusters the interval of most fits covers 0.92 to 0.95. The

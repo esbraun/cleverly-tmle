@@ -25,6 +25,7 @@ from cleverly._support_rows import LONGITUDINAL_ROWS
 from cleverly.longitudinal import LTMLE
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.utils.bounds import CUMULATIVE_BOUND_CAP
+from tests.conftest import _first_order_curves
 from tests.pilot_rows import Pilot
 from tests.studies import canonical_hazard_multinode as study
 from tests.studies import hazard_multinode_law as law
@@ -78,16 +79,20 @@ def _exact_fit(fit_label: str, configuration: str = "both_correct") -> Any:
 
 @pytest.fixture(scope="module")
 def exact_fits() -> dict[tuple[str, str], Any]:
-    """The exact-sample fit of every primary scenario and robustness configuration."""
-    fits = {
-        (fit, configuration): _exact_fit(fit, configuration)
-        for fit in study.SCENARIOS
-        for configuration in properties.CONFIGURATIONS
-    }
+    """The exact-sample fit of every primary scenario and robustness configuration.
+
+    The bounds are those of the first-order curve, without the leverage correction.
+    """
     node_fit = properties.FIT_OF[properties.NODE_LABEL]
-    fits[(node_fit, properties.NODE_CONFIGURATION)] = _exact_fit(
-        node_fit, properties.NODE_CONFIGURATION
-    )
+    with _first_order_curves():
+        fits = {
+            (fit, configuration): _exact_fit(fit, configuration)
+            for fit in study.SCENARIOS
+            for configuration in properties.CONFIGURATIONS
+        }
+        fits[(node_fit, properties.NODE_CONFIGURATION)] = _exact_fit(
+            node_fit, properties.NODE_CONFIGURATION
+        )
     return fits
 
 
@@ -1054,7 +1059,8 @@ class TestTheSupportRows:
 
     def test_the_rows_say_what_the_key_cannot(self) -> None:
         """The banded rows license the gated band, and every row limits its law and walk."""
-        from cleverly._support_rows import _LONG_BAND, _LONG_WALD, BAND_CELLS
+        from cleverly._support_families._build import _LONG_BAND, _LONG_WALD
+        from cleverly._support_rows import BAND_CELLS
 
         for row in study.support_rows():
             kinds = _LONG_BAND if row.id in study.G62_BANDED else _LONG_WALD

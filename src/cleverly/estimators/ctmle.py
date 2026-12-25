@@ -352,7 +352,7 @@ from .._summary._learners import learner_name
 from .._support import Preflight, record_refusal_site
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
-from ..data.causal_data import CausalData
+from ..data.causal_data import CausalData, RowDesign
 from ..data.known_mechanism import known_score_engine_refusal
 from ..exceptions import (
     CapabilityError,
@@ -1992,33 +1992,16 @@ class _SearchWork:
 
 
 @dataclass(frozen=True)
-class _Recipe:
-    """How a covariate-set candidate's targeted fit was made, without its arrays (X153-F8).
-
-    The targeted fit is ``apply(initial, submodel(propensity), epsilon)``, where ``initial`` is
-    the base outcome fit when ``parent`` is ``None`` and otherwise the targeted fit that
-    ``parent`` rebuilds. ``apply`` solves nothing, so replaying the chain gives the search's
-    targeted fit bitwise and moves no work count. The propensity is the cached array the
-    search used, shared, not copied.
-    """
-
-    propensity: Propensity
-    epsilon: FloatArray
-    parent: _Recipe | None
-
-
-@dataclass(frozen=True)
 class _Candidate:
     """One element of the candidate sequence: a propensity model and its targeted fit.
 
-    An analysis-path candidate of a covariate-set strategy is kept slim once the search has
-    scored it: ``submodel`` and ``targeted`` are ``None`` and ``recipe`` rebuilds them
-    (:meth:`_Selector.materialize`). A path of 356 candidates held 3.1 GB at 100,000 rows
-    otherwise, and only the selected candidate's arrays are read after selection.
+    A candidate can drop its arrays and keep its scalars. The analysis path does so at every
+    position but the selected one (:func:`_scalars`), and an indexed pass drops the submodel and
+    the targeted fit of every candidate but its best (:func:`_indexed_path_iter`).
     """
 
     covariates: tuple[str, ...]
-    propensity: Propensity
+    propensity: Propensity | None
     submodel: Submodel | None
     targeted: InitialFit | None
     epsilon: FloatArray
@@ -2028,7 +2011,6 @@ class _Candidate:
     treatment_risk: float
     risk: float
     label: str = ""
-    recipe: _Recipe | None = None
 
 
 #: The name of the C-TMLE search in a :class:`~cleverly._planned_fits.PlannedFits` record.
@@ -3059,16 +3041,19 @@ default="greedy"
             return self._outcome_adaptive_nuisances(data, base, seed=seed)
         selector = _Selector(self, data, base, config.g_bounds, intermediate_value, seed=seed)
 
+        # The selection folds run first: their risks need the path's length alone, and with the
+        # selected position known the analysis path holds one position's arrays (X140).
+        length = self._path_length(data, selector.lambdas)
         stopped_at: int | None = None
         if self.patience is None:
-            path = selector.build_path(train=None, tag="full")
-            cv_risk, selection_folds = selector.cross_validate(path)
+            cv_risk, selection_folds = selector.cross_validate(length)
         else:
-            path, cv_risk, selection_folds, stopped_at = selector._cross_validate_patient(
-                int(self.patience)
+            cv_risk, selection_folds, stopped_at = selector._cross_validate_patient(
+                int(self.patience), length
             )
         selected = int(np.argmin(cv_risk))
-        chosen = selector.materialize(path[selected])
+        path = selector.analysis_path(len(cv_risk), selected)
+        chosen = path[selected]
         if self.strategy == "learners":
             _warn_on_unordered_candidates(path)
         final: int | None = None
@@ -3087,7 +3072,7 @@ default="greedy"
         # discrimination, which it computes from the array below.
         nuisance = replace(
             base,
-            propensity=chosen.propensity,
+            propensity=_owned(_propensity(chosen)),
             targeting_outcome=_targeted(chosen),
             treatment_covariates=chosen.covariates,
         )
@@ -3505,6 +3490,37 @@ default="greedy"
                     out.add(counter.one(learner, target, rows, task="classification"))
         return out
 
+    def _penalty_grid(self, data: CausalData) -> FloatArray:
+        """The penalties of ``strategy="lasso"``: the declared grid, or the default one."""
+        if self.lambdas is not None:
+            return check_penalty_grid(self.lambdas)
+        return default_penalty_grid(data.mechanism_covariates, data.treatment, data.weights)
+
+    def _path_length(self, data: CausalData, lambdas: FloatArray | None) -> int:
+        """The positions of every branch's candidate path, known before any fit.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        lambdas : ndarray of float or None
+            The penalty grid of ``strategy="lasso"``, which no other strategy reads.
+
+        Returns
+        -------
+        int
+            The path length.
+        """
+        if self.strategy in ("greedy", "ordered"):
+            return len(data.mechanism_covariate_names) + 1
+        if self.strategy == "discrete":
+            assert self.candidates is not None
+            return len(self.candidates)
+        if self.strategy == "lasso":
+            assert lambdas is not None
+            return int(lambdas.size)
+        return len(self.treatment_candidates or ()) + 1
+
     def _plan_selector(
         self,
         data: CausalData,
@@ -3618,23 +3634,9 @@ default="greedy"
         full_set = one_set(learner, folds, None, counter)
         cv_sets = [one_set(learner, branch, mask, inner_counter) for branch, mask in branches]
         lazy = self.strategy in ("greedy", "ordered", "discrete")
-        if self.strategy in ("greedy", "ordered"):
-            length = p + 1
-        elif self.strategy == "discrete":
-            assert self.candidates is not None
-            length = len(self.candidates)
-        elif self.strategy == "lasso":
-            length = int(
-                (
-                    check_penalty_grid(self.lambdas)
-                    if self.lambdas is not None
-                    else default_penalty_grid(
-                        data.mechanism_covariates, data.treatment, data.weights
-                    )
-                ).size
-            )
-        else:
-            length = len(self.treatment_candidates or ()) + 1
+        length = self._path_length(
+            data, self._penalty_grid(data) if self.strategy == "lasso" else None
+        )
         reached = length if self.patience is None else min(int(self.patience) + 1, length)
 
         def sets_through(positions: int) -> int:
@@ -4168,13 +4170,14 @@ default="greedy"
         folds = base.folds
         outcome_task = base.outcome_task
         outcome_learner = self._resolve_learner(self.outcome_learner, task=outcome_task, seed=seed)
-        outcome_design = data.treatment_design()
-        counterfactual = {arm: data.counterfactual_design(arm) for arm in arms}
+        # One design is whole at a time, and only while a model predicts on it (X140).
+        outcome_design = data.observed_rows()
+        counterfactual = {arm: data.counterfactual_rows(arm) for arm in arms}
         scaled = base.scaler.scale(data.outcome)
         jobs = [(fold, train, test) for fold, (train, test) in enumerate(folds)]
 
-        def predict_outcome(model: Learner, design: FloatArray) -> FloatArray:
-            return np.clip(predict_mean(model, design, outcome_task), 0.0, 1.0)
+        def predict_outcome(model: Learner, design: RowDesign) -> FloatArray:
+            return np.clip(predict_mean(model, design.rows(), outcome_task), 0.0, 1.0)
 
         def run_fold(
             fold: int, train: IntArray, test: IntArray
@@ -4703,13 +4706,9 @@ class _Selector:
         #: The penalty grid of ``strategy="lasso"``. It reads treatment and covariates only
         #: and is fixed on the analysis sample: every selection fold and inner fold reuses
         #: it, as ``ctmleGlmnet`` reuses its ``lambdas``.
-        self.lambdas: FloatArray | None = None
-        if estimator.strategy == "lasso":
-            self.lambdas = (
-                check_penalty_grid(estimator.lambdas)
-                if estimator.lambdas is not None
-                else default_penalty_grid(data.mechanism_covariates, data.treatment, data.weights)
-            )
+        self.lambdas: FloatArray | None = (
+            estimator._penalty_grid(data) if estimator.strategy == "lasso" else None
+        )
 
     def counts(self, kind: str) -> tuple[int, ...]:
         """One work count of the analysis-sample branch, then of each selection fold's branch."""
@@ -4958,46 +4957,50 @@ class _Selector:
 
     # ------------------------------------------------------------- path search
 
-    def materialize(self, candidate: _Candidate) -> _Candidate:
-        """A slim candidate with its submodel and targeted fit rebuilt from its recipe.
-
-        Replays ``apply`` along the recipe chain from the base outcome fit, which is what
-        :meth:`target` returned for each link, so the rebuilt arrays are the search's own,
-        bitwise, and no solve is counted. A candidate that holds its arrays is returned as is.
-        """
-        if candidate.targeted is not None:
-            return candidate
-        assert candidate.recipe is not None
-        chain: list[_Recipe] = []
-        link: _Recipe | None = candidate.recipe
-        while link is not None:
-            chain.append(link)
-            link = link.parent
-        fit = self.base.outcome
-        submodel = None
-        for step in reversed(chain):
-            submodel = self.submodel(step.propensity)
-            fit = self.apply(fit, submodel, step.epsilon)
-        return replace(candidate, submodel=submodel, targeted=fit)
-
     def build_path(self, train: IntArray | None, tag: str) -> list[_Candidate]:
-        """The candidate sequence, fit on ``train`` (or cross-fitted when ``None``)."""
-        rows = self.all_rows if train is None else train
-        if self.est.strategy in _INDEXED_STRATEGIES:
-            return self._indexed_candidates_path(rows, train, tag)
-        if train is None:
-            # The analysis path keeps every position until selection, but only the selected
-            # one's arrays are read after it (X153-F8).
-            return [_slim(candidate) for candidate in self._lazy_path(rows, train, tag)]
-        return list(self._lazy_path(rows, train, tag))
+        """The candidate sequence of :meth:`iter_path`, every position with its arrays."""
+        return list(self.iter_path(train, tag))
+
+    def analysis_path(self, length: int, selected: int) -> list[_Candidate]:
+        """The analysis sample's first ``length`` positions, with one position's arrays.
+
+        Parameters
+        ----------
+        length : int
+            The positions the selection folds scored.
+        selected : int
+            The position whose arrays are kept. Every other one keeps its scalars.
+
+        Returns
+        -------
+        list of _Candidate
+            The candidates in path order.
+
+        Raises
+        ------
+        RuntimeError
+            When the path ends before ``length`` positions.
+        """
+        path: list[_Candidate] = []
+        reader = self.iter_path(train=None, tag="full")
+        for index in range(length):
+            try:
+                candidate = next(reader)
+            except StopIteration:
+                raise RuntimeError(
+                    f"the full-sample search produced {index} candidates but the selection "
+                    f"folds scored {length}; the candidate sequence must have the same length "
+                    "in every branch"
+                ) from None
+            path.append(candidate if index == selected else _scalars(candidate))
+        return path
 
     def iter_path(self, train: IntArray | None, tag: str) -> Iterator[_Candidate]:
-        """The candidate sequence of :meth:`build_path`, one position at a time.
+        """The candidate sequence, fit on ``train`` (or cross-fitted when ``None``).
 
         Position ``k`` is fitted when the iterator reaches it, and not before. A
         ``patience=`` search stops reading a branch at its stop position, so the later
-        positions are never fitted. Reading the whole iterator gives the list
-        :meth:`build_path` returns.
+        positions are never fitted.
 
         Parameters
         ----------
@@ -5145,19 +5148,20 @@ class _Selector:
             for k, fit in enumerate(fits):
                 values[k, predict_rows] = fit.predict_proba(design[predict_rows])
                 active[k].update(fit.active)
+        np.clip(values, 0.0, 1.0, out=values)
         out = []
         for k, key in enumerate(keys):
-            self._cache[key] = np.clip(values[k], 0.0, 1.0)
+            self._cache[key] = values[k]
             self._active[key] = tuple(
                 name for j, name in enumerate(data.mechanism_covariate_names) if j in active[k]
             )
             out.append(Propensity(self._cache[key], data.arm_codes))
         return out
 
-    def _indexed_fluctuator(
+    def _indexed_candidates_iter(
         self, rows: IntArray, train: IntArray | None, tag: str
-    ) -> tuple[int, Callable[[int, InitialFit, int], _Candidate]]:
-        """The candidate count of an indexed branch and the scoring callable of its path rule."""
+    ) -> Iterator[_Candidate]:
+        """The ``"lasso"`` or ``"learners"`` path of one branch, by :func:`_indexed_path_iter`."""
         propensities, covariates, labels = self.indexed_propensities(train, tag)
         self._indexed = (propensities, covariates, labels)
 
@@ -5166,19 +5170,12 @@ class _Selector:
                 covariates[index], propensities[index], initial, rows, n_steps, labels[index]
             )
 
-        return len(propensities), fluctuate
+        def rebuild(candidate: _Candidate, initial: InitialFit) -> _Candidate:
+            submodel = self.submodel(_propensity(candidate))
+            targeted = self.apply(initial, submodel, candidate.epsilon)
+            return replace(candidate, submodel=submodel, targeted=targeted)
 
-    def _indexed_candidates_path(
-        self, rows: IntArray, train: IntArray | None, tag: str
-    ) -> list[_Candidate]:
-        count, fluctuate = self._indexed_fluctuator(rows, train, tag)
-        return _indexed_path(count, self.base.outcome, fluctuate)
-
-    def _indexed_candidates_iter(
-        self, rows: IntArray, train: IntArray | None, tag: str
-    ) -> Iterator[_Candidate]:
-        count, fluctuate = self._indexed_fluctuator(rows, train, tag)
-        return _indexed_path_iter(count, self.base.outcome, fluctuate)
+        return _indexed_path_iter(len(propensities), self.base.outcome, fluctuate, rebuild)
 
     def final_step(
         self, path: Sequence[_Candidate], selected: int
@@ -5208,8 +5205,10 @@ class _Selector:
             return None
         propensities, covariates, labels = self._indexed
         start = path[selected]
-        options = [
-            self._fluctuate(
+        best: tuple[int, _Candidate] | None = None
+        best_loss = np.inf
+        for index in range(selected + 1, len(path)):
+            option = self._fluctuate(
                 covariates[index],
                 propensities[index],
                 _targeted(start),
@@ -5217,12 +5216,12 @@ class _Selector:
                 start.n_steps + 1,
                 labels[index],
             )
-            for index in range(selected + 1, len(path))
-        ]
-        losses = np.array([option.loss for option in options], dtype=float)
-        losses[~np.isfinite(losses)] = np.inf
-        best = int(np.argmin(losses))
-        return selected + 1 + best, options[best]
+            # One option's arrays are kept: the first of tied losses, and the first option
+            # when none is finite, which counts as infinite.
+            loss = option.loss if np.isfinite(option.loss) else np.inf
+            if best is None or loss < best_loss:
+                best, best_loss = (index, option), loss
+        return best
 
     def _discrete_path(
         self, rows: IntArray, train: IntArray | None, tag: str
@@ -5230,9 +5229,9 @@ class _Selector:
         assert self.est.candidates is not None
         for names in self.est.candidates:
             covariates = tuple(names)
-            yield _with_recipe(
-                self._candidate(covariates, self.base.outcome, rows, train, tag, 1), None
-            )
+            yield self._candidate(covariates, self.base.outcome, rows, train, tag, 1)
+            # No candidate set repeats, so its cached propensity is not read again.
+            self._cache.pop((tag, covariates), None)
 
     def _forward_path(
         self,
@@ -5247,11 +5246,10 @@ class _Selector:
         one further targeted fit before forcing the best available addition.
         """
         pool = list(order) if order is not None else list(self.data.mechanism_covariate_names)
-        first = _with_recipe(self._candidate((), self.base.outcome, rows, train, tag, 1), None)
+        first = self._candidate((), self.base.outcome, rows, train, tag, 1)
         yield first
 
         base_fit = self.base.outcome
-        base_recipe: _Recipe | None = None
         current = first
         n_steps = 1
         stepped = False
@@ -5274,7 +5272,6 @@ class _Selector:
                 # addition even when the recorded penalized risk rises, matching the
                 # forced-addition construction of van der Laan & Gruber (2010).
                 base_fit = _targeted(current)
-                base_recipe = current.recipe
                 n_steps += 1
                 stepped = True
                 continue
@@ -5285,12 +5282,9 @@ class _Selector:
             for name in trials:
                 if name != best.covariates[-1]:
                     self._cache.pop((tag, (*current.covariates, name)), None)
-            if tag != "full":
-                # A selection fold's path is scored and dropped, so the accepted set's entry
-                # is not read again either (X153-F8). The analysis path keeps it: its slim
-                # candidates share it as their propensity.
-                self._cache.pop((tag, current.covariates), None)
-            best = _with_recipe(best, base_recipe)
+            # The next set extends the accepted one, so the set it extended is not read again
+            # either (X153-F8).
+            self._cache.pop((tag, current.covariates), None)
             yield best
             current = best
 
@@ -5400,21 +5394,23 @@ class _Selector:
 
     # -------------------------------------------------------------- selection
 
-    def cross_validate(self, path: Sequence[_Candidate]) -> tuple[FloatArray, Folds]:
+    def cross_validate(self, length: int) -> tuple[FloatArray, Folds]:
         """Cross-validated risk of each position in the candidate sequence, and its split.
 
         The sequence is rebuilt inside every training fold -- which covariate lands at
         position ``k`` may differ from fold to fold, and that is the point: what is
         being selected is *how far along the sequence to stop*, not a fixed covariate
         set.  Scoring a fixed set instead would leak the full-sample search into the
-        validation folds.
+        validation folds.  So the folds need the path's ``length`` alone, and the
+        full-sample path is built after them (:meth:`analysis_path`).
 
         The loss accumulates fold by fold, but the penalty is computed once from the
         *pooled* cross-validated influence curve -- every row's contribution coming
         from the fold that held it out.  That is the ``cvVar + n * cvBias^2`` of the
         published criterion, and pooling matters in practice: a variance estimated
         inside a single validation fold is noisy enough to swamp the difference
-        between two candidates it is supposed to be telling apart.
+        between two candidates it is supposed to be telling apart.  :class:`_PooledPenalty`
+        accumulates it fold by fold, so no curve outlives its fold.
 
         The partition is returned rather than left as a local because it is the one
         thing about a C-TMLE fit that an outside party has to be able to *reproduce*
@@ -5424,33 +5420,34 @@ class _Selector:
         """
         data = self.data
         folds = self.est._selection_partition(data, self.seed)
-        loss = np.zeros(len(path))
-        dimension = len(self.target_names)
-        influence = np.zeros((len(path), data.n, dimension))
+        loss = np.zeros(length)
+        pooled = [_PooledPenalty() for _ in range(length)]
         for fold, (train, test) in enumerate(folds):
             fold_selector = self._fold_selector(train)
             self.fold_work.append(fold_selector.work)
             # Score each fold candidate as the path reaches it, so that one fold candidate
             # is alive at a time rather than the whole fold path (X153-F1).
             fold_path = fold_selector.iter_path(train=train, tag=f"cv{fold}")
-            for index in range(len(path)):
+            for index in range(length):
                 try:
                     candidate = next(fold_path)
                 except StopIteration:
                     raise RuntimeError(
                         f"selection fold {fold} produced {index} candidates but the "
-                        f"full-sample search produced {len(path)}; the candidate sequence "
+                        f"full-sample search has {length}; the candidate sequence "
                         "must have the same length in every fold"
                     ) from None
                 loss[index] += fold_selector.loss(_targeted(candidate), test)
-                curve = np.asarray(
-                    fold_selector.influence(_targeted(candidate), _submodel(candidate), test),
-                    dtype=float,
+                # Without the penalty the curve is not read, but forming it refuses a target
+                # that a fold's candidate leaves undefined, such as a ratio of negative means.
+                pooled[index].add(
+                    fold_selector.influence(_targeted(candidate), _submodel(candidate), test)
                 )
-                influence[index, test] = curve.reshape(test.size, dimension)
+            # The next fold's fits start with this fold's selector and candidates released.
+            del fold_selector, fold_path, candidate
         if not self.est.penalty:
             return loss, folds
-        return loss + np.array([_penalty_of(row) for row in influence]), folds
+        return loss + np.array([each.value() for each in pooled]), folds
 
     def _fold_selector(self, train: IntArray) -> _Selector:
         """The selector of one selection fold: nuisances and bounds fitted on ``train`` alone."""
@@ -5473,31 +5470,31 @@ class _Selector:
         )
 
     def _cross_validate_patient(
-        self, patience: int
-    ) -> tuple[list[_Candidate], FloatArray, Folds, int | None]:
-        """Build the path and score it position by position until the patience counter stops it.
+        self, patience: int, length: int
+    ) -> tuple[FloatArray, Folds, int | None]:
+        """Score the path position by position until the patience counter stops it.
 
-        The full-sample path and every selection fold's path are read lazily, one position at
-        a time and in step. Position ``k`` is scored as :meth:`cross_validate` scores it: the
-        loss of the candidate at ``k`` in each fold, summed over the folds in fold order, plus
-        the penalty of the influence curve pooled over the folds' validation rows. The
-        :class:`_PatienceCounter` reads that risk. When the counter triggers at ``k``, no
-        later position is fitted or scored, and the path ends at ``k``. When it never
-        triggers, every position is scored and the result equals :meth:`cross_validate`
-        bit for bit.
+        Every selection fold's path is read lazily, one position at a time and in step.
+        Position ``k`` is scored as :meth:`cross_validate` scores it: the loss of the candidate
+        at ``k`` in each fold, summed over the folds in fold order, plus the penalty of the
+        influence curve pooled over the folds' validation rows. The :class:`_PatienceCounter`
+        reads that risk. When the counter triggers at ``k``, no later position is fitted or
+        scored, and the full-sample path, which :meth:`analysis_path` reads afterwards, ends at
+        ``k``. When it never triggers, every position is scored and the result equals
+        :meth:`cross_validate` bit for bit.
 
         Parameters
         ----------
         patience : int
             The number of positions that may score worse than the best so far, counted from
             the last position that did not, before the search stops.
+        length : int
+            The length of the full-sample path.
 
         Returns
         -------
-        path : list of _Candidate
-            The full-sample candidates at the scored positions.
         risk : ndarray
-            The cross-validated risk of each of those positions.
+            The cross-validated risk of each scored position.
         folds : Folds
             The selection split, as :meth:`cross_validate` returns it.
         stopped_at : int or None
@@ -5509,10 +5506,7 @@ class _Selector:
         RuntimeError
             When a selection fold's path ends before the full-sample path does.
         """
-        data = self.data
-        folds = self.est._selection_partition(data, self.seed)
-        dimension = len(self.target_names)
-        full = self.iter_path(train=None, tag="full")
+        folds = self.est._selection_partition(self.data, self.seed)
         fold_selectors = [self._fold_selector(train) for train, _ in folds]
         self.fold_work.extend(fold_selector.work for fold_selector in fold_selectors)
         fold_paths = [
@@ -5522,14 +5516,11 @@ class _Selector:
             )
         ]
         counter = _PatienceCounter(patience)
-        path: list[_Candidate] = []
         risks: list[float] = []
         stopped_at: int | None = None
-        for candidate in full:
-            index = len(path)
-            path.append(_slim(candidate))
+        for index in range(length):
             loss = 0.0
-            influence = np.zeros((data.n, dimension))
+            pooled = _PooledPenalty()
             for fold, (_, test) in enumerate(folds):
                 fold_selector = fold_selectors[fold]
                 try:
@@ -5537,22 +5528,21 @@ class _Selector:
                 except StopIteration:
                     raise RuntimeError(
                         f"selection fold {fold} produced {index} candidates but the "
-                        f"full-sample search produced at least {index + 1}; the candidate "
+                        f"full-sample search has {length}; the candidate "
                         "sequence must have the same length in every fold"
                     ) from None
                 loss += fold_selector.loss(_targeted(fold_candidate), test)
-                curve = np.asarray(
+                # As in cross_validate, the call also refuses an undefined target.
+                pooled.add(
                     fold_selector.influence(
                         _targeted(fold_candidate), _submodel(fold_candidate), test
-                    ),
-                    dtype=float,
+                    )
                 )
-                influence[test] = curve.reshape(test.size, dimension)
-            risks.append(loss + _penalty_of(influence) if self.est.penalty else loss)
+            risks.append(loss + pooled.value() if self.est.penalty else loss)
             if counter.offer(risks[-1]):
                 stopped_at = index
                 break
-        return path, np.array(risks, dtype=float), folds, stopped_at
+        return np.array(risks, dtype=float), folds, stopped_at
 
     def _nested_folds(self, train: IntArray) -> tuple[Folds, BoolArray]:
         """Inner cross-fit on ``train`` plus one full-training fit for validation rows."""
@@ -5575,7 +5565,6 @@ class _Selector:
         learner = self.est._resolve_learner(
             self.est.outcome_learner, task=outcome_task, seed=self.seed
         )
-        design = data.treatment_design()
         if self.est.outcome_by_arm:
             outcome_out, _, _ = _fit_outcome_by_arm(
                 learner,
@@ -5592,6 +5581,8 @@ class _Selector:
                 remedy=_SELECTION_SPLIT_BACKSTOP,
             )
         else:
+            # Each fold builds the rows it reads, so no whole design is held (X140).
+            design = data.observed_rows()
             outcome_out, _ = cross_fit_predictions(
                 learner,
                 design,
@@ -5601,7 +5592,7 @@ class _Selector:
                 task=outcome_task,
                 predict_designs={
                     "observed": design,
-                    **{f"arm@{arm}": data.counterfactual_design(arm) for arm in data.arm_codes},
+                    **{f"arm@{arm}": data.counterfactual_rows(arm) for arm in data.arm_codes},
                 },
                 fit_mask=train_mask & data.observed,
                 groups=data.cluster,
@@ -5622,16 +5613,15 @@ class _Selector:
                 fallback=self.est.treatment_learner,
                 seed=self.seed,
             )
-            missing_design = data.missingness_design()
             missing_out, _ = cross_fit_predictions(
                 missing_learner,
-                missing_design,
+                data.observed_rows(),
                 data.observed.astype(float),
                 data.weights,
                 train_folds,
                 task="classification",
                 predict_designs={
-                    f"arm@{arm}": data.counterfactual_design(arm) for arm in data.arm_codes
+                    f"arm@{arm}": data.counterfactual_rows(arm) for arm in data.arm_codes
                 },
                 fit_mask=train_mask,
                 groups=data.cluster,
@@ -5651,28 +5641,37 @@ class _Selector:
         )
 
 
+def _propensity(candidate: _Candidate) -> Propensity:
+    """The propensity of a candidate that holds it."""
+    assert candidate.propensity is not None, "the candidate dropped its arrays"
+    return candidate.propensity
+
+
+def _owned(propensity: Propensity) -> Propensity:
+    """``propensity`` in an array of its own, so that a fit keeps no other penalty's alive.
+
+    A penalty path predicts every penalty into one array, and each candidate views its slice.
+    """
+    if propensity.values.base is None:
+        return propensity
+    return replace(propensity, values=propensity.values.copy())
+
+
 def _targeted(candidate: _Candidate) -> InitialFit:
-    """The targeted fit of a candidate that holds it (not a slim one; see ``materialize``)."""
-    assert candidate.targeted is not None, "a slim candidate; materialize it first"
+    """The targeted fit of a candidate that holds it."""
+    assert candidate.targeted is not None, "the candidate dropped its arrays"
     return candidate.targeted
 
 
 def _submodel(candidate: _Candidate) -> Submodel:
-    """The submodel of a candidate that holds it (not a slim one; see ``materialize``)."""
-    assert candidate.submodel is not None, "a slim candidate; materialize it first"
+    """The submodel of a candidate that holds it."""
+    assert candidate.submodel is not None, "the candidate dropped its arrays"
     return candidate.submodel
 
 
-def _slim(candidate: _Candidate) -> _Candidate:
-    """``candidate`` without its arrays, when its recipe can rebuild them (X153-F8)."""
-    if getattr(candidate, "recipe", None) is None:
-        return candidate
-    return replace(candidate, submodel=None, targeted=None)
-
-
-def _with_recipe(candidate: _Candidate, parent: _Recipe | None) -> _Candidate:
-    """``candidate`` with the recipe that rebuilds its targeted fit from ``parent``'s."""
-    return replace(candidate, recipe=_Recipe(candidate.propensity, candidate.epsilon, parent))
+def _scalars(candidate: _Candidate) -> _Candidate:
+    """``candidate`` without its arrays: what the selection record reads of a position."""
+    return replace(candidate, propensity=None, submodel=None, targeted=None)
 
 
 def _indexed_path(
@@ -5717,6 +5716,7 @@ def _indexed_path_iter(
     count: int,
     initial: InitialFit,
     fluctuate: Callable[[int, InitialFit, int], _Candidate],
+    rebuild: Callable[[_Candidate, InitialFit], _Candidate] | None = None,
 ) -> Iterator[_Candidate]:
     """:func:`_indexed_path`, yielding each candidate once its position is settled.
 
@@ -5724,6 +5724,9 @@ def _indexed_path_iter(
     position and every position before it. The iterator yields those positions in index
     order and runs the next pass only when the reader asks for the position after them.
     After a stop, the remaining candidates are the fluctuations of the last pass.
+
+    With ``rebuild``, a pass keeps the submodel and targeted fit of its best candidate alone,
+    and the others are rebuilt one at a time as they are yielded, which solves nothing.
 
     Parameters
     ----------
@@ -5733,6 +5736,9 @@ def _indexed_path_iter(
         The initial outcome regression.
     fluctuate : callable
         As for :func:`_indexed_path`.
+    rebuild : callable or None
+        ``rebuild(candidate, initial)`` returns ``candidate`` with the submodel and targeted
+        fit that ``fluctuate`` gave it from ``initial``. ``None`` keeps every candidate whole.
 
     Yields
     ------
@@ -5743,21 +5749,33 @@ def _indexed_path_iter(
     best = np.inf
     start = 0
     accepted = 0
-    tries: list[_Candidate] = []
     while start < count:
-        tries = [fluctuate(index, current, accepted + 1) for index in range(start, count)]
-        scores = np.array([candidate.risk for candidate in tries], dtype=float)
-        scores[~np.isfinite(scores)] = np.inf
-        choice = int(np.argmin(scores))
-        if scores[choice] > best:
-            break
-        best = float(scores[choice])
-        yield from tries[: choice + 1]
+        tries: list[_Candidate] = []
+        choice = 0
+        lowest = np.inf
+        for index in range(start, count):
+            candidate = fluctuate(index, current, accepted + 1)
+            # The first smallest risk, and the first candidate when no risk is finite.
+            risk = candidate.risk if np.isfinite(candidate.risk) else np.inf
+            loser = len(tries)
+            if risk < lowest:
+                loser, choice, lowest = choice, loser, risk
+            tries.append(candidate)
+            if rebuild is not None and loser != choice:
+                tries[loser] = replace(tries[loser], submodel=None, targeted=None)
+        stopped = lowest > best
+        settled = count - start if stopped else choice + 1
+        for position in range(settled):
+            if rebuild is None or position == choice:
+                yield tries[position]
+            else:
+                yield rebuild(tries[position], current)
+        if stopped:
+            return
+        best = lowest
         current = _targeted(tries[choice])
-        start += choice + 1
+        start += settled
         accepted += 1
-        tries = []
-    yield from tries
 
 
 def _derivative_array(index: int, entry: Any, data: CausalData) -> FloatArray:
@@ -6095,6 +6113,45 @@ def _is_array_like(value: Any) -> bool:
     if hasattr(value, "fit"):
         return False
     return isinstance(value, (np.ndarray, list, tuple)) or hasattr(value, "__array__")
+
+
+class _PooledPenalty:
+    """:func:`_penalty_of` of a curve whose rows arrive one selection fold at a time.
+
+    It keeps the count, the mean and the centred sum of squares of each target, and merges a
+    fold's own into them, so the rows are not kept. The merge adds the square of the difference
+    between the two means, weighted by both counts: the between-fold part of the variance.
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.mean: FloatArray | float = 0.0
+        self.squares: FloatArray | float = 0.0
+
+    def add(self, influence_curve: FloatArray) -> None:
+        """Merge one fold's validation rows, ``(rows,)`` or ``(rows, targets)``."""
+        curve = np.asarray(influence_curve, dtype=float)
+        rows = curve.shape[0]
+        if rows == 0:
+            return
+        curve = curve.reshape(rows, -1)
+        mean = np.mean(curve, axis=0)
+        total = self.count + rows
+        gap = mean - self.mean
+        self.squares = (
+            self.squares
+            + np.sum((curve - mean) ** 2, axis=0)
+            + gap**2 * (self.count * rows / total)
+        )
+        self.mean = self.mean + gap * (rows / total)
+        self.count = total
+
+    def value(self) -> float:
+        """``tr(Cov(D*)) + n ||mean(D*)||^2`` over every row merged so far."""
+        if self.count < 2:
+            return 0.0
+        variance = np.sum(self.squares / (self.count - 1))
+        return float(variance + self.count * np.sum(np.square(self.mean)))
 
 
 def _penalty_of(influence_curve: FloatArray) -> float:

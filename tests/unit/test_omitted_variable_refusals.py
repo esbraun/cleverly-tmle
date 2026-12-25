@@ -1009,6 +1009,11 @@ class TestThePluginLimitsRefuse:
             "ci_upper",
             "robustness_value",
             "robustness_value_ci",
+            "limit_rung",
+            "limit_licensed",
+            "limit_sentence",
+            "rva_limit_licensed",
+            "rva_limit_sentence",
         ]
 
     def test_the_summary_says_why(self, exact_fit: Any) -> None:
@@ -1040,7 +1045,7 @@ class TestThePluginLimitsRefuse:
         assert plugin["nu2_estimator"] == "plugin"
         assert plugin["limit_refusal"].startswith("nu2_estimator='plugin': ")
         assert not any("rva" in key for key in plugin)
-        assert list(robust) == ["rv", "rva", "max_bias"]
+        assert list(robust) == ["rv", "rva", "max_bias", "limit_licensed", "limit_sentence"]
         assert plugin["rv"] == pytest.approx(robust["rv"], abs=1e-6)
 
     def test_identical_plugin_bounds_compare_equal(self, exact_fit: Any) -> None:

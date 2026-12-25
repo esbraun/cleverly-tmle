@@ -2048,6 +2048,22 @@ class TestRuleSetDose:
         _, flat = closed_form_rule(frame, (*RULES_F["hist"][:3], 0.0, RULES_F["hist"][4]))
         assert np.max(np.abs(curve - flat)) > 0.01
 
+    def test_a_constant_rule_is_the_fixed_dose(self) -> None:
+        """A dose has no level code, so a rule that sets one dose is reported as that dose."""
+        settings = {"covariate_types": {"L2": "normal"}, "q_bounds": BOUNDS_F, "n_draws": 2}
+        plans = [
+            rule_plan("rule", (0.2, 0.0, 0.3, 0.0, 0.0)),
+            DynamicRegimen("half", (0.2, lambda h: 0.3 + 0.0 * h["W1"]), rule_kind="known"),
+            dose_plan("fixed", 0.2, 0.3),
+        ]
+        result = fit_with(panel_f(200, seed=23), plans, ROLES_F, **settings)
+        fixed = result.estimates["ey_regimen[fixed]"]
+        for label in ("rule", "half"):
+            estimate = result.estimates[f"ey_regimen[{label}]"]
+            assert estimate.psi == pytest.approx(fixed.psi, abs=1e-12)
+            assert estimate.std_error == pytest.approx(fixed.std_error, abs=1e-12)
+            assert estimate.inference == fixed.inference
+
     def test_the_curve_is_the_gateaux_derivative(self) -> None:
         frame = panel_f(150, seed=23)
         result, store = run_exact(
@@ -2615,6 +2631,86 @@ class TestCurveMemory:
         monkeypatch.setattr(gf.FittedModel, "projection", refused)
         result, _ = self._book(monkeypatch)
         assert np.isfinite(result.psi("ey_regimen[static]"))
+
+
+@pytest.mark.parametrize("present", [(0, 1), (0, 1, 2, 3), (0, 2, 3)])
+def test_the_class_derivative_is_the_dense_jacobian_product(present: tuple[int, ...]) -> None:
+    """The derivative of the weighted class probabilities, formed without the ``(N, K, P)`` array.
+
+    ``(0, 2, 3)`` leaves class 1 unseen at the fit, so its weights must not enter.
+    """
+    gf = importlib.import_module("cleverly.longitudinal.gformula")
+    rng = np.random.default_rng(11)
+    n, n_classes, cells = 5_000, 4, 3  # more rows than one design block
+    x = rng.normal(size=(n, 3))
+    x = np.column_stack([x, x[:, 0] + x[:, 1]])  # one aliased column
+    scores = x[:, : len(present)] + rng.gumbel(size=(n, len(present)))
+    y = np.asarray(present, dtype=float)[np.argmax(scores, axis=1)]
+    model = gf.FittedModel(
+        key="hazard:1",
+        label="the hazard model",
+        role="hazard",
+        response="multi",
+        prefix=4,
+        n_classes=n_classes,
+        learner=GLM(family="binomial" if len(present) == 2 else "multinomial").fit(x, y),
+        present=present,
+        sigma2=0.0,
+        rows=np.ones(n, dtype=bool),
+        weights=np.ones(n),
+        target=y,
+    )
+    weights = rng.normal(size=(n, n_classes, cells))
+    jacobian = model.learner.mean_jacobian(x)
+    if jacobian.ndim == 2:
+        jacobian = np.stack([-jacobian, jacobian], axis=1)
+    dense = np.einsum("nkj,nkp->jp", weights[:, list(present)], jacobian)
+    np.testing.assert_allclose(model.class_derivative(x, weights), dense, rtol=1e-10, atol=1e-9)
+
+
+def test_the_gaussian_draw_score_is_the_derivative_of_the_log_density() -> None:
+    """The coefficients and the variance, whose constant term centred path weights would hide."""
+    gf = importlib.import_module("cleverly.longitudinal.gformula")
+    rng = np.random.default_rng(3)
+    n = 400
+    x = rng.normal(size=(n, 2))
+    y = 0.4 + x @ np.array([0.7, -0.3]) + 1.3 * rng.normal(size=n)
+    learner = GLM(family="gaussian").fit(x, y)
+    sigma2 = float(np.mean((y - learner.predict(x)) ** 2))
+    model = gf.FittedModel(
+        key="covariate:2:L2",
+        label="the covariate model",
+        role="covariate",
+        response="normal",
+        prefix=2,
+        n_classes=0,
+        learner=learner,
+        present=(),
+        sigma2=sigma2,
+        rows=np.ones(n, dtype=bool),
+        weights=np.ones(n),
+        target=y,
+    )
+    drawn = learner.predict(x) + rng.normal(size=n)
+    weights = rng.uniform(0.5, 2.0, size=(n, 2))
+    design = learner.design(x)
+
+    def log_density(parameters: np.ndarray) -> np.ndarray:
+        mean, variance = design @ parameters[:-1], parameters[-1]
+        rows = -0.5 * np.log(variance) - (drawn - mean) ** 2 / (2.0 * variance)
+        return np.asarray(rows @ weights, dtype=float)
+
+    at = np.append(learner.coef_, sigma2)
+    step = 1e-5
+    numeric = np.column_stack(
+        [
+            (log_density(at + step * unit) - log_density(at - step * unit)) / (2.0 * step)
+            for unit in np.eye(at.size)
+        ]
+    )
+    np.testing.assert_allclose(
+        model.draw_derivative(x, drawn, weights), numeric, rtol=1e-6, atol=1e-5
+    )
 
 
 class TestCategoricalCovariate:

@@ -1,5 +1,11 @@
 # Path calibration of longitudinal hazards
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the readings that `cleverly` prints about a longitudinal or continuous-time
 longitudinal fit's own nuisance hazards, not any learner.
 `cleverly.survival.diagnostics.censored_pit(result)` reads each clock (the event, the censoring

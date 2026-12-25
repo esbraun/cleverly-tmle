@@ -394,7 +394,7 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "longitudinal estimators stamp their centred estimates with replicate_estimates after the "
     "fit",
     (
-        "src/cleverly/_support_rows.py",
+        "src/cleverly/_support_families/_build.py",
         "density_bins is read only with density_learner",
     ): "long_row declaration check: a support row built at import with a bin count and no "
     "density learner is a malformed row declaration, which no user argument reaches",

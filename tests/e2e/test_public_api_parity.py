@@ -319,7 +319,8 @@ def test_an_unnarrowed_fit_reports_the_engines_own_bands() -> None:
 
 def test_a_longitudinal_fit_draws_the_multipliers_its_engine_declares() -> None:
     """The study path once drew 1000 where ``LTMLE`` declared 2000, so every band was narrower."""
-    frame, _ = make_longitudinal(n=220, seed=28)
+    # At 220 rows fewer than 40 decide a coefficient, and the report leaves the band out.
+    frame, _ = make_longitudinal(n=600, seed=28)
     regimens = {"always": 1, "never": 0, "early": (1, 0)}
     model = MSM(
         design=longitudinal_msm_design, terms=("(intercept)", "duration"), design_kind="known"

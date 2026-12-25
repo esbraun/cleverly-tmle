@@ -12,8 +12,11 @@ drawn as a dollar sign; matplotlib's math text in words you pass yourself, such 
 `outcome_label=`, is kept.
 
 The figure itself carries no notes. `cleverly.plotting.notes(fig)` returns what a reader of that
-fit may need, such as why an interval is missing or which quantities are descriptive. It also
-says whether the estimate or its band is
+fit may need, such as why an interval is missing or which quantities are descriptive. An estimate
+whose interval is withheld draws as a hollow point, and so does a level of a working model that too
+few rows decide.
+
+The notes also say whether the estimate or its band is
 [experimental](../user-guide/reading-output.md#labels-warnings-and-notes), so that its interval
 has no coverage claim. For point TMLE arm estimates, check the notes for
 [assumptions about possible outcomes](../user-guide/inference.md#when-rare-outcomes-are-missing)

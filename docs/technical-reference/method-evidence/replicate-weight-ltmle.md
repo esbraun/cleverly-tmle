@@ -1,5 +1,11 @@
 # Survey replicate-weight variances of LTMLE
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of `LTMLE` on a survey design declared with `replicates=`
 ([replicate weights](../replicate-weights.md#longitudinal-and-survival-fits)). It reads both
 variance routes. The linearized route (L), the default, applies each replicate's weight

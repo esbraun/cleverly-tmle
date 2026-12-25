@@ -1486,6 +1486,11 @@ STUDY = StudyRecord(
     property_cells={FAMILY: published_cells()},
     publication_policy="reporting",
     record_kind="moments",
+    moment_files=(
+        "property-moments.parquet",
+        "property-audit-rows.parquet",
+        "property-replacements.csv",
+    ),
 )
 
 

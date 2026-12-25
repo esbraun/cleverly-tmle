@@ -44,6 +44,9 @@ from tests.conftest import OracleOutcome, OracleTreatment
 from tests.studies.mar_arm_indexed_laws import LawOutcome, LawResponse, LawTreatment
 from tests.unit._natural_course_support import NeverFit
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: The module, not the ``cleverly.estimators.tmle`` attribute, which a function shadows.
 tmle_module = importlib.import_module("cleverly.estimators.tmle")
 

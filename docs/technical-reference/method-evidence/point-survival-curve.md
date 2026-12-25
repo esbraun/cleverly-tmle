@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands.
+
 This study validates longitudinal TMLE with `survival_model="hazard"` and `targeting="one_step"`
 on a held design. The design has one baseline treatment, held over every visit, and it reads one
 follow-up time and one event code per unit (`TimeToEvent`). One walk moves one set of discrete

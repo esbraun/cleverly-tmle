@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
-from .._design_width import states_unread_width, states_wide_design, wide_arm_events
+from .._design_width import fitted_columns, states_unread_width, states_wide_design, wide_arm_events
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
 from .._summary import distinct_texts
@@ -225,6 +225,12 @@ class FitConfiguration:
         Number of rows.
     covariates_per_row : float
         Adjustment columns divided by ``n``.
+    fitted_columns : float or None
+        The most covariate columns that the outcome or treatment model builds, such as the
+        products of a polynomial basis (:func:`cleverly._design_width.fitted_columns`). Infinite
+        where they cannot be read. ``None`` where every learner is known to build none, such as
+        a tree, and on a fit other than a point treatment with arms. A record of the fit until
+        a row caps it.
     min_event_count : int or None
         The smallest count of events, or of non-events, in any arm. ``None`` for a
         continuous outcome.
@@ -368,6 +374,7 @@ class FitConfiguration:
     coarsened: bool = False
     observed_share: float | None = None
     ratio_route: str | None = None
+    fitted_columns: float | None = None
 
 
 def event_count(data: Any) -> int | None:
@@ -533,6 +540,9 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         targeting=None if scheme is None else str(scheme),
         procedure=", ".join(point_settings(result)) or None,
         target=declared_target(result, estimand),
+        fitted_columns=fitted_columns(estimator, data, known_mechanism=known)
+        if arm_codes
+        else None,
     )
 
 
@@ -1156,6 +1166,43 @@ def exceeds_studied(strength: float, limit: float) -> bool:
     return strength > limit * (1.0 + 1e-9)
 
 
+def _covariates_squared_per_row(fit: FitConfiguration) -> float:
+    """``p**2 / n``, from the recorded ``p / n``."""
+    return fit.covariates_per_row**2 * fit.n
+
+
+def _columns_squared_per_row(fit: FitConfiguration) -> float:
+    """``d**2 / n`` for the ``d`` columns that the fit's models build, 0 where none is counted."""
+    return (fit.fitted_columns or 0.0) ** 2 / max(1, fit.n)
+
+
+def _joined(parts: list[str]) -> str:
+    if len(parts) <= 1:
+        return "".join(parts)
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def level_texts(levels: Iterable[float], beside: Iterable[float] = ()) -> str:
+    """Confidence levels as percentages, such as ``"95%"`` or ``"90% and 95%"``.
+
+    Parameters
+    ----------
+    levels : iterable of float
+        The levels to print, as proportions.
+    beside : iterable of float
+        Levels printed elsewhere in the same sentence, from which the texts must differ.
+
+    Returns
+    -------
+    str
+        The levels in increasing order.
+    """
+    # Rounded to the tolerance that makes two levels one, so ``1 - 0.05`` prints as 95%.
+    shown = sorted({round(100.0 * value, 7) for value in levels})
+    texts = distinct_texts((*shown, *(round(100.0 * value, 7) for value in beside)))
+    return _joined([f"{texts[value]}%" for value in shown])
+
+
 #: Two tilts, or two confidence levels, that differ by no more than this are one value: a
 #: ``linspace`` end and ``1 - 0.05`` miss the value they stand for by rounding only.
 _SAME_VALUE: Final[float] = 1e-9
@@ -1234,6 +1281,15 @@ class CalibrationScope:
         The largest covered ``n``, or ``None`` where no learner switches behaviour with ``n``.
     covariates_per_row_max : float or None
         The largest covered adjustment columns over ``n``.
+    covariates_squared_per_row_max : float or None
+        The largest covered square of the adjustment columns over ``n``. The bias of a
+        cross-fitted omitted-variable bound is of order ``p / sqrt(n)`` standard errors, which
+        a cap on ``p / n`` alone lets grow with ``n``.
+    columns_squared_per_row_max : float or None
+        The largest covered square of the columns that a nuisance model builds
+        (:attr:`FitConfiguration.fitted_columns`) over ``n``. The same bias follows these
+        columns, so ten covariates with all their products are as wide as 65 covariates. A fit
+        with no such count answers to the covariate caps alone.
     min_event_count_min : int or None
         The smallest covered event count, for a binary or event outcome.
     clusters_min : int or None
@@ -1302,6 +1358,8 @@ class CalibrationScope:
     n_min: int = 0
     n_max: int | None = None
     covariates_per_row_max: float | None = None
+    covariates_squared_per_row_max: float | None = None
+    columns_squared_per_row_max: float | None = None
     min_event_count_min: int | None = None
     clusters_min: int | None = None
     placebo_draws: frozenset[str] | None = None
@@ -1416,6 +1474,14 @@ class CalibrationScope:
             and fit.covariates_per_row > self.covariates_per_row_max
         ):
             found.append(f"covariates per row {fit.covariates_per_row:.4g}")
+        if self.covariates_squared_per_row_max is not None and exceeds_studied(
+            _covariates_squared_per_row(fit), self.covariates_squared_per_row_max
+        ):
+            found.append(f"squared covariates per row {_covariates_squared_per_row(fit):.4g}")
+        if self.columns_squared_per_row_max is not None and exceeds_studied(
+            _columns_squared_per_row(fit), self.columns_squared_per_row_max
+        ):
+            found.append(f"squared fitted columns per row {_columns_squared_per_row(fit):.4g}")
         if self.min_event_count_min is not None and (
             fit.min_event_count is None or fit.min_event_count < self.min_event_count_min
         ):
@@ -1544,6 +1610,12 @@ class CalibrationScope:
             parts.append(f"n <= {self.n_max}")
         if self.covariates_per_row_max is not None:
             parts.append(f"covariates per row <= {self.covariates_per_row_max:.4g}")
+        if self.covariates_squared_per_row_max is not None:
+            parts.append(f"squared covariates per row <= {self.covariates_squared_per_row_max:.4g}")
+        if self.columns_squared_per_row_max is not None:
+            parts.append(
+                f"squared fitted columns per row <= {self.columns_squared_per_row_max:.4g}"
+            )
         if self.causes is not None:
             parts.append(f"causes {sorted(self.causes)}")
         for label, bounds in (
@@ -2831,6 +2903,10 @@ _SG_OVB_CELLS: Final[
 }
 
 
+#: The rules of an omitted-variable bound with no feature, one per estimator of ``nu**2``.
+PLAIN_BOUND = "plain"
+PLUGIN_BOUND = "plugin"
+
 #: The bias multiplier of the strongest confounder that the ``ovb_limit`` cells measured, cf_y 0.3,
 #: cf_d 0.2 and rho 1. A row covers it and every weaker one. The cells measured this multiplier and
 #: that of the default strengths, 0.030. Another strength up to it rests on the pointwise theory
@@ -3346,6 +3422,231 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
     return tuple(rows)
 
 
+#: The study that measured the limits of a bound with no feature under the doubly robust
+#: estimator of ``nu**2``, and the lowest coverage of a cell of each of its rows at each level.
+#: A row holds the levels named here, and a row with no level is not built.
+#: ``tests/unit/test_ovb_limit_plain_registry.py`` recomputes them.
+_PLAIN_STUDY = "ovb-limit-plain"
+_PLAIN_LOWEST: Final[dict[str, dict[float, float]]] = {
+    "cross-fitted continuous": {0.95: 0.941, 0.975: 0.970},
+    "cross-fitted binary": {0.95: 0.939, 0.975: 0.969},
+    "in-sample binary": {0.95: 0.948, 0.975: 0.973},
+}
+
+#: The rows of :data:`_PLAIN_STUDY`: outcome family, cross-fitting settings, smallest event
+#: count, cells, and the strengths ``(cf_y, cf_d)`` that they measured, weakest first. The event
+#: floor is the largest multiple of 25 that is at most the 5th percentile, and at least the
+#: minimum, of the smallest arm event count over the primary draws of the cells at n = 2,000.
+_PLAIN_CELLS: Final[
+    dict[
+        str,
+        tuple[
+            str,
+            tuple[str, ...],
+            int | None,
+            dict[str, tuple[str, ...]],
+            tuple[tuple[float, float], ...],
+        ],
+    ]
+] = {
+    "cross-fitted continuous": (
+        "gaussian",
+        ("folds=5", "folds=10"),
+        None,
+        dict.fromkeys(("C5", "C10", "LC10"), ("default", "measured")),
+        ((0.03, 0.03), (0.3, 0.2)),
+    ),
+    "cross-fitted binary": (
+        "binomial",
+        ("folds=5", "folds=10"),
+        275,
+        dict.fromkeys(("B5", "B10", "LB10"), ("default", "measured")),
+        ((0.03, 0.03), (0.3, 0.2)),
+    ),
+    "in-sample binary": (
+        "binomial",
+        ("off",),
+        275,
+        {"B0": ("default", "measured", "strong"), "LB0": ("default", "strong")},
+        ((0.03, 0.03), (0.3, 0.2), (0.5, 0.5)),
+    ),
+}
+
+#: The estimands of a two-arm fit that the cells read.
+_PLAIN_ESTIMANDS: Final[tuple[str, ...]] = ("ate", "att", "atc", "ey1", "ey0")
+#: The largest squared covariate count over n that the cells measured: 10 covariates at n = 2,000
+#: and 20 at 8,000. Each covariate gave one column, so it caps the columns of a model too.
+_PLAIN_WIDTH: Final[float] = 0.05
+
+#: What the coverage of a row of a bound with no feature is stated for.
+_FIXED_STRENGTHS = (
+    " The strengths are taken as fixed: the sampling error of a benchmark() that supplied them is "
+    "not covered."
+)
+
+#: The theory line of every row of a bound with no feature.
+_PLAIN_THEORY = (
+    "Chernozhukov et al. (2026), Theorem 4: pointwise limits at every fixed strength. A limit of a "
+    "binary mean moves the mean and the bias term each on its own scale, which is the same limit "
+    "to first order. Measured, not proved: at least 20,000 draws per cell whose one-sided coverage "
+    "intervals lie inside 0.92 to 0.98 at 95% and above 0.955 at 97.5%."
+)
+
+
+#: The lowest one-sided coverage of a cell of the plug-in row, at 1.96 standard errors.
+_PLUGIN_LOWEST: Final[float] = 0.975
+
+
+def _plain_rows() -> tuple[VerdictEvidence, ...]:
+    """The rows that the passing cells of :data:`_PLAIN_STUDY` license."""
+    families = {0.95: "default_level_coverage", 0.975: "upper_level_coverage"}
+    rows: list[VerdictEvidence] = []
+    for name, (family, folds, events, cells, strengths) in _PLAIN_CELLS.items():
+        lowest = _PLAIN_LOWEST[name]
+        if not lowest:
+            continue
+        crossed = "off" not in folds
+        cf_y, cf_d = strengths[-1]
+        shown = "; ".join(f"cf_y {y:g}, cf_d {d:g}" for y, d in strengths)
+        measured = " and ".join(
+            f"{100 * coverage:.1f}% for a {100 * level:g}% limit"
+            for level, coverage in sorted(lowest.items())
+        )
+        outcome = "a continuous" if family == "gaussian" else "a binary"
+        rows.append(
+            VerdictEvidence(
+                instrument="ovb_limit",
+                rule=PLAIN_BOUND,
+                rung="L2",
+                theory=_PLAIN_THEORY,
+                scope=CalibrationScope(
+                    methods=frozenset({"TMLE"}),
+                    estimand_kinds=frozenset(_PLAIN_ESTIMANDS),
+                    outcome_families=frozenset({family}),
+                    treatment_kinds=frozenset({"discrete"}),
+                    in_sample_adaptive=False,
+                    coarsened=False,
+                    cross_fitting=frozenset(folds),
+                    inference=frozenset({"influence_curve"}),
+                    known_mechanism=frozenset({False}),
+                    arms=frozenset({2}),
+                    nodes=frozenset({None}),
+                    n_min=2000,
+                    covariates_squared_per_row_max=_PLAIN_WIDTH,
+                    columns_squared_per_row_max=_PLAIN_WIDTH,
+                    min_event_count_min=events,
+                    procedures=frozenset({None}),
+                    targets=frozenset({None}),
+                    weighted=frozenset({False}),
+                    targeting_schemes=frozenset({"pooled"}),
+                    strength_max=float(np.sqrt(cf_y * cf_d / (1.0 - cf_d))),
+                    levels=frozenset(lowest),
+                ),
+                sentence=(
+                    f"The one-sided {level_texts(lowest)} limits of this bound passed the coverage "
+                    "bands of a simulation study. The lowest coverage it measured was "
+                    f"{measured}. It ran {outcome} outcome with correct main-terms linear or "
+                    "logistic nuisances, 10 covariates at n = 2,000 and 20 at n = 8,000, "
+                    + ("in 5 and 10 folds" if crossed else "in sample")
+                    + f", at {shown}. Another confounder no stronger than the last is licensed on "
+                    "the pointwise theory and was not measured; another level or a stronger "
+                    "confounder is not covered. "
+                    + (
+                        "A penalized model within the column cap, and a learner that is not "
+                        "linear, such as a tree, are covered under the rate condition, which no "
+                        "cell measured"
+                        if crossed
+                        else "Another learner in the Donsker classes is covered under the rate "
+                        "condition, which no cell measured"
+                    )
+                    + ". A linear or logistic model with more columns than its rows allow, such as "
+                    "one with many product terms or spline columns, is not covered, and a model "
+                    "whose columns cannot be counted is not either; nor is another law."
+                    + _FIXED_STRENGTHS
+                ),
+                studies=(
+                    StudyCells(
+                        _PLAIN_STUDY,
+                        tuple(
+                            f"{families[level]}/{cell}_{estimand}_{end}__{strength}"
+                            for level in sorted(lowest)
+                            for cell, held in cells.items()
+                            for estimand in _PLAIN_ESTIMANDS
+                            for end in ("lower", "upper")
+                            for strength in held
+                        ),
+                    ),
+                ),
+            )
+        )
+    return tuple(rows)
+
+
+def _plugin_rows() -> tuple[VerdictEvidence, ...]:
+    """The row of a bound with no feature under the plug-in estimator of ``nu**2``."""
+    scenarios = ("binary_logistic_crossfit", "binary_logistic_ridge_crossfit")
+    estimands = ("ate", "att", "atc")
+    return (
+        VerdictEvidence(
+            instrument="ovb_limit",
+            rule=PLUGIN_BOUND,
+            rung="L2",
+            theory=(
+                "The plug-in representer's curve includes the fitted mechanism's own error. "
+                "Measured, not proved: about 10,000 draws per cell at n = 1,000 whose SE ratio "
+                "and coverage intervals lie inside the calibration bands."
+            ),
+            scope=CalibrationScope(
+                methods=frozenset({"TMLE"}),
+                estimand_kinds=frozenset(estimands),
+                outcome_families=frozenset({"gaussian"}),
+                treatment_kinds=frozenset({"discrete"}),
+                in_sample_adaptive=False,
+                coarsened=False,
+                cross_fitting=frozenset({"folds=5"}),
+                inference=frozenset({"influence_curve"}),
+                known_mechanism=frozenset({False}),
+                arms=frozenset({2}),
+                nodes=frozenset({None}),
+                n_min=1000,
+                covariates_per_row_max=0.004,
+                covariates_squared_per_row_max=0.016,
+                columns_squared_per_row_max=0.016,
+                procedures=frozenset({None}),
+                targets=frozenset({None}),
+                weighted=frozenset({False}),
+                targeting_schemes=frozenset({"pooled"}),
+                strength_max=float(np.sqrt(0.5 * 0.5 / (1.0 - 0.5))),
+                levels=frozenset({0.975}),
+            ),
+            sentence=(
+                "The standard errors behind the limits of this bound passed the calibration bands "
+                "of a simulation study. It read each end plus and minus 1.96 standard errors, "
+                f"and one side of that covered at least {100 * _PLUGIN_LOWEST:.1f}% of the time, "
+                "against 97.5%. The limit reported here reads the estimate's own interval rule, "
+                "which is no narrower, and the study did not measure its coverage. It ran a "
+                "continuous outcome with a correct linear outcome model and a "
+                "LogisticRegression treatment model, with and without a ridge penalty, in 5 "
+                "folds with 4 covariates at n = 1,000, at cf_y 0.5, cf_d 0.5. A weaker "
+                "confounder is licensed on the pointwise theory and was not measured; another "
+                "level or a stronger confounder is not covered, and another law is not covered."
+                + _FIXED_STRENGTHS
+            ),
+            studies=(
+                StudyCells(
+                    "omitted-variable-bound-plugin-se",
+                    tuple(
+                        f"interval_calibration/{scenario}_{estimand}_{end}__correctly_specified"
+                        for scenario in scenarios
+                        for estimand in estimands
+                        for end in ("lower", "upper")
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
 def _sh_rows() -> tuple[VerdictEvidence, ...]:
     """The rows that the passing cells of the X82 SH coverage study license."""
     return tuple(
@@ -3745,6 +4046,8 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
     *_path_calibration_rows(),
     *_sg_rows(),
     *_lr_rows(),
+    *_plain_rows(),
+    *_plugin_rows(),
     *_sh_rows(),
     *_tilt_rows(),
     *_reassignment_rows(),
@@ -4151,11 +4454,13 @@ def studied_tilts(
 
 
 #: The rule parts whose limit rows license only the bias adjustment, given an estimate whose own
-#: interval reads supported: the bounds of a learned rule and of the value of the optimal rule. At
-#: zero strength those limits are the estimate's own interval, so a licensed limit on an
-#: experimental estimate would print an interval that the estimate's label denies. Every other
-#: ``ovb_limit`` row measured the coverage of its own limits.
-_CAPPED_FEATURES = frozenset({"learned_rule", "optimal_rule"})
+#: interval reads supported: the bounds of a learned rule and of the value of the optimal rule, and
+#: the bounds with no feature. At zero strength those limits are the estimate's own interval, so a
+#: licensed limit on an experimental estimate would print an interval that the estimate's label
+#: denies. The support rows of a fit with no feature are rows for that same estimate, so the
+#: argument has no exception there. Every other ``ovb_limit`` row measured the coverage of its own
+#: limits.
+_CAPPED_FEATURES = frozenset({"learned_rule", "optimal_rule", PLAIN_BOUND, PLUGIN_BOUND})
 
 #: How each sensitivity instrument names its limits at given levels.
 _LIMIT_KINDS: Final[Mapping[str, str]] = {
@@ -4269,8 +4574,8 @@ def limit_causes(
     """Every reason why the limits of ``fit`` are not licensed.
 
     The level and the strength are judged against the row that covers the fit on every other
-    axis. Each rule of these instruments has one row
-    (``tests/unit/test_sensitivity_limit_causes.py`` holds that).
+    axis. At most one row of a rule does: the rows of one rule are disjoint on a categorical
+    axis (``tests/unit/test_sensitivity_limit_causes.py`` holds that).
 
     Parameters
     ----------
@@ -4281,8 +4586,8 @@ def limit_causes(
     width : {"wide", "unread"} or None
         The width fault of the estimate behind the limits (:func:`width_fault`).
     supported : bool
-        Whether that estimate reads ``supported``, which only the rows of a learned rule and of
-        the optimal rule read.
+        Whether that estimate reads ``supported``, which only the rows of a learned rule, of
+        the optimal rule and of a bound with no feature read.
 
     Returns
     -------
@@ -4340,8 +4645,8 @@ def read_limits(
     limits can then withdraw the license in two ways. An in-sample outcome model past its width
     limit, or one that could not be checked, leaves training residuals that are too small, and
     the limits read them where the estimate's own interval does; no cell measured such a fit. And a
-    limit of a learned rule or of the optimal rule never reads better than the estimate it
-    adjusts.
+    limit of a learned rule, of the optimal rule or of a bound with no feature never reads
+    better than the estimate it adjusts.
 
     Parameters
     ----------
@@ -4395,11 +4700,13 @@ def _descriptive_limits(
     )
 
 
-def read_plain_limits(width: WidthFault | None) -> Resolution | None:
-    """The reading of limits that no registry row speaks to, such as those of a plain ATE.
+def read_width(width: WidthFault | None) -> Resolution | None:
+    """The reading of limits that ask the registry nothing: those of a plain E-value.
 
-    Those limits carry no reading of their level. A width fault of the estimate behind them is
-    still named.
+    The limit of an E-value with no feature is computed from one end of the estimate's own
+    interval, whose support label is printed beside it. It has no coverage claim of its own: one
+    end covers on one side only, the data choose the end, and a conversion treats a standard
+    deviation or a baseline risk as known. A width fault of the estimate is still named.
 
     Parameters
     ----------
@@ -4474,36 +4781,9 @@ def _plain_inference(value: str) -> str:
     return "an interval from a plug-in standard error" if shown else "no interval"
 
 
-def _joined(parts: list[str]) -> str:
-    if len(parts) <= 1:
-        return "".join(parts)
-    return ", ".join(parts[:-1]) + " and " + parts[-1]
-
-
 def _either(values: Iterable[str]) -> str:
     items = sorted(set(values))
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " or " + items[-1]
-
-
-def level_texts(levels: Iterable[float], beside: Iterable[float] = ()) -> str:
-    """Confidence levels as percentages, such as ``"95%"`` or ``"90% and 95%"``.
-
-    Parameters
-    ----------
-    levels : iterable of float
-        The levels to print, as proportions.
-    beside : iterable of float
-        Levels printed elsewhere in the same sentence, from which the texts must differ.
-
-    Returns
-    -------
-    str
-        The levels in increasing order.
-    """
-    # Rounded to the tolerance that makes two levels one, so ``1 - 0.05`` prints as 95%.
-    shown = sorted({round(100.0 * value, 7) for value in levels})
-    texts = distinct_texts((*shown, *(round(100.0 * value, 7) for value in beside)))
-    return _joined([f"{texts[value]}%" for value in shown])
 
 
 def _count(value: int, noun: str) -> str:
@@ -4693,6 +4973,18 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
         and fit.covariates_per_row > scope.covariates_per_row_max
     ):
         found.append("more covariates per row than studied")
+    if scope.covariates_squared_per_row_max is not None and exceeds_studied(
+        _covariates_squared_per_row(fit), scope.covariates_squared_per_row_max
+    ):
+        found.append("more covariates for this number of rows than studied")
+    if scope.columns_squared_per_row_max is not None and exceeds_studied(
+        _columns_squared_per_row(fit), scope.columns_squared_per_row_max
+    ):
+        found.append(
+            "a model whose columns for this number of rows cleverly cannot count"
+            if fit.fitted_columns == float("inf")
+            else "a model with more columns for this number of rows than studied"
+        )
     if scope.min_event_count_min is not None and (
         fit.min_event_count is None or fit.min_event_count < scope.min_event_count_min
     ):
@@ -4917,6 +5209,22 @@ def check_scope_containment(
         if scope.covariates_per_row_max is None or scope.covariates_per_row_max > ratio:
             problems.append(
                 f"{row.instrument}/{row.rule}: covariates per row bound above the {kind} cells"
+            )
+        squared = max(_covariates_squared_per_row(c.configuration) for c in passing)
+        if scope.covariates_squared_per_row_max is not None and exceeds_studied(
+            scope.covariates_squared_per_row_max, squared
+        ):
+            problems.append(
+                f"{row.instrument}/{row.rule}: squared covariates per row bound above the "
+                f"{kind} cells"
+            )
+        squared = max(_columns_squared_per_row(c.configuration) for c in passing)
+        if scope.columns_squared_per_row_max is not None and exceeds_studied(
+            scope.columns_squared_per_row_max, squared
+        ):
+            problems.append(
+                f"{row.instrument}/{row.rule}: squared fitted columns per row bound above the "
+                f"{kind} cells"
             )
         events = [
             c.configuration.min_event_count

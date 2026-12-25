@@ -281,7 +281,8 @@ Long panels, many regimens and parallel workers also need memory. Before it fits
 survival fit `SurvivalCTMLE` estimates how much
 memory the whole fit will need and stops with an error
 if that is more than the memory the machine has free. `BlipProjection` and
-`StructuralNestedMean` check the same way. Pass `max_memory_bytes=` to the estimator,
+`StructuralNestedMean` check the same way, and so do the sequential baselines
+(`SequentialGComputation`, `SequentialIPW`) and `ParametricGFormula`. Pass `max_memory_bytes=` to the estimator,
 or to `estimate()` on a study, to set the limit yourself, higher or lower. Where the system does not report its free memory, as on macOS, nothing
 is checked unless you pass it.
 
@@ -420,11 +421,15 @@ Its label reads `supported` from 20 clusters. The studies measured the mean unde
 the two plans, which `RegimeMean` reports, from 5 clusters.
 
 With a flexible learner (anything but a
-parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
-other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
-because no study sets a lower floor for it. [Few
+parametric model), the default library included, the fit reads `experimental` below 40 clusters.
+
+Other estimates, such as the mean under a plan that depends on `L2`, have their own floors, which
+depend on the number of time points, treatment levels and the type of outcome. Below its floor an
+estimate reads `experimental`. At or above it the label still needs a study of that kind of
+fit, and many of these fits have none, so read the label and the reason it gives. [Few
 clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
-and the [few-cluster floor
+the [panel design study](../technical-reference/method-evidence/few-cluster-longitudinal-designs.md)
+lists them by design, and the [few-cluster floor
 study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md) and the
 [plan-mean
 study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) hold the
@@ -445,7 +450,10 @@ refuses.
 A plan that few people followed from start to finish rests on those few. When the weights of its
 followers amount to fewer than 20 equally weighted people, an `LTMLE`, `SDR` or `IPSI` estimate that
 reads the plan keeps its interval and reads `experimental`
-([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). Without
+([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). A coefficient of
+a working model (`msm=`) rests on the people who share its modifier values, and its interval widens
+when they are few ([how they are
+counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). Without
 cross-fitting, the outcome model also needs
 [enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 

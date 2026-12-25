@@ -256,6 +256,12 @@ A floor under 40 holds only for an estimate that a
 simulation study measured at few clusters for that kind of fit. For example, the average treatment
 effect of an in-sample TMLE fit holds from 9 clusters, the mean outcome under each treatment (the
 arm means) and the effect on the treated from 15, and a mean under a rule the fit learned from 40.
+
+For a treatment over time the floor also depends on the panel. In a cross-fitted `LTMLE` fit with
+dropout, the mean under a fixed plan can hold from 5 clusters with two time points and two treatment
+levels, and needs 40 with three time points and three levels. A fixed `g_bounds` smaller than the
+default also needs 40, unless you declare the treatment and dropout probabilities.
+
 An estimate without a floor study, such as a contrast you build after the fit, has a floor of 40, and
 `result.estimand_floors` and `result.estimand_floor_reasons` give each estimate's floor and why.
 A fit that no study covers at all keeps 10 clusters for a treatment given once and 20 for a
@@ -266,7 +272,8 @@ estimators it covers.
 A `StructuralNestedMean` fit also counts the clusters behind each estimate. If only 6 of 250 clinics
 have patients who stopped treatment, the effect of stopping rests on those 6, and its interval uses
 a t distribution sized for them. The count gives less credit when one clinic holds most of those
-patients, so three uneven clinics can count as fewer than 3. Below 3, that estimate reports no
+patients, so three uneven clinics can count as fewer than 3. The coefficients of an effect curve or a
+working model use the same count, of rows where the data have no clusters. Below 3, that estimate reports no
 interval, and the other estimates of the fit keep theirs ([how the clusters are
 counted](../technical-reference/structural-dynamic-effects.md#clusters)).
 
@@ -310,13 +317,18 @@ When the model of who receives each treatment (the propensity model) puts a trea
 weight on a few rows, a TMLE interval for that group's mean, or for an effect that reads it, is
 widened for the leverage of those rows and read from a t distribution. Below a floor of effective
 rows the estimate is labelled `experimental` (`sparse_arm_plugin`), and the note under the table
-says so. An estimate whose weight is not one treatment group's, such as a learned rule, a
-stochastic policy, a marginal structural model, or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is
-not widened, but it takes the same label below the floor. For the value of a learned rule on a
-cross-fitted fit, the rows counted are all those whose treatment agrees with the rule. When a
-learned rule gives nearly every row the same treatment, the summary warns that its value may be too
-high. A fit with no count of those rows, such as one that estimates the weights directly
-(`DirectRiesz`), takes the label too, and its note says that the count is missing.
+says so.
+
+An estimate whose weight is not one treatment group's, such as a learned rule, a stochastic policy,
+or a plan's mean from an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is not widened, but it takes the
+same label below the floor. For the value of a learned rule on a cross-fitted fit, the rows counted
+are all those whose treatment agrees with the rule. When a learned rule gives nearly every row the
+same treatment, the summary warns that its value may be too high.
+
+A coefficient of an effect curve or of a marginal structural model has
+[a widening of its own](conditional-effects.md#a-modifier-value-that-few-rows-have), for the rows
+that share its modifier values. A fit with no count of those rows, such as one that estimates the
+weights directly (`DirectRiesz`), takes the label too, and its note says that the count is missing.
 
 The standard error of a learned rule's value also allows for the rule itself changing with the data
 ([what the interval allows for](learned-rules.md#what-the-interval-allows-for)).

@@ -241,6 +241,10 @@ outcome variation but adds little to predicting treatment. Under those assumptio
 effect could fall from 1.463 to 1.205. Even the one-sided 95% lower limit of 1.097 stays above
 zero."
 
+The limits treat the two strengths as fixed numbers. The benchmark estimated them from the same data,
+and the limits leave out the error of that estimate. So report the two numbers with the limits. Do not
+claim 95% confidence for "a factor as strong as `W1`".
+
 :::{dropdown} Details
 Adding `W1` reduces the residual variance from 1.969323 (`w1_strength.sigma2_short`) to
 0.986889 (`w1_strength.sigma2_long`), a drop of 0.982434. As a share of the variance **before**
@@ -481,10 +485,14 @@ change the curve.
 A `method="riesz_tmle"` fit that learned its weights directly has no treatment model, so it
 refuses the plug-in estimator and runs the default, doubly robust one.
 
-The example's limits need no note. A fit with missing outcomes, a learned rule, a shifted treatment or
-another added feature prints one when no study checked limits like yours. The studies checked
-one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` those fits call their
-limits descriptive. Where a study did check them, `summary(detail="full")` says how often the
+The summary prints a note when no simulation study checked limits like yours. The example's limits
+carry it: its models are fitted and evaluated on the same rows, and with a continuous outcome no
+study covers that. The studies cover a complete-data effect from cross-fitted models, and with a
+yes/no outcome from models fitted on all rows too, given at least 2,000 rows, few enough
+covariates and few enough terms built from them ([the exact
+limits](../technical-reference/validation-methods.md#omitted-variable-limits-and-their-coverage-evidence)).
+They checked one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` the
+summary calls the limits descriptive. Where a study did check them, `summary(detail="full")` says how often the
 simulated limits held at worst: a 95% limit held in 93.4% to 95.1% of samples, by the kind of fit.
 The note also names a confounder stronger than the studies tried, and an outcome model with too many
 columns for the rows it was both fitted and evaluated on, which can make any fit's limits too narrow.

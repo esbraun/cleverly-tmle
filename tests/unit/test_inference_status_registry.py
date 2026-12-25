@@ -50,7 +50,7 @@ PRECEDENCE = (
     "truncated_cumulative_plugin",
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
-    "few_deciding_clusters_plugin",
+    "few_deciding_units_plugin",
     "few_cluster_plugin",
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
@@ -382,7 +382,8 @@ class TestTheFewClusterThreshold:
         entries = {*status.POINT_ESTIMAND_FLOORS, *status.LONGITUDINAL_ESTIMAND_FLOORS}
         assert set(status.MEASURED_FOLLOW_SHARES) <= entries
         assert set(status.MEASURED_SHIFT_BOUNDS) <= {
-            key for key in status.POINT_ESTIMAND_FLOORS if key[1].startswith("shift")
+            *(key for key in status.POINT_ESTIMAND_FLOORS if key[1].startswith("shift")),
+            *(key for key in status.LONGITUDINAL_ESTIMAND_FLOORS if key[2].startswith("policy")),
         }
 
     def test_an_unmeasured_configuration_reads_the_default_floor(self) -> None:

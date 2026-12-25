@@ -1144,7 +1144,12 @@ def test_the_score_audit_pairs_around_a_recorded_reference_failure(tmp_path: Pat
 #: no replicate. Raising the record now would loosen a bound after its run, and would not match the
 #: manifest. A rerun declares 0.01 and drops its entry.
 ZERO_BOUND_STUDIES: frozenset[str] = frozenset(
-    {"clustered-arm-reference", "snmm-clustered-thin", "snmm-near-floor"}
+    {
+        "clustered-arm-reference",
+        "projection-thin-cells",
+        "snmm-clustered-thin",
+        "snmm-near-floor",
+    }
 )
 
 

@@ -1,8 +1,9 @@
 """What ``SurvivalCTMLE``'s selection keeps in memory, and that keeping less changes nothing.
 
-The search scores every candidate position but keeps a position's row arrays only while the
-path can read them again: the first position, each accepted one and the best of the pass in
-progress.  A position the rule asks for after its arrays went is targeted again.  These checks
+The search scores a pass of moves as trials, builds the best one's position, and keeps a
+position's row arrays only while the path can read them again: the latest accepted one and the
+best of the pass in progress.  A position the rule accepts that its pass did not keep is built
+then.  These checks
 compare the shipped path, byte for byte, with a reference that keeps every position (the path
 as it was before the retention change), bound the live positions of a whole fit, and pin the
 work counts the selection record reports.
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import itertools
 import textwrap
 import warnings
 import weakref
@@ -165,9 +167,10 @@ def test_a_retention_that_keeps_the_last_of_a_tie_rebuilds(
     instrument: LongitudinalData, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The mutation keeps the last minimum of a pass.  The path still equals the reference,
-    because the released position is targeted again, but the rebuild count catches it."""
-    old = "_finite(position.risk) < _finite(risks[incumbent])"
-    path = _mutated("path", old, old.replace(" < ", " <= "))
+    because the position the rule accepts is built then, but the rebuild count catches it."""
+    old = "winner = keys[int(np.argmin([_finite(risks[key]) for key in keys]))]"
+    new = "winner = keys[-1 - int(np.argmin([_finite(risks[key]) for key in keys[::-1]]))]"
+    path = _mutated("path", old, new)
     monkeypatch.setattr(module._HazardSelector, "path", path)
     selector = _selector(instrument, Pick((4,), 5))
     plan = _plan(selector, "a1")
@@ -185,8 +188,8 @@ def test_a_retention_that_keeps_the_last_of_a_tie_rebuilds(
 def test_a_rule_the_retention_does_not_follow_gets_rebuilt_positions(
     instrument: LongitudinalData, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A rule that sends ties to the last minimum asks for released positions, restarted ones
-    among them; each rebuilt position equals the reference's by bytes."""
+    """A rule that sends ties to the last minimum accepts positions its passes did not keep,
+    restarted ones among them; each one built then equals the reference's by bytes."""
     last = _mutated(
         "greedy_rule",
         "best = int(np.argmin(risks))",
@@ -204,11 +207,26 @@ def test_a_rule_the_retention_does_not_follow_gets_rebuilt_positions(
 
     monkeypatch.setattr(selector, "position", spy)
     shipped = selector.path(plan, 1, "full", None)
-    twice = {key for key in built if built.count(key) > 1}
+    monkeypatch.setattr(selector, "position", position)
     reference = _reference_path(selector, plan, 1, "full", None)
     _assert_same_path(shipped, reference)
-    assert selector.counts[("a1", 1, "full")].rebuilt > 0
-    assert any(n_steps > 0 for _, n_steps in twice), "no restarted position was rebuilt"
+    run = selector.counts[("a1", 1, "full")]
+    assert run.rebuilt > 0 and run.full == len(built)
+    # A pass builds its best position alone, so an accepted position built right after a
+    # position of the same size that was not accepted is one its pass had not kept.
+    accepted = {((p.candidate.g1_terms, p.candidate.g2_terms), p.n_steps) for p in shipped}
+
+    def size(key: Any) -> tuple[int, int]:
+        (g1, g2), n_steps = key
+        return len(g1) + len(g2), n_steps
+
+    late = [
+        (before, key)
+        for before, key in itertools.pairwise(built)
+        if key in accepted and before not in accepted and size(before) == size(key)
+    ]
+    assert len(late) == run.rebuilt
+    assert any(n_steps > 0 for _, (_, n_steps) in late), "no restarted position was built late"
 
 
 # ---------------------------------------------------------------- what a whole fit keeps
@@ -298,17 +316,25 @@ def test_the_record_counts_the_solves_and_candidates_of_each_path(
     selector = _selector(instrument, Pick((4,), 5))
     plan = _plan(selector, "a1")
     built: list[Any] = []
-    position = selector.position
+    scored: list[Any] = []
+    position, score = selector.position, module._Trials.score
 
     def spy(*args: Any) -> Any:
-        built.append(args[3])
+        built.append((args[3], args[4], args[8]))
         return position(*args)
 
+    def trial(self: Any, terms: Any) -> Any:
+        scored.append(terms)
+        return score(self, terms)
+
     monkeypatch.setattr(selector, "position", spy)
+    monkeypatch.setattr(module._Trials, "score", trial)
     path = selector.path(plan, 2, "full", None)
     run = selector.counts[("a1", 2, "full")]
-    assert run.solves == len(built) > len(path)
-    assert run.candidates == len(set(built))
+    # The first position is not a trial; every other one built is the best of a pass.
+    assert run.solves == 1 + len(scored) > len(path)
+    assert run.candidates == len({((), ()), *scored})
+    assert run.full == len(built) == len(set(built)) < run.solves
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         _, records, _ = module.run_selection(selector, [2])

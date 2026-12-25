@@ -67,7 +67,7 @@ from .._inference_status import (
     ARM_LEVERAGE_COUNT_FLOOR,
     CONSTANT_ARM_CELL_STATUS,
     FEW_CLUSTER_THRESHOLD,
-    FEW_DECIDING_CLUSTERS_STATUS,
+    FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
@@ -95,6 +95,7 @@ from ..fluctuation.iterative import InitialFit
 from ..fluctuation.node_arms import is_lazy
 from ..fluctuation.submodel import Submodel
 from ..msm import (
+    Link,
     ProjectionFit,
     link_for,
     projection_tile_rows,
@@ -102,6 +103,18 @@ from ..msm import (
     solve_projection_tiles,
 )
 from ..utils.bounds import OutcomeScaler, bound
+from ._projection_leverage import (
+    DecidingCombination,
+    PointLeverage,
+    ScorePiece,
+    Unread,
+    combine,
+    correct,
+    empty_cells,
+    pooled_covariance,
+    sparse_rows_note,
+    working_model_piece,
+)
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
     ArmTotals,
@@ -172,6 +185,7 @@ __all__ = [
     "WaldTest",
     "atc_estimate",
     "att_estimate",
+    "bars_default_band",
     "bootstrap_column",
     "bootstrap_is_diagnostic",
     "bootstrap_line",
@@ -946,16 +960,7 @@ class ClusterReference:
             :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS` clusters are read,
             or decide it.
         """
-        rows = self._rows(name)
-        if effective is None:
-            effective = self.effective(name, curve)
-        design: float | None
-        if name in self.fold_evaluated:
-            design = fold_evaluated_reference_df(
-                self.cluster, self.validation_folds, self.weights, rows=rows, effective=effective
-            )
-        else:
-            design = cluster_reference_df(effective)
+        design = self.design_df(name, curve, effective)
         own = self.deciding_df.get(name, math.inf)
         # A count that is not finite is not read: rounded_clusters gives it -1.
         if not math.isfinite(own) or rounded_clusters(own + 1.0) >= FEW_CLUSTER_THRESHOLD:
@@ -968,6 +973,62 @@ class ClusterReference:
             )
         return _df_value(own if design is None else min(design, own))
 
+    def design_df(
+        self,
+        name: str,
+        curve: FloatArray | None = None,
+        effective: EffectiveClusters | None = None,
+    ) -> float | None:
+        """The degrees of freedom the counts of the fit give ``name``, before :attr:`deciding_df`.
+
+        A joint test of several coefficients reads this one, because the clusters that decide
+        one of them enter its reference law another way.
+
+        Parameters
+        ----------
+        name, curve, effective
+            As in :meth:`reference_df`.
+
+        Returns
+        -------
+        float or None
+            :func:`~cleverly.inference.cluster.fold_evaluated_reference_df` or
+            :func:`~cleverly.inference.cluster.cluster_reference_df`, and ``None`` when no
+            few-cluster rule applies.
+        """
+        if effective is None:
+            effective = self.effective(name, curve)
+        if name in self.fold_evaluated:
+            return fold_evaluated_reference_df(
+                self.cluster,
+                self.validation_folds,
+                self.weights,
+                rows=self._rows(name),
+                effective=effective,
+            )
+        return cluster_reference_df(effective)
+
+    def with_deciding(self, estimates: Mapping[str, ParameterEstimate]) -> ClusterReference:
+        """This record with the :attr:`deciding_df` that ``estimates`` carry.
+
+        Parameters
+        ----------
+        estimates : mapping of str to ParameterEstimate
+            The report. An estimate with a :attr:`ParameterEstimate.deciding` record gives the
+            smallest degrees of freedom over its splits.
+
+        Returns
+        -------
+        ClusterReference
+            A copy, or this record when no estimate carries one.
+        """
+        found = {
+            name: min(part.deciding_df for part in estimate.deciding)
+            for name, estimate in estimates.items()
+            if estimate.deciding
+        }
+        return replace(self, deciding_df={**self.deciding_df, **found}) if found else self
+
     def withheld_status(self, name: str) -> InferenceStatus | None:
         """The status of an estimate that too few clusters decide.
 
@@ -979,12 +1040,136 @@ class ClusterReference:
         Returns
         -------
         str or None
-            ``"few_deciding_clusters_plugin"`` when fewer than
+            ``"few_deciding_units_plugin"`` when fewer than
             :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS` clusters decide
             it, else ``None``.
         """
         own = self.deciding_df.get(name, math.inf)
-        return FEW_DECIDING_CLUSTERS_STATUS if own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS else None
+        return FEW_DECIDING_UNITS_STATUS if own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS else None
+
+
+def deciding_reference(
+    parts: Sequence[DecidingCombination],
+) -> tuple[InferenceStatus | None, float | None]:
+    """The withheld status and the degrees of freedom that the deciding units of an estimate give.
+
+    Parameters
+    ----------
+    parts : sequence of DecidingCombination
+        What decides the estimate, one record a split. The smallest count is read.
+
+    Returns
+    -------
+    tuple of (str or None, float or None)
+        :data:`~cleverly._inference_status.FEW_DECIDING_UNITS_STATUS` below 3 units. The degrees
+        of freedom when the count of units rounds below 40, and ``None`` otherwise.
+    """
+    own = min((part.deciding_df for part in parts), default=math.inf)
+    if own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS:
+        return FEW_DECIDING_UNITS_STATUS, None
+    if not math.isfinite(own) or rounded_clusters(own + 1.0) >= FEW_CLUSTER_THRESHOLD:
+        return None, None
+    return None, float(_df_value(own))
+
+
+def _with_deciding_rows(estimate: ParameterEstimate) -> ParameterEstimate:
+    """An unclustered estimate with the status and df that the rows deciding it give.
+
+    A clustered one, which holds its rule in ``reference_df`` already, is returned as it is.
+    """
+    if not estimate.deciding or not supplies_inference(estimate.inference):
+        return estimate
+    if estimate.n_clusters < estimate.n or estimate.reference_df is not None:
+        return estimate
+    withheld, df = deciding_reference(estimate.deciding)
+    if withheld is not None:
+        return replace(
+            estimate,
+            inference=withheld,
+            design_status=estimate.inference,
+            reference_df=None,
+            deciding_df=None,
+        )
+    return estimate if df == estimate.deciding_df else replace(estimate, deciding_df=df)
+
+
+def status_before(estimate: ParameterEstimate, stamp: InferenceStatus) -> InferenceStatus | None:
+    """The :attr:`ParameterEstimate.design_status` of ``estimate`` once it takes ``stamp``.
+
+    A draw takes the status of the draws that too few units decide, and a contrast that more
+    units decide still reads the status the draw had itself.
+    """
+    if stamp != FEW_DECIDING_UNITS_STATUS:
+        return estimate.design_status
+    return estimate.design_status or estimate.inference
+
+
+class DerivedDeciding(NamedTuple):
+    """What the deciding units of a derived estimate give it (:func:`derived_deciding`)."""
+
+    withheld: InferenceStatus | None
+    note: str | None
+    reference_df: float | None
+    fields: dict[str, Any]
+
+
+def derived_deciding(
+    inputs: Sequence[ParameterEstimate], slopes: Sequence[float]
+) -> DerivedDeciding | None:
+    """The reference of a function of projection coefficients, read from the units deciding it.
+
+    The smallest degrees of freedom of the inputs is the wrong rule: a difference of two
+    coefficients can cancel what is dense in both and rest on fewer units than either, and a
+    fitted value can rest on more units than its thinnest coefficient.
+
+    Parameters
+    ----------
+    inputs : sequence of ParameterEstimate
+        The inputs of the derived estimate.
+    slopes : sequence of float
+        Its gradient in their reported values.
+
+    Returns
+    -------
+    DerivedDeciding or None
+        The status that withholds it, why its rows are too few for the support label or
+        ``None``, its ``reference_df``, and the other fields of its record. ``None`` when an
+        input it reads has no deciding record: the estimate then keeps the smallest degrees of
+        freedom of its inputs.
+        Inputs from different designs, such as two nodes, keep the smallest count of the inputs.
+    """
+    read = [
+        (float(slope), item) for slope, item in zip(slopes, inputs, strict=True) if slope != 0.0
+    ]
+    if not read or any(not item.deciding for _, item in read):
+        return None
+    splits = {len(item.deciding) for _, item in read}
+    joined = (
+        [
+            combine([(slope, item.deciding[index]) for slope, item in read])
+            for index in range(splits.pop())
+        ]
+        if len(splits) == 1
+        else [None]
+    )
+    parts = tuple(part for part in joined if part is not None)
+    if len(parts) < len(joined):
+        parts = ()
+    own = parts or tuple(part for _, item in read for part in item.deciding)
+    withheld, df = deciding_reference(own)
+    design = min((item.design_df for _, item in read if item.design_df is not None), default=None)
+    clustered = any(item.n_clusters < item.n or item.reference_df is not None for _, item in read)
+    known = [value for value in (design, df) if value is not None]
+    return DerivedDeciding(
+        withheld,
+        sparse_rows_note(own),
+        _df_value(min(known)) if clustered and known and withheld is None else None,
+        {
+            "deciding": parts,
+            "deciding_df": None if clustered or withheld is not None else df,
+            "design_df": design,
+        },
+    )
 
 
 def _restamped_variance(
@@ -1067,10 +1252,12 @@ def restamp_cluster_reference(
     ``"few_cluster_plugin"``; any other status it carries already says more and stands
     (:func:`~cleverly.inference.cluster.cluster_inference_status`). An estimate that fewer than
     three clusters decide is withheld too (:meth:`ClusterReference.withheld_status`). An
-    estimate that still shows an interval then takes the variance of
+    estimate whose record of deciding units (:attr:`ParameterEstimate.deciding`) holds too few
+    of them, or few enough for a t, takes its status and degrees of freedom from it, on an
+    unclustered fit too. An estimate that still shows an interval then takes the variance of
     :meth:`ClusterReference.variance` on its centring mass (when that mass is not one per row) and
     the degrees of freedom of :meth:`ClusterReference.reference_df` read with its curve. Every
-    other estimate, and every estimate when ``reference`` is ``None``, is returned as built.
+    other estimate is returned as built.
 
     Parameters
     ----------
@@ -1096,7 +1283,14 @@ def restamp_cluster_reference(
         ``estimates`` in the same order.
     """
     if reference is None:
-        return dict(estimates)
+        unclustered: dict[str, ParameterEstimate] = {}
+        for name, built in estimates.items():
+            own = _with_deciding_rows(built)
+            if own is not built and support_of is not None:
+                own = replace(own, support=support_of(own.inference, own.stamped_df))
+            unclustered[name] = own
+        return unclustered
+    reference = reference.with_deciding(estimates)
     out: dict[str, ParameterEstimate] = {}
     for name, built in estimates.items():
         estimate = replace(built, sampled_clusters=reference.sampled(name))
@@ -1110,9 +1304,12 @@ def restamp_cluster_reference(
         status = _own_cluster_status(
             estimate.inference, effective, minimum if own_floor is None else own_floor
         )
-        if supplies_inference(status):
-            status = reference.withheld_status(name) or status
         changes: dict[str, Any] = {}
+        withheld = reference.withheld_status(name)
+        if withheld is not None and supplies_inference(status):
+            changes["design_status"], status = status, withheld
+        if estimate.deciding:
+            changes["design_df"] = reference.design_df(name, curve if own_rows else None, effective)
         if status != estimate.inference:
             changes["inference"] = status
         if not supplies_inference(status):
@@ -1190,6 +1387,8 @@ def stamp_inference(
         which ``reference`` recomputes on its centring mass
         (:meth:`ClusterReference.variance`).
     """
+    if reference is not None:
+        reference = reference.with_deciding(estimates)
     stamped: dict[str, ParameterEstimate] = {}
     for name, estimate in estimates.items():
         own = status if isinstance(status, str) else status[name]
@@ -1197,23 +1396,33 @@ def stamp_inference(
         if reference is not None:
             changes["sampled_clusters"] = reference.sampled(name)
         if not supplies_inference(own):
-            stamped[name] = replace(estimate, inference=own, reference_df=None, **changes)
+            stamped[name] = replace(
+                estimate, inference=own, reference_df=None, deciding_df=None, **changes
+            )
             continue
         if is_labelled(own) and estimate.inference == "influence_curve":
             changes["inference"] = own
         if reference is not None:
             changes.update(_restamped_variances(estimate, reference))
             curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
-            own_rows = curve.size == np.asarray(reference.cluster).size
-            changes["reference_df"] = reference.reference_df(name, curve if own_rows else None)
-        stamped[name] = replace(estimate, **changes) if changes else estimate
+            read = curve if curve.size == np.asarray(reference.cluster).size else None
+            if estimate.deciding:
+                changes["design_df"] = reference.design_df(name, read)
+            withheld = reference.withheld_status(name)
+            if withheld is not None:
+                changes["design_status"] = changes.get("inference", estimate.inference)
+                changes.update(inference=withheld, reference_df=None)
+            else:
+                changes["reference_df"] = reference.reference_df(name, read)
+        final = replace(estimate, **changes) if changes else estimate
+        stamped[name] = _with_deciding_rows(final) if reference is None else final
     if classification is None:
         return stamped
     return {
         name: replace(
             estimate,
             support=support_for(
-                classification, estimate.inference, estimate.reference_df, estimand=name
+                classification, estimate.inference, estimate.stamped_df, estimand=name
             ),
         )
         for name, estimate in stamped.items()
@@ -1272,10 +1481,38 @@ def has_t_reference(estimates: Mapping[str, ParameterEstimate]) -> bool:
     Returns
     -------
     bool
-        ``True`` when one :attr:`ParameterEstimate.reference_df` is set. A summary then
+        ``True`` when one :attr:`ParameterEstimate.stamped_df` is set. A summary then
         prints a ``df`` column, and a fit skips its default simultaneous band.
     """
-    return any(estimate.reference_df is not None for estimate in estimates.values())
+    return any(estimate.stamped_df is not None for estimate in estimates.values())
+
+
+def bars_default_band(
+    estimates: Mapping[str, ParameterEstimate], band_reference: str = "normal"
+) -> bool:
+    """Whether a Student t reference among ``estimates`` stops a fit's default band.
+
+    A :attr:`ParameterEstimate.reference_df` stops it whatever the band's reference. A
+    :attr:`ParameterEstimate.deciding_df` stops only the normal band, because a band with
+    ``band_reference="t"`` puts each member on its own t reference, capped at that value.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The members of the band, keyed by estimand.
+    band_reference : {"normal", "t"}, default="normal"
+        The reference that the fit asks for.
+
+    Returns
+    -------
+    bool
+        ``True`` when the fit reports no simultaneous band.
+    """
+    return any(
+        estimate.reference_df is not None
+        or (estimate.deciding_df is not None and band_reference == "normal")
+        for estimate in estimates.values()
+    )
 
 
 def fewest_sampled_clusters(estimates: Sequence[ParameterEstimate]) -> SampledClusters | None:
@@ -1316,6 +1553,8 @@ def reference_label(estimate: ParameterEstimate) -> str:
     str
         The degrees of freedom, or ``"normal"`` for the normal reference.
     """
+    if estimate.deciding_df is not None:
+        return f"{estimate.effective_df:.1f}"
     reference = estimate._capped_reference()
     return "normal" if reference is None else str(reference)
 
@@ -2238,9 +2477,27 @@ class ParameterEstimate:
         score at the targeted one (:func:`msm_coefficients`). The ``"centered"`` rule, the only
         one those coefficients use, takes the mean off the variance either way.
 
+    deciding : tuple of DecidingCombination
+        On a coefficient of a projection, or a function of some, the working variance that each
+        row or cluster holds of it, one record a split
+        (:class:`~cleverly.inference._projection_leverage.DecidingCombination`). Its curve then
+        carries the leverage correction. Empty on every other estimate.
+    deciding_df : float or None
+        On an unclustered estimate that fewer than 40 rows decide, the degrees of freedom they
+        give. The interval and the test read a t at the smaller of this and what they read
+        without it. A clustered estimate holds the same rule in :attr:`reference_df`.
+    design_df : float or None
+        On a clustered estimate with a :attr:`deciding` record, the degrees of freedom that the
+        counts of the fit give, before the clusters that decide it lower them. A joint test
+        reads it. ``None`` when no few-cluster rule applies.
+    design_status : str or None
+        On an estimate that too few units decide, the :attr:`inference` it had before that rule
+        withheld it. A contrast that more units decide reads it. ``None`` on every other estimate.
+
     Attributes
     ----------
     variance_source : str
+    stamped_df : float or None
     small_sample_df : float or None
         The :func:`satterthwaite_df` of :attr:`influence_curve` over the rows where it is not
         0, centred there under the ``"centered"`` covariance rule and the fold-centred form,
@@ -2359,6 +2616,10 @@ class ParameterEstimate:
     centring: FloatArray | None = field(default=None, compare=False, repr=False)
     cluster_terms: ClusterTerms | None = field(default=None, compare=False, repr=False)
     score_offset: float = 0.0
+    deciding: tuple[DecidingCombination, ...] = field(default=(), compare=False, repr=False)
+    deciding_df: float | None = None
+    design_df: float | None = None
+    design_status: InferenceStatus | None = None
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
@@ -2388,6 +2649,14 @@ class ParameterEstimate:
         if self.policy is not None:
             return self.policy.source
         return "influence_curve" if self.switched is None else self.switched.source
+
+    @property
+    def stamped_df(self) -> float | None:
+        """The df of the t reference its fit gave it: :attr:`reference_df` or :attr:`deciding_df`.
+
+        ``None`` for an estimate whose reference is the normal one or its curve's own.
+        """
+        return self.deciding_df if self.reference_df is None else self.reference_df
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "small_sample_df", self._small_sample_df())
@@ -2446,12 +2715,23 @@ class ParameterEstimate:
         declares :attr:`skew_interval` and takes that interval, and ``None``, the normal
         reference, otherwise: for a binary outcome and for an estimate whose family is not
         recorded alike. The skew-widened interval reads it (:attr:`interval_scale`
-        ``"skew_t"``).
+        ``"skew_t"``). A :attr:`deciding_df` caps any of them with no floor: the floor of 5
+        guards a noisy moment of the curve, and that count is not one.
         """
         if self.n_clusters < self.n or self.reference_df is not None:
             return self._capped_reference()
+        return self._capped_by_rows(self._unclustered_df())
+
+    def _capped_by_rows(self, df: float | None) -> float | None:
+        """The smaller of ``df`` and :attr:`deciding_df`, where ``None`` is the normal."""
+        if self.deciding_df is None:
+            return df
+        return self.deciding_df if df is None else min(df, self.deciding_df)
+
+    def _unclustered_df(self) -> float | None:
+        """:attr:`effective_df` of an unclustered estimate, before :attr:`deciding_df`."""
         if self.curve_t_reference:
-            return self._curve_df()
+            return self._declared_curve_df()
         if self._mover_arms() is not None and self.leverage is not None:
             return min(self._leverage_arm_df(arm) for arm in self._mover_arms() or ())
         if self.small_sample_df is not None and (
@@ -2460,7 +2740,7 @@ class ParameterEstimate:
             if self.leverage is None:
                 return max(self.small_sample_df, 5.0)
             return max(min(self.small_sample_df, self.leverage.df), self.leverage.reference_floor)
-        return self._curve_df()
+        return self._declared_curve_df()
 
     def _curve_df(self) -> float | None:
         """The df of the curve's t reference (:attr:`curve_t_reference`), or ``None``.
@@ -2469,10 +2749,15 @@ class ParameterEstimate:
         carries no :attr:`reference_df`; ``None`` otherwise, which is the normal reference.
         Under :attr:`leverage` an unclustered estimate with no :attr:`reference_df` reads the
         t at ``max(min(small_sample_df, df), 5)`` when it declares the reference and at
-        ``max(df, 5)`` when it does not.
+        ``max(df, 5)`` when it does not. A :attr:`deciding_df` caps it, and stands alone
+        without one.
         """
         if self.reference_df is not None or self.n_clusters < self.n:
             return None
+        return self._capped_by_rows(self._declared_curve_df())
+
+    def _declared_curve_df(self) -> float | None:
+        """:meth:`_curve_df` before :attr:`deciding_df`."""
         if self.leverage is not None:
             return self._leverage_arm_df(self)
         if not self.curve_t_reference or self.small_sample_df is None:
@@ -3076,7 +3361,13 @@ class ParameterEstimate:
 
     def _cache_token(self) -> dict[str, Any]:
         """The content an assessment cache key reads when this estimate is an argument."""
-        return {field_.name: getattr(self, field_.name) for field_ in fields(self)}
+        # ``deciding`` is left out: the curve and the two df below carry what it gave, and
+        # hashing the working variance of every row would cost more than it tells apart.
+        return {
+            field_.name: getattr(self, field_.name)
+            for field_ in fields(self)
+            if field_.name != "deciding"
+        }
 
     @property
     def supplies_inference(self) -> bool:
@@ -3279,8 +3570,11 @@ class ParameterEstimate:
         Returns
         -------
         ParameterEstimate
-            A copy carrying that summary. The analytic interval is unchanged.
+            A copy carrying that summary. The analytic interval is unchanged. An estimate that
+            supplies no inference marks the summary as a diagnostic.
         """
+        if not self.supplies_inference:
+            summary = replace(summary, diagnostic=True, withheld=True)
         return replace(self, bootstrap=summary)
 
     def to_dict(self) -> dict[str, Any]:
@@ -3567,7 +3861,8 @@ class BootstrapSummary:
     diagnostic : bool, default=False
         Whether the fit declares the bootstrap interval a diagnostic. ``True`` publishes
         the columns under their diagnostic names, through :func:`bootstrap_column`, at every
-        status. Only the collaborative fit sets it.
+        status. The collaborative fit sets it, and so does an estimate that supplies no
+        inference or adds the boundary-node supplement.
     boundary_node : bool, default=False
         Whether the estimate adds the boundary-node supplement. ``True`` comes with
         ``diagnostic``: every row resample keeps the flagged node's one value, so the
@@ -3580,6 +3875,9 @@ class BootstrapSummary:
     cluster_floor : int or None, default=None
         The floor a below-floor fit fell short of, which the summary note names. ``None``
         when ``below_floor`` is ``False``.
+    withheld : bool, default=False
+        Whether the estimate's own status supplies no inference. ``True`` comes with
+        ``diagnostic``.
     support : Support, default=UNCLASSIFIED
         Whether a registered row measures the interval of the fit that produced it. A row
         must list the interval's kind (``bootstrap`` or ``bootstrap_bca``). Two-sided
@@ -3611,6 +3909,7 @@ class BootstrapSummary:
     boundary_node: bool = False
     below_floor: bool = False
     cluster_floor: int | None = None
+    withheld: bool = False
     support: Support = UNCLASSIFIED
     interval: BootstrapInterval = "percentile"
     z0: float | None = None
@@ -4955,7 +5254,9 @@ def with_precedent_status(
                 report[name] = replace(
                     estimate,
                     inference=stamp,
+                    design_status=status_before(estimate, stamp),
                     reference_df=estimate.reference_df if supplies_inference(stamp) else None,
+                    deciding_df=estimate.deciding_df if supplies_inference(stamp) else None,
                     support=support,
                 )
     return out
@@ -5017,7 +5318,37 @@ def restamp_parameter_statuses(
         support = _record_of([report[name] for report in out], status)
         for report in out:
             if report[name].inference != status:
-                report[name] = replace(report[name], inference=status, support=support)
+                report[name] = replace(
+                    report[name],
+                    inference=status,
+                    design_status=status_before(report[name], status),
+                    support=support,
+                )
+    return [_one_reference_kind(report, out, shared) for report in out]
+
+
+def _one_reference_kind(
+    report: Mapping[str, ParameterEstimate],
+    draws: Sequence[Mapping[str, ParameterEstimate]],
+    names: Sequence[str],
+) -> dict[str, ParameterEstimate]:
+    """``report`` with the support of each projection estimate read at one reference kind.
+
+    Few units can decide a coefficient in one draw and enough of them in another, so one draw's
+    record licenses a t interval and the other's a normal one. The median reads the smallest
+    degrees of freedom of the draws, so it takes the record of the draw that holds them.
+    """
+    out = dict(report)
+    for name in names:
+        parts = [draw[name] for draw in draws]
+        read = [part.stamped_df for part in parts if part.stamped_df is not None]
+        if not all(part.deciding for part in parts) or not 0 < len(read) < len(parts):
+            continue
+        fewest = min(
+            (part for part in parts if part.stamped_df is not None),
+            key=lambda part: cast("float", part.stamped_df),
+        )
+        out[name] = replace(out[name], support=fewest.support)
     return out
 
 
@@ -5208,6 +5539,8 @@ def median_estimates(
         score_offset = float(np.mean([parts[int(index)].score_offset for index in central]))
         variance = _median_adjusted_variance(points, [part.variance for part in parts])
         centring, terms = _central_mass([parts[int(index)] for index in central])
+        # Too few units in one split withhold the median, which then has no reference.
+        undecided = parts[0].inference == FEW_DECIDING_UNITS_STATUS
         out[name] = ParameterEstimate(
             name=name,
             psi=psi,
@@ -5223,7 +5556,23 @@ def median_estimates(
             covariance_rule=parts[0].covariance_rule,
             inference=parts[0].inference,
             transform=transform,
-            reference_df=minimum_reference_df(parts),
+            reference_df=None if undecided else minimum_reference_df(parts),
+            deciding=tuple(record for part in parts for record in part.deciding)
+            if all(part.deciding for part in parts)
+            else (),
+            deciding_df=None
+            if undecided
+            else min(
+                (part.deciding_df for part in parts if part.deciding_df is not None), default=None
+            ),
+            design_df=min(
+                (part.design_df for part in parts if part.design_df is not None), default=None
+            ),
+            design_status=precedent_status(
+                part.design_status or "influence_curve" for part in parts
+            )
+            if undecided
+            else None,
             support=parts[0].support,
             bounds=parts[0].bounds,
             outcome_family=parts[0].outcome_family,
@@ -5306,8 +5655,11 @@ class ArmMean(NamedTuple):
     influence_curve: FloatArray
     #: The curve's sample mean by construction, which
     #: :attr:`ParameterEstimate.score_offset` carries; zero but for a continuous dose's
-    #: working-model coefficients (:func:`msm_coefficients`).
+    #: working-model coefficients (:func:`msm_coefficients`) and for a projection's corrected
+    #: curve, whose mean is the score its solved equations leave plus what the correction adds.
     offset: float = 0.0
+    #: What decides a projection's coefficient, for a curve that carries the leverage correction.
+    deciding: DecidingCombination | None = None
 
 
 def natural_course_mean(
@@ -6164,6 +6516,7 @@ def msm_coefficients(
     *,
     arms: Sequence[float] | None = None,
     initial: FloatArray | None = None,
+    leverage: PointLeverage | None = None,
 ) -> dict[float, ArmMean]:
     r"""A working model's coefficients and their influence curves, keyed by coefficient.
 
@@ -6245,6 +6598,10 @@ def msm_coefficients(
         the replicate spread (``docs/technical-reference/msm-projections.md``).  ``None`` keeps
         the targeted residual: the arm MSMs, whose clever covariate is bounded by the arm
         positivity floor.
+    leverage : PointLeverage or None
+        How the fluctuation was solved.  Given, the curves carry the leverage correction of
+        :mod:`cleverly.inference._projection_leverage`, and each coefficient the record of the
+        units that decide it.  ``None`` gives the first-order curves.
 
     Both arrays are passed plainly rather than as a
     :class:`~cleverly.msm.MSMSet`, on the same terms as ``regimes`` and ``policies``: the
@@ -6314,9 +6671,107 @@ def msm_coefficients(
         shift = w[:, None] * submodel.observed * (residual - targeted_residual)[:, None]
         offsets = np.linalg.solve(fit.jacobian, shift.mean(axis=0))
 
+    if leverage is None:
+        return {
+            float(j): ArmMean(
+                float(beta[j]), np.ascontiguousarray(influence[:, j]), float(offsets[j])
+            )
+            for j in range(phi.shape[2])
+        }
+    identity = np.eye(phi.shape[2])
+    pieces = [
+        leverage.fluctuation(
+            np.asarray(submodel.observed, dtype=float),
+            w,
+            targeted.observed,
+            residual,
+            observed,
+            loading=identity,
+            metric=fit.jacobian,
+            # The fluctuation does not shrink the initial residual.
+            solves=initial is None,
+        ),
+        _msm_projection_piece(phi, h, targeted, levels, w, scaler, spec, beta),
+    ]
+    return _corrected_coefficients(beta, influence, offsets, pieces, fit.jacobian, leverage)
+
+
+def _msm_projection_piece(
+    phi: FloatArray,
+    h: FloatArray,
+    targeted: InitialFit,
+    levels: tuple[float, ...],
+    w: FloatArray,
+    scaler: OutcomeScaler,
+    spec: Link,
+    beta: FloatArray,
+) -> ScorePiece:
+    """The projection residual of a working model, read a block of rows at a time."""
+    lazy = is_lazy(targeted.arms)
+    columns = (
+        np.asarray([cast("Any", targeted.arms).codes.index(level) for level in levels])
+        if lazy
+        else None
+    )
+    predictions = None if lazy else _raw_predictions(targeted, levels, scaler)
+
+    def fitted(rows: IntArray) -> tuple[FloatArray, FloatArray]:
+        eta = np.einsum("ijp,p->ij", phi[rows], beta)
+        return eta, np.asarray(spec.inverse(eta), dtype=float)
+
+    def residual(rows: IntArray) -> FloatArray:
+        q = (
+            scaler.unscale_levels(cast("Any", targeted.arms).tile(rows)[:, columns])
+            if predictions is None
+            else predictions[rows]
+        )
+        return np.asarray(q - fitted(rows)[1], dtype=float)
+
+    return working_model_piece(
+        phi,
+        h,
+        w,
+        lambda rows: np.asarray(spec.slope(fitted(rows)[1]), dtype=float),
+        residual,
+        block=projection_tile_rows(*phi.shape[1:]),
+    )
+
+
+def _corrected_coefficients(
+    beta: FloatArray,
+    first_order: FloatArray,
+    offsets: FloatArray,
+    pieces: Sequence[ScorePiece],
+    jacobian: FloatArray,
+    leverage: PointLeverage,
+    fixed: FloatArray | None = None,
+    unread: tuple[Unread, ...] = (),
+) -> dict[float, ArmMean]:
+    """The coefficients with their corrected curves and what decides each of them.
+
+    The correction adds to a curve's mean.  The addition joins the offset, so the score of an
+    estimate is still the equation the fit solved.
+    """
+    corrected = correct(
+        pieces,
+        jacobian,
+        first_order.shape[0],
+        cluster=leverage.cluster,
+        centring=leverage.centring,
+        fixed=fixed,
+        unread=unread,
+        cross_fitted=leverage.cross_fitted,
+    )
+    added = corrected.curve.mean(axis=0) - first_order.mean(axis=0)
+    unit = np.eye(beta.size)
     return {
-        float(j): ArmMean(float(beta[j]), np.ascontiguousarray(influence[:, j]), float(offsets[j]))
-        for j in range(phi.shape[2])
+        float(j): ArmMean(
+            float(beta[j]),
+            np.ascontiguousarray(corrected.curve[:, j]),
+            float(offsets[j] + added[j]),
+            DecidingCombination(corrected.design, unit[j]),
+        )
+        for j in range(beta.size)
     }
 
 
@@ -6333,6 +6788,8 @@ def effect_modification_coefficients(
     scaler: OutcomeScaler,
     observed: BoolArray | None = None,
     corrections: Mapping[float, FloatArray] | None = None,
+    leverage: PointLeverage | None = None,
+    treatment: FloatArray | None = None,
 ) -> dict[float, ArmMean]:
     r"""A conditional contrast's projection coefficients and their influence curves.
 
@@ -6391,6 +6848,13 @@ def effect_modification_coefficients(
         scaled outcome: :math:`D_{A,j,a} + D_{Y,j,a}`, or the one a single guard solved.
         Subtracted inside the bracket as :math:`\sum_a s(a) (D_{A,a} + D_{Y,a})`, the
         difference scale only (P1 PR 3 plan, 2.1).  ``None`` for every other fit.
+    leverage : PointLeverage or None
+        How the fluctuation was solved.  Given, the curves carry the leverage correction of
+        :mod:`cleverly.inference._projection_leverage`; the ``corrections`` stay as they are.
+    treatment : ndarray or None
+        ``(n,)`` treatment codes.  Given with ``leverage``, a coefficient of a saturated basis
+        that reads a cell in which no row of a contrasted arm informs the fluctuation has no
+        interval.
 
     Returns
     -------
@@ -6450,10 +6914,48 @@ def effect_modification_coefficients(
         solved, _ = dgetrs(lu, pivots, contribution.T)
         block = solved.T
         influence[rows] = block if difference else -block
-    return {
-        float(j): ArmMean(float(beta[j]), np.ascontiguousarray(influence[:, j]))
-        for j in range(model.n_terms)
-    }
+    if leverage is None:
+        return {
+            float(j): ArmMean(float(beta[j]), np.ascontiguousarray(influence[:, j]))
+            for j in range(model.n_terms)
+        }
+    loading = np.eye(model.n_terms) * (1.0 if difference else -1.0)
+    both = predictions[:, t] + predictions[:, r]
+    own = factor[:, None]
+    pieces = [
+        leverage.fluctuation(
+            np.asarray(submodel.observed, dtype=float),
+            w,
+            targeted.observed,
+            residual,
+            observed,
+            loading=loading,
+            metric=fit.jacobian,
+        ),
+        ScorePiece(
+            phi[:, None, :],
+            w[:, None],
+            np.ones_like(own) if difference else (both * e * (1.0 - e))[:, None],
+            own,
+            pooled_covariance(own, (w > 0.0).astype(float)[:, None], w),
+            loading,
+        ),
+    ]
+    fixed = None
+    if correction_pair is not None:
+        reduced = scaler.unscale_influence(correction_pair[0] - correction_pair[1])
+        fixed = np.linalg.solve(fit.jacobian, (-w[:, None] * reduced).T).T
+    unread: tuple[Unread, ...] = ()
+    if treatment is not None:
+        # A row with no covariate, such as one at another level of an intermediate, solves nothing.
+        informs = (w > 0.0) & np.any(submodel.observed != 0.0, axis=1)
+        if observed is not None:
+            informs = informs & np.asarray(observed, dtype=bool)
+        received = np.where(informs, treatment, np.nan)
+        unread = empty_cells(phi, w > 0.0, received, model.pair, block=leverage.stratum)
+    return _corrected_coefficients(
+        beta, influence, np.zeros(model.n_terms), pieces, fit.jacobian, leverage, fixed, unread
+    )
 
 
 class ICParts(NamedTuple):
