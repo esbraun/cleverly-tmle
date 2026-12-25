@@ -256,7 +256,7 @@ def test_the_symmetric_root_depends_on_the_coding() -> None:
         half = power(v, 0.5)
         symmetric = half @ power(half @ fitted @ half, -0.5) @ half
         np.testing.assert_allclose(symmetric @ fitted @ symmetric.T, v, rtol=1e-8, atol=1e-8)
-        solved, _ = module._solve(score.T @ pull, total, np.eye(3))
+        solved, *_ = module._solve(score.T @ pull, total, np.eye(3))
         ours = module._unit_roots(
             (solved.white @ v @ solved.white.T)[None],
             (solved.white @ score[own].T @ pull[own] @ solved.white.T)[None],

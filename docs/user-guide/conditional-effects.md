@@ -140,7 +140,9 @@ Below about 24 such rows with cross-fitting, or 40 without it, the estimate is l
 left out when a grid point rests on few rows.
 
 If everyone in a group got the same treatment, no data show the effect there. The coefficients and
-points that read that group then have no interval, however large the group is.
+points that read that group then have no interval, however large the group is. The check needs a
+model with one term for each group, such as `Indicators`. A line through three or more groups is not
+checked, so look at the number of patients in each arm of each group first.
 
 You can merge the rare group with a similar one, or drop that term from the basis. [How the rows are
 counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient) gives the rule.

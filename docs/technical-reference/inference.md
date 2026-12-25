@@ -796,15 +796,20 @@ their intervals.
 
 An arm or regimen without a row among the rows that hold a feature leaves a cell empty. Nothing then
 shows how far the fitted mean of that cell is from the truth. That error is a bias, and it does not
-shrink as the sample grows, so no small share of it is let through: an estimate that reads such a
-cell at all is withheld. With a centred modifier the intercept reads every cell, and one empty cell
-withholds it. The curve at a level that both arms hold keeps its interval. A working model has an equation for
-each arm, so a direction that only the empty cell informs has no row, and the estimates that read it
-are withheld.
+shrink as the sample grows, so no small share of it is let through. An estimate whose loading on such
+a cell is more than rounding error is withheld. The bound is 1e-8 of the size of the estimate's terms,
+plus the error of the solve at the condition number of the design.
+
+For a modifier with two levels that is centred at its mean, the intercept reads both levels, and one
+empty cell withholds it. The curve at a level that both arms hold keeps its interval. A working model
+has an equation for each arm, so a direction that only the empty cell informs has no row, and the
+estimates that read it are withheld.
 
 A projection of a contrast pools the two arms in one equation. Its empty cells are found
 on a saturated basis, which has one term for each pattern of the modifiers. The coefficients,
-contrasts and curve points that read one are withheld under the same status.
+contrasts and curve points that read one are withheld under the same status. A basis with fewer terms
+than patterns, such as a line over three levels, is not checked: its curve at a level that one arm
+lacks rests on the outcome model, and it keeps its interval.
 
 A cell counts only the rows that inform the fluctuation:
 those with an outcome, and at its own level of the intermediate for a controlled direct effect. A fit
@@ -827,6 +832,10 @@ silent cells towards their own value and no other mean. The set is then separate
 under a logit link has no finite solution ([references](../references.md)). Silent cells at both values
 that no direction separates pull against each other, and count as any other cell. This holds for a
 continuous modifier too, where each row is a cell.
+
+An outcome counts as one with two values when no cell shows a lowest or a highest value other than
+those two. A score from 1 to 5 whose cells all span the scale is an example, and silent cells at 1
+are then withheld under every link.
 
 An outcome with more than two values, such as a count or a proportion, has a third case. It concerns
 the silent cells whose value is an end of the link's range: 0 under a log link, 0 or 1 under a logit

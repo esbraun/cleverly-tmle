@@ -98,6 +98,7 @@ from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..inference._projection_leverage import (
     Corrected,
     ScorePiece,
+    Unread,
     constant_cells,
     correct_working_model,
     in_block,
@@ -893,7 +894,7 @@ def _corrected(
 
 def _constant_levels(
     node: BlipNode, phi: FloatArray, weight: FloatArray, slots: Sequence[_SlotValues]
-) -> tuple[tuple[FloatArray, FloatArray], ...]:
+) -> tuple[Unread, ...]:
     """What the coefficients of one cause's slots read from cells of constant outcomes.
 
     A slot's coefficients are the level blocks of the working model that holds the features and
@@ -905,12 +906,12 @@ def _constant_levels(
     design[:, :, :p] = phi[:, None, :]
     for block, level in enumerate(node.contrasts):
         design[:, _level_index(node, level), p * (block + 1) : p * (block + 2)] = phi
-    out: list[tuple[FloatArray, FloatArray]] = []
+    out: list[Unread] = []
     for k, slot in enumerate(slots):
         found = constant_cells(
             design, np.repeat(weight[:, None], levels, axis=1), slot.observed, slot.outcomes
         )
-        kept = [(part[p:, p:], whole[p:, p:]) for part, whole in found]
+        kept = [item._replace(read=item.read[p:], whole=item.whole[p:]) for item in found]
         out.extend(in_block(kept, k, len(slots)))
     return tuple(out)
 

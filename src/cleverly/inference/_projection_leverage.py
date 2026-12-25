@@ -43,7 +43,7 @@ import math
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 import numpy as np
 from scipy.optimize import linprog
@@ -67,6 +67,7 @@ __all__ = [
     "PooledCovariance",
     "ScorePiece",
     "UnitVariances",
+    "Unread",
     "combination_df",
     "combine",
     "constant_cells",
@@ -91,9 +92,13 @@ ZERO_VARIANCE = 1e-10
 #: show.  Such an estimate is shown without them, which costs at most 0.5% of its standard error.
 UNESTIMABLE_SHARE = 0.01
 
-#: The squared relative loading on an unread direction above which it is not rounding error.  Such
-#: a direction leaves out a bias and not a variance, so :data:`UNESTIMABLE_SHARE` does not apply.
-UNREAD_LOADING = 1e-10
+#: The error that the slopes of a combination may carry, relative to its size.  A contrast takes its
+#: gradient by central differences, which can leave about ``1e-10`` in a slope that is 0.
+_SLOPE_ERROR = 1e-8
+
+#: The largest error of a solve that excuses a loading.  A design that is worse conditioned cannot
+#: show that an estimate reads no direction without data, so the estimate is withheld.
+_ROUNDING_CAP = 1e-4
 
 #: An array over the rows, or a function that builds it for a block of row numbers.
 RowArray = FloatArray | Callable[[IntArray], FloatArray]
@@ -406,6 +411,41 @@ class UnitVariances:
         return out
 
 
+class Unread(NamedTuple):
+    r"""The directions of a coefficient vector that no informative row sets.
+
+    A combination :math:`a` reads them with the loadings :math:`a^\top R`, and its variance at
+    equal cell variances is :math:`\lVert a^\top W\rVert^2`.  The error of a direction is a bias of
+    unknown size, so any loading counts (:meth:`loads`).  The loadings are kept and not their
+    squares: the terms of a shifted modifier cancel, and squared terms leave a rounding error that
+    looks like a loading.
+
+    Parameters
+    ----------
+    read : ndarray
+        The ``(p, k)`` factor :math:`R`.
+    whole : ndarray
+        The ``(p, m)`` factor :math:`W`.
+    rounding : float
+        The rounding error of a row of ``read``, relative to the length of the row of ``whole``.
+    """
+
+    read: FloatArray
+    whole: FloatArray
+    rounding: float
+
+    def loads(self, coefficients: FloatArray) -> BoolArray:
+        """Whether each ``(m, p)`` combination loads on a direction by more than rounding error."""
+        size = np.abs(coefficients) @ np.linalg.norm(self.whole, axis=1)
+        error = (_SLOPE_ERROR + min(self.rounding, _ROUNDING_CAP)) * size
+        return np.asarray(np.any(np.abs(coefficients @ self.read) > error[:, None], axis=1))
+
+
+def _rounding(size: int, condition: float) -> float:
+    """The relative rounding error of a solve of ``size`` terms at a condition number."""
+    return 2.0 * size * float(np.finfo(float).eps) * condition
+
+
 @dataclass(frozen=True)
 class DecidingDesign:
     """What sizes the reference of each coefficient of one split, and of their combinations.
@@ -419,11 +459,11 @@ class DecidingDesign:
     lost : tuple of ndarray, default ()
         ``(p, p)`` quadratic forms of the working variance in directions that one unit alone
         sets.
-    unread : tuple of (ndarray, ndarray), default ()
-        For each piece whose equations no row sets in some direction, the quadratic form of the
-        part a combination reads there and the form of the whole.  :func:`empty_cells` adds the
-        cells of a projection that no row of an arm is in, and :func:`constant_cells` the cells of
-        a longitudinal working model whose outcomes are all equal.
+    unread : tuple of Unread, default ()
+        For each piece whose equations no row sets in some direction, what a combination reads
+        there.  :func:`empty_cells` adds the cells of a projection that no row of an arm is in, and
+        :func:`constant_cells` the cells of a longitudinal working model whose outcomes are all
+        equal.
     cross_fitted : bool, default True
         Whether the outcome regression is out of fold, which sets the floor of the row count.
     """
@@ -431,7 +471,7 @@ class DecidingDesign:
     units: UnitVariances = field(repr=False)
     rows: UnitVariances = field(repr=False)
     lost: tuple[FloatArray, ...] = field(default=(), repr=False)
-    unread: tuple[tuple[FloatArray, FloatArray], ...] = field(default=(), repr=False)
+    unread: tuple[Unread, ...] = field(default=(), repr=False)
     cross_fitted: bool = True
 
     @property
@@ -489,11 +529,8 @@ class DecidingDesign:
             safe = np.where(total > 0.0, total, 1.0)
             for form in self.lost:
                 out = np.maximum(out, np.einsum("mp,pq,mq->m", a, form, a) / safe)
-        for part, whole in self.unread:
-            read = np.einsum("mp,pq,mq->m", a, part, a)
-            total = np.einsum("mp,pq,mq->m", a, whole, a)
-            # No outcome informs the direction, so its error has no bound and any loading counts.
-            out = np.where(read > UNREAD_LOADING * total, 1.0, out)
+        for entry in self.unread:
+            out = np.where(entry.loads(a), 1.0, out)
         return np.asarray(out, dtype=float)
 
 
@@ -786,7 +823,7 @@ def correct_working_model(
     data: Any,
     *,
     fixed: FloatArray | None = None,
-    unread: tuple[tuple[FloatArray, FloatArray], ...] = (),
+    unread: tuple[Unread, ...] = (),
     cross_fitted: bool,
 ) -> Corrected:
     """:func:`correct` on the rows, clusters and weights of a longitudinal container.
@@ -858,6 +895,12 @@ class _Solved:
     total: FloatArray
 
 
+def _root(matrix: FloatArray) -> FloatArray:
+    """A factor :math:`F` with :math:`F F^\\top` a positive semidefinite matrix."""
+    values, vectors = np.linalg.eigh(_symmetric(matrix))
+    return np.asarray(vectors * np.sqrt(np.clip(values, 0.0, None)), dtype=float)
+
+
 def _symmetric(matrix: FloatArray) -> FloatArray:
     return np.asarray((matrix + np.swapaxes(matrix, -1, -2)) / 2.0, dtype=float)
 
@@ -915,8 +958,8 @@ def _block_rows(residuals: int, terms: int, size: int) -> int:
 
 def _solve(
     pull: FloatArray, variance: FloatArray, metric: FloatArray
-) -> tuple[_Solved, FloatArray]:
-    """The basis of one set of equations, and the directions no row sets.
+) -> tuple[_Solved, FloatArray, float]:
+    """The basis of one set of equations, the directions no row sets, and their rounding error.
 
     The second value holds the directions as columns, orthonormal in ``metric``.  It has no
     column where the equations have full rank.
@@ -933,7 +976,10 @@ def _solve(
     basis = vectors[:, keep] / np.sqrt(values[keep]) / length[:, None]
     strength, turned = np.linalg.eigh(_symmetric(basis.T @ pull @ basis))
     top = float(strength[-1]) if strength.size else 0.0
-    read = strength > ZERO_VARIANCE * max(top, 0.0)
+    # Terms that are nearly collinear, such as a modifier far from 0, leave a rounding error in
+    # the pull of a direction that no row reads.
+    rounding = _rounding(size, float(values[-1] / values[keep][0])) if keep.any() else 0.0
+    read = strength > max(ZERO_VARIANCE, rounding) * max(top, 0.0)
     if int(read.sum()) == size:
         back = np.linalg.cholesky(pull)
         white = np.linalg.inv(back)
@@ -941,10 +987,12 @@ def _solve(
         white = (basis @ (turned[:, read] / np.sqrt(strength[read]))).T
         back = pull @ white.T
     solved = _Solved(white, back, _symmetric(white @ variance @ white.T))
-    return solved, np.asarray(basis @ turned[:, ~read], dtype=float)
+    return solved, np.asarray(basis @ turned[:, ~read], dtype=float), rounding
 
 
-def _totals(piece: ScorePiece, size: int) -> tuple[list[_Solved], list[FloatArray], FloatArray]:
+def _totals(
+    piece: ScorePiece, size: int
+) -> tuple[list[_Solved], list[tuple[FloatArray, float]], FloatArray]:
     """Solve a piece's equations in each fold.
 
     Returns the solved equations by fold, the unread directions by fold, and the metric.
@@ -971,9 +1019,9 @@ def _totals(piece: ScorePiece, size: int) -> tuple[list[_Solved], list[FloatArra
         metric = np.asarray(piece.metric, dtype=float)
     solved, unread = [], []
     for fold in range(folds):
-        one, missing = _solve(pull[fold], variance[fold], metric)
+        one, missing, rounding = _solve(pull[fold], variance[fold], metric)
         solved.append(one)
-        unread.append(missing)
+        unread.append((missing, rounding))
     return solved, unread, metric
 
 
@@ -1060,7 +1108,7 @@ def correct(
     cluster: IntArray | None = None,
     centring: FloatArray | None = None,
     fixed: FloatArray | None = None,
-    unread: tuple[tuple[FloatArray, FloatArray], ...] = (),
+    unread: tuple[Unread, ...] = (),
     cross_fitted: bool = True,
 ) -> Corrected:
     """The corrected influence curve of a coefficient vector, and its deciding units.
@@ -1080,7 +1128,7 @@ def correct(
         The centring mass the clustered variance reads, ``None`` for one a row.
     fixed : ndarray or None, default None
         An ``(n, p)`` curve that solves no equation and is added as it stands.
-    unread : tuple of (ndarray, ndarray), default ()
+    unread : tuple of Unread, default ()
         Entries of :attr:`DecidingDesign.unread` that the pieces cannot show.
     cross_fitted : bool, default True
         Whether the outcome regression is out of fold (:attr:`DecidingDesign.cross_fitted`).
@@ -1108,11 +1156,10 @@ def correct(
         solved: list[_Solved] = []
         if piece.solves:
             solved, missing, metric = _totals(piece, size)
-            whole = loading @ metric @ loading.T
-            for directions in missing:
+            for directions, rounding in missing:
                 if directions.shape[1]:
-                    read = loading @ metric @ directions
-                    missed.append((read @ read.T, whole))
+                    whole = loading @ _root(metric)
+                    missed.append(Unread(loading @ metric @ directions, whole, rounding))
         place = np.arange(count) if piece.rows is None else np.asarray(piece.rows)
         own_codes = None if codes is None else codes[place]
         # The unit of the correction is the part of a cluster inside one block.
@@ -1274,7 +1321,7 @@ def empty_cells(
     pair: tuple[float, float],
     *,
     block: IntArray | None = None,
-) -> tuple[tuple[FloatArray, FloatArray], ...]:
+) -> tuple[Unread, ...]:
     r"""What a combination of a saturated projection's coefficients reads from an empty cell.
 
     A saturated basis has one modifier pattern a term, so with :math:`\Phi` its patterns the
@@ -1302,7 +1349,7 @@ def empty_cells(
 
     Returns
     -------
-    tuple of (ndarray, ndarray)
+    tuple of Unread
         One entry of :attr:`DecidingDesign.unread`, or none when every cell has a row.
     """
     rows = np.flatnonzero(positive)
@@ -1323,12 +1370,14 @@ def empty_cells(
     empty = np.any(held & ~np.logical_and(*seen), axis=0)
     if not empty.any():
         return ()
+    patterns = basis[rows[first]]
     try:
-        inverse = np.linalg.inv(basis[rows[first]])
+        inverse = np.linalg.inv(patterns)
     except np.linalg.LinAlgError:
         return ()
-    read = inverse[:, empty]
-    return ((read @ read.T, inverse @ inverse.T),)
+    # Unit columns, so that the rounding error does not depend on the units of a term.
+    condition = float(np.linalg.cond(patterns / np.linalg.norm(patterns, axis=0)))
+    return (Unread(inverse[:, empty], inverse, _rounding(first.size, condition)),)
 
 
 #: The rows that :func:`constant_cells` reads first.  Most fits need no more.
@@ -1341,7 +1390,7 @@ def constant_cells(
     observed: BoolArray,
     values: FloatArray,
     limits: tuple[float, ...] = (),
-) -> tuple[tuple[FloatArray, FloatArray], ...]:
+) -> tuple[Unread, ...]:
     r"""What a combination of a working model's coefficients reads from silent cells alone.
 
     A cell is one row of the design: the regimens, horizons and modifiers that the model fits with
@@ -1381,7 +1430,7 @@ def constant_cells(
 
     Returns
     -------
-    tuple of (ndarray, ndarray)
+    tuple of Unread
         One entry of :attr:`DecidingDesign.unread`, or none when the other cells set every
         coefficient.
     """
@@ -1402,7 +1451,7 @@ def _silent_directions(
     values: FloatArray,
     rows: IntArray,
     limits: tuple[float, ...] = (),
-) -> tuple[tuple[FloatArray, FloatArray], ...]:
+) -> tuple[Unread, ...]:
     """:func:`constant_cells` on the rows ``rows`` alone."""
     cells, low, high = _distinct_cells(design, weights, observed, values, rows)
     # Unit columns, so that the rank does not depend on the units of a term.
@@ -1424,10 +1473,10 @@ def _silent_directions(
     null = _null_space(cells[seen & ~alone])
     if not null.shape[1]:
         return ()
-    gram = cells.T @ cells
-    outer = 1.0 / np.outer(scale, scale)
-    read = null @ np.linalg.pinv(null.T @ gram @ null, hermitian=True) @ null.T
-    return ((read * outer, np.linalg.pinv(gram, hermitian=True) * outer),)
+    solved = np.linalg.pinv(np.linalg.qr(cells, mode="r"))
+    read = null @ np.linalg.pinv(np.linalg.qr(cells @ null, mode="r"))
+    rounding = _rounding(scale.size, float(np.linalg.cond(solved)))
+    return (Unread(read / scale[:, None], solved / scale[:, None], rounding),)
 
 
 def _distinct_cells(
@@ -1476,16 +1525,17 @@ def _null_space(cells: FloatArray) -> FloatArray:
     """An orthonormal basis of the directions that no row of ``cells`` reads."""
     if not cells.shape[0]:
         return np.eye(cells.shape[1])
-    _, singular, right = np.linalg.svd(cells.T @ cells, hermitian=True)
-    return np.asarray(right[int(np.sum(singular > 1e-12 * max(singular[0], 1e-300))) :].T)
+    _, singular, right = np.linalg.svd(np.linalg.qr(cells, mode="r"))
+    return np.asarray(right[int(np.sum(singular > 1e-6 * max(singular[0], 1e-300))) :].T)
 
 
 def _leverages(cells: FloatArray, chosen: BoolArray) -> FloatArray:
     """The leverage of each chosen cell among them, 0 elsewhere."""
     held = cells[chosen]
     out = np.zeros(cells.shape[0])
-    inverse = np.linalg.pinv(held.T @ held, rcond=1e-12, hermitian=True)
-    out[chosen] = np.einsum("ij,jk,ik->i", held, inverse, held)
+    if held.shape[0]:
+        left, singular, _ = np.linalg.svd(held, full_matrices=False)
+        out[chosen] = np.sum(left[:, singular > 1e-6 * singular[0]] ** 2, axis=1)
     return out
 
 
@@ -1578,18 +1628,16 @@ def _farthest(moved: FloatArray, wanted: FloatArray) -> FloatArray | None:
     return None if solved.status != 0 else np.asarray(solved.x[:width], dtype=float)
 
 
-def in_block(
-    forms: Sequence[tuple[FloatArray, FloatArray]], block: int, blocks: int
-) -> tuple[tuple[FloatArray, FloatArray], ...]:
+def in_block(entries: Sequence[Unread], block: int, blocks: int) -> tuple[Unread, ...]:
     """Entries of one coefficient vector as entries of ``blocks`` stacked ones, at ``block``."""
-    place = np.zeros((blocks, blocks))
-    place[block, block] = 1.0
+    place = np.zeros((blocks, 1))
+    place[block] = 1.0
     return tuple(
-        (
-            np.asarray(np.kron(place, part), dtype=float),
-            np.asarray(np.kron(place, whole), dtype=float),
+        entry._replace(
+            read=np.asarray(np.kron(place, entry.read), dtype=float),
+            whole=np.asarray(np.kron(place, entry.whole), dtype=float),
         )
-        for part, whole in forms
+        for entry in entries
     )
 
 

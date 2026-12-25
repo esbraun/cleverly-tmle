@@ -107,6 +107,7 @@ from ._projection_leverage import (
     DecidingCombination,
     PointLeverage,
     ScorePiece,
+    Unread,
     combine,
     correct,
     empty_cells,
@@ -3467,8 +3468,11 @@ class ParameterEstimate:
         Returns
         -------
         ParameterEstimate
-            A copy carrying that summary. The analytic interval is unchanged.
+            A copy carrying that summary. The analytic interval is unchanged. An estimate that
+            supplies no inference marks the summary as a diagnostic.
         """
+        if not self.supplies_inference:
+            summary = replace(summary, diagnostic=True, withheld=True)
         return replace(self, bootstrap=summary)
 
     def to_dict(self) -> dict[str, Any]:
@@ -6280,7 +6284,7 @@ def _corrected_coefficients(
     jacobian: FloatArray,
     leverage: PointLeverage,
     fixed: FloatArray | None = None,
-    unread: tuple[tuple[FloatArray, FloatArray], ...] = (),
+    unread: tuple[Unread, ...] = (),
 ) -> dict[float, ArmMean]:
     """The coefficients with their corrected curves and what decides each of them.
 
@@ -6480,7 +6484,7 @@ def effect_modification_coefficients(
     if correction_pair is not None:
         reduced = scaler.unscale_influence(correction_pair[0] - correction_pair[1])
         fixed = np.linalg.solve(fit.jacobian, (-w[:, None] * reduced).T).T
-    unread: tuple[tuple[FloatArray, FloatArray], ...] = ()
+    unread: tuple[Unread, ...] = ()
     if treatment is not None:
         # A row with no covariate, such as one at another level of an intermediate, solves nothing.
         informs = (w > 0.0) & np.any(submodel.observed != 0.0, axis=1)

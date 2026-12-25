@@ -2305,11 +2305,13 @@ def derived_bootstrap(
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
     unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
-    withheld = derived is not None and not derived.supplies_inference
+    withheld = (
+        any(item.withheld for item in kept) if derived is None else not derived.supplies_inference
+    )
     return replace(
         summary,
         n_failed_refits=bootstrap.n_failed,
-        # An input's own withheld interval does not decide the derived estimate's.
+        # An input's own withheld interval does not decide that of a given derived estimate.
         diagnostic=withheld or any(item.diagnostic and not item.withheld for item in kept),
         withheld=withheld,
         boundary_node=any(item.boundary_node for item in kept),

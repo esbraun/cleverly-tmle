@@ -9,6 +9,7 @@ narrow and centred far from the truth.  The point fits withhold it as
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -22,10 +23,15 @@ from cleverly.inference import _projection_leverage as leverage
 from cleverly.inference._projection_leverage import constant_cells
 from cleverly.longitudinal import LTMLE, SDR, BlipProjection
 from cleverly.longitudinal.msm import cell_outcomes
-from cleverly.msm import MSM
+from cleverly.msm import LINKS, MSM
 
 WITHHELD = "few_deciding_units_plugin"
 TERMS = ("1", "a", "v", "av")
+
+
+def _forms(entry: Any) -> tuple[np.ndarray, np.ndarray]:
+    """The quadratic forms of the part a combination reads and of the whole."""
+    return entry.read @ entry.read.T, entry.whole @ entry.whole.T
 
 
 def _saturated() -> np.ndarray:
@@ -43,26 +49,26 @@ def test_a_constant_cell_is_the_share_of_the_inverse_design() -> None:
     values[3:, 1] = 0.0
     cells = np.vstack([design[row, cell] for row in (0, 3) for cell in (0, 1)])
     inverse = np.linalg.inv(cells)
-    ((part, whole),) = constant_cells(design, weights, observed, values)
+    ((part, whole),) = map(_forms, constant_cells(design, weights, observed, values))
     assert part == pytest.approx(np.outer(inverse[:, 3], inverse[:, 3]), abs=1e-12)
     assert whole == pytest.approx(inverse @ inverse.T)
     assert np.flatnonzero(np.diag(part) > 1e-12).tolist() == [3]
     # The untreated cell is read by V and, with the other sign, by the product.
     other = np.tile([[0.0], [1.0], [0.0]], (2, 2))
     other[3:, 0] = 0.0
-    ((crossed, _),) = constant_cells(design, weights, observed, other)
+    ((crossed, _),) = map(_forms, constant_cells(design, weights, observed, other))
     assert crossed == pytest.approx(np.outer(inverse[:, 2], inverse[:, 2]), abs=1e-12)
     # The units of a term scale the forms and not the share.
     units = np.array([1.0, 1e6, 1e-6, 10.0])
-    ((scaled, total),) = constant_cells(design * units, weights, observed, values)
+    ((scaled, total),) = map(_forms, constant_cells(design * units, weights, observed, values))
     assert np.diag(scaled) / np.diag(total) == pytest.approx(np.diag(part) / np.diag(whole))
     # Any constant is one, and so is a cell that shows no outcome.
     values[3:, 1] = 1.0
-    assert constant_cells(design, weights, observed, values)[0][0] == pytest.approx(part)
+    assert _forms(constant_cells(design, weights, observed, values)[0])[0] == pytest.approx(part)
     values[4, 1] = 0.0
     assert constant_cells(design, weights, observed, values) == ()
     observed[3:, 1] = False
-    assert constant_cells(design, weights, observed, values)[0][0] == pytest.approx(part)
+    assert _forms(constant_cells(design, weights, observed, values)[0])[0] == pytest.approx(part)
     # A cell without projection weight is no part of the model.
     alone = weights.copy()
     alone[3:, 1] = 0.0
@@ -85,7 +91,7 @@ def test_a_model_that_pools_the_constant_cell_is_not_withheld() -> None:
     assert constant_cells(continuous, weights, observed, values) == ()
     # Rows 0 and 1 of the second regimen have the only events: the slope there has no finite value.
     values[:, 1] = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
-    ((part, _),) = constant_cells(continuous, weights, observed, values)
+    ((part, _),) = map(_forms, constant_cells(continuous, weights, observed, values))
     assert np.flatnonzero(np.diag(part) > 1e-12).tolist() == [1, 3]
 
 
@@ -113,20 +119,22 @@ def test_silent_cells_that_disagree_keep_the_coefficient(
 ) -> None:
     """Two terms over four silent cells: they pull against each other unless one line splits them."""
     found = constant_cells(*_by_dose(values))
-    assert [j for (part, _) in found for j in np.flatnonzero(np.diag(part) > 1e-12)] == held
+    assert [
+        j for part, _ in map(_forms, found) for j in np.flatnonzero(np.diag(part) > 1e-12)
+    ] == held
 
 
 def test_a_share_between_nought_and_one_has_its_hand_value() -> None:
     """The mean of two cells, one of them silent, reads half of its variance there."""
     design = np.eye(2)[None].repeat(3, axis=0)
     values = np.array([[0.0, 0.0], [0.0, 1.0], [0.0, 0.0]])
-    ((part, whole),) = constant_cells(design, np.ones((3, 2)), np.ones((3, 2), bool), values)
+    entry = constant_cells(design, np.ones((3, 2)), np.ones((3, 2), bool), values)
+    ((part, whole),) = map(_forms, entry)
     for a, share in (([1.0, 1.0], 0.5), ([1.0, 3.0], 0.1), ([0.0, 1.0], 0.0)):
         assert (a @ part @ a) / (a @ whole @ a) == pytest.approx(share)
     # In units of a tenth of the first term the same combination has a tenth of the coefficient.
-    ((part, whole),) = constant_cells(
-        design * [10.0, 1.0], np.ones((3, 2)), np.ones((3, 2), bool), values
-    )
+    entry = constant_cells(design * [10.0, 1.0], np.ones((3, 2)), np.ones((3, 2), bool), values)
+    ((part, whole),) = map(_forms, entry)
     a = np.array([10.0, 1.0])
     assert (a @ part @ a) / (a @ whole @ a) == pytest.approx(0.5)
 
@@ -135,7 +143,8 @@ def test_two_silent_cells_of_one_direction_share_it() -> None:
     """At one unit of variance a cell, the doses 1 and 2 give the slope a variance of 1/5."""
     design = np.array([[[1.0, 0.0]], [[1.0, 0.0]], [[0.0, 1.0]], [[0.0, 2.0]]])
     values = np.array([[0.0], [1.0], [0.0], [0.0]])
-    ((part, whole),) = constant_cells(design, np.ones((4, 1)), np.ones((4, 1), bool), values)
+    entry = constant_cells(design, np.ones((4, 1)), np.ones((4, 1), bool), values)
+    ((part, whole),) = map(_forms, entry)
     assert np.diag(part) == pytest.approx([0.0, 0.2])
     assert np.diag(whole) == pytest.approx([1.0, 0.2])
 
@@ -144,7 +153,8 @@ def test_a_lone_silent_cell_of_a_continuous_outcome_is_unread() -> None:
     """No other cell reads the second term, so the model fits the constant exactly."""
     design = np.eye(2)[None].repeat(3, axis=0)
     values = np.array([[0.1, 0.5], [0.9, 0.5], [0.4, 0.5]])
-    ((part, _),) = constant_cells(design, np.ones((3, 2)), np.ones((3, 2), bool), values)
+    entry = constant_cells(design, np.ones((3, 2)), np.ones((3, 2), bool), values)
+    ((part, _),) = map(_forms, entry)
     assert np.diag(part) == pytest.approx([0.0, 1.0])
 
 
@@ -162,7 +172,7 @@ def test_a_part_of_the_rows_ends_the_search_and_never_withholds() -> None:
     settings = design, np.ones((n, 2)), observed
     assert constant_cells(*settings, np.repeat(y[:, None], 2, axis=1)) == ()
     y[(v == 1.0) & (a == 1)] = 0.0
-    ((part, _),) = constant_cells(*settings, np.repeat(y[:, None], 2, axis=1))
+    ((part, _),) = map(_forms, constant_cells(*settings, np.repeat(y[:, None], 2, axis=1)))
     assert np.flatnonzero(np.diag(part) > 1e-12).tolist() == [3]
 
 
@@ -229,7 +239,7 @@ def test_a_large_fit_with_a_continuous_modifier_solves_small_programs(
     found = constant_cells(
         design, np.ones((n, 2)), a[:, None] == np.arange(2), np.repeat(y[:, None], 2, axis=1)
     )
-    held = [j for part, _ in found for j in np.flatnonzero(np.diag(part) > 1e-12)]
+    held = [j for part, _ in map(_forms, found) for j in np.flatnonzero(np.diag(part) > 1e-12)]
     assert held == ([3] if silent else [])
     assert sizes and max(sizes) <= 1_024
 
@@ -374,11 +384,20 @@ def _counts(zeros: bool, outcome: str) -> tuple[pd.DataFrame, dict[str, Any]]:
 
 @pytest.mark.parametrize("zeros", [True, False])
 @pytest.mark.parametrize(
-    ("outcome", "link", "top"), [("count", "log", 12.0), ("share", "logit", 1.0)]
+    ("outcome", "link", "top"),
+    [
+        ("count", "log", 12.0),
+        ("share", "logit", 1.0),
+        ("count", "again log", 12.0),
+        ("share", "again logit", 1.0),
+    ],
 )
 def test_cells_at_an_end_of_the_range_of_the_link_withhold_the_slope(
-    zeros: bool, outcome: str, link: str, top: float
+    zeros: bool, outcome: str, link: str, top: float, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A link that a user registers has the range that it declares.
+    monkeypatch.setitem(LINKS, link, replace(LINKS[link.removeprefix("again ")], name=link))
+
     def design(label: Any, horizon: int, frame: Any) -> np.ndarray:
         v = np.asarray(frame["V"], dtype=float)
         dose = float(str(label)[1:])
@@ -522,7 +541,7 @@ def test_zero_cells_of_a_count_are_separated_under_a_log_link(limits: tuple[floa
     design = np.column_stack([np.ones(5), dose])[:, None, :]
     values = np.array([1.0, 2.0, 4.0, 0.0, 0.0])[:, None]
     found = constant_cells(design, np.ones((5, 1)), np.ones((5, 1), bool), values, limits)
-    held = [j for part, _ in found for j in np.flatnonzero(np.diag(part) > 1e-12)]
+    held = [j for part, _ in map(_forms, found) for j in np.flatnonzero(np.diag(part) > 1e-12)]
     assert held == ([1] if limits else [])
 
 

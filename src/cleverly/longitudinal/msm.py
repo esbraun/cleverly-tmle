@@ -109,6 +109,7 @@ from ..fluctuation.submodel import Submodel
 from ..inference._projection_leverage import (
     Corrected,
     ScorePiece,
+    Unread,
     constant_cells,
     correct_working_model,
     pooled_covariance,
@@ -1279,7 +1280,7 @@ def cell_outcomes(
 
 def read_constant_cells(
     data: LongitudinalData, model: RegimenMSM, fits: Sequence[RegimenFit]
-) -> tuple[tuple[FloatArray, FloatArray], ...]:
+) -> tuple[Unread, ...]:
     """:func:`~cleverly.inference._projection_leverage.constant_cells` of a working model.
 
     Parameters
@@ -1292,7 +1293,8 @@ def read_constant_cells(
         One fit per cell of ``model``, in cell order.
     """
     weights = model.weights * np.asarray(data.weights, dtype=float)[:, None]
-    limits = {"log": (0.0,), "logit": (0.0, 1.0)}.get(str(model.link), ())
+    support = link_for(model.link).support
+    limits = {"nonnegative": (0.0,), "unit": (0.0, 1.0)}.get(str(support), ())
     return constant_cells(model.design, weights, *cell_outcomes(data, fits), limits)
 
 

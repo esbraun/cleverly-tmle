@@ -27,9 +27,10 @@ from cleverly.bases import Linear, Modifiers
 from cleverly.estimators import TMLE
 from cleverly.estimators._arm_leverage import label_sparse_arms
 from cleverly.exceptions import CapabilityError, RefusalReason
-from cleverly.inference._projection_leverage import empty_cells
+from cleverly.inference._projection_leverage import Unread, empty_cells
 from cleverly.inference.influence import restamp_parameter_statuses, with_precedent_status
 from cleverly.inference.multiplier import simultaneous_bands
+from cleverly.inference.results import derived_bootstrap
 from cleverly.msm import MSM, working_model_means
 
 ROWS = 400
@@ -313,6 +314,84 @@ def test_the_joint_test_does_not_rebuild_an_empty_cell(coding: str, treated: int
         result.heterogeneity_test()
 
 
+@pytest.mark.parametrize("treated", [None, 1])
+def test_the_joint_test_does_not_rebuild_a_cell_from_terms_of_unlike_sizes(
+    treated: int | None,
+) -> None:
+    """Each slope has 7e-11 of its variance on the third level, and three times their difference
+    is that level's effect less the mean of the others."""
+    frame = draw(tuple(range(20)), treated=treated).drop(columns="V")
+    level = np.r_[np.full(20, 2), np.arange(ROWS - 20) // 2 % 2]
+    frame["D"] = np.array([-1.8e-5, 1.8e-5, 3.0])[level]
+    frame["E"] = np.array([-1.8e-5, 1.8e-5, -3.0])[level]
+    result = fit(frame, ("D", "E"))
+    if treated is None:
+        assert 0.0 <= result.heterogeneity_test().p_value <= 1.0
+        return
+    with pytest.raises(CapabilityError):
+        result.heterogeneity_test()
+
+
+def test_the_noise_of_a_numerical_gradient_is_no_loading() -> None:
+    """The second slope alone, written so that the first cancels up to a difference quotient."""
+    frame = draw(tuple(range(0, ROWS, 4)), treated=1)
+    frame["E"] = ((frame["V"] == 0.0) & (np.arange(ROWS) % 5 < 2)).astype(float)
+    result = fit(frame, ("V", "E"))
+    names = [ONE, V, "cate_projection[E]"]
+    assert [result.estimates[name].supplies_inference for name in names] == [True, False, True]
+
+    def read(slope: float) -> bool:
+        gradient = np.array([0.0, slope, 1.0])
+        return bool(
+            result.contrast(lambda t: t[2], names, gradient=lambda t: gradient).supplies_inference
+        )
+
+    assert read(1e-10) and not read(1e-6)
+
+
+def test_a_design_that_rounding_can_hide_withholds() -> None:
+    """A singular design has no condition number, so its loadings excuse nothing."""
+    entry = Unread(np.array([[0.0], [1.0]]), np.eye(2), np.inf)
+    assert entry.loads(np.eye(2)).tolist() == [False, True]
+
+
+NEAR = {"a scale of 1": (1.1, 1.1001), "pH": (7.40, 7.41), "years in thousands": (2.019, 2.020)}
+
+
+@pytest.mark.parametrize("name", NEAR)
+def test_a_level_that_both_arms_hold_stays_where_the_terms_cancel(name: str) -> None:
+    low, high = NEAR[name]
+    frame = draw(tuple(range(0, ROWS, 4)), treated=1)
+    frame["U"] = np.where(frame["V"] == 1.0, high, low)
+    result = fit(frame, ("U",))
+    names = [ONE, "cate_projection[U]"]
+    assert not any(result.estimates[name].supplies_inference for name in names)
+    read = result.effect_curve().model.references({"U": [low, high]})
+    assert read.withheld.tolist() == [False, True]
+    assert result.contrast(lambda t: t[0] + low * t[1], names).supplies_inference
+    assert not result.contrast(lambda t: t[0] + high * t[1], names).supplies_inference
+
+
+@pytest.mark.parametrize("levels", [(36.6, 36.7), (7.40, 7.41), (120.0, 121.0), (2.019, 2.020)])
+def test_a_working_model_finds_the_empty_cell_of_a_modifier_far_from_zero(
+    levels: tuple[float, float],
+) -> None:
+    low, high = levels
+    frame = draw(tuple(range(0, ROWS, 4)), treated=1)
+    frame["V"] = np.where(frame["V"] == 1.0, high, low)
+    result = working_model(frame)
+    names = list(result.estimates)
+    assert not any(estimate.supplies_inference for estimate in result.estimates.values())
+
+    def mean(arm: float, level: float) -> Any:
+        return result.contrast(
+            lambda t: t[0] + arm * t[1] + level * (t[2] + arm * t[3]), names
+        ).supplies_inference
+
+    assert [mean(0.0, low), mean(1.0, low), mean(1.0, high)] == [True, True, True]
+    assert not mean(0.0, high)
+
+
 def test_a_cell_that_one_stratum_leaves_empty_withholds_the_marginal_coefficient() -> None:
     """Each stratum solves its own equations, and the marginal slope averages the two."""
     frame = draw(tuple(range(60)))
@@ -444,6 +523,14 @@ def test_the_bootstrap_of_a_withheld_coefficient_is_a_diagnostic_on_its_own() ->
         assert estimate.supplies_inference is not held
         assert (estimate.bootstrap.diagnostic, estimate.bootstrap.withheld) == (held, held)
         assert ("the fit withholds that interval" in str(estimate.bootstrap.summary())) is held
+    # A summary attached by hand is marked too.
+    held = result.estimates[ONE]
+    plain = replace(held.bootstrap, diagnostic=False, withheld=False)
+    attached = held.with_bootstrap(plain).bootstrap
+    assert attached.diagnostic and attached.withheld
+    # Without the derived estimate, its withheld inputs decide.
+    drawn = derived_bootstrap(result.estimates, result.bootstrap, names, sum, alpha=0.05)
+    assert drawn.diagnostic and drawn.withheld
     # The dense level's own effect does not take over the flag of its two withheld inputs.
     dense = result.contrast(lambda t: t[0] + t[1], names)
     assert dense.supplies_inference and not dense.bootstrap.diagnostic
@@ -454,10 +541,10 @@ def test_the_empty_cell_check_needs_a_saturated_basis() -> None:
     positive, pair = np.ones(4, dtype=bool), (0.0, 1.0)
     full = np.array([0.0, 0.0, 1.0, 1.0])
     assert empty_cells(basis, positive, full, pair) == ()
-    ((part, whole),) = empty_cells(basis, positive, np.array([0.0, np.nan, 1.0, 1.0]), pair)
+    (entry,) = empty_cells(basis, positive, np.array([0.0, np.nan, 1.0, 1.0]), pair)
     # The intercept reads the first level alone, and the slope is the second less the first.
-    assert part == pytest.approx(np.diag([0.0, 1.0]))
-    assert whole == pytest.approx(np.array([[1.0, -1.0], [-1.0, 2.0]]))
+    assert entry.read == pytest.approx(np.array([[0.0], [1.0]]))
+    assert entry.whole == pytest.approx(np.array([[1.0, 0.0], [-1.0, 1.0]]))
     # A row of a third arm does not fill a cell, and a row of weight 0 defines none.
     assert empty_cells(basis, positive, np.array([0.0, 2.0, 1.0, 1.0]), pair)
     assert empty_cells(basis, np.array([True, False, True, False]), full, pair) == ()
@@ -465,8 +552,8 @@ def test_the_empty_cell_check_needs_a_saturated_basis() -> None:
     twice, arms = np.vstack([basis, basis]), np.r_[full, 0.0, 1.0, 1.0, 1.0]
     every, block = np.ones(8, dtype=bool), np.repeat([0, 1], 4)
     assert empty_cells(twice, every, arms, pair) == ()
-    ((part, _),) = empty_cells(twice, every, arms, pair, block=block)
-    assert part == pytest.approx(np.diag([0.0, 1.0]))
+    (entry,) = empty_cells(twice, every, arms, pair, block=block)
+    assert entry.read == pytest.approx(np.array([[0.0], [1.0]]))
     # A block without a row of a level leaves nothing of it empty.
     assert empty_cells(twice[:7], every[:7], np.r_[full, 0.0, 9.0, 1.0], pair,
                        block=np.r_[0, 0, 0, 0, 1, 0, 1]) == ()  # fmt: skip
