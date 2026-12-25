@@ -31,7 +31,7 @@ from cleverly.inference import influence_variance
 from cleverly.inference.delta import Transform, implied_correlation, mover_ci
 from cleverly.inference.results import transform_estimate
 from cleverly.interventions import LearnedRule, NaturalCourse, Static
-from cleverly.interventions.learned import freeze_learned_rule, without_fold_covariance
+from cleverly.interventions.learned import freeze_learned_rule
 from cleverly.sensitivity import benchmark
 from cleverly.validation import refute
 from tests.unit._learned_rule_support import COVARIATES, NAME, fit, learned_tmle
@@ -46,6 +46,7 @@ from tests.unit.test_learned_rule_fold_covariance import (
 )
 
 # ``cleverly.validation.refute`` names the function, so read the module by its path.
+assessment_module = importlib.import_module("cleverly.validation._learner_assessment")
 refute_module = importlib.import_module("cleverly.validation.refute")
 
 pytestmark = pytest.mark.xdist_group("learned_rule_fold_covariance_readers")
@@ -68,7 +69,6 @@ WAIVED: dict[tuple[str, str], str] = {
     ("estimators/iptw.py", "AdaptiveIPTW._record.with_error"): OWN,
     ("estimators/mediation.py", "MediationTMLE._static_estimates"): OWN,
     ("estimators/mediation.py", "MediationTMLE._incremental_estimates"): OWN,
-    ("estimators/tmle.py", "_with_arm_components"): ARMS,
     ("estimators/two_phase.py", "_rebuilt"): "two-phase sampling refuses learned rules",
     ("inference/influence.py", "median_estimates"): "each split's variance already holds the term",
     ("inference/influence.py", "ratio_estimates"): ARMS,
@@ -91,6 +91,7 @@ CARRIED = {
     ("estimators/_strata.py", "stratum_mixture"),
     ("estimators/tmle.py", "TMLE._stratum_estimates.embedded"),
     ("estimators/tmle.py", "_average_over_folds"),
+    ("estimators/tmle.py", "_with_arm_components"),
     ("inference/influence.py", "make_estimate"),
     ("inference/results.py", "smooth_contrast"),
     ("inference/results.py", "transform_estimate"),
@@ -283,11 +284,57 @@ def test_a_clustered_weighted_stacked_fit_keeps_its_centring_mass() -> None:
         assert value.folds.influence_variance == pytest.approx(bare.variance, rel=1e-12)
         assert value.variance == value.folds.variance
         np.testing.assert_array_equal(value.centring, bare.centring)
+        for part, plain in zip(value.components or (), bare.components or (), strict=True):
+            own = part.variance if part.folds is None else part.folds.influence_variance
+            assert own == pytest.approx(plain.variance, rel=1e-12)
+    assert any(part.folds is not None for part in ours[DIRECT].components)
     built = ours.contrast(lambda p: p[0] - p[1], [NAME, KNOWN])
     assert built.folds.influence_variance == pytest.approx(today[DIRECT].variance, rel=1e-6)
     # Control: the variance on one mass per row is another number.
     plain = influence_variance(ours[NAME].influence_curve, frame["c"].to_numpy())
     assert plain != pytest.approx(today[NAME].variance, rel=1e-2)
+
+
+@pytest.mark.parametrize("arm", [0.0, 1.0])
+def test_the_direct_contrast_reads_three_full_variances(arm: float) -> None:
+    """A stacked risk difference and ``result.contrast()`` give one interval.
+
+    With the curve's variance for the learned mean alone, the implied correlation of this sample
+    is clipped and the direct interval against treating no one is 18% shorter.
+    """
+    result = fit(
+        effect_frame(200, 6),
+        interventions=[Static(arm, name="known")],
+        estimands=("ey_learned_rule", "ey_known_regime", "ate_learned_rule"),
+        **REPORTS["stacked"],
+    )
+    direct = result["ate_learned_rule[learned rule vs known]"]
+    built = result.contrast(lambda p: p[0] - p[1], [NAME, "ey_known_regime[known]"])
+    assert direct.folds.added > 0.0 and direct.interval_scale == "mover"
+    assert direct.ci == pytest.approx(built.ci, abs=1e-8)
+
+
+def test_a_stratum_s_direct_contrast_reads_them_too() -> None:
+    frame = effect_frame(600, 6)
+    frame["S"] = np.arange(600) % 2
+    result = (
+        learned_tmle(
+            interventions=[Static(0.0, name="known")],
+            estimands=("ey_learned_rule", "ey_known_regime", "ate_learned_rule"),
+            **REPORTS["stacked"],
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=(*COVARIATES, "S"), strata="S")
+        .single()
+    )
+    added = []
+    for stratum in ("[S=0]", "[S=1]"):
+        direct = result[f"ate_learned_rule[learned rule vs known]{stratum}"]
+        names = [f"{NAME}{stratum}", f"ey_known_regime[known]{stratum}"]
+        built = result.contrast(lambda p: p[0] - p[1], names)
+        assert direct.interval_scale == "mover"
+        assert direct.ci == pytest.approx(built.ci, abs=1e-8)
+        added.append(direct.folds.added)
+    assert max(added) > 0.0
 
 
 def test_a_transform_scales_the_term_by_its_slope_squared() -> None:
@@ -375,10 +422,19 @@ def test_a_refit_that_reads_a_point_fits_no_pair(monkeypatch: pytest.MonkeyPatch
         original(*args)
 
     monkeypatch.setattr(nuisance_module, "check_pair_support", counted)
-    data = fit(effect_frame(), learned_rule=LearnedRule()).data
+    result = fit(
+        effect_frame(),
+        estimands=("ey_optimal_rule",),
+        interventions=[],
+    )
     assert len(calls) == 1
-    without_fold_covariance(learned_tmle()).fit(data)
+    benchmark(result, ["W2"], estimand="ey_optimal_rule[learned rule]", random_state=0)
     assert len(calls) == 1
+    # Control: the same short refit with the pairs fits them.
+    learned_tmle(estimands=("ey_optimal_rule",)).fit(result.data)
+    assert len(calls) == 2
+    shared = assessment_module._shared_estimator(_pair()[0], 0.5, 0)
+    assert shared.learned_rule.fold_covariance is False
 
 
 def test_the_benchmark_runs_on_a_fit_with_the_term() -> None:

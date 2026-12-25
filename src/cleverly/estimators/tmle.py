@@ -420,7 +420,7 @@ from ..targets import (
     targets_for,
 )
 from ..targets.base import READS_SINK, arm_alias, parameter_name, stratum_alias
-from ..targets.builtin import BUILTIN_TARGETS
+from ..targets.builtin import BUILTIN_TARGETS, LEARNED_RULE_CODE
 from ..targets.population_intervention import (
     NATURAL_COURSE_TARGET,
     POPULATION_INTERVENTION_TARGETS,
@@ -6424,11 +6424,6 @@ class TMLE:
             reading=reading,
             kept_density=kept_density,
             kept_ratio=kept_ratio,
-            pairs=sum(
-                int(f.n_folds) * (len(data.intermediate_levels) if data.has_intermediate else 1)
-                for f, _ in draws
-                if self._fits_rule_pairs(f)
-            ),
         )
         return point_memory.predict(counts)
 
@@ -12126,8 +12121,9 @@ def _with_arm_components(
     means and curves on the same rows, clusters and covariance rule, with bounds ``(0, 1)``.
     :func:`~cleverly.inference.with_components` records them only when the difference is the
     difference of the two in its estimate and its curve, so a contrast of another form (an
-    ``att``, say) keeps its identity interval. A withheld difference keeps its status; the
-    arms carry none, because the difference already inherits theirs.
+    ``att``, say) keeps its identity interval. The mean under a learned rule carries the
+    covariance between its folds, as the difference does. A withheld difference keeps its
+    status; the arms carry none, because the difference already inherits theirs.
     """
     out = dict(estimates)
     means: dict[float, ArmMean] | None = None
@@ -12156,6 +12152,7 @@ def _with_arm_components(
                 rule_widened=context.rule_widened,
                 bounds=(0.0, 1.0),
                 outcome_family=cast("OutcomeFamily", family),
+                folds=context.fold_transfer if code == LEARNED_RULE_CODE else None,
             )
         first, second = sorted(read)
         for minuend, subtrahend in ((first, second), (second, first)):

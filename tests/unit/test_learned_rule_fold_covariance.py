@@ -564,11 +564,18 @@ def copied(report: str, differ: int = 0) -> Any:
     )
 
 
+def _curve_alone(estimate: Any) -> Any:
+    """The estimate, and each mean its interval reads, without the covariance between folds."""
+    if estimate.folds is not None:
+        estimate = replace(estimate, folds=None, variance=estimate.folds.influence_variance)
+    if estimate.components is None:
+        return estimate
+    return replace(estimate, components=tuple(_curve_alone(c) for c in estimate.components))
+
+
 def _without(result: Any) -> dict[str, Any]:
     return {
-        name: estimate
-        if estimate.folds is None
-        else replace(estimate, folds=None, variance=estimate.folds.influence_variance)
+        name: estimate if estimate.folds is None else _curve_alone(estimate)
         for name, estimate in result.estimates.items()
     }
 
