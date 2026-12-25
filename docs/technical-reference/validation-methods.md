@@ -6120,6 +6120,10 @@ weight-estimation term, and clustered data with fewer than `FEW_CLUSTER_THRESHOL
 where each row's test reads a Student $t$ reference that the normal max-T does not
 (`tests/unit/test_rank_exposures_max_t.py`).
 
+After the fits, `adjustment="max_t"` also refuses a row whose test reads such a
+reference for another reason, such as a [coefficient that few rows
+decide](inference.md#leverage-of-a-projection-coefficient).
+
 An estimator whose status withholds its interval is refused with `CapabilityError` before the
 first fit. That includes a selector-path or generated-design collaborative estimator, and a
 clustered `TMLE` or `DRTMLE` under `"no_cluster_variance_plugin"`. A status that shows its

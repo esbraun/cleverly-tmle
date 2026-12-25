@@ -1,5 +1,13 @@
 # Projection compositions
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the projection coefficients (X319). A paired probe of the committed draws at both versions
+(7,919 intervals) moves the median standard error of a cell by at most 0.2 percent, moves no point
+estimate and changes whether 3 intervals cover. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates four compositions of the projection TMLE of a conditional contrast, the
 estimator that [conditional-projection](conditional-projection.md) validates on its own: a missing
 treatment fitted in sample through the composite indicator, baseline strata (`strata=`), repeated

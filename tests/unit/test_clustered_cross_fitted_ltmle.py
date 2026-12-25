@@ -607,6 +607,11 @@ class TestEveryTargetKind:
         assert_cluster_summed(everything, result.data.cluster, weights)
         count = positive_mass_clusters(result)
         dfs = {e.reference_df for e in everything.values()}
+        if kind == "msm_regimen":
+            # Fewer clusters decide a coefficient of the working model than the fit holds, so
+            # each reads a smaller df of its own.  The design's df follows the count.
+            assert all(df is None or 2.0 <= df <= count - 2 for df in dfs), dfs
+            dfs = {e.design_df for e in everything.values()}
         if count >= FEW_CLUSTER_THRESHOLD:
             assert dfs == {None}
         else:

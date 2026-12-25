@@ -36,6 +36,7 @@ import pytest
 from cleverly import _inference_status
 from cleverly._inference_status import (
     FEW_CLUSTER_ESTIMAND_STATUS,
+    FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
     UNMEASURED_ESTIMAND_STATUS,
 )
@@ -81,6 +82,8 @@ MEASURED: dict[str, frozenset[str]] = {
     ),
 }
 POINT_MEASURED = frozenset({"ate", "ey0", "ey1"})
+#: The coefficients whose own deciding units can withhold them.
+PROJECTED = ("cate_projection[", "msm_regimen[", "msm[")
 
 #: The tables as PR 1 shipped them: the arm-mean entries of part (k), the contrast floors of the
 #: shipped studies, and no magnitude bounds. The cross-fitted ``LTMLE`` floors the X151-F1
@@ -162,12 +165,19 @@ class Reading:
     """What the current fit read for one estimate: its own count, floors and dominance."""
 
     def __init__(
-        self, effective: float, family_floor: int, own_floor: int, concentrated: bool
+        self,
+        effective: float,
+        family_floor: int,
+        own_floor: int,
+        concentrated: bool,
+        deciding: float = math.inf,
     ) -> None:
         self.effective = effective
         self.family_floor = family_floor
         self.own_floor = own_floor
         self.concentrated = concentrated
+        #: The clusters that decide a projected coefficient, by its working variance alone.
+        self.deciding = deciding
 
 
 def explained_move(old: str, status: str, reading: Reading | None) -> bool:
@@ -242,6 +252,13 @@ def _readings_of(
             floors[family],
             floors[family] if estimate.estimand_floor is None else estimate.estimand_floor,
             any(value and math.isclose(k, effective) for k, value in concentrated),
+            min(
+                (
+                    float(part.design.deciding_dfs(part.coefficients)[0]) + 1.0
+                    for part in estimate.deciding
+                ),
+                default=math.inf,
+            ),
         )
     for inputs in DERIVED_INPUTS:
         read = [out[key] for key in inputs if key in out]
@@ -271,9 +288,22 @@ def _check(
         where = (configuration, clusters, name, old, status)
         if status == old or explained_move(old, status, readings.get(name)):
             continue
+        if name.startswith(PROJECTED) and status == FEW_DECIDING_UNITS_STATUS:
+            # Fewer than three clusters decide the coefficient (X319), which withholds the
+            # interval whatever the floor says.  No cell of these fits is empty or silent.
+            assert readings[name].deciding < MINIMUM_T_REFERENCE_CLUSTERS, where
+            continue
         arm_mean = point and name in POINT_MEASURED
         assert not arm_mean and name not in measured, where
         assert old in MOVABLE and status == UNMEASURED_ESTIMAND_STATUS, where
+
+
+def test_a_withheld_coefficient_that_enough_clusters_decide_is_not_excused() -> None:
+    name = "cate_projection[W1]"
+    before, now = {name: FEW_CLUSTER_ESTIMAND_STATUS}, {name: FEW_DECIDING_UNITS_STATUS}
+    _check("tmle | projection", 8, before, now, {name: Reading(8.0, 5, 40, False, 2.8)})
+    with pytest.raises(AssertionError):
+        _check("tmle | projection", 8, before, now, {name: Reading(8.0, 5, 40, False, 6.0)})
 
 
 @pytest.mark.parametrize("configuration", sorted(RECORDED))

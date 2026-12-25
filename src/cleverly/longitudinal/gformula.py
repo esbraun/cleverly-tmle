@@ -794,35 +794,59 @@ class FittedModel:
             return 0
         return int(self.learner.n_parameters) + (1 if self.response == "normal" else 0)
 
-    def mean_jacobian(self, x: FloatArray) -> FloatArray:
-        """``(N, P)`` derivative of the mean in the parameters (zero in the variance column)."""
-        jacobian = np.asarray(self.learner.mean_jacobian(x), dtype=float)
-        if self.response == "normal":
-            jacobian = np.column_stack([jacobian, np.zeros(jacobian.shape[0])])
-        return jacobian
+    def mean_derivative(self, x: FloatArray, row_weights: FloatArray) -> FloatArray:
+        """``(P,)`` derivative of ``sum(row_weights * mean)`` of an outcome model."""
+        slope = self._slope(self.learner.predict(x))
+        return np.asarray(self.learner.design_tdot(x, row_weights * slope), dtype=float)
 
-    def class_jacobian(self, x: FloatArray) -> FloatArray:
-        """``(N, K, P)`` derivative of every class probability in the parameters."""
+    def _slope(self, mean: FloatArray) -> FloatArray:
+        """The slope of a two-family GLM's mean in its linear predictor."""
+        return mean * (1.0 - mean) if self.learner.family_ == "binomial" else np.ones_like(mean)
+
+    def class_derivative(self, x: FloatArray, class_weights: FloatArray) -> FloatArray:
+        """``(k, P)`` derivatives of ``sum(class_weights[:, :, j] * class_probabilities)``.
+
+        Parameters
+        ----------
+        x : FloatArray
+            The design table prefix.
+        class_weights : FloatArray
+            ``(N, K, k)`` row weights of each class, one last axis per derivative.
+
+        Returns
+        -------
+        FloatArray
+            The derivatives, one row per last-axis entry of ``class_weights``.
+        """
         glm = self.learner
-        raw = np.asarray(glm.mean_jacobian(x), dtype=float)
-        n = x.shape[0]
-        out = np.zeros((n, self.n_classes, self.n_parameters))
         if glm.family_ == "binomial":
-            out[:, self.present[1], :] = raw
-            out[:, self.present[0], :] = -raw
-        else:
-            for column, class_index in enumerate(self.present):
-                out[:, class_index, :] = raw[:, column, :]
-        return out
+            slope = self._slope(glm.predict(x))
+            lean = class_weights[:, self.present[1], :] - class_weights[:, self.present[0], :]
+            return np.asarray(glm.design_tdot(x, slope[:, None] * lean).T, dtype=float)
+        # The softmax slope of class k in the linear predictor of label l is
+        # p_k (1{k = l} - p_l), so the weighted sum over k is p_l (w_l - sum_k p_k w_k).
+        probabilities = np.asarray(glm.predict_proba(x), dtype=float)
+        weights = class_weights[:, list(self.present), :]
+        lean = weights[:, 1:] - np.einsum("nk,nkj->nj", probabilities, weights)[:, None]
+        lean *= probabilities[:, 1:, None]
+        labels, cells = lean.shape[1:]
+        by_column = glm.design_tdot(x, lean.reshape(-1, labels * cells))
+        return np.asarray(
+            by_column.reshape(-1, labels, cells).transpose(2, 1, 0).reshape(cells, -1), dtype=float
+        )
 
-    def draw_score(
+    def draw_derivative(
         self,
         x: FloatArray,
         drawn: FloatArray,
+        row_weights: FloatArray,
         tilt: float | None = None,
         offset: FloatArray | None = None,
     ) -> FloatArray:
-        """``(N, P)`` derivative of the log density of ``drawn`` in the parameters.
+        """``(C, P)`` weighted sums of the paths' scores, one row per column of weights.
+
+        A path's score is the derivative of the log density of ``drawn`` in the parameters. It is
+        a row factor times the active design, which is read by row blocks.
 
         Parameters
         ----------
@@ -830,6 +854,8 @@ class FittedModel:
             The design table prefix the draw was made from.
         drawn : FloatArray
             The drawn class index, or the drawn Gaussian value.
+        row_weights : FloatArray
+            ``(N, C)`` weights of the paths, one column per cell.
         tilt : float or None
             The odds multiplier of an odds tilt.  The draw is then from
             ``expit(eta + log(tilt))`` and the score is ``x (a - q)``.
@@ -842,33 +868,45 @@ class FittedModel:
         Returns
         -------
         FloatArray
-            One score row per path.
+            One row per column of ``row_weights``.
+        """
+        residual = self._draw_residual(x, drawn, tilt, offset)
+        if residual.ndim == 2:
+            n, labels = residual.shape
+            cells = row_weights.shape[1]
+            values = (row_weights[:, :, None] * residual[:, None, :]).reshape(n, -1)
+            by_column = self.learner.design_tdot(x, values).reshape(-1, cells, labels)
+            return np.asarray(by_column.transpose(1, 2, 0).reshape(cells, -1), dtype=float)
+        derivative = self.learner.design_tdot(x, row_weights * residual[:, None]).T
+        if self.response == "normal":
+            return np.column_stack([derivative, row_weights.T @ self._variance_score(residual)])
+        return np.asarray(derivative, dtype=float)
+
+    def _variance_score(self, residual: FloatArray) -> FloatArray:
+        """The variance score of a Gaussian draw, from its residual over the variance."""
+        return (residual * residual * self.sigma2 - 1.0) / (2.0 * self.sigma2)
+
+    def _draw_residual(
+        self,
+        x: FloatArray,
+        drawn: FloatArray,
+        tilt: float | None,
+        offset: FloatArray | None,
+    ) -> FloatArray:
+        """The row factor of a draw's score: ``(N,)``, or ``(N, K - 1)`` for a multinomial.
+
+        With a declaration, the draw's law is a multinomial logit with the declaration's log
+        probabilities as an offset, so its score in the model's parameters has the model's form
+        with the composed probabilities.  An odds tilt adds ``log(tilt)`` to the last class.
         """
         glm = self.learner
         if self.response == "normal":
-            residual = drawn - glm.predict(x)
-            beta = np.asarray(glm.score_contributions(x, drawn), dtype=float) / self.sigma2
-            variance = (residual * residual - self.sigma2) / (2.0 * self.sigma2**2)
-            return np.column_stack([beta, variance])
-        if offset is not None:
-            return self._offset_score(x, drawn, tilt, offset)
-        if tilt is not None:
+            return np.asarray((drawn - glm.predict(x)) / self.sigma2, dtype=float)
+        if offset is None:
+            if tilt is None:
+                return np.asarray(glm.score_residual(x, drawn.astype(np.int64)), dtype=float)
             eta = glm.linear_predictor(x) + np.log(tilt)
-            tilted = 1.0 / (1.0 + np.exp(-eta))
-            return np.asarray(glm.design(x) * (drawn - tilted)[:, None], dtype=float)
-        return np.asarray(glm.score_contributions(x, drawn.astype(np.int64)), dtype=float)
-
-    def _offset_score(
-        self, x: FloatArray, drawn: FloatArray, tilt: float | None, offset: FloatArray
-    ) -> FloatArray:
-        """The score of a draw from the model's law composed with a declaration.
-
-        The composed law is a multinomial logit with the declaration's log probabilities as
-        an offset, so its score in the model's parameters has the model's form with the
-        composed probabilities.  An odds tilt adds ``log(tilt)`` to the last class.
-        """
-        glm = self.learner
-        design = np.asarray(glm.design(x), dtype=float)
+            return np.asarray(drawn - 1.0 / (1.0 + np.exp(-eta)), dtype=float)
         present = list(self.present)
         shift = np.asarray(offset, dtype=float)[:, present]
         if glm.family_ == "binomial":
@@ -877,17 +915,13 @@ class FittedModel:
                 eta = eta + np.log(tilt)
             composed = 1.0 / (1.0 + np.exp(-eta))
             indicator = (np.asarray(drawn) == present[1]).astype(float)
-            return np.asarray(design * (indicator - composed)[:, None], dtype=float)
+            return np.asarray(indicator - composed, dtype=float)
         logits = np.asarray(glm.linear_predictor(x), dtype=float) + shift
         logits = logits - logits.max(axis=1, keepdims=True)
         composed = np.exp(logits)
         composed = composed / composed.sum(axis=1, keepdims=True)
         indicator = np.asarray(drawn).reshape(-1, 1) == np.asarray(present).reshape(1, -1)
-        residual = (indicator.astype(float) - composed)[:, 1:]
-        return np.asarray(
-            (residual[:, :, None] * design[:, None, :]).reshape(design.shape[0], -1),
-            dtype=float,
-        )
+        return np.asarray((indicator.astype(float) - composed)[:, 1:], dtype=float)
 
     def projection(self, x: FloatArray, n: int) -> FloatArray:
         """``(n, P)`` scores times the inverse information over ``n``: the curve's model term.
@@ -932,8 +966,8 @@ class FittedModel:
 
         The information is symmetric, so ``S I^{-1} D`` is ``S (I^{-1} D)``: one ``(P, k)``
         solve for every block together, then the score rows times one block's columns. The
-        generator holds the ``(n, P)`` scores and a single block's ``(n, k_b)`` terms, never a
-        projection, and never the terms of every block at once.
+        score rows are a row factor times the design, which is read by row blocks, so the
+        generator holds a single plan's ``(n, k_b)`` terms and never an ``(n, P)`` array.
 
         Parameters
         ----------
@@ -952,18 +986,27 @@ class FittedModel:
         glm = self.learner
         blocks = [np.asarray(block, dtype=float) for block in blocks]
         information = np.asarray(glm.information(x, self.weights), dtype=float) / n
-        scores = np.asarray(glm.score_contributions(x, self.target, self.weights), dtype=float)
-        width = scores.shape[1]
+        residual = np.asarray(glm.score_residual(x, self.target, self.weights), dtype=float)
+        width = information.shape[0]
         solved = _solve(information, np.concatenate([block[:width] for block in blocks], axis=1))
         extra: FloatArray | None = None
         if self.response == "normal":
-            residual = np.asarray(self.target, dtype=float) - glm.predict(x)
-            variance = self.weights * (residual * residual - self.sigma2)
+            raw = np.asarray(self.target, dtype=float) - glm.predict(x)
+            variance = self.weights * (raw * raw - self.sigma2)
             extra = variance / (float(self.weights.sum()) / n)
         start = 0
         for block in blocks:
             stop = start + block.shape[1]
-            terms = scores @ solved[:, start:stop]
+            part = solved[:, start:stop]
+            if residual.ndim == 1:
+                terms = residual[:, None] * glm.design_dot(x, part)
+            else:
+                # ``part`` stacks one coefficient row per non-reference label.
+                labels = np.split(part, residual.shape[1])
+                terms = sum(
+                    residual[:, [label]] * glm.design_dot(x, coefficients)
+                    for label, coefficients in enumerate(labels)
+                )
             if extra is not None:
                 terms = terms + np.outer(extra, block[width])
             start = stop
@@ -2213,7 +2256,7 @@ class _Functional:
                 span(model, x)
             if derivatives is not None and model.stack and model.is_glm:
                 assert path_weight is not None
-                derivatives[model.key] += (path_weight @ model.mean_jacobian(x))[None, :]
+                derivatives[model.key] += model.mean_derivative(x, path_weight)[None, :]
             return model.mean(x).reshape(-1, 1)
         return self._survival(table, path_weight, derivatives, span)
 
@@ -2249,7 +2292,6 @@ class _Functional:
             model = book.hazard[node]
             if not (model.stack and model.is_glm):
                 continue
-            jacobian = model.class_jacobian(table[:, : model.prefix])
             tails = {node: np.zeros((table.shape[0], n_causes))}
             exclusive = survival[:, node - 1]
             running = tails[node]
@@ -2257,14 +2299,17 @@ class _Functional:
                 running = running + exclusive[:, None] * hazards[:, later - 1, :]
                 tails[later] = running
                 exclusive = exclusive * (1.0 - total[:, later - 1])
-            for index, cell in enumerate(self.cells):
-                if cell.horizon < node:
-                    continue
-                term = (
-                    survival[:, node - 1][:, None] * jacobian[:, cell.cause_index + 1, :]
-                    + tails[cell.horizon][:, cell.cause_index][:, None] * jacobian[:, 0, :]
-                )
-                derivatives[model.key][index] += path_weight @ term
+            reached = [i for i, cell in enumerate(self.cells) if cell.horizon >= node]
+            if not reached:
+                continue
+            class_weights = np.zeros((table.shape[0], n_causes + 1, len(reached)))
+            for column, index in enumerate(reached):
+                cell = self.cells[index]
+                class_weights[:, cell.cause_index + 1, column] = path_weight * survival[:, node - 1]
+                class_weights[:, 0, column] = path_weight * tails[cell.horizon][:, cell.cause_index]
+            derivatives[model.key][reached] += model.class_derivative(
+                table[:, : model.prefix], class_weights
+            )
         return np.asarray(values, dtype=float)
 
 
@@ -2335,6 +2380,7 @@ def _simulate_plan(
         paths = estimate.simulate(units, m, path_weight)
         values = functional.evaluate(paths.table, span=estimate._span)
         phi[units] = values.reshape(units.size, m, n_cells).mean(axis=1)
+        del paths, values  # one chunk at a time
     _refuse_aliased(plan, book, estimate)
     # Stream 1: the copies behind the derivatives, with the leave-one-copy-out baseline.
     m_d = settings.n_derivative_draws
@@ -2357,10 +2403,14 @@ def _simulate_plan(
             model = draw.model
             if not (model.stack and model.is_glm):
                 continue
-            score = model.draw_score(
-                paths.table[:, : model.prefix], draw.value, draw.tilt, draw.offset
+            derivatives[model.key] += model.draw_derivative(
+                paths.table[:, : model.prefix],
+                draw.value,
+                adjusted * path_weight[:, None],
+                draw.tilt,
+                draw.offset,
             )
-            derivatives[model.key] += np.einsum("nc,np->cp", adjusted * path_weight[:, None], score)
+        del paths, values, per_unit, totals, adjusted  # one chunk at a time
     _refuse_aliased(plan, book, derivative)
     support = _support_rows(book, plan, estimate)
     return _PlanResult(phi, derivatives, copy_values, support)
@@ -2773,6 +2823,8 @@ def run_gformula(
                 contrast,
             )
         )
+        del result
+    del reference_copies
     stacked = {model.key for model in book.stacked}
     for plan, result, *_ in simulated:
         unknown = sorted(str(key) for key in result.derivatives if key not in stacked)

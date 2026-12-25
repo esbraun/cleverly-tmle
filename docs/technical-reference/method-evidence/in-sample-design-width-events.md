@@ -1,5 +1,11 @@
 # The events of in-sample outcome regressions
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures how many columns a logistic outcome regression of an in-sample point TMLE
 (`cross_fit=False`) may hold when the outcome is rare. It checks the limit that the support label
 reads: one column per 12.5 effective events or non-events, whichever are fewer. The limit comes from

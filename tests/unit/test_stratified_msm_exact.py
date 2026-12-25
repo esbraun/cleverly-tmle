@@ -38,6 +38,9 @@ from tests.unit._stratified_alternating_support import (
 )
 from tests.unit.test_stratified_influence_exact import KnownTreatment
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 N = 3_000
 SEED = 20261103
 LINKS = ("logit", "log")

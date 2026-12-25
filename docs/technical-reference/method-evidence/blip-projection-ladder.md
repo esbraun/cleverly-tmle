@@ -1,5 +1,18 @@
 # Longitudinal blip projection: the learned cell's size ladder
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the blip coefficients (X319). A paired probe of the committed draws at both versions (545
+intervals) moves the median standard error of a cell by at most 0.7 percent, moves no point
+estimate and changes whether 2 intervals cover. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is, so the result stands. Some of these fits now carry the
+`sparse_arm_plugin` label.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 3e-13 relative, so the result stands.
+
 This reporting study places the learned cell N-sl of the
 [blip projection study](blip-projection.md) on a size ladder. It refits N-sl's configuration, the
 study Super Learner for every nuisance with five outer folds on law N, at $n$ = 1,000 and 2,000,

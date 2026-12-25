@@ -225,6 +225,7 @@ from ..fluctuation.submodel import (
     stratify,
     stratify_columns,
 )
+from ..inference._projection_leverage import PointLeverage, distinct_rows
 from ..inference.bootstrap import Resampling, run_bootstrap
 from ..inference.cluster import (
     EffectiveClusters,
@@ -259,10 +260,10 @@ from ..inference.influence import (
     OutcomeFamily,
     ParameterEstimate,
     PropensityCalibration,
+    bars_default_band,
     bounded_status,
     carry_support,
     constant_outcome_cells,
-    has_t_reference,
     make_estimate,
     median_estimates,
     missing_outcome_correction_parts,
@@ -5339,8 +5340,11 @@ class TMLE:
         """
         if data.treatment_kind != "discrete":
             # A density ratio has no arm and so no row count: exempt, and documented as out of
-            # the correction's scope (X151-F5 0.2.12 plan, section 2.1).
-            return dict(estimates)
+            # the correction's scope (X151-F5 0.2.12 plan, section 2.1). Few rows can still
+            # decide a coefficient of a working model over the dose.
+            return label_sparse_arms(
+                estimates, estimates, math.inf, 0.0, classification, what="rows"
+            )
         reference = self._reference_arm(data)
         draws: list[Mapping[str, Fluctuation] | None] = (
             [None] * len(nuisances) if fluctuations is None else list(fluctuations)
@@ -5557,7 +5561,7 @@ class TMLE:
         classification: Classification | None,
         intermediate_value: float | None,
     ) -> dict[str, ParameterEstimate]:
-        """A composition's estimates under the sparse-arm label, without a correction.
+        """A composition's estimates under the sparse-arm label, without an arm correction.
 
         Its clever covariate is not an arm indicator over a propensity (a learned rule, a
         policy, an incremental tilt, a working model, an effect modifier, a missing treatment,
@@ -5571,7 +5575,9 @@ class TMLE:
         (:meth:`_validation_weights`; :func:`_own_regime`). A learned rule's value
         carries :data:`~cleverly._support.RULE_SELECTION` when the rule gives at most
         :data:`ONE_SIDED_SHARE` of the rows a treatment other than its most common one, and
-        :data:`~cleverly._support.RULE_ONE_TREATMENT` when it gives every row the same one.
+        :data:`~cleverly._support.RULE_ONE_TREATMENT` when it gives every row the same one. A
+        coefficient of a working model or a projection takes the label on the count of the rows
+        that decide it too (:func:`~cleverly.estimators._arm_leverage.label_sparse_arms`).
         """
         first = nuisances[0]
         rows: BoolArray | None = None
@@ -5793,9 +5799,9 @@ class TMLE:
                 if estimate is None:
                     continue
                 doubled[name] = float(fine[position, j])
-                if not estimate.std_error > 0.0:
+                if not estimate.plugin_std_error > 0.0:
                     continue
-                change = abs(fine[position, j] - coarse[position, j]) / estimate.std_error
+                change = abs(fine[position, j] - coarse[position, j]) / estimate.plugin_std_error
                 shift = max(shift, float(change))
         record = {"shift": shift, "limit": QUADRATURE_SHIFT_LIMIT, "doubled_rule": doubled}
         if shift <= QUADRATURE_SHIFT_LIMIT:
@@ -5864,7 +5870,7 @@ class TMLE:
             and not constant_arm_members(estimates)
             and len(banded) > 1
             and supplies_inference(result.inference_status)
-            and not has_t_reference(banded)
+            and not bars_default_band(banded, self.band_reference)
             and not known_regime_estimates(banded)
             and not out_of_range(banded, self.band_scale)
             and not any(estimate.jackknife is not None for estimate in banded.values())
@@ -6270,6 +6276,11 @@ class TMLE:
             keys += 2 * arms * (1 + designs)
         strata = int(data.n_strata) + 1 if data.has_strata else 1
         estimates = max(1, len(estimands)) * strata * max(1, int(levels))
+        terms = 0
+        if self.msm is not None:
+            terms = len(self.msm.terms)
+        elif self.effect_modification is not None:
+            terms = EffectModificationSet.evaluate(self.effect_modification, data).n_terms
         jobs = max(1, int(effective_n_jobs(resolve_n_jobs(self.n_jobs))))
         bootstrap = int(self.n_bootstrap or 0)
         msm = 0
@@ -6305,6 +6316,8 @@ class TMLE:
             folds=n_folds,
             keys=keys,
             estimates=estimates,
+            coefficients=terms * strata * max(1, int(levels)),
+            terms=terms,
             repeats=len(draws),
             # A missing treatment's own mechanism reads the covariates alone, so it holds no
             # ``[A | W]`` design (traced: the margined prediction of an in-sample fit is 1.28
@@ -11178,6 +11191,11 @@ class TMLE:
             known_score=known_score,
             raw_submodel=raw_submodel,
             align_groups=_align_groups(align_folds, index, n),
+            leverage=(
+                None
+                if index is not None and cell_rows is None
+                else self._projection_leverage(data, group, fluctuation, index)
+            ),
             learned_natural_course=(
                 None
                 if (natural := natural_course_of(self)) is None or regimes is None
@@ -11350,6 +11368,47 @@ class TMLE:
             positions=positions,
         )
 
+    def _projection_leverage(
+        self,
+        data: CausalData,
+        group: TargetGroup,
+        fluctuation: Fluctuation,
+        index: IntArray | None,
+    ) -> PointLeverage | None:
+        """How the fluctuation of a coefficient group was solved, for its leverage correction.
+
+        ``None`` for every other group, for a fit whose status withholds its intervals, and
+        under a jackknife or replicate variance, which price leverage themselves. ``index``
+        holds the rows of one stratum, which solved its own equations.
+        """
+        if (
+            group not in ("msm", "effect_modification", "effect_modification_ratio")
+            or self.cluster_variance == "jackknife"
+            or data.replicates is not None
+            or not supplies_inference(self._inference_status(data))
+        ):
+            return None
+        # Under strata= the log ratio's marginal coefficients have a fluctuation of their own,
+        # solved over every stratum together. Every other group solved one block a stratum.
+        pooled = group == "effect_modification_ratio" and index is None
+        solved = _targeting_folds(fluctuation) if pooled else _alignment_groups(fluctuation, data)
+        block = None
+        if solved is not None:
+            block = np.zeros(data.n, dtype=np.int64)
+            for code, rows in enumerate(solved):
+                block[rows] = code
+        leverage = PointLeverage(
+            binary=data.family == "binomial",
+            linear=self.fluctuation == "linear",
+            target_weights=self.target_weights,
+            cluster=data.cluster,
+            centring=data.weights if data.is_weighted else None,
+            block=block,
+            stratum=None if pooled or data.strata is None else np.asarray(data.strata),
+            cross_fitted=self.cross_fit,
+        )
+        return leverage if index is None else leverage.subset(index)
+
     def _stratum_estimates(
         self,
         data: CausalData,
@@ -11417,7 +11476,7 @@ class TMLE:
                 estimate: ParameterEstimate, name: str, index: IntArray = index
             ) -> ParameterEstimate:
                 curve = embed_stratum_curve(estimate.influence_curve, index, data.n)
-                return make_estimate(
+                whole = make_estimate(
                     name,
                     estimate.psi,
                     curve,
@@ -11437,6 +11496,8 @@ class TMLE:
                     # construction is the stratum's own.
                     score_offset=estimate.score_offset,
                 )
+                # The embedding scales every unit's share alike and adds units that hold none.
+                return replace(whole, deciding=estimate.deciding)
 
             for estimate in estimates.values():
                 name = stratum_alias(estimate.name, label)
@@ -12081,7 +12142,7 @@ def _coefficients_on_constant_cells(
     # loop below could only end in the empty answer. Leaving as soon as the scan finds one
     # pattern too many skips the rest of the scan and the cell loop, which is quadratic for
     # a continuous modifier.
-    found = _distinct_rows(design, weights, source, limit=terms if contrast is not None else None)
+    found = distinct_rows(design, weights, source, limit=terms if contrast is not None else None)
     if found is None:
         return frozenset()
     first, label = found
@@ -12118,62 +12179,6 @@ def _coefficients_on_constant_cells(
     reads = np.abs(inverse) > 1e-10 * np.abs(inverse).max()
     hit = np.asarray(flags, dtype=bool)
     return frozenset(float(j) for j in range(terms) if bool(np.any(reads[j] & hit)))
-
-
-#: Rows per block of the pattern scan: a block's signature copy stays a few MiB.
-_PATTERN_BLOCK = 4096
-
-
-def _distinct_rows(
-    design: FloatArray,
-    weights: FloatArray | None,
-    source: IntArray,
-    *,
-    limit: int | None,
-) -> tuple[IntArray, IntArray] | None:
-    """The distinct modifier patterns of the rows ``source``, scanned a block at a time.
-
-    A row's pattern is its row of ``design`` (flattened over the arms) and, for a working
-    model, its row of ``weights``. The values are finite (both designs are validated so)
-    and compared as numbers, so ``-0.0`` equals ``0.0``, as :func:`numpy.unique` compares
-    them. The scan never copies the whole design
-    (X159-F5): it holds one block and one key per pattern.
-
-    Parameters
-    ----------
-    design : ndarray
-        ``(n, p)`` projection basis or ``(n, K, p)`` working-model design.
-    weights : ndarray or None
-        ``(n, K)`` working-model weights, or ``None`` for a projection.
-    source : ndarray
-        ``(m,)`` the design rows to scan, in order.
-    limit : int or None
-        Return ``None`` as soon as more than ``limit`` patterns are found.
-
-    Returns
-    -------
-    tuple of ndarray, or None
-        ``first``, the position in ``source`` of each pattern's first row in the order found,
-        and ``label``, the pattern of each position; ``None`` past ``limit``.
-    """
-    seen: dict[bytes, int] = {}
-    first: list[int] = []
-    label = np.empty(source.size, dtype=np.intp)
-    for start in range(0, source.size, _PATTERN_BLOCK):
-        at = source[start : start + _PATTERN_BLOCK]
-        block = design[at].reshape(at.size, -1)
-        if weights is not None:
-            block = np.concatenate([block, weights[at]], axis=1)
-        # Adding 0.0 turns -0.0 into 0.0, so equal numbers give equal bytes.
-        block = np.ascontiguousarray(block + 0.0)
-        for offset, row in enumerate(block):
-            code = seen.setdefault(row.tobytes(), len(seen))
-            if code == len(first):
-                if limit is not None and code >= limit:
-                    return None
-                first.append(start + offset)
-            label[start + offset] = code
-    return np.asarray(first, dtype=np.intp), label
 
 
 def _pattern_has_constant_cell(

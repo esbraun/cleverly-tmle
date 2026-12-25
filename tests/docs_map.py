@@ -589,9 +589,9 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "sequential g-computation and IPW",
-        (S + "longitudinal/baselines.py",),
+        (S + "longitudinal/baselines.py", S + "longitudinal/_baseline_memory.py"),
         (TR + "sequential-baselines.md", UG + "longitudinal-estimators.md"),
-        see=(EX + "sequential-offers.ipynb",),
+        see=(EX + "sequential-offers.ipynb", TR + "parametric-gformula.md"),
     ),
     _area(
         "parametric g-formula",

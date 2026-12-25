@@ -1,5 +1,13 @@
 # The clustered interval floor of point TMLE and in-sample LTMLE
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. A run of ten replicates of its property
+phase stops on both versions with the same separation refusal. Every `GLM` fit of the study is
+logistic, on at most 433 rows, and so on one block, where the two versions are bit-identical. So the
+result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study sets the clustered interval floor of each point-treatment fit family and of in-sample
 `LTMLE`: the smallest positive-mass cluster count from which the interval on $t_{J-2}$ carries no
 experimental label ([few clusters](../inference.md#few-clusters)). It measures every count of a

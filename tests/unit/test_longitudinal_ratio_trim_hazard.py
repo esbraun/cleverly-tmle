@@ -569,7 +569,10 @@ class TestTheNoOp:
         assert all(fit.ratio_trim is not None for fit in trimmed.fits.values())
         for trim in trimmed.repeats[0].mechanism.ratio_trims.values():
             assert trim.trimmed_share == 0.0
-        assert trimmed.inference_status == "influence_curve"
+        assert trimmed.inference_status == plain.inference_status
+        # Fewer than 40 rows decide a coefficient of the working model on this small sample.
+        expected = "sparse_arm_plugin" if engine == "msm" else "influence_curve"
+        assert trimmed.inference_status == expected
         for name, estimate in plain.estimates.items():
             assert trimmed[name].psi == estimate.psi
             assert np.array_equal(trimmed[name].influence_curve, estimate.influence_curve)

@@ -107,6 +107,9 @@ from tests.unit._simulated_confounding_support import (
     _study,
 )
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: The two declaration refusals, imported from the module that raises them, so the text
 #: is written once.
 UNDECLARED = _UNDECLARED_DESIGN.message()

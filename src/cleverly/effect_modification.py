@@ -358,6 +358,11 @@ _NEWTON_TOL = 1e-13
 class EffectModification:
     """The declared projection a TMLE fit targets: a basis, the modifiers, a scale, a pair.
 
+    A coefficient rests on the rows where its term varies.  Its curve carries the leverage of
+    those rows, its interval reads a Student t on their number below 40, and it has no interval
+    when fewer than 3 rows or clusters decide it
+    (:attr:`~cleverly.inference.ParameterEstimate.stamped_df`).
+
     Parameters
     ----------
     basis : Basis

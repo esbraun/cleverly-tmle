@@ -8,6 +8,12 @@ The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions give the
+same estimates and standard errors within 1e-13, and the same coverage indicators. The interval
+limits move by up to 9e-6 relative, because the count of rows behind the Student $t$ degrees of
+freedom reads rounding noise in both versions. The result stands.
+
 This study validates `StructuralNestedMean` fitted with two outer folds and the median of 11
 drawn splits (`n_folds=2, repeats=11`). Each split fits the whole estimator. The report is the
 median of the split estimates, and its variance is the median of each split's variance plus the

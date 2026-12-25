@@ -457,8 +457,8 @@ FITS: dict[str, tuple[int, dict[str, Any]]] = {
 }
 
 
-def fit_record(name: str) -> dict[str, Any]:
-    """Every estimate and influence curve of one end-to-end node-wise hazard one-step fit."""
+def fit_result(name: str) -> Any:
+    """One end-to-end node-wise hazard one-step fit."""
     from cleverly.datasets import make_point_survival
     from cleverly.longitudinal import LTMLE
 
@@ -473,7 +473,7 @@ def fit_record(name: str) -> dict[str, Any]:
         }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = LTMLE(
+        return LTMLE(
             {"never": 0, "always": 1},
             reference="never",
             random_state=0,
@@ -491,8 +491,12 @@ def fit_record(name: str) -> dict[str, Any]:
             baseline=["W1", "W2"],
             censoring=[f"C{t}" for t in range(1, 5)],
         )
+
+
+def fit_record(name: str) -> dict[str, Any]:
+    """Every estimate and influence curve of :func:`fit_result`."""
     record: dict[str, Any] = {}
-    for key, fit in result.fits.items():
+    for key, fit in fit_result(name).fits.items():
         record[str(key)] = {
             "psi": float(fit.psi_scaled).hex(),
             "curve": value_digest(fit.influence_curve_scaled),

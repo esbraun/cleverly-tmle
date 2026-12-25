@@ -15,14 +15,18 @@ from typing import Any
 
 import matplotlib
 import numpy as np
+import pandas as pd
 import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
 from cleverly import plotting
 from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.inference.influence import has_t_reference
 from cleverly.learners import GLM
 from cleverly.longitudinal import BlipProjection, BlipProjectionResult
+from cleverly.longitudinal import blip as blip_module
 
 matplotlib.use("Agg")
 
@@ -83,12 +87,16 @@ def test_the_key_follows_the_declaration() -> None:
 def test_every_coefficient_is_experimental_with_its_label(result: BlipProjectionResult) -> None:
     for estimate in result.values():
         assert estimate.support.label == "experimental"
-        assert estimate.inference == "influence_curve"
+        # Few of the 300 rows carry the weight of a coefficient: under 24 it has the label too.
+        thin = estimate.deciding[0].row_count < 24.0
+        assert estimate.inference == ("sparse_arm_plugin" if thin else "influence_curve")
         # Only a row of the blip estimator is named as near, never a row of another engine.
         assert "Nearest row: G66." in estimate.support.reason
     assert result.label.startswith("the weighted least-squares projection of each node's blip")
     assert result.inference_status == "influence_curve"
-    assert result.simultaneous is not None
+    # A coefficient that few rows decide reads a t, so the fit has no band.
+    assert has_t_reference(result.estimates)
+    assert result.simultaneous is None
 
 
 def test_a_saved_fit_loads_with_its_numbers(result: BlipProjectionResult, tmp_path: Path) -> None:
@@ -103,7 +111,7 @@ def test_a_saved_fit_loads_with_its_numbers(result: BlipProjectionResult, tmp_pa
 
 def test_the_repr_and_summary(result: BlipProjectionResult) -> None:
     assert repr(result) == (
-        "BlipProjectionResult(blip_projection[A1:1.0:intercept]=0.40, 95% CI [0.20, 0.61], "
+        "BlipProjectionResult(blip_projection[A1:1.0:intercept]=0.40, 95% CI [0.18, 0.62], "
         "+2 more, n=300...)"
     )
     text = str(result.summary())
@@ -192,20 +200,20 @@ def test_each_node_plot_redirects_and_draws_on_the_node_fit(
     matplotlib.pyplot.close(figure)
 
 
-@pytest.mark.parametrize(("clusters", "banded"), [(30, False), (60, True)])
+@pytest.mark.parametrize(("clusters", "banded"), [(30, False), (150, True)])
 def test_a_few_cluster_fit_reports_no_band_at_the_default(clusters: int, banded: bool) -> None:
     """Fewer than 40 clusters read a Student t reference, which the band does not cover.
 
     The fit used to raise from ``simultaneous_bands`` after every node was fitted (X165-F2); it
-    now reports its intervals and no band, as the structural nested mean does.  Sixty clusters
-    keep the band, so the guard is not a blanket switch-off.
+    now reports its intervals and no band, as the structural nested mean does.  At 150
+    clusters at least 40 decide each intercept, and the fit has its band.
     """
     frame, _ = make_longitudinal(n=1_200, seed=3, censoring=False)
     frame["c"] = np.arange(len(frame)) % clusters
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fit = BlipProjection(
-            features={1: ["W1"], 2: ["L2", "A1"]},
+            features={},
             outcome_learner=GLM(family="binomial"),
             treatment_learner=GLM(family="binomial"),
             n_folds=2,
@@ -213,3 +221,44 @@ def test_a_few_cluster_fit_reports_no_band_at_the_default(clusters: int, banded:
         ).fit(frame, id="c", **COLUMNS)
     assert (fit.simultaneous is not None) is banded
     assert all(np.isfinite(fit[name].std_error) for name in fit)
+
+
+@pytest.mark.parametrize("own_status", [True, False])
+def test_an_empty_cell_of_one_node_leaves_the_other_node_its_intervals(
+    own_status: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Few rows decide every coefficient of node 1's stage-A fit, and only its slope here."""
+    if not own_status:
+        # The mutation: the stage-A coefficients' own status holds for the whole fit.
+        monkeypatch.setattr(blip_module, "_node_status", lambda fit: fit.inference_status)
+    rng = np.random.default_rng(0)
+    n = 4_000
+    top = np.arange(n) % 2
+    a1 = np.where(top == 1, 1, rng.binomial(1, 0.5, n))
+    a2 = rng.binomial(1, 0.5, n)
+    later = rng.normal(size=n) + a1
+    frame = pd.DataFrame({"V": np.array([36.6, 36.7])[top], "A1": a1, "L2": later, "A2": a2})
+    frame["Y"] = a1 * (0.5 + 0.6 * top) + a2 + later + rng.normal(size=n)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = BlipProjection(
+            nodes=[1, 2],
+            features={1: ["V"], 2: ["V"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            q_bounds=(-10.0, 12.0),
+            n_folds=2,
+            random_state=0,
+        ).fit(frame, outcome="Y", treatment=["A1", "A2"], baseline=["V"], time_varying=[[], ["L2"]])
+    names = list(fit)
+    assert len(names) == 4
+    shown = [fit[name].supplies_inference for name in names]
+    assert shown == ([False, False, True, True] if own_status else [False] * 4)
+    if not own_status:
+        return
+    for level, held in ((36.6, True), (36.7, False)):
+        slopes = np.array([1.0, level])
+        at = fit.contrast(
+            lambda t, s=slopes: float(s @ t), names[:2], gradient=lambda t, s=slopes: s
+        )
+        assert at.supplies_inference is held

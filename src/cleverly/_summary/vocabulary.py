@@ -159,6 +159,17 @@ SPARSE_ARM_OWN_VARIANCE: Final = (
     "no validation study supports it there. It keeps its jackknife or replicate-weight standard "
     "error, without a separate correction for the leverage of those rows."
 )
+SPARSE_ROWS: Final = (
+    "Few rows decide this coefficient. cleverly widens its interval "
+    "for the leverage of those rows and marks it experimental: no validation study supports the "
+    "widened interval there."
+)
+SPARSE_ARM_PROJECTION: Final = (
+    "The inverse-propensity weights behind this coefficient sit on few effective rows of one "
+    "treatment arm, or mostly on one row or cluster. Its standard error carries the leverage "
+    "correction of a projection coefficient, and cleverly marks its interval experimental: no "
+    "validation study supports it there."
+)
 SPARSE_ARM_UNCOUNTED: Final = (
     "This fit has no count of the effective rows behind its inverse-propensity weights, so "
     "cleverly cannot check that enough rows support the interval, does not correct it for their "
@@ -782,12 +793,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         ),
         "t_reference": (
             "A row based on fewer than {threshold} effective clusters, in the fit or in its "
-            "stratum, or decided by fewer than that in a structural nested mean model, or "
-            "averaged over cross-fitting folds, takes its interval and p-value "
-            "from a t distribution with the degrees of freedom in the df column, which widens "
-            "them. The effective count is the number of clusters with positive weight mass "
-            "when their masses are equal, and fewer when the mass is concentrated in some of "
-            "them. A row marked "
+            "stratum, or decided by fewer than that many rows or clusters in a structural nested "
+            "mean model, a projection or a working model, or averaged over cross-fitting folds, "
+            "takes its interval and p-value from a t distribution with the degrees of freedom in "
+            "the df column, which widens them. The effective count is the number of clusters "
+            "with positive weight mass when their masses are equal, and fewer when the mass is "
+            "concentrated in some of them. A row marked "
             "normal uses the normal distribution. The full summary gives the rule and its "
             "sources."
         ),
@@ -5222,6 +5233,9 @@ EFFECT_CURVE_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "curve_outside_range": "note",
         "curve_band": "note",
         "curve_experimental": "note",
+        "curve_few_units": "note",
+        "curve_withheld": "warning",
+        "curve_no_band": "note",
         "score_external": "note",
         "score_paired": "note",
         "score_experimental": "note",
@@ -5254,6 +5268,13 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "{reason} Its intervals are computed as for a validated fit; read them with more "
             "caution."
         ),
+        "curve_few_units": (
+            "Fewer than {threshold} {units} decide {names}. "
+            "cleverly widens the interval there for the leverage of those {units}, reads it on a "
+            "Student t reference and marks it experimental: no validation study supports it "
+            "there."
+        ),
+        "curve_withheld": "No standard error or interval for {names}. {reason}",
         "ep_target": (
             "The curve estimates {target}. Check it out of fold with diagnostics.calibration() "
             "before acting on it."

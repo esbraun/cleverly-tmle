@@ -237,6 +237,7 @@ learned-rule-strata
 projection-compositions
 projection-evidence
 projection-methods
+projection-thin-cells
 score-assessment
 score-assessment-compositions
 targeting-curves

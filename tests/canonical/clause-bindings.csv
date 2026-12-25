@@ -2515,6 +2515,7 @@ learner-assessment-reassignment,reassignment_rules,c1 L1-4000 on L1-4000-P-mis-m
 learner-assessment-reassignment,reassignment_rules,c1 L2-4000 on L2-4000-P-mis-main__c1,se_low
 learner-assessment-reassignment,reassignment_rules,c2 L1-1000 on L1-1000-P-qg__plain_fail,se_low
 learner-assessment-reassignment,reassignment_rules,c2 L1-4000 on L1-4000-P-qg__plain_fail,se_low
+projection-thin-cells,thin_projection_calibration,the declared gates of projection-thin-cells on the cell,none
 two-phase-tmle,design_bias,bias discriminated,control_diffuse
 two-phase-tmle,interval_calibration,coverage in calibration band,shift/0.7
 two-phase-tmle,interval_calibration,noise se ratio below band,se_high

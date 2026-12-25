@@ -957,6 +957,7 @@ _SAFE = {
     ("learners/torch/transformer.py", 'default_rng(getattr(self, "_split_seed", seed))'): (
         "member 0's seed, or the fit's seed from _joint_seed on the line above"
     ),
+    ("inference/_joint_reference.py", "default_rng(_SEED)"): "a fixed seed of the module",
     ("exposure_ranking.py", "default_rng(seed).standard_normal"): (
         "multiplier_seed, validated as an integer by _check_adjustment"
     ),

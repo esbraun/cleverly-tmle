@@ -42,6 +42,9 @@ from cleverly.learners.density import ConditionalDensity
 from cleverly.msm import MSM, MSMRule, MSMSet, quadrature_shift, solve_projection
 from tests.unit._declaration_support import tmle_module
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: The dose density is constant on each of these bins, and differs by ``W``.
 EDGES = np.array([-1.0, 0.5, 1.5, 2.5, 3.5, 4.5, 6.0])
 MASS = np.array(
@@ -607,7 +610,7 @@ _LAYOUTS: dict[str, tuple[int, dict[str, Any], dict[str, Any]]] = {
 def test_the_count_matches_the_traced_held_arrays(
     layout: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Doubling the nodes adds what the count's held part says, to within a few percent.
+    """Adding nodes adds what the count's held part says, to within a few percent.
 
     With a 1 MiB tile the tile passes hold next to nothing, so the growth of the traced peak
     in ``K`` at fixed ``n`` is the held arrays alone: the two node arrays, the by-row design
@@ -616,6 +619,10 @@ def test_the_count_matches_the_traced_held_arrays(
     the fine nodes only) to 1.003 of the count; the last 0.3% is the node predictions' gather
     chunk, which grows with ``K`` only while a fold fits in one chunk. Dropping the
     stratum term reads 1.26 on the stratified modifier layout.
+
+    The lower bound is wide because the count also holds the workspace of the leverage
+    correction. Python 3.11 frees two of its five matrices before the peak, and the growth there
+    reads 0.74 to 0.90 of the count.
     """
     import cleverly.fluctuation.node_arms as node_arms
     from cleverly.msm import continuous_msm_memory, msm_layout
@@ -624,7 +631,8 @@ def test_the_count_matches_the_traced_held_arrays(
     strata, declared, options = _LAYOUTS[layout]
     n = 2_000
     peaks, predicted = [], []
-    for nodes in (4, 8):
+    # At 8 nodes a piece these arrays set the peak in every layout; at 4 the nuisance fits can.
+    for nodes in (8, 12):
         model = MSM.linear(doses=(-1.25, 1.25), nodes_per_piece=nodes, **declared)
         peak, result = _traced_peak(n, strata, model, options)
         by_row, weighted = msm_layout(model)
@@ -645,7 +653,7 @@ def test_the_count_matches_the_traced_held_arrays(
                 fold_rows=fold,
             )
         )
-    assert 0.9 < (peaks[1] - peaks[0]) / (predicted[1] - predicted[0]) < 1.01
+    assert 0.7 < (peaks[1] - peaks[0]) / (predicted[1] - predicted[0]) < 1.01
 
 
 @pytest.mark.parametrize(

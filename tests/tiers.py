@@ -310,6 +310,7 @@ ONCE: frozenset[str] = frozenset(
         "projection_compositions_design",
         "projection_evidence_design",
         "projection_methods_design",
+        "projection_thin_cells_design",
         "property_failures",
         "property_law_parity",
         "property_loops",

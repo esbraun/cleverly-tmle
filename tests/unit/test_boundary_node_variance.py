@@ -700,7 +700,7 @@ def test_a_bootstrap_that_ignores_the_node_is_caught(monkeypatch: pytest.MonkeyP
         results_module,
         estimator_module,
         "attach_bootstrap",
-        [("diagnostic=diagnostic or estimate.node is not None,", "diagnostic=diagnostic,")],
+        [("diagnostic=diagnostic or estimate.node is not None or", "diagnostic=diagnostic or")],
     )
     mutate(
         monkeypatch,

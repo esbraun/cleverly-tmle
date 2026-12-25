@@ -281,7 +281,8 @@ Long panels, many regimens and parallel workers also need memory. Before it fits
 survival fit `SurvivalCTMLE` estimates how much
 memory the whole fit will need and stops with an error
 if that is more than the memory the machine has free. `BlipProjection` and
-`StructuralNestedMean` check the same way. Pass `max_memory_bytes=` to the estimator,
+`StructuralNestedMean` check the same way, and so do the sequential baselines
+(`SequentialGComputation`, `SequentialIPW`) and `ParametricGFormula`. Pass `max_memory_bytes=` to the estimator,
 or to `estimate()` on a study, to set the limit yourself, higher or lower. Where the system does not report its free memory, as on macOS, nothing
 is checked unless you pass it.
 
@@ -449,7 +450,10 @@ refuses.
 A plan that few people followed from start to finish rests on those few. When the weights of its
 followers amount to fewer than 20 equally weighted people, an `LTMLE`, `SDR` or `IPSI` estimate that
 reads the plan keeps its interval and reads `experimental`
-([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). Without
+([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). A coefficient of
+a working model (`msm=`) rests on the people who share its modifier values, and its interval widens
+when they are few ([how they are
+counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). Without
 cross-fitting, the outcome model also needs
 [enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 
