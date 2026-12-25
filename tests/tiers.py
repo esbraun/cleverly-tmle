@@ -201,6 +201,7 @@ ONCE: frozenset[str] = frozenset(
         "learned_rule_contrast_harness",
         "learned_rule_ep_declared_design",
         "learned_rule_ep_design",
+        "learned_rule_fold_covariance_design",
         "learned_rule_in_sample_design",
         "learned_rule_in_sample_harness",
         "learned_rule_intermediate_design",
