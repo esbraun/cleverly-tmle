@@ -2063,6 +2063,7 @@ def kind_floor(
     prefix: str,
     clause_one_laws: Mapping[str, Iterable[str | tuple[str, str]]] | None = None,
     lost: Collection[str] = frozenset(),
+    undecided: Collection[tuple[str, str, str, int]] = frozenset(),
 ) -> Route:
     """The floor of one estimand kind of one family, its route and its red owners (X54 (l) 3.2).
 
@@ -2082,6 +2083,10 @@ def kind_floor(
     chance: the caller records a diagnosis of every red at or above the anchor before it calls
     this, and a recorded defect keeps the affected cells out of ``cells``.
 
+    ``undecided`` names the gated cells that carry no verdict, by the keys ``cells`` would hold them
+    under (the deferred cells of X54 (l) 5.8). Such a cell is neither a pass nor a red. It needs a
+    red at its own or a larger count, below which the floor cannot fall whatever the cell reads.
+
     Owners, as ``{prefix}/{cell}``: a red control whose only failing condition is clause 1 on a
     law outside ``clause_one_laws`` is held under :data:`UNPOWERED_READING` at every count; every
     other red below :math:`F_m` under ``owner`` with :func:`red_reading` (positive) or
@@ -2092,17 +2097,25 @@ def kind_floor(
     ------
     ValueError
         When ``cells`` misses a ladder count, holds a count off the ladder, or does not hold
-        every ``(configuration, law, estimand)`` at every count; or when no ladder count reaches
-        ``contrast_floor``.
+        every ``(configuration, law, estimand)`` at every count, in ``cells`` or ``undecided`` and
+        not in both; when a row's verdict is blank; when an undecided cell has no red at its own
+        or a larger count; or when no ladder count reaches ``contrast_floor``.
     """
     counts = sorted(set(ladder))
-    arms = {key[:3] for key in cells}
+    open_cells = set(undecided)
+    if both := open_cells & set(cells):
+        raise ValueError(f"{family}: cells both decided and undecided {sorted(both)}")
+    held = open_cells | set(cells)
+    arms = {key[:3] for key in held}
     expected = {(*arm, count) for arm in arms for count in counts}
-    if set(cells) != expected:
+    if held != expected:
         raise ValueError(
-            f"{family}: cells missing {sorted(expected - set(cells))}, off the ladder "
-            f"{sorted(set(cells) - expected)}"
+            f"{family}: cells missing {sorted(expected - held)}, off the ladder "
+            f"{sorted(held - expected)}"
         )
+    # A blank verdict is ``nan``, whose truth value is ``True``.
+    if blank := [row["cell"] for pair in cells.values() for row in pair if pd.isna(row["passed"])]:
+        raise ValueError(f"{family}: rows with no verdict {sorted(blank)}")
     if counts[-1] < contrast_floor:
         raise ValueError(f"{family}: no ladder count reaches the contrast floor {contrast_floor}")
     laws = None if clause_one_laws is None else clause_one_laws.get(kind)
@@ -2115,6 +2128,8 @@ def kind_floor(
         for key, (positive, _) in cells.items()
         if not (bool(positive["passed"]) and controls[key])
     }
+    if loose := sorted(key for key in open_cells if key[3] > max(red, default=0)):
+        raise ValueError(f"{family}: undecided cells with no red at or above them {loose}")
     above = [count for count in counts if count >= contrast_floor and count > max(red, default=0)]
     floor = above[0] if above else FEW_CLUSTER_THRESHOLD
     if floor < anchor:
@@ -2215,6 +2230,7 @@ def transfer_floor(
     prefix: str,
     clause_one_laws: Mapping[str, Iterable[str | tuple[str, str]]] | None = None,
     lost: Collection[str] = frozenset(),
+    undecided: Collection[tuple[str, str, str, int]] = frozenset(),
 ) -> Route:
     """A transfer key's floor (X54 (l) 5.4): ``max(shipped, kind_floor(...))``.
 
@@ -2235,6 +2251,7 @@ def transfer_floor(
         prefix=prefix,
         clause_one_laws=clause_one_laws,
         lost=lost,
+        undecided=undecided,
     )
 
 

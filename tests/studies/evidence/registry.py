@@ -296,10 +296,14 @@ class StudyRecord:
     #: ``property-replicates.parquet``. ``"moments"`` (X54 (l) plan 5.7, rev 6.1): a sharded
     #: study too large to commit its rows, which commits the in-shard summary, the additive cell
     #: moments (``property-moments.parquet``), the audit block of replicates 0 to 99
-    #: (``property-audit-rows.parquet``) and its draw replacements; its regeneration is the
-    #: module's own sharded run and combine, and the driver reuses the committed record. Every
+    #: (``property-audit-rows.parquet``) and the study's own further tables; its regeneration is
+    #: the module's own sharded run and combine, and the driver reuses the committed record. Every
     #: shared reader of ``property-replicates.parquet`` refuses or skips a moments record.
     record_kind: str = "replicates"
+    #: The committed property files of a moments record beside its ``properties.csv``, in place of
+    #: ``property-replicates.parquet``. The study's own module writes them, not
+    #: ``manifest.write_rows``; the driver hashes each one.
+    moment_files: tuple[str, ...] = ()
     #: Further committed result files supplied by a study-specific ``extra_artifacts`` hook.
     extra_artifacts: tuple[str, ...] = ()
     #: Whether each replication row carries its own truth.
@@ -336,6 +340,8 @@ class StudyRecord:
     reference_replicates: Mapping[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if (self.record_kind == "moments") != bool(self.moment_files):
+            raise ValueError("a moments record names its moment_files, and no other record has any")
         unknown = self.reported_scenarios - set(self.scenarios)
         if unknown:
             raise ValueError(f"reported_scenarios names undeclared scenarios: {sorted(unknown)}")
@@ -595,21 +601,10 @@ class StudyRecord:
         return import_module(self.properties_module)
 
 
-#: The committed property files of a moments record (``record_kind="moments"``), in place of
-#: ``property-replicates.parquet``: the cell moments, the audit block's per-draw rows and the
-#: draw replacements. The study's own module writes them with ``pandas``, not through
-#: ``manifest.write_rows``.
-MOMENT_RECORD_FILES: tuple[str, ...] = (
-    "property-moments.parquet",
-    "property-audit-rows.parquet",
-    "property-replacements.csv",
-)
-
-
 def property_record_files(record: StudyRecord) -> tuple[str, ...]:
     """The committed files that hold ``record``'s property draws, by its ``record_kind``."""
     if record.record_kind == "moments":
-        return MOMENT_RECORD_FILES
+        return record.moment_files
     return ("property-replicates.parquet",)
 
 
@@ -848,6 +843,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.few_cluster_floor_stacked import STUDY as FEW_CLUSTER_FLOOR_STACKED
     from tests.studies.few_cluster_floor_tmle import STUDY as FEW_CLUSTER_FLOOR_TMLE
     from tests.studies.few_cluster_fold_variance import STUDY as FEW_CLUSTER_FOLD_VARIANCE
+    from tests.studies.few_cluster_longitudinal_designs import (
+        STUDY as FEW_CLUSTER_LONGITUDINAL_DESIGNS,
+    )
     from tests.studies.few_cluster_point_estimands import STUDY as FEW_CLUSTER_POINT_ESTIMANDS
     from tests.studies.fold_evaluated_cvtmle import STUDY as FOLD_EVALUATED_CVTMLE
     from tests.studies.fold_evaluated_strata import STUDY as FOLD_EVALUATED_STRATA
@@ -1114,6 +1112,7 @@ def registered() -> tuple[StudyRecord, ...]:
         FEW_CLUSTER_ARM_MEANS,
         FEW_CLUSTER_ARM_MEANS_LTMLE,
         FEW_CLUSTER_POINT_ESTIMANDS,
+        FEW_CLUSTER_LONGITUDINAL_DESIGNS,
         FEW_CLUSTER_ADAPTIVE_LEARNERS,
         POINT_SURVIVAL,
         POINT_SURVIVAL_CROSSFIT,

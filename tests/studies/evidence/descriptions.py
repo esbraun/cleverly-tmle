@@ -14700,6 +14700,19 @@ STUDY_SCENARIOS[("few-cluster-point-estimands", "point_estimands_unequal_share_j
     "counts as a miss)"
 )
 
+#: ``few-cluster-longitudinal-designs`` (X54 part (l)): the primary of S-l2, whose record holds
+#: floor keys as S-l1's does.
+_LONGITUDINAL_DESIGNS_SLUG = "few-cluster-longitudinal-designs"
+STUDY_SCENARIOS[(_LONGITUDINAL_DESIGNS_SLUG, "longitudinal_designs_k2_l2_censored_end_j10")] = (
+    "10 clusters of 40, two binary treatment nodes with censoring and an end-of-study outcome, "
+    "whose cluster latent moves the outcome of the units treated first against the others, a "
+    "cross-fitted LTMLE with the treatment and censoring mechanisms declared, the shipped report "
+    "(a withheld interval counts as a miss)"
+)
+STUDY_ESTIMANDS[(_LONGITUDINAL_DESIGNS_SLUG, "ate_regimen[rule vs never]")] = (
+    'difference in mean outcome between a plan that follows the covariates and "never treat"'
+)
+
 #: The one-node in-sample ``LTMLE`` primaries of ``clustered-few-cluster-tmle`` and
 #: ``few-cluster-floor-tmle`` assign one treatment, so their plans read as one decision, not
 #: as "both times" and "neither time" of the two-node panels (X54 implementation review m3).
