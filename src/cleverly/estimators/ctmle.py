@@ -3070,7 +3070,7 @@ default="greedy"
         # discrimination, which it computes from the array below.
         nuisance = replace(
             base,
-            propensity=_propensity(chosen),
+            propensity=_owned(_propensity(chosen)),
             targeting_outcome=_targeted(chosen),
             treatment_covariates=chosen.covariates,
         )
@@ -5436,10 +5436,11 @@ class _Selector:
                         "must have the same length in every fold"
                     ) from None
                 loss[index] += fold_selector.loss(_targeted(candidate), test)
-                if self.est.penalty:
-                    pooled[index].add(
-                        fold_selector.influence(_targeted(candidate), _submodel(candidate), test)
-                    )
+                # Without the penalty the curve is not read, but forming it refuses a target
+                # that a fold's candidate leaves undefined, such as a ratio of negative means.
+                pooled[index].add(
+                    fold_selector.influence(_targeted(candidate), _submodel(candidate), test)
+                )
             # The next fold's fits start with this fold's selector and candidates released.
             del fold_selector, fold_path, candidate
         if not self.est.penalty:
@@ -5529,12 +5530,12 @@ class _Selector:
                         "sequence must have the same length in every fold"
                     ) from None
                 loss += fold_selector.loss(_targeted(fold_candidate), test)
-                if self.est.penalty:
-                    pooled.add(
-                        fold_selector.influence(
-                            _targeted(fold_candidate), _submodel(fold_candidate), test
-                        )
+                # As in cross_validate, the call also refuses an undefined target.
+                pooled.add(
+                    fold_selector.influence(
+                        _targeted(fold_candidate), _submodel(fold_candidate), test
                     )
+                )
             risks.append(loss + pooled.value() if self.est.penalty else loss)
             if counter.offer(risks[-1]):
                 stopped_at = index
@@ -5642,6 +5643,16 @@ def _propensity(candidate: _Candidate) -> Propensity:
     """The propensity of a candidate that holds it."""
     assert candidate.propensity is not None, "the candidate dropped its arrays"
     return candidate.propensity
+
+
+def _owned(propensity: Propensity) -> Propensity:
+    """``propensity`` in an array of its own, so that a fit keeps no other penalty's alive.
+
+    A penalty path predicts every penalty into one array, and each candidate views its slice.
+    """
+    if propensity.values.base is None:
+        return propensity
+    return replace(propensity, values=propensity.values.copy())
 
 
 def _targeted(candidate: _Candidate) -> InitialFit:

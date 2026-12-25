@@ -233,3 +233,44 @@ def test_a_longer_penalty_path_adds_its_propensities_alone() -> None:
     penalty stay. A try's own submodel and targeted fit would add more than 6."""
     added = (_peak(40, "lasso") - _peak(20, "lasso")) / 20.0
     assert added < 3.0
+
+
+def test_a_lasso_result_keeps_one_propensity_not_the_whole_path() -> None:
+    """The path predicts every penalty into one array, and a view of it would keep it alive."""
+    values = pins.fit("lasso").nuisance.propensity.values
+    owner = values
+    while isinstance(owner.base, np.ndarray):
+        owner = owner.base
+    assert owner.size == values.size
+
+
+@pytest.mark.parametrize("target", ["rr", "or"])
+@pytest.mark.parametrize("patience", [None, 2])
+def test_a_ratio_of_means_out_of_range_in_a_fold_is_refused_without_the_penalty(
+    target: str, patience: int | None
+) -> None:
+    """``penalty=False`` does not read the fold's influence curve, but it still refuses a fold
+    whose linear fluctuation leaves a mean below zero."""
+    rng = np.random.default_rng(8)
+    u, v = rng.normal(size=(300, 2)).T
+    a = rng.binomial(1, expit(0.8 * u))
+    y = rng.binomial(1, expit(-3.5 + 0.8 * u + a))
+    frame = pd.DataFrame({"u": u, "v": v, "A": a, "Y": y})
+    estimator = CTMLE(
+        strategy="greedy",
+        penalty=False,
+        fluctuation="linear",
+        selection_estimand=target,
+        estimands=("ate", target),
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=GLM(family="binomial"),
+        cross_fit=False,
+        selection_folds=4,
+        random_state=0,
+        simultaneous=False,
+        patience=patience,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(ValueError, match="counterfactual means strictly"):
+            estimator.fit(frame, outcome="Y", treatment="A")

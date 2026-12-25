@@ -7,8 +7,6 @@ search decides or reports may move, so every comparison here is for equality.
 
 from __future__ import annotations
 
-import inspect
-import textwrap
 import tracemalloc
 import warnings
 from collections.abc import Callable, Iterator
@@ -24,6 +22,7 @@ from sklearn.linear_model import LogisticRegression
 from cleverly.longitudinal import LongitudinalData, SurvivalCTMLE
 from cleverly.longitudinal import collaborative as module
 from cleverly.longitudinal import hazard as hazard_module
+from tests.unit._source_mutation import mutate
 from tests.unit.test_survival_ctmle import Pick, _heavy_censoring, _plan, _selector
 from tests.unit.test_survival_ctmle_retention import _arrays
 
@@ -89,10 +88,16 @@ def _two_pass_deviance(blocks: Blocks, coef: Any, target: Any, weights: Any) -> 
 
 
 def _fits(blocks: Blocks, active: Any, target: Any, weights: Any) -> module._Logistic:
-    """The shipped fit, after a check that it equals the two-pass one."""
-    with np.errstate(over="ignore", invalid="ignore"):
-        fit = module._newton_passes(blocks, active, target, weights)
+    """The shipped fit, after a check that it equals the two-pass one.
+
+    Where the two-pass fit gives no warning, the shipped one gives none.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
         reference = _two_pass_newton(blocks, active, target, weights)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore" if caught else "error")
+        fit = module._newton_passes(blocks, active, target, weights)
     np.testing.assert_array_equal(fit.coef, reference.coef)
     assert fit.converged == reference.converged
     return fit
@@ -141,6 +146,8 @@ def test_a_halved_step_and_a_deviance_that_is_never_finite_keep_their_bits(
     monkeypatch.setattr(np.linalg, "solve", long_first)
     fit = _fits(_cut(x, 40), active, target, weights)
     assert sum(first) == 2 and np.all(np.isfinite(fit.coef)) and np.any(fit.coef != 0.0)
+    with np.errstate(over="raise", invalid="raise"):
+        module._newton_passes(_cut(x, 40), active, target, weights)
     monkeypatch.undo()
     # An infinite weight leaves no finite deviance: the fit stays at zero, unconverged.
     weights[3] = np.inf
@@ -312,6 +319,11 @@ _DESIGNS: dict[str, tuple[dict[str, Any], int, dict[str, Any]]] = {
     "past_eight_nodes": ({"n": 400, "n_times": 17, "seed": 8}, 9, {}),
     "sixteen_nodes": ({"n": 400, "n_times": 16, "seed": 9}, 16, {}),
     "weights": ({"n": 300, "n_times": 4, "seed": 22, "strong": 6.0, "weights": True}, 3, {}),
+    "held_cells_and_weights": (
+        {"n": 400, "n_times": 4, "seed": 12, "kind": "cells", "weights": True},
+        4,
+        {},
+    ),
     "outer_split": ({"n": 400, "n_times": 4, "seed": 11}, 3, {"n_folds": 2}),
     "held_cells": ({"n": 400, "n_times": 4, "seed": 12, "kind": "cells"}, 4, {}),
     "one_iteration": ({"n": 250, "n_times": 4, "seed": 13, "strong": 4.0}, 3, {"max_iter": 1}),
@@ -379,16 +391,25 @@ def test_the_trials_of_a_crafted_selection_fold_equal_their_positions(
         assert {position.record.n_iter for position in path} == {0}
 
 
+def test_a_held_cell_with_a_row_of_no_weight_gives_no_warning() -> None:
+    """There the unclipped loss term is zero times infinity, and the clipped form is the one the
+    position reads."""
+    data = _panel(400, 4, 12, kind="cells", weights=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        warnings.simplefilter("error", RuntimeWarning)
+        result = SurvivalCTMLE(
+            {"a1": 1, "a0": 0},
+            reference="a0",
+            outcome_learner=LogisticRegression(),
+            horizons=[4],
+            selection_folds=2,
+            random_state=0,
+        ).fit(data)
+    assert any(sum(record.clipped) > 0 for record in result.selection.values())
+
+
 # ----------------------------------------------------------------- what the comparison catches
-
-
-def _mutant(owner: Any, name: str, old: str, new: str) -> Any:
-    """``owner.name`` with one edit to its source, compiled in the module's namespace."""
-    source = textwrap.dedent(inspect.getsource(getattr(owner, name)))
-    assert source.count(old) == 1, old
-    namespace = dict(vars(module))
-    exec(compile(source.replace(old, new), module.__file__, "exec"), namespace)
-    return namespace[name]
 
 
 _MUTATIONS: dict[str, tuple[Any, str, str, str, str]] = {
@@ -402,7 +423,7 @@ _MUTATIONS: dict[str, tuple[Any, str, str, str, str]] = {
     ),
     "other_arm_loss_left_out": (
         module._Trials,
-        "begin",
+        "_other_cells",
         "cells[self.on] = 0.0",
         "cells[:] = 0.0",
         "affine_copy",
@@ -443,7 +464,7 @@ def test_a_trial_that_computes_less_or_in_another_order_differs(
     mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner, name, old, new, design = _MUTATIONS[mutation]
-    monkeypatch.setattr(owner, name, _mutant(owner, name, old, new))
+    mutate(monkeypatch, module, owner, name, [(old, new)])
     panel, horizon, settings = _DESIGNS[design]
     witness = _Witness(monkeypatch)
     _search(_panel(**panel), horizon, **settings)

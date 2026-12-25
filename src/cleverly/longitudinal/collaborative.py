@@ -53,7 +53,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple
 
 import numpy as np
 from scipy.special import expit, xlogy
@@ -747,12 +747,13 @@ def _newton_passes(
     ``blocks()`` yields ``(rows, x)``, ``x`` the active columns of the design on ``rows``.  A
     design passed as one block gives the sums of a dense fit bit for bit.  Each trial reads the
     design once (:func:`_sweep`), and the accepted one's score and information give the next
-    step, so an iteration without a halving is one pass over the blocks.
+    step, so an iteration without a halving is one pass over the blocks.  The last step makes
+    neither, since no step follows it.
     """
     coef = np.zeros(int(np.count_nonzero(active)))
     converged = False
     current = _sweep(blocks, coef, target, weights)
-    for _ in range(_GLM_MAX_ITER):
+    for iteration in range(1, _GLM_MAX_ITER + 1):
         try:
             move = np.linalg.solve(current.information, current.score)
         except np.linalg.LinAlgError:
@@ -760,19 +761,26 @@ def _newton_passes(
         if not np.all(np.isfinite(move)):
             break
         # Halve a step whose deviance is not finite; a finite full step is taken as Newton
-        # takes it, so a well-posed fit follows the GLM iteration exactly.  Nothing reads the
-        # score and information of a rejected trial.
+        # takes it, so a well-posed fit follows the GLM iteration exactly.
         for _ in range(_GLM_HALVINGS):
-            trial = _sweep(blocks, coef + move, target, weights)
+            ahead = coef + move
+            converged = bool(np.max(np.abs(move)) <= _GLM_TOL * (1.0 + np.max(np.abs(ahead))))
+            trial = _sweep(
+                blocks,
+                ahead,
+                target,
+                weights,
+                sums="none" if converged or iteration == _GLM_MAX_ITER else "finite",
+            )
             if np.isfinite(trial.deviance):
                 break
             move = move / 2.0
         else:
+            converged = False
             break
-        coef = coef + move
+        coef = ahead
         current = trial
-        if np.max(np.abs(move)) <= _GLM_TOL * (1.0 + np.max(np.abs(coef))):
-            converged = True
+        if converged:
             break
     if not np.isfinite(current.deviance) or current.separated:
         converged = False
@@ -794,19 +802,27 @@ def _sweep(
     coef: FloatArray,
     target: FloatArray,
     weights: FloatArray,
+    sums: Literal["all", "finite", "none"] = "all",
 ) -> _Sweep:
-    """The deviance, score, information and separation check at ``coef``, summed over blocks."""
+    """The deviance, score, information and separation check at ``coef``, summed over blocks.
+
+    ``sums`` says which blocks enter the score and the information: ``"all"``, those read while
+    the deviance is ``"finite"``, or ``"none"``.  A step with a deviance that is not finite is
+    rejected, and nothing reads its sums.  So no step warns about a sum that no step uses.
+    """
     total = 0.0
     score = np.zeros(coef.size)
     information = np.zeros((coef.size, coef.size))
     separated = False
     for at, x in blocks():
         w, y = weights[at], target[at]
-        eta = x @ coef
-        total += _deviance_sum(eta, y, w)
-        mu = expit(eta)
-        score += x.T @ (w * (y - mu))
-        information += (x * (w * mu * (1.0 - mu))[:, None]).T @ x
+        with np.errstate(all="ignore"):
+            eta = x @ coef
+            total += _deviance_sum(eta, y, w)
+        if sums == "all" or (sums == "finite" and np.isfinite(total)):
+            mu = expit(eta)
+            score += x.T @ (w * (y - mu))
+            information += (x * (w * mu * (1.0 - mu))[:, None]).T @ x
         separated = separated or bool(np.any(np.abs(eta[w > 0]) > _SEPARATION_ETA))
     return _Sweep(_finite_deviance(total), score, information, separated)
 
@@ -1284,7 +1300,9 @@ class _PathCounts:
     Parameters
     ----------
     solves : int
-        The trials the path scored, one targeting solve each, and the ``rebuilt`` positions.
+        The start, the trials the path scored, one targeting solve each, and the ``rebuilt``
+        positions.  The second solve of a pass's best trial, by :meth:`_HazardSelector.position`,
+        is not counted here but in ``full``.
     candidates : int
         The distinct candidate pairs of mechanisms it targeted.
     rebuilt : int
@@ -1478,15 +1496,31 @@ class _Trials:
             np.ascontiguousarray(start.logits[:, :horizon, [self.level]]),
             None if start.full is None else start.full[:horizon, [self.level]],
         )
-        # The loss terms of the other arm's rows, in both forms of :func:`selection_loss`.
+        self.whole_start = start
+        # The loss terms of the other arm's rows, per form of :func:`selection_loss`, made when
+        # a trial first needs that form: the unclipped terms are not all finite where the clip
+        # acts, so it is formed only where :func:`selection_loss` forms it.
+        self.cells: dict[bool, FloatArray] = {}
+        outside = _outside_clip(self._observed(), _loss_mask(self.whole, horizon), _LOSS_EPS)
+        self.others = int(np.count_nonzero(outside[~self.on]))
+
+    def _observed(self) -> FloatArray:
+        """``(n, T)`` the start's hazards at each row's own level."""
         whole = self.whole
-        hazards = start.hazards[whole.rows, :, whole.observed][:, :, 0]
-        counted = _loss_mask(whole, horizon)
-        self.plain = walk_cells(start, whole, last_node=horizon)
-        self.clipped = _clipped_cells(hazards, whole, counted, _LOSS_EPS)
-        for cells in (self.plain, self.clipped):
+        return self.whole_start.hazards[whole.rows, :, whole.observed][:, :, 0]
+
+    def _other_cells(self, clipped: bool) -> FloatArray:
+        """``(n, T)`` the pass's loss terms of the other arm's rows, zero on the arm's rows."""
+        cells = self.cells.get(clipped)
+        if cells is None:
+            if clipped:
+                counted = _loss_mask(self.whole, self.horizon)
+                cells = _clipped_cells(self._observed(), self.whole, counted, _LOSS_EPS)
+            else:
+                cells = walk_cells(self.whole_start, self.whole, last_node=self.horizon)
             cells[self.on] = 0.0
-        self.others = int(np.count_nonzero(_outside_clip(hazards, counted, _LOSS_EPS)[~self.on]))
+            self.cells[clipped] = cells
+        return cells
 
     def _factor(self, mechanism: str, terms: tuple[str, ...]) -> FloatArray:
         """``(n,)`` :math:`\\hat g_1(a)` or ``(n, t)`` :math:`\\hat c_k(a)` at a term set."""
@@ -1558,10 +1592,11 @@ class _Trials:
         hazards = state.hazards[:, :, 0, 0]
         counted = scored.at_risk
         clipped = self.others + int(np.count_nonzero(_outside_clip(hazards, counted, _LOSS_EPS)))
+        cells = self._other_cells(clipped > 0)
         if clipped == 0:
-            cells, own = self.plain, walk_cells(state, scored)
+            own = walk_cells(state, scored)
         else:
-            cells, own = self.clipped, _clipped_cells(hazards, scored, counted, _LOSS_EPS)
+            own = _clipped_cells(hazards, scored, counted, _LOSS_EPS)
         # The own arm's other cells stay zero: no person-node there is counted.
         cells[self.rows, : self.horizon] = own
         return -float(np.sum(cells)), clipped
