@@ -2602,7 +2602,7 @@ and dose frames it repeats the check after a save and load and after a round tri
 
 A band reads `supported` only when the fit's support row lists the band kind and a registered band
 cell measured the band for that row. `BAND_CELLS` in
-[`_support_rows.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/_support_rows.py)
+[`_support_families`](https://github.com/esbraun/cleverly-tmle/tree/main/src/cleverly/_support_families)
 names each row's cells, and `tests/unit/test_band_cell_mapping.py` ties every entry to a positive
 `*__simultaneous_band` row of a study the row cites. `T_BAND_CELLS` does the same for the $t$
 reference. The band must also use a multiplier kind, band scale and reference that the row's
@@ -2840,7 +2840,7 @@ eleven plain fit shapes, beside the default band of the same fits, at 5,600 repl
 cell. Every $t$ band kept its 99% joint-coverage interval inside $[0.92, 0.98]$ and every
 pointwise control fell below 0.95, so the study licenses
 `("mammen", "logit", "t")` on the rows below. `T_BAND_CELLS` in
-[`_support_rows.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/_support_rows.py)
+[`_support_families`](https://github.com/esbraun/cleverly-tmle/tree/main/src/cleverly/_support_families)
 maps each row to its cells, and `tests/unit/test_band_cell_mapping.py` ties every entry to a
 passing `*__t_band` cell whose controls passed. A licence covers the whole key of its row, at
 10,000 or more draws. On every other row the $t$ band reads `experimental`.
