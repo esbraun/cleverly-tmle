@@ -1,5 +1,11 @@
 # The width of in-sample outcome regressions
 
+**Recorded before** X313, the new arm interval of a clustered estimate. A paired probe of 200 draws
+moves the mean standard error of a clustered cell by factors of 0.953 to 1, and the forecast turns no
+interval verdict red, so the result stands. The
+[recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures how many columns the outcome regression of an in-sample point TMLE
 (`cross_fit=False`) may hold before its 95% interval is too narrow. It checks the
 limits of the support label: one column per 50 effective rows or clusters, and .20 columns per
