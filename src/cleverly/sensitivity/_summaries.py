@@ -40,7 +40,7 @@ from .._summary import (
 )
 from .._summary._cells import number_cell
 from .._summary._estimates import additional_support_reason, plain_support_reason, without_roadmap
-from .._support import CLUSTER_POPULATION, outcome_conditions
+from .._support import CLUSTER_POPULATION, RULE_CONDITIONS, outcome_conditions
 from ..inference._summaries import _df_text
 from ..inference.influence import spread_name
 
@@ -531,6 +531,7 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
     )
     if learned is not None:
         notes.append(learned)
+    notes += [note(RULE_CONDITIONS[text], text) for text in bounds.rule_conditions]
     if bounds.assumption is not None:
         notes.append(note("consistent_mechanism", TEXTS["consistent_mechanism"]))
 
@@ -663,6 +664,7 @@ def robustness_summary(value: RobustnessValue, detail: Detail) -> Summary:
     )
     if learned is not None:
         notes.append(learned)
+    notes += [note(RULE_CONDITIONS[text], text) for text in value.get("rule_conditions", ())]
     sections: list[SummarySection] = []
     if detail == "full":
         settings = [
