@@ -680,28 +680,31 @@ treatment levels.
 | the censoring predictions of a trial | one per trial that adds a censoring term | $c\,n^a t^b(1 + \beta k)$ |
 | the targeting solve and score of a whole fit | the start, and one per pass | $c\,(nT)^a$ |
 | the build of a whole fit's candidate | the same | $c\,(nTL)^a(1 + \beta k_2)$ |
-| a Newton fit | one per distinct term set and split | $c\,\text{rows}^a k^b$ |
+| a Newton fit, with one law for treatment models and one for stacked censoring models | one per distinct term set and split | $c\,\text{rows}^a k^b$ |
 
 The point price takes the paths with no pass repeated and the middle of the orders of moves. For the
 Newton fits it takes the geometric middle of full sharing (the paths of a branch share every model they
 can) and least sharing (they share only the single terms), since how far the paths share is known only
 as they run. The range runs from the fewest calls at each term's low calibration spread to every pass
-run twice, with the most Newton fits, at its high one.
+run twice, with the most Newton fits, at its high one. Three kinds of work are not priced: a trial
+that needs the maximum-likelihood fluctuation and so a whole fit, the censoring predictions formed
+again after a pass accepts a censoring term, and the cross-validation score of each accepted
+position. The calibration met no trial of the first kind, and the other two are small.
 
 The calibration covers $n$ from 2,000 to 32,000 by $w$ from 7 to 50 at 20 nodes, $w = 100$ at
 $n = 2{,}000$, and 10 and 40 nodes, on one BLAS thread. A held-out cell ($n = 8{,}000$,
 $w = 50$) ran 0.80 to 1.16 times its price, term by term, and a check at $n = 100{,}000$,
-$w = 100$ ran 0.86 to 1.51 times. A price past $nT = 640{,}000$, past $w = 100$, or past
+$w = 100$ ran 0.86 to 1.31 times. A price past $nT = 640{,}000$, past $w = 100$, or past
 $w = 50$ above $nT = 40{,}000$ is marked extrapolated. Two caveats: Newton fits on more BLAS
 threads run faster than priced, and the cost per cell of a build and of the censoring predictions
 rose sharply from $n = 8{,}000$ to 32,000, a cache effect their exponents carry on, so those parts
 are likely priced high far past $n = 100{,}000$.
 
 On the audit's discrete-survival law with 20 nodes and the study's 10 outer folds, at
-$n = 100{,}000$ and $w = 100$ with every node a horizon, the price is about 1,600 core-hours
-(570 to 14,000), about 3 days per horizon. The last horizon alone is about 240 core-hours (120 to
-740): more per horizon, because the horizons share the model fits. At $n = 10{,}000$ the 20
-horizons are about 160 core-hours (60 to 1,300).
+$n = 100{,}000$ and $w = 100$ with every node a horizon, the price is about 2,000 core-hours
+(650 to 14,000), about 4 days per horizon. The last horizon alone is about 340 core-hours (190 to
+750): more per horizon, because the horizons share the model fits. At $n = 10{,}000$ the 20
+horizons are about 180 core-hours (70 to 1,200).
 
 Because the search runs in turn, its price is wall time whatever `n_jobs` is. When the price
 and the learners' priced fits pass an hour at best, the fit raises a `CostWarning` before the

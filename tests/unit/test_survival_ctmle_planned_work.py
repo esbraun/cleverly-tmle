@@ -354,6 +354,69 @@ def test_the_price_counts_the_trials_and_positions_of_the_paths(
         assert seconds == (3.0 * (fewest + most), 6.0 * fewest, 12.0 * most), priced
 
 
+def test_the_price_reads_the_columns_and_the_spread_of_each_term(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A term that costs its own columns or rows sums them, and each has its own spread."""
+    w, nodes = 3, 4
+    names = ("trial_seconds", "retention_seconds", "solve_seconds", "build_seconds")
+    spread = {term: (1 / k, float(k)) for k, term in enumerate(_selection_cost.SPREAD, start=2)}
+    monkeypatch.setattr(_selection_cost, "SPREAD", spread)
+    split = SplitShape(10, 1_000, nodes)
+
+    def price(priced: str, cost: Any) -> tuple[float, ...]:
+        with monkeypatch.context() as patch:
+            for name in names:
+                patch.setattr(_selection_cost, name, lambda *_: 0.0)
+            patch.setattr(_selection_cost, "newton_seconds", lambda *_, stacked: 0.0)
+            patch.setattr(_selection_cost, priced, cost)
+            return _selection_cost.selection_core_seconds(
+                n=100,
+                n_times=4,
+                levels=2,
+                w=w,
+                horizons=(4,),
+                paths=1,
+                branch_paths=1,
+                splits=[split],
+            )[0]
+
+    def expected(term: str, fewest: float, most: float) -> Any:
+        low, high = spread[term]
+        return pytest.approx(((fewest + most) / 2, low * fewest, 2 * high * most))
+
+    fewest, most = (nodes * moves + terms for moves, terms in censoring_moves(w))
+    columns = price("retention_seconds", lambda n, horizon, columns: columns)
+    assert columns == expected("retention", fewest, most)
+    kept = price("build_seconds", lambda cells, terms: terms)
+    assert kept == expected("build", *winner_terms(w))
+    assert price("trial_seconds", lambda *_: 1.0) == expected("trial", 28, 28)
+    assert price("solve_seconds", lambda *_: 1.0) == expected("solve", 8, 8)
+    # One path per branch fixes the Newton fits: 6 treatment sets and 11 censoring sets.
+    for term, stacked, sets in (("treatment_newton", False, 6), ("censoring_newton", True, 11)):
+        seconds = price("newton_seconds", lambda *_, stacked, on=stacked: float(stacked == on))
+        low, high = spread[term]
+        assert seconds == pytest.approx((sets, low * sets, high * sets)), term
+
+
+#: One timing per term of the calibration (plans ``rows/X140/price/calibration``, n = 8,000,
+#: w = 20): each lies within a factor of 2 of its price, so a price moved fourfold does not.
+TIMED = (
+    ("trial", _selection_cost.trial_seconds(8_000, 20), 0.0525),
+    ("retention", _selection_cost.retention_seconds(8_000, 20, 30), 0.0067),
+    ("solve", _selection_cost.solve_seconds(8_000, 20), 0.118),
+    ("build", _selection_cost.build_seconds(320_000, 10), 0.0672),
+    ("treatment_newton", _selection_cost.newton_seconds(8_000, 12, stacked=False), 0.00544),
+    ("censoring_newton", _selection_cost.newton_seconds(89_617, 30, stacked=True), 0.233),
+)
+
+
+@pytest.mark.parametrize("term, priced, measured", TIMED, ids=[row[0] for row in TIMED])
+def test_each_term_prices_a_calibration_timing(term: str, priced: float, measured: float) -> None:
+    assert term in _selection_cost.SPREAD
+    assert priced / 2 <= measured <= 2 * priced
+
+
 def test_a_trial_is_priced_by_its_horizon() -> None:
     def point(horizons: tuple[int, ...]) -> float:
         return _selection_cost.selection_core_seconds(
@@ -372,7 +435,7 @@ def test_a_trial_is_priced_by_its_horizon() -> None:
 
 def test_newton_sets_match_the_counted_sets(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pricing each Newton fit at one second gives the distinct sets the count states."""
-    monkeypatch.setattr(_selection_cost, "newton_seconds", lambda rows, columns: 1.0)
+    monkeypatch.setattr(_selection_cost, "newton_seconds", lambda rows, columns, *, stacked: 1.0)
     for w in (1, 3, 7):
         v = w + 1
         split = [SplitShape(100, 300, 3)]
@@ -434,18 +497,18 @@ def test_r0_price_states_its_extrapolation() -> None:
 
 @pytest.fixture
 def realized(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """The ``(rows, columns)`` of every Newton fit the fit makes, its candidate builds, and the
+    """The ``(rows, columns, stacked)`` of every Newton fit the fit makes, its candidate builds, and the
     shapes the price read."""
     seen: dict[str, Any] = {"newton": [], "builds": 0, "positions": 0, "price": {}}
     newton, blocked = module._newton, module._newton_blocked
     candidate, price = module._Mechanisms.candidate, module.selection_core_seconds
 
     def fit_dense(design: Any, target: Any, weights: Any) -> Any:
-        seen["newton"].append((design.shape[0], design.shape[1] + 1))
+        seen["newton"].append((design.shape[0], design.shape[1] + 1, False))
         return newton(design, target, weights)
 
     def fit_blocked(design: Any, target: Any, weights: Any) -> Any:
-        seen["newton"].append((design.n_rows, design.n_columns))
+        seen["newton"].append((design.n_rows, design.n_columns, True))
         return blocked(design, target, weights)
 
     def build(self: Any, *args: Any, **kwargs: Any) -> Any:
@@ -498,11 +561,15 @@ def test_price_reads_the_work_the_fit_does(
     estimator = _estimator(regimens, horizons, selection_folds, n_folds)
     estimator._planned_fits(data)
     price = realized["price"]
+    reported = range(1, n_times + 1) if horizons is None else horizons
+    assert list(price["horizons"]) == list(reported)
+    assert price["levels"] == 2
     realized["newton"].clear()
     realized["builds"] = realized["positions"] = 0
     _, _, solves = _realized(estimator, data, regimens)
     spent = sum(
-        _selection_cost.newton_seconds(rows, columns) for rows, columns in realized["newton"]
+        _selection_cost.newton_seconds(rows, columns, stacked=stacked)
+        for rows, columns, stacked in realized["newton"]
     )
     low, high = _newton_range(price)
     assert low * (1 - 1e-9) <= spent <= high * (1 + 1e-9), (low, spent, high)

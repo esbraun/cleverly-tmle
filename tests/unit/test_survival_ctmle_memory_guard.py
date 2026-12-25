@@ -5,8 +5,9 @@ Before X169-F2 the collaborative survival fit ran no memory guard and refused
 hazard fit, the positions the selection keeps, the blocked censoring fits) before any learner.
 These tests hold:
 
-- the installed constants against the calibration records: every margined prediction covers
-  its traced peak and reads at most :data:`SELECTION_FACTOR` times it;
+- the installed constants against the calibration records, and against the later peaks of the
+  same fits: every margined prediction covers its peak and reads
+  at most :data:`SELECTION_FACTOR` times it;
 - a nonzero witness for every term of the prediction;
 - refusal at half the prediction and admission at twice it at the R0 size (100,000 units,
   20 nodes, 100 covariates), through the preview, with no learner fitted;

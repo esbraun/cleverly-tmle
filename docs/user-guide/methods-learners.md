@@ -290,7 +290,7 @@ Through `CausalStudy` the starting outcome model is cross-fitted with 10 folds, 
 default; `SurvivalCTMLE` called directly fits it on all rows (`n_folds=1`), as the source does.
 [Let the data choose the treatment and censoring models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)
 says when it helps, what the study found and what the search costs: it runs on one core, and its
-work grows with the square of the covariate count and linearly in the time points, to days per
+work grows faster than the square of the covariate count and linearly in the time points, to days per
 time point at 100,000 rows and 100 covariates. `planned_fits` counts and prices that work before
 the fit, and a fit whose search would take more than an hour warns before it starts.
 

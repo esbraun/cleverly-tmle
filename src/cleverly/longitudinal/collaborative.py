@@ -1363,8 +1363,9 @@ def greedy_rule(
     whatever its risk.  Ties go to the first move in try order, where point ``CTMLE``'s
     ``_forward_path`` reads its own tie rule.  A non-finite risk counts as ``inf``: it never
     beats a finite one, and it is forced in only when every remaining move is non-finite.
-    :meth:`_HazardSelector.path` runs this function with a ``score`` that builds and targets
-    each candidate, so the test of the rule is a test of the fit's path.
+    :meth:`_HazardSelector.path` runs this function with a ``score`` that solves each
+    candidate as a trial, and builds the whole fit of the best one, so the test of the rule is
+    a test of the fit's path.
 
     Parameters
     ----------
@@ -1997,9 +1998,9 @@ class SurvivalSelection:
     diagnostic_horizon : int
         The horizon whose selections ``result.mechanism`` reports.
     target_solves : tuple of int
-        The hazard targeting solves of the search: the full-data path first, then each
-        selection fold's path.  One per scored candidate position, so it counts the work the
-        greedy search did, restarts included.
+        The candidates the search scored, one hazard targeting solve each: the full-data path
+        first, then each selection fold's path.  Restarts are included; the second solve of
+        each pass's best candidate, which builds its whole fit, is not.
     candidate_pairs : tuple of int
         The distinct candidate pairs of mechanisms each of those paths targeted.  Regimens on
         one arm share its search and report the same counts.
@@ -2237,12 +2238,12 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     pools hold :math:`M = 2w + 1` terms, and each path targets :math:`1 + M(M + 1)/2` distinct
     candidate pairs with between that many and :math:`1 + M(M + 1)` targeting solves.  A fit
     runs one path per arm, horizon and selection fold plus one, one after another, so the
-    work grows with the square of :math:`w` and linearly in the horizons and
+    pairs grow with the square of :math:`w` and linearly in the horizons and
     ``selection_folds``; the mechanism Newton fits also grow with ``n_folds``.  At 100,000
     rows, 100 covariates and 20 horizons that is 4,872,480 pairs.
     ``CausalStudy(...).planned_fits(...)`` with ``CollaborativeTMLEMethod()`` counts the
     pairs, solves and Newton fits before any model is fitted, and prices them as serial
-    work: about 1,600 core-hours (570 to 14,000) at 100,000 rows, 100 covariates and 20
+    work: about 2,000 core-hours (650 to 14,000) at 100,000 rows, 100 covariates and 20
     horizons.  A fit whose price passes an hour raises a
     :class:`~cleverly.exceptions.CostWarning` before the search, whatever its learners, naming
     fewer ``horizons``, :class:`~cleverly.longitudinal.LTMLE` on the same design and
@@ -2982,9 +2983,8 @@ def price_selection(
         f"({arms} arm{'s' if arms != 1 else ''} x {n_horizons} "
         f"horizon{'s' if n_horizons != 1 else ''} x {selection.n_folds + 1}, the "
         "selection folds plus the full data). Each pair solves a targeting over every unit "
-        "and the nodes up to its horizon. The work grows with the square of w, about linearly "
-        "in the horizons and the selection folds, and faster than linearly in the "
-        "units."
+        "and the nodes up to its horizon. The work grows faster than the square of w, and about "
+        "linearly in the horizons, the selection folds and the units."
     )
     options = (
         "Cheaper options: name only the horizons= you need, since each adds about one "
