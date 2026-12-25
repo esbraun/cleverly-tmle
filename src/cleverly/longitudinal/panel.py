@@ -23,7 +23,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
-from functools import cached_property
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
@@ -265,6 +264,8 @@ class _Panel:
     present: np.ndarray
     first_row: np.ndarray
     last_node: np.ndarray
+    #: The rows sorted by unit, then by node: one sort for every unit-level column.
+    order: np.ndarray
 
     @property
     def n(self) -> int:
@@ -273,11 +274,6 @@ class _Panel:
     @property
     def n_times(self) -> int:
         return len(self.grid)
-
-    @cached_property
-    def order(self) -> np.ndarray:
-        """The rows sorted by unit, then by node: one sort for every unit-level column."""
-        return np.lexsort((self.node, self.unit_code))
 
     def unit(self, code: int) -> Any:
         return _label(self.unit_labels[code])
@@ -387,6 +383,7 @@ def _index(frame: Any, unit: str, time: str, times: Sequence[Any] | None) -> _Pa
         present=present,
         first_row=first_row,
         last_node=last_node,
+        order=np.lexsort((node, unit_code)),
     )
 
 
