@@ -32,6 +32,7 @@ __all__ = [
     "policy_scale_refusal",
     "resolve_cumulative_g_bounds",
     "resolve_g_bounds",
+    "resolve_hazard_floors",
     "resolve_outcome_floor",
 ]
 

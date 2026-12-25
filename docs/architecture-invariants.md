@@ -288,8 +288,9 @@ alone would make `truncation_curve()` refuse.
 A parameter status sits beside the fit status. `PARAMETER_STATUSES` in
 `src/cleverly/_inference_status.py` names the statuses that one parameter takes, and today it
 holds `constant_node_plugin`, `constant_arm_cell_plugin`, `separated_score_plugin` and
-`out_of_range_plugin`. The estimate builders set `separated_score_plugin` when a fluctuation of the fit is
-not `rooted` and no constant arm cell explains it. `constant_arm_cell_plugin` and `out_of_range_plugin`
+`out_of_range_plugin`. The estimate builders set `separated_score_plugin` when the estimate's own
+score column, or one it reads, has no finite solution (`separated_columns` in
+`cleverly.fluctuation._score`). `constant_arm_cell_plugin` and `out_of_range_plugin`
 are set by `bounded_status` in `cleverly.inference.influence` and described after the table.
 `_estimates` stamps `constant_node_plugin` through `_parameter_status`, in the fit
 and in `_refit_bound` alike, on a fit outside the reach of the node-variance supplement. `_parameter_status` reads one fitted quantity, `constant_nodes(fit)`:
@@ -409,8 +410,11 @@ keywords may map into `ModelSpec`, `CrossFitting`, `Targeting`, `Inference`, and
 not bypass them or reassign design roles. A shortcut whose name is a configuration field sets that
 field; in particular `alpha` is the interval significance level and `submodel_alpha` is the
 logistic-submodel bound. At `"auto"` one resolved `OutcomeFloor` travels from the first solve to every
-later call and every reader (the diagnostics, the label, the variance stack). No route keeps a private
-floor, and a refit receives `"auto"`, not the resolved pair.
+later call and every reader (the diagnostics, the label, the variance stack). Two solves keep a
+fixed margin of 0.0005 on purpose, because no outcome bears on them: the pre-node stage of the blip
+projection (`SHRINK` in `cleverly.longitudinal._prefix`), whose scale is padded from its own data, and
+the treatment model of the incremental mediation loop (`mechanism_margin`). A refit receives `"auto"`,
+not the resolved pair.
 
 A supplied `SplitPlan` fixes outer validation assignments by input row position, and a plan read
 off a result binds to that fit's data fingerprint. It does not fix inner learner or

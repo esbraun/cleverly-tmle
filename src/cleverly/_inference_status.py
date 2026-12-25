@@ -2064,7 +2064,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             reason=(
                 "An estimate reports no confidence interval, no p-value and no standard error "
-                "when the score equation of its targeting step has no finite solution, although "
+                "when its own column of the targeting score has no finite solution, although "
                 "no treatment arm it reads holds a single outcome value (that case is "
                 "constant_arm_cell_plugin). The fitted probabilities of some rows then run to 0 "
                 "or 1, so the residuals of those rows are close to zero and the plug-in standard "
@@ -2387,8 +2387,8 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
 #: status, set by the estimate's builder (:func:`~cleverly.inference.influence.bounded_status`).
 CONSTANT_ARM_CELL_STATUS: Final = "constant_arm_cell_plugin"
 
-#: The status of an estimate whose targeting step has no finite solution
-#: (:attr:`~cleverly.fluctuation.Fluctuation.rooted`), when no constant cell explains it.
+#: The status of an estimate whose own score column has no finite solution in the targeting
+#: step (:func:`~cleverly.fluctuation._score.separated_columns`). A constant arm cell comes first.
 SEPARATED_SCORE_STATUS: Final = "separated_score_plugin"
 
 #: The status of an estimate with ``bounds`` whose value lies on or outside them, and of every

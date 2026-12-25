@@ -3542,6 +3542,12 @@ def blip_key(
             ("covariate_features", bool(covariate_features)),
             ("pre_node_censoring", bool(pre_node_censoring)),
             ("markov_order", getattr(data, "markov_order", None) is not None),
+            # Only a declared number is keyed: "auto" is the default the studies cover.
+            *(
+                (("submodel_alpha", _submodel_alpha(estimator.alpha)),)
+                if estimator.alpha != "auto"
+                else ()
+            ),
         ),
     )
     key = _with_dependence(key, data)
@@ -5083,13 +5089,15 @@ def floor_reason(check: Any) -> str | None:
     return few_event_reason([getattr(row, "outcome_floor", None) for row in check.rows])
 
 
-def few_event_reason(floors: Iterable[Any]) -> str | None:
+def few_event_reason(floors: Iterable[Any], *, near: str = "0.0005") -> str | None:
     """The sentence of :func:`floor_reason` for the outcome floors of a fit's solves.
 
     Parameters
     ----------
     floors : iterable of OutcomeFloor or None
         The floor of each solve, ``None`` for a solve without one.
+    near : str, default="0.0005"
+        The largest floor of the fit, as text.  Dose-response curves use a smaller one.
 
     Returns
     -------
@@ -5099,7 +5107,7 @@ def few_event_reason(floors: Iterable[Any]) -> str | None:
     if not any(floor is not None and floor.few_events for floor in floors):
         return None
     return (
-        f"{FLOOR_OPENING}. A group has initial predictions within 0.0005 of an end of the "
+        f"{FLOOR_OPENING}. A group has initial predictions within {near} of an end of the "
         "outcome range, and fewer than 10 effective events or effective residuals. No study "
         "covers the outcome floor there"
     )

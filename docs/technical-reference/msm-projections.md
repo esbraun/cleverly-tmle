@@ -75,8 +75,10 @@ out-of-fold prediction when the fit is cross-fitted, the full-sample fit otherwi
 fold's own held-out prediction under `targeting_scheme="fold"`, started inside the
 [outcome floor](point-treatment-tmle.md#the-outcome-floor)
 as the fluctuation starts it. A group of that floor is an arm, or an arm within each
-level of a design column that takes at most 20 values. When the columns of the model separate the outcomes, the fluctuation
-has no solution and every coefficient withholds its interval under `separated_score_plugin`.
+level of a design column that takes at most 20 values. When the columns of the model separate the outcomes of some
+rows, the fluctuation has no finite solution. A coefficient that the other rows do not fix then withholds its
+interval under `separated_score_plugin`. The other coefficients keep theirs, and the result reads
+experimental.
 
 The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weights
 $1/g$ concentrate on a few rows, so they run low exactly where those rows decide the variance.

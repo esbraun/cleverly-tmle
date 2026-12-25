@@ -15,8 +15,8 @@ interval each estimate carries](#which-interval-each-estimate-carries) lists the
 The summary adds a `df` column, the degrees of freedom of a t distribution, when the interval uses
 one with fewer than 250 of them, which widens it. A treatment group that shows only one outcome
 value, or an estimate at exactly 0 or 100 percent, gets no interval, and neither do the effects that
-use it. The same holds when the correction step has no solution, for example when one group in a
-stratum has no events. [Small-sample scale](../technical-reference/inference.md#small-sample-scale) gives each
+use it. The same holds for an estimate whose correction step has no solution, for example when a
+combination of treatment and stratum that it reads has no events. [Small-sample scale](../technical-reference/inference.md#small-sample-scale) gives each
 formula and every case.
 
 A fit that reports several estimates also prints a band that covers them all at once, wider than

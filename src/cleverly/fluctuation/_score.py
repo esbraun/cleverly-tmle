@@ -271,7 +271,10 @@ def certified_root(
         u, certified = found
         if certified:
             return True
-        length = min(1.0, 20.0 / float(np.max(np.abs(u))))
+        largest = float(np.max(np.abs(u)))
+        if not largest > 0.0:
+            return False  # a zero step that does not certify a root cannot make progress
+        length = min(1.0, 20.0 / largest)
         while length > 1e-10 and not loss(eta + length * u) <= level + 1e-13 * abs(level):
             length /= 2.0
         eta = eta + length * u

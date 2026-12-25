@@ -228,6 +228,19 @@ def _full_terms(selector: module._HazardSelector) -> tuple[tuple[str, ...], tupl
     return covariates, (module.TREATMENT_TERM, *covariates)
 
 
+def _start(selector: module._HazardSelector, plan: Any, horizon: int) -> HazardState:
+    """The clipped initial hazards of a full-data path."""
+    return selector.begin(plan, horizon, "full", None)[1]
+
+
+def _inputs(
+    selector: module._HazardSelector, plan: Any, candidate: module.Candidate, horizon: int
+) -> Any:
+    """The full-data targeting inputs of one candidate."""
+    begun, _ = selector.begin(plan, horizon, "full", None)
+    return dataclasses.replace(begun, inverse=candidate.inverse)
+
+
 def _reference(
     data: LongitudinalData,
     selector: module._HazardSelector,
@@ -276,7 +289,7 @@ def test_check_1_the_full_set_candidate_is_hazard_ltmle_at_a_equals_a(
     plan = _plan(selector, label)
     terms = _full_terms(selector)
     position = selector.position(
-        plan, "full", None, terms, None, selector.start, horizon, data.weights, 0
+        plan, "full", None, terms, None, _start(selector, plan, horizon), horizon, 0
     )
     fit = module._regimen_fit(data, plan, position, horizon)
     reference = _reference(data, selector, position.candidate, label, horizon)
@@ -316,7 +329,7 @@ def test_check_1_the_full_set_candidate_is_hazard_ltmle_at_a_equals_a(
         ),
     )
     wrong = mutated.position(
-        plan, "full", None, terms, None, mutated.start, horizon, data.weights, 0
+        plan, "full", None, terms, None, _start(mutated, plan, horizon), horizon, 0
     )
     assert module._regimen_fit(data, plan, wrong, horizon).psi_scaled != reference.psi_scaled
 
@@ -367,7 +380,7 @@ def test_check_2_the_selection_drops_the_instrument_and_keeps_a_confounder(
     selector = _selector(instrument, Pick((4,), 5))
     plan = _plan(selector, "a1")
     full = selector.position(
-        plan, "full", None, _full_terms(selector), None, selector.start, 1, instrument.weights, 0
+        plan, "full", None, _full_terms(selector), None, _start(selector, plan, 1), 1, 0
     )
     full_curve = module._regimen_fit(instrument, plan, full, 1).influence_curve_scaled
     chosen = instrument_fit.fits[_fit_key("a1", None, 1, True)].influence_curve_scaled
@@ -398,10 +411,10 @@ def test_check_3_heavy_censoring_selects_its_covariate_into_g2() -> None:
     # The mutation: the selected candidate without W3 in g2 moves the estimate.
     selector = _selector(data, learner)
     plan = _plan(selector, "a1")
-    kept = selector.position(plan, "full", None, (g1, g2), None, selector.start, 2, data.weights, 0)
+    kept = selector.position(plan, "full", None, (g1, g2), None, _start(selector, plan, 2), 2, 0)
     dropped = tuple(term for term in g2 if term != "W3")
     without = selector.position(
-        plan, "full", None, (g1, dropped), None, selector.start, 2, data.weights, 0
+        plan, "full", None, (g1, dropped), None, _start(selector, plan, 2), 2, 0
     )
     psi = module._regimen_fit(data, plan, kept, 2).psi_scaled
     assert psi == pytest.approx(result["risk_regimen[a1 @ t=2]"].psi, abs=1e-12)
@@ -416,8 +429,10 @@ def test_check_4_scoring_the_initial_state_changes_the_selection(
 ) -> None:
     score = module._HazardSelector.score
 
-    def untargeted(self: Any, plan: Any, candidate: Any, state: Any, *args: Any) -> Any:
-        return score(self, plan, candidate, self.start, *args)
+    def untargeted(
+        self: Any, plan: Any, candidate: Any, state: Any, horizon: int, weights: Any, start: Any
+    ) -> Any:
+        return score(self, plan, candidate, start, horizon, weights, start)
 
     monkeypatch.setattr(module._HazardSelector, "score", untargeted)
     mutated = _fit(instrument, Pick((4,), 5))
@@ -508,7 +523,7 @@ def test_check_5_the_penalty_reads_the_bounded_product_and_the_initial_hazards()
     plan = _plan(selector, "a1")
     horizon = data.n_times
     position = selector.position(
-        plan, "full", None, _full_terms(selector), None, selector.start, horizon, data.weights, 0
+        plan, "full", None, _full_terms(selector), None, _start(selector, plan, horizon), horizon, 0
     )
     level = selector.arm(plan)
     candidate = position.candidate
@@ -521,7 +536,8 @@ def test_check_5_the_penalty_reads_the_bounded_product_and_the_initial_hazards()
     assert binding.sum() >= 20, "the witness needs rows where g_bounds binds"
     # The rows bind through the product, not through either factor alone.
     assert np.any(binding & (g1[:, None] >= lo) & (retention >= lo))
-    initial = (selector.start.survival[:, :, level], selector.start.hazards[:, :, level, 0])
+    start = _start(selector, plan, horizon)
+    initial = (start.survival[:, :, level], start.hazards[:, :, level, 0])
 
     def penalty(inverse: np.ndarray, survival: np.ndarray, hazards: np.ndarray) -> float:
         return _vector_penalty(inverse, survival, hazards, data.weights, horizon)
@@ -564,8 +580,8 @@ def test_check_5_a_cell_without_treated_rows_still_contributes() -> None:
 def test_check_6_the_loss_stops_at_the_horizon(instrument: LongitudinalData) -> None:
     selector = _selector(instrument, Pick((4,), 5))
     plan = _plan(selector, "a1")
-    inputs = selector.inputs(plan, selector.mechanisms.candidate("full", None, (), ()))
-    state = selector.start
+    inputs = _inputs(selector, plan, selector.mechanisms.candidate("full", None, (), ()), 2)
+    state = _start(selector, plan, 2)
     rows, levels = inputs.rows, inputs.observed
     lam = state.hazards[rows, :, levels][:, :, 0]
     events = inputs.events[:, :, 0]
@@ -588,13 +604,14 @@ def test_check_6_the_loss_stops_at_the_horizon(instrument: LongitudinalData) -> 
 def test_check_6_the_clip_keeps_a_zero_hazard_finite(instrument: LongitudinalData) -> None:
     selector = _selector(instrument, Pick((4,), 5))
     plan = _plan(selector, "a1")
-    inputs = selector.inputs(plan, selector.mechanisms.candidate("full", None, (), ()))
+    inputs = _inputs(selector, plan, selector.mechanisms.candidate("full", None, (), ()), 1)
+    start = _start(selector, plan, 1)
     events = inputs.events[:, 0, 0] * inputs.at_risk[:, 0]
     row = int(np.flatnonzero(events)[0])
     level = int(inputs.observed[row, 0]) if inputs.observed.ndim > 1 else int(inputs.observed[row])
-    logits = np.array(selector.start.logits, copy=True)
+    logits = np.array(start.logits, copy=True)
     logits[row, 0, level, 0] = -np.inf
-    state = HazardState(logits, selector.start.full, selector.start.node_bounds)
+    state = HazardState(logits, start.full, start.node_bounds)
     loss, clipped = module.selection_loss(state, inputs, 1)
     assert np.isfinite(loss)
     assert clipped == 1
@@ -698,8 +715,8 @@ def _one_step(mutate: bool) -> float:
             )
             shifted.append(np.clip(raw, *BOUNDS))
         candidate = dataclasses.replace(candidate, cumulative=tuple(shifted))
-    inputs = selector.inputs(plan, candidate)
-    levels, curves = influence(selector.start, inputs, (3,))
+    inputs = _inputs(selector, plan, candidate, 3)
+    levels, curves = influence(_start(selector, plan, 3), inputs, (3,))
     # The curve is already (w / E[w]) D, so its plain mean is the weighted mean P_0 D.
     return float(levels[0, 0, 0] + np.mean(curves[0, 0, 0]))
 
@@ -725,8 +742,8 @@ def test_check_8_validation_events_never_reach_a_fold_solve(instrument: Longitud
     train = np.zeros(instrument.n, dtype=bool)
     train[fit_rows] = True
     candidate = selector.mechanisms.candidate("cv1", train, ("W2",), ())
-    weights = instrument.weights * train
-    inputs = selector.inputs(plan, candidate, weights)
+    begun, start = selector.begin(plan, 2, "cv1", train)
+    inputs = dataclasses.replace(begun, inverse=candidate.inverse)
     rng = np.random.default_rng(0)
     order = np.arange(instrument.n)
     order[test] = rng.permutation(np.asarray(test))
@@ -738,11 +755,11 @@ def test_check_8_validation_events_never_reach_a_fold_solve(instrument: Longitud
         }
     )
     targets = ((plan.label, None, 2),)
-    left, _ = solve_per_horizon(selector.start, inputs, 2, targets, max_iter=20, tol=1e-10)
-    right, _ = solve_per_horizon(selector.start, permuted, 2, targets, max_iter=20, tol=1e-10)
+    left, _ = solve_per_horizon(start, inputs, 2, targets, max_iter=20, tol=1e-10)
+    right, _ = solve_per_horizon(start, permuted, 2, targets, max_iter=20, tol=1e-10)
     np.testing.assert_array_equal(left.logits, right.logits)
     held_out = instrument.weights * ~train
-    loss = module.selection_loss(left, selector.inputs(plan, candidate, held_out), 2)[0]
+    loss = module.selection_loss(left, dataclasses.replace(inputs, weights=held_out), 2)[0]
     moved = module.selection_loss(
         left, type(inputs)(**{**permuted.__dict__, "weights": held_out}), 2
     )[0]

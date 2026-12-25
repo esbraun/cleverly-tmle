@@ -12,9 +12,12 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from .._typing import FloatArray
+from ..utils.bounds import OutcomeFloor
 from ..utils.frames import frame_from_dict
+from ..validation.score import floor_columns
 
 if TYPE_CHECKING:
+    from ._mediation_targeting import MediationFloors
     from .mediation import MediationResult
 
 __all__ = [
@@ -116,6 +119,9 @@ class MediationScoreReport:
         Each one's largest relative score.
     tolerance : float
         The bar.
+    floors : tuple of OutcomeFloor or None
+        Each tilt's outcome floor, and ``None`` for a final score and for the treatment
+        model's tilt, which has none.
     backend : str or None
         The dataframe library :meth:`to_frame` returns by default.
     """
@@ -123,6 +129,7 @@ class MediationScoreReport:
     names: tuple[str, ...]
     scores: FloatArray = field(compare=False)
     tolerance: float
+    floors: tuple[OutcomeFloor | None, ...]
     backend: str | None = None
 
     @property
@@ -141,7 +148,9 @@ class MediationScoreReport:
         Returns
         -------
         DataFrame
-            Columns ``name``, ``relative_score``, ``tolerance`` and ``passed``.
+            Columns ``name``, ``relative_score``, ``tolerance``, ``passed``, and the four
+            outcome-floor columns of a score report (``outcome_lower``, ``outcome_upper``,
+            ``effective_events`` and ``share_floored``).
         """
         return frame_from_dict(
             {
@@ -149,6 +158,7 @@ class MediationScoreReport:
                 "relative_score": np.asarray(self.scores, dtype=float),
                 "tolerance": np.full(len(self.names), self.tolerance),
                 "passed": np.asarray(self.scores) <= self.tolerance,
+                **floor_columns(self.floors),
             },
             backend=backend or self.backend,
         )
@@ -271,8 +281,19 @@ def mediation_score_report(result: MediationResult, *, tolerance: float) -> Medi
         names=tuple(scores),
         scores=np.array([float(value) for value in scores.values()]),
         tolerance=float(tolerance),
+        floors=tuple(_tilt_floor(result.targeting.floors, name) for name in scores),
         backend=result.backend,
     )
+
+
+def _tilt_floor(floors: MediationFloors, name: str) -> OutcomeFloor | None:
+    """The outcome floor the tilt ``name`` started in."""
+    stage, _, block = name.partition("[")
+    if stage in ("q", "b"):
+        return floors.q if stage == "q" else floors.b
+    if stage == "u":
+        return floors.v[0]
+    return floors.v[int(block.rstrip("]"))] if stage == "v" else None
 
 
 #: Why a mediation fit's nuisance report carries no inverse-weight reading of its own.

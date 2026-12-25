@@ -59,7 +59,7 @@ from .._cost_check import cost_checked, fit_threads, nested
 from .._planned_fits import PlanBuilder, PlannedFits, count_learner, point_shapes
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
-from .._support import Support, combine_support
+from .._support import FLOOR_ALTERNATIVE, Support, combine_support, few_event_reason
 from .._typing import FloatArray
 from .._warnings import FitWarning, records_fit
 from .._warnings import warn as _warn
@@ -252,6 +252,8 @@ def mediation_support(
     tilt_ratio: float | None = None,
     bound: float | None = None,
     n: float | None = None,
+    submodel_alpha: float | str = "auto",
+    few_events: str | None = None,
 ) -> Support:
     """The support of a mediation fit's intervals.
 
@@ -296,6 +298,11 @@ def mediation_support(
         first-order remainder the interval does not include.
     n : float or None, default None
         The sample size ``"auto"`` resolves at. Needed with ``bound``.
+    submodel_alpha : float or "auto", default="auto"
+        The bound of the fit's logistic corrections. The studies cover ``"auto"`` only.
+    few_events : str or None, default=None
+        The sentence of :func:`~cleverly._support.few_event_reason` for the fit's outcome
+        floors, or ``None`` when every floor has enough events.
 
     Returns
     -------
@@ -364,6 +371,13 @@ def mediation_support(
                 "remainder the interval does not include. Keep g_bounds='auto', or a bound at "
                 "least as wide."
             )
+    if submodel_alpha != "auto":
+        reasons.append(
+            f"The registered mediation studies cover submodel_alpha='auto' only, and this fit "
+            f"uses submodel_alpha={submodel_alpha}."
+        )
+    if few_events is not None:
+        reasons.append(f"{few_events}. {FLOOR_ALTERNATIVE}")
     if reasons or entry is None:
         return Support("experimental", " ".join(reasons), evidence)
     return Support(
@@ -1472,6 +1486,8 @@ class MediationTMLE:
             if self.functional == "incremental" and self.interventions
             else None
         )
+        floors = targeting.floors
+        few = few_event_reason((floors.q, floors.b, *floors.v))
         support, effect_support = (
             mediation_support(
                 functional=self.functional,
@@ -1483,6 +1499,8 @@ class MediationTMLE:
                 tilt_ratio=tilt_ratio,
                 bound=self._lower_bound(data.n),
                 n=data.n,
+                submodel_alpha=self.submodel_alpha,
+                few_events=few,
             )
             for scale in ("difference", self.scale)
         )

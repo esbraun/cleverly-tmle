@@ -252,8 +252,8 @@ van der Laan, Carone and Luedtke (arXiv:2402.01972v2, "EPL" below). It runs in t
 
 1. **Nuisances.** The cross-fitted $\bar Q_n(a, W)$, $g_n(a \mid W)$ and, with missing
    outcomes, $\Pi_n(a, W)$ of the shipped point fit, each row with its own out-of-fold fit,
-   $g$ truncated at the resolved `g_bounds` and $\bar Q$ shrunk into the open unit interval
-   on the scale `q_bounds` declares.
+   $g$ truncated at the resolved `g_bounds` and $\bar Q$ clipped into its
+   [outcome floor](point-treatment-tmle.md#the-outcome-floor) on the scale `q_bounds` declares.
 2. **Debiasing** (EPL Algorithm 2 and App C.1, Method 1). One pooled logistic regression of
    the scaled outcome on features $x$, with offset $\operatorname{logit}\bar Q_n(A, W)$ and
    weight $\Delta w / \{g_n(A \mid W)\Pi_n(A, W)\}$. On the difference scale

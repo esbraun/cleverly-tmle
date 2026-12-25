@@ -168,9 +168,12 @@ def _policy_groups(
 ) -> list[FloatArray | BoolArray]:
     """One weight per rule, policy or tilt: its probability of the arm each row received.
 
-    For a rule this marks its followers.  No inverse propensity enters.
+    For a rule this marks its followers.  No inverse propensity enters.  A row whose treatment
+    is missing received no arm, so its weight is zero.
     """
-    column = np.searchsorted(np.asarray(nuisance.arms, dtype=float), treatment)
+    arms = np.asarray(nuisance.arms, dtype=float)
+    seen = np.isin(treatment, arms)
+    column = np.searchsorted(arms, np.where(seen, treatment, arms[0]))
     row = np.arange(treatment.shape[0])
     if group == "regime" and nuisance.regimes is not None:
         chance = np.asarray(nuisance.regimes.values, dtype=float)[row, column]
@@ -181,7 +184,7 @@ def _policy_groups(
         chance = np.asarray(nuisance.policies.policy_ratio, dtype=float) * fitted[:, None]
     else:
         return []
-    return [np.maximum(chance[:, r], 0.0) for r in range(chance.shape[1])]
+    return [np.where(seen, np.maximum(chance[:, r], 0.0), 0.0) for r in range(chance.shape[1])]
 
 
 def design_levels(design: FloatArray) -> list[BoolArray]:

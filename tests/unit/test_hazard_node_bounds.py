@@ -521,12 +521,12 @@ def check_loss_derivative() -> None:
 def check_initial_clip(result: Any, bounds: HazardBounds) -> None:
     """The initial bounded hazards are the learner's hazards clipped into the bound."""
     inputs, start = _internals(result, bounds)
-    alpha = inputs.alpha
+    low, high = inputs.floor.lower, inputs.floor.upper
     k = bounds.bounded
     lower = bounds.lower[k][None, :, None, :]
     scale = bounds.scale[k][None, :, None, :]
     raw = result.initial_hazards.hazards[:, k]
-    clipped = np.clip(raw, lower + (1 - alpha) * scale, lower + alpha * scale)
+    clipped = np.clip(raw, lower + low * scale, lower + high * scale)
     np.testing.assert_allclose(start.hazards[:, k], clipped, rtol=1e-12, atol=1e-15)
     assert np.any(raw > lower + scale)
 

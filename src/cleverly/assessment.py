@@ -5264,26 +5264,36 @@ def _score_item(
 
 
 def _constant_cell_cause(result: Any) -> str:
-    """The constant-arm cause of an unsolved score, as a clause, or ``""`` when it is absent.
+    """What leaves a score unsolved, as a clause, or ``""`` when no estimate names a cause.
 
     An arm whose observed outcomes hold one value leaves every residual of that arm one sign,
     so a logistic fluctuation has no finite step and its equation stays unsolved.  The
-    estimates that read the arm already withhold their intervals.
+    estimates that read the arm already withhold their intervals.  A combination of arms,
+    strata or design columns that separates the outcomes does the same.
     """
+    from ._inference_status import SEPARATED_SCORE_STATUS
     from .inference.influence import CONSTANT_ARM_CELL_STATUS
 
-    names = [
-        name
-        for name, estimate in getattr(result, "estimates", {}).items()
-        if getattr(estimate, "inference", None) == CONSTANT_ARM_CELL_STATUS
-    ]
-    if not names:
-        return ""
-    return (
-        f"; {', '.join(names)} read an arm with one observed outcome value "
-        f"({CONSTANT_ARM_CELL_STATUS}), where a logistic fluctuation has no finite step, and "
-        "withhold their intervals"
-    )
+    causes = {
+        CONSTANT_ARM_CELL_STATUS: (
+            "read an arm with one observed outcome value",
+            "where a logistic fluctuation has no finite step",
+        ),
+        SEPARATED_SCORE_STATUS: (
+            "read a score column whose rows separate the outcomes",
+            "so it has no finite solution",
+        ),
+    }
+    clause = ""
+    for status, (what, why) in causes.items():
+        names = [
+            name
+            for name, estimate in getattr(result, "estimates", {}).items()
+            if getattr(estimate, "inference", None) == status
+        ]
+        if names:
+            clause += f"; {', '.join(names)} {what} ({status}), {why}, and withhold their intervals"
+    return clause
 
 
 def _intervention_rows(report: Any) -> tuple[tuple[str, Any], ...]:

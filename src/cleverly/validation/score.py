@@ -95,7 +95,7 @@ realized residual bounds coverage, so every other row reports ``nan`` there.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -289,13 +289,13 @@ class ScoreCheckRow:
         return abs(self.score) / self.threshold
 
 
-def floor_columns(rows: Sequence[Any]) -> dict[str, list[float]]:
+def floor_columns(floors: Iterable[OutcomeFloor | None]) -> dict[str, list[float]]:
     """The four columns of a score report that describe each row's outcome floor.
 
     Parameters
     ----------
-    rows : sequence
-        Rows with an ``outcome_floor``.
+    floors : iterable of OutcomeFloor or None
+        The outcome floor of each row, ``None`` for a row without one.
 
     Returns
     -------
@@ -311,8 +311,9 @@ def floor_columns(rows: Sequence[Any]) -> dict[str, list[float]]:
         "effective_events": "events",
         "share_floored": "moved",
     }
+    known = tuple(floors)
     return {
-        column: [float(getattr(row.outcome_floor, name, float("nan"))) for row in rows]
+        column: [float(getattr(floor, name, float("nan"))) for floor in known]
         for column, name in names.items()
     }
 
@@ -479,7 +480,7 @@ class ScoreCheck:
             "passed": [row.passed for row in self.rows],
             "n_iter": [row.n_iter for row in self.rows],
             "method": [row.method for row in self.rows],
-            **floor_columns(self.rows),
+            **floor_columns(row.outcome_floor for row in self.rows),
         }
         if self.declared:
             # Only a fit under a declared rule has these columns, so an ordinary fit's frame

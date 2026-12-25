@@ -87,8 +87,10 @@ from .._support import (
     band_shape,
     band_support,
     classify_blip_fit,
+    few_event_reason,
     record_fit,
     support_for,
+    with_floor_condition,
 )
 from .._typing import BoolArray, CumulativeGBounds, FloatArray, Learner
 from .._warnings import FitWarning, records_fit
@@ -140,7 +142,7 @@ from ..learners.super_learner import resolve_learner
 from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
-from ..utils.bounds import OutcomeScaler, resolve_cumulative_g_bounds
+from ..utils.bounds import OutcomeFloor, OutcomeScaler, resolve_cumulative_g_bounds
 from ..utils.frames import columns_of
 from ..utils.memory import check_max_memory_bytes
 from . import _blip_memory, _memory_guard
@@ -1376,6 +1378,7 @@ class BlipProjection:
             else None
         )
         node_fits: list[LongitudinalResult] = []
+        floors: list[OutcomeFloor | None] = []
         pieces: list[_NodePieces] = []
         for node, phi, weight in zip(nodes, phis, node_weights, strict=True):
             rows = _rows_at(prepared, node.time)
@@ -1388,6 +1391,7 @@ class BlipProjection:
                 prepared, node, references, phi, weight * kappa, folds, fit_seed, q_bounds
             )
             node_fits.append(fit)
+            floors += [row.outcome_floor for row in fit.diagnostics.score_equations().rows]
             stage = (
                 self._prefix_stage(prepared, folds, retention, rows, node, fit_seed)
                 if retention is not None and node.time in prefixed
@@ -1411,6 +1415,8 @@ class BlipProjection:
             node_fits[-1] = _slim(fit)
             del fit, stage
         status = precedent_status(tuple(_node_status(fit) for fit in node_fits))
+        if classification is not None:
+            classification = with_floor_condition(classification, few_event_reason(floors))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
         config = BlipConfig(
             nodes=nodes,

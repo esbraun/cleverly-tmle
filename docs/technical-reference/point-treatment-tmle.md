@@ -974,9 +974,11 @@ targeted fit and keeps its predictions. A number clips the start and every step,
 **A solution must exist.** The update has a finite solution unless some combination of its columns
 separates the outcomes. Without a clip after each step a separated fit would drift to 0 or 1 while
 its score goes to zero, so the solver tests for a solution and not for a small score. A fit without
-one reports `converged=False` and `failure="separation_suspected"`, and its estimates withhold the
-interval ([`constant_arm_cell_plugin` or `separated_score_plugin`](inference.md#inference-status)). A
-Riesz stage raises a `CleverlyError` instead.
+one reports `converged=False` and `failure="separation_suspected"`. An estimate whose own column has no
+solution withholds its interval
+([`constant_arm_cell_plugin` or `separated_score_plugin`](inference.md#inference-status)). An estimate
+whose column the other rows fix keeps it and reads experimental. A Riesz stage raises a `CleverlyError`
+instead.
 
 **Few events.** The rate argument needs events. A fit reads experimental when a group has an initial
 prediction within 0.0005 of an end of the range and fewer than ten effective events at that end, or
@@ -991,9 +993,11 @@ smallest `effective_events` of a group, and `share_floored`, the share of scored
 clip moved.
 
 `tests/unit/test_outcome_floor.py` checks the rule, and the solution test against a linear program.
-`test_outcome_floor_fits.py`, `test_outcome_floor_groups.py` and `test_outcome_floor_hazard.py` fit laws
-with a true outcome model and a wrong propensity. On each law a floor of 0.0005, or a floor that
-pools the group with its arm, fails.
+`test_outcome_floor_fits.py` and `test_outcome_floor_groups.py` fit laws with a true outcome model and a
+wrong propensity, where a floor of 0.0005, or a floor that pools a group with its arm, moves the
+estimate by more than its standard error. A hazard walk clips every step, so its tests read the resolved
+pair of each group. `test_outcome_floor_hazard.py` checks the loss limit of a walk, and
+`test_outcome_floor_witnesses.py` checks every other reader of the floor and of a missing solution.
 
 ### Stopping rules, step bound and best iterate
 

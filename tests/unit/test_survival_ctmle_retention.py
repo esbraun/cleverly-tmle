@@ -32,10 +32,9 @@ def _reference_path(
     selector: module._HazardSelector, plan: Any, horizon: int, branch: str, train: Any
 ) -> list[module._Position]:
     """The path that caches every scored position, as the selector did before it kept less."""
-    weights = selector.data.weights * (1.0 if train is None else train.astype(float))
     cache: dict[Any, module._Position] = {}
     accepted_at: dict[Any, module._Position] = {}
-    starts = {0: selector.start}
+    starts = {0: selector.begin(plan, horizon, branch, train)[1]}
 
     def score(accepted: Any, move: Any, n_steps: int) -> float:
         if accepted and accepted not in accepted_at:
@@ -50,7 +49,7 @@ def _reference_path(
                 chosen[0 if mechanism == "g1" else 1].add(name)
             terms = (selector._ordered(0, chosen[0]), selector._ordered(1, chosen[1]))
             cache[key] = selector.position(
-                plan, branch, train, terms, move, starts[n_steps], horizon, weights, n_steps
+                plan, branch, train, terms, move, starts[n_steps], horizon, n_steps
             )
         return cache[key].risk
 
@@ -202,7 +201,7 @@ def test_a_rule_the_retention_does_not_follow_gets_rebuilt_positions(
     position = selector.position
 
     def spy(*args: Any) -> Any:
-        built.append((args[3], args[8]))
+        built.append((args[3], args[7]))
         return position(*args)
 
     monkeypatch.setattr(selector, "position", spy)
@@ -320,7 +319,7 @@ def test_the_record_counts_the_solves_and_candidates_of_each_path(
     position, score = selector.position, module._Trials.score
 
     def spy(*args: Any) -> Any:
-        built.append((args[3], args[4], args[8]))
+        built.append((args[3], args[4], args[7]))
         return position(*args)
 
     def trial(self: Any, terms: Any) -> Any:

@@ -3492,7 +3492,9 @@ def walk_cells(
     :func:`walk_loss` is minus its sum.  Parameters are those of :func:`walk_loss`.
     """
     counted, base = _walk_weights(inputs, last_node=last_node)
-    return np.asarray(np.where(counted, base * _walk_terms(state, inputs), 0.0), dtype=float)
+    terms = _walk_terms(state, inputs)
+    # Only the counted cells are multiplied: elsewhere a weight of zero can meet an infinite term.
+    return np.multiply(base, terms, out=np.zeros(terms.shape), where=counted)
 
 
 def loss_limit(initial: float) -> float:

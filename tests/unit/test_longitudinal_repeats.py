@@ -120,9 +120,10 @@ def test_one_repeat_is_bit_for_bit_today(design: str) -> None:
     """``repeats=1`` reproduces the record captured at ``300df99`` before the refactor.
 
     The record is older than the leverage correction, so the working model reads its first-order
-    curve.
+    curve, and older than the outcome floor, so the fit clips at the fixed margin of its time.
     """
-    result, warned = support.fit_recording(design)
+    pinned = {} if design in ("ipsi", "sdr") else {"alpha": 0.9995}
+    result, warned = support.fit_recording(design, **pinned)
     record = GOLDEN[design]
     numbers = support.numbers(result)
     assert sorted(numbers) == sorted(record["numbers"])

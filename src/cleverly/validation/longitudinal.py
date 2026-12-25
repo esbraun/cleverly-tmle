@@ -552,7 +552,7 @@ class LongitudinalScoreDiagnostics:
                 "passed": [row.passed for row in self.rows],
                 "n_iter": [row.n_iter for row in self.rows],
                 "failure": [row.failure for row in self.rows],
-                **floor_columns(self.rows),
+                **floor_columns(row.outcome_floor for row in self.rows),
             },
             data,
             backend=self.backend,
