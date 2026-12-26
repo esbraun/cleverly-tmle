@@ -16,10 +16,11 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.linalg import sqrtm
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
 from cleverly.exceptions import CleverlyError
 from cleverly.longitudinal import structural
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import property_differential
 from tests.studies import snmm_few_rows as study
 from tests.studies import snmm_few_rows_properties as properties
@@ -641,7 +642,7 @@ def test_the_sizes_give_the_gates_a_joint_miss_of_at_most_a_tenth() -> None:
     # The shared coverage floor of the primary phase, at the pilot's lowest coverage.
     size = study.PRIMARY_REPLICATES
     hits = np.arange(size + 1)
-    lower = beta.ppf(0.005, hits[1:], size - hits[1:] + 1)
+    lower = beta_quantile(0.005, hits[1:], size - hits[1:] + 1)
     least = hits[1:][lower >= study.STUDY.margins.coverage_floor][0]
     misses.append(12 * float(binom.cdf(least - 1, size, 0.945)))
     assert sum(misses) <= 0.10, sum(misses)
