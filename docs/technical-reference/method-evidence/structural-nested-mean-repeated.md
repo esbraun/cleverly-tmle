@@ -14,6 +14,11 @@ same estimates and standard errors within 1e-13, and the same coverage indicator
 limits move by up to 9e-6 relative, because the count of rows behind the Student $t$ degrees of
 freedom reads rounding noise in both versions. The result stands.
 
+The run also predates the exact form of that correction and the [deciding
+rows](../structural-dynamic-effects.md#deciding-rows-and-clusters) (X327). Ten replicates of every cell on
+both versions move the mean standard error of a cell by at most 0.14 percent and change 1 of 4,890
+coverage flags. Every gate of the SE ratio is more than 2 percent away, so the result stands.
+
 This study validates `StructuralNestedMean` fitted with two outer folds and the median of 11
 drawn splits (`n_folds=2, repeats=11`). Each split fits the whole estimator. The report is the
 median of the split estimates, and its variance is the median of each split's variance plus the

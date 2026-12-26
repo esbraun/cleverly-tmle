@@ -1,5 +1,12 @@
 # Projection coefficients with few deciding rows
 
+**Recorded before** a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 1e-5 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks the 95% intervals of projection coefficients, and of the curve and joint test they
 give, where a few rows or clusters decide them. A fit can hold 2,000 rows while the coefficient of a
 rare feature rests on 30. The influence curve of each estimate carries a

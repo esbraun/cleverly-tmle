@@ -1,0 +1,24 @@
+=== snmm-few-rows declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/snmm_few_rows/regenerate.py --output /root/x327-out --jobs 4
+commit: de96b5af6be148ae81308321bb338dda470a9a60; upstream de96b5af6be148ae81308321bb338dda470a9a60
+clean tree: True
+cleverly 0.2.12 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-25T17:50:04+00:00
+finished: 2026-12-25T20:35:59+00:00
+wall seconds: 9954.8
+exit code: 0
+sha256 attempts.csv: 9ab76c9ab6fb599c38d17673fe689ef2d95f78693e987bf3bb9ebee0a1ad5d73
+sha256 decisions.csv: ee20027a8478713f9580b197b5c8cbade8e70d2081f021afbe8040cbc7723b49
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 gates.csv: f2fcfcd3f556497171611d4a8071c2729141724fd1a69008c471d5f336e30fb8
+sha256 manifest.json: d40949c92eb76e1a28f0d0142e6ed82c29c63df4e7bfa6dfee6caa1e9077a656
+sha256 performance-tests.csv: 7d53dae5a8f4ffefb41478b8a0e354970bd049b531440ea661999454f6f95483
+sha256 properties.csv: f9fcf60e910897fac4fe8c9a77a534f7fa7cfd893a92a764201b2049905e16c1
+sha256 property-replicates.parquet: 79e102351c119df3c1f064c5c76301fb33bd046bb608a6230df3ee00e5a5ea4d
+sha256 replicates.parquet: bf174c3d03011069a4cff8bede4f7012c28551f2a939d311e5724796b84fc862
+sha256 summary.csv: 3e00d1d9ec8286c38952b73dc461dc73aa19b7acb2421c534b454bd6718e3ecb
+

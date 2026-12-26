@@ -1877,6 +1877,7 @@ small-sample-wald,heldout_coverage,"coverage upper leg, shown only",se_high
 small-sample-wald,non_h1,non-H1 control upper end,se_high
 small-sample-wald,non_h1,non-H1 lower end,se_low
 snmm-clustered-thin,clustered_thin_calibration,the declared gates of snmm-clustered-thin on the cell,none
+snmm-few-rows,few_rows_calibration,the declared gates of snmm-few-rows on the cell,none
 snmm-near-floor,near_floor_calibration,the declared gates of snmm-near-floor on the cell,none
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,control se ratio under its ceiling,pair_collapse
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,coverage gain,shift/3

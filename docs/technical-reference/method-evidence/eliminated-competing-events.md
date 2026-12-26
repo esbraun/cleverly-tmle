@@ -13,6 +13,11 @@ The run also predates the row-block [`GLM`](../nuisance-learners.md) and the clo
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
 within 1e-13 relative, so the result stands.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 2.2e-4 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 The run also predates the [bound
 ratio](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). It
 withholds the interval of `ltmle_time_varying_crossfit` in 0.104 of the 2,800 draws, because a
