@@ -14,8 +14,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import beta, binom
+from scipy.stats import binom
 
+from cleverly.utils.quantiles import beta_quantile
 from tests import discrete_law_longitudinal_multivalue as static_law
 from tests import discrete_law_longitudinal_policy as policy
 from tests.studies import band_t_reference as main_study
@@ -161,7 +162,7 @@ def test_the_whole_study_passes() -> None:
     # The pointwise control passes below .95 at the upper end of its interval, near .65 here.
     # The primary's SE-ratio screen, .80 to 1.20, is over 10 standard errors away.
     counts = np.arange(study.REPLICATES)
-    upper = beta.ppf(0.995, counts + 1, study.REPLICATES - counts)
+    upper = beta_quantile(0.995, counts + 1, study.REPLICATES - counts)
     control = float(binom.sf(counts[upper < 0.95].max(), study.REPLICATES, 0.70))
     assert (1.0 - band) + control + primary <= 1.0 - STUDY_PASS
     # Control: at 1,000 replicates the primary alone would miss too often.
