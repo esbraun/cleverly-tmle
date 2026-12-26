@@ -14,6 +14,14 @@ same estimates and standard errors within 1e-13, and the same coverage indicator
 limits move by up to 5e-5 relative, because the count of rows behind the Student $t$ degrees of
 freedom reads rounding noise in both versions. The result stands.
 
+The run also predates the Student $t$ sized by the [rows that decide each
+estimate](../structural-dynamic-effects.md#deciding-rows-and-clusters) and the exact form of the leverage
+correction (X327). Both widen the intervals of the thin estimates. A paired probe of 2,000 committed fits
+of each of the three rare laws raises the coverage of the six gated estimates by 0.008 to 0.014. Each
+committed 99% interval stays below 0.97 when it is moved by that shift with the error of the probe, so
+the result stands. The [study of few deciding rows](snmm-few-rows.md) measures the shipped interval on
+the same laws, and it is the current evidence for thin estimates.
+
 This study checks the 95% intervals of {class}`~cleverly.longitudinal.StructuralNestedMean` where a
 coefficient rests on a few rows. The first-order variance is too small there, because each row pulls
 the fit toward itself. The reported curves carry

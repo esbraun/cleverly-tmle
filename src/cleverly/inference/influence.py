@@ -126,6 +126,7 @@ from .cluster import (
     FoldPartition,
     SampledClusters,
     _df_value,
+    carrying_rows,
     cluster_inference_status,
     cluster_reads,
     cluster_reference_df,
@@ -1063,7 +1064,22 @@ def deciding_reference(
         :data:`~cleverly._inference_status.FEW_DECIDING_UNITS_STATUS` below 3 units. The degrees
         of freedom when the count of units rounds below 40, and ``None`` otherwise.
     """
-    own = min((part.deciding_df for part in parts), default=math.inf)
+    return deciding_df_reference(min((part.deciding_df for part in parts), default=math.inf))
+
+
+def deciding_df_reference(own: float) -> tuple[InferenceStatus | None, float | None]:
+    """:func:`deciding_reference` of the smallest degrees of freedom ``own`` of an estimate.
+
+    Parameters
+    ----------
+    own : float
+        One less than the number of units that decide the estimate.
+
+    Returns
+    -------
+    tuple of (str or None, float or None)
+        The withheld status and the degrees of freedom.
+    """
     if own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS:
         return FEW_DECIDING_UNITS_STATUS, None
     if not math.isfinite(own) or rounded_clusters(own + 1.0) >= FEW_CLUSTER_THRESHOLD:
@@ -1242,8 +1258,9 @@ def restamp_cluster_reference(
     of them, or few enough for a t, takes its status and degrees of freedom from it, on an
     unclustered fit too. An estimate that still shows an interval then takes the variance of
     :meth:`ClusterReference.variance` on its centring mass (when that mass is not one per row) and
-    the degrees of freedom of :meth:`ClusterReference.reference_df` read with its curve. Every
-    other estimate is returned as built.
+    the degrees of freedom of :meth:`ClusterReference.reference_df` read with its curve. An
+    estimate withheld for its few deciding units takes that variance and mass too, because a
+    function of it can rest on many and reads them. Every other estimate is returned as built.
 
     Parameters
     ----------
@@ -1300,6 +1317,8 @@ def restamp_cluster_reference(
             changes["inference"] = status
         if not supplies_inference(status):
             changes["reference_df"] = None
+            if status == FEW_DECIDING_UNITS_STATUS:
+                changes.update(_restamped_variances(estimate, reference))
             if support_of is not None:
                 changes["support"] = support_of(status, None)
             out[name] = replace(estimate, **changes)
@@ -2651,7 +2670,7 @@ class ParameterEstimate:
         if not (np.isfinite(self.variance) and self.variance > 0.0):
             return None
         curve = np.asarray(self.influence_curve, dtype=float).reshape(-1)
-        rows = curve != 0.0
+        rows = carrying_rows(curve)
         if self.covariance_rule == "second_moment":
             return curve, rows, False
         if self.covariance_rule == "fold_evaluated":

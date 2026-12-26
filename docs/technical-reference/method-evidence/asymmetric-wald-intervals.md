@@ -7,6 +7,11 @@ the committed rows are rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 0.0045 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study measures the two asymmetric 95% intervals that `cleverly` reports for a stratum or
 sparse-arm TMLE estimate. A bounded difference of two binary-outcome means of one fit takes
 correlated MOVER on the two means' range-logit intervals (`cleverly.inference.mover_ci`, with
