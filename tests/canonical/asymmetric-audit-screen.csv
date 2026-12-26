@@ -8,6 +8,7 @@ adaptive-tmle-trial,neutral,0,0,0,0.0,,,17,b1y/psi@1.1,ok,16,,19,"R_a bound: no 
 asymmetric-wald,current,0,0,0,0.0,,,0,,,0,,0,"its rows carry the shipped rules: MOVER, the logit interval and the skew-widened t"
 band-t-reference,neutral,1,0,1,0.002,,t_reference_fit/atc;t_reference_fit/att,2,,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 band-t-reference-held-out,neutral,1,0,1,0.001,,t_reference_fit/atc;t_reference_fit/att,2,,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
+band-t-reference-stochastic,neutral,6,6,0,0.0,,,1,,,0,,0,
 blip-projection,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X99 declared run at 08459dcf)
 blip-projection-ladder,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X99 declared run at 08459dcf)
 boundary-node-ltmle,neutral,8,0,8,0.01025,,,3,,,0,,0,
@@ -100,6 +101,7 @@ hazard-multinode,neutral,20,0,19,0.008333,,,56,interval_calibration/base_contras
 hazard-time-varying,neutral,18,0,18,0.012083,,,56,interval_calibration/competing_contrast__correctly_specified@1.25;interval_calibration/competing_risk__correctly_specified@1.25;interval_calibration/crossfit_contrast__correctly_specified@1.25;interval_calibration/crossfit_risk__correctly_specified@1.25;interval_calibration/one_cause_contrast__correctly_specified@1.25;interval_calibration/one_cause_risk__correctly_specified@1.25;interval_calibration/three_arm_contrast__correctly_specified@1.25;interval_calibration/three_arm_risk__correctly_specified@1.25,ok,14,,0,R_a bound: no verdict moves at either end of either side
 hazard-time-varying-multinode,current,0,0,0,0.0,,,0,,,0,,0,"regenerated under the shipped intervals (Fix-3 PR 3, step 9)"
 in-sample-design-width,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X237 declared run at d80d4309)
+in-sample-design-width-clusters,neutral,6,6,0,0.0,,,0,,,0,,0,
 in-sample-design-width-events,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X237 declared run at f264877c)
 in-sample-design-width-longitudinal,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X237 declared run at 04bc4e2e)
 incremental-interventions,neutral,2,0,0,0.0,,,15,interval_calibration/contrast__correctly_specified@1.25,ok,9,,0,R_a bound: no verdict moves at either end of either side

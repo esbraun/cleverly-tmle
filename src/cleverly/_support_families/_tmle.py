@@ -256,29 +256,34 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "sizes (2 to 18) and the same law cluster-randomized; binary outcome, unweighted, "
                 "an estimated parametric (Donsker-class) propensity, measured with "
                 '`GLM(family="binomial")`.',
-                "Equal clusters of 10, 40 and 60 clusters: normal-reference coverage from 0.934 "
-                "(ey1, 40 clusters), SE ratio from 0.989 (ey1, 40 clusters); the calibration "
-                "band is gated at 100 clusters only.",
-                "Informative unequal sizes, 40 and 60 clusters: normal-reference coverage from "
-                "0.932 (ey0, 40 clusters), SE ratio from 0.973 (ey0, 40 clusters); the "
-                "calibration band is gated at 100 clusters only.",
-                "Cluster-randomized, 40 and 60 clusters: normal-reference coverage from 0.924 "
-                "(ey0, 40 clusters), SE ratio from 0.955 (ey0, 40 clusters); the calibration "
-                "band is gated at 100 clusters only.",
-                "No observed cluster-level covariate: the only cluster-level input of the laws is "
-                "a hidden latent.",
-                "Cluster sizes at most 18 with mild imbalance (uniform on 2 to 18, or 10 each); a "
-                "dominant cluster or heavy-tailed sizes are not measured.",
+                "At 40 and 60 clusters the lowest normal-reference coverage of "
+                "clustered-in-sample-tmle is 0.953 on equal clusters of 10, 0.959 on informative "
+                "unequal sizes and 0.956 on the cluster-randomized law (each ey0 at 60 clusters). "
+                "Most of its draws at 40 and 60 clusters now read experimental, because of the "
+                "effective-cluster count or the propensity weights. "
+                "Its calibration band is gated at 100 clusters only. The run was recorded before "
+                "X151-F5 and X151-F18, which move its standard errors by factors of 0.959 to "
+                "1.023, and before X313, whose factors are 0.951 to 1.",
+                "Observed cluster-level covariates: clustered-in-sample-tmle has none, only a "
+                "hidden latent. in-sample-design-width-clusters has two, which affect neither "
+                "the treatment nor the outcome.",
+                "Cluster sizes: 10, or uniform on 2 to 18, in clustered-in-sample-tmle, and 20 or "
+                "200 rows in every cluster in in-sample-design-width-clusters. A dominant cluster "
+                "or heavy-tailed sizes are not measured.",
                 "Binary outcome, no weights, an estimated parametric (Donsker-class) propensity, "
                 'measured with `GLM(family="binomial")`; a declared mechanism is not measured.',
-                "Cluster-randomized assignment measured only at treatment probability 1/2 with "
-                "sizes 2 to 18; stratified or matched cluster-randomized designs are not "
-                "measured.",
+                "Cluster-randomized assignment: treatment probability 1/2 with sizes 2 to 18 "
+                "(clustered-in-sample-tmle), and 40 of 80 or 41 of 110 clusters treated, 20 rows "
+                "each (in-sample-design-width-clusters). Stratified or matched cluster-randomized "
+                "designs are not measured.",
                 "An outcome model holds at most 1 column per 50 clusters when treatment shares "
                 "differ between clusters, or 3 columns on 40 or more clusters "
-                "(in-sample-design-width, whole_80: the ATE on 80 clusters of 20 rows). When the "
-                "shares do not differ, it holds at most .20 columns per cluster, gated at 100 "
-                "clusters only.",
+                "(in-sample-design-width-clusters: five designs of 40 to 110 equal clusters with "
+                "mean risks of 0.4 and 0.5, for the arm means, the ATE and both ratios). The 3 "
+                "columns also cover 111 to 149 clusters and clusters of unequal size, at 40 or "
+                "more effective clusters. No study measured either there, nor a rarer outcome. "
+                "When the shares do not differ, it holds at most .20 columns per cluster, gated at "
+                "100 clusters only (in-sample-design-width).",
             ],
         )
     )
@@ -1745,6 +1750,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
             cells=["binary_cde_z0_mar", "binary_cde_z1_mar"],
         )
     )
+    # The percentile cell scored the ATE of a P1 fit. A larger fit reports the same ATE and the same
+    # percentile limits (tests/unit/test_support_same_numbers.py), and no other target of this row
+    # reads a supported percentile interval (_ATE_ONLY_PERCENTILE_ROWS of inference/results.py).
     rows.append(
         point_row(
             "T31",
