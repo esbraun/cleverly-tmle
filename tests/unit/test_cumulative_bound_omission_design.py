@@ -16,9 +16,10 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.optimize import minimize_scalar
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
 from cleverly.longitudinal import sequential as sequential_module
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _cumulative_bound_omission_law as law
 from tests.studies import cumulative_bound_omission as study
 from tests.studies import cumulative_bound_omission_pilot as pilot
@@ -240,7 +241,7 @@ SHOWN |= {"e1": (0.412, 0.9373, 0.008), "e2": (0.54, 0.9373, 0.008)}
 def _misses(draws: int, coverage: float) -> float:
     """The probability that the upper limit of a clipped fit's coverage stays under the ceiling."""
     hits = np.arange(draws + 1)
-    high = beta.ppf(0.5 + study.LEVEL / 2.0, hits + 1, np.maximum(draws - hits, 1))
+    high = beta_quantile(0.5 + study.LEVEL / 2.0, hits + 1, np.maximum(draws - hits, 1))
     last = int(np.flatnonzero(high < study.CONTROL_CEILING)[-1])
     return float(binom.cdf(last, draws, coverage))
 

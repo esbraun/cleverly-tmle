@@ -55,8 +55,9 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
-from scipy.stats import beta, norm
+from scipy.stats import norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _cumulative_bound_omission_law as law
 from tests.studies import cumulative_bound_rate as rate
 
@@ -371,8 +372,8 @@ def exact_interval(hits: int, draws: int, level: float = LEVEL) -> tuple[float, 
     if draws == 0:
         return 0.0, 1.0
     tail = (1.0 - level) / 2.0
-    low = 0.0 if hits == 0 else float(beta.ppf(tail, hits, draws - hits + 1))
-    high = 1.0 if hits == draws else float(beta.ppf(1.0 - tail, hits + 1, draws - hits))
+    low = 0.0 if hits == 0 else float(beta_quantile(tail, hits, draws - hits + 1))
+    high = 1.0 if hits == draws else float(beta_quantile(1.0 - tail, hits + 1, draws - hits))
     return low, high
 
 

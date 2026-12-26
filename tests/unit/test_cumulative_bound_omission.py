@@ -313,6 +313,20 @@ def test_the_ratio_reads_cluster_sums() -> None:
     assert abs(estimate.bound_ratio - _by_hand(estimate)) > 1e-3
 
 
+def test_weighted_cluster_ratio_centres_both_curves_on_sampling_mass() -> None:
+    frame = _law(1_000, share=0.3, treated=(0.2, 0.5), seed=3)
+    frame["id"] = np.arange(len(frame)) // 5
+    frame["weight"] = np.where(frame["id"] % 7 == 0, 5.0, 1.0)
+    result = one_node(frame, (0.4, 1.0), fit_kwargs={"id": "id", "weights": "weight"})
+    codes, mass = result.data.cluster, result.data.weights
+    estimate = result[ALWAYS]
+    curve, omitted = estimate.influence_curve, estimate.omitted_curve
+    whole = influence_variance(curve + omitted, codes, mass)
+    expected = np.sqrt(influence_variance(curve, codes, mass) / (whole + np.mean(omitted) ** 2))
+    assert estimate.bound_ratio == pytest.approx(expected, rel=1e-12)
+    assert abs(expected - _by_hand(estimate, codes)) > 1e-6
+
+
 def test_an_omitted_curve_that_is_not_finite_gives_a_ratio_of_zero() -> None:
     curve = np.array([1.0, -1.0, 0.5])
     assert omitted_ratio(curve, np.array([0.0, np.inf, 0.0])) == 0.0
@@ -625,4 +639,4 @@ def test_the_status_warning_prints_the_ratio_under_five_percent_clipped() -> Non
 
 
 def test_an_estimator_without_the_status_files_no_ratio() -> None:
-    assert estimator_module._bound_ratio(np.ones(3), None, None, "off") is None
+    assert estimator_module._bound_ratio(np.ones(3), None, one_node(_few()).data, "off") is None

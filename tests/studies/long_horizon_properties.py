@@ -632,7 +632,8 @@ class Fitted:
 
 
 def _of(estimate: Any) -> Fitted:
-    return Fitted(float(estimate.psi), float(estimate.std_error))
+    # This study measures the original Wald diagnostic, including on withheld draws.
+    return Fitted(float(estimate.psi), float(estimate.plugin_std_error))
 
 
 def estimate(arm: Arm, sample: pd.DataFrame) -> tuple[Fitted, Any]:
@@ -825,8 +826,8 @@ def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
         rows.append(row)
         if arm.inflated:
             # The contrast's standard error from the two plan variances alone.
-            first = result[f"ey_regimen[{config.first}]"].std_error
-            second = result[f"ey_regimen[{config.second}]"].std_error
+            first = result[f"ey_regimen[{config.first}]"].plugin_std_error
+            second = result[f"ey_regimen[{config.second}]"].plugin_std_error
             wide = Fitted(fitted.psi, float(math.hypot(first, second)))
             rows.append(_row(fit_set.family, arm.inflated, "control", key, truth, wide))
     return rows

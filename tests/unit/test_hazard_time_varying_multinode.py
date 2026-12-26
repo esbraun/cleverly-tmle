@@ -972,7 +972,14 @@ def test_a_continuous_covariate_after_baseline_covers_the_truth() -> None:
     for label in regimens:
         for t in (1, 2, 3):
             value = result.estimates[f"risk_regimen[{label} @ t={t}]"]
-            assert abs(value.psi - _gaussian_truth(label, t, 20)) < 4.0 * value.std_error
+            # Only this clipped risk loses its interval. Still check its four-SE accuracy.
+            if (label, t) == ("never", 3):
+                assert value.inference == "truncated_cumulative_plugin"
+                assert value.bound_ratio < 0.95
+                se = value.plugin_std_error
+            else:
+                se = value.std_error
+            assert abs(value.psi - _gaussian_truth(label, t, 20)) < 4.0 * se
         record = result.fits[f"{label} @ t=3"].hazard
         assert all(node.relative_score <= TOL for node in record.nodes)
 
@@ -992,7 +999,14 @@ def test_cross_fitting_covers_the_truth_and_solves_every_node() -> None:
     for label, density in densities(LAW).items():
         for t in range(1, LAW.n_times + 1):
             value = result.estimates[f"risk_regimen[{label} @ t={t}]"]
-            assert abs(value.psi - LAW.truth(density, t)) < 4.0 * value.std_error
+            # Only this clipped risk loses its interval. Still check its four-SE accuracy.
+            if (label, t) == ("policy", 3):
+                assert value.inference == "truncated_cumulative_plugin"
+                assert value.bound_ratio < 0.95
+                se = value.plugin_std_error
+            else:
+                se = value.std_error
+            assert abs(value.psi - LAW.truth(density, t)) < 4.0 * se
         record = result.fits[f"{label} @ t=3"].hazard
         assert record.converged
         assert all(node.relative_score <= TOL for node in record.nodes)

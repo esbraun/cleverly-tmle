@@ -4775,7 +4775,10 @@ BOUND_RATIO_CUT: Final = 0.95
 
 
 def omitted_ratio(
-    curve: FloatArray, omitted: FloatArray | None, cluster: IntArray | None = None
+    curve: FloatArray,
+    omitted: FloatArray | None,
+    cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
 ) -> float:
     r"""The standard error of an estimate over its error at the unclipped weights.
 
@@ -4795,6 +4798,8 @@ def omitted_ratio(
         ``(n,)`` omitted curve on the same scale, ``None`` when nothing was clipped.
     cluster : ndarray or None, default=None
         ``(n,)`` cluster codes, whose sums the standard errors then read.
+    centring : ndarray or None, default=None
+        Row masses for centring both curves on a weighted clustered fit.
 
     Returns
     -------
@@ -4806,11 +4811,11 @@ def omitted_ratio(
     left_out = np.asarray(omitted, dtype=float)
     if not bool(np.all(np.isfinite(left_out))):
         return 0.0
-    whole = influence_variance(np.asarray(curve, dtype=float) + left_out, cluster)
+    whole = influence_variance(np.asarray(curve, dtype=float) + left_out, cluster, centring)
     error = whole + float(np.mean(left_out)) ** 2
     if not error > 0.0:
         return 1.0
-    return float(np.sqrt(influence_variance(curve, cluster) / error))
+    return float(np.sqrt(influence_variance(curve, cluster, centring) / error))
 
 
 def make_estimate(

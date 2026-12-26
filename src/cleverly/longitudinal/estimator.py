@@ -6064,10 +6064,12 @@ def clips_materially(result: LongitudinalResult) -> bool:
 
 
 def _bound_ratio(
-    curve: FloatArray, omitted: FloatArray | None, cluster: IntArray | None, truncation: str
+    curve: FloatArray, omitted: FloatArray | None, data: LongitudinalData, truncation: str
 ) -> float | None:
     """:func:`~cleverly.inference.influence.omitted_ratio`, ``None`` where the rule is off."""
-    return None if truncation == "off" else omitted_ratio(curve, omitted, cluster)
+    if truncation == "off":
+        return None
+    return omitted_ratio(curve, omitted, data.cluster, data.weights if data.is_weighted else None)
 
 
 def _estimates(
@@ -6242,7 +6244,7 @@ def _estimates(
         floor_records[name] = (floor, why)
         level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
         omitted = None if truncation == "off" else _omitted_of(scaler, fit)
-        ratio = _bound_ratio(level_curve, omitted, cluster, truncation)
+        ratio = _bound_ratio(level_curve, omitted, data, truncation)
         status = _truncation_status(
             bounded_status(
                 _parameter_status(own_level, fit, supplemented=supplemented), level, bounds
@@ -6315,7 +6317,7 @@ def _estimates(
             fit.influence_curve_scaled - base.influence_curve_scaled
         )
         omitted = None if truncation == "off" else _omitted_of(scaler, fit, base)
-        ratio = _bound_ratio(contrast_curve, omitted, data.cluster, truncation)
+        ratio = _bound_ratio(contrast_curve, omitted, data, truncation)
         status = _truncation_status(
             bounded_status(
                 precedent_status(
@@ -6477,7 +6479,7 @@ def _policy_estimates(
         bounds = parameter_bounds("mean", data.family)
         level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
         omitted = None if truncation == "off" else _omitted_of(scaler, fit)
-        ratio = _bound_ratio(level_curve, omitted, data.cluster, truncation)
+        ratio = _bound_ratio(level_curve, omitted, data, truncation)
         status = _truncation_status(
             bounded_status(_parameter_status(inference, fit), level, bounds),
             level_curve,
@@ -6524,7 +6526,7 @@ def _policy_estimates(
             fit.influence_curve_scaled - base.influence_curve_scaled
         )
         omitted = None if truncation == "off" else _omitted_of(scaler, fit, base)
-        ratio = _bound_ratio(contrast_curve, omitted, data.cluster, truncation)
+        ratio = _bound_ratio(contrast_curve, omitted, data, truncation)
         status = _truncation_status(
             bounded_status(
                 precedent_status(

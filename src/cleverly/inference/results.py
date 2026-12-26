@@ -1075,7 +1075,7 @@ def smooth_contrast(
     slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
     # The support and the reference read the status, so the bound's omission decides first.
     omission, status = _derived_omission(
-        inputs, [outer * float(slope) for slope in slopes], curve, status, cluster
+        inputs, [outer * float(slope) for slope in slopes], curve, status, cluster, centring
     )
     parents = _input_records((estimates[key].support for key in chosen), bool(own_target))
     support = _derived_support(
@@ -1155,6 +1155,7 @@ def _derived_omission(
     curve: FloatArray,
     status: InferenceStatus,
     cluster: Any,
+    centring: FloatArray | None,
 ) -> tuple[dict[str, Any], InferenceStatus]:
     """What a cumulative bound leaves out of a derived estimate, and the status it then has.
 
@@ -1174,6 +1175,8 @@ def _derived_omission(
         The status the inputs give.
     cluster : ndarray or None
         The cluster codes of the fit.
+    centring : ndarray or None
+        The mass shared by the input estimates.
 
     Returns
     -------
@@ -1189,7 +1192,7 @@ def _derived_omission(
         if item.omitted_curve is not None and slope != 0.0
     ]
     omitted = np.sum(parts, axis=0) if parts else None
-    ratio = omitted_ratio(curve, omitted, cluster)
+    ratio = omitted_ratio(curve, omitted, cluster, centring)
     if ratio < BOUND_RATIO_CUT:
         status = precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
     return {"omitted_curve": omitted, "bound_ratio": ratio}, status
@@ -2074,7 +2077,7 @@ def ratio_contrast(
     sign = -1.0 if complement else 1.0
     slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
     slopes[1] = -slopes[1]
-    omission, status = _derived_omission([top, bottom], slopes, curve, status, cluster)
+    omission, status = _derived_omission([top, bottom], slopes, curve, status, cluster, centring)
     parents = _input_records((estimates[key].support for key in chosen), bool(own_target))
     support = _derived_support(
         estimates,
