@@ -7043,6 +7043,25 @@ class TestPropertyDifferential:
         with pytest.raises(ValueError, match="names no subject"):
             job.selected()
 
+    def test_selected_bindings_do_not_read_other_studies(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        job = self._job()
+        slug = "canonical-tmle"
+        monkeypatch.setenv(job.SUBJECTS_ENV, slug)
+        monkeypatch.delenv(job.PART_ENV, raising=False)
+
+        def shards(subject: str) -> int:
+            assert subject == slug
+            return 2
+
+        monkeypatch.setattr(job, "shards", shards)
+        reason = next(iter(job.SHARDED_REASONS)) + ": detail"
+        rows = [(name, "family", "clause", reason) for name in (slug, "weighted-tmle")]
+        monkeypatch.setattr(job, "_table", lambda *_: rows)
+        assert [case.values[0] for case in job._witnesses()] == [rows[0]]
+        assert [case.values for case in job._reasons()] == [(rows[0], 0), (rows[0], 1)]
+
     def test_the_ci_job_runs_the_differential(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
         assert "property-differential:" in workflow

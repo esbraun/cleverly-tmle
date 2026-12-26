@@ -10,6 +10,9 @@ Branch from `main`, and run the checks your change needs. The
 has to meet. Its last condition governs this page: every relevant check has run locally, and GitHub
 Actions is green. CI is the final merge signal, not a substitute for the local validation record.
 
+Before pushing, run the [quantile and selected study checks](testing-strategy.md#fast-tests-and-validation-studies).
+The scope job reports direct beta quantile calls before it starts the matrix.
+
 ## Bring the docs up to date
 
 Every pull request reviews the pages its change can make stale, and fixes them, before it opens.
