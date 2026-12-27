@@ -22,7 +22,6 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cached_property
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple
 
@@ -2882,20 +2881,20 @@ class _SilentScores:
     scale: str
     bounds: tuple[float, float] | None = None
 
-    @cached_property
+    @property
     def _binary(self) -> bool:
         return bool(self.data.family == "binomial")
 
-    @cached_property
+    @property
     def _outcome(self) -> FloatArray:
         return np.asarray(self.data.outcome, dtype=float)
 
-    @cached_property
+    @property
     def _limits(self) -> tuple[float, float]:
         """The range of the outcome.  A log ratio of a continuous one declares its own from 0."""
         return (0.0, 1.0) if self._binary else self.bounds or (-math.inf, math.inf)
 
-    @cached_property
+    @property
     def _room(self) -> tuple[FloatArray, FloatArray]:
         informs = np.isfinite(self.arm) & (self.weights > 0.0)
         low, high = self._limits
