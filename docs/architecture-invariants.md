@@ -601,7 +601,8 @@ means no budget, and it is outside any facade-level `max_memory_bytes` override.
 `tests/unit/test_assessment_cache_budget.py` holds the witnesses and their mutation controls.
 *Reconsider when* a new site draws entropy, fits a learner outside `fit_learner` from a row the rule
 allows, or starts a pool outside `map_parallel`: `tests/unit/test_assessment_cache_sites.py` and
-`tests/unit/test_keep_learners_sites.py` then fail until it is classified.
+`tests/unit/test_keep_learners_sites.py` then fail until it is classified. Neither sees a second
+direct fit in a function that `ALLOWED` already lists.
 
 Both assessment facades route through one base. Lookup, refusal, and the combined report are
 written once. A refusal therefore always carries the reason its own capability row declares, and a

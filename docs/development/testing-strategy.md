@@ -200,6 +200,9 @@ Keep a source scan out of a module that fits models, so that a missed list fails
 minutes. A shard does not import the other tiers' modules, so a test's cases must not depend on which other
 test modules are loaded.
 
+The time cap below and the [memory limit](#memory-in-the-fast-suite) cover the `every` and `once`
+tiers. The `preflight` job's timeout bounds the `static` tier.
+
 A shard keeps each `xdist_group` whole, so the slowest group sets the floor of its shard's time.
 `tests/ci-budget.json` caps the seconds one group or ungrouped test may take on CI, and the `tests`
 check fails when a unit passes the cap. Make the unit faster or split its group. Most of a slow

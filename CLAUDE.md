@@ -83,7 +83,7 @@ gives the commands.
 - CI runs each test module in one tier (`tests/tiers.py`): first and once when it only reads files
   (`static`), on every interpreter when it checks the library, once on 3.13 when its subject is a
   committed artifact or a declaration. A new module that imports study code joins a tier list,
-  and every test group stays within `tests/ci-budget.json`.
+  and every test group of the last two tiers stays within `tests/ci-budget.json`.
   [CI tiers and the time budget](docs/development/testing-strategy.md#ci-tiers-and-the-time-budget)
   gives the rules.
 - CI runs on a shared pool of about 20 runners. A pull request runs the cut-down `pr` profile:
