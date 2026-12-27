@@ -220,17 +220,11 @@ task" and, under a topic, a row in that topic's question table.
 Follow these steps when you change a document.
 
 1. Rewrite the text your change touches. Do not sweep unrelated pages.
-2. Run `python -m tests.prose` and read every finding it reports. Use `--path <file>` for a report
-   on one file.
+2. Run `python -m tests.prose --path <file>` and read every finding in the text you changed.
 3. Fix each sentence where the change improves its meaning or clarity.
-4. After edits, run `python -m tests.prose --update` to refresh the whole ledger. Do not combine
-   `--update` with `--path`.
-5. For each retained finding, record `accepted: <reason>` in the last column of
-   `tests/prose-report.md`. Keep an existing reason if it still applies.
 
-The fast tier rejects findings without an accepted reason and stale ledger rows. Refresh the
-ledger even when you fix every finding. A mechanical edit that breaks a sentence defeats the
-report's purpose. Keep the sentence whole and record why you accept the finding.
+The report is advice. No check reads it, and a sentence that a finding does not improve stays as it
+is, with no record. A mechanical edit that breaks a sentence defeats the report's purpose.
 
 ## Write docstrings
 

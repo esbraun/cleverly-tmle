@@ -198,8 +198,7 @@ runner.
 
 ## What CI does not check
 
-Prose is not linted in CI. `tests/prose.py` reports on it, and the fast tier gates the report. A
-finding with no recorded judgment fails. The prose itself never does.
+Prose is not linted in CI. `python -m tests.prose` reports on it, and nothing gates the report.
 
 No scientific claim is checked by the pull request beyond the verdicts each registered study
 recomputes from its committed artifacts. Read
