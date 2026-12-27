@@ -1196,16 +1196,25 @@ all returned their known answer.
 | `sdr:cs` | 2.36 | 2.10 |
 | `ipsi:cs` | 3.09 | 4.73 |
 
-**Repeating the split.** Two folds with `repeats=11` were read in the first round, for `TMLE` and `LTMLE`. They
-are not a repair of a two-fold split:
+**Repeating the split.** One fit on two folds with `repeats=11` was read against one ten-fold fit, in the first round.
+No repeated fit of the four estimators shows excess variance or lost coverage. The repeated fit meets every declared
+condition in both cells for `LongitudinalIPSI` only:
 
-- The excess variance is gone, but the repeated intervals are all over-conservative, with SE ratios of 1.08 to 1.24.
-- For `TMLE` the estimate stays shifted by 0.10 standard deviations in the adaptive cell, a gate that stayed
-  undetermined. The shift does not depend on the standard error. The excess, coverage and SE ratio of its repeated fits describe the earlier one.
-- `LTMLE` then withholds the standard error of 3.1% of the `ltmle:cs` fits.
+| estimator | condition missed | SE ratio of the repeated fits |
+| --- | --- | --- |
+| `TMLE` | in `tmle:ad` the shift of -0.10 stayed undetermined | 1.08 to 1.18 |
+| `LTMLE` | 3.1% of the `ltmle:cs` fits report no standard error, against a bound of 1% | 1.10 to 1.24 |
+| `SequentialDR` | 5.8% of the `sdr:cs` fits report no standard error | 1.11 to 1.26 |
+| `LongitudinalIPSI` | none | 1.02 to 1.09 |
 
-Two to ten splits were never measured. The repeated fits of `SequentialDR` and `LongitudinalIPSI` are not
-read yet.
+Eleven splits give eleven chances of a split whose standard error cannot be reported. Three limits apply:
+
+- Two to ten splits were never measured, although such fits run.
+- Most repeated intervals are wider than they need to be.
+- The excess, coverage and SE ratio of the repeated `TMLE` fits describe its earlier standard error. The shift does not
+  depend on the standard error.
+
+Five folds pass for all four estimators, so the refusal names five folds and not a repeated split.
 
 **What the study does not say.**
 
