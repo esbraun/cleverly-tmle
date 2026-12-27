@@ -5005,7 +5005,7 @@ GRID = ROOT / "docs" / "technical-reference" / "method-evidence" / "validation-g
 #: paper.  Every column name says whose implementation its cell is about, because the grid's
 #: subject is ``cleverly`` and a reader has to be able to see that without opening a study.
 #: The ``family`` column is the exception: it repeats the index caption that holds the study's
-#: page, which :class:`TestTheStudyPagesArePlacedByFamily` checks.
+#: page, which ``TestTheStudyPagesArePlacedByFamily`` in ``test_method_evidence_pages.py`` checks.
 GRID_COLUMNS = (
     "family",
     "method in `cleverly`",
