@@ -1765,6 +1765,7 @@ repeated-crossfit-tmle,root_n_and_efficiency,se ratio sanity,se_high
 repeated-crossfit-tmle,root_n_rate,slope in root-n band,contract
 repeated-crossfit-tmle,type_i_error,coverage floor,coverage/0.5
 repeated-crossfit-tmle,type_i_error,rejection ceiling,rejection/0.1
+replicate-thin-projections,replicate_projection_calibration,the declared gates of replicate-thin-projections on the cell,none
 replicate-weight-ltmle,replicate_variance,G0 shown se ratio in calibration band,se_high
 replicate-weight-ltmle,replicate_variance,G1 coverage floor,contract
 replicate-weight-ltmle,replicate_variance,G2 bias equivalent,bias
