@@ -35,6 +35,7 @@ from sklearn.linear_model import LogisticRegression
 from cleverly.interventions import JointPolicy, ModifiedPolicy, Piece, Randomizer, Shift
 from cleverly.longitudinal import LTMLE
 from cleverly.longitudinal import hazard as hazard_module
+from cleverly.utils.bounds import OutcomeFloor
 from tests.discrete_law_point_survival import CellMeans, CellProbabilities
 from tests.longitudinal_mtp import exact_bins
 
@@ -607,7 +608,8 @@ def test_the_loss_is_weighted_by_omega(weighted: bool) -> None:
     data = {"frame": law.weighted_frame(), "keywords": {"weights": "wt"}} if weighted else {}
     with captured("mtp_inputs") as calls, captured("fit_hazards") as initial:
         fit(law, {"up": policy("continuous", "up")}, "continuous", **data)
-    (inputs,) = calls
+    # The builder returns inputs without a clip interval, which the fit resolves later.
+    inputs = replace(calls[0], floor=OutcomeFloor.fixed(0.9995))
     empty, full = inputs.held_cells()
     state = hazard_module.HazardState.from_hazards(
         initial[0].slots["up"], inputs.bounds, empty, full
