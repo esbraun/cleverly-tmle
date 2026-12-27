@@ -1,0 +1,1 @@
+deep-ltmle-stack: the screen's capture step trains the declared 3600 draws (the map_parallel call in deep_ltmle_stack_properties._fit_keys is not swapped out). Left out of both trees on the row thread's word, 2026-12-28.
