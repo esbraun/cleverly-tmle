@@ -42,6 +42,9 @@ built yet and refuses). A custom linear
 functional is a `NestedFunctional` of `FunctionalStage` objects, stored innermost first.
 `effect.available_methods()` says which questions the method fits and why it refuses the rest.
 
+For the correction step, pass [`RieszTargeting`](../user-guide/settings.md#riesz-tmle)
+to `RieszTMLEMethod`. Passing `Targeting` raises `MethodConfigurationError` at construction.
+
 A point fit returns a `RieszResult`, the point-treatment result with one `RieszStageFit` per
 member and stage: the representer at the observed and the intervention state, the regression
 before and after the fluctuation, and the solver's record. A fit over several time points returns
