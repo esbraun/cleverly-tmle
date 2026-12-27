@@ -2382,24 +2382,25 @@ def _gap_cases() -> tuple[RowCase, ...]:
 
 
 def _band_t_reference_cases() -> tuple[RowCase, ...]:
-    """The cases of ``band-t-reference`` (Fix-2): each cell's fit, for each row it licenses.
+    """The cases of the ``t`` band studies: each cell's fit, for each row it licenses.
 
     Each cell refits its source shape with the default band and reads the ``t`` band from the
     same estimates, so the cell's fit classifies as its source fit does.
     """
-    from tests.studies.band_t_reference import CELLS
+    from tests.studies import band_t_reference, band_t_reference_stochastic
 
     return tuple(
         _observed(
             row,
-            "band-t-reference",
+            study.SLUG,
             cell.label,
-            "band_t_reference_properties.py:221",
+            "band_t_reference_properties.py:283",
             "band_t_reference_properties",
-            lambda study, cell=cell: study.shape(cell.source).draw(min(cell.n, 2_000), 0)[0],
-            lambda study, frame, cell=cell: study.shape(cell.source).fit(frame),
+            lambda module, cell=cell: module.shape(cell.source).draw(min(cell.n, 2_000), 0)[0],
+            lambda module, frame, cell=cell: module.shape(cell.source).fit(frame),
         )
-        for cell in CELLS
+        for study in (band_t_reference, band_t_reference_stochastic)
+        for cell in study.CELLS
         for row in cell.rows
     )
 

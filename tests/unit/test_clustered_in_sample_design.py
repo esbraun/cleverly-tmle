@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import math
+import re
 from typing import Any
 
 import numpy as np
@@ -20,18 +21,19 @@ import pytest
 from scipy.stats import binom, norm
 
 from cleverly._inference_status import FEW_CLUSTER_THRESHOLD
-from cleverly._support import classify_point_fit
+from cleverly._support import classify_point_fit, registered_rows
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from cleverly.inference import influence_variance
 from cleverly.utils.quantiles import beta_quantile
+from tests.canonical.recorded_before import is_dated
 from tests.studies import clustered_in_sample_properties as properties
 from tests.studies import clustered_in_sample_tmle as study
 from tests.studies import clustered_unequal_laws as laws
 from tests.studies import few_cluster_arm_means as arm_means
 from tests.studies.evidence.properties import TRUTH_ABSOLUTE_FLOOR
 from tests.studies.evidence.property_verdicts import FEW_CLUSTER_IID_CONTROL_CEILING
-from tests.studies.evidence.registry import registered
+from tests.studies.evidence.registry import ROOT, registered
 
 pytestmark = pytest.mark.xdist_group("clustered_in_sample_design")
 
@@ -580,6 +582,60 @@ def test_the_primary_passes_with_probability_near_one() -> None:
     assert primary_pass(study.PRIMARY_REPLICATES) >= 0.999
     assert round(primary_pass(1_000), 3) == PRIMARY_AT_1000
 
+
+# ------------------------------------------------------------------------------ the row it licenses
+
+
+def lowest_coverage() -> dict[str, tuple[float, str]]:
+    """The lowest gated coverage of each law at 40 and 60 clusters, and the cell that holds it."""
+    table = pd.read_csv(study.STUDY.artifacts / "properties.csv")
+    table = table[(table["role"] == "positive") & table["n"].isin((400, 600))]
+    found = {}
+    for law in study.LAWS:
+        rows = table[table["cell"].str.contains(f"__{law}__")]
+        assert len(rows) == 2 * len(study.ESTIMANDS)
+        low = rows.loc[rows["coverage"].idxmin()]
+        found[law] = (float(low["coverage"]), str(low["cell"]))
+    return found
+
+
+def test_the_row_quotes_the_committed_coverages() -> None:
+    """The limits of ``T12`` and the page state the numbers of the committed run (X342)."""
+    low = lowest_coverage()
+    assert {cell for _, cell in low.values()} == {
+        f"tmle_in_sample-ey0__{law}__j60__normal_reference" for law in study.LAWS
+    }
+    row = next(row for row in registered_rows() if row.id == "T12")
+    (quoted,) = (text for text in row.limits if "lowest normal-reference coverage" in text)
+    page = (ROOT / study.STUDY.document).read_text(encoding="utf-8")
+    (limit,) = (line for line in page.splitlines() if line.startswith("| 40, 60 and 100 clusters"))
+    expected = [f"{low[law][0]:.3f}" for law in ("equal10_arms", *UNEQUAL)]
+    for text in (quoted, limit):
+        assert re.findall(r"0\.\d{3}", text)[:3] == expected
+        # The run is older than three changes of the standard error, for as long as the ledger
+        # says so.
+        assert ("recorded before" in text) is is_dated("clustered_in_sample_tmle")
+        for change in ("X151-F5", "X151-F18", "X313"):
+            assert (change in text) is is_dated("clustered_in_sample_tmle")
+
+
+def test_the_row_states_what_the_study_leaves_out() -> None:
+    """Each limit of the study is in the row, beside what another study fitted."""
+    row = next(row for row in registered_rows() if row.id == "T12")
+    joined = " ".join(row.limits)
+    for words in (
+        "clustered-in-sample-tmle has none, only a hidden latent",
+        "10, or uniform on 2 to 18, in clustered-in-sample-tmle",
+        "A dominant cluster or heavy-tailed sizes are not measured",
+        "treatment probability 1/2 with sizes 2 to 18 (clustered-in-sample-tmle)",
+        "Stratified or matched cluster-randomized designs are not measured",
+        "a declared mechanism is not measured",
+    ):
+        assert words in joined, words
+
+
+#: The laws whose cluster sizes differ, in the order that the row names them.
+UNEQUAL = ("unequal_informative", "unequal_crt")
 
 #: The primary's plug-in pass probability on the J=39 rows of the latest rerun (0.912 at design).
 PRIMARY_AT_1000 = 0.975

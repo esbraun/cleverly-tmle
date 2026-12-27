@@ -1440,7 +1440,12 @@ def _witnesses() -> list[Any]:
     rows = _table(BINDINGS, BINDING_COLUMNS)
     if rows is None:
         return [None]
-    return [case for row in rows for case in _param(row, group=_witness_group(row))]
+    # Computing a shard reads the subject's data. In a lean checkout only the selected
+    # studies are present, so filtering later in part_of is too late.
+    held = set(selected())
+    return [
+        case for row in rows if row[0] in held for case in _param(row, group=_witness_group(row))
+    ]
 
 
 def _witness_group(row: tuple[str, ...]) -> str:
@@ -1455,8 +1460,11 @@ def _reasons() -> list[Any]:
     if rows is None:
         return [pytest.param(None, None)]
     cases: list[Any] = []
+    held = set(selected())
     for row in rows:
         subject = row[0]
+        if subject not in held:
+            continue
         if row[3].partition(": ")[0] in SHARDED_REASONS:
             for shard in range(shards(subject)):
                 cases.extend(_param(row, shard, group=group_name(subject, shard)))
