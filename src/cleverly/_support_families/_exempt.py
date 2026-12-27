@@ -456,7 +456,7 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cases under the reporting policy, has no property cell, and licenses no configuration. "
         "The original case-control-known-prevalence study at 2,000 cases established the "
         "T-case-control rows. Its current reporting record retains both rows with the "
-        "design I calibration limitation under X315-calibrated-variance."
+        "accepted design I calibration limit (X315)."
     ),
     "variable-importance": (
         "It measures the step-down max-T adjustment of rank_exposures, a joint claim over "

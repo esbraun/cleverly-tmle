@@ -159,9 +159,9 @@ quantile. Over the primary draws it is 2.05 to 2.08 at the median and 2.54 to 2.
 percentile, where the first run read 1.97. The SE ratio does not see the quantile, and the coverage
 does.
 
-The [red-cell ledger](red-cells.md) holds the three cells under `X315-calibrated-variance`. The
-study stays `gated` under a named exception for these three cells, and they read as failed until
-the width is fixed. The four support rows stay.
+The three cells stay red in the [ledger](red-cells.md) as an accepted limit of the calibrated
+variance (X315). The study stays `gated` under a named exception for these three failures.
+All four support rows remain unchanged.
 
 | reading | value | source |
 | --- | --- | --- |
