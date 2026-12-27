@@ -443,6 +443,12 @@ def plugin_family(result: Any, names: Sequence[str]) -> Any:
         copy whose estimates carry the plug-in status in its place, in every draw of the split,
         and whose band the fit's own estimator builds over them.
 
+    Raises
+    ------
+    ValueError
+        When a withheld estimate comes from a clustered fit.  A withheld estimate keeps no
+        cluster reference, so its member of the band would read a normal one.
+
     Notes
     -----
     The status has several causes (the bound ratio, a withheld level, a few dominant weights),
@@ -450,6 +456,8 @@ def plugin_family(result: Any, names: Sequence[str]) -> Any:
     """
     if not any(getattr(result[name], "inference", None) == TRUNCATED for name in names):
         return result
+    if result.data.cluster is not None:
+        raise ValueError("a withheld estimate of a clustered fit has no reference for the band.")
 
     def shown(estimates: Mapping[str, Any]) -> dict[str, Any]:
         return {

@@ -56,6 +56,11 @@ def test_the_band_cell_keeps_its_family_where_the_bound_withholds_an_estimate() 
     # More members ask for a larger critical value.
     assert whole.critical_value > result.simultaneous.critical_value
     assert len(properties._band_rows("band_s", "law_s", result, 2, n, 1)) == 2
+    clustered = dataclass_replace(
+        result, data=dataclass_replace(result.data, cluster=np.arange(result.data.n))
+    )
+    with pytest.raises(ValueError, match="clustered fit"):
+        plugin_family(clustered, study.S_NAMES)
 
 
 def test_the_primary_driver_returns_the_replication_contract() -> None:

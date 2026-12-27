@@ -542,6 +542,11 @@ class TestSparseAdmittedWeights:
             CONTRAST: TRUNCATED,
         }
 
+    def test_the_model_check_refuses_the_same_sparse_curve(self, sparse: pd.DataFrame) -> None:
+        """Nothing is clipped here, so the structural check stops for the sparse curve alone."""
+        assert longitudinal_estimator.clips_materially(_fit(sparse))
+        assert not longitudinal_estimator.clips_materially(_fit(sparse, (1e-8, 1.0)))
+
     def test_sdr_withholds_the_same_sparse_curve(self, sparse: pd.DataFrame) -> None:
         result = _fit(sparse, method=SDR)
         assert _statuses(result) == {

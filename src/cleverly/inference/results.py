@@ -81,6 +81,7 @@ from .influence import (
     ParameterEstimate,
     Scale,
     _median_adjusted_variance,
+    combined_omission,
     derived_deciding,
     fewest_sampled_clusters,
     make_estimate,
@@ -1199,7 +1200,8 @@ def _derived_omission(
     cluster : ndarray or None
         The cluster codes of the fit.
     centring : ndarray or None
-        The mass shared by the input estimates.
+        The mass shared by the input estimates.  A withheld input holds none, so the ratio of
+        a function of one is then read without it.  Its status is withheld either way.
 
     Returns
     -------
@@ -1214,7 +1216,7 @@ def _derived_omission(
         for slope, item in zip(slopes, inputs, strict=True)
         if item.omitted_curve is not None and slope != 0.0
     ]
-    omitted = np.sum(parts, axis=0) if parts else None
+    omitted = combined_omission(parts)
     ratio = omitted_ratio(curve, omitted, cluster, centring)
     if ratio < BOUND_RATIO_CUT:
         status = precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))

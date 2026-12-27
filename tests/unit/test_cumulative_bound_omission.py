@@ -12,6 +12,7 @@ that it must catch.  The hazard routes are in ``test_cumulative_bound_omission_h
 from __future__ import annotations
 
 import ast
+import sys
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
@@ -30,6 +31,7 @@ from cleverly.inference import results as results_module
 from cleverly.inference.delta import Transform
 from cleverly.inference.influence import (
     BOUND_RATIO_CUT,
+    combined_omission,
     influence_variance,
     make_estimate,
     omitted_ratio,
@@ -48,6 +50,8 @@ from tests.unit.test_longitudinal_bounds import _fit as one_node
 from tests.unit.test_longitudinal_bounds import _law
 
 TRUNCATED, SHOWN = "truncated_cumulative_plugin", "influence_curve"
+#: ``cleverly.longitudinal.sdr`` the function hides the module of that name.
+SDR_MODULE = sys.modules["cleverly.longitudinal.sdr"]
 ALWAYS, NEVER = "ey_regimen[always]", "ey_regimen[never]"
 CONTRAST = "ate_regimen[never vs always]"
 ENGINES = [(LTMLE, 1), (LTMLE, 3), (SDR, 1), (SDR, 3)]
@@ -144,21 +148,21 @@ def _coin(node: int) -> Stochastic:
     return Stochastic(density, f"coin {node}", density_kind="known")
 
 
-def _tuned(target: str) -> Any:
+def _tuned(target: str, *, method: type = LTMLE, n: int = 1_200, weighted: bool = False) -> Any:
     """A shift of a continuous dose with a tuned cap; the bound clips the retention only."""
-    frame = tuned_sweep.lawq.sample(1_200, 3)
+    frame = tuned_sweep.lawq.sample(n, 3)
     rng = np.random.default_rng(1)
     dose = frame["A1"] - frame["A1"].mean()
     frame["C1"] = rng.binomial(1, expit(2.0 * dose)).astype(float)
     frame["C2"] = 1.0
     frame.loc[frame["C1"] == 0.0, ["L2", "A2", "C2", "Y"]] = np.nan
-    return tuned_sweep._panel_fit(
-        [tuned_sweep._quantile_regimen(target)],
-        frame,
-        g_bounds=(0.4, 1.0),
-        columns={"censoring": ["C1", "C2"]},
-        censoring_learner=LogisticRegression(),
-    )
+    columns = {**tuned_sweep.PANEL_COLUMNS, "censoring": ["C1", "C2"]}
+    if weighted:
+        frame["weight"] = rng.uniform(0.5, 1.5, n)
+        columns["weights"] = "weight"
+    settings = tuned_sweep._panel(g_bounds=(0.4, 1.0), censoring_learner=LogisticRegression())
+    regimens = [tuned_sweep._quantile_regimen(target), tuned_sweep._natural()]
+    return _quiet(lambda: method(regimens, **settings).fit(frame, **columns))
 
 
 def _model(label: Any, horizon: Any, baseline: Any) -> np.ndarray:
@@ -181,6 +185,9 @@ ROUTES: dict[str, Callable[[], Any]] = {
     "learned_rule": lambda: _quiet(lambda: learned.fit(g_bounds=(0.35, 1.0))),
     "tuned_cap": lambda: _tuned("population"),
     "tuned_cap_fold_average": lambda: _tuned("fold_average"),
+    # 1,201 rows leave the folds unequal, so the fold factor is neither 1 nor the weights.
+    "fold_average_weighted": lambda: _tuned("fold_average", n=1_201, weighted=True),
+    "sdr_fold_average_weighted": lambda: _tuned("fold_average", method=SDR, n=1_201, weighted=True),
     "msm_cells": lambda: _two(n_folds=1, msm=MODEL),
 }
 
@@ -193,9 +200,7 @@ def _gap(route: str) -> float:
         if fit.omitted_curve_scaled is None:
             continue
         material += int(np.max(np.abs(fit.omitted_curve_scaled)) > 0.1)
-        first = fit.steps[0]
-        head = first.targeted if route.startswith("sdr") else first.value
-        raw = np.array(head, dtype=float)
+        raw = np.array(fit.steps[0].value, dtype=float)
         for step in fit.steps:
             followers = np.asarray(step.trained_on, dtype=bool)
             residual = step.pseudo_outcome - step.targeted
@@ -242,6 +247,20 @@ def test_the_curve_witness_catches_a_dropped_part(
     monkeypatch: pytest.MonkeyPatch, route: str, mutant: Any
 ) -> None:
     monkeypatch.setattr(sequential_module, "omitted_curve", mutant)
+    assert _gap(route) > 1e-3
+
+
+@pytest.mark.parametrize(
+    ("route", "module"),
+    [
+        ("fold_average_weighted", sequential_module),
+        ("sdr_fold_average_weighted", SDR_MODULE),
+    ],
+)
+def test_the_curve_witness_catches_a_wrong_fold_factor(
+    monkeypatch: pytest.MonkeyPatch, route: str, module: Any
+) -> None:
+    monkeypatch.setattr(module, "omitted_curve", _no_weights)
     assert _gap(route) > 1e-3
 
 
@@ -325,6 +344,21 @@ def test_weighted_cluster_ratio_centres_both_curves_on_sampling_mass() -> None:
     expected = np.sqrt(influence_variance(curve, codes, mass) / (whole + np.mean(omitted) ** 2))
     assert estimate.bound_ratio == pytest.approx(expected, rel=1e-12)
     assert abs(expected - _by_hand(estimate, codes)) > 1e-6
+
+
+def test_a_derived_contrast_of_two_shown_levels_reads_the_same_centring() -> None:
+    frame = _law(1_000, share=0.3, treated=(0.2, 0.5), seed=3)
+    frame["id"] = np.arange(len(frame)) // 5
+    frame["weight"] = np.where(frame["id"] % 7 == 0, 5.0, 1.0)
+    result = one_node(frame, (0.27, 1.0), fit_kwargs={"id": "id", "weights": "weight"})
+    assert result[ALWAYS].inference == result[NEVER].inference == SHOWN
+    fitted = result[CONTRAST]
+    derived = result.contrast(lambda x: x[0] - x[1], [NEVER, ALWAYS], name="d")
+    assert fitted.bound_ratio < 1.0
+    assert derived.bound_ratio == pytest.approx(fitted.bound_ratio, rel=1e-9)
+    codes = result.data.cluster
+    unweighted = omitted_ratio(derived.influence_curve, derived.omitted_curve, codes)
+    assert abs(derived.bound_ratio - unweighted) > 1e-6
 
 
 def test_an_omitted_curve_that_is_not_finite_gives_a_ratio_of_zero() -> None:
@@ -507,6 +541,8 @@ def test_a_replay_keeps_the_status_and_a_lower_bound_gives_the_interval_back() -
     curve = result.diagnostics.truncation_curve([0.05, 0.001]).to_frame()
     fitted = curve[curve["is_fitted_bound"]]
     assert (fitted["delta_from_fitted"] == 0.0).all()
+    assert not {"ci_lower", "std_err"} & set(curve.columns)
+    assert result[ALWAYS].inference == TRUNCATED
     assert one_node(_few(), (0.001, 1.0))[ALWAYS].inference == SHOWN
 
 
@@ -568,6 +604,100 @@ def test_a_ratio_of_two_shown_levels_reads_its_own_omitted_curve() -> None:
         omitted = omitted - other.omitted_curve / other.psi
     np.testing.assert_allclose(ratio.omitted_curve, omitted, rtol=1e-9, atol=1e-9)
     assert ratio.bound_ratio < BOUND_RATIO_CUT and ratio.inference == TRUNCATED
+
+
+def _both() -> Any:
+    """One stratum rarely takes the arm and another almost always does, so both levels clip."""
+    rng = np.random.default_rng(5)
+    n = 6_000
+    s = rng.integers(0, 3, n)
+    a = rng.binomial(1, np.array([0.06, 0.5, 0.92])[s])
+    y = 5.0 + 0.9 * a + 0.5 * s + rng.normal(size=n)
+    frame = pd.DataFrame({"S": s, "A1": a, "Y": y, "weight": rng.uniform(0.5, 1.5, n)})
+    estimator = LTMLE(
+        {"always": 1, "never": 0},
+        reference="never",
+        g_bounds=(0.1, 1.0),
+        n_folds=1,
+        outcome_learner=CellMeans(),
+        treatment_learner=CellProbabilities(),
+        simultaneous=False,
+        random_state=0,
+    )
+    columns = {"outcome": "Y", "treatment": ["A1"], "baseline": ["S"], "weights": "weight"}
+    return _quiet(lambda: estimator.fit(frame, **columns))
+
+
+def test_a_contrast_and_a_ratio_read_the_omitted_curve_of_both_levels() -> None:
+    result = _both()
+    one, other = result[ALWAYS], result[NEVER]
+    # Each curve is material, and they sit on different rows, so a lost or added one shows.
+    assert np.abs(one.omitted_curve).max() > 1.0 and np.abs(other.omitted_curve).max() > 1.0
+    difference = one.omitted_curve - other.omitted_curve
+    derived = result.contrast(lambda x: x[0] - x[1], [ALWAYS, NEVER], name="d")
+    for estimate in (result["ate_regimen[always vs never]"], derived):
+        np.testing.assert_allclose(estimate.omitted_curve, difference, rtol=1e-6, atol=1e-6)
+        assert estimate.bound_ratio == pytest.approx(_by_hand(estimate), rel=1e-9)
+    ratio = _quiet(lambda: result.ratio(ALWAYS, NEVER))
+    relative = one.omitted_curve / one.psi - other.omitted_curve / other.psi
+    np.testing.assert_allclose(ratio.omitted_curve, relative, rtol=1e-9, atol=1e-9)
+
+
+def test_a_total_over_causes_is_withheld_by_its_own_ratio() -> None:
+    """Each incidence keeps its interval, and their sum does not."""
+    rng = np.random.default_rng(1)
+    n = 6_000
+    s = rng.binomial(1, 0.15, n)
+    a = rng.binomial(1, np.where(s == 1, 0.15, 0.5))
+    u, p = rng.random(n), np.where(s == 1, 0.25, 0.48)
+    frame = pd.DataFrame({"S": s, "A1": a, "R": 1.0 * (u < p), "D": 1.0 * ((u >= p) & (u < 2 * p))})
+    estimator = LTMLE(
+        {"always": 1, "never": 0},
+        reference="never",
+        g_bounds=(0.18, 1.0),
+        n_folds=1,
+        outcome_learner=CellMeans(),
+        pseudo_learner=CellMeans(),
+        treatment_learner=CellProbabilities(),
+        simultaneous=False,
+        random_state=0,
+    )
+    result = _quiet(
+        lambda: estimator.fit(
+            frame,
+            outcome={"relapse": ["R"], "death": ["D"]},
+            treatment=["A1"],
+            baseline=["S"],
+            time_varying=[[]],
+        )
+    )
+    names = [name for name in result.estimates if name.startswith("cif_regimen[always")]
+    assert len(names) == 2 and {result[name].inference for name in names} == {SHOWN}
+    total = result.contrast(lambda x: x[0] + x[1], names, name="total")
+    assert total.bound_ratio < BOUND_RATIO_CUT
+    table = result.incidence_total()
+    row = table[table["regimen"] == "always"].iloc[0]
+    assert row["inference"] == TRUNCATED and np.isnan(row["std_err"])
+    assert row["total"] == pytest.approx(total.psi, rel=1e-12)
+    assert row["plugin_std_err"] == pytest.approx(total.plugin_std_error, rel=1e-9)
+
+
+def test_two_levels_that_read_the_same_zero_do_not_cancel() -> None:
+    hidden = np.array([np.inf, 0.5, 0.0])
+    total = combined_omission([hidden, -hidden, np.array([1.0, 1.0, 1.0])])
+    assert total.tolist() == [np.inf, 1.0, 1.0]
+    assert combined_omission([]) is None
+
+
+def test_the_operations_show_no_interval_when_few_rows_are_clipped() -> None:
+    """At 0.1% clipped, each reader of the fit takes the status from the ratio."""
+    result = one_node(_few(), (0.05, 1.0))
+    frame = result.to_frame().set_index("estimand")
+    assert frame.loc[[ALWAYS, CONTRAST], ["ci_lower", "ci_upper"]].isna().all().all()
+    assert frame.loc[NEVER, ["ci_lower", "ci_upper"]].notna().all()
+    assert TRUNCATED in _quiet(result.summary)
+    assert _quiet(lambda: result.ratio(ALWAYS, NEVER)).inference == TRUNCATED
+    _quiet(result.assess)
 
 
 def test_the_derived_witness_catches_a_contrast_that_drops_its_curve(

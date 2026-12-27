@@ -4793,6 +4793,30 @@ def _policy_record(
 BOUND_RATIO_CUT: Final = 0.95
 
 
+def combined_omission(parts: Sequence[FloatArray]) -> FloatArray | None:
+    """The sum of signed omitted curves, ``None`` when there is none.
+
+    A row at which one of them is infinite is infinite in the sum, whatever the signs: the
+    bound hides an unknown amount there, and two unknown amounts do not cancel.
+
+    Parameters
+    ----------
+    parts : sequence of ndarray
+        The omitted curves, each times its slope.
+
+    Returns
+    -------
+    ndarray or None
+        The omitted curve of the combination.
+    """
+    if not parts:
+        return None
+    stacked = np.stack(parts)
+    unbounded = np.isinf(stacked).any(axis=0)
+    total = np.where(np.isinf(stacked), 0.0, stacked).sum(axis=0)
+    return np.asarray(np.where(unbounded, np.inf, total))
+
+
 def omitted_ratio(
     curve: FloatArray,
     omitted: FloatArray | None,

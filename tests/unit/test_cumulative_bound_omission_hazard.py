@@ -56,6 +56,13 @@ def _point(causes: int = 1) -> tuple[Any, dict[str, Any]]:
     return LongitudinalData.from_frame(law.frame(), **law.fit_columns()), {}
 
 
+def _point_weighted() -> tuple[Any, dict[str, Any]]:
+    law = survival_law(causes=1)
+    frame = law.frame()
+    frame["weight"] = np.random.default_rng(2).uniform(0.5, 1.5, len(frame))
+    return LongitudinalData.from_frame(frame, **law.fit_columns(), weights="weight"), {}
+
+
 def _panel() -> tuple[Any, dict[str, Any]]:
     return _random_panel(500, 3)
 
@@ -88,6 +95,7 @@ PATHS = {
 ROUTES: dict[str, tuple[Callable[[], Any], Any, dict[str, Any], float]] = {
     "held_one_step": (_point, ARMS, {**GLM, "targeting": "one_step"}, 0.35),
     "held_per_horizon": (_point, ARMS, {**GLM, "targeting": "iterative"}, 0.35),
+    "held_weighted": (_point_weighted, ARMS, {**GLM, "targeting": "one_step"}, 0.35),
     "held_two_causes": (lambda: _point(2), ARMS, {**GLM, "targeting": "one_step"}, 0.35),
     "paths": (_panel, PATHS, {**GLM, "targeting": "one_step"}, 0.15),
     "policy": (_point, UP, {**GLM, "targeting": "one_step"}, 0.35),
@@ -232,6 +240,14 @@ def test_the_witness_catches_the_share_of_another_node(
     monkeypatch.setattr(hazard_module, "excess_share", _next_node)
     monkeypatch.setattr(backward_module, "excess_share", _next_node)
     assert _worst(route) > 1e-2
+
+
+def test_the_witness_catches_a_curve_without_its_weights(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unweighted(state: Any, inputs: Any, *rest: Any) -> Any:
+        return CURVES(state, replace(inputs, weights=np.ones_like(inputs.weights)), *rest)
+
+    monkeypatch.setattr(hazard_module, "omitted_curves", unweighted)
+    assert _worst("held_weighted") > 1e-3
 
 
 def test_the_witness_catches_one_state_for_every_horizon(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -137,7 +137,6 @@ from .._support import (
     band_shape,
     band_support,
     classify_longitudinal_fit,
-    combine_support,
     declares_targets,
     kept_conditions,
     longitudinal_bound_reason,
@@ -217,7 +216,6 @@ from ..inference.cluster import (
     cluster_inference_status,
     cluster_reference_df,
     effective_clusters,
-    influence_covariance,
     influence_variance,
     unmeasured_estimand_status,
 )
@@ -246,6 +244,7 @@ from ..inference.influence import (
     bars_default_band,
     bounded_status,
     carry_support,
+    combined_omission,
     family_of,
     has_t_reference,
     make_estimate,
@@ -298,7 +297,6 @@ from ..inference.results import (
     estimand_floors,
     estimate_covariance,
     estimate_curves,
-    inference_status,
     linear_function,
     linear_functional,
     median_covariance,
@@ -3797,47 +3795,23 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     f"cif_regimen[{_index(regimen.label, cause, horizon, True)}]"
                     for cause in self.config.causes
                 ]
-                if self.n_repeats > 1 or self.data.replicates is not None:
-                    # The sum in every draw, combined by the median rule: the total of the
-                    # median incidences is not a median of anything.  A replicate design's
-                    # total reads the replicate records, or the refit stack, through the
-                    # same derived-estimate route, never the PSU cluster variance (X2).
-                    combined = self._linear(
-                        dict.fromkeys(names, 1.0), name="incidence_total", scale="level"
-                    )
-                    totals.append(
-                        (
-                            regimen.label,
-                            self._time_of(int(horizon)),
-                            combined.psi,
-                            combined.plugin_std_error,
-                            combined.inference,
-                            combined.support.label,
-                        )
-                    )
-                    continue
-                total = float(sum(self[name].psi for name in names))
-                curve = np.sum(
-                    np.column_stack([self[name].influence_curve for name in names]), axis=1
+                # A derived estimate, so the total reads its own omitted curve: two incidences
+                # that keep their interval can have a sum that does not.  With repeated folds
+                # the sum is taken in every draw and combined by the median rule, because the
+                # total of the median incidences is not a median of anything.  A replicate
+                # design's total reads the replicate records, or the refit stack, never the
+                # PSU cluster variance (X2).
+                combined = self._linear(
+                    dict.fromkeys(names, 1.0), name="incidence_total", scale="level"
                 )
-                variance = influence_covariance(
-                    curve.reshape(-1, 1),
-                    cluster=self.data.cluster,
-                    centring=self.data.weights if self.data.is_weighted else None,
-                )
-                own_status = inference_status(self.estimates, names)
                 totals.append(
                     (
                         regimen.label,
                         self._time_of(int(horizon)),
-                        total,
-                        float(np.sqrt(variance[0, 0])),
-                        own_status,
-                        combine_support(
-                            [self[name].support for name in names],
-                            kind="derived",
-                            interval="wald" if supplies_inference(own_status) else "point",
-                        ).label,
+                        combined.psi,
+                        combined.plugin_std_error,
+                        combined.inference,
+                        combined.support.label,
                     )
                 )
         flagged = [row[4] for row in totals if not supplies_inference(row[4])]
@@ -5956,15 +5930,11 @@ def _omitted_of(
                 "engine filed no omitted curve"
             )
         curves.append(curve)
-    if all(curve is None for curve in curves):
-        return None
-    first, *rest = [np.zeros_like(fit.influence_curve_scaled) if c is None else c for c in curves]
-    # A row at which both curves are infinite has no difference, and stays infinite.
-    unbounded = np.isinf(first)
-    for other in rest:
-        unbounded = unbounded | np.isinf(other)
-        first = np.where(unbounded, 0.0, first) - np.where(unbounded, 0.0, other)
-    return scaler.unscale_influence(np.where(unbounded, np.inf, first))
+    signed = [
+        sign * curve for sign, curve in zip((1.0, -1.0), curves, strict=False) if curve is not None
+    ]
+    omitted = combined_omission(signed)
+    return None if omitted is None else scaler.unscale_influence(omitted)
 
 
 def _truncation_status(
