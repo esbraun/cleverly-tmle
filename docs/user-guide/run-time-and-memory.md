@@ -42,6 +42,12 @@ because its alternating updates can stop before their limit of 50 rounds. Adapti
 bootstrap replicates, and folds where a regression target turns out constant give upper bounds for
 the same kind of reason. The `why` column of `plan.to_frame()` names the reason for each row.
 
+When Riesz TMLE learns the correction weights directly, the `representer` row counts calls
+to the optimizer. Each penalty the fit could try on one training set occupies a slot.
+The default search can skip penalties, while [appendix tuning](../technical-reference/riesz-tmle.md#planned-optimizer-calls)
+can call the optimizer several times per slot. A call counts even if it stops before convergence.
+With a fixed penalty and the default tuning, the count is exact.
+
 Some work trains no learner and so is not a fit. Collaborative TMLE of a risk curve searches
 pairs of treatment and censoring models, serially, and the search can dwarf the learner fits:
 days per horizon at 100,000 rows and 100 covariates. Its plan adds a table, "Search work outside
