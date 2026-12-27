@@ -6,8 +6,8 @@ refuses a fit whose predicted peak exceeds the memory available, which is what i
 the shard fails on whichever guarded test came next; past it, the runner is killed with no
 log. So the suite keeps each worker small:
 
-* nothing large is loaded at import, because collection imports every test module in every
-  worker, whatever the worker's shard runs;
+* nothing large is loaded at import, because collection imports every test module of the shard's
+  tier in every worker, whatever the worker's shard runs;
 * after each test the Arrow memory pool returns its freed pages (:func:`release_arrow_pool`).
   pandas holds string columns in Arrow, and pyarrow's mimalloc pool keeps what it frees: one
   read of a study's six million property rows left 3.5 GB resident in the worker for the rest
@@ -173,6 +173,9 @@ GUARDED: dict[str, int] = {
     # Refused with 1,012 and 945 MiB free on two CI runs, beside the clustered arm study's screen.
     "tests/unit/test_rm18_comparator_density_diagnostic.py::"
     "test_one_refit_reproduces_its_committed_rows": 1086,
+    # The same fit in the same module, refused with 1,073 MiB free.
+    "tests/unit/test_rm18_comparator_density_diagnostic.py::"
+    "test_one_committed_analytic_row_retargets_again": 1086,
 }
 
 #: The lock a :data:`HEAVY` or :data:`GUARDED` test holds while it runs: one per machine, so the

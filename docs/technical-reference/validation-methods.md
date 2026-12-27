@@ -2038,6 +2038,13 @@ study's law. The row does not key the level of `Z`, so it also licenses the limi
 fit whose arms clear the floor. [On the study's law such draws are rare, and under the
 stronger confounder their limits cover too little](method-evidence/ovb-limit-default-level.md#held-level-one-of-the-cde).
 
+Each row also caps $p^2/n$ at 0.002, the value of its cells, with $p$ the adjustment columns. That
+allows 2 covariates at 2,000 rows, 4 at 8,000 and 10 at 50,000. It caps $d^2/n$ too, with $d$ the
+most covariate columns that a nuisance model of the fit builds: at 0.0405 for `intermediate` and at
+0.0125 for the others. `shift` has no cap on $d$, because `cleverly` counts the columns of a fit with
+treatment arms only. [Covariates and columns against the rows](#covariates-and-columns-against-the-rows)
+gives the reason.
+
 Each event floor lies between the minimum and the 5th percentile of the smallest arm event count over
 the cell's 1,600 primary draws.
 `tests/unit/test_sensitivity_limit_coverage_registry.py` recomputes that range from the declared
@@ -2053,11 +2060,14 @@ eight more L2 rows, one for each feature rule its gated cells read: `learned_rul
 `learned_rule+stratum+fold_evaluated_strata`, `learned_rule+fold_evaluated_strata`,
 `intermediate+learned_rule`, `learned_rule+rule_contrast` and `learned_rule+optimal_rule`. Each
 covers cross-fitted `TMLE` at $n \geq 2{,}000$ with the cell's fold count (ten, or five for the
-two strata rows), a binary treatment on two arms, the cell's estimand names, its declared outcome
-and treatment learners, the plug-in rule, unweighted rows, `targeting_scheme="pooled"` and
-influence-curve inference. `intermediate+learned_rule` also keys the intermediate's learner, and
-every other row covers no intermediate. The covariates per row may not exceed the cell's (0.001,
-or 0.0015 on the strata law), and a binary outcome needs at least 390 outcomes of each kind in
+two strata rows), a binary treatment on two arms, the cell's estimand names, the plug-in rule,
+unweighted rows, `targeting_scheme="pooled"` and influence-curve inference. Only
+`intermediate+learned_rule` covers an intermediate.
+
+The square of the covariates over $n$ may not
+exceed the cell's 0.002, or 0.0045 on the strata law, which also bounds the covariates per row at
+0.001 and 0.0015. The square of a model's columns over $n$ may not exceed 0.0125, or 0.0405 for the
+strata and intermediate rows. A binary outcome needs at least 390 outcomes of each kind in
 each arm, or 420 for `intermediate+learned_rule`. The bias multiplier may not exceed
 0.274 here either. That multiplier and 0.030, that of the default strengths, were measured; other
 strengths up to 0.274 rest on the pointwise theory. The confidence-limit robustness value is read
@@ -2137,7 +2147,8 @@ study of plain fits](method-evidence/ovb-limit-plain.md#result) name each end th
 [width limit](inference.md#width-of-an-in-sample-outcome-model), or one in the Donsker classes whose
 columns could not be counted, withdraws the license of the limits at every level and strength. Its
 training residuals are too small, and the limits of the bound read them as the estimate's own
-interval does. A cross-fitted fit has no such limit.
+interval does. A cross-fitted fit has no such limit, but most rows [cap its columns against the
+rows](#covariates-and-columns-against-the-rows) for another reason.
 
 Where a row covers the rest of the fit, a descriptive reading names each cause that holds: the
 level, the strength, the width, or an experimental estimate under a learned rule or a bound with no
@@ -2230,6 +2241,44 @@ The `benchmark` capability row reads the same predicate for each request. On a f
 covariate, the bare row reads `unavailable`, because no value runs. On a wider fit, the bare row
 keeps its `covariates` argument. `TestTheBenchmarkRowResolvesEachRequest` in
 `tests/unit/test_capability_row_predicates.py` checks both fits.
+
+### Covariates and columns against the rows
+
+An end of a bound, the value of the optimal rule, a tilted interval and a global calibration test
+each carry a bias of second order in the nuisance errors, which their standard error leaves out. For
+a correct parametric model with $d$ columns and good overlap, the squared error is of order $d/n$, so
+the bias is of order $d/\sqrt{n}$ standard errors. A cap on $p/n$ alone lets that factor grow with
+$n$. The caps on $p^2/n$ and $d^2/n$ hold it at the largest value of the cells whose coverage was
+measured.
+
+The caps bound this factor and not the bias itself, which also depends on the overlap and on which
+model holds the columns. One simulated fit inside both caps had 2 covariates at $n = 3{,}000$, weak
+overlap, and all terms of degree 2 in the treatment model alone. An end of its learned rule's bound
+was off by 0.15 standard errors, against about 0.05 in the cell. Its 95% limits still covered 0.946
+to 0.967.
+
+- An end of a bound moves by
+  $\tfrac{s}{2}\{(\nu/\sigma)\lVert\hat{Q} - Q\rVert^2 - (\sigma/\nu)\lVert\hat{\alpha} - \alpha\rVert^2\}$
+  on a cross-fitted fit, with $s$ the bias multiplier. The two parts have opposite signs and offset
+  each other in part. The offset is small where one model holds most of the columns.
+- The value of a learned rule falls short of the value of the optimal rule by the rule's regret,
+  which nothing offsets. The regret is of order $d/n$ when the difference between the arms' risks has
+  a bounded density at zero, where the rule switches. The upper limit of `ey_optimal_rule` covers too
+  little as it grows. In simulations with 50 covariates at $n = 50{,}000$, a fit inside the old cap
+  on $p/n$, the one-sided 95% upper limit covered 0.88.
+
+A learner known to build no columns, such as a tree, answers to $p^2/n$ alone, under the rate
+condition. A model whose columns cannot be counted is outside these rows. The columns are counted
+when the fit runs, so a learner that you change later does not move them. The caps were checked by
+simulation up to 100,000 rows, with main terms and with all pairwise products in the outcome model.
+There the bias was about that of the cells or smaller.
+
+Two kinds of row cap $p^2/n$ and count no columns, because the count covers only the models of a
+point-treatment fit with arms. They are the bound of a dose shift and the global calibration tests. There a model with many
+columns for its rows can still bring the bias back. In simulations with 3 covariates at
+$n = 2{,}000$, correct Cox models with 45 columns failed the global test in 15% (survival) and 18%
+(censoring) of 387 fits, against a nominal 5%. So a failed global test beside a wide hazard model does
+not show that the model is wrong.
 
 ### Standard error of the omitted-variable bound
 
@@ -4153,7 +4202,22 @@ On a fit that a row covers, each interval has its own reading, by its $\gamma$ a
 | $\gamma < -1$ or $\gamma > 2$, so $-2$ and $-1.5$ of the default grid | descriptive |
 | any nonzero $\gamma$ at another level | descriptive |
 | any nonzero $\gamma$, $-1$, 1 and 2 included, on an in-sample fit whose outcome model is past the [width limit](inference.md#width-of-an-in-sample-outcome-model) or could not be checked against it, except the studied design below | descriptive |
+| any nonzero $\gamma$, on a fit with more covariates for its rows than the study ran, or a model with more columns for them, or one whose columns cannot be counted | descriptive |
 | any `arm_gamma`, with equal multipliers too | descriptive. No cell gave a direction |
+
+*Covariates and columns.* Every row caps $p/n$ at 0.002, $p^2/n$ at 0.004 and $d^2/n$ at 0.025, the
+values of its cells, with $p$ the covariates and $d$ the most covariate columns that a nuisance model
+builds. That allows 2 covariates at 1,000 rows, 6 at 10,000 and 14 at 50,000, and all pairwise
+products of 4 covariates at 10,000 rows.
+
+The tilted parameter is not linear in $\bar{Q}$, so its error keeps the term
+$-(1 - \pi)\,h''(\bar{Q})(\hat{Q} - \bar{Q})^2/2$ beside the usual products, with
+$h(q) = \operatorname{expit}(\operatorname{logit} q + \gamma)$. In standard errors it grows as
+$d/\sqrt{n}$. Out of fold it moves the estimate up for $\gamma > 0$ and down for $\gamma < 0$, and in
+sample the other way. With the study's outcome model and 20 covariates at $n = 4{,}000$, the
+cross-fitted 95% interval of `ey1` at $\gamma = 2$ covered 0.90 in simulations. At the caps, with
+$n = 100{,}000$, its bias was 0.03 standard errors, as in the cell. The summary, the figure and the
+tipping row of the combined report name this cause.
 
 *Between the cells.* At each fixed $\gamma$ the targeted tilt solves the efficient influence curve
 of its own functional, so its interval is pointwise valid under the conditions above. The curve,
@@ -5691,7 +5755,8 @@ outcome family and treatment kind, and then on all axes. On a tie, the first row
 A verdict needs `L2` or above. A `CalibrationScope` has these axes: method, estimand kind, outcome
 family, treatment kind, cross-fitting, inference status, known mechanism, arm count, node count,
 weights, the declared target, the fit's settings, targeting scheme, density-ratio route, bounds on
-n, covariates per row, minimum event count, and cluster count.
+n, covariates per row, their square over n, the square of a model's columns over n, minimum event
+count, and cluster count.
 A longitudinal row also names the number of treatment decisions, the node whose outcome the
 estimand reads, the survival model and the kinds of the regimens. Two flags restrict it further: whether
 the row covers an in-sample fit with a learner outside the Donsker classes

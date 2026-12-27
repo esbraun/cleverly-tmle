@@ -235,6 +235,8 @@ _WIDENINGS: tuple[tuple[str, Any, str], ...] = (
     ("arms", 3, "arm count 3"),
     ("known_mechanism", None, "known mechanism"),
     ("covariates_per_row", 0.01, "covariates per row 0.01"),
+    ("fitted_columns", 10.0, "squared fitted columns per row 0.05"),
+    ("fitted_columns", float("inf"), "squared fitted columns per row inf"),
     ("rule_learner", "blip:LinearRegression()", "rule learner 'blip:LinearRegression()'"),
     ("weighted", True, "weighted True"),
     ("targeting", "fold", "targeting scheme 'fold'"),

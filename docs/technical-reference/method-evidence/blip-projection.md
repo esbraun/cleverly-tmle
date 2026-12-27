@@ -18,6 +18,13 @@ The run also predates the row-block [`GLM`](../nuisance-learners.md) and the clo
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
 within 7e-13 relative, so the result stands.
 
+The run also predates the exact [leverage
+correction](../structural-dynamic-effects.md#the-leverage-correction) of a structural nested mean and a
+count of the rows behind a Student $t$ that skips curve values of rounding size (X327). Ten replicates on
+both versions move the standard errors of the comparison fits of `StructuralNestedMean`, which gate
+nothing, by at most 5.4e-4 relative. The multiplier of any other interval moves by at most 4e-4 and no
+coverage flag changes, so the result stands.
+
 This study validates `BlipProjection`, the two-stage TMLE of the weighted projection of each
 node's blip onto declared features of the history. The page
 [Blip projections](../blip-projections.md) states the estimand, the estimator, its influence curve

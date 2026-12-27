@@ -18,6 +18,11 @@ arm. Refitted, all of them read `supported` with the same estimates and standard
 reported draws in scope rises from 0.970 to 0.993 for S5 at $Z = 1$, and by less than 0.002 in the
 other two. Their in-scope coverage moves by at most 0.004 and stays inside the band.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 8e-5 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 `omitted_variable_bounds` reports one-sided confidence limits, at `level=0.95` unless the caller
 names another. [Omitted-variable bound limit coverage](ovb-limit-coverage.md) and [learned-rule
 omitted-variable bound limits](learned-rule-ovb-limits.md) measured each limit at one-sided 97.5%,
@@ -564,7 +569,7 @@ from the committed results and checked at the precision printed.
 | Two levels | A limit at 90% or 99% reads descriptive |
 | Two strengths | A strength between them, or below the first, rests on the pointwise theory. A stronger confounder is outside every row |
 | The coverage band is 0.92 to 0.98 | A licensed 95% limit may cover as little as the table above says |
-| One law and size per cell | The rows do not check the law of the data |
+| One law and size per cell | The rows do not check the law of the data. Above 2,000 rows they admit more covariates and columns than the cells had, as the square root of $n$ |
 | The settings of the two earlier studies | Their pages list what each cell ran and what stays outside |
 
 ## Reproduction

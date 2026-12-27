@@ -10,14 +10,29 @@ mutation that removes a branch is shown to fail.
 from __future__ import annotations
 
 import hashlib
+import pickle
 
 import numpy as np
 import pytest
 from scipy.special import expit, softmax
 
+from cleverly.exceptions import RefusalReason
 from cleverly.learners import _l1_logistic as L
 
 from . import _l1_reference as R
+
+
+def test_the_reference_s_convergence_error_survives_pickle() -> None:
+    """A parallel fit raises it in a worker, so it reaches the caller by pickle."""
+    error = R.L1ConvergenceError(
+        "The penalized fit did not converge.",
+        reason=RefusalReason.IMPLEMENTATION_GAP,
+        alternative="Raise the penalty.",
+    )
+    loaded = pickle.loads(pickle.dumps(error))
+    assert type(loaded) is R.L1ConvergenceError
+    assert loaded.refusal == error.refusal and str(loaded) == str(error)
+    assert vars(loaded) == vars(error)
 
 
 def _labels(rng: np.random.Generator, eta: np.ndarray) -> np.ndarray:

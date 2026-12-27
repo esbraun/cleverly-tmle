@@ -358,6 +358,11 @@ class TMLEConfig:
     #: retarget of the fit's nuisances labels its estimates with the conditions of the fit
     #: instead of preflighting again on data that may have changed.
     support_conditions: tuple[Refusal, ...] = ()
+    #: The most covariate columns that a nuisance model of the fit built
+    #: (:func:`~cleverly._design_width.fitted_columns`), read when the fit ran. The result keeps the
+    #: caller's own learners, which can change later, and the predictions do not change with them.
+    #: ``"unread"`` on a config that no point fit completed.
+    fitted_columns: float | Literal["unread"] | None = "unread"
 
     # Read-through to the spec, so the settings appear once and cannot drift.
     @property

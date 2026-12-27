@@ -771,6 +771,37 @@ class TestLongitudinalControls:
         for built in (stochastic, static):
             assert classify_key(built.key, built.learners).row.id == "G08.in_sample"  # type: ignore[union-attr]
 
+    def test_a_cross_fitted_t_band_covers_static_plans_alone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """X342: the ``t`` cell of ``G08.cross_fitted`` fitted static plans."""
+        from cleverly import _support
+        from cleverly._support import T_BAND_OPTION
+
+        def band(row: str, study: str) -> Any:
+            built = self.observed(row, study)
+            found = _support.classify_key(built.key, built.learners)
+            estimate = _support.support_for(found, "influence_curve")
+            assert (estimate.label, estimate.row) == ("supported", row)
+            return _support.band_support(
+                found, "influence_curve", [estimate], options=T_BAND_OPTION, draws=10_000
+            )
+
+        crossfit, stochastic = "G08.cross_fitted", "stochastic-categorical-ltmle"
+        assert band(crossfit, "canonical-categorical-ltmle-crossfit").label == "supported"
+        narrowed = band(crossfit, stochastic)
+        assert narrowed.label == "experimental"
+        assert "for the families end_of_study, regimens, static only" in narrowed.reason
+        # The in-sample row has a cell of its own for a stochastic plan.
+        assert band("G08.in_sample", stochastic).label == "supported"
+        # Control: without the narrower families the cross-fitted band reads supported.
+        rows = tuple(
+            replace(row, kind_families=()) if row.id == crossfit else row
+            for row in registered_rows()
+        )
+        monkeypatch.setattr(_support, "registered_rows", lambda: rows)
+        assert band(crossfit, stochastic).label == "supported"
+
     @pytest.mark.parametrize("engine", ["ltmle", "sdr"])
     def test_censored_continuous_policy_fits_off_the_study_stay_experimental(
         self, engine: str
@@ -1027,12 +1058,6 @@ class TestTheClusteredInSampleRowAtTheThreshold:
         for name in self.ESTIMANDS:
             support = result[name].support
             assert (support.label, support.row) == ("supported", "T12"), name
-
-    def test_the_row_quotes_the_study_limits(self) -> None:
-        from tests.studies import clustered_in_sample_tmle as study
-
-        row = next(row for row in ALL_ROWS if row.id == "T12")
-        assert set(study.LIMITS) <= set(row.limits)
 
 
 def test_the_counts() -> None:

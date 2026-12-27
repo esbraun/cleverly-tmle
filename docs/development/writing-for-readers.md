@@ -85,7 +85,7 @@ gained one.
 | --- | --- | --- |
 | whether an estimate shows an interval, and why not | the inference status table in [inference](../technical-reference/inference.md) | `tests/unit/test_inference_status_registry.py` reads the table against `STATUS_RECORDS` |
 | what a fit refuses, and with which error | [scope and refusals](../technical-reference/scope-and-refusals.md) and each method's own refusal section | each row quotes the message the code raises |
-| when a result reads `supported` or `experimental` | `src/cleverly/_support_rows.py`, and the method's study page under [method evidence](../technical-reference/method-evidence/validation-grid.md) | the fast suite recomputes each verdict from the committed artifacts |
+| when a result reads `supported` or `experimental` | the row in its estimator family's module of `src/cleverly/_support_families/`, and the method's study page under [method evidence](../technical-reference/method-evidence/validation-grid.md) | the fast suite recomputes each verdict from the committed artifacts |
 | whether a study has run, and what it found | the study's page under method evidence, and the validation grid | the same recomputation; a study that has not run has no verdict |
 | an argument default | the docstring signature on the API page, and for the five setting groups and the method options the [settings reference](../user-guide/settings.md) | the signature is the code; `tests/unit/test_documentation_settings.py` reads the settings reference against the dataclasses and the method translations |
 

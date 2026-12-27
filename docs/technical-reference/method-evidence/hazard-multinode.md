@@ -9,6 +9,11 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 5e-4 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study validates longitudinal TMLE with `survival_model="hazard"` when a binary treatment is
 decided again at every node. The slots of the walk are full treatment paths: a regimen
 contributes each path it can follow, a policy node enumerates both arms with its own

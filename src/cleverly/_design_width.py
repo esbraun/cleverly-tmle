@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -40,6 +40,7 @@ __all__ = [
     "Role",
     "StudiedDesign",
     "WidthUnit",
+    "arm_model_columns",
     "design_columns",
     "design_width",
     "design_width_passage",
@@ -453,7 +454,11 @@ def design_columns(
 
 
 def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) -> float | None:
-    """The most covariate columns that an outcome or treatment model of a point fit builds.
+    """The most covariate columns that a nuisance model of a point fit builds.
+
+    It reads the outcome and treatment models, the response model of a fit with missing data and
+    the model of an intermediate variable. The last two fall back to the treatment learner. A
+    treatment model given a subset of the covariates (``treatment_covariates=``) counts that subset.
 
     A cap on the width of a cross-fitted fit reads this count, because the squared error of an
     out-of-fold model grows with the columns it fits and not with the covariates it is given.
@@ -486,10 +491,52 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
             getattr(estimator, "outcome_learner", None), columns, treatment, indicators=indicators
         )
     ]
+    # Only the outcome model reads the intermediate variable.
+    covariates = columns - treatment - bool(data.has_intermediate)
     if not known_mechanism:
-        covariates = columns - treatment
-        counts.append(_countable(getattr(estimator, "treatment_learner", None), covariates, 0))
+        # The treatment model alone reads the covariates that the design declares for it.
+        chosen = getattr(estimator, "treatment_learner", None)
+        counts.append(_countable(chosen, _mechanism_columns(data), 0))
+    # The models of a seen outcome and of the intermediate read the treatment beside the
+    # covariates; the model of a recorded treatment reads the covariates alone.
+    block = _input_columns(data, by_arm=False)[1]
+    for name, runs, held in (
+        ("missingness_learner", data.has_missing_outcome, block),
+        ("missingness_learner", data.has_missing_treatment, 0),
+        ("intermediate_learner", data.has_intermediate, block),
+    ):
+        if runs:
+            chosen = getattr(estimator, name, None)
+            if chosen is None:
+                chosen = getattr(estimator, "treatment_learner", None)
+            counts.append(_countable(chosen, covariates + held, held, indicators=indicators))
     return max((count for count in counts if count is not None), default=None)
+
+
+def arm_model_columns(estimator: Any, data: Any) -> float | None:
+    """:func:`fitted_columns` of a fit whose treatment has arms, and ``None`` for any other fit.
+
+    Parameters
+    ----------
+    estimator : object
+        The point-treatment estimator. It is read and never modified.
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    float or None
+        The count, which is defined for arms only. Infinite where it cannot be read.
+    """
+    from .data.known_mechanism import divides_by_declaration
+
+    if not data.has_arms:
+        return None
+    try:
+        return fitted_columns(estimator, data, known_mechanism=divides_by_declaration(data))
+    except Exception:
+        # A learner that cannot be read must not stop the fit, and is past every cap.
+        return math.inf
 
 
 #: The module of the neural networks of scikit-learn.
@@ -534,8 +581,10 @@ def _countable(
         if inner is None or (steps and type(inner).__module__.startswith(_NETWORKS)):
             return math.inf
         count = _countable(_piped(steps, inner), columns, treatment, indicators=indicators)
+        if count is None:
+            return None if _stays_without_columns(last, steps, columns, treatment) else math.inf
         fixed = type(inner).__module__.startswith("sklearn.linear_model.")
-        return count if fixed or count is None else math.inf
+        return count if fixed else math.inf
     if not donsker(last):
         if not type(last).__module__.startswith("sklearn.linear_model.") or hasattr(
             last, "estimator"
@@ -553,6 +602,31 @@ def _countable(
     # An expansion may drop the treatment's own column and keep its products, which then all
     # count. The columns that vary within a group are never fewer than the covariates' own.
     return float(max(design.total - treatment, design.within_arm))
+
+
+def _stays_without_columns(search: Any, steps: list[Any], columns: int, treatment: int) -> bool:
+    """Whether every setting that ``search`` tries leaves a model that builds no counted column.
+
+    A setting can put a linear model in a tree's place, or turn a network or a booster into one, so
+    each value is set on the template and read again. A distribution to draw from holds numbers,
+    which do neither. A wrapper that searches nothing, such as a calibrator, has no settings.
+    """
+    from sklearn.base import clone
+
+    grids = getattr(search, "param_grid", None) or getattr(search, "param_distributions", None)
+    for grid in [grids] if isinstance(grids, Mapping) else grids or ():
+        for name, values in grid.items():
+            if hasattr(values, "rvs"):
+                continue
+            for value in values:
+                try:
+                    tried = clone(search.estimator).set_params(**{name: value})
+                except Exception:
+                    # Such as a setting of a step that another value puts in place.
+                    return False
+                if _countable(_piped(steps, tried), columns, treatment) is not None:
+                    return False
+    return True
 
 
 def _unpiped(learner: Any) -> tuple[list[Any], Any]:
@@ -958,6 +1032,13 @@ def _input_columns(data: Any, *, by_arm: bool) -> tuple[int, int]:
     else:
         treatment = int(data.treatment_block(np.zeros(1)).shape[1])
     return covariates + treatment, treatment
+
+
+def _mechanism_columns(data: Any) -> int:
+    """The covariate columns of the treatment model, less the zeros of a design with none."""
+    from .data.validate import RANDOMIZED_INTERCEPT
+
+    return sum(name != RANDOMIZED_INTERCEPT for name in data.mechanism_covariate_names)
 
 
 def _candidates(data: Any, design: DesignColumns, *, by_arm: bool) -> list[_Candidate]:

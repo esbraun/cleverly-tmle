@@ -16,7 +16,8 @@ from typing import Any, Literal
 import pandas as pd
 import pytest
 
-from cleverly.survival.diagnostics import censored_pit
+from cleverly.survival.diagnostics import censored_pit, nuisance_report
+from cleverly.validation import _interpretation as interpretation
 from cleverly.validation._interpretation import (
     CENSORED_PIT_INSTRUMENT,
     CENSORED_PIT_KIND,
@@ -179,6 +180,8 @@ def test_the_scalar_axes_match_the_size_cells(curve: str) -> None:
     assert scope.n_min == study.N
     assert scope.n_max is None
     assert scope.covariates_per_row_max == len(laws.COVARIATES) / study.N
+    # X328: the global test drifts toward rejection with the covariates over the square root of n.
+    assert scope.covariates_squared_per_row_max == len(laws.COVARIATES) ** 2 / study.N
     assert scope.cross_fitting == frozenset({f"folds={study.N_FOLDS}"})
     assert scope.causes == frozenset({1, 2})
     assert not scope.in_sample_adaptive and not scope.coarsened
@@ -196,6 +199,7 @@ def test_the_scalar_axes_match_the_size_cells(curve: str) -> None:
     [
         ("n_min", 1000),
         ("covariates_per_row_max", 0.002),
+        ("covariates_squared_per_row_max", 1.01 * 9 / 2000),
         ("cross_fitting", frozenset({"folds=10", "folds=5"})),
         ("causes", frozenset({1, 2, 3})),
         ("observed_share_range", (0.10, 0.5705)),
@@ -222,6 +226,9 @@ def test_a_size_cells_configuration_is_licensed_and_its_neighbours_are_not(curve
         "five folds": replace(fit, cross_fitting="folds=5"),
         "fewer rows": replace(fit, n=study.N - 1),
         "more covariates": replace(fit, covariates_per_row=4 / study.N),
+        "more covariates for the square root of n": replace(
+            fit, n=4 * study.N, covariates_per_row=7 / (4 * study.N)
+        ),
         "three causes": replace(fit, causes=3),
         "lighter burden": replace(fit, observed_share=low - 0.01),
         "heavier burden": replace(fit, observed_share=high + 0.01),
@@ -288,6 +295,30 @@ def test_a_declared_key_reads_its_record_and_is_licensed(replayed: tuple[Any, pd
         assert reading.scope_sentence == resolution.sentence
         assert resolution.evidence is not None
         assert reading.scope_sentence == resolution.evidence.sentence
+
+
+def test_the_nuisance_report_reads_the_cap_on_squared_covariates(
+    replayed: tuple[Any, pd.Series], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Six covariates at n = 4,000 keep p / n and pass the cap on its square, on both readers."""
+    result, _ = replayed
+    original = interpretation.censored_pit_configuration
+
+    def crowded(result: Any, curve: str, *, local: bool = False) -> FitConfiguration:
+        found = original(result, curve, local=local)
+        return found if local else replace(found, n=4000, covariates_per_row=6 / 4000)
+
+    monkeypatch.setattr(interpretation, "censored_pit_configuration", crowded)
+    direct = censored_pit(result)
+    report = nuisance_report(result).calibration
+    for curve, reading in direct.items():
+        assert reading.passed is None and reading.scope_sentence is None
+        assert reading.reason is not None and "squared covariates per row 0.009" in reading.reason
+        assert report[curve] == reading
+    # Control: without the cap the same configuration is licensed.
+    fit = crowded(result, "survival")
+    scope = _row("survival").scope
+    assert replace(scope, covariates_squared_per_row_max=None).covers(fit)
 
 
 # ---- the hand-written numbers of the docs -------------------------------------------------------

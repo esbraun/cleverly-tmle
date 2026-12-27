@@ -652,7 +652,7 @@ def assert_floor_holds_for_the_ate(result: Any) -> None:
     mean = result["ey0"]
     assert mean.inference == FEW_CLUSTER_ESTIMAND_STATUS
     assert mean.support.label == "experimental"
-    assert "X54" in mean.support.evidence
+    assert "F28" in mean.support.evidence
     assert mean.reference_df == CLUSTER_INTERVAL_FLOORS["tmle_in_sample"] - 2
     low, high = mean.ci
     assert low < high
@@ -871,7 +871,7 @@ class TestTheMarginalBoundsReadTheEstimandStatus:
         record = STATUS_RECORDS[FEW_CLUSTER_ESTIMAND_STATUS]
         assert record.reason in str(raised.value)
         assert raised.value.refusal is not None
-        assert raised.value.refusal.roadmap == record.reopened_by == "X54"
+        assert raised.value.refusal.roadmap == record.reopened_by == "F28"
         bounds = marginal_sensitivity_bounds(result, estimand="ate")
         assert len(bounds.to_frame()) > 0
 

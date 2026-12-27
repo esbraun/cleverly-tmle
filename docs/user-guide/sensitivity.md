@@ -491,7 +491,10 @@ study covers that. The studies cover a complete-data effect from cross-fitted mo
 yes/no outcome from models fitted on all rows too, given at least 2,000 rows, few enough
 covariates and few enough terms built from them ([the exact
 limits](../technical-reference/validation-methods.md#omitted-variable-limits-and-their-coverage-evidence)).
-They checked one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` the
+With more covariates, or more such terms, for the number of rows, the limits can miss the truth more
+often than their level says, so the summary calls them descriptive.
+
+The studies checked one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` the
 summary calls the limits descriptive. Where a study did check them, `summary(detail="full")` says how often the
 simulated limits held at worst: a 95% limit held in 93.4% to 95.1% of samples, by the kind of fit.
 The note also names a confounder stronger than the studies tried, and an outcome model with too many
@@ -578,6 +581,12 @@ the sample grows, which no simulation checked, and a wrong outcome model moves t
 itself. The summary and the figure call the
 intervals of every other fit descriptive. That includes a continuous outcome, a declared
 `g_bounds=`, and a weighted fit that is cross-fitted.
+
+It also includes a fit with many covariates
+for its rows, or a model with many terms built from them: the study backs 2 covariates at 1,000 rows
+and 6 at 10,000 ([the exact
+limits](../technical-reference/validation-methods.md#targeted-missingness-tilt)). Beyond that the
+shifted estimate can drift by a large part of its standard error.
 
 The study checked 95% intervals at `gamma` -1, 1 and 2. An interval at any other nonzero `gamma`
 between -1 and 2 is covered only when the estimate itself is labelled `supported`. Outside that

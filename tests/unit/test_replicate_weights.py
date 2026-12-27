@@ -616,6 +616,8 @@ def test_t7_structural_df_on_uncalibrated_designs() -> None:
     assert estimate_df(boot) == pytest.approx(1.0 / (1.0 / 4 + 1.0 / 49), rel=1e-15)
     domain = np.isin(stratum, (1, 2)).astype(float)
     assert estimate_df(_resolve(_brr(psu, stratum, 4), "BRR"), domain) == 2
+    # Rounding noise off the domain adds no stratum.
+    assert estimate_df(_resolve(_brr(psu, stratum, 4), "BRR"), domain + 1e-17) == 2
     assert replicate_df(_resolve(_brr(psu, stratum, 4), "BRR", degf=3)) == 3
 
 

@@ -18,6 +18,22 @@ every published verdict and negative control from committed study artifacts. In 
 run the suite. The fast tests do not refit committed study replications. The CI job
 `slow-tests` runs the slow tests on every pull request.
 
+The PR scope job checks for direct beta quantiles before starting the matrix. Run
+`pytest -q tests/unit/test_beta_quantile.py` locally. Use
+`cleverly.utils.quantiles.beta_quantile` in study and test code as well as in the library.
+
+For a new or changed study, bring its committed rows into the lean checkout, then run its
+property differential. For example, for the study with slug `canonical-tmle`:
+
+```bash
+# The shared mutation control also reads mtp_density_tails.
+git sparse-checkout add 'tests/canonical/tmle3/**' 'tests/canonical/mtp_density_tails/**'
+PROPERTY_DIFFERENTIAL_SUBJECTS=canonical-tmle pytest -q tests/canonical/property_differential.py
+```
+
+This checks that each clause has a witness and each witness decides its clause. A comma-separated
+list selects several studies. Without a selection the job needs every study's rows.
+
 Run a registered study only when a change gives a reason to rerun it: the change is meant to fix
 the study, or there is strong reason to believe its passing result is false.
 [When a study reruns](method-benchmarking.md#when-a-study-reruns) gives the rule. A change that can
@@ -147,12 +163,17 @@ A new module that imports study code (`tests.studies` or `tests.canonical`) must
 `tests/tiers.py`: `ONCE` when its subject is a committed artifact, a declaration, or a document,
 and `EVERY_WITH_STUDY_IMPORTS` when it checks the library and borrows a study's law or helpers.
 `tests/unit/test_test_tiers.py` fails until it does. Any other module runs on every interpreter.
+A shard does not import the other tier's modules, so a test's cases must not depend on which other
+test modules are loaded.
 
 A shard keeps each `xdist_group` whole, so the slowest group sets the floor of its shard's time.
 `tests/ci-budget.json` caps the seconds one group or ungrouped test may take on CI, and the `tests`
-check fails when a unit passes the cap. Make the unit faster or split its group. The budget lists a
-unit allowed past the cap only with an owner, and that unit fails when it passes 1.5 times its
-recorded seconds. Remove the entry once the unit is under the cap.
+check fails when a unit passes the cap. Make the unit faster or split its group. Most of a slow
+group's time is bootstrap intervals. Draw them in the blocks of `bootstrap_draw_blocks`, reduce
+each block along its rows (`axis=1`), and pass an interval that several checks recompute through
+`once_per_input` (`tests/studies/evidence/inference.py`), with every input in its key. The budget
+lists a unit allowed past the cap only with an owner, and that unit fails when it passes 1.5 times
+its recorded seconds. Remove the entry once the unit is under the cap.
 
 Each shard uploads the seconds of its units as a `timings-*` artifact. To rebalance the shards,
 download the artifacts of a `full` run on `main` and merge them into the committed table:
@@ -230,8 +251,8 @@ signal:
 
 ## Memory in the fast suite
 
-A CI shard runs four workers on a 16 GB runner, and every worker imports every test module while
-it collects. When the workers fill the runner, the longitudinal memory guard refuses the next
+A CI shard runs four workers on a 16 GB runner, and every worker imports every test module of its
+tier while it collects. When the workers fill the runner, the longitudinal memory guard refuses the next
 guarded fit, or the runner dies with no log. `tests/memory_budget.py` keeps the suite inside it:
 
 - Load nothing large at import. Read a committed pilot through `tests.pilot_rows.Pilot`, and
@@ -243,6 +264,9 @@ guarded fit, or the runner dies with no log. `tests/memory_budget.py` keeps the 
   beside a `HEAVY` test goes in `GUARDED` and takes the same turns.
 - A module whose module-scoped fixture holds more than a few hundred MB is one `xdist_group`, so
   one worker builds it once.
+- A worker keeps one study's frames between that study's evidence checks and frees them after the
+  last one (`tests/conftest.py`). The turns above cover what a test uses while it runs, not what a
+  worker keeps afterwards, so do not cache a study's rows in another module.
 
 To read a run's figures locally, set `CLEVERLY_MEMORY_REPORT` to a directory, run the tests, and
 run `python -m tests.memory_budget <directory>`.

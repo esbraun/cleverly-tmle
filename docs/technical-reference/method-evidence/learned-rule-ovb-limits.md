@@ -341,9 +341,12 @@ The registry gains one `ovb_limit` row for each feature rule a gated cell reads:
 treatment mechanism known).
 
 Each row keys what its cells ran: TMLE at $n \ge 2000$ on two arms,
-the cell's estimand names, outcome and treatment learners and fold count, the plug-in rule, the
-intermediate's learner at S5 and none elsewhere, unweighted rows, pooled targeting,
-influence-curve inference and the cell's covariates per row. A binary outcome also needs at
+the cell's estimand names and fold count, the plug-in rule, an intermediate at S5 and none
+elsewhere, unweighted rows, pooled targeting and influence-curve inference.
+
+It also caps the
+covariates $p$ and the columns $d$ of a nuisance model at the cells' values: $p^2/n$ at 0.002 (0.0045
+at S4), and $d^2/n$ at 0.0125 (0.0405 at S4 and S5). A binary outcome also needs at
 least 390 outcomes of each kind in each arm, or 420 at S5. The bias multiplier
 $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed the cells' 0.274 (cf_y 0.3, cf_d 0.2, rho 1).
 Each cell read its limits at one-sided 97.5%, and its gate judged the two limits of an end together.
@@ -363,8 +366,10 @@ limits.
 
 Two axes stay
 unkeyed, as in [omitted-variable bound limit coverage](ovb-limit-coverage.md): the law of the
-data, and $n$ above 2,000, where the covariate cap admits
-more covariates. `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a
+data, and $n$ above 2,000. Above 2,000 rows a row admits more covariates and columns, but only as
+the square root of $n$, so that the bias of a limit does not grow with $n$ for a correct parametric
+model. Its size can still differ from that in the cells ([what the caps leave
+open](../validation-methods.md#covariates-and-columns-against-the-rows)). `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a
 declared fit of its cells, and a control for each keyed axis, fresh fits included, shows that a
 fit outside it prints descriptive.
 
@@ -481,8 +486,8 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package computes this bound for a learned-rule value |
-| One law, size, strength and learner per cell | Each row needs the cell's learners, plug-in rule, fold count, unweighted rows and pooled targeting at $n \ge 2000$, and a bias multiplier at most the cells' 0.274. A declared `g_bounds=`, one-step targeting or targeting looser than the default is outside the rows too. A fit outside any of these prints the descriptive sentence and names the covered configuration |
-| The law, and $n$ above 2,000, are not keyed | As for the shipped `ovb_limit` rows, a fit on another law with the cell's settings reads licensed; above $n = 2{,}000$ the covariate cap admits more covariates than the cells had |
+| One law, size, strength and learner per cell | Each row needs models within its cap on columns, and the cell's plug-in rule, fold count, unweighted rows and pooled targeting at $n \ge 2000$, and a bias multiplier at most the cells' 0.274. A declared `g_bounds=`, one-step targeting or targeting looser than the default is outside the rows too. A fit outside any of these prints the descriptive sentence and names the covered configuration |
+| The law, and $n$ above 2,000, are not keyed | As for the shipped `ovb_limit` rows, a fit on another law with the cell's settings reads licensed. Above $n = 2{,}000$ the caps admit more covariates and columns than the cells had, as the square root of $n$: 4 covariates at 8,000 rows and 10 at 50,000, or 6 and 15 on S4's law |
 | The scope names the measured parameters | Another comparator than `Static(0)` or the natural course, another stratum coding, or the optimal value with an estimated $g$ is outside the rows |
 | The split-mean row covers five splits only | S3 measured `repeats=5`, so a `learned_rule+split_mean` limit at another `repeats` prints the descriptive sentence |
 | The fold-norm scale is not told from the point scale | At these laws the gap $\bar\nu_n/\nu_n - 1$ is at most about 3%, so a limit on the point scale would also pass; the unit witnesses in `tests/unit/test_learned_rule_bound_limits.py` carry the scale choice |
