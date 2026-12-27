@@ -1308,6 +1308,11 @@ def _hidden(learner: Any) -> Any:
     return make_pipeline(basis, learner)
 
 
+def _isotonic(learner: Any) -> Any:
+    """``learner`` calibrated by a step function whose steps the data choose."""
+    return CalibratedClassifierCV(learner, method="isotonic")
+
+
 class SubclassedLogistic(LogisticRegression):
     """A linear model whose class the count does not know."""
 
@@ -1417,6 +1422,9 @@ def _swapping(models: list[Any]) -> Any:
         (LogisticRegression(), _products(SubclassedLogistic()), float("inf")),
         (LogisticRegression(), HoldsAModel(), float("inf")),
         (LogisticRegression(), CalibratedClassifierCV(), float("inf")),
+        (LogisticRegression(), CalibratedClassifierCV(LogisticRegression()), 4.0),
+        (LogisticRegression(), _isotonic(LogisticRegression()), 4.0),
+        (LogisticRegression(), _isotonic(GLM(interactions=2)), float("inf")),
         (LogisticRegression(), BaggingClassifier(_products(LogisticRegression())), float("inf")),
         (LogisticRegression(), VotingClassifier([("a", LogisticRegression())]), float("inf")),
         (_products(TransformedTargetRegressor()), LogisticRegression(), float("inf")),
@@ -1451,6 +1459,11 @@ FLEXIBLE: tuple[Any, ...] = (
     _swapping([RandomForestClassifier(max_depth=2)]),
     GridSearchCV(RandomForestClassifier(), {"min_samples_leaf": [5, 50]}),
     CalibratedClassifierCV(RandomForestClassifier()),
+    # The calibrator's steps have no count, whatever model it calibrates.
+    _isotonic(LogisticRegression()),
+    _isotonic(GLM()),
+    _products(_isotonic(LogisticRegression())),
+    SuperLearner([LogisticRegression(), _isotonic(LogisticRegression())]),
 )
 #: Learners with a count, and learners whose columns cannot be read, which every cap refuses.
 NOT_FLEXIBLE: tuple[Any, ...] = (
@@ -1470,6 +1483,7 @@ NOT_FLEXIBLE: tuple[Any, ...] = (
     GradientBoostingClassifier(init=LogisticRegression()),
     HoldsAModel(),
     CalibratedClassifierCV(),
+    CalibratedClassifierCV(LogisticRegression()),
     BaggingClassifier(_products(LogisticRegression())),
     LinearSVC(),
 )
@@ -1530,18 +1544,24 @@ def test_the_response_and_intermediate_models_are_named_too() -> None:
         assert uncounted_models(only, whole) == set()
 
 
-@pytest.mark.parametrize("step", [(1, False), ((1, 1), False), (1, True)], ids=str)
 @pytest.mark.parametrize(
-    "rest",
+    "step",
+    [(1, False), ((1, 1), False), (1, True), ((1, 1), True), ((0, 1), False), ((0, 1), True)],
+    ids=str,
+)
+@pytest.mark.parametrize(
+    ("rest", "bound"),
     [
-        [SplineTransformer(n_knots=2, degree=1), LogisticRegression()],
-        [SplineTransformer(n_knots=5, degree=3), LogisticRegression()],
-        [PolynomialFeatures(2, include_bias=False), LogisticRegression()],
-        [GLM(interactions=2)],
+        ([SplineTransformer(n_knots=2, degree=1), LogisticRegression()], 20),
+        ([SplineTransformer(n_knots=5, degree=3), LogisticRegression()], 70),
+        ([PolynomialFeatures(2, include_bias=False), LogisticRegression()], 65),
+        ([GLM(interactions=2)], 65),
     ],
     ids=["two knots", "cubic", "products", "GLM"],
 )
-def test_a_step_that_returns_its_input_adds_no_column(step: Any, rest: list[Any]) -> None:
+def test_a_step_that_returns_its_input_adds_no_column(
+    step: Any, rest: list[Any], bound: int
+) -> None:
     """The count is the rank that the model spans beside its intercept, as without the step."""
     degree, bias = step
     first = PolynomialFeatures(degree, include_bias=bias)
@@ -1553,8 +1573,9 @@ def test_a_step_that_returns_its_input_adds_no_column(step: Any, rest: list[Any]
     rank = np.linalg.matrix_rank(np.column_stack([np.ones(len(x)), built])) - 1
     assert alone == rank
     counted = design_columns(make_pipeline(first, *rest), 10).total
-    # With the constant column the design is another one, whose count stays an upper bound.
-    assert counted >= rank if bias else counted == rank
+    # Any other form is read as an expansion, whose count stays the upper bound that it was.
+    skipped = not bias and degree in (1, (1, 1))
+    assert counted == (rank if skipped else bound) and rank <= bound
 
 
 def test_a_step_that_returns_its_input_keeps_the_treatment_columns() -> None:

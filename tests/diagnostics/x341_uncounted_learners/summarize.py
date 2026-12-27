@@ -6,7 +6,8 @@ RAW_DIR holds the files of tree_probe.py (`<cell>_<learner>_<n>.csv`), `lr.csv` 
 `shift` is in standard errors: against the fit with the true nuisances (tree_probe), against the
 study's own learners (lr_probe), or against the exact influence curve (the other two).
 `coverage` is one-sided at 95%, and two-sided at 95% on a tilt. `coverage_true` is that of the
-paired fit. `beyond` is the shift of an end less that of its own estimate. `coverage_licensed` leaves out the draws that the registry does not license.
+paired fit. `beyond` is the shift of an end, in standard errors of that end, less the shift of its own
+estimate, in standard errors of that estimate. For a learned rule both are in standard errors of the end. `coverage_licensed` leaves out the draws that the registry does not license.
 """
 
 import re
@@ -43,7 +44,10 @@ def true(s):
 
 
 def beyond_estimate(x, own):
-    """The shift of an end less that of the estimate itself, draw by draw: what the bound adds."""
+    """The shift of an end less that of the estimate itself, draw by draw.
+
+    Each shift is over its own standard error, and that of an end is the larger by 1% to 7%.
+    """
     gap = x["shift"].to_numpy() - own.loc[x["draw"]].to_numpy()
     return {"beyond": gap.mean(), "beyond_error": gap.std() / np.sqrt(len(gap))}
 
@@ -89,6 +93,8 @@ for path in sorted(raw.glob("*.csv")):
         )
         for (s, end), x in wide.groupby(["strength", "end"], sort=False):
             y = pd.DataFrame({"a": x[("error", "boost")]})
+            shift = x[("error", "boost")] - x[("error", "declared")]
+            gap = shift - (x[("own", "boost")] - x[("own", "declared")])
             add(
                 {
                     "group": "learned_rule",
@@ -101,14 +107,17 @@ for path in sorted(raw.glob("*.csv")):
                     "end": end,
                 },
                 y,
-                x[("error", "boost")] - x[("error", "declared")],
+                shift,
                 x[("covered", "boost")],
                 x[("licensed", "boost")],
+                beyond=gap.mean(),
+                beyond_error=gap.std() / np.sqrt(len(gap)),
                 coverage_true=x[("covered", "declared")].mean(),
             )
     elif path.name.startswith("rule_"):
         d = d[(d["level"] == 0.95) & d["covered"].notna()]
         for (s, end), x in d.groupby(["strength", "end"], sort=False):
+            gap = (x["drift"] - x["own"]) / x["sd"]
             add(
                 {
                     "group": "learned_rule",
@@ -124,6 +133,8 @@ for path in sorted(raw.glob("*.csv")):
                 x["drift"] / x["sd"],
                 x["covered"],
                 true(x["licensed"]),
+                beyond=gap.mean(),
+                beyond_error=gap.std() / np.sqrt(len(gap)),
             )
     elif path.name.startswith("tilt_"):
         learner = path.name.split("_")[1]

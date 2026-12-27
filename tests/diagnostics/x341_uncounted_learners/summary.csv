@@ -403,14 +403,14 @@ plain,C5,library,2000,10,ey0,default,lower,75,-0.006896,0.008197,0.9333,0.0288,1
 plain,C5,library,2000,10,ey0,default,upper,75,-0.005403,0.008317,0.9333,0.0288,1,0.9333,0.0007674,0.0004712,0.9333,0,0.1977,0.08014
 plain,C5,library,2000,10,ey0,measured,lower,75,-0.01254,0.0085,0.9333,0.0288,1,0.9333,-0.006368,0.004235,0.9333,0,0.1977,0.08014
 plain,C5,library,2000,10,ey0,measured,upper,75,0.0002802,0.009573,0.92,0.03133,1,0.92,0.006451,0.004053,0.92,0,0.1977,0.08014
-learned_rule,S1,boost,2000,2,ey_learned_rule,default,lower,1499,0.06423,0.01416,0.946,0.00584,0.98,0.9517,,,0.958,,,
-learned_rule,S1,boost,2000,2,ey_learned_rule,default,upper,1499,0.001256,0.01467,0.9426,0.006006,0.98,0.9415,,,0.94,,,
-learned_rule,S1,boost,2000,2,ey_learned_rule,measured,lower,1499,0.2567,0.0125,0.9453,0.005873,0.98,0.9496,,,0.9613,,,
-learned_rule,S1,boost,2000,2,ey_learned_rule,measured,upper,1499,-0.1506,0.01399,0.9453,0.005873,0.98,0.9442,,,0.9373,,,
-learned_rule,constant rule,boost,3000,2,ey_learned_rule,default,lower,874,0.02708,0.007316,0.9462,0.00763,1,0.9462,,,,,,
-learned_rule,constant rule,boost,3000,2,ey_learned_rule,default,upper,874,-0.02422,0.007422,0.9508,0.007316,1,0.9508,,,,,,
-learned_rule,constant rule,boost,3000,2,ey_learned_rule,measured,lower,874,0.2211,0.01116,0.9233,0.008999,1,0.9233,,,,,,
-learned_rule,constant rule,boost,3000,2,ey_learned_rule,measured,upper,874,-0.229,0.01211,0.9302,0.008619,1,0.9302,,,,,,
+learned_rule,S1,boost,2000,2,ey_learned_rule,default,lower,1499,0.02948,0.0147,0.946,0.00584,0.98,0.9517,0.002261,0.0002997,0.958,,,
+learned_rule,S1,boost,2000,2,ey_learned_rule,default,upper,1499,0.02526,0.01475,0.9426,0.006006,0.98,0.9415,-0.002271,0.0003011,0.94,,,
+learned_rule,S1,boost,2000,2,ey_learned_rule,measured,lower,1499,0.04553,0.01456,0.9453,0.005873,0.98,0.9496,0.01973,0.002614,0.9613,,,
+learned_rule,S1,boost,2000,2,ey_learned_rule,measured,upper,1499,0.007856,0.01502,0.9453,0.005873,0.98,0.9442,-0.02057,0.002723,0.9373,,,
+learned_rule,constant rule,boost,3000,2,ey_learned_rule,default,lower,874,0.02453,0.007314,0.9462,0.00763,1,0.9462,0.02303,0.001019,,,,
+learned_rule,constant rule,boost,3000,2,ey_learned_rule,default,upper,874,-0.02166,0.007417,0.9508,0.007316,1,0.9508,-0.02316,0.001025,,,,
+learned_rule,constant rule,boost,3000,2,ey_learned_rule,measured,lower,874,0.1991,0.01099,0.9233,0.008999,1,0.9233,0.1976,0.008726,,,,
+learned_rule,constant rule,boost,3000,2,ey_learned_rule,measured,upper,874,-0.2062,0.01192,0.9302,0.008619,1,0.9302,-0.2076,0.009222,,,,
 tilt,missingness tilt,boost,1000,2,ey1,gamma -1,both,416,-0.04157,0.01343,0.976,0.00751,0.9784,0.9754,,,,,,
 tilt,missingness tilt,boost,1000,2,ey1,gamma 1,both,416,0.08907,0.01664,0.9784,0.007133,0.9784,0.9779,,,,,,
 tilt,missingness tilt,boost,1000,2,ey1,gamma 2,both,416,0.1886,0.01954,0.9639,0.009141,0.9784,0.9631,,,,,,

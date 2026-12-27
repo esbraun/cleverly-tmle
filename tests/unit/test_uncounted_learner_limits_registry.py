@@ -17,6 +17,7 @@ from functools import cache
 from typing import Any
 
 import pytest
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import (
     HistGradientBoostingClassifier,
     HistGradientBoostingRegressor,
@@ -142,7 +143,10 @@ TREATMENTS = {
     "default library": lambda: None,
     "Super Learner": lambda: SuperLearner([_logistic(), _forest()], n_folds=2),
     "search": lambda: GridSearchCV(_forest(), {"max_depth": [2, 4]}, cv=2),
+    "isotonic calibration": lambda: CalibratedClassifierCV(_logistic(), method="isotonic"),
 }
+#: Treatment learners with a count, beside the plain logistic model.
+COUNTED = {"sigmoid calibration": lambda: CalibratedClassifierCV(_logistic())}
 OUTCOMES = {
     "boosting": lambda: HistGradientBoostingRegressor(
         max_iter=20, max_leaf_nodes=4, random_state=0
@@ -159,7 +163,7 @@ def _fit(outcome: str = "linear", treatment: str = "logistic") -> Any:
     """The study's fit of its cell C5, with other learners."""
     estimator = TMLE(
         outcome_learner=OUTCOMES.get(outcome, LinearRegression)(),
-        treatment_learner=TREATMENTS.get(treatment, _logistic)(),
+        treatment_learner={**TREATMENTS, **COUNTED}.get(treatment, _logistic)(),
         n_folds=5,
         q_bounds=study.Q_BOUNDS,
         estimands=("ate",),
@@ -224,6 +228,13 @@ def test_a_flexible_treatment_model_withdraws_the_limits(
     loose = ov.omitted_variable_bounds(fit, "ate")
     assert loose.limit_reading is not None and loose.limit_reading.licensed
     assert (loose.ci_lower, loose.ci_upper) == (bound.ci_lower, bound.ci_upper)
+
+
+def test_a_sigmoid_calibrated_logistic_model_keeps_the_limits() -> None:
+    """A sigmoid adds two coefficients and no part without a count, so only the isotonic one loses."""
+    fit = _fit(treatment="sigmoid calibration")
+    assert fit.config.uncounted_models == frozenset()
+    assert ov.omitted_variable_bounds(fit, "ate").limit_reading.licensed
 
 
 @pytest.mark.parametrize("outcome", OUTCOMES)

@@ -4,7 +4,10 @@
 Run in a cleverly-tmle venv: SIGNAL=2 python rule_probe.py OUT.csv SECONDS JOBS rule moderate 3000 2
 The law is binary with a positive effect everywhere, but a boosted rule leaves some rows untreated. So
 each fit is scored against its own fold rules, read on its rows: the value that they lose is taken off
-E Q(1, W), and the scale is the mean over the folds. The curve reads each row's own-fold rule. Both nuisances are boosted. `drift` is the error of an end less the sample mean of its exact influence curve.
+E Q(1, W), and the scale is the mean over the folds. The curve reads each row's own-fold rule and the norm
+of that fold. Both nuisances are boosted. `drift` is the error of the center of a limit, the estimate plus or
+minus the strength times the fold-norm scale, less the sample mean of its exact influence curve,
+and `own` is that of the estimate.
 """
 
 import os
@@ -140,23 +143,24 @@ def one(seed):
     w1 = treated.mean(axis=1)
     w0 = 1.0 - w1
     # A row's curve reads the rule of its own fold, the only one that did not see its outcome.
-    own = np.full(N, np.nan)
+    own, fold = np.full(N, np.nan), np.zeros(N, dtype=int)
     for v, (_, test) in enumerate(result.nuisance.folds):
-        own[test] = treated[test, v]
+        own[test], fold[test] = treated[test, v], v
     assert np.isfinite(own).all()
     for name in TARGETS:
         psi, s2, nu2 = TRUTH[name]
         lost = np.mean(w0 * (risk(1, eta) - risk(0, eta)))
         psi -= lost
         full = np.mean(1 / g)
-        nu = np.mean([np.sqrt(np.mean(d / g + (1 - d) / (1 - g)) / full) for d in treated.T])
-        nu2 *= nu**2
+        norms = np.array([nu2 * np.mean(d / g + (1 - d) / (1 - g)) / full for d in treated.T])
+        nu, own_norm = np.sqrt(norms).mean(), norms[fold]
         weight = np.where(a == 1, own, 1 - own)
         inverse = weight / np.where(a == 1, g, 1 - g)
         phi = inverse * (y - q) + (1 - own) * risk(0, eta) + own * risk(1, eta) - psi
         moment = 2 * ((1 - own) / (1 - g) + own / g) - inverse**2
-        scale = np.sqrt(s2 * nu2)
-        phi_b = (nu2 * ((y - q) ** 2 - s2) + s2 * (moment - nu2)) / (2 * scale)
+        scale = np.sqrt(s2) * nu
+        phi_b = nu * ((y - q) ** 2 - s2) / (2 * np.sqrt(s2))
+        phi_b = phi_b + np.sqrt(s2) * (moment - own_norm) / (2 * np.sqrt(own_norm))
         rows.append(
             {
                 "estimand": name,
@@ -183,11 +187,12 @@ def one(seed):
                     continue
                 try:
                     limits = b.ci_lower, b.ci_upper
-                except CapabilityError:  # a refused limit has no coverage
-                    limits = np.nan, np.nan
+                    read = ov.sensitivity_elements(result, name).max_bias_limit
+                except CapabilityError:  # a refused limit has no coverage and no scale
+                    limits, read = (np.nan, np.nan), np.nan
                 for side, end in ((-1, "lower"), (1, "upper")):
                     curve, target = phi + side * s * phi_b, psi + side * s * scale
-                    point = getattr(b, end)
+                    point = result[name].psi + side * s * read
                     limit = limits[0] if side < 0 else limits[1]
                     rows.append(
                         {
@@ -196,6 +201,7 @@ def one(seed):
                             "end": end,
                             "level": level,
                             "drift": point - target - curve.mean(),
+                            "own": result[name].psi - psi - phi.mean(),
                             "sd": curve.std() / np.sqrt(N),
                             "covered": np.nan
                             if np.isnan(limit)

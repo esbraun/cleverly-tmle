@@ -2114,10 +2114,13 @@ class that `cleverly` does not know. A class of your own that declares its famil
 columns with `cleverly_design_columns`.
 
 A tree, a forest, boosting, nearest neighbors, a neural network and the default library have no such
-count. A fit whose treatment model holds one of them is outside every row of a bound in this section,
-because the limits can then cover too little. The bound of a fit with `intermediate=` asks the same
-of the model of the intermediate. The bound of the value of the optimal rule asks it of the outcome
-model instead. For any other model such a learner is covered under the rate condition of the bound.
+count. Nor has a model calibrated by isotonic regression, whose steps the data choose. A fit whose
+treatment model holds one of them is outside every row of a bound in this section, because the limits
+can then cover too little.
+
+The bound of a fit with `intermediate=` asks the same of the model of the intermediate. The bound of
+the value of the optimal rule asks it of the outcome model instead. For any other model such a learner
+is covered under the rate condition of the bound.
 [Learners with no column count](#learners-with-no-column-count) gives the reason and what was measured.
 
 The event floor is the smallest count of events, or of non-events, in either arm.
@@ -2267,9 +2270,11 @@ to 0.967.
   on a cross-fitted fit, with $s$ the bias multiplier. The two parts have opposite signs and offset
   each other in part. The offset is small where one model holds most of the columns.
 - The value of a learned rule falls short of the value of the optimal rule by the rule's regret,
-  which nothing offsets. The regret is of order $d/n$ when the difference between the arms' risks has
-  a bounded density at zero, where the rule switches. The upper limit of `ey_optimal_rule` covers too
-  little as it grows. In simulations with 50 covariates at $n = 50{,}000$, a fit inside the old cap
+  which nothing offsets. For a correct linear or logistic outcome model with $d$ columns the regret is
+  of order $d/n$ when the difference between the arms' risks has a bounded density at zero, where the
+  rule switches. For another model that density is not enough, because an error that sits near the
+  switch can give a regret much larger than the mean squared error. The upper limit of
+  `ey_optimal_rule` covers too little as it grows. In simulations with 50 covariates at $n = 50{,}000$, a fit inside the old cap
   on $p/n$, the one-sided 95% upper limit covered 0.88.
 
 A model whose columns cannot be counted is outside these rows. The columns are counted
@@ -2286,15 +2291,15 @@ not show that the model is wrong.
 
 ### Learners with no column count
 
-For a tree, a forest, boosting, a neural network or the default library there is no $d$ to cap, and
-the data show neither the error of the model nor its rate. So each row that caps $d^2/n$ names the
-models whose squared error its interval carries in a direction that can lose coverage, and it covers
+For a tree, a forest, boosting, a neural network, isotonic calibration or the default library there is
+no $d$ to cap, and the data show neither the error of the model nor its rate. So each row that caps
+$d^2/n$ names the models whose squared error its interval carries in a direction that can lose coverage, and it covers
 a fit only when those models have a count.
 
 | interval | models that need a count | reason |
 | --- | --- | --- |
 | an end of a bound | the treatment model, with the model of the intermediate where one is held and the model of which outcomes are recorded where some are missing | $\lVert\hat{\alpha} - \alpha\rVert^2$ pulls both ends toward the estimate. $\lVert\hat{Q} - Q\rVert^2$ pushes them out |
-| an end of the bound of `ey_optimal_rule` | the outcome model, because the row needs a declared treatment mechanism | the regret of the learned rule is of the order of the squared error of the outcome model |
+| an end of the bound of `ey_optimal_rule` | the outcome model, because the row needs a declared treatment mechanism | the regret of the learned rule lowers the estimate, so the upper limit can cover too little. The regret comes from the error of the outcome model where the rule switches, and it can be larger than the mean squared error |
 | an end of a plug-in bound | the treatment model | the curve of the end corrects its first-order error only for a model with a score |
 | a [tilted interval](#targeted-missingness-tilt) | the outcome model | the remainder squares the error of $\hat{Q}$. The other two models enter it through products |
 
@@ -2305,8 +2310,10 @@ estimate, bound and limits. The summary prints a note that names the model.
 A simulation measured the 95% one-sided limits at $c_y = 0.3$ and $c_d = 0.2$, on the laws of [the
 study of plain fits](method-evidence/ovb-limit-plain.md). Each draw was fitted twice in the same folds, once with
 the learner and once with the true nuisance functions, so the sampling noise cancels in the
-difference. *Shift* is the bias of the ATC estimate. In the last four columns the first number is the
-bias that the bound adds to that of its own estimate, and the second is the coverage. Biases are in standard errors.
+difference. *Shift* is the bias of the ATC estimate in its standard errors. In the last four columns the
+first number is the bias of the end in standard errors of the end, less that of its own estimate in
+standard errors of the estimate, and the second is the coverage. Dividing both by the standard error
+of the end instead moves no entry by more than 0.03.
 A positive added bias at a lower limit, or a negative one at an upper limit, loses coverage.
 
 | outcome | learner | $n$ | draws | shift | ATC lower | ATC upper | ATE lower | ATE upper |
@@ -2330,7 +2337,9 @@ learning rate of 0.05. A forest has 100 trees with at least 20 rows in each leaf
 much worse, as the default booster below shows.
 
 The nonlinear law has 3 covariates and the other two have 10. The standard error of a coverage is
-0.005 at 4,000 draws, 0.010 at 1,000, 0.018 at 400 and 0.03 to 0.04 at 100 or fewer.
+0.005 at 4,000 draws, 0.010 at 1,000, 0.018 at 400 and 0.03 to 0.04 at 100 or fewer. Boosting for both
+models got no ATC bound in 2 of the 4,000 continuous draws and 1 of the 600 nonlinear ones, and these
+are left out.
 
 - With boosting at $n = 2{,}000$ the ATC limits cover 0.85 to 0.92 and the ATE limits 0.90 to 0.95,
   against about 0.95 with the true nuisance functions. The treatment model causes this, and a
@@ -2348,8 +2357,12 @@ The nonlinear law has 3 covariates and the other two have 10. The standard error
   got no bound, because $\hat\nu^2$ was negative. The mean without treatment got none in 63. In the
   other 87 its lower limit covered 0.483 and its upper limit 0.586, and both covered 0.851 at the
   default strengths.
-- For the value of a learned rule, boosting moved the ends in by 0.15 to 0.26 standard errors. The
-  limits covered 0.945 on the study's own law, and 0.923 and 0.930 on a second one.
+- For the value of a learned rule, a limit starts from the mean of the fold norms and not from the
+  printed end. The figures here are the inward move of that start beyond the move of the estimate. On
+  the study's own law boosting added 0.02 standard errors to the move of the study's learners, and the
+  limits covered 0.945 in 1,499 draws. On a second law the move was 0.20 to 0.21, and the limits
+  covered 0.923 and 0.930 in the 874 of 1,160 draws that report them. In 284 draws the package
+  withheld the limits, and in 2 it refused the bound.
 - Tilted intervals at $\gamma = 2$ drifted by 0.09 to 0.38 standard errors with boosting or forests, and
   covered 0.93 to 0.97 at a two-sided 95%. That is no clear shortfall. The rows leave these fits out
   because their condition cannot be checked.

@@ -47,7 +47,11 @@ def test_the_page_states_the_boosted_coverages(section: str) -> None:
         assert f"{target.upper()} limits" in section or f"the {target.upper()} limits" in section
         assert f"{low:.2f} to {high:.2f}" in section, target
     default = _rows("plain", n=2000, strength="default", learner="boost")
-    assert default["coverage"].min() == pytest.approx(0.925, abs=5e-4)
+    stated = re.search(
+        r"\$c_y = c_d = 0\.03\$, .* at 2,000 rows cover (0\.\d+) or more", " ".join(section.split())
+    )
+    assert stated is not None
+    assert default["coverage"].min() == pytest.approx(float(stated[1]), abs=5e-4)
 
 
 def test_the_page_states_the_default_booster(section: str) -> None:
@@ -71,17 +75,37 @@ def test_the_page_states_the_default_booster(section: str) -> None:
 
 def test_the_page_states_the_other_two_groups(section: str) -> None:
     rule = _rows("learned_rule", strength="measured").set_index(["law", "end"])
-    moves = rule["shift"].abs()
-    assert f"{moves.min():.2f} to {moves.max():.2f} standard errors" in section
+    moves = rule["beyond"].abs().round(2)
+    text = " ".join(section.split())
+    assert set(moves["S1"]) == {0.02} and "boosting added 0.02 standard errors" in text
+    low, high = moves["constant rule"].min(), moves["constant rule"].max()
+    assert f"the move was {low:.2f} to {high:.2f}, and the limits covered" in text
+    for law, stated in (("S1", "in 1,499 draws"), ("constant rule", "in the 874 of 1,160 draws")):
+        draws = set(rule.loc[law, "draws"])
+        assert draws == {int(re.findall(r"[\d,]+", stated)[0].replace(",", ""))} and stated in text
     for law, stated in (("S1", ("0.945",)), ("constant rule", ("0.923", "0.930"))):
         found = {f"{value:.3f}" for value in rule.loc[law, "coverage"]}
         assert found == set(stated) and all(value in section for value in stated)
     # An end moves toward the estimate: up at the lower one and down at the upper one.
-    assert (rule.xs("lower", level="end")["shift"] > 0).all()
-    assert (rule.xs("upper", level="end")["shift"] < 0).all()
+    assert (rule.xs("lower", level="end")["beyond"] > 0).all()
+    assert (rule.xs("upper", level="end")["beyond"] < 0).all()
     tilt = _rows("tilt", strength="gamma 2")
     assert f"{tilt['shift'].min():.2f} to {tilt['shift'].max():.2f} standard errors" in section
     assert f"{tilt['coverage'].min():.2f} to {tilt['coverage'].max():.2f}" in section
+
+
+def test_the_page_states_the_draws_with_no_bound(section: str) -> None:
+    """The table prints the draws of the ATE, and two of its lines have fewer for the ATC."""
+    rows = diagnostic.summary().set_index(["law", "learner", "n", "target", "strength", "end"])
+    missed = {}
+    for law, learner, n, *_ in diagnostic.LINES:
+        for target in ("ate", "atc"):
+            lost = int(rows.loc[(law, learner, n, target, "measured", "lower"), "refused"])
+            if lost:
+                missed[law, learner, target] = lost
+    assert missed == {("C5", "boost", "atc"): 2, ("AC10", "boost", "atc"): 1}
+    text = " ".join(section.split())
+    assert "no ATC bound in 2 of the 4,000 continuous draws and 1 of the 600 nonlinear ones" in text
 
 
 def test_the_treatment_model_alone_pulls_the_ends_in() -> None:

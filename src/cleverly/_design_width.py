@@ -540,10 +540,10 @@ def uncounted_models(
 ) -> frozenset[ModelName]:
     """The nuisance models of a point fit that hold a part with no column count.
 
-    Such a part is a tree, a forest, boosting, neighbors, a neural network or the default
-    library. A Super Learner has one when any of its candidates does. A search has one when every
-    setting that it tries does. A model whose columns cannot be read is not in the set:
-    :func:`fitted_columns` is infinite there.
+    Such a part is a tree, a forest, boosting, neighbors, a neural network, an isotonic calibrator
+    or the default library. A Super Learner has one when any of its candidates does. A search has
+    one when every setting that it tries does. A model whose columns cannot be read is otherwise
+    not in the set: :func:`fitted_columns` is infinite there.
 
     Parameters
     ----------
@@ -582,7 +582,8 @@ def arm_model_columns(estimator: Any, data: Any) -> tuple[float | None, frozense
         The count, which is defined for arms only and ``None`` for any other fit. Infinite where
         it cannot be read.
     uncounted : frozenset of {"outcome", "treatment", "response", "intermediate"}
-        The models with no count, empty for any other fit and beside a count that cannot be read.
+        The models with a part that has no count. Empty for any other fit, and where the
+        learners cannot be read at all.
     """
     from .data.known_mechanism import divides_by_declaration
 
@@ -650,12 +651,14 @@ def _reading(
         inner = getattr(last, "estimator", None)
         if inner is None or (steps and type(inner).__module__.startswith(_NETWORKS)):
             return math.inf, False
+        # An isotonic calibrator fits a step function whose steps the data choose, behind any model.
+        stepped = getattr(last, "method", None) == "isotonic"
         count = _countable(_piped(steps, inner), columns, treatment, indicators=indicators)
         if count is None:
             stays = _stays_without_columns(last, steps, columns, treatment)
-            return (None, True) if stays else (math.inf, False)
+            return (None, True) if stays else (math.inf, stepped)
         fixed = type(inner).__module__.startswith("sklearn.linear_model.")
-        return (count if fixed else math.inf), False
+        return (count if fixed else math.inf), stepped
     if not donsker(last):
         if not type(last).__module__.startswith("sklearn.linear_model.") or hasattr(
             last, "estimator"

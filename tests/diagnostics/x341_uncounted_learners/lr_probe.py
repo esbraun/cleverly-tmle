@@ -4,7 +4,9 @@
     PYTHONPATH=. python lr_probe.py OUT.csv DRAWS JOBS
 Each draw is fitted with the study's learners (`declared`) and with boosting for both models
 (`boost`), in the same folds. An end targets the value of the rule that the fit itself learned, as
-in the study. `error` is the end less its target, over its standard error.
+in the study. A limit of a learned rule stands on the mean of the fold norms and not on the norm of the
+combined rule, which gives the printed end. `error` is that center of the limit less its target, over the
+standard error of the center, and `own` is the error of the estimate over the same standard error.
 """
 
 import os
@@ -41,6 +43,7 @@ def one(r):
             try:
                 b = law.ov.omitted_variable_bounds(fit, parameter.name, cf_y=cf_y, cf_d=cf_d)
                 limits = b.ci_lower, b.ci_upper
+                elements = law.ov.sensitivity_elements(fit, parameter.name)
             except CapabilityError as error:
                 rows.append(
                     {"draw": r, "learner": kind, "strength": name, "failed": str(error)[:50]}
@@ -48,7 +51,7 @@ def one(r):
                 continue
             for side, end, limit in ((-1, "lower", limits[0]), (1, "upper", limits[1])):
                 target = truth.target(end, strength)
-                point = getattr(b, end)
+                read = law.end_reading("S1", fit, parameter, elements, b, end)
                 rows.append(
                     {
                         "draw": r,
@@ -56,7 +59,8 @@ def one(r):
                         "strength": name,
                         "end": end,
                         "failed": "",
-                        "error": (point - target) / (abs(limit - point) / 1.6448536),
+                        "error": (read.center - target) / read.std_error,
+                        "own": (fit[parameter.name].psi - truth.value) / read.std_error,
                         "covered": float(side * (limit - target) >= 0),
                         "licensed": float(b.limit_reading.licensed),
                         "supported": float(fit[parameter.name].support.label == "supported"),

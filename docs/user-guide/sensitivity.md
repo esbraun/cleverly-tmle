@@ -495,8 +495,8 @@ With more covariates, or more such terms, for the number of rows, the limits can
 often than their level says, so the summary calls them descriptive.
 
 The same holds when the model of who gets treated is a tree, a random forest, boosting, a neural
-network or the default library. With such a model the limits can be too short. In [one
-simulation](../technical-reference/validation-methods.md#learners-with-no-column-count) with
+network, the default library or a model calibrated by isotonic regression. With such a model the
+limits can be too short. In [one simulation](../technical-reference/validation-methods.md#learners-with-no-column-count) with
 boosting at 2,000 rows and small trees, 95% limits for the effect on the untreated held in 85% to
 92% of samples. Boosting with scikit-learn's default settings did much worse. The error of these
 models cannot be read from their size, as it can for a regression, so the summary prints a note and

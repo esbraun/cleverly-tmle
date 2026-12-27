@@ -3144,7 +3144,8 @@ def _uncounted_clause(models: Iterable[str]) -> str:
     names = " or ".join(_in_order(models))
     return (
         f"{'An' if names[0] in 'aeiou' else 'A'} {names} model with no column count, such as a "
-        "tree, a forest, boosting, a network or the default library, is not covered."
+        "tree, a forest, boosting, a network, isotonic calibration or the default library, is not "
+        "covered."
     )
 
 
@@ -3506,8 +3507,8 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
     rows: list[VerdictEvidence] = []
     for rule, (kinds, family, _outcome, folds, known, events, fit, cells) in _LR_OVB_CELLS.items():
         covariates = 3 if family == "gaussian" else 2
-        # The regret of the learned rule against the optimal one is of the order of the squared
-        # error of the outcome model, and the study declares the treatment mechanism.
+        # The regret of the learned rule against the optimal one grows with the squared error of the
+        # outcome model near the switch of the rule. The study declares the treatment mechanism.
         counted = (
             frozenset({"outcome"})
             if "optimal" in rule
@@ -4406,8 +4407,8 @@ Crowding = Literal[
     "uncounted",
 ]
 _FLEXIBLE: Final = (
-    "the {model} model has no column count to check, as with a tree, a forest, boosting or the "
-    "default library"
+    "the {model} model has no column count to check, as with a tree, a forest, boosting, isotonic "
+    "calibration or the default library"
 )
 _FLEXIBLE_KINDS: Final[Mapping[str, Crowding]] = {
     "treatment": "flexible_treatment",

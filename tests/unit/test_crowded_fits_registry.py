@@ -506,7 +506,8 @@ def test_a_tilt_needs_a_column_count_for_its_outcome_model_alone(
     text = tilt.summary().note("tilt_descriptive_crowding").text
     assert text == (
         "No validation study licenses the interval off a gamma of zero for ate: the outcome model "
-        "has no column count to check, as with a tree, a forest, boosting or the default library. "
+        "has no column count to check, as with a tree, a forest, boosting, isotonic calibration or "
+        "the default library. "
         "This can add a bias that a tilted interval leaves out, so read those rows as descriptive."
     )
     # Mutation controls: a row that reads another model, and one that reads none.
@@ -631,7 +632,7 @@ def test_the_optimal_rule_needs_few_covariates_for_its_rows(
 def test_the_optimal_rule_needs_a_column_count_for_its_outcome_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The regret of the learned rule follows the squared error of that model (X341)."""
+    """The regret of the learned rule follows the error of that model where the rule switches."""
     fit = _optimal(2, boosted=True)
     assert _optimal_licences(fit) == (False, False, False)
     reading = ov.omitted_variable_bounds(fit, OPTIMAL).limit_reading
