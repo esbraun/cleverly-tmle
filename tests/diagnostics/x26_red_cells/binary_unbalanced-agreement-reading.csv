@@ -1,2 +1,0 @@
-parameter,replicates,jackknife_deviation_tight,sandwich_gap,jackknife_deviation_study,mean_lower_se_shift,agrees
-atc,20,1.04239e-08,2.19442e-09,0.00181322,9.40417e-05,True

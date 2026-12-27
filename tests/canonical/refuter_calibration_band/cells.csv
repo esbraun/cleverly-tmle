@@ -1,3 +1,0 @@
-cell,arms,causes,clusters,coarsened,covariates_per_row,cross_fitting,estimand_kind,event_share,in_sample_adaptive,inference,intermediate_learner,known_mechanism,learners,method,n,nodes,observed_share,outcome_family,placebo_draw,replicates,rule_learner,strength,targeting,treatment_kind,variance,weighted,min_event_count_min,min_event_count_max
-PJ1,1,,,False,0.001,folds=5,ate_policy[up vs natural course],,False,influence_curve,,False,LinearRegression() | QuadraticLogistic(),TMLE,2000,,,gaussian,band_permute,20,,,pooled,continuous,,False,,
-LJ1,1,,,False,0.002,folds=5,ate_regimen,,False,influence_curve,,False,GLM() | GLM() | QuadraticLogistic(law='panel'),LTMLE,2000,3.0,,binomial,band_markov,20,,,,continuous,,False,688,793
