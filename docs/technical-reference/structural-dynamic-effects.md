@@ -697,6 +697,7 @@ five splits, and the model is correct. The `r01` regimen has the cumulative prob
 The check refuses in three cases. The cumulative bound of its `LTMLE` fit clips more than 5% of a
 scored node's rows. The bound `"auto"` admits a cumulative probability below 0.01 and few rows carry
 a curve that reads it. Or a contrast carries a status that withholds its interval for another reason.
+
 It does not refuse for a [bound ratio](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm)
 below 0.95 alone, because the check compares curves, not intervals. A bound that biases a contrast
 enters the statistic in full, so the check can then reject a true model. No study measured the
