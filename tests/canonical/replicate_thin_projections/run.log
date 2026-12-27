@@ -1,0 +1,25 @@
+=== replicate-thin-projections declared run
+command: /home/user/x336-merge/.venv/bin/python /home/user/x336-merge/tests/canonical/replicate_thin_projections/regenerate.py --output /tmp/x336/out --jobs 4
+commit: 89fd4bbcc6d848a1890e859511153a81bf3cfc33; upstream 89fd4bbcc6d848a1890e859511153a81bf3cfc33
+clean tree: True
+cleverly 0.2.12 from /home/user/x336-merge/src/cleverly/__init__.py
+python 3.13.18; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-27T20:26:42+00:00
+finished: 2026-12-27T20:33:50+00:00
+wall seconds: 427.5
+exit code: 0
+sha256 attempts.csv: c4afbc9fd457c3047ffca62f00d3abaa7098c26e6f6db3a393c0e226ac6993f8
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 gates.csv: febe43338f6240c50a8c489104f21d3d21f2600bdf266b259a3cea4c8c1e6db0
+sha256 manifest.json: 00368244586edad895fe0b25320a4f6718ac60526128d884154f236f45b36367
+sha256 performance-tests.csv: 3cae2b7f8ea9159fd94af96b4d2f62edee4ddbb51957f92ed6eef3ffe52fc758
+sha256 properties.csv: 012278a30aa721aefaba99530a96e825c0d24072c24a65f5181b96df919d9adc
+sha256 property-replicates.part-001.parquet: 357748091afffff8bdf6e021983caa149955caa548049afba9ea63937aae52ee
+sha256 property-replicates.part-002.parquet: 45d346dcff1426b9cd218cda94cdff63c9c4c09ef49afeef029f8c3578e9fcb0
+sha256 references.csv: 06e6492397debe48b37b90740550ebea9866564061bc4d91ce2b8a3e0fcacf5a
+sha256 replicates.parquet: 3da59be49cfe4c8232cdcceab882309c56b57249a4fb10cc2c3442ef916ef3a5
+sha256 summary.csv: d283b16a2db02f853777abcf76b99f683219e778fc30c657e553c03bebcc2586
+

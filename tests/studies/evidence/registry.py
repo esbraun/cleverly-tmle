@@ -929,6 +929,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.refuter_calibration_point import STUDY as REFUTER_CALIBRATION_POINT
     from tests.studies.refuter_sampled import STUDY as REFUTER_SAMPLED
     from tests.studies.repeated_crossfit import STUDY as REPEATED_CROSSFIT_TMLE
+    from tests.studies.replicate_thin_projections import STUDY as REPLICATE_THIN_PROJECTIONS
     from tests.studies.replicate_weight_ltmle import STUDY as REPLICATE_WEIGHT_LTMLE
     from tests.studies.replicate_weight_tmle import STUDY as REPLICATE_WEIGHT_TMLE
     from tests.studies.riesz_direct import STUDY as RIESZ_DIRECT
@@ -1026,6 +1027,7 @@ def registered() -> tuple[StudyRecord, ...]:
         PROJECTION_EVIDENCE,
         PROJECTION_METHODS,
         PROJECTION_THIN_CELLS,
+        REPLICATE_THIN_PROJECTIONS,
         EP_CATE,
         EP_CRR,
         EP_OUTCOME_TYPES,

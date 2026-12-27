@@ -117,6 +117,7 @@ T_REFERENCE_SLUGS = frozenset(
         "few-cluster-cross-fitted-ltmle",
         "replicate-weight-tmle",
         "replicate-weight-ltmle",
+        "replicate-thin-projections",
         "clustered-arm-reference",
     }
 )
@@ -173,6 +174,7 @@ _WALD_CALIBRATION_FAMILIES = frozenset(
         "clustered_thin_calibration",
         "clustered_arm_calibration",
         "thin_projection_calibration",
+        "replicate_projection_calibration",
     }
 )
 

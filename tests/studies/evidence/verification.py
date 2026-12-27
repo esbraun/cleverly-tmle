@@ -147,6 +147,9 @@ VERIFICATION_BUDGETS: Mapping[str, VerificationBudget] = {
     # pair takes 11 minutes and 5.8 GB.  One pair in four is kept, 28 in all (2.2 million rows), and
     # they reach each of the nine fit families, both layouts, and each kind of gate and control.
     "projection-thin-cells": VerificationBudget(stride=4),
+    # 22 groups of readings, 4 million rows, no floor.  One group in two is kept (2 million rows), and
+    # they reach each design, estimator and kind of gate and control.
+    "replicate-thin-projections": VerificationBudget(stride=2),
 }
 
 

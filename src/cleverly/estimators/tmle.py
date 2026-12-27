@@ -252,6 +252,7 @@ from ..inference.cluster_jackknife import (
     jackknife_learner_refusal,
     leave_one_cluster_out,
     positive_mass_clusters,
+    reads_refits,
     refit_folds,
 )
 from ..inference.influence import (
@@ -5974,7 +5975,7 @@ class TMLE:
         assert data.cluster is not None
         weights = data.weights if data.is_weighted else None
         codes = positive_mass_clusters(data.cluster, weights)
-        if codes.size < 2 or not any(item.supplies_inference for item in estimates.values()):
+        if codes.size < 2 or not any(reads_refits(item) for item in estimates.values()):
             return estimates
         refitter = copy.copy(self)
         refitter.keep_learners = False
@@ -11378,15 +11379,13 @@ class TMLE:
     ) -> PointLeverage | None:
         """How the fluctuation of a coefficient group was solved, for its leverage correction.
 
-        ``None`` for every other group, for a fit whose status withholds its intervals, and
-        under a jackknife or replicate variance, which price leverage themselves. ``index``
-        holds the rows of one stratum, which solved its own equations.
+        ``None`` for every other group, and for a fit whose cluster count withholds its
+        intervals, which a replicate variance does not read. ``index`` holds the rows of one
+        stratum, which solved its own equations. A jackknife and a replicate refit hold the
+        leverage in their variance, so there the coefficients keep the first-order curve.
         """
-        if (
-            group not in ("msm", "effect_modification", "effect_modification_ratio")
-            or self.cluster_variance == "jackknife"
-            or data.replicates is not None
-            or not supplies_inference(self._inference_status(data))
+        if group not in ("msm", "effect_modification", "effect_modification_ratio") or (
+            data.replicates is None and not supplies_inference(self._inference_status(data))
         ):
             return None
         # Under strata= the log ratio's marginal coefficients have a fluctuation of their own,
@@ -11407,6 +11406,8 @@ class TMLE:
             block=block,
             stratum=None if pooled or data.strata is None else np.asarray(data.strata),
             cross_fitted=self.cross_fit,
+            replicates=data.replicates,
+            keeps_curve=self.cluster_variance == "jackknife" or self.replicate_variance == "refit",
         )
         return leverage if index is None else leverage.subset(index)
 
@@ -12177,7 +12178,9 @@ def _coefficients_on_constant_cells(
         inverse = np.linalg.inv(np.vstack(cells))
     except np.linalg.LinAlgError:
         return frozenset()
-    reads = np.abs(inverse) > 1e-10 * np.abs(inverse).max()
+    # Each coefficient against its own largest weight: another one can be in other units.
+    size = np.abs(inverse)
+    reads = size > 1e-10 * size.max(axis=1, keepdims=True)
     hit = np.asarray(flags, dtype=bool)
     return frozenset(float(j) for j in range(terms) if bool(np.any(reads[j] & hit)))
 

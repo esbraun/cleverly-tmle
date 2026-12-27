@@ -1229,6 +1229,28 @@ class TestPublishedVerdicts:
         )
 
     @pytest.mark.verification
+    def test_a_budgeted_gate_table_is_recomputed_whole(self, study: StudyRecord) -> None:
+        """Every value, limit and verdict of ``gates.csv``, where the fast tier reads a subset.
+
+        ``GATE_READS`` names the columns the study's gates read, so that the rows are never held
+        whole.
+        """
+        columns = getattr(study.runner(), "GATE_READS", None)
+        if verification.budget_of(study) is not None or columns is None:
+            pytest.skip("only the every-cell run reads the whole gate table")
+        committed = pd.read_csv(study.artifact(study.runner().GATES_FILE))
+        table = study.runner().gate_table(_property_columns(study, columns))
+
+        def compare(published: pd.DataFrame) -> None:
+            pd.testing.assert_frame_equal(table, published, check_dtype=False, rtol=1e-6)
+
+        compare(committed)
+        moved = committed.copy()
+        moved.loc[moved.index[-1], "value"] += 1e-3
+        with pytest.raises(AssertionError):
+            compare(moved)
+
+    @pytest.mark.verification
     def test_paper_property_verdicts_are_recomputed_from_the_replication_rows(
         self, study: StudyRecord
     ) -> None:
@@ -1951,12 +1973,19 @@ class TestPublishedVerdicts:
             reported = published.loc[clustered_arm & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
 
-        # ``projection-thin-cells`` (X319): the same rule on its own family.
-        thin_projection = published["property"] == "thin_projection_calibration"
+        # ``projection-thin-cells`` (X319) and ``replicate-thin-projections`` (X336): the same rule,
+        # each on its own family.
+        owners = {
+            "thin_projection_calibration": "projection-thin-cells",
+            "replicate_projection_calibration": "replicate-thin-projections",
+        }
+        thin_projection = published["property"].isin(owners)
         if thin_projection.any():
-            assert study.slug == "projection-thin-cells", (
-                f"{study.slug} reuses the thin_projection_calibration family name, which only X319's "
-                f"rule below checks; give it its own per-row rule"
+            assert {owners[name] for name in published.loc[thin_projection, "property"]} == {
+                study.slug
+            }, (
+                f"{study.slug} reuses a family name of X319 or X336, which only the rule below checks; "
+                f"give it its own per-row rule"
             )
             declared = study.runner()
             # The columns the gates read, on the cells the budget verifies: the standard-error gates
@@ -3352,6 +3381,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "clustered_arm_calibration",
         # ``projection-thin-cells`` (X319): the same rule on its own family. Checked above.
         "thin_projection_calibration",
+        # ``replicate-thin-projections`` (X336): the same rule on its own family. Checked above.
+        "replicate_projection_calibration",
         # ``dose-response-near-floor`` (X290): a gated pair against its coverage floor and a
         # narrowed control against its ceiling.  Checked row by row above.
         "near_floor_binary",
@@ -4401,6 +4432,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "integral; tests/unit/test_clustered_arm_reference_design.py::"
         "test_every_committed_truth_is_the_laws_own binds every committed row"
     ),
+    "replicate-thin-projections": (
+        "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
+        "law; tests/unit/test_replicate_thin_projections_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
     "projection-thin-cells": (
         "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
         "law; tests/unit/test_projection_thin_cells_design.py::"
@@ -4663,6 +4699,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     # The named test also holds the cell codes distinct; ``SeedSequence`` spawn keys do the rest.
     "clustered-arm-reference": (
         "tests/unit/test_clustered_arm_reference_design.py::test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "replicate-thin-projections": (
+        "tests/unit/test_replicate_thin_projections_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
     ),
     "projection-thin-cells": (
         "tests/unit/test_projection_thin_cells_design.py::"
@@ -6281,6 +6321,11 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ),
         # projection-thin-cells (X319): the same, with the two curves of one fit.
         ("thin_projection_calibration", "the declared gates of projection-thin-cells on the cell"),
+        # replicate-thin-projections (X336): the same, with up to three curves of one fit.
+        (
+            "replicate_projection_calibration",
+            "the declared gates of replicate-thin-projections on the cell",
+        ),
     }
 )
 

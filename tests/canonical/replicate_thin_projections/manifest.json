@@ -1,0 +1,309 @@
+{
+  "schema_version": 2,
+  "study": "projection coefficients with few deciding sampling units",
+  "slug": "replicate-thin-projections",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-replicate-thin-projections",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "89fd4bbcc6d848a1890e859511153a81bf3cfc33",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.18",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/4",
+        "commit": "89fd4bbcc6d848a1890e859511153a81bf3cfc33",
+        "seconds": 8841.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/4",
+        "commit": "89fd4bbcc6d848a1890e859511153a81bf3cfc33",
+        "seconds": 281.5,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/4",
+        "commit": "89fd4bbcc6d848a1890e859511153a81bf3cfc33",
+        "seconds": 8696.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "4/4",
+        "commit": "89fd4bbcc6d848a1890e859511153a81bf3cfc33",
+        "seconds": 8962.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 2000,
+    "seed": 2026122541,
+    "resampling_seed": 2026122542,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-replicate-thin-projections": 0.0
+    },
+    "scenarios": {
+      "proj_jkn": [
+        "V"
+      ],
+      "proj_fill": [
+        "V"
+      ],
+      "proj_brr": [
+        "V"
+      ],
+      "msm_boot": [
+        "V",
+        "a_V"
+      ],
+      "ltmle_jkn": [
+        "V",
+        "d_V"
+      ],
+      "score_brr": [
+        "V",
+        "risk"
+      ]
+    },
+    "fit": "one split of 5 folds of whole sampling units, in sample under refit",
+    "learners": "outcome regressions on the terms of the law; the treatment mechanism declared",
+    "kept_fit": "the first attempt of the replicate's stream that returns with every interval",
+    "control": "the same fit on its first-order curve, at the design's degrees of freedom",
+    "cells": {
+      "proj_jkn": {
+        "design": "JKn",
+        "variance": "linearized",
+        "thin_units": 7,
+        "thin_rows": 55,
+        "kept": 60000,
+        "gated": [
+          "V"
+        ],
+        "joint": false,
+        "widths": [
+          "one"
+        ]
+      },
+      "proj_fill": {
+        "design": "JKn",
+        "variance": "linearized",
+        "thin_units": 6,
+        "thin_rows": 54,
+        "kept": 60000,
+        "gated": [
+          "V"
+        ],
+        "joint": true,
+        "widths": [
+          "one"
+        ]
+      },
+      "proj_brr": {
+        "design": "BRR",
+        "variance": "linearized",
+        "thin_units": 7,
+        "thin_rows": 55,
+        "kept": 60000,
+        "gated": [
+          "V"
+        ],
+        "joint": false,
+        "widths": [
+          "one"
+        ]
+      },
+      "msm_boot": {
+        "design": "bootstrap",
+        "variance": "linearized",
+        "thin_units": 7,
+        "thin_rows": 55,
+        "kept": 60000,
+        "gated": [
+          "V",
+          "a_V"
+        ],
+        "joint": false,
+        "widths": [
+          "one"
+        ]
+      },
+      "ltmle_jkn": {
+        "design": "JKn",
+        "variance": "linearized",
+        "thin_units": 9,
+        "thin_rows": 90,
+        "kept": 160000,
+        "gated": [
+          "V",
+          "d_V"
+        ],
+        "joint": false,
+        "widths": [
+          "one"
+        ]
+      },
+      "score_brr": {
+        "design": "BRR",
+        "variance": "linearized",
+        "thin_units": 7,
+        "thin_rows": 55,
+        "kept": 240000,
+        "gated": [
+          "V",
+          "risk"
+        ],
+        "joint": false,
+        "widths": [
+          "one",
+          "risk"
+        ]
+      },
+      "dense_jkn": {
+        "design": "JKn",
+        "variance": "linearized",
+        "thin_units": 80,
+        "thin_rows": 960,
+        "kept": 60000,
+        "gated": [
+          "one",
+          "V"
+        ],
+        "joint": false,
+        "widths": [
+          "one",
+          "V"
+        ]
+      },
+      "jack_msm": {
+        "design": "none",
+        "variance": "jackknife",
+        "thin_units": 7,
+        "thin_rows": 55,
+        "kept": 2000,
+        "gated": [],
+        "joint": false,
+        "widths": []
+      },
+      "refit_msm": {
+        "design": "JK1",
+        "variance": "refit",
+        "thin_units": 7,
+        "thin_rows": 55,
+        "kept": 2000,
+        "gated": [],
+        "joint": false,
+        "widths": []
+      }
+    },
+    "coverage_bands": {
+      "thin": [
+        0.94,
+        0.97
+      ],
+      "dense": [
+        0.935,
+        0.965
+      ]
+    },
+    "joint_band": [
+      0.03,
+      0.06
+    ],
+    "se_ratio_band": [
+      0.93,
+      1.07
+    ],
+    "width_limit": 1.005,
+    "withheld_limit": 0.01,
+    "property_failure_bound": 0.0,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/replicate_thin_projections.py": "a8d8200c7bebf69203253a620b2d4fae171cd712da1f04061dc216ea19810db3",
+    "tests/studies/replicate_thin_projections_law.py": "601cc09c64e88efefe0c3f9ca014c822647068aeea3b44b313f1f605f8ecf986",
+    "tests/studies/replicate_thin_projections_properties.py": "7e1a1f06d091c44bf8f28933cd8a943fafe6eab5994dc89b4b00750bd8b794ad",
+    "tests/studies/projection_thin_cells.py": "9fe475fca4ce83ab877de374bdf025137617d4df30c1098fb89c4baf05e92d41",
+    "tests/studies/projection_thin_cells_law.py": "e14763f7ac7815d0fa86e2d63550d4456f9696a5d1c66b9ed24d175cb0841cbd",
+    "tests/studies/snmm_near_floor.py": "09357b9a0e1eb07b280478348d38be5b495cadcc5143fad4d0bba15820d979a5",
+    "tests/studies/snmm_cell_floor.py": "b7d91f9ef70d9805aee6867d46bf8045fbc941b8b06c5de32074c130649522e0",
+    "tests/studies/known_sample_weights_law.py": "4dedb9f45adb685646572b82eb58403c37034fd807bd1cd6b2cd7ed7642650be",
+    "tests/studies/known_sample_weights_pilot.py": "3c520a9f7dcc6861daf1ca30579108f4192a59df998522e2707e21377db432b8",
+    "tests/studies/repeated_sizing.py": "7589bdf14fb2137839f55293105a05256cfcaa0aa9af1600bcc19a8bbb44e8e5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "3da59be49cfe4c8232cdcceab882309c56b57249a4fb10cc2c3442ef916ef3a5",
+    "summary.csv": "d283b16a2db02f853777abcf76b99f683219e778fc30c657e553c03bebcc2586",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "3cae2b7f8ea9159fd94af96b4d2f62edee4ddbb51957f92ed6eef3ffe52fc758",
+    "property-replicates.part-001.parquet": "357748091afffff8bdf6e021983caa149955caa548049afba9ea63937aae52ee",
+    "property-replicates.part-002.parquet": "45d346dcff1426b9cd218cda94cdff63c9c4c09ef49afeef029f8c3578e9fcb0",
+    "properties.csv": "012278a30aa721aefaba99530a96e825c0d24072c24a65f5181b96df919d9adc",
+    "gates.csv": "febe43338f6240c50a8c489104f21d3d21f2600bdf266b259a3cea4c8c1e6db0",
+    "attempts.csv": "c4afbc9fd457c3047ffca62f00d3abaa7098c26e6f6db3a393c0e226ac6993f8",
+    "references.csv": "06e6492397debe48b37b90740550ebea9866564061bc4d91ce2b8a3e0fcacf5a"
+  }
+}
