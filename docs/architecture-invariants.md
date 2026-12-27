@@ -344,7 +344,9 @@ same record, which also holds what withholds an estimate of a rare outcome. A de
 record at its own gradient, never the statuses of its inputs.
 
 A coefficient of a projection or a
-working model carries the record itself (`ParameterEstimate.deciding`), on an unclustered fit too,
+working model carries the record itself (`ParameterEstimate.deciding`) under every variance: on
+unclustered fits, clusters, replicate weights, the jackknife and refits. The variance decides only
+whether the curve is corrected too,
 and every combination of coefficients reads the units of the combination, never the smallest
 count of its inputs, unless the inputs have different records
 ([leverage of a projection coefficient](technical-reference/inference.md#leverage-of-a-projection-coefficient)).
