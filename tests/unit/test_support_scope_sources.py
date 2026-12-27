@@ -769,6 +769,24 @@ def sdr_tuner(table: Mapping[str, frozenset[tuple[str, str]]]) -> Differences:
 # ------------------------------------------------------------------- designs, grids and row fields
 
 
+def _kept_edge_designs() -> tuple[str, ...]:
+    """The designs of ``in-sample-design-width-clusters`` that its declared reading keeps.
+
+    A design counts when all of its targets and its shrunken control pass, and so do those of every
+    larger design. No design counts when the wide control is red.
+    """
+    from tests.studies import _design_width_clusters_law as law
+    from tests.studies import canonical_in_sample_design_width_clusters as study
+    from tests.studies import in_sample_design_width_clusters_properties as properties
+
+    rows = artifact("in-sample-design-width-clusters", "properties.csv")
+    summary = pd.DataFrame(rows).assign(passed=[row["passed"] == "True" for row in rows])
+    fewest = study.studied_clusters(properties.design_verdicts(summary))
+    if fewest is None:
+        return ()
+    return tuple(name for name, design in law.EDGE.items() if design.clusters >= fewest)
+
+
 @functools.cache
 def _clustered_designs() -> Mapping[str, frozenset[StudiedDesign]]:
     """The designs past a width limit that a passing clustered cell ran, without dominated ones.
@@ -781,9 +799,15 @@ def _clustered_designs() -> Mapping[str, frozenset[StudiedDesign]]:
         if design.law in ("whole", "by_row", "site")
     )
     ran: dict[str, set[StudiedDesign]] = defaultdict(set)
+    # Every gated cell of a design of the study of clusters must pass, so one cell is not enough.
+    edge = "|".join(_kept_edge_designs())
     for slug, pattern in (
         ("in-sample-design-width", rf"^interval_calibration/({names})__"),
-        ("in-sample-design-width-clusters", r"^interval_calibration/"),
+        *(
+            [("in-sample-design-width-clusters", rf"^interval_calibration/({edge})__")]
+            if edge
+            else []
+        ),
         ("clustered-few-cluster-tmle", r"^few_cluster_reference/tmle_in_sample__"),
         ("clustered-in-sample-tmle", r"^few_cluster_reference/tmle_in_sample-ate__"),
     ):
@@ -1178,9 +1202,12 @@ def test_each_scope_of_the_same_numbers_names_its_test() -> None:
 
     assert "band_families" not in SAME_NUMBERS
     assert SAME_NUMBERS.keys() <= {check.__name__ for check in CHECKS}
-    for entries in SAME_NUMBERS.values():
-        for _, test in entries.values():
-            assert callable(getattr(module, test))
+    named = {
+        test: (row, extra)
+        for entries in SAME_NUMBERS.values()
+        for row, (extra, test) in entries.items()
+    }
+    assert named == module.SHOWN
 
 
 def test_an_entry_of_the_same_numbers_must_explain_its_difference() -> None:
@@ -1221,6 +1248,41 @@ def test_a_lost_kind_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
         ratio_fits.cache_clear()
     assert stated is None
     assert measured
+
+
+@pytest.mark.parametrize(
+    ("cell", "kept"),
+    [
+        ("j40__rr__correctly_specified", ("j50", "j68", "j80", "j110")),
+        ("j40__ate__shrunken_se_control", ("j50", "j68", "j80", "j110")),
+        ("j68__ey0__correctly_specified", ("j80", "j110")),
+        ("j68_wide", ()),
+    ],
+)
+def test_one_red_cell_removes_its_clustered_design(
+    monkeypatch: pytest.MonkeyPatch, cell: str, kept: tuple[str, ...]
+) -> None:
+    """The audit reads the pair of ``T12`` as the study declared it, and not from one cell."""
+    slug = "in-sample-design-width-clusters"
+    rows = tuple(
+        {**row, "passed": "False"} if row["cell"] == cell else row
+        for row in artifact(slug, "properties.csv")
+    )
+    assert sum(row["passed"] == "False" for row in rows) == 1
+    real = artifact
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "artifact",
+        lambda study, name: (
+            rows if (study, name) == (slug, "properties.csv") else real(study, name)
+        ),
+    )
+    assert _kept_edge_designs() == kept
+    _clustered_designs.cache_clear()
+    try:
+        assert "T12" in point_designs(_DESIGNS)
+    finally:
+        _clustered_designs.cache_clear()
 
 
 def test_every_check_has_a_mutation_in_each_direction() -> None:

@@ -29,7 +29,7 @@ against an exact truth. A zero-row equivalence artifact records the absence of a
 | designs on the edge | `j40`, `j50` and `j68`: 40, 50 and 68 clusters, treated by row at a share that varies more in each. `j80` and `j110`: 80 and 110 clusters, 40 and 41 of them treated whole. R = 28,000 each |
 | conditioning | a draw of `j40`, `j50` or `j68` repeats its treatment until the shares differ by the package's test and at least 40 effective clusters remain, the fits that `T12` labels. The rule reads the treatment and the clusters and never the outcome |
 | gated intervals | the ATE, both arm means and the logarithms of the risk ratio and the odds ratio |
-| control past the width | `j68_wide`: the clusters of `j68` with 20 covariates, 21 columns, R = 8,000. Its SE ratio must end below 0.95 |
+| control past the width | `j68_wide`: the clusters of `j68` with 20 covariates, 21 columns, R = 8,000. Its treatment model is the constant observed share, and its draws are not conditioned. Its SE ratio must end below 0.95 |
 | truth | exact |
 | declared reading | `T12` keeps 3 columns on the fewest clusters at which that design and every larger one passed. It keeps no such pair when `j110` or `j68_wide` is red |
 | primary budget | 2,800 replications of `j50` on their own stream |
@@ -111,9 +111,15 @@ sampling SD lies between 0.9868 and 1.0014 over the 25 intervals, and they cover
 ratio of the ATE does not fall with the number of clusters: it is 0.9910 on `j40` and 0.9916 on
 `j110`.
 
-With 21 columns on 68 clusters the ratio falls to 0.7867 and the interval covers 0.8859, so the
-study can see a regression that is too wide. All five intervals read `supported` on at least 99.83%
-of the draws on the edge. The other draws fail another rule of the label, the one on sparse arms.
+With 21 columns and a constant treatment model on 68 clusters the ratio falls to 0.7867 and the
+interval covers 0.8859, so the study can see an interval that is too narrow. The width is not the only
+cause of that size. In exploratory simulations on the same clusters, the ratio was 0.98 to 0.99 with 3
+columns and the constant treatment model, and 0.93 with 21 columns and the logistic treatment model
+that the designs on the edge fit. A ratio of 0.93 is too low for the calibration rule, but it is at the
+edge of what the rule of the control can detect.
+
+All five intervals read `supported` on at least 99.83% of the draws on the edge. The other draws fail
+another rule of the label, the one on sparse arms.
 
 ## Measured values
 
@@ -174,8 +180,9 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | Equal clusters of 20 or 200 rows | Unequal clusters are not measured past the general limit, and row `T12` still covers them there. Cluster weights are not measured either |
 | Common outcomes | The mean risks are 0.4 and 0.5. Rarer outcomes on this few clusters are not measured. In an exploratory simulation with mean risks of 1/15 and 1/10, the interval of the arm-0 mean covered less than 0.95 with these covariates and without them, so the width did not look like the main cause |
+| Cluster risks with no rare kind | The cluster risks are uniform, so every draw holds clusters from the whole range. A rare kind of cluster is a separate problem that the width does not cause ([a population of clusters](../inference.md#a-population-of-clusters)). In an exploratory simulation on the clusters and treatment of `j40`, 4% of the clusters had an untreated risk of 1 and the others 0.375, with the same mean of 0.4. The interval of the arm-0 mean covered 0.827 and that of the ATE 0.890, and with one covariate instead of two they covered 0.822 and 0.875. Every interval read `supported` |
 | Covariates with no effect | The two covariates are noise for the treatment and the outcome, so both regressions are correct. A wrong outcome regression at this width is not measured |
-| One regression class | Unpenalized logistic regressions |
+| One regression class | Unpenalized logistic regressions, for the outcome and the treatment. A constant treatment model hides less of the loss from the width, and `T12` covers it too. With it, the SE ratio of the ATE lay between 0.97 and 1.00 on `j40`, `j50`, `j80` and `j110` in exploratory simulations |
 | No comparator | No pinned implementation reports this interval with these nuisances |
 
 ## Reproduction
