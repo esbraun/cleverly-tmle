@@ -9,6 +9,11 @@ that shift leaves every verdict as it is, so the result stands. Some of these fi
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 2e-5 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study validates longitudinal TMLE under modified treatment policies at its nodes. The main
 law has two nodes, a dose at each node, a covariate between them, and a binary outcome. The
 [modified treatment policies at a node](../longitudinal-tmle.md#modified-treatment-policies-at-a-node)

@@ -80,6 +80,20 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      # Match the repository-wide test before spending a matrix run on a direct SciPy call.
+      # Use Git here: this job has actions:write and must not run code from the PR.
+      - name: Check beta quantiles before starting the matrix
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+        run: |
+          if git grep -nE 'beta\.(ppf|isf)\(|betainc(c)?inv' HEAD -- \
+            'src/*.py' 'tests/*.py' 'docs/*.py' \
+            ':!src/cleverly/utils/quantiles.py' ':!tests/unit/test_beta_quantile.py'; then
+            echo "::error::Use beta_quantile from cleverly.utils.quantiles. See tests/unit/test_beta_quantile.py."
+            exit 1
+          else
+            # Only exit code 1 means no matches. A Git failure must also fail this step.
+            test "$?" -eq 1
+          fi
       # A pull request runs the property differential of the studies it changes (Eric,
       # 2026-12-22), and `property-scope` below names them. This step only skips that job for a
       # change with no file under `tests/`. A change to code every study shares, such as

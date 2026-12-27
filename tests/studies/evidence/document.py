@@ -1502,10 +1502,11 @@ def measured(row: Any) -> str:
     if family in (
         "near_floor_calibration",
         "clustered_thin_calibration",
+        "few_rows_calibration",
         "clustered_arm_calibration",
         "thin_projection_calibration",
     ):
-        # X231, X318, X313, X319: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
+        # X231, X318, X327, X313, X319: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
         # the coverage it gates and the mean-SE ratio every study publishes.
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "

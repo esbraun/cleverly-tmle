@@ -18,6 +18,22 @@ every published verdict and negative control from committed study artifacts. In 
 run the suite. The fast tests do not refit committed study replications. The CI job
 `slow-tests` runs the slow tests on every pull request.
 
+The PR scope job checks for direct beta quantiles before starting the matrix. Run
+`pytest -q tests/unit/test_beta_quantile.py` locally. Use
+`cleverly.utils.quantiles.beta_quantile` in study and test code as well as in the library.
+
+For a new or changed study, bring its committed rows into the lean checkout, then run its
+property differential. For example, for the study with slug `canonical-tmle`:
+
+```bash
+# The shared mutation control also reads mtp_density_tails.
+git sparse-checkout add 'tests/canonical/tmle3/**' 'tests/canonical/mtp_density_tails/**'
+PROPERTY_DIFFERENTIAL_SUBJECTS=canonical-tmle pytest -q tests/canonical/property_differential.py
+```
+
+This checks that each clause has a witness and each witness decides its clause. A comma-separated
+list selects several studies. Without a selection the job needs every study's rows.
+
 Run a registered study only when a change gives a reason to rerun it: the change is meant to fix
 the study, or there is strong reason to believe its passing result is false.
 [When a study reruns](method-benchmarking.md#when-a-study-reruns) gives the rule. A change that can

@@ -72,6 +72,7 @@ from .inference._projection_leverage import (
     pooled_covariance,
 )
 from .inference.cluster import (
+    carrying_rows,
     cluster_inference_status,
     cluster_reference_df,
     effective_clusters,
@@ -726,7 +727,7 @@ class ProjectionCurve:
         upper = np.full(estimate.shape, np.nan)
         for i in range(estimate.shape[0]):
             curve = np.asarray(curves[:, i], dtype=float)
-            rows = curve != 0.0
+            rows = carrying_rows(curve)
             if not rows.any() or not math.isfinite(se[i]):
                 continue
             df = max(satterthwaite_df(curve, rows=rows, centered=centered), 5.0)

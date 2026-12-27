@@ -161,8 +161,13 @@ SPARSE_ARM_OWN_VARIANCE: Final = (
 )
 SPARSE_ROWS: Final = (
     "Few rows decide this coefficient. cleverly widens its interval "
-    "for the leverage of those rows and marks it experimental: no validation study supports the "
-    "widened interval there."
+    "for the leverage of those rows and marks it experimental: validation studies checked the "
+    "widened interval in a few settings at most."
+)
+CONSTANT_OUTCOME: Final = (
+    "A small part of the variance of this estimate, 1% to 10%, comes from groups of rows whose "
+    "outcome never varies, such as groups with no event. The data cannot show the variance there, "
+    "so the interval can be slightly too short, and cleverly marks it experimental."
 )
 SPARSE_ARM_PROJECTION: Final = (
     "The inverse-propensity weights behind this coefficient sit on few effective rows of one "

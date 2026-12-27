@@ -16,6 +16,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "is too narrow. That ratio narrows the label of rows that other studies license, and the "
         "limits of T11.in_sample and T12 name its cells, so it licenses no estimate of its own."
     ),
+    "in-sample-design-width-clusters": (
+        "It measures an in-sample clustered fit of 3 columns on the fewest clusters that row T12 "
+        "covers. It sets the pair of T12 in STUDIED_DESIGNS and the limits of the row name its "
+        "cells. clustered-in-sample-tmle licenses the row, so it licenses no estimate of its own."
+    ),
     "in-sample-design-width-events": (
         "The label reads its limit of one column per 12.5 effective events, not its cells. Other "
         "studies license the settings it fits, so it licenses no estimate of its own."
@@ -243,6 +248,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "snmm-near-floor": (
         "It measures intervals of the G42 fits where few rows decide an estimate. It licenses no "
         "setting of its own, and the limits of those rows carry its numbers."
+    ),
+    "snmm-few-rows": (
+        "It measures intervals of structural nested mean fits that few rows or few events decide, "
+        "and the rule that withholds them. Its binary outcomes are thin cells or rare events "
+        "alone, so it licenses no setting of its own, and the limits of the G42 rows carry its "
+        "numbers."
     ),
     "asymmetric-wald": (
         "It measures the interval constructions the shipped default reads for a bounded "

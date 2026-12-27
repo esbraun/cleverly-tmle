@@ -38,7 +38,8 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
     ("G08.in_sample", "band"): (
         "Row G08.in_sample is red for the default band of its configuration: joint coverage "
         "0.9191 to 0.9458 (default-simultaneous-bands, categorical_ltmle; band-finite-sample). "
-        "A plain band with band_reference='t' is supported on this row (band-t-reference)."
+        "A plain band with band_reference='t' is supported on this row (band-t-reference, "
+        "band-t-reference-stochastic)."
     ),
 }
 
@@ -71,12 +72,15 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
 
 T_BAND_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
     # default_band_properties.SOURCES["categorical_ltmle"]: canonical-categorical-ltmle's
-    # in-sample fit, at n = 2,000 and n = 8,000.
+    # in-sample fit, at n = 2,000 and n = 8,000. band_t_reference_stochastic: the same plans and
+    # two known stochastic plans in one fit.
     "G08.in_sample": (
         _t_band("band_t_reference", "categorical_ltmle"),
         _t_band("band_t_reference", "categorical_ltmle_n8000"),
+        _t_band("band_t_reference_stochastic", "static_and_stochastic_ltmle"),
     ),
-    # SOURCES["categorical_ltmle_crossfit"]: the cross-fitted categorical LTMLE fit.
+    # SOURCES["categorical_ltmle_crossfit"]: the cross-fitted categorical LTMLE fit. Its plans
+    # are static, so the row licenses the band for static plans (_g01_to_g08_rows).
     "G08.cross_fitted": (_t_band("band_t_reference", "categorical_ltmle_crossfit"),),
 }
 
@@ -241,6 +245,10 @@ def _g01_to_g08_rows() -> tuple[SupportRow, ...]:
             # with its default band (default_band_properties.SOURCES), so it measures this
             # configuration's band, and it is red: SHORTFALLS states the reading.
             merged = replace(merged, evidence=(*merged.evidence, "default-simultaneous-bands"))
+        else:
+            # The one cell of this row's band fitted static plans (T_BAND_CELLS). Its other kinds
+            # cover the known stochastic plans too.
+            merged = replace(merged, kind_families=(("band", categorical.key.family),))
         rows.append(merged)
     return tuple(rows)
 
