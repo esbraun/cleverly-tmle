@@ -50,6 +50,25 @@ def test_the_page_states_the_boosted_coverages(section: str) -> None:
     assert default["coverage"].min() == pytest.approx(0.925, abs=5e-4)
 
 
+def test_the_page_states_the_default_booster(section: str) -> None:
+    text = " ".join(section.split())
+    rows = _rows("plain", learner="boost_default")
+    bounds = rows[rows["strength"] != "none"]
+    assert set(rows["target"]) == {"ate", "att", "atc", "ey1", "ey0"}
+    assert set(bounds["target"]) == {"ey0"}, "the other four were refused in every draw"
+    assert set(rows.loc[rows["strength"] == "none", "draws"]) == {150}
+    assert set(bounds["draws"]) == {87} and set(bounds["refused"]) == {63}
+    found = bounds.set_index(["strength", "end"])["coverage"].round(3)
+    assert found["measured", "lower"] == 0.483 and found["measured", "upper"] == 0.586
+    assert set(found["default"]) == {0.851}
+    for stated in (
+        "In all 150 fits",
+        "got none in 63. In the other 87",
+        "lower limit covered 0.483 and its upper limit 0.586, and both covered 0.851",
+    ):
+        assert stated in text
+
+
 def test_the_page_states_the_other_two_groups(section: str) -> None:
     rule = _rows("learned_rule", strength="measured").set_index(["law", "end"])
     moves = rule["shift"].abs()

@@ -2293,7 +2293,7 @@ a fit only when those models have a count.
 
 | interval | models that need a count | reason |
 | --- | --- | --- |
-| an end of a bound | the treatment model, and the model of the intermediate where one is held | $\lVert\hat{\alpha} - \alpha\rVert^2$ pulls both ends toward the estimate. $\lVert\hat{Q} - Q\rVert^2$ pushes them out |
+| an end of a bound | the treatment model, with the model of the intermediate where one is held and the model of which outcomes are recorded where some are missing | $\lVert\hat{\alpha} - \alpha\rVert^2$ pulls both ends toward the estimate. $\lVert\hat{Q} - Q\rVert^2$ pushes them out |
 | an end of the bound of `ey_optimal_rule` | the outcome model, because the row needs a declared treatment mechanism | the regret of the learned rule is of the order of the squared error of the outcome model |
 | an end of a plug-in bound | the treatment model | the curve of the end corrects its first-order error only for a model with a score |
 | a [tilted interval](#targeted-missingness-tilt) | the outcome model | the remainder squares the error of $\hat{Q}$. The other two models enter it through products |
@@ -2325,6 +2325,10 @@ A positive added bias at a lower limit, or a negative one at an upper limit, los
 | nonlinear | boosting, both models | 2,000 | 600 | -0.09 | +0.47, 0.921 | -0.46, 0.878 | +0.13, 0.952 | -0.12, 0.940 |
 | nonlinear | forest, both models | 2,000 | 100 | -0.03 | +0.13, 0.970 | -0.13, 0.900 | -0.09, 0.980 | +0.09, 0.980 |
 
+"Boosting" is scikit-learn's histogram gradient boosting with 100 trees of at most 7 leaves and a
+learning rate of 0.05. A forest has 100 trees with at least 20 rows in each leaf. Other settings can do
+much worse, as the default booster below shows.
+
 The nonlinear law has 3 covariates and the other two have 10. The standard error of a coverage is
 0.005 at 4,000 draws, 0.010 at 1,000, 0.018 at 400 and 0.03 to 0.04 at 100 or fewer.
 
@@ -2337,8 +2341,13 @@ The nonlinear law has 3 covariates and the other two have 10. The standard error
   models' errors, the rate condition of every TMLE, and not a fault of the bound.
 - The default library added no more than a linear model did. Its lasso fits a linear law well, so
   this is its easy case.
-- At the default strengths, $c_y = c_d = 0.03$, the ends stand close to the estimate, and these
-  boosted limits at 2,000 rows cover 0.925 or more.
+- At the default strengths, $c_y = c_d = 0.03$, the ends stand close to the estimate, and the
+  limits with the booster of the table at 2,000 rows cover 0.925 or more.
+- With scikit-learn's default settings for the booster, on the continuous law at 2,000 rows, the
+  treatment model overfits. In all 150 fits the ATE, the ATT, the ATC and the mean under treatment
+  got no bound, because $\hat\nu^2$ was negative. The mean without treatment got none in 63. In the
+  other 87 its lower limit covered 0.483 and its upper limit 0.586, and both covered 0.851 at the
+  default strengths.
 - For the value of a learned rule, boosting moved the ends in by 0.15 to 0.26 standard errors. The
   limits covered 0.945 on the study's own law, and 0.923 and 0.930 on a second one.
 - Tilted intervals at $\gamma = 2$ drifted by 0.09 to 0.38 standard errors with boosting or forests, and

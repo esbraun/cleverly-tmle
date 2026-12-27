@@ -3122,15 +3122,21 @@ _SG_COLUMNS: Final[dict[str, float | None]] = {
 }
 
 
-def _bound_models(*, held: bool = False) -> frozenset[str]:
+def _bound_models(*, held: bool = False, coarsened: bool = False) -> frozenset[str]:
     """The models that an omitted-variable bound needs a column count for.
 
     With cross-fitting ``nu**2`` is low by the squared error of the representer, which pulls both
-    ends toward the estimate. The representer holds the treatment model, and the model of the
-    intermediate where one is ``held``. The squared error of the outcome model raises
-    ``sigma**2`` and pushes the ends out.
+    ends toward the estimate. The representer holds the treatment model, the model of the
+    intermediate where one is ``held``, and the response model where outcomes are missing
+    (``coarsened``). The squared error of the outcome model raises ``sigma**2`` and pushes the
+    ends out.
     """
-    return frozenset({"treatment", "intermediate"} if held else {"treatment"})
+    models = {"treatment"}
+    if held:
+        models.add("intermediate")
+    if coarsened:
+        models.add("response")
+    return frozenset(models)
 
 
 def _uncounted_clause(models: Iterable[str]) -> str:
@@ -3181,7 +3187,9 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                     covariates_squared_per_row_max=2**2 / 2000,
                     columns_squared_per_row_max=_SG_COLUMNS[cell],
                     counted_models=(
-                        None if _SG_COLUMNS[cell] is None else _bound_models(held=cell == "O2")
+                        None
+                        if _SG_COLUMNS[cell] is None
+                        else _bound_models(held=cell == "O2", coarsened=cell == "O1")
                     ),
                     strength_max=_OVB_STRENGTH,
                     levels=frozenset(_OVB_LOWEST[rule]),
@@ -4393,6 +4401,7 @@ Crowding = Literal[
     "flexible_treatment",
     "flexible_intermediate",
     "flexible_outcome",
+    "flexible_response",
     "columns",
     "uncounted",
 ]
@@ -4404,6 +4413,7 @@ _FLEXIBLE_KINDS: Final[Mapping[str, Crowding]] = {
     "treatment": "flexible_treatment",
     "intermediate": "flexible_intermediate",
     "outcome": "flexible_outcome",
+    "response": "flexible_response",
 }
 #: The same, as the clause that a summary note and an assessment row print.
 CROWDING_CLAUSES: Final[Mapping[Crowding, str]] = {

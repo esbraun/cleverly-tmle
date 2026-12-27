@@ -55,7 +55,6 @@ from tests.unit.test_crowded_fits_registry import _inside
 pytestmark = pytest.mark.xdist_group("uncounted_learner_limits_registry")
 
 MODELS = ("treatment", "intermediate", "outcome", "response")
-FLEXIBLE = ("flexible_treatment", "flexible_intermediate", "flexible_outcome")
 #: The rows with a cap on columns.
 CAPPED = [row for row in VERDICT_EVIDENCE if row.scope.columns_squared_per_row_max is not None]
 
@@ -65,7 +64,8 @@ def _named(row: VerdictEvidence) -> set[str]:
     parts = set(row.rule.split("+"))
     if row.instrument == "missingness_tilt_interval" or "optimal_rule" in parts:
         return {"outcome"}
-    return {"treatment", "intermediate"} if "intermediate" in parts else {"treatment"}
+    # The representer of a bound is a product of these models.
+    return {"treatment"} | (parts & {"intermediate", "response"})
 
 
 def _faults(rows: Iterable[VerdictEvidence]) -> list[str]:
@@ -312,6 +312,7 @@ KINDS: dict[str, tuple[str, dict[str, Any]]] = {
         "learned_rule+optimal_rule",
         {"uncounted_models": frozenset({"outcome"})},
     ),
+    "flexible_response": ("response", {"uncounted_models": frozenset({"response"})}),
     "columns": (PLAIN_BOUND, {"fitted_columns": 900.0}),
     "uncounted": (PLAIN_BOUND, {"fitted_columns": float("inf")}),
 }
@@ -366,6 +367,10 @@ def test_the_first_model_with_no_count_is_named_before_the_columns() -> None:
     assert limit_causes("ovb_limit", rule, both).crowding == "flexible_treatment"
     wide = replace(both, covariates_per_row=0.5)
     assert limit_causes("ovb_limit", rule, wide).crowding == "covariates"
+    # An in-sample fit outside the Donsker classes is another kind of fit, whichever model it is.
+    response = _covered("response", uncounted_models=frozenset({"response"}))
+    adaptive = replace(response, in_sample_adaptive=True)
+    assert limit_causes("ovb_limit", "response", adaptive) == LimitCauses(configuration=True)
 
 
 @pytest.mark.parametrize("instrument", ["evalue_limit", "msm_bound_limit"])

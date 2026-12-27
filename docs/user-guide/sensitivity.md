@@ -496,12 +496,16 @@ often than their level says, so the summary calls them descriptive.
 
 The same holds when the model of who gets treated is a tree, a random forest, boosting, a neural
 network or the default library. With such a model the limits can be too short. In [one
-simulation](../technical-reference/validation-methods.md#learners-with-no-column-count) with boosting at
-2,000 rows, 95% limits for the effect on the untreated held in 85% to 92% of samples. The error of
-these models cannot be read from their size, as it can for a regression, so the summary prints a note and
-leaves the numbers as they are. A flexible model of the outcome alone does not raise this
-note, except for the value of the best rule, where it is the outcome model that counts. You choose
-the models and [check how well they predict](assessment.md).
+simulation](../technical-reference/validation-methods.md#learners-with-no-column-count) with
+boosting at 2,000 rows and small trees, 95% limits for the effect on the untreated held in 85% to
+92% of samples. Boosting with scikit-learn's default settings did much worse. The error of these
+models cannot be read from their size, as it can for a regression, so the summary prints a note and
+leaves the numbers as they are.
+
+Such a model of the outcome alone does not raise this note, except for the value of the best rule,
+where it is the outcome model that counts. A model whose terms `cleverly` cannot count, such as a
+bagged or stacked one or a class of your own, does raise it, whichever model it is. You choose the
+models and [check how well they predict](assessment.md).
 
 The studies checked one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` the
 summary calls the limits descriptive. Where a study did check them, `summary(detail="full")` says how often the
