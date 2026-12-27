@@ -86,6 +86,14 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "two primary SE-ratio legs red by design under the owner X54-supplement-width. No "
         "support row was declared before the run, so the study licenses none and moves no label."
     ),
+    "replicate-thin-projections": (
+        "It gates linearized replicate-weight intervals of projection and working-model "
+        "coefficients and of a score assessment where six to nine of 80 sampling units hold the "
+        "feature. Its fits use GLM learners that hold every term of the law, one sample shape and "
+        "a declared treatment mechanism. No row covers a projection under replicate weights, so "
+        "these fits read experimental. A row would need the design types and sample shapes that it "
+        "leaves out."
+    ),
     "few-cluster-fold-variance": (
         "It measures the centred fold cluster variance of cross-fitted TMLE to set "
         "MINIMUM_FOLD_TRAINING_CLUSTERS, below which an estimate takes few_cluster_plugin. Its "
