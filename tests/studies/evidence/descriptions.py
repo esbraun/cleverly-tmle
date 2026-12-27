@@ -20421,6 +20421,140 @@ def _ptc_required(cell: str, estimate: str, reading: str) -> str:
     return "; ".join(rules) or _DIAGNOSTIC_REQUIRED
 
 
+#: ``replicate-thin-projections`` (X336): the same estimates under replicate weights. The laws, cells and
+#: gates are those of ``tests/studies/replicate_thin_projections.py``, restated here.
+_RTP_SLUG = "replicate-thin-projections"
+PROPERTIES["replicate_projection_calibration"] = (
+    "the intervals and joint test of projection coefficients under replicate weights stay calibrated where "
+    "a few sampling units decide them: narrow coverage, SE-ratio and rejection bands, the same fits "
+    "without the leverage correction and with one that ignores the strata as controls, and dense "
+    "estimates that stay as wide as before"
+)
+IMPLEMENTATIONS["cleverly-replicate-thin-projections"] = (
+    "`cleverly` projections of `TMLE` and `LTMLE` and a score assessment, on replicate weights, one "
+    "five-fold split"
+)
+_RTP_UNITS = "80 sampling units of 25 rows"
+_RTP_LAWS = {
+    "proj_jkn": "difference projection, JKn with 40 pairs and lognormal weights, 55 thin rows in seven "
+    "units",
+    "proj_fill": "difference projection on V and X, JKn with 40 pairs and lognormal weights, 54 thin "
+    "rows in six units that fill three pairs",
+    "proj_brr": "difference projection, balanced repeated replication, 55 thin rows in seven units",
+    "msm_boot": f"{_PTC_FAMILIES['msm']}, bootstrap with 200 replicates, 55 thin rows in seven units",
+    "ltmle_jkn": f"{_PTC_FAMILIES['ltmle']}, JKn with 40 pairs, 90 thin rows in nine units",
+    "score_brr": "score assessment of V, balanced repeated replication, 55 thin rows in seven units",
+}
+_RTP_LAWS = {name: f"{words}, {_RTP_UNITS}" for name, words in _RTP_LAWS.items()}
+STUDY_SCENARIOS.update({(_RTP_SLUG, law): words for law, words in _RTP_LAWS.items()})
+_RTP_CELLS = {
+    **_RTP_LAWS,
+    "dense_jkn": "difference projection, JKn with 40 pairs and lognormal weights, V on 12 rows of every "
+    f"unit, {_RTP_UNITS}",
+    "jack_msm": f"{_PTC_FAMILIES['msm']}, cluster jackknife, 55 thin rows in seven clusters, "
+    f"{_RTP_UNITS}",
+    "refit_msm": f"{_PTC_FAMILIES['msm']}, JK1 replicates refitted in sample, 55 thin rows in seven "
+    f"units, {_RTP_UNITS}",
+}
+_RTP_READINGS = {
+    "corrected": "the reported interval",
+    "first_order": "the same fits without the leverage correction, at the design's degrees of freedom",
+    "unmatched": "the same fits with the correction of a clustered fit, which ignores the strata",
+}
+#: The gated estimates of each cell, and those whose width is gated.
+_RTP_GATED: dict[str, tuple[str, ...]] = {
+    "proj_jkn": ("V",),
+    "proj_fill": ("V",),
+    "proj_brr": ("V",),
+    "msm_boot": ("V", "a_V"),
+    "ltmle_jkn": ("V", "d_V"),
+    "score_brr": ("V", "risk"),
+    "dense_jkn": ("one", "V"),
+}
+_RTP_WIDTHS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(_RTP_LAWS, ("one",)),
+    "score_brr": ("one", "risk"),
+    "dense_jkn": ("one", "V"),
+}
+
+
+def _rtp_estimates(cell: str) -> tuple[str, ...]:
+    if cell not in _RTP_GATED:
+        return ("V", "a_V")
+    joint = ("joint",) if cell == "proj_fill" else ()
+    return tuple(dict.fromkeys((*_RTP_GATED[cell], *_RTP_WIDTHS[cell], *joint)))
+
+
+def _rtp_words(cell: str, estimate: str) -> str:
+    if estimate == "joint":
+        return "the joint test of V and X"
+    if estimate == "risk":
+        return "the risk difference of the score against the best constant"
+    words = _PTC_TERMS[estimate]
+    return f"{words} in the calibration" if cell == "score_brr" else words
+
+
+def _rtp_reading(cell: str, reading: str) -> str:
+    if cell not in _RTP_GATED and reading == "first_order":
+        return "the same interval at the reference of the whole fit"
+    return _RTP_READINGS[reading]
+
+
+def _rtp_band(cell: str, estimate: str) -> str:
+    dense = cell == "dense_jkn" or estimate == "risk"
+    return "inside 0.935 to 0.965" if dense else "inside 0.94 to 0.97"
+
+
+def _rtp_required(cell: str, estimate: str, reading: str) -> str:
+    gated = estimate in _RTP_GATED.get(cell, ())
+    if reading == "unmatched":
+        if gated:
+            return "control: the 99% interval of the root-mean-square SE ratio not inside 0.93 to 1.07, its lower limit above 1"
+        return _DIAGNOSTIC_REQUIRED
+    if reading == "first_order":
+        if estimate == "joint":
+            return "control: the rejection rate fails the band 0.03 to 0.06, its lower limit above 0.05"
+        if gated and cell != "dense_jkn" and estimate != "risk":
+            return f"control: coverage not {_rtp_band(cell, estimate)}, its upper limit below 0.95"
+        return _DIAGNOSTIC_REQUIRED
+    rules = []
+    if estimate == "joint":
+        rules = ["the rejection rate of the true coefficients inside 0.03 to 0.06", _PTC_WITHHELD]
+    elif gated:
+        rules = [
+            f"coverage {_rtp_band(cell, estimate)}",
+            "the 99% interval of the root-mean-square SE ratio inside 0.93 to 1.07",
+            _PTC_WITHHELD,
+        ]
+    if estimate in _RTP_WIDTHS.get(cell, ()):
+        rules.append(_PTC_WIDTH)
+    return "; ".join(rules) or _DIAGNOSTIC_REQUIRED
+
+
+STUDY_CELLS.update(
+    {
+        (_RTP_SLUG, "replicate_projection_calibration", f"{cell}__{estimate}__{reading}"): (
+            f"{words}; {_rtp_words(cell, estimate)}: {_rtp_reading(cell, reading)}",
+            _rtp_required(cell, estimate, reading),
+        )
+        for cell, words in _RTP_CELLS.items()
+        for reading in _RTP_READINGS
+        if reading != "unmatched" or cell == "proj_fill"
+        for estimate in _rtp_estimates(cell)
+    }
+)
+STUDY_ESTIMANDS.update(
+    {
+        (_RTP_SLUG, name): words
+        for name, words in {
+            "V": _PTC_TERMS["V"],
+            "a_V": _PTC_TERMS["a_V"],
+            "d_V": _PTC_TERMS["d_V"],
+            "risk": "the risk difference of the score against the best constant",
+        }.items()
+    }
+)
+
 STUDY_CELLS.update(
     {
         (_CAR_SLUG, "clustered_arm_calibration", f"{law}__{name}__{reading}"): (

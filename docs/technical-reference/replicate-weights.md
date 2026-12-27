@@ -233,6 +233,13 @@ more PSUs per stratum rests on the exact tests. `SDR`, `IPSI`, the other types, 
 censoring, more nodes, other outcomes, dynamic or stochastic regimens, survival and repeated
 outcomes read experimental. An R comparison is pending.
 
+The registered study
+[`replicate-thin-projections`](method-evidence/replicate-thin-projections.md) measured projection and
+working-model coefficients, a score assessment and the joint test on linearized JKn, BRR and bootstrap
+weights, where six to nine of 80 PSUs hold the feature. All 54 declared gates passed. Without the
+correction the same intervals cover 0.87 to 0.90. The study adds no support row, so a projection under
+replicate weights still reads experimental.
+
 ## Conditions
 
 - PSUs independent, with bounded size, and a number of PSUs that grows. Within a PSU, rows may

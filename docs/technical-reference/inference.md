@@ -820,7 +820,9 @@ at every node.
 
 The registered [study of few deciding rows](method-evidence/projection-thin-cells.md) measures the
 resulting intervals, curve points and joint tests on 25 gated and 17 reported sets of fits, each read
-against the same fits without the correction.
+against the same fits without the correction. The [study of replicate
+weights](method-evidence/replicate-thin-projections.md) does the same on seven gated and two reported
+sets of fits, where six to nine of 80 sampling units hold the feature.
 
 **The pieces.** With the nuisance fits held fixed, the curve of the coefficient vector is a sum
 over pieces $k$,

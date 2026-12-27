@@ -17,6 +17,8 @@ from tests.studies import few_cluster_arm_means as arm_means
 from tests.studies import few_cluster_arm_means_properties as arm_means_properties
 from tests.studies import projection_thin_cells as thin_study
 from tests.studies import projection_thin_cells_properties as thin_properties
+from tests.studies import replicate_thin_projections as replicate_study
+from tests.studies import replicate_thin_projections_properties as replicate_properties
 from tests.studies.evidence import registry, verification
 from tests.studies.evidence.manifest import read_rows
 
@@ -212,6 +214,38 @@ def test_the_thin_projection_stride_reaches_every_family_layout_kind_and_gate() 
     # Mutation: the next stride misses an axis.
     five = verification.select(published, groups, dataclasses.replace(budget, stride=5))
     assert axes(cell for _, cell in five) < axes(published["cell"])
+
+
+def test_the_replicate_projection_stride_reaches_every_design_estimator_and_gate() -> None:
+    """Of the committed cells, all read green, the stride alone reaches each axis."""
+    published = pd.read_csv(replicate_study.STUDY.artifact("properties.csv")).assign(
+        passed=True, property_passed=True
+    )
+
+    def axes(cells: Iterable[str]) -> set[tuple[str, object]]:
+        out: set[tuple[str, object]] = set()
+        for name in cells:
+            cell, target, reading = replicate_study.split_name(name)
+            gate = (
+                target if target in (replicate_study.JOINT, replicate_study.RISK) else "coefficient"
+            )
+            out |= {
+                ("family", cell.law.family),
+                ("design", (cell.law.design, cell.law.variance)),
+                ("kind", cell.kind),
+            }
+            # A diagnostic row has no verdict to recompute.
+            if (role := cell.role(target, reading)) != "diagnostic":
+                out.add(("role", (gate, reading, role)))
+        return out
+
+    budget = verification.VERIFICATION_BUDGETS[replicate_study.STUDY.slug]
+    groups = replicate_properties.PROPERTY_GROUPS
+    kept = verification.select(published, groups, budget)
+    assert axes(cell for _, cell in kept) == axes(published["cell"])
+    # Mutation: the next stride misses an axis.
+    three = verification.select(published, groups, dataclasses.replace(budget, stride=3))
+    assert axes(cell for _, cell in three) < axes(published["cell"])
 
 
 def _rows() -> pa.Table:

@@ -240,6 +240,7 @@ projection-compositions
 projection-evidence
 projection-methods
 projection-thin-cells
+replicate-thin-projections
 score-assessment
 score-assessment-compositions
 targeting-curves
