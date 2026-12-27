@@ -385,6 +385,20 @@ def bounds_diagnostic() -> Any:
 
 
 @_quiet
+def bounds_flexible_treatment() -> Any:
+    """A bound that no study covers because the treatment model has no column count (X341)."""
+    from cleverly.validation._interpretation import LimitCauses
+
+    bounds = _sensitivity("bounds")
+    reading = dataclasses.replace(
+        bounds.limit_reading,
+        licensed=False,
+        causes=LimitCauses(crowding="flexible_treatment"),
+    )
+    return dataclasses.replace(bounds, limit_reading=reading)
+
+
+@_quiet
 def benchmark_clipped() -> Any:
     """A benchmark of two covariates whose strengths exceed what the weights admit."""
     from . import sensitivity
@@ -444,6 +458,9 @@ FIXTURES = {
     ),
     "bounds_diagnostic": Case(
         bounds_diagnostic, names=sensitivity_names, fidelity=sensitivity_read.bounds
+    ),
+    "bounds_flexible_treatment": Case(
+        bounds_flexible_treatment, names=sensitivity_names, fidelity=sensitivity_read.bounds
     ),
     "benchmark_clipped": Case(
         benchmark_clipped, names=sensitivity_names, fidelity=sensitivity_read.benchmark
