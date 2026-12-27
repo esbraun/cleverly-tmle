@@ -1209,7 +1209,8 @@ For 3 columns on few effective clusters, the [study of
 clusters](method-evidence/in-sample-design-width-clusters.md) fitted five designs that read `T12`,
 from 40 clusters with nearly equal treatment shares to 110 clusters with 41 treated whole. The
 intervals of both arm means, the ATE and both ratios covered between .946 and .952, and the ratios of
-SE to SD lay between .986 and 1.002. With 21 columns on 68 clusters the ATE interval covered .886.
+SE to SD lay between .986 and 1.002. With 21 columns and a constant treatment model on 68 clusters
+the ATE interval covered .886.
 
 For rare outcomes, the [study of
 events](method-evidence/in-sample-design-width-events.md) fitted four designs at one column per 12.5
