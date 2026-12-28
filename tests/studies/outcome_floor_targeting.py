@@ -650,6 +650,9 @@ def _rate_gate(
 
 def _ratio_gate(name: str, gate: str, group: pd.DataFrame, limits: tuple[float, float]) -> Gate:
     shown = group.loc[group["withheld"] == 0]
+    if len(shown) < 2:
+        # No spread, so no ratio: the gate fails.
+        return Gate(gate, name, math.nan, Interval(math.nan, math.nan), limits)
     interval = ratio_intervals(
         shown,
         replicates=STUDY.margins.bootstrap_replicates,

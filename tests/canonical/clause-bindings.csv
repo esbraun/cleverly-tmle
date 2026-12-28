@@ -1231,7 +1231,7 @@ longitudinal-msm,targeting_necessity,least displacement over labels,control_conc
 longitudinal-msm,type_i_error,coverage floor,coverage/0.5
 longitudinal-msm,type_i_error,rejection ceiling,rejection/0.1
 longitudinal-mtp,crossfit_overfitting,control se ratio under its ceiling,se_high
-longitudinal-mtp,crossfit_overfitting,coverage gain,coverage/0.5
+longitudinal-mtp,crossfit_overfitting,coverage gain,se_role/control/0.5+coverage/0.5
 longitudinal-mtp,crossfit_overfitting,cross-fit se ratio honest,se_low
 longitudinal-mtp,double_robustness,bias discriminated,pair_collapse
 longitudinal-mtp,double_robustness,bias equivalent,bias
