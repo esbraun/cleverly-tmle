@@ -515,7 +515,8 @@ class CVTargeting:
     fold_estimates:
         Per-estimand tuple of fold-specific plug-in estimates, from the first draw.
         Estimands that some fold could not evaluate (no units in the conditioning arm, a
-        boundary counterfactual mean) are absent, and their omission was warned about at
+        boundary counterfactual mean, a fold whose rows do not identify the coefficients of
+        ``msm=`` or ``effect_modification=``) are absent, and their omission was warned about at
         fit time.
     epsilon:
         Per-targeting-group common fluctuation coefficient.  For the fold-specific

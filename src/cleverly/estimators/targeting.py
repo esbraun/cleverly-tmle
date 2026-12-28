@@ -41,6 +41,7 @@ from .._typing import (
 from .._warnings import warn as _warn
 from ..data.causal_data import CausalData
 from ..exceptions import CapabilityError, ConvergenceWarning, DataError, Refusal, RefusalReason
+from ..fluctuation._basis import Whitening
 from ..fluctuation._score import (
     STOP_CONTEXT_MISSING,
     StopContext,
@@ -92,6 +93,7 @@ from ..interventions import IPSISet
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler
 from ._nuisance import CompanionEstimates, NuisanceEstimates, Propensity
+from ._projection_rank import dependent_columns, unidentified_terms
 from ._strata import companion_stratum_codes, stratum_probabilities
 from .composite import complement_form
 from .direct_effect import clever_covariate_inputs
@@ -845,7 +847,8 @@ class ProjectionFluctuation:
     converged: bool = True
     failure: str | None = None
     #: Per-fold detail under ``targeting_scheme="fold"``, where each fold ran its own
-    #: alternation and so had its own covariate.  Empty for a pooled fit.
+    #: alternation and so had its own covariate.  Empty for a pooled fit.  ``beta`` is ``NaN``
+    #: for a fold whose rows do not identify the coefficients.
     folds: tuple[ProjectionFluctuation, ...] = ()
 
     @property
@@ -979,9 +982,12 @@ def solve_with_projection(
     ``rows`` restricts the whole alternation to a subset -- one validation fold, for
     ``targeting_scheme="fold"``.  Each fold then gets its *own* :math:`\beta`, which is
     what makes fold-wise targeting mean here what it means everywhere else: no row
-    contributes to any coefficient that fluctuates it.  The covariate is built on the full
-    sample at that fold's :math:`\beta` and then restricted, rather than rebuilt from
-    sliced nuisances, because the covariate is row-wise and the two agree.
+    contributes to any coefficient that fluctuates it.  A fold whose rows do not identify
+    :math:`\beta` projects on a basis of the directions they do determine
+    (:class:`~cleverly.fluctuation._basis.Whitening`): its fitted log ratio, and so its covariate,
+    is unique, and its recorded coefficients are ``NaN``.
+    The covariate is built on the full sample at that fold's :math:`\beta` and then restricted,
+    rather than rebuilt from sliced nuisances, because the covariate is row-wise and the two agree.
 
     ``stop`` is the context of a declared stopping rule over **all** the rows, and a fold's
     solves receive ``stop.restrict(rows)``.  The loop's own exit tests the shift of the fitted
@@ -1005,6 +1011,16 @@ def solve_with_projection(
     fold_stop = stop if stop is None or index is None else stop.restrict(index)
     scaler = nuisance.scaler
     contrast = contrast if index is None else contrast.subset(index)
+    # ``turn`` maps the coefficients the loop solves for to those of the declared columns.
+    dependent, identified = False, True
+    turn: FloatArray | None = None
+    if index is not None:
+        fitted = seen & (w > 0.0)
+        dependent = dependent_columns(contrast.design[fitted] * np.sqrt(w[fitted])[:, None])
+        identified = not unidentified_terms(contrast.design.T @ (contrast.design * w[:, None]))
+        if not identified:
+            rows_read = w > 0.0
+            turn = Whitening.of(contrast.design[rows_read], w[rows_read], w.shape[0]).transform
     if group == STRATIFIED_RATIO_GROUP:
         # One projection per stratum on that stratum's rows, stacked stratum-major, which is
         # the layout the stratified covariate reads them in (``_stratified_ratio_submodel``).
@@ -1027,22 +1043,32 @@ def solve_with_projection(
             )
 
     else:
-        designs = [contrast.design[w > 0.0]]
+        solved_for = contrast
+        if turn is not None:
+            solved_for = replace(
+                contrast,
+                terms=tuple(f"direction {j}" for j in range(turn.shape[1])),
+                design=contrast.design @ turn,
+            )
+        designs = [solved_for.design[w > 0.0]]
 
         def project(fit: InitialFit) -> FloatArray:
-            return contrast.project(_raw_arms(fit, contrast.arms, scaler), w).beta
+            if solved_for.n_terms == 0:
+                return np.zeros(0)
+            return solved_for.project(_raw_arms(fit, contrast.arms, scaler), w).beta
 
     def submodel_at(coefficients: FloatArray) -> Submodel:
-        return _projection_submodel(
+        built = _projection_submodel(
             data,
             nuisance,
             group,
             bounds,
             nuisance_bound,
-            coefficients,
+            coefficients if turn is None else turn @ coefficients,
             index,
             intermediate_value=intermediate_value,
         )
+        return replace(built, singular=dependent or not identified)
 
     beta = project(initial)
     trace: list[tuple[int, float, float]] = []
@@ -1072,8 +1098,13 @@ def solve_with_projection(
 
     last = trace[-1][2] if trace else 0.0
     failure = None if last <= _UNSOLVED else "max_iter_reached"
+    declared = beta if turn is None else turn @ beta
     projection = ProjectionFluctuation(
-        beta=beta, trace=tuple(trace), converged=bool(last <= spec.tol), failure=failure
+        # The fitted log ratio of a singular fold is unique, and its coefficients are not.
+        beta=declared if identified else np.full_like(declared, np.nan),
+        trace=tuple(trace),
+        converged=bool(last <= spec.tol),
+        failure=failure,
     )
     return submodel, replace(fluctuation, projection=projection)
 
