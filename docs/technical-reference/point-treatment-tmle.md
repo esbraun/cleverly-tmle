@@ -3804,7 +3804,20 @@ Each draw keeps one $n \times p$ design across intermediate levels. With leverag
 each reported block adds two curves per coefficient and a $p \times p$ matrix of coefficient
 directions. Each row in the block stores the smaller of two factors of length $p$ and
 the $p(p+1)/2$ entries of a triangle. A clustered fit also keeps one triangle per cluster.
-Without leverage correction the block needs one curve per coefficient and no such record.
+Without replicate weights, a cluster count that rules out inference leaves just one
+curve per coefficient and no such record.
+
+With linearized replicate weights, the fit keeps the correction even when the cluster
+count alone would rule out inference. Each block of $G$ sampling units and $R$ replicate
+columns keeps a factor of size $G \times \min(G,R)$, $G$ weights and three $p \times p$
+matrices. Each of the two score pieces also keeps a unit code and three $p \times p$
+matrices per unit. For a marginal difference, the first piece counts a unit once per
+stratum it enters. A marginal log ratio counts it once across all strata.
+
+The check allows for gathering the replicate columns, centring the unit means and
+transforming the score matrices. A stratum also copies its rows of the replicate weights.
+The fit reads one coefficient at a time to find its degrees of freedom. The check
+compares that workspace with the space needed to build the correction.
 
 The check compares basis construction and rank testing, fold fits, targeting, blocked
 coefficient solves, leverage correction, bands and concurrent refits. It includes earlier
@@ -3841,8 +3854,9 @@ A band spans the coefficients and strata of one level. Repeated fits build bands
 sequence. Normal multipliers use the covariance and
 Gaussian draws. Mammen and Rademacher multipliers use a block of draws over rows or clusters
 and temporary arrays for generating and scoring them. A disabled band costs nothing.
-Linearized replicate weights also cost no band workspace because the design supplies
-the reference degrees of freedom.
+
+With replicate weights, the fit skips the automatic band because the estimates use a
+$t$ reference. The check excludes a separate call to `simultaneous_bands()` after fitting.
 
 The same 1.35 margin applies to the largest phase. These projection estimates have no
 calibrated upper ratio to observed memory. A band reserved before fitting can turn out

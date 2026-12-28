@@ -267,7 +267,11 @@ For a single-treatment effect curve, check the number of projection terms in
 The [memory estimate](../technical-reference/point-treatment-tmle.md#memory) includes the
 arrays for those coefficients and their uncertainty. It also allows for a simultaneous
 band when the fit could report one. Repeated fits keep each draw's results but build
-one band at a time. Linearized replicate weights rule out the band.
+one band at a time.
+
+With replicate weights, the fit skips the automatic band.
+It still keeps the matrices that show which sampling units determine each coefficient.
+More replicate columns can also increase the memory needed during the fit.
 
 Each baseline stratum adds arrays as long as the full data during targeting.
 When clusters differ in size, a bootstrap sample can have more rows than your data.

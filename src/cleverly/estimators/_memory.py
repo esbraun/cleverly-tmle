@@ -231,6 +231,53 @@ class _Projection:
     weighted: bool
     components: int
     modifier_copies: int
+    replicate_columns: int = 0
+
+    def replicate_record(self, p: int) -> int:
+        """Doubles kept by the replicate forms of one draw and level."""
+        r = self.replicate_columns
+        if not r:
+            return 0
+        groups = [self.clusters, *(g for _, g in self.strata)]
+        # The fluctuation and working model each store unit codes, maps,
+        # variance and pull. Only a marginal difference splits the first
+        # piece by stratum. Targeting folds never split a sampling unit.
+        pieces = 2 * sum(groups)
+        if self.strata and not self.log_ratio:
+            pieces += sum(groups[1:]) - self.clusters
+        # QR limits the factor width. Each form also keeps unit weights
+        # and the change, whole and unseen matrices.
+        return pieces * (1 + 3 * p * p) + sum(g * (min(g, r) + 1) + 3 * p * p for g in groups)
+
+    def replicate_workspace(self, n: int, p: int) -> int:
+        """Extra doubles while making one form or reading one coefficient."""
+        r = self.replicate_columns
+        if not r:
+            return 0
+        split = sum(g for _, g in self.strata) if not self.log_ratio else 0
+        peak = 0
+        for rows, g in ((n, self.clusters), *self.strata):
+            k = min(g, r)
+            first = split if rows == n and split else g
+            # A stratum takes a copy of its multipliers. The pooled fit
+            # reads the prepared matrix. Neither keeps a new copy.
+            subset = 0 if rows == n else rows * r
+            # The last piece's blocks survive concatenation. Its score,
+            # root, pull, design and factors survive the last row block.
+            b = min(rows, max(_block_rows(1, p, p), self.largest_cluster))
+            blocks = g * (1 + 3 * p * p) + b * (p * p + 4 * p)
+            # Gather and sum the rows, then centre and scale the means.
+            # The record already includes the final factor.
+            factor = max((rows + g) * r, 5 * g * r) - g * k
+            # Original and scaled maps overlap the final maps. Expectation
+            # also reads one block's columns, spread and projected totals.
+            maps = (first + g) * p * p
+            expected = g * k + (2 * g + 3 * k) * p * p
+            build = blocks + max(factor, maps + max(maps, expected))
+            # Degrees of freedom read one direction at a time during a fit.
+            moments = 2 * g * k + 4 * k * k
+            peak = max(peak, subset + build, moments)
+        return peak
 
     def basis_bytes(self, n: int, p: int) -> int:
         """Component construction or the Gram check on the stacked design."""
@@ -252,7 +299,12 @@ class _Projection:
         )
         # UnitVariances uses the smaller of factors and a packed triangle
         # for rows. Its cluster record aliases the row record without clusters.
-        return 8 * (blocks * (2 * n * p + p * p) + rows * min(2 * p, triangle) + units * triangle)
+        return 8 * (
+            blocks * (2 * n * p + p * p)
+            + rows * min(2 * p, triangle)
+            + units * triangle
+            + self.replicate_record(p)
+        )
 
     def workspace(self, n: int, p: int, *, resampled: bool = False) -> int:
         """Peak extra bytes while building one level, beside its retained arrays."""
@@ -288,7 +340,12 @@ class _Projection:
             # The row pull, score, root, design and factors survive into
             # the unit solve. The larger tile is a separate phase.
             roots = b * (p * p + 4 * p) + self.root_matrices * p * p
-            correction = n * p + totals + max(tile, roots)
+            if self.replicate_columns:
+                # Replicate units always take the clustered path. The row
+                # tile holds pull, spread and the selected rows in _totals
+                # beside the previous piece's pull. Roots use unit counts.
+                tile = b * (8 * p + 4 * p * p)
+            correction = n * p + totals + max(tile, roots, self.replicate_workspace(n, p))
         # Targeting precedes the current level's record. During the LU solve
         # only the first-order matrix of the pooled block has been allocated.
         level = self.retained(n, p, resampled=resampled)

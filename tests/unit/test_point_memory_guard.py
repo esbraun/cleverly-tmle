@@ -634,7 +634,11 @@ def test_projection_design_peak(
         engine._planned_fits(data)
         preview = recorded[-1]
         if kind == "JK1":
-            engine.max_memory_bytes = 1_000_000
+            # The forecast is the smallest budget at which the fit runs.
+            engine.max_memory_bytes = int(preview.predicted) - 1
+            with pytest.raises(PointMemoryError):
+                engine.fit(data)
+            engine.max_memory_bytes = int(preview.predicted)
         elif kind == "six":
             engine.max_memory_bytes = 40_000_000
         results = []
@@ -807,6 +811,59 @@ def test_the_golden_projection_phases(name: str) -> None:
     counts, record, expected = PROJECTION_GOLDEN[name]
     out = _projection_prediction(counts, record)
     assert (out.validation, out.projection, out.bootstrap) == expected
+
+
+@pytest.mark.parametrize(
+    ("n", "p", "units", "columns", "sizes", "ratio", "expected"),
+    [
+        (1000, 3, 80, 80, (), False, (10987, 103240, 1365944)),
+        (1000, 3, 200, 200, (), False, (51427, 240000, 2789304)),
+        (300, 3, 150, 200, (), False, (31077, 138000, 1494504)),
+        (1000, 10, 500, 20, (), False, (311800, 506500, 12789600)),
+        (3000, 8, 50, 50, (1000,) * 3, True, (88168, 447650, 14134528)),
+        (3000, 8, 50, 5, (1000,) * 3, False, (98468, 323250, 14216928)),
+        (1000, 3, 10, 200, (800, 200), True, (2091, 338980, 3466440)),
+    ],
+    ids=["gather", "moments", "wide", "maps", "ratio", "difference", "subset"],
+)
+def test_replicate_projection_storage(
+    n: int,
+    p: int,
+    units: int,
+    columns: int,
+    sizes: tuple[int, ...],
+    ratio: bool,
+    expected: tuple[int, int, int],
+) -> None:
+    """Pin the retained and temporary doubles and the full projection phase in bytes.
+
+    Every sampling unit occurs in every stratum. Only a marginal difference
+    splits the fluctuation by stratum. Each design has one targeting fold.
+    """
+    out = _projection_prediction(
+        {"bootstrap": 0, "clustered": True, "n": n, "terms": p},
+        {
+            "clusters": units,
+            "replicate_columns": columns,
+            "strata": tuple((size, units) for size in sizes),
+            "log_ratio": ratio,
+            "largest_cluster": math.ceil(n / units),
+            "root_matrices": 20 * units,
+        },
+    )
+    spec = out.counts.projection
+    assert spec is not None
+    assert (spec.replicate_record(p), spec.replicate_workspace(n, p), out.projection) == expected
+
+
+def test_replicate_projection_with_few_units(recorded: list[Any]) -> None:
+    """Two sampling units still need the record and all 80 replicate columns."""
+    engine, data = _projection_design("JK1", 1600, 3, 0)
+    assert data.cluster is not None
+    domain = data.subset(np.flatnonzero(data.cluster < 2))
+    assert engine._inference_status(domain) == "no_cluster_variance_plugin"
+    engine._planned_fits(domain)
+    assert recorded[-1].projection == 53_480
 
 
 def test_basis_validation_sets_the_peak() -> None:

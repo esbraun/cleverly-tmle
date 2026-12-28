@@ -6290,6 +6290,7 @@ class TMLE:
             cluster_bootstrap=cluster_bootstrap,
             smallest_cluster=smallest,
             resampled_rows=resampled,
+            replicate_columns=0 if data.replicates is None else data.replicates.n_replicates,
             weighted=data.is_weighted,
             components=components,
             modifier_copies=sum(
@@ -6355,14 +6356,13 @@ class TMLE:
         elif self.effect_modification is not None:
             # Preserve rank and modifier refusals before comparing the budget.
             terms = EffectModificationSet.evaluate(self.effect_modification, data).n_terms
-            inference = supplies_inference(self._inference_status(data))
             projection = self._projection_memory(
                 data,
                 levels,
                 n_folds,
                 arms,
                 terms,
-                inference and self.cluster_variance != "jackknife" and data.replicates is None,
+                self._records_projection(data),
             )
         jobs = max(1, int(effective_n_jobs(resolve_n_jobs(self.n_jobs))))
         bootstrap = int(self.n_bootstrap or 0)
@@ -6389,7 +6389,7 @@ class TMLE:
                 self.simultaneous is not False
                 and data.replicates is None  # Design reference df excludes a band.
                 and terms * strata > 1
-                and inference
+                and projection.leverage
                 and not jackknife
             )
         else:
@@ -11460,6 +11460,10 @@ class TMLE:
             positions=positions,
         )
 
+    def _records_projection(self, data: CausalData) -> bool:
+        """A replicate design supplies its own reference even with few clusters."""
+        return data.replicates is not None or supplies_inference(self._inference_status(data))
+
     def _projection_leverage(
         self,
         data: CausalData,
@@ -11474,9 +11478,9 @@ class TMLE:
         stratum, which solved its own equations. A jackknife and a replicate refit hold the
         leverage in their variance, so there the coefficients keep the first-order curve.
         """
-        if group not in ("msm", "effect_modification", "effect_modification_ratio") or (
-            data.replicates is None and not supplies_inference(self._inference_status(data))
-        ):
+        if group not in ("msm", "effect_modification", "effect_modification_ratio"):
+            return None
+        if not self._records_projection(data):
             return None
         # Under strata= the log ratio's marginal coefficients have a fluctuation of their own,
         # solved over every stratum together. Every other group solved one block a stratum.
