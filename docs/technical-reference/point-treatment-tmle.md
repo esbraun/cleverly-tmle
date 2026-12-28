@@ -2427,15 +2427,15 @@ family's largest, and under `weights=` a final learner whose `fit` takes no `sam
 The key carries `rule_learner_ep`. The registered, gated
 [EP rule-learner study](method-evidence/learned-rule-ep.md) measures the default sieve with
 least squares, on unweighted rows with pooled targeting, `repeats=1` and no `id=`, at both RM30
-laws. Row `T51.optimal` labels the value of the optimal rule with
-the treatment mechanism supplied (`treatment_probabilities=`) supported.
+laws. It also measures the value of the optimal rule with the treatment mechanism supplied
+(`treatment_probabilities=`). Every fit of either target reads experimental
+([the value of the optimal rule](#the-value-of-the-optimal-rule)).
 
 The registered, gated [declared-curve study](method-evidence/learned-rule-ep-declared.md) measures a
 fixed-size B-spline sieve and a shallow gradient-boosting final learner at both laws. With any other declared sieve, fixed size, schedule or final
 learner the interval needs the fold rules to converge to a fixed rule
-(C3), which the package cannot check for the user's learner. The value of the optimal rule with
-a declared final learner reads experimental through its own condition: no limit is claimed for a
-final learner, and the study's cell for it states no verdict. An EP
+(C3), which the package cannot check for the user's learner. For the value of the optimal
+rule no limit is claimed with a declared final learner, and the study's cell for it states no verdict. An EP
 rule fit reports `rule_disagreement` for each split, as every learned rule does. No cell measures weights, clusters, fold targeting, `repeats`
 above 1, known regimes or a continuous outcome.
 
@@ -2940,8 +2940,9 @@ $$
 
 with a tie assigned to the lowest arm code. The estimator is the shipped TMLE of the learned-rule
 value with the same setting, under either report or in sample, so on the same data, settings and
-seeds the point, the variance and the curve are those of `ey_learned_rule`. The fit reports them as
-`ey_optimal_rule[...]`. Beside known regimes it also reports their values and its contrasts with
+seeds the point, the variance and the curve are those of `ey_learned_rule`. On two arms a
+cross-fitted fit also [allows for the regret](#learned-rules) of its fold rules in the interval. The
+fit reports the value as `ey_optimal_rule[...]`. Beside known regimes it also reports their values and its contrasts with
 them, as [the compositions below](#learned-rules) describe. The default report and
 `estimands="all"` keep the learned-rule value.
 
@@ -2971,8 +2972,86 @@ The first term is the learned-rule claim, which covers an estimated $g$ under C4
 The second is the regret, which C8 makes $o_P(n^{-1/2})$. For the plug-in rule it reads only the
 outcome regression. For a pseudo-outcome rule learner the blip estimate is built with $g_n$, so
 the regret's rate also depends on $g_n$, and C8 then needs that learner's rate under the estimated
-$g$. That step is the package's, so an estimated $g$ reads experimental, as does every composition
-here but those the two studies below register.
+$g$. That step is the package's.
+
+**The allowance for regret.** The regret is a bias toward lower values, and no influence curve
+holds it. The estimate reads the effects that every fold's model gives every row. With $b_v(W_i)$
+the effect from fold $v$, $\bar b_i$ the mean over the folds and
+$s_i^2 = \sum_v (b_v(W_i) - \bar b_i)^2$,
+
+$$
+\hat R = P_n\,|\bar b|\,\Phi(-|\bar b| / s), \qquad U = P_n\,2\Phi(-|\bar b| / s),
+$$
+
+with $P_n$ the weighted mean that the estimate itself uses: over a fold's rows and then over the
+folds, over a stratum, or over the stacked rows. The interval adds $\hat R$ to its upper end for
+$\Psi_{d_0}$ and for a contrast that adds it, and to its lower end for a contrast that subtracts it.
+The ends move on the reported scale and stay in the parameter's range. The point, the standard
+error and the curve do not read $\hat R$. `estimate.regret` holds what each end gains and $U$, the
+share of rows on which a fold's rule could go either way
+(`cleverly.inference.RegretAllowance`).
+
+- *Why the sum is not divided by $V$.* The grouped jackknife variance of the full-sample effect is
+  $(V-1)/V$ times the sum, and a rule learned on $(V-1)/V$ of the rows has $V/(V-1)$ times that
+  variance. The two factors cancel, for folds of about equal size and an estimate that is close to
+  an average over rows. The step is the package's.
+- *Validity.* $\hat R \ge 0$, so the interval contains the one without it, within the parameter's
+  range, on every sample. Wherever the interval without it has asymptotic coverage of at least
+  $1-\alpha$, so has this one, for any learner. This says nothing where the other fails, as at
+  effects of about one standard error.
+- *Accuracy.* Where the density of the true effect is about flat over several $s$ around 0, and the
+  fitted effects are close to normal around the true one with that spread, the mean of $\hat R$ is
+  close to the mean regret (`tests/unit/test_optimal_rule_regret.py`, 1,600 simulated fits). It is
+  not right row by row. With $s$ held fixed, a row whose true effect is 0 has no regret and
+  $\hat R$ has mean $.117 s$ there, and a row whose effect is $s$ has regret $.159 s$ and
+  $\hat R$ has mean $.103 s$. So $\hat R$ runs about a third low when most effects are near one
+  $s$, and high when they are near 0.
+- *Learners that select, and few folds.* A learner that selects variables gives folds that agree
+  with one another, so its $\hat R$ can be far too low. In the same file, a learner that keeps a
+  constant effect only when BIC prefers it gives about 2% of the mean regret at an effect of .05
+  outcome standard deviations and 1,000 rows, 5% at .1 and 20% at .2.
+  With 2 or 3 folds the spread is read from too few fits to be reliable, and it can run high or low.
+- *A rule that never uses the treatment.* Where every fold gives an effect of exactly 0, the row adds
+  nothing to $\hat R$ and counts in $U$ as unsettled. A contrast with the comparator that every
+  fold rule copies then reads 0 with the interval $[0, 0]$, and the summary's note says that this
+  shows nothing about how much a better rule could gain.
+- *Fits without it.* A regret estimate needs effects from several folds on two arms. An in-sample
+  fit, a fit on more than two arms, `loss="weighted_classification"` (whose score is no effect)
+  and a frozen-rule replay have none, `estimate.regret` is `None`, and the full summary says why.
+- *Its test.* The p-value is the largest one without the allowance over the nulls from the tested
+  null minus the upper allowance to the null plus the lower one, so it is 1 when that range holds
+  the estimate. It inverts the interval wherever the interval without the allowance grows with its
+  level. A MOVER interval of two nearly equal means with a correlation near 1 can shrink instead.
+  With an allowance above 0, a null outside the parameter's range has p-value 0.
+- *Functions of estimates.* A contrast, a ratio or a transform takes the allowance by its gradient
+  on the reported scale, and a negative slope swaps the ends. This is a first-order step. Odds bend
+  upward, so an odds ratio with the optimal value on top gains less than the full move of that value
+  would give: .50 for .63 at a value of .90, a comparator of .80 and an allowance of .02. Strata, folds
+  and splits average it with the weights of the estimate. A simultaneous band and the
+  [omitted-variable limits](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
+  add it once at the finished end.
+- *A shared regret.* Two inputs that share one regret both add it, even where it would cancel: the
+  difference of two contrasts with the optimal value gains the allowance at both ends. Write such a
+  comparison from the values themselves in one `result.contrast()` call, where the optimal value
+  drops out.
+
+**The label.** Every fit of the optimal value reads experimental, its contrasts, compositions and the
+in-sample fit included. Where the effects are small, the interval can
+miss more often than its level allows, because $\hat R$ is itself an estimate. It can run low on average,
+and where it does not, it can still be too small in the samples whose regret is large. The
+[study of the allowance](method-evidence/learned-rule-optimal-regret.md) measures 0.939 to 0.956 for
+the value and 0.911 to 0.976 for its contrasts, at four small effects with a correct model. A
+learner that selects variables, or that gives every row the
+same effect, gives folds that agree, and then both $\hat R$ and the [covariance between the
+folds](#the-covariance-between-the-folds) can be too small. A model that BIC picks covers 0.324 for the
+value in that study. No number of the fit tells a
+user that they are in this case. A label that read $U$, $\hat R$ or the size of the effects would be
+read from the sample whose interval it judges, and would pick samples whose interval misses.
+
+**Measured coverage.** The same study gates the interval where the effects are clear and a model with
+fixed terms fits the law. It covers 0.957 to 0.971 with 2 to 40 covariates, 5 or 10 folds and 500 to
+10,000 rows, and as little as 0.840 without the allowance. The two studies in the table below measured
+the interval without the allowance.
 
 With `repeats` above 1 the fit reports the mean of $R$ estimators of this one fixed parameter.
 Luedtke and van der Laan (2016), *Annals of Statistics*, Section 5.1, warn that averaging
@@ -2983,14 +3062,15 @@ estimator, which is valid there, is a different estimator, and
 
 | composition | result |
 | --- | --- |
-| the fold-evaluated report on rows with known $g$ (`treatment_probabilities=`), the plug-in rule, two arms, `repeats=1` and pooled targeting | supported, row `T46` of the [optimal-value study](method-evidence/learned-rule-optimal-value.md). The key's family reads `P12` in place of `P11`, with the qualifier `known_mechanism`. The study measures one law with a correct parametric outcome model at n = 2,000 |
-| the stacked report, fold targeting, `id=`, `repeats` above 1 on rows, a rule learner, an estimated $g$, more than two arms | admitted, experimental. No row declares these keys |
-| `weights=`, fixed, with known $g$ supplied as the weighted population's $g_w$ | supported, row `T57.weighted` of the [optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md). The target is the optimal value of the weighted population, $\Psi^w_{d_0^w}(P_w)$ below. The key cannot tell $g_w$ from the design $g_0$, the Fix-16 case below |
-| `weights=`, estimated, or with an estimated $g$ | admitted, experimental |
-| `strata=` | with known $g$ under the fold-evaluated report, supported, row `T57.strata`; otherwise experimental. Each stratum targets its own optimal value, and the marginal estimate $\Psi_{d_0}$ |
-| known regimes beside it (`interventions=`, `reference=`, or `OptimalRuleContrast(against=...)`) | with known $g$ under the fold-evaluated report, `Static` regimes and known `Rule`s, supported, row `T57.known_regimes`; otherwise experimental. The fit reports `ey_known_regime[...]` and the contrasts `ate_optimal_rule[...]`, $\Psi_{d_0} - \Psi_{d_k}$. A `Stochastic` regime or `NaturalCourse()` beside it adds a qualifier that no row declares, so it reads experimental |
-| `cross_fit=False` | with known $g$ and a parametric outcome learner, supported, row `T57.in_sample`; otherwise experimental. The in-sample TMLE of the full-sample rule's value, under C5a |
-| `intermediate=` with the plug-in rule, and `OptimalRuleValue(intermediate=z)` | with known $g$ under the fold-evaluated report, supported, row `T57.intermediate`; otherwise experimental. Each level targets $\Psi^z_{d_0^z}$ |
+| the fold-evaluated report on rows with known $g$ (`treatment_probabilities=`), the plug-in rule, two arms, `repeats=1` and pooled targeting | admitted. The [optimal-value study](method-evidence/learned-rule-optimal-value.md) measured it without the allowance, and the [study of the allowance](method-evidence/learned-rule-optimal-regret.md) with it. The key's family reads `P12` in place of `P11`, with the qualifier `known_mechanism`. The first measures one law with a correct parametric outcome model at n = 2,000 |
+| the stacked report, fold targeting, `id=`, `repeats` above 1 on rows, a rule learner other than `loss="ep"`, an estimated $g$, more than two arms | admitted. No study measured these. More than two arms have no allowance for regret |
+| `loss="ep"` with known $g$ | admitted. The [EP study](method-evidence/learned-rule-ep.md) measured it without the allowance, and the [study of the allowance](method-evidence/learned-rule-optimal-regret.md) reports it with 2 covariates |
+| `weights=`, fixed, with known $g$ supplied as the weighted population's $g_w$ | admitted, and measured by the [optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md). The target is the optimal value of the weighted population, $\Psi^w_{d_0^w}(P_w)$ below. The key cannot tell $g_w$ from the design $g_0$, the Fix-16 case below |
+| `weights=`, estimated, or with an estimated $g$ | admitted, not measured |
+| `strata=` | admitted, and measured with known $g$ under the fold-evaluated report. Each stratum targets its own optimal value, and the marginal estimate $\Psi_{d_0}$ |
+| known regimes beside it (`interventions=`, `reference=`, or `OptimalRuleContrast(against=...)`) | admitted, and measured with known $g$ under the fold-evaluated report beside `Static` regimes. The fit reports `ey_known_regime[...]` and the contrasts `ate_optimal_rule[...]`, $\Psi_{d_0} - \Psi_{d_k}$. A `Stochastic` regime or `NaturalCourse()` beside it was not measured |
+| `cross_fit=False` | admitted, and measured with known $g$ and a parametric outcome learner. It has no allowance for regret. The in-sample TMLE of the full-sample rule's value, under C5a |
+| `intermediate=` with the plug-in rule, and `OptimalRuleValue(intermediate=z)` | admitted, and measured with known $g$ under the fold-evaluated report. Each level targets $\Psi^z_{d_0^z}$ |
 | `ey_learned_rule` or `ate_learned_rule` beside it, or `ate_optimal_rule` without it | refused as a declaration, row 2: the names would read one estimate as two targets |
 | strata with `id=`, a rule learner with `intermediate=`, and every other row of the table below | refused as for the learned-rule value with the same setting, with the same text |
 | the omitted-variable bound | an asymmetric bound in every setting of the learned-rule bound and beside known regimes, with the strengths read uniformly over every regime; for the contrast with the natural course, over every deterministic rule and the fold rules' average regime only. One side is the learned-rule bound, and the side the rule's value pushes (the lower side of comparator minus rule) reads the largest second moment over regimes at each row, $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value ([the bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). Its limits run: the learned-rule side reads the learned-rule limits, and the other side the exact known $\nu^2_{\sup}$ or, with an estimated mechanism, a doubly robust majorant of it. `benchmark()` runs with an estimated mechanism, with gains uniform over every regime of the remaining covariates and `rho = 1`, and keeps the known-treatment refusal with a known one ([benchmarks of learned-rule values](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
@@ -3056,10 +3136,11 @@ their target and in where C3f, C7 and C8 are read.
   [intermediate study](method-evidence/learned-rule-intermediate.md) the two values at a level
   differ by 0.0068 and 0.0043.
 
-Their point and interval are the learned-rule fit's with the same setting. The
-[optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md) measures each
+Their point and standard error are the learned-rule fit's with the same setting, and their interval
+adds the allowance for regret. The
+[optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md) measured each
 composition with known $g$ under the fold-evaluated report, the in-sample one with a parametric
-outcome learner, and registers the rows `T57`; every other form of them reads experimental.
+outcome learner, before the interval had the allowance.
 
 The record's target reads `"value of the optimal rule, a fixed parameter"`, and its summary line
 states C3f, C7 and C8 in words, with C7 read as a tie of the best arm with another when there are
@@ -3072,8 +3153,9 @@ fixed draws of the witness at n = 4,000 it is 0.052 at the `non_exceptional` law
 `exceptional` law. The share is descriptive, and no threshold detects an exceptional law.
 
 `tests/unit/test_learned_rule_optimal.py` holds the witnesses. Under eight compositions (both
-reports, `repeats=3`, fold targeting, a blip learner, clusters, known $g$ and three arms) the point, variance,
-interval, curve and record equal the learned-rule fit's bit for bit, at a nonzero $\varepsilon$, and
+reports, `repeats=3`, fold targeting, a blip learner, clusters, known $g$ and three arms) the point,
+variance, curve and record equal the learned-rule fit's bit for bit, at a nonzero $\varepsilon$, the
+interval differs by the allowance for regret and nothing else, and
 `tests/unit/test_learned_rule_optimal_compositions.py` shows the same under weights, strata, known
 regimes, the in-sample fit and each level of an intermediate, engine and method layer. Its
 quadrature pins the weighted, stratum and level gaps above, and at oracle nuisances each fold's

@@ -40,15 +40,17 @@ __all__ = [
     "Role",
     "StudiedDesign",
     "WidthUnit",
-    "arm_model_columns",
     "design_columns",
     "design_width",
     "design_width_passage",
     "design_width_reason",
     "event_units",
     "fitted_columns",
+    "hazard_columns",
     "in_sample_advice",
     "longitudinal_advice",
+    "model_columns",
+    "node_columns",
     "open_regressions",
     "rarest_class",
     "regression_width_reason",
@@ -412,7 +414,9 @@ def design_columns(
     A Super Learner counts its widest candidate, because its fit is a convex combination of them.
     A constant learner and a known function fit no column. A class that declares its family
     declares its width with a ``cleverly_design_columns(columns)`` method, and without one its
-    input columns are a lower bound.
+    input columns are a lower bound. Its number holds one column for the treatment, or one for each
+    group beyond the first, also when it fits products of the treatment and leaves the treatment
+    itself out.
 
     Parameters
     ----------
@@ -474,7 +478,15 @@ def _fitted_models(estimator: Any, data: Any, known_mechanism: bool) -> Iterator
     columns, treatment = _input_columns(
         data, by_arm=bool(getattr(estimator, "outcome_by_arm", False))
     )
-    indicators = bool(data.has_arms)
+    # The models of a seen outcome and of the intermediate read the treatment beside the
+    # covariates; the model of a recorded treatment reads the covariates alone.
+    block = _input_columns(data, by_arm=False)[1]
+    atoms = _atoms_alone(data)
+    if atoms:
+        block = atoms - 1
+        if treatment:
+            columns, treatment = columns - treatment + block, block
+    indicators = bool(data.has_arms) or bool(atoms)
     chosen = getattr(estimator, "outcome_learner", None)
     yield _FittedModel("outcome", chosen, columns, treatment, indicators)
     # Only the outcome model reads the intermediate variable.
@@ -483,9 +495,6 @@ def _fitted_models(estimator: Any, data: Any, known_mechanism: bool) -> Iterator
         # The treatment model alone reads the covariates that the design declares for it.
         chosen = getattr(estimator, "treatment_learner", None)
         yield _FittedModel("treatment", chosen, _mechanism_columns(data), 0, False)
-    # The models of a seen outcome and of the intermediate read the treatment beside the
-    # covariates; the model of a recorded treatment reads the covariates alone.
-    block = _input_columns(data, by_arm=False)[1]
     others: tuple[tuple[ModelName, str, bool, int], ...] = (
         ("response", "missingness_learner", data.has_missing_outcome, block),
         ("response", "missingness_learner", data.has_missing_treatment, 0),
@@ -511,6 +520,9 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
     The columns of the treatment itself are left out, so a main-terms model counts its
     covariates. No penalty is read, and a term of a treatment-by-covariate product counts.
 
+    A dose whose every recorded value is a declared atom counts as a treatment with one arm per
+    atom, because its own column is a combination of the indicators of its atoms.
+
     Parameters
     ----------
     estimator : object
@@ -533,6 +545,18 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
         for model in _fitted_models(estimator, data, known_mechanism)
     ]
     return max((count for count in counts if count is not None), default=None)
+
+
+def _atoms_alone(data: Any) -> int:
+    """The number of declared atoms where they hold every recorded dose, and 0 otherwise.
+
+    The mechanism of such a dose is one classifier of the atoms given the covariates.
+    """
+    atoms = np.asarray(getattr(data, "dose_atoms", ()), dtype=float).reshape(-1)
+    if not data.is_continuous_treatment or not atoms.size:
+        return 0
+    doses = np.asarray(data.treatment, dtype=float)[np.asarray(data.treatment_recorded, bool)]
+    return int(atoms.size) if bool(np.all(np.isin(doses, atoms))) else 0
 
 
 def uncounted_models(
@@ -566,8 +590,14 @@ def uncounted_models(
     )
 
 
-def arm_model_columns(estimator: Any, data: Any) -> tuple[float | None, frozenset[ModelName]]:
-    """:func:`fitted_columns` and :func:`uncounted_models` of a fit whose treatment has arms.
+def model_columns(
+    estimator: Any, data: Any, ratio_route: str | None = None
+) -> tuple[float | None, frozenset[ModelName]]:
+    """:func:`fitted_columns` and :func:`uncounted_models` of a point fit, as the fit records them.
+
+    The count is defined for a treatment with arms and for a dose whose every recorded value is a
+    declared atom and whose policy ratio comes from the density route. Any other dose is infinite:
+    its density has a continuous part, or a classifier stacks the dose beside the covariates.
 
     Parameters
     ----------
@@ -575,20 +605,25 @@ def arm_model_columns(estimator: Any, data: Any) -> tuple[float | None, frozense
         The point-treatment estimator. It is read and never modified.
     data : CausalData
         The prepared data.
+    ratio_route : str or None, default None
+        The route that the fit resolved for the ratio of a policy on a dose, ``"density"`` or
+        ``"classifier"``. It is read on a dose only.
 
     Returns
     -------
     columns : float or None
-        The count, which is defined for arms only and ``None`` for any other fit. Infinite where
-        it cannot be read.
+        The count, infinite where it cannot be read. ``None`` for a treatment vector, and where
+        :func:`fitted_columns` gives ``None``.
     uncounted : frozenset of {"outcome", "treatment", "response", "intermediate"}
-        The models with a part that has no count. Empty for any other fit, and where the
-        learners cannot be read at all.
+        The models with a part that has no count. Empty where the count is not defined, and where
+        the learners cannot be read at all.
     """
     from .data.known_mechanism import divides_by_declaration
 
-    if not data.has_arms:
+    if data.treatment_kind == "vector":
         return None, frozenset()
+    if data.is_continuous_treatment and (ratio_route != "density" or not _atoms_alone(data)):
+        return math.inf, frozenset()
     try:
         known = divides_by_declaration(data)
         return (
@@ -598,6 +633,93 @@ def arm_model_columns(estimator: Any, data: Any) -> tuple[float | None, frozense
     except Exception:
         # A learner that cannot be read must not stop the fit, and is past every cap.
         return math.inf, frozenset()
+
+
+def hazard_columns(library: Iterable[Any], covariates: int) -> float:
+    """The most columns beside the treatment's that a member of a hazard library fits.
+
+    A hazard learner reads the treatment first and then the covariates
+    (:mod:`cleverly.survival.cox`). :class:`~cleverly.survival.CoxHazard` fits none of them, each
+    of them, or each of them and its product with the treatment. A
+    :class:`~cleverly.survival.StratifiedNelsonAalen` by treatment alone fits none. Another class
+    counts where it declares its family and its columns, as in :func:`design_columns`. The
+    penalty of a member and the member that a fold selects are not read.
+
+    Parameters
+    ----------
+    library : iterable of object
+        The hazard learners.
+    covariates : int
+        The columns of the design beside the treatment.
+
+    Returns
+    -------
+    float
+        The count of the widest member. Infinite where that of one member cannot be read, as for a
+        subclass with no declaration of its own or strata of a covariate.
+    """
+    try:
+        return max(_hazard_member_columns(member, covariates) for member in library)
+    except Exception:
+        # A learner that cannot be read must not stop the fit, and is past every cap.
+        return math.inf
+
+
+def _hazard_member_columns(member: Any, covariates: int) -> float:
+    from ._support import LEARNER_FAMILY_MARKER
+    from .survival.cox import CoxHazard, StratifiedNelsonAalen
+
+    if type(member) is CoxHazard:
+        products = {"treatment": 0, "main": 1, "interaction": 2}
+        return float(products[member.terms] * covariates)
+    if type(member) is StratifiedNelsonAalen:
+        return 0.0 if set(member.by) == {0} else math.inf
+    if getattr(type(member), LEARNER_FAMILY_MARKER, None) is None:
+        return math.inf
+    design = _declared(member, DesignColumns(covariates + 1, covariates), 1)
+    # A class may drop the treatment's own column and keep its products, which then all count.
+    return math.inf if design.lower_bound else float(max(design.total - 1, design.within_arm))
+
+
+def node_columns(learner: Any, data: Any, *, pooled: bool = False) -> float | None:
+    """The most columns beside the treatment's that ``learner`` fits at a node of a panel.
+
+    It reads the design of a node's hazard and of its censoring model, which holds the covariates
+    through the node and the treatment, and takes the widest node. A power of a treatment repeats
+    it, and counts all the same where more than one treatment node is in the window, so that count
+    can be too high.
+
+    Parameters
+    ----------
+    learner : object
+        The learner of the node hazards or of the censoring nodes.
+    data : LongitudinalData
+        The prepared panel.
+    pooled : bool, default False
+        Whether one fit pools the nodes, with the grid time as one more column.
+
+    Returns
+    -------
+    float or None
+        ``None`` for a learner known to build no such column, such as a tree or the default
+        library. Infinite where the columns cannot be read.
+    """
+    counts = []
+    try:
+        for node in range(1, data.n_times + 1):
+            first = data.window_arm_start(node)
+            blocks = [
+                data.treatment_block_width(time)
+                for time in range(first, node + 1)
+                if not data.is_held_node(time)
+            ]
+            # The product of two indicators is zero within the block of one node only.
+            indicators = len(blocks) == 1 and data.node_kind(first) == "categorical"
+            columns = data.history_width(node, include_current=True) + int(pooled)
+            counts.append(_countable(learner, columns, sum(blocks), indicators=indicators))
+    except Exception:
+        return math.inf
+    return max((count for count in counts if count is not None), default=None)
 
 
 #: The module of the neural networks of scikit-learn.
@@ -666,8 +788,11 @@ def _reading(
             return math.inf, False
         # Another linear model, such as one fitted by stochastic gradients, fits its input columns.
         last = LinearRegression()
+    if _unread_expansion(steps, treatment):
+        return math.inf, False
+    scaled = [_as_read(step) for step in steps]
     try:
-        design = design_columns(_piped(steps, last), columns, treatment, indicators=indicators)
+        design = design_columns(_piped(scaled, last), columns, treatment, indicators=indicators)
     except Exception:
         # A width that cannot be read is past every cap, as in :func:`design_width`.
         return math.inf, False
@@ -676,6 +801,42 @@ def _reading(
     # An expansion may drop the treatment's own column and keep its products, which then all
     # count. The columns that vary within a group are never fewer than the covariates' own.
     return float(max(design.total - treatment, design.within_arm)), False
+
+
+def _unread_expansion(steps: list[Any], treatment: int) -> bool:
+    """Whether a pipeline expands its columns in a way that is not counted.
+
+    A count subtracts the treatment's own columns. Products that start above the first degree may
+    leave those out, and which of them come back depends on every step and on the treatment. The
+    same products from the first degree are counted.
+
+    A count also leaves out the columns of an expansion that repeat others, such as the last basis
+    of a spline. A later step that is not linear, such as a ``QuantileTransformer`` or another
+    spline, can make them differ.
+    """
+    from sklearn.preprocessing import (
+        MaxAbsScaler,
+        MinMaxScaler,
+        PolynomialFeatures,
+        PowerTransformer,
+        QuantileTransformer,
+        RobustScaler,
+        StandardScaler,
+    )
+
+    linear = (MaxAbsScaler, MinMaxScaler, RobustScaler, StandardScaler)
+    expanded = False
+    for step in steps:
+        products = type(step) is PolynomialFeatures
+        if products and treatment and isinstance(step.degree, tuple) and step.degree[0] > 1:
+            return True
+        if type(step) in linear or _returns_its_input(step):
+            continue
+        if expanded and not products:
+            return True
+        # A first step that bends its columns one by one adds none.
+        expanded = expanded or type(step) not in (PowerTransformer, QuantileTransformer)
+    return False
 
 
 def _stays_without_columns(search: Any, steps: list[Any], columns: int, treatment: int) -> bool:
@@ -704,12 +865,22 @@ def _stays_without_columns(search: Any, steps: list[Any], columns: int, treatmen
 
 
 def _unpiped(learner: Any) -> tuple[list[Any], Any]:
-    """The steps in front of a learner's last model, and that model.
-
-    A step that rescales its columns one by one, such as ``MinMaxScaler``, returns as many columns
-    as it takes, so it is given as the ``StandardScaler`` that :func:`design_columns` reads.
-    """
+    """The steps in front of a learner's last model, and that model."""
     from sklearn.pipeline import Pipeline
+
+    steps: list[Any] = []
+    while type(learner) is Pipeline:
+        *front, (_, learner) = learner.steps
+        steps.extend(step for _, step in front if step is not None and step != "passthrough")
+    return steps, learner
+
+
+def _as_read(step: Any) -> Any:
+    """A step as :func:`design_columns` reads it.
+
+    One that rescales its columns one by one, such as ``MinMaxScaler``, returns as many columns
+    as it takes, so it is given as a ``StandardScaler``.
+    """
     from sklearn.preprocessing import (
         MaxAbsScaler,
         MinMaxScaler,
@@ -720,15 +891,7 @@ def _unpiped(learner: Any) -> tuple[list[Any], Any]:
     )
 
     scalers = (MaxAbsScaler, MinMaxScaler, PowerTransformer, QuantileTransformer, RobustScaler)
-    steps: list[Any] = []
-    while type(learner) is Pipeline:
-        *front, (_, learner) = learner.steps
-        steps.extend(
-            StandardScaler() if type(step) in scalers else step
-            for _, step in front
-            if step is not None and step != "passthrough"
-        )
-    return steps, learner
+    return StandardScaler() if type(step) in scalers else step
 
 
 def _piped(steps: list[Any], last: Any) -> Any:

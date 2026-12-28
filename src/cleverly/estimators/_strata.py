@@ -22,6 +22,7 @@ from ..data.causal_data import CausalData, arm_share
 from ..exceptions import CapabilityError, DataError, _UnidentifiedProjectionError
 from ..inference.fold_covariance import combine_folds
 from ..inference.influence import ParameterEstimate
+from ..inference.regret import mean_regret
 from ..learners._fitting import infer_task
 
 __all__ = [
@@ -370,6 +371,10 @@ def refuse_untrainable_stratum_folds(
                 )
 
 
+#: Leaving out a pair from this many folds leaves no training sample.
+_LEAVE_TWO_OUT_EMPTY = 2
+
+
 def refuse_untrainable_leave_two_out(
     data: CausalData,
     folds: Any,
@@ -431,7 +436,7 @@ def refuse_untrainable_leave_two_out(
             outside = (assignment != first) & (assignment != second)
             if np.any(trainable & outside):
                 continue
-            if folds.n_folds == 2:
+            if folds.n_folds == _LEAVE_TWO_OUT_EMPTY:
                 design = data.replicates
                 cap = ""
                 if design is not None and design.type == "BRR" and design.strata is not None:
@@ -977,5 +982,6 @@ def stratum_mixture(
         # The marginal curve is the probability-weighted sum of the stratum curves, so its
         # mean is the weighted sum of their residuals.
         rule_widened=any(part.rule_widened for part in parts),
+        regret=mean_regret([part.regret for part in parts], probabilities.tolist()),
     )
     return estimate, folds

@@ -2472,6 +2472,22 @@ _AXIS_FAMILIES: Final[Mapping[str, str]] = {
 #: axis and arithmetic, and it is another target, so no ``P11`` row covers it.
 OPTIMAL_RULE_FAMILY: Final = "P12"
 
+#: Why every fit of the value of the optimal rule is experimental (X331).  The interval adds the
+#: estimated regret of the fold rules.  The study ``learned-rule-optimal-regret`` finds the mean
+#: addition at 81% to 111% of the mean regret at clear effects with an unpenalized model of fixed
+#: terms, 62% to 173% at small effects, and 9% with a model that BIC picks.  At small effects it
+#: measures coverage of .91 to .98 with a correct model, and .21 to .55 with one that BIC picks.
+#: A label that read the unsettled share, or the size of the effects, would be read from the
+#: sample whose interval it judges, and would select the samples whose interval misses.
+OPTIMAL_RULE_REASON: Final = (
+    "This fit targets the value of the optimal rule. Where effects are small its interval can "
+    "miss that value more often than its level allows, and far more often with an outcome model "
+    "that chooses its own terms. No number of the fit shows whether it does. An estimate's "
+    "regret attribute, where the fit has one, holds what the interval adds for the gap between "
+    "the learned rules and the best rule, and the share of rows on which the rule could go "
+    "either way."
+)
+
 #: Why every fit of the learned rule's own value is experimental (X332).  The interval of a
 #: cross-fitted fit adds the covariance between folds, and at small effects it covers a little
 #: less than its level for a model with treatment-by-covariate terms and clearly less for one
@@ -4560,13 +4576,19 @@ def _configuration_support(
     row = classification.row
     reasons: list[str] = []
     evidence: list[str] = []
-    if row is None and LEARNED_RULE_FAMILY in classification.key.family:
+    if row is None and not {LEARNED_RULE_FAMILY, OPTIMAL_RULE_FAMILY}.isdisjoint(
+        classification.key.family
+    ):
         if (estimand or "").startswith(_FIXED_RULE_VALUES):
             reasons.append(FIXED_BESIDE_LEARNED_REASON)
+        elif OPTIMAL_RULE_FAMILY in classification.key.family:
+            reasons.append(OPTIMAL_RULE_REASON)
         else:
             reasons.append(LEARNED_RULE_REASON)
-            if NO_FOLD_COVARIANCE in classification.key.qualifiers:
-                reasons.append(NO_FOLD_COVARIANCE_REASON)
+        if NO_FOLD_COVARIANCE in classification.key.qualifiers and not (estimand or "").startswith(
+            _FIXED_RULE_VALUES
+        ):
+            reasons.append(NO_FOLD_COVARIANCE_REASON)
     elif row is None:
         text = "No registered study covers this configuration."
         if classification.nearest is not None:

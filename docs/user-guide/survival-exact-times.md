@@ -195,11 +195,13 @@ place on it at their own time is spread evenly between 0 and 1, with a censored 
 the part of the range they could still reach. The plot draws a histogram of those places for each
 curve against a flat line, and `exact_risks.diagnostics.nuisance_models().calibration` holds the
 numbers with a test of flatness. The test needs out-of-fold predictions (`cross_fit=True`, the
-default). It states a pass or fail only on fits like those its
-[simulation study](../technical-reference/method-evidence/survival-calibration-continuous.md)
-checked: ten folds (the default), at least 2,000 people, at most three covariates per 2,000
-people, one or two kinds of event, and shares of events and of censorings like the study's. A
-curve can pass it and still miss a difference between groups of people, so it does not certify
+default). It reports a failure only on fits like those its
+[first](../technical-reference/method-evidence/survival-calibration-continuous.md) and
+[second](../technical-reference/method-evidence/calibration-columns.md) simulation studies checked:
+ten folds (the default), at least 2,000 people, one or two kinds of event, and shares of events and
+of censorings like the studies'. The number of covariates is limited too: eight for 2,000
+people and sixteen for 8,000, so four times the people allows twice the covariates. With more, the
+test fails good models too often. A curve can pass it and still miss a difference between groups of people, so it does not certify
 your models;
 [calibration of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)
 states what it cannot show.

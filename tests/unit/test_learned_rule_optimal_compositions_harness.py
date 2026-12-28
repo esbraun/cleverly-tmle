@@ -94,16 +94,12 @@ class TestTheFits:
             assert "known_mechanism" in result.config.support_key.qualifiers
 
     @pytest.mark.parametrize("setting", law.SETTINGS)
-    def test_every_fit_reads_its_registered_row(self, setting: str) -> None:
-        """The registered row ``T57.<setting>`` covers every estimate of the study's own fit.
-
-        The in-sample row covers a rule on at least the 2,000 rows its study ran.
-        """
-        n = 2_000 if setting == "in_sample" else N
-        for result in _measured(setting, n).results.values():
+    def test_every_fit_reads_experimental(self, setting: str) -> None:
+        """The rows the study's run registered were withdrawn, so no estimate has one (X331)."""
+        for result in _measured(setting).results.values():
             for estimate in result.estimates.values():
-                assert estimate.support.label == "supported", setting
-                assert estimate.support.row == f"T57.{setting}", setting
+                assert estimate.support.label == "experimental", setting
+                assert estimate.support.row is None, setting
 
     def test_a_fit_with_other_parameters_stops(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setitem(law.REPORTED, "weighted", ("something else",))

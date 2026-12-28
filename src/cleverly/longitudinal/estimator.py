@@ -88,7 +88,7 @@ from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked, fit_threads, in_fit, nested
-from .._design_width import G14Scope, RegressionWidth, longitudinal_advice
+from .._design_width import G14Scope, RegressionWidth, longitudinal_advice, node_columns
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -583,6 +583,13 @@ NO_ISOTONIC_REPEAT_BANDS = (
 
 #: The engines that read a replicate design (X2); the sequential baselines are redirected.
 _REPLICATE_ENGINES: Final[frozenset[str]] = frozenset({"tmle", "sdr", "ipsi"})
+
+
+def _baseline_replicate_refusal(data: LongitudinalData, engine: str, label: str) -> Refusal | None:
+    if data.replicates is not None and engine not in _REPLICATE_ENGINES:
+        return baseline_refusal(label)
+    return None
+
 
 #: The :class:`LTMLE` settings that :class:`SDR` refuses, through
 #: :func:`~cleverly.methods.sdr_no_fluctuation_refusal`.
@@ -2067,6 +2074,10 @@ def _known_nodes(data: LongitudinalData) -> tuple[str, ...]:
     return tuple(f"known_{role}@{node}" for role, node, _ in _known_declarations(data))
 
 
+#: A count of :func:`~cleverly._design_width.node_columns`, or ``"unread"``.
+_Columns = float | Literal["unread"] | None
+
+
 @dataclass(frozen=True)
 class LongitudinalConfig:
     """A snapshot of the settings a longitudinal fit actually used."""
@@ -2155,6 +2166,12 @@ class LongitudinalConfig:
     #: The IPW normalization, ``"hajek"`` or ``"horvitz_thompson"``, and ``None`` on every
     #: other estimator.
     normalization: str | None = None
+    #: The most columns beside the treatment's that a node hazard and a censoring node fit
+    #: (:func:`~cleverly._design_width.node_columns`), counted when the fit ran. ``None`` where
+    #: every learner is known to build none, infinite where they cannot be read, and
+    #: ``"unread"`` on a fit without a hazard model.
+    hazard_columns: _Columns = "unread"
+    censoring_columns: _Columns = "unread"
 
     #: Which parameter the outcome declaration made the fit answer: ``"end_of_study"`` (a
     #: mean), ``"survival"`` (a risk curve), ``"competing"`` (an incidence curve per cause)
@@ -7284,6 +7301,20 @@ def _msm_estimates(
     )
 
 
+#: Only joint targeting updates both separable hazard factors.
+_SEPARABLE_TARGETING = "one_step"
+
+
+def _needs_outcome_bounds(data: LongitudinalData, bounds: object) -> bool:
+    """Whether a recursion requiring a fixed scale lacks that scale."""
+    return data.family != "binomial" and bounds is None
+
+
+def _needs_hazard(method: str, model: object) -> bool:
+    """Refuse separable interventions outside the TMLE hazard engine."""
+    return method != "tmle" or model != "hazard"
+
+
 class _SequentialEstimator:
     """The machinery :class:`LTMLE` and :class:`SDR` share.
 
@@ -7855,8 +7886,8 @@ class _SequentialEstimator:
         """
         if data.replicates is None:
             return None
-        if self._estimator not in _REPLICATE_ENGINES:
-            return baseline_refusal(type(self).__name__)
+        if refusal := _baseline_replicate_refusal(data, self._estimator, type(self).__name__):
+            return refusal
         return self._replicate_configuration_refusal(replicates=True)
 
     @carries_threads
@@ -8076,9 +8107,9 @@ class _SequentialEstimator:
             raise CapabilityError(text, reason=reason, roadmap="X91", alternative=alternative)
 
         gap = RefusalReason.IMPLEMENTATION_GAP
-        if self._estimator != "tmle" or getattr(self, "survival_model", None) != "hazard":
+        if _needs_hazard(self._estimator, getattr(self, "survival_model", None)):
             raise CapabilityError.from_refusal(SEPARABLE_ENGINE_REFUSAL)
-        if getattr(self, "targeting", None) != "one_step":
+        if getattr(self, "targeting", None) != _SEPARABLE_TARGETING:
             refuse(
                 "a Separable regimen targets the two hazard factors at every horizon at "
                 "once, in the separable engine behind targeting='one_step'; the per-horizon "
@@ -8146,6 +8177,31 @@ class _SequentialEstimator:
             )
             if member is not None:
                 raise MethodConfigurationError.from_refusal(unweighted_tilt_refusal(member))
+
+    def _curve_columns(self, data: LongitudinalData) -> tuple[_Columns, _Columns]:
+        """The columns that the node hazards and the censoring nodes of a hazard fit read.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Returns
+        -------
+        tuple
+            :func:`~cleverly._design_width.node_columns` of the learner of each. Infinite for a
+            joint network, whose heads share one fit.
+        """
+        if self.joint_learner is not None:
+            return math.inf, math.inf
+        censoring = (
+            self.treatment_learner if self.censoring_learner is None else self.censoring_learner
+        )
+        pooled = self.hazard_pooling == "pooled"
+        return (
+            node_columns(self.outcome_learner, data, pooled=pooled),
+            node_columns(censoring, data, pooled=pooled),
+        )
 
     def _refuse_prepared(self, data: LongitudinalData) -> None:
         """Refuse a prepared panel this estimator cannot fit, before any regimen is resolved.
@@ -8842,6 +8898,11 @@ class _SequentialEstimator:
             bool(prepared.eliminated),
         )
 
+        hazard_width, censoring_width = (
+            self._curve_columns(prepared)
+            if self.survival_model == "hazard"
+            else ("unread", "unread")
+        )
         config = LongitudinalConfig(
             family=prepared.family,
             n_times=prepared.n_times,
@@ -8904,6 +8965,8 @@ class _SequentialEstimator:
             isotonic=self.isotonic,
             node_bounds=declared_bounds,
             variance=self.variance,
+            hazard_columns=hazard_width,
+            censoring_columns=censoring_width,
         )
         rw = prepared.replicates
         if rw is not None and self.replicate_variance == "linearized":
@@ -12331,7 +12394,7 @@ class _SequentialEstimator:
             If some plan holds a modified treatment policy, the outcome is not binary and
             ``q_bounds`` is ``None``.
         """
-        if data.family == "binomial" or self.q_bounds is not None:
+        if not _needs_outcome_bounds(data, self.q_bounds):
             return
         if any(plan.has_mtp for plan in plans):
             raise LongitudinalError(policy_scale_refusal(str(data.outcome_name)))
@@ -12349,7 +12412,7 @@ class _SequentialEstimator:
         """
         if self.n_folds <= 1:
             return
-        if data.family != "binomial" and self.q_bounds is None:
+        if _needs_outcome_bounds(data, self.q_bounds):
             raise LongitudinalError(
                 f"a cross-fitted longitudinal fit of a continuous outcome "
                 f"(family={data.family!r}) needs a declared q_bounds. With q_bounds=None "
@@ -14158,7 +14221,7 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
             When the outcome is continuous, ``q_bounds`` is ``None`` and a read GLM is not
             Gaussian.
         """
-        if data.family == "binomial" or self.q_bounds is not None:
+        if not _needs_outcome_bounds(data, self.q_bounds):
             return
         pseudo = self.outcome_learner if self.pseudo_learner is None else self.pseudo_learner
         if any(
