@@ -266,10 +266,14 @@ def rows(
 ) -> list[dict[str, Any]]:
     """One replication's published rows of ``scenario``.
 
-    Each row also carries three keys that the shared schema does not publish: ``interval``
+    Each row also carries four keys that the shared schema does not publish: ``interval``
     (``wald`` or ``bca``), ``n_failed`` (the failed refits of the fit's bootstrap, 0 without
-    one) and ``sparse_warning`` (whether ``SparseInfluenceWarning`` fires for the estimand).
+    one), ``sparse_warning`` (whether ``SparseInfluenceWarning`` fires for the estimand) and
+    ``withheld`` (whether the estimate withholds its interval).
     The primary loop drops them; the ``truth_boot`` pilot keeps them.
+
+    An estimate that withholds its interval keeps its point and its diagnostic standard error.
+    Its limits are NaN, so the row counts as a miss.
     """
     truth = truths(scenario)
     initials = _initials(result, scenario)
@@ -286,11 +290,15 @@ def rows(
             summary = estimate.bootstrap
             if summary is None:
                 raise ValueError(f"{name}: the fit attached no bootstrap summary")
-            low, high = summary.ci
             std_error = summary.std_error
         else:
+            std_error = estimate.plugin_std_error
+        if not estimate.supplies_inference:
+            low = high = np.nan
+        elif is_bca:
+            low, high = summary.ci
+        else:
             low, high = estimate.ci
-            std_error = estimate.std_error
         reference = float(truth[name])
         out.append(
             {
@@ -311,6 +319,7 @@ def rows(
                 "interval": "bca" if is_bca else "wald",
                 "n_failed": failed if is_bca else 0,
                 "sparse_warning": int(sparse.get(base, False)),
+                "withheld": int(not estimate.supplies_inference),
             }
         )
     return out

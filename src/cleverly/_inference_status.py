@@ -9,7 +9,7 @@ experimental label with the record's ``shown_reason``. A withheld status supplie
 three and names the reason. A consumer reads the table and never branches on a status name, so
 a new status is one new entry here and one new member of the Literal. The one exception is the
 estimator that stamps a parameter status (:data:`PARAMETER_STATUSES`), which names it through
-:data:`CONSTANT_NODE_STATUS` or :data:`TRUNCATED_CUMULATIVE_STATUS`.
+:data:`CONSTANT_NODE_STATUS`, :data:`UNSEEN_HISTORY_STATUS` or :data:`TRUNCATED_CUMULATIVE_STATUS`.
 
 A leaf module. It imports the standard library and the leaf :mod:`cleverly._refusal` only, so
 :mod:`cleverly.exceptions`, which the rest of the package imports, can read the table at
@@ -95,6 +95,7 @@ __all__ = [
     "UNMEASURED_ESTIMAND_STATUS",
     "UNMEASURED_REASONS",
     "UNREPORTED_INTERVAL_STATUSES",
+    "UNSEEN_HISTORY_STATUS",
     "WORKING_MODEL_STATUS",
     "InferenceStatus",
     "Interval",
@@ -123,6 +124,7 @@ InferenceStatus = Literal[
     "estimated_mechanism_plugin",
     "reduced_regression_plugin",
     "estimated_weight_plugin",
+    "unseen_history_plugin",
     "trimmed_ratio_plugin",
     "truncated_cumulative_plugin",
     "adaptive_baseline_plugin",
@@ -1462,6 +1464,43 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "that reopens it."
             ),
         ),
+        "unseen_history_plugin": StatusRecord(
+            plain_reason=(
+                "The policy sends people to treatments that nobody in the data who follows it "
+                "received after the same earlier treatments. The outcome model alone answers for "
+                "them, and its error there could move the estimate by half its standard error or "
+                "more. Report an earlier horizon, or choose a policy that the data can follow."
+            ),
+            reason=(
+                "An estimate reports no confidence interval, no p-value and no standard error "
+                "when its policy uses treatment histories that no unit following the policy has, "
+                "and an error of the outcome model there could move the estimate by half its "
+                "standard error or more. The error counted is one standard deviation of the "
+                "outcome. The influence curve cannot see it, because it sums over units and these "
+                "histories have none. The point estimate stands and depends on the outcome model "
+                "in those histories. An inverse probability weighted estimate has no outcome "
+                "model and leaves out the part of the policy's population that is in them. The "
+                "plug-in standard error remains as a diagnostic under plugin_std_error and "
+                "plugin_interval. F46 in docs/roadmap.md reopens this with a bound on the "
+                "outcome model's error in a history that no unit has."
+            ),
+            assessment_note=(
+                "the reported curve leaves out treatment histories that the policy uses and no "
+                "unit has: no confidence interval or p-value is available where an error of the "
+                "outcome model there could move the estimate by half its standard error, and F46 "
+                "in the roadmap is the condition that reopens it"
+            ),
+            bootstrap_note=(
+                "a diagnostic; every resample lacks the same treatment histories, so the "
+                "bootstrap does not see the outcome model's error there"
+            ),
+            diagnostic_noun="unseen-history plug-in diagnostic",
+            reopened_by="F46",
+            alternative=(
+                "Report an earlier horizon, choose a policy that gives these histories no "
+                "probability, or use a sample that holds them."
+            ),
+        ),
         "trimmed_ratio_plugin": StatusRecord(
             plain_reason=(
                 "Trimming the density ratios (ratio_trim=) leaves a bias of the size of the "
@@ -2344,6 +2383,10 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
 )
 
 
+#: The status of a longitudinal estimate whose policy uses treatment histories that no unit has,
+#: where an error of the outcome model there could move it by half its standard error or more
+#: (:mod:`cleverly.inference.unseen_history`). A parameter status.
+UNSEEN_HISTORY_STATUS: Final = "unseen_history_plugin"
 #: The status of a longitudinal fit whose ``ratio_trim=`` moved a positive per-node ratio.
 #: The estimator stamps it by name, so the name lives here once.
 TRIMMED_RATIO_STATUS: Final = "trimmed_ratio_plugin"
@@ -2490,13 +2533,15 @@ ESTIMAND_FLOOR_STATUSES: Final[frozenset[str]] = frozenset(
 
 #: The statuses one parameter takes beside the status of its fit. Every other status holds
 #: for the whole fit. :data:`CONSTANT_NODE_STATUS` marks a longitudinal parameter whose
-#: recursion read a constant node regression, and :data:`TRUNCATED_CUMULATIVE_STATUS` one
+#: recursion read a constant node regression, :data:`UNSEEN_HISTORY_STATUS` one whose policy
+#: uses treatment histories that no unit has, and :data:`TRUNCATED_CUMULATIVE_STATUS` one
 #: whose regimen's cumulative bound binds; the other parameters of that fit keep their
 #: status. A derived estimate that reads such a parameter takes it too. A reader therefore
 #: asks each estimate's ``supplies_inference``, and never the fit's status alone.
 PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
     {
         CONSTANT_NODE_STATUS,
+        UNSEEN_HISTORY_STATUS,
         TRUNCATED_CUMULATIVE_STATUS,
         FEW_CLUSTER_ESTIMAND_STATUS,
         UNMEASURED_ESTIMAND_STATUS,
