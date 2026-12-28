@@ -22,15 +22,17 @@ import pytest
 from sklearn.base import BaseEstimator
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
 import cleverly
 from cleverly._design_width import hazard_columns, model_columns, node_columns
 from cleverly.data.causal_data import CausalData
+from cleverly.datasets import make_longitudinal_survival
 from cleverly.estimators import TMLE
 from cleverly.interventions import Shift
+from cleverly.longitudinal import LTMLE
 from cleverly.sensitivity.omitted_variable import omitted_variable_bounds
 from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard, StratifiedNelsonAalen
 from cleverly.survival import diagnostics as survival_diagnostics
@@ -270,9 +272,9 @@ def test_an_empty_library_reads_infinite() -> None:
 # ---------------------------------------------------------------------------------- the panel
 
 
-def _products(degree: int = 2) -> Any:
+def _products(degree: int = 2, *, squares: bool = False) -> Any:
     return make_pipeline(
-        PolynomialFeatures(degree, interaction_only=True, include_bias=False),
+        PolynomialFeatures(degree, interaction_only=not squares, include_bias=False),
         StandardScaler(),
         LogisticRegression(max_iter=500),
     )
@@ -314,6 +316,59 @@ def test_a_panel_fit_counts_products_in_the_model_that_builds_them() -> None:
     assert _widest([design for design in designs if design.shape[1] > 8]) - 1 == 28 + 7
 
 
+def test_a_square_of_the_treatment_adds_no_column() -> None:
+    """It repeats the indicator of a treatment that is decided once."""
+    with _designs(LogisticRegression) as designs:
+        fit = _panel_fit({"outcome_learner": _products(squares=True)})
+    assert fit.config.hazard_columns == 28 + 7 + 7
+    assert _widest([design for design in designs if design.shape[1] > 8]) - 1 == 28 + 7 + 7
+
+
+def test_a_second_decision_counts_the_columns_beside_both_treatments() -> None:
+    """The last node reads three covariates and two treatments, and their ten products."""
+    frame, _ = make_longitudinal_survival(500, seed=1)
+    estimator: Any = LTMLE(
+        {"always": 1, "never": 0},
+        outcome_learner=_products(),
+        treatment_learner=_logistic(),
+        censoring_learner=_logistic(),
+        pseudo_learner=LinearRegression(),
+        survival_model="hazard",
+        targeting="one_step",
+        n_folds=2,
+        random_state=0,
+    )
+    with _designs(LogisticRegression) as designs:
+        fit = _quiet(
+            lambda: estimator.fit(
+                frame,
+                outcome=["Y1", "Y2"],
+                treatment=["A1", "A2"],
+                baseline=["W1", "W2"],
+                time_varying=[[], ["L2"]],
+                censoring=["C1", "C2"],
+            )
+        )
+    assert (fit.config.hazard_columns, fit.config.censoring_columns) == (5 + 10 - 2, 3)
+    assert _widest(designs) - 2 == 5 + 10 - 2
+
+
+@pytest.mark.parametrize(("degree", "columns"), [(1, 3), (2, 9)])
+def test_a_pooled_fit_counts_the_time_of_the_node(degree: int, columns: int) -> None:
+    drawn = path_study.draw("LT1", 500, 5)
+    estimator = path_study.ltmle(path_study.CELLS["LF1"], 3)
+    estimator.n_folds, estimator.pseudo_learner = 2, None
+    estimator.hazard_pooling, estimator.outcome_learner = "pooled", _products(degree)
+    data = path_study.LongitudinalData.from_time_to_event(drawn.frame, **drawn.columns)
+    with _designs(LogisticRegression) as designs:
+        fit = _quiet(lambda: estimator.fit(data))
+    assert fit.config.hazard_columns == _widest(designs) - 1 == columns
+
+
+def test_a_panel_that_cannot_be_read_is_infinite() -> None:
+    assert node_columns(LogisticRegression(), object()) == math.inf
+
+
 def test_a_repeated_panel_fit_with_no_censoring_learner_stays_licensed() -> None:
     """Its first split is read, and the treatment learner that fits its censoring is counted."""
     settings = {"n_folds": 10, "repeats": 2, "censoring_learner": None}
@@ -340,9 +395,6 @@ def test_an_unset_censoring_learner_reads_the_treatment_learner() -> None:
     assert estimator._curve_columns(data) == (7, 35)
     estimator.outcome_learner = RandomForestClassifier()
     assert estimator._curve_columns(data) == (None, 35)
-    estimator.hazard_pooling = "pooled"
-    # The pooled fit adds the time of the node to its inputs.
-    assert estimator._curve_columns(data) == (None, 8 + 28 + 8)
     estimator.joint_learner = object()
     assert estimator._curve_columns(data) == (math.inf, math.inf)
 

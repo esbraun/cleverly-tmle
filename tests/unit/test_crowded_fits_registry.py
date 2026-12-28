@@ -678,3 +678,8 @@ def test_a_capped_row_says_which_models_it_leaves_out() -> None:
         interval = row.instrument in ("ovb_limit", "missingness_tilt_interval")
         assert (row.scope.counted_models is not None) == interval, _name(row)
         assert "cannot be counted is not" in row.sentence, _name(row)
+        # A node of a panel can take a tree, which has no count, and its row covers it.
+        tree = replace(_inside(row.scope), fitted_columns=None)
+        covers_a_tree = row.scope.methods == {"LTMLE"}
+        assert ("on covariates alone" in row.sentence) == covers_a_tree, _name(row)
+        assert row.scope.covers(tree), _name(row)

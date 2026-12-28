@@ -238,8 +238,9 @@ class FitConfiguration:
         continuous-time fit it is a member of the clock's own hazard library
         (:func:`~cleverly._design_width.hazard_columns`), and on one of a hazard ``LTMLE`` the
         clock's model at any node (:func:`~cleverly._design_width.node_columns`). Infinite where
-        the columns cannot be read. ``None`` where every learner is known to build none, such as a
-        tree, and on every other fit. A record of the fit until a row caps it.
+        the columns cannot be read, on another dose and on an iterated-mean ``LTMLE``. ``None``
+        where every learner is known to build none, such as a tree, and on every other fit. A
+        record of the fit until a row caps it.
     uncounted_models : frozenset of str
         The nuisance models that hold a part with no column count, such as a tree or the default
         library (:func:`cleverly._design_width.uncounted_models`), as read when the fit ran. Of
@@ -2523,7 +2524,9 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
 }
 
 
-def _crowding_of_a_test(covariates: int, columns: int, rows: int, measured: str) -> str:
+def _crowding_of_a_test(
+    covariates: int, columns: int, rows: int, measured: str, *, trees: bool = False
+) -> str:
     """The clause of a global calibration test whose false alarms grow with its models' columns.
 
     Parameters
@@ -2532,13 +2535,22 @@ def _crowding_of_a_test(covariates: int, columns: int, rows: int, measured: str)
         The covariates, the columns beside the treatment and the rows that the caps are read from.
     measured : str
         What the test did to correct models with more columns.
+    trees : bool, default False
+        Whether the fit takes a learner with no count of columns, such as a tree. The covariate caps
+        alone answer for it.
     """
+    uncounted = (
+        "A tree, a forest or the default library has no such count and answers to the limit "
+        "on covariates alone. Any other model whose columns cannot be counted is not covered."
+        if trees
+        else "One whose columns cannot be counted is not either."
+    )
     return (
         f"It covers at most {covariates} covariates and models of at most {columns} columns "
         f"beside the treatment at n = {rows:,}, and more only as the square root of n: with many "
         f"columns for the rows this test rejects a correct model more often. {measured} A model "
         "with more columns than its rows allow, such as one with many product terms, is not "
-        "covered, and one whose columns cannot be counted is not either."
+        f"covered. {uncounted}"
     )
 
 
@@ -2936,7 +2948,7 @@ def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
                     + (
                         _crowding_of_a_test(3, 7, n_min, _WIDE_PATH_CT)
                         if continuous
-                        else _crowding_of_a_test(7, 7, n_min, _WIDE_PATH_LD)
+                        else _crowding_of_a_test(7, 7, n_min, _WIDE_PATH_LD, trees=True)
                     )
                 ),
                 studies=(

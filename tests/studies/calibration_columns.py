@@ -26,20 +26,22 @@ cells      law                  n      covariates  library          d      gated
 S1 to S3   C, Cc, Ch            2,000  8           interaction      16     size, both curves
 S4         C                    2,000  3, 13 fns   main             16     size, both curves
 S5         C                    8,000  16          interaction      32     size, both curves
-D1 to D3   C, Cc, Ch            2,000  8           default          8, 16  size, both curves
+D1 to D3   C, Cc, Ch            2,000  8           default          to 16  size, both curves
 P1, P2     NPH, NPHc            2,000  8           interaction      16     power, survival
 P3, P4     CW, CWc              2,000  8           interaction      16     power, censoring
-R1 to R4   the four, registered 2,000  8           default          8, 16  none
-R5 to R8   the four, as P       2,000  8           default          8, 16  none
+R1 to R4   the four, registered 2,000  8           default          to 16  none
+R5 to R8   the four, as P       2,000  8           default          to 16  none
 K1         C                    2,000  3, 42 fns   main             45     control, both curves
 T1         CT                   2,000  3           interaction      14     size, both clocks
 T2         CTn-d                4,000  3           interaction      14     power, survival
 T3         CTn-c                8,000  3           interaction      14     power, censoring
-T4         CT                   2,000  3           default          7, 14  size, both clocks
+T4         CT                   2,000  3           default          to 14  size, both clocks
 K2         CT                   2,000  41          main             45     control, both clocks
 =========  ===================  =====  ==========  ===============  =====  =======================
 
-``d`` counts the columns beside the treatment's own. A continuous-time longitudinal model reads
+``d`` counts the columns beside the treatment's own. The default library fits none, one or two for
+each covariate, by the member that a fold chooses. A member of the treatment alone omits what the
+law's hazards read, so the study publishes the share of the fold models of each member. A continuous-time longitudinal model reads
 four columns of the visits beside the covariates. The visit clock has no global verdict, so its
 readings carry no gate.
 
@@ -71,6 +73,14 @@ or default-library cell gives the row the caps of the cells it had before this s
 default-library cell counts although the wide cells pass, because the wide cap would license the fit
 that failed. A control with one failed reading gives those caps to both curves of its test and stops
 the change until the difference from its pilot is explained.
+
+:func:`final_outcome` reads the published tables, and three more red results have an answer there. The
+verdict of a cell is its ``passed`` after the failure accounting, so a cell with too many lost fits,
+or one that its lost fits could turn, is red. An ungated reading of a correct model whose lower limit
+is above 0.075 is a defect suspect and is red, outside the controls. It gives the row of its curve
+the committed caps until it is diagnosed. The visit clock has no global row, so a suspect there moves
+no cap. A red primary row stops every change until the fit is diagnosed. The study publishes a red
+result (``publication_policy="reporting"``), and each red cell then names the row that owns it.
 
 **Comparator.** None. No maintained package computes a censored calibration test.
 """
@@ -353,6 +363,42 @@ def outcome(passed: Mapping[str, bool]) -> dict[tuple[str, str], str]:
     return found
 
 
+def suspect(cell: Cell, clock: str) -> bool:
+    """Whether a reading has no gate and must still not reject too often.
+
+    It reads a correct model outside the controls.
+    """
+    return cell.role(clock) == READING and cell.null(clock) and CONTROL not in cell.roles.values()
+
+
+def final_outcome(properties: pd.DataFrame, *, primary_passed: bool) -> dict[tuple[str, str], str]:
+    """What each registry row gets from the published tables, as declared before any run.
+
+    Parameters
+    ----------
+    properties : pandas.DataFrame
+        ``properties.csv``, whose ``passed`` is the verdict after the failure accounting.
+    primary_passed : bool
+        Whether every gate of the primary row passed.
+
+    Returns
+    -------
+    dict
+        As :func:`outcome`.
+    """
+    if not primary_passed:
+        return dict.fromkeys(ROWS, STOP)
+    passed = dict(zip(properties["cell"], properties["passed"].astype(bool), strict=True))
+    found = outcome(passed)
+    for cell in _CELLS:
+        for clock in cell.clocks:
+            row = ("path_pit" if cell.paths else "censored_pit", clock)
+            red = suspect(cell, clock) and not passed[f"{cell.name}__{clock}"]
+            if red and found.get(row) == NEW:
+                found[row] = COMMITTED
+    return found
+
+
 def fits() -> int:
     """The nuisance fits of the declared run."""
     return sum(cell.replicates for cell in _CELLS)
@@ -408,7 +454,7 @@ STUDY = StudyRecord(
     properties_module="tests.studies.calibration_columns_properties",
     property_cells=PROPERTY_CELLS,
     property_artifacts=(GATES_ARTIFACT,),
-    publication_policy="gated",
+    publication_policy="reporting",
 )
 
 SIZE_CEILING: Final[float] = pit_study.SIZE_CEILING
@@ -609,9 +655,11 @@ def matches_the_full_fit(cell: Cell, frame: pd.DataFrame, seed: int) -> bool:
 
 # ---- one key -----------------------------------------------------------------------------------
 
+TERMS: Final[tuple[str, ...]] = ("treatment", "main", "interaction")
 #: The fields of one clock's reading in a record. ``columns_min`` and ``columns_max`` are the
-#: coefficients beside the treatment's over the fold models, and ``wide_models`` counts the models
-#: that hold the products of the treatment, of ``models`` fitted.
+#: coefficients beside the treatment's over the fold models, ``models`` counts them, and the
+#: three fields before it count those of each member of the default library: the treatment alone, the
+#: main terms, and the main terms with the products of the treatment.
 CLOCK_FIELDS: Final[tuple[str, ...]] = (
     "p",
     "statistic",
@@ -619,7 +667,7 @@ CLOCK_FIELDS: Final[tuple[str, ...]] = (
     "observed_share",
     "columns_min",
     "columns_max",
-    "wide_models",
+    *(f"{terms}_models" for terms in TERMS),
     "models",
 )
 RECORD_COLUMNS: Final[tuple[str, ...]] = (
@@ -650,7 +698,7 @@ def _clock_record(reading: Any, models: Iterable[CoxHazard]) -> dict[str, float]
         "observed_share": float(np.sum(reading.events_per_bin)) / reading.n,
         "columns_min": float(min(widths)),
         "columns_max": float(max(widths)),
-        "wide_models": float(sum(terms == "interaction" for _, terms in fitted)),
+        **{f"{each}_models": float(sum(terms == each for _, terms in fitted)) for each in TERMS},
         "models": float(len(fitted)),
     }
 
@@ -826,7 +874,7 @@ def reading_verdict(cell: Cell, clock: str, k: int, r: int) -> dict[str, Any]:
     passed = gate(role, low, high)
     if passed is not None:
         verdict = "pass" if passed else "red"
-    elif cell.null(clock) and CONTROL not in cell.roles.values() and low > SIZE_CEILING:
+    elif suspect(cell, clock) and low > SIZE_CEILING:
         verdict = "defect suspect"
     else:
         verdict = "reading"
@@ -844,8 +892,8 @@ def reading_verdict(cell: Cell, clock: str, k: int, r: int) -> dict[str, Any]:
 
 
 def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
-    """Each declared reading's verdict, the columns that its models fitted, and the share of fold
-    models that hold the products of the treatment."""
+    """Each declared reading's verdict, the columns that its models fitted, and the share of the
+    fold models that hold the terms of each member of the default library."""
     out = []
     for cell in _CELLS:
         rows = records.loc[records["group"] == cell.name]
@@ -860,9 +908,12 @@ def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
                     "withheld": int(p.isna().sum()),
                     "columns_min": int(rows[f"{clock}_columns_min"].min()),
                     "columns_max": int(rows[f"{clock}_columns_max"].max()),
-                    "wide_share": float(
-                        rows[f"{clock}_wide_models"].sum() / rows[f"{clock}_models"].sum()
-                    ),
+                    **{
+                        f"{terms}_share": float(
+                            rows[f"{clock}_{terms}_models"].sum() / rows[f"{clock}_models"].sum()
+                        )
+                        for terms in TERMS
+                    },
                 }
             )
     return pd.DataFrame(out)
@@ -889,6 +940,7 @@ __all__ = [
     "draw_from_seed",
     "draw_scenario",
     "estimator",
+    "final_outcome",
     "full_fit",
     "gate_verdicts",
     "joint_pass_probability",
@@ -900,4 +952,5 @@ __all__ = [
     "reading_verdict",
     "rejects",
     "sample_seed",
+    "suspect",
 ]

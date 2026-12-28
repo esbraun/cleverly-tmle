@@ -203,10 +203,15 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return finish(summary, rates)
 
 
+#: The part of an ungated reading of a correct model (:func:`~tests.studies.calibration_columns.suspect`).
+_SUSPECT = "suspect"
+
+
 def _role(row: pd.Series) -> str:
-    """The role of a summary row's reading."""
-    cell, clock = str(row["cell"]).split("__", 1)
-    return study.CELLS[cell].role(clock)
+    """The role of a summary row's reading, with the defect suspects apart."""
+    name, clock = str(row["cell"]).split("__", 1)
+    cell = study.CELLS[name]
+    return _SUSPECT if study.suspect(cell, clock) else cell.role(clock)
 
 
 def _wilson_clause(name: str, role: str) -> pf.Clause:
@@ -223,8 +228,11 @@ def _wilson_clause(name: str, role: str) -> pf.Clause:
             study.SIZE: study.SIZE_CEILING - high,
             study.POWER: low - study.POWER_FLOOR,
             study.CONTROL: low - study.SIZE_CEILING,
+            _SUSPECT: study.SIZE_CEILING - low,
+            study.READING: 0.0,
         }[role]
-        return pf.Judged(slack, bool(study.gate(role, low, high)))
+        passed = study.gate(role, low, high)
+        return pf.Judged(slack, slack >= 0.0 if passed is None else passed)
 
     def hits(row: pd.Series) -> int:
         return round(float(row["rejection_rate"]) * int(row["replicates"]))
@@ -253,6 +261,9 @@ PROPERTY_RULES = (
             _wilson_clause("size: Wilson upper at most 0.075", study.SIZE),
             _wilson_clause("power: Wilson lower at least 0.75", study.POWER),
             _wilson_clause("control: Wilson lower above 0.075", study.CONTROL),
+            _wilson_clause("defect suspect: Wilson lower at most 0.075", _SUSPECT),
+            # Without a clause one lost fit would turn an ungated reading red.
+            _wilson_clause("no gate", study.READING),
         ),
     ),
 )

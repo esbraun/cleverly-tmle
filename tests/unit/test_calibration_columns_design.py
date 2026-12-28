@@ -10,8 +10,9 @@ import dataclasses
 import itertools
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from functools import cache
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -24,6 +25,7 @@ from tests.studies import calibration_columns_pilot as pilot
 from tests.studies import calibration_columns_properties as properties
 from tests.studies import longitudinal_calibration as path_study
 from tests.studies import survival_calibration_continuous as pit_study
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.seeds import replicate_seed
 
 pytestmark = pytest.mark.xdist_group("calibration_columns_design")
@@ -90,13 +92,18 @@ def test_the_widths_are_those_of_the_caps() -> None:
 
 
 def test_the_nuisance_phase_gives_the_reading_of_the_full_fit() -> None:
-    """Twenty samples of each estimator, statistic, degrees of freedom and p-value bit for bit."""
-    for name, n in (("D2", 300), ("T1", 150)):
+    """Statistic, degrees of freedom and p-value bit for bit, on samples where each is read.
+
+    The test of the visits' censoring clock is withheld on most samples of 150 units.
+    """
+    for name, n, samples in (("D2", 300, 20), ("T1", 600, 6)):
         cell = dataclasses.replace(study.CELLS[name], n=n)
-        for index in range(20):
+        for index in range(samples):
             frame = study.draw(cell, study.sample_seed(study.SMOKE_STREAM, "match", index))
             seed = study.fit_seed(study.SMOKE_STREAM, "match", index)
             assert study.matches_the_full_fit(cell, frame, seed), (name, index)
+            readings, _ = study.nuisances(cell, frame, seed)
+            assert all(reading.p_value is not None for reading in readings.values())
 
 
 # ---- the draws ---------------------------------------------------------------------------------
@@ -219,6 +226,76 @@ def test_a_control_that_fails_on_one_curve_stops_both(
     }
 
 
+def _published(red: Iterable[str] = ()) -> pd.DataFrame:
+    """``properties.csv`` with every reading passed but those named."""
+    cells = study.PROPERTY_CELLS[study.FAMILY]
+    return pd.DataFrame({"cell": cells, "passed": [cell not in set(red) for cell in cells]})
+
+
+@pytest.mark.parametrize(
+    ("red", "expected"),
+    [
+        # A defect suspect: the censoring model of P1 is correct, and so is the survival one of R7.
+        ("P1__censoring", {("censored_pit", "censoring")}),
+        ("R7__survival", {("censored_pit", "survival")}),
+        ("T2__censoring", {("path_pit", "censoring")}),
+        # No row reads the visits globally, a wrong curve without a gate or the visits of a control.
+        ("T1__visit", set()),
+        ("R1__survival", set()),
+        ("K2__visit", set()),
+        ("D3__survival", {("censored_pit", "survival")}),
+    ],
+)
+def test_a_red_published_cell_moves_the_row_of_its_curve(
+    red: str, expected: set[tuple[str, str]]
+) -> None:
+    found = study.final_outcome(_published([red]), primary_passed=True)
+    assert {row for row, result in found.items() if result == study.COMMITTED} == expected
+    assert study.STOP not in found.values()
+
+
+def test_a_red_control_or_primary_outranks_a_defect_suspect() -> None:
+    clean = study.final_outcome(_published(), primary_passed=True)
+    assert set(clean.values()) == {study.NEW}
+    both = study.final_outcome(_published(["K1__survival", "P1__censoring"]), primary_passed=True)
+    assert both["censored_pit", "censoring"] == study.STOP
+    assert both["path_pit", "censoring"] == study.NEW
+    primary = study.final_outcome(_published(), primary_passed=False)
+    assert set(primary.values()) == {study.STOP}
+
+
+@pytest.mark.parametrize(
+    ("name", "clock", "rejections", "lost", "passed"),
+    [
+        ("S1", "survival", 190, 0, True),
+        ("S1", "survival", 190, 9, False),
+        ("S1", "survival", 100, 9, True),
+        ("S1", "survival", 100, 31, False),
+        ("P1", "censoring", 60, 5, True),
+        ("P1", "censoring", 100, 0, False),
+        ("R1", "survival", 500, 5, True),
+        ("K1", "survival", 92, 0, True),
+        ("K1", "survival", 91, 3, False),
+    ],
+)
+def test_the_accounting_of_lost_fits_judges_every_reading(
+    name: str, clock: str, rejections: int, lost: int, passed: bool
+) -> None:
+    """A lost fit counts on either side, and more than 1% of them fail any reading."""
+    cell = study.CELLS[name]
+    kept = cell.replicates - lost
+    row = pd.Series(
+        {"cell": f"{name}__{clock}", "replicates": kept, "rejection_rate": rejections / kept}
+    )
+    (rule,) = properties.PROPERTY_RULES
+    context: Any = SimpleNamespace(k=lambda _: lost)
+    (clause,) = [clause for clause in rule.clauses if clause.applies(context, row)]
+    assert clause.candidates is not None
+    judged = [clause.read(context, row), *(item[1] for item in clause.candidates(context, row))]
+    within = lost <= pf.allowed(properties.FAILURE_BOUND, cell.replicates)
+    assert (within and all(item.passed for item in judged)) == passed
+
+
 def test_the_gates_read_the_wilson_limits() -> None:
     size, power, control = study.CELLS["S1"], study.CELLS["P1"], study.CELLS["K1"]
     assert study.reading_verdict(size, "survival", 190, 3000)["verdict"] == "pass"
@@ -263,6 +340,8 @@ def _rates(size: float, power: float, k1: float, k2: float) -> dict[tuple[str, s
 def test_the_joint_pass_probability_clears_ninety_percent() -> None:
     roles = [role for _, _, role in study.gated_readings()]
     assert [roles.count(r) for r in (study.SIZE, study.POWER, study.CONTROL)] == [20, 6, 4]
+    # The pilots of T2 and T3 rejected 59 of 60 and 31 of 32, so .85 is low for them. The gates of
+    # the primary row are not in the product: at a true coverage of .94 they pass with chance .978.
     assumed = _rates(0.05, 0.85, 0.15, 0.33)
     assert study.joint_pass_probability(assumed) == pytest.approx(0.998, abs=1e-3)
     piloted = json.loads(study.PILOT_ARTIFACT.read_text(encoding="utf-8"))
@@ -317,6 +396,7 @@ def test_a_key_writes_its_record_and_the_summary_reads_the_gates_table() -> None
     record = properties.fit_records(template)
     assert list(record.columns) == list(study.RECORD_COLUMNS)
     assert record["survival_columns_max"].tolist() == [16.0, 16.0]
+    assert record["survival_interaction_models"].tolist() == [10.0, 10.0]
     for count, verdict in ((0, "pass"), (200, "red")):
         rows = pd.concat(
             [template.assign(replicate=2 * i + template["replicate"]) for i in range(200)]
@@ -340,6 +420,8 @@ def test_the_record_declares_the_run() -> None:
     assert record.n == study.PRIMARY_N == 2000
     assert record.replicates == study.PRIMARY_REPLICATES
     assert record.properties_module == properties.__name__
+    # A red cell is a declared result, so the run must be publishable with one.
+    assert record.publication_policy == "reporting"
     frame, truth = study.draw_from_seed("C", 50, 7)
     assert len(frame) == 50 and len(frame.columns) == 11
     assert truth == {study.PRIMARY_ESTIMAND: pit_study.primary_truth()}
