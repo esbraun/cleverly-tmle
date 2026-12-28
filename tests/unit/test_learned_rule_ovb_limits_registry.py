@@ -424,7 +424,9 @@ def test_a_fresh_fit_with_a_forest_intermediate_is_descriptive() -> None:
     assert not configuration.in_sample_adaptive
     assert row.scope.mismatches(configuration) == ["no column count for the intermediate model"]
     assert bounds.limit_reading is not None
-    assert bounds.limit_reading.causes == LimitCauses(crowding="flexible_intermediate")
+    assert bounds.limit_reading.causes == LimitCauses(
+        estimate=True, crowding="flexible_intermediate"
+    )
     # Mutation control: a row that names the treatment model alone covers the fit.
     fewer = replace(row.scope, counted_models=frozenset({"treatment"}))
     assert fewer.covers(configuration)
