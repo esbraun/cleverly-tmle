@@ -293,7 +293,9 @@ def own_series(native: Any) -> Any:
         return own_frame(nw.from_native(native.to_frame("value"), eager_only=True))["value"].rename(
             native.name
         )
-    return _through_pickle(native)
+    import pyarrow as pa
+
+    return own_frame(nw.from_native(pa.table({"value": native}), eager_only=True))["value"]
 
 
 def _through_pickle(value: Any) -> Any:

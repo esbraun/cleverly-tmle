@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextvars
 import warnings
+from array import array
 from collections import OrderedDict, defaultdict, deque, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -22,7 +23,7 @@ import pandas as pd
 import polars as pl
 import pyarrow as pa
 import pytest
-from sklearn.base import BaseEstimator, RegressorMixin
+from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.ensemble import (
     GradientBoostingRegressor,
     RandomForestClassifier,
@@ -50,10 +51,10 @@ from cleverly.datasets import make_linear_ate, make_longitudinal, make_shift_dos
 from cleverly.estimators import TMLE
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, MethodConfigurationError
-from cleverly.interventions import LearnedRule, Shift, SupportBoundary
+from cleverly.interventions import Incremental, LearnedRule, Shift, SupportBoundary
 from cleverly.learners._settled import already_settled, own_copy, settled
 from cleverly.learners.crossfit import Folds
-from cleverly.longitudinal import LTMLE
+from cleverly.longitudinal import IPSI, LTMLE
 from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
 from cleverly.survival import ContinuousSurvivalTMLE
 from cleverly.survival.cox import CoxHazard
@@ -130,11 +131,14 @@ def test_every_fit_entry_copies_its_estimator(
         raise Copied
 
     monkeypatch.setattr(settled_module, "settled", stop)
-    if name == "refit" and "fits_a_copy" not in vars(owner)[name].__code__.co_qualname:
+    outermost = vars(owner)[name].__code__.co_qualname
+    if name == "refit" and not outermost.startswith("fits_a_copy."):
         # The refits that pass through ``fit``, and the one that refuses.
         called = _called_names(vars(owner)[name])
         assert "fit" in called or "replay_refusal" in called
         return
+    # Outermost, so the cost check, the kept learners and the fit see one object.
+    assert outermost.startswith("fits_a_copy.")
     with pytest.raises(Copied):
         vars(owner)[name](object.__new__(owner), None)
 
@@ -305,7 +309,7 @@ def test_no_later_change_moves_a_refit(case: str, saved: bool) -> None:
     assert _refitted(result) == before == _numbers(result)
 
 
-@pytest.mark.parametrize("case", [name for name in CHANGED if "user's own" not in name])
+@pytest.mark.parametrize("case", list(CHANGED))
 def test_each_change_would_move_a_refit_that_shares(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -341,7 +345,14 @@ def test_fold_labels_edited_after_a_refit_move_no_later_refit() -> None:
 
 def _regimens(kind: str) -> tuple[dict[str, Any], Any]:
     """Two regimens and an in-place edit of the first, by how its nodes are given."""
-    make = {"list": list, "array": np.array, "series": pd.Series, "read-only": np.array}[kind]
+    make: Any = {
+        "list": list,
+        "array": np.array,
+        "series": pd.Series,
+        "read-only": np.array,
+        "extension": pd.array,
+        "buffer": lambda values: array("q", values),
+    }[kind]
     always = make([1, 1])
     regimens = {"always": always, "never": make([0, 0])}
     target = always.view() if kind == "read-only" else always
@@ -357,7 +368,7 @@ def _regimens(kind: str) -> tuple[dict[str, Any], Any]:
     return regimens, edit
 
 
-@pytest.mark.parametrize("kind", ["list", "array", "series", "read-only"])
+@pytest.mark.parametrize("kind", ["list", "array", "series", "read-only", "extension", "buffer"])
 def test_an_edited_regimen_moves_no_estimate_and_no_refit(kind: str) -> None:
     regimens, edit = _regimens(kind)
     design = LongitudinalTreatment(**NODES)
@@ -406,11 +417,24 @@ def test_the_learner_of_a_learned_rule_is_each_results_own() -> None:
 
 
 def test_a_design_edited_after_the_study_is_built_leaves_the_study_alone() -> None:
-    outcomes = ["Y1", "Y"]
-    design = LongitudinalTreatment(**{**NODES, "outcome": outcomes})
-    held = own_copy(design, {})
+    rng = np.random.default_rng(0)
+    first = rng.binomial(1, 0.1, 100)
+    frame = pd.DataFrame(
+        {
+            "W1": rng.normal(size=100),
+            "A1": rng.integers(0, 2, 100),
+            "E1": first,
+            "A2": np.where(first == 1, np.nan, rng.integers(0, 2, 100)),
+            "E2": np.where(first == 1, 1, rng.binomial(1, 0.3, 100)),
+        }
+    )
+    outcomes = ["E1", "E2"]
+    design = LongitudinalTreatment(
+        outcome=outcomes, treatment=["A1", "A2"], baseline=["W1"], time_varying=[[], []]
+    )
+    study = CausalStudy(frame, design=design)
     outcomes.pop()
-    assert list(held.outcome) == ["Y1", "Y"]
+    assert list(study.design.outcome) == ["E1", "E2"]
 
 
 # ------------------------------------------------------------- operations after the fit
@@ -544,11 +568,50 @@ def test_a_random_state_that_the_caller_draws_from_later_moves_no_refit() -> Non
     assert _refitted(result) == _numbers(result)
 
 
-@pytest.mark.parametrize("wrap", [lambda m: m, lambda m: make_pipeline(StandardScaler(), m)])
-def test_a_frozen_model_fitted_again_moves_no_refit(wrap: Any) -> None:
+class ByName(BaseEstimator, RegressorMixin):
+    """The average of a dict of learners."""
+
+    def __init__(self, members: Any) -> None:
+        self.members = members
+
+    def fit(self, X: Any, y: Any) -> ByName:
+        self.fitted_ = [clone(member).fit(X, y) for member in self.members.values()]
+        return self
+
+    def predict(self, X: Any) -> Any:
+        return np.mean([member.predict(X) for member in self.fitted_], axis=0)
+
+
+class Prefitted(BaseEstimator, RegressorMixin):
+    """A user's wrapper that answers ``clone`` with itself, by scikit-learn's own hook."""
+
+    def __init__(self, model: Any) -> None:
+        self.model = model
+
+    def __sklearn_clone__(self) -> Prefitted:
+        return self
+
+    def fit(self, X: Any, y: Any) -> Prefitted:
+        return self
+
+    def predict(self, X: Any) -> Any:
+        return self.model.predict(X)
+
+
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        FrozenEstimator,
+        lambda model: make_pipeline(StandardScaler(), FrozenEstimator(model)),
+        lambda model: ByName({"prior": FrozenEstimator(model), "ridge": Ridge()}),
+        Prefitted,
+    ],
+    ids=["frozen", "in a pipeline", "in a dict", "a user's prefitted learner"],
+)
+def test_a_prefitted_model_fitted_again_moves_no_refit(wrap: Any) -> None:
     design = np.column_stack([FRAME["A"], FRAME[list(W)]])
     model = LinearRegression().fit(design, FRAME["Y"])
-    _, result = _point_fit(outcome_learner=wrap(FrozenEstimator(model)))
+    _, result = _point_fit(outcome_learner=wrap(model))
     model.fit(design[:60], 2 * FRAME["Y"][:60])
     assert _refitted(result) == _numbers(result)
 
@@ -593,6 +656,43 @@ def test_a_list_that_holds_itself_is_copied_once() -> None:
     assert copied is not value
     assert copied[1] is copied
     assert copied[0] is not value[0]
+
+
+@dataclass(frozen=True)
+class SelfReferring(TMLEMethod):
+    """A settings object that can hold itself."""
+
+    me: Any = None
+
+
+def test_a_settings_object_that_holds_itself_is_copied_once() -> None:
+    value = SelfReferring()
+    object.__setattr__(value, "me", value)
+    copied = own_copy(value, {})
+    assert copied is not value
+    assert copied.me is copied
+
+
+class TwoArguments(tuple):
+    """A tuple whose class cannot rebuild it from its items."""
+
+    def __new__(cls, first: Any, second: Any) -> TwoArguments:
+        return super().__new__(cls, (first, second))
+
+
+def test_a_collection_that_cannot_be_rebuilt_is_kept() -> None:
+    value = TwoArguments([1], 2)
+    assert own_copy(value, {}) is value
+
+
+def test_the_items_of_an_object_array_are_copied() -> None:
+    ridge = Ridge()
+    value = np.array([ridge, "a"], dtype=object)
+    copied = own_copy(value, {})
+    assert copied[0] is not ridge
+    assert copied[1] == "a"
+    assert value[0] is ridge
+    assert not copied.flags.writeable
 
 
 def test_a_value_with_nothing_to_change_is_returned_whole() -> None:
@@ -699,8 +799,8 @@ def test_a_thread_reads_the_librarys_copy_or_makes_its_own() -> None:
     assert learner not in (plain, carried)
 
 
-def test_a_fit_inside_a_fit_copies_its_own_settings() -> None:
-    """The copies handed to a fit are not those of another fit that a learner starts."""
+def test_fits_inside_a_fit_share_no_copy() -> None:
+    """The copies handed to a fit are not those of the fits that one of its learners starts."""
     inner = Ridge()
     kept: list[Any] = []
 
@@ -709,6 +809,42 @@ def test_a_fit_inside_a_fit_copies_its_own_settings() -> None:
             kept.append(_point_fit(outcome_learner=inner)[1].estimator.outcome_learner)
             return super().fit(X, y, sample_weight)
 
-    _point_fit(outcome_learner=Nested())
-    assert kept
-    assert all(item is not inner for item in kept)
+    # ``inner`` is a setting of the outer fit too, so ``estimate`` hands its copy to that fit.
+    settings = _point_settings(
+        outcome_learner=Nested(), missingness_learner=inner, cross_fit=True, n_folds=2
+    )
+    CausalStudy(FRAME, design=POINT).identify(ATE()).estimate(**settings)
+    assert len(kept) > 1
+    assert len({id(item) for item in (inner, *kept)}) == len(kept) + 1
+
+
+def test_refits_that_a_progress_callback_keeps_share_no_copy() -> None:
+    _, result = _point_fit()
+    kept: list[Any] = []
+
+    def progress(record: Any) -> None:
+        kept.append(result.estimator.refit(result.data).estimator.outcome_learner)
+
+    refute(
+        result,
+        estimand="ate",
+        tests=("placebo",),
+        n_replicates=3,
+        random_state=1,
+        progress=progress,
+    )
+    assert len(kept) > 1
+    assert len({id(item) for item in kept}) == len(kept)
+
+
+def test_a_fit_that_calls_its_base_class_copies_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    made: list[Any] = []
+    copy_settings = settled_module.settled
+
+    def counted(estimator: Any, memo: Any) -> Any:
+        made.append(estimator)
+        return copy_settings(estimator, memo)
+
+    monkeypatch.setattr(settled_module, "settled", counted)
+    IPSI([Incremental(2.0)], **_panel_settings()).fit(PANEL, **NODES)
+    assert len(made) == 1

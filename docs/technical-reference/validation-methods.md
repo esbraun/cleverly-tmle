@@ -5464,8 +5464,8 @@ leave the band that the refit reads, and the regression moves by more than 0.1.
 
 #### Continuous-time survival refutation
 
-A `ContinuousSurvivalResult` stores a copy of its estimator and hazard learners, with its seed resolved and the outer
-fold label of each row recorded, and its data as a `ContinuousSurvivalData`.
+A `ContinuousSurvivalResult` stores a copy of its estimator and hazard learners, with its seed
+resolved and the outer fold label of each row recorded, and its data as a `ContinuousSurvivalData`.
 `result.estimator.refit(result.data, random_state=result.estimator.random_state)` reproduces the fit
 bit for bit in one process. Every learner reads that seed: the folds, the lasso members, an unseeded
 user treatment learner or sklearn hazard member (through `seed_unset`), the off-grid draws and the

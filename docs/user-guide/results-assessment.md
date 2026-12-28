@@ -79,6 +79,14 @@ which no theory or study shows to be valid for this fit. The same holds for one 
 whose other estimates have intervals. Each is a diagnostic, and neither is a
 confidence statement.
 
+`result.parameter_keys` maps each row name to a `ParameterKey`, which holds the parts of the name as
+fields, such as the treatment level (`key.value`) and the subgroup (`key.stratum`). Select rows in
+code by those fields, as the `treated` line above does, and not by parsing the printed name. On a
+fit with baseline strata, `key.stratum == ("high",)` picks the estimate of the `high` stratum.
+
+`result.estimate` is the sole `ParameterEstimate` only when the result holds one estimate, and
+`result.psi()` is its numeric point value. With several, index the row name or pass a name to `psi`.
+
 ### What a result keeps
 
 A result holds its own copy of the learners, the settings and the question it was fitted with. If
@@ -97,16 +105,9 @@ This affects later refits and summaries of `result`, and no other result of the 
 
 A few objects cannot be copied and stay shared, so do not change them after a fit: a function you
 wrote and the values it reads, an object of a class of your own, such as a policy or a method, a
-`UserDict` or `SimpleNamespace`, and a learner that scikit-learn's `clone` refuses. If you subclass
-an estimator and store something on `self` during the fit, read it from `result.estimator`.
-
-`result.parameter_keys` maps each row name to a `ParameterKey`, which holds the parts of the name as
-fields, such as the treatment level (`key.value`) and the subgroup (`key.stratum`). Select rows in
-code by those fields, as the `treated` line above does, and not by parsing the printed name. On a
-fit with baseline strata, `key.stratum == ("high",)` picks the estimate of the `high` stratum.
-
-`result.estimate` is the sole `ParameterEstimate` only when the result holds one estimate, and
-`result.psi()` is its numeric point value. With several, index the row name or pass a name to `psi`.
+`UserDict` or `SimpleNamespace`, a tuple or set class with a constructor of its own, an object
+stored in a cell of a frame or as the key of a dictionary, and a learner that scikit-learn's
+`clone` refuses. If you subclass an estimator and store something on `self` during the fit, read it from `result.estimator`.
 
 ## Save and load a result
 
