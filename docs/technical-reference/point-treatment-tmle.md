@@ -972,7 +972,8 @@ row otherwise. Let "span" be the range of the outcome.
 
 The fit meets a declared rule when the largest ratio of statistic to threshold is at most one.
 `Fluctuation.rule_ratio` holds that ratio, and `Fluctuation.thresholds` holds the thresholds.
-Both are `None` under `relative`.
+Both are `None` under `relative`. The columns of a working model or a conditional contrast take a
+rule over every combination of them ([columns the user codes](#columns-the-user-codes)).
 
 The standard deviation $\mathrm{sd}_j$ is the sample standard deviation, with `ddof=1`, of the
 per-unit curve $IC_{uj} = (n_u / n)\sum_{i \in u} c_{ij}$. The contribution $c_{ij}$ depends on the
@@ -988,7 +989,8 @@ $Q^*_a(W)$ term, so the threshold of such a column is about the one an arm colum
 `tests/unit/test_stopping_rule.py` computes each threshold by hand with `pandas` group sums for a
 clustered continuous fixture.
 
-The rule decides the outer test of the solver. The inner Newton step keeps `tol=min(tol, 1e-12)`.
+The rule decides the outer test of the solver. The inner Newton step keeps `tol=min(tol, 1e-12)`,
+divided by $L$ when that is above one for [columns the user codes](#columns-the-user-codes).
 On an unbounded iterative fit the rule therefore changes `converged`, `failure`, `n_iter` and the
 warning. It moves the estimate when the shrink binds after the first step, under `step_bound=`,
 and under `algorithm="one_step"`. The witnesses are in `tests/unit/test_stopping_rule.py`.
@@ -1015,16 +1017,17 @@ nuisance remainder, so it is not a linear-remainder term. Write $c = 1/\min(\log
 | --- | --- |
 | one arm-mean column with unit weights | $\lvert r_j\rvert \le c\, \mathrm{se}_j$, so the residual is at most $c$ standard errors |
 | a score-column arm row (D4) | about $c$. The score part and $Q^*_a(W)$ are uncorrelated in the population and not exactly in the sample |
-| a contrast $g$ | $\lvert g\cdot r\rvert \le c \sum_j \lvert g_j\rvert\, \mathrm{se}_j$, so $b \le c \sum_j \lvert g_j\rvert\, \mathrm{se}_j / \mathrm{se}_{\text{contrast}}$ |
+| a coefficient of a working model or a conditional contrast, solved in one block | at most $c$ standard errors of its score part, when the joint inequality itself holds. A fit accepted as solved has a residual at the solver's tolerance instead ([columns the user codes](#columns-the-user-codes)) |
+| a contrast $g$ of other columns | $\lvert g\cdot r\rvert \le c \sum_j \lvert g_j\rvert\, \mathrm{se}_j$, so $b \le c \sum_j \lvert g_j\rvert\, \mathrm{se}_j / \mathrm{se}_{\text{contrast}}$ |
 
-A contrast has no small a priori bound. The threshold of each column uses the full arm curve. The
+Such a contrast has no small a priori bound. The threshold of each column uses the full arm curve. The
 two arm curves share the $Q^*_a(W)$ terms, and the contrast cancels them. So the ratio
 $\sum_j \lvert g_j\rvert\, \mathrm{se}_j / \mathrm{se}_{\text{contrast}}$ can be large.
 
 The witness is the law $W \sim N(0,1)$, $A \sim \text{Bern}(0.5)$, $Y = W + A + 0.1\varepsilon$.
 `TestTheRuleBound` in `tests/unit/test_stopping_rule_report.py` fits it with seed 3 and
 $n = 2{,}000$. The ratio is 9.95, so the `ate` row has a `rule_bound_se` of 1.31 against
-$\sqrt{2}\,c = 0.19$. Marginal structural model columns are contrasts in this sense.
+$\sqrt{2}\,c = 0.19$.
 
 #### The interval under a declared rule
 
@@ -1190,8 +1193,9 @@ stale-ratio witness (`order="benkeser"`, seed 5, step 0.01) the restated ratio r
 the solver's own ratio is 0.966. Six mutation controls fail the audit, among them an exit that
 reads the solver's ratio and a restatement that keeps the old thresholds.
 
-The projection exits of an MSM test the shift in $\beta$. They are not outcome-score tests, and
-the rule does not change them.
+The exit of a log-ratio projection of a contrast tests the shift in the fitted log ratio
+$\varphi(V)^\top\beta$ over the rows of positive weight. It is not an outcome-score test, and the
+rule does not change it.
 
 #### Where the rule applies
 
@@ -1286,14 +1290,87 @@ statistic, include iterate 0, or take the first of ties on the one-step path.
 | difference | what `cleverly` does |
 | --- | --- |
 | D4 | a column that is not one unit-weight arm mean uses the score column as its contribution, not the full curve |
+| D5 | the columns of a working model or a conditional contrast take their steps, step lengths, norms and rules in the design's own scale ([columns the user codes](#columns-the-user-codes)). `tmle3` reads the raw columns |
 | first step | `tmle3_Update$update` takes a step before it first tests the rule. The Newton path of `solve_fluctuation` under a declared rule also steps first. The bounded walk (`step_bound=`) and the one-step walk test first, so a fit whose initial score meets the rule takes no step there |
 | unconstrained update | `tmle3` takes one maximum-likelihood step. `cleverly` solves the Newton equation, not a walk |
-| ranking | `use_best` ranks by the raw score vector. The relative statistic of the default test is not used |
+| ranking | `use_best` ranks by the raw score vector, which is what `cleverly` does outside D5. The relative statistic of the default test is not used |
 | weights | a weighted fit uses the weighted loss in the line search, which `tmle3` does not define |
 
 The R fixture `tmle3_updater.json` compares the updater steps, epsilons and estimates at the
 default `alpha`. All ten updater runs agree with R at the tolerances of the fixture README. See the
 [evidence manifest](evidence.md#targeting-and-fitting-options).
+
+### Columns the user codes
+
+The columns of `msm=` and `effect_modification=` are the terms of a basis, and the user chooses its
+coding: age in years or centred, a feature as 0/1 or 1/0. Recoding the basis by an invertible
+matrix $B$ turns the covariate $H$ into $HB$ and leaves the submodel unchanged. The score vector,
+its 2-norm and one threshold per column would still read $B$. So for these columns `TMLE`, `CTMLE`
+and the nodes of `LTMLE(msm=)` measure each of them in the design's own scale. Let $s$ be the score
+on the $[0, 1]$ outcome scale, $q$ the initial fit after its shrink, and
+
+$$
+A = P_n\, w H H^\top q(1 - q), \qquad G = P_n\, w H H^\top, \qquad L^2 = \max_i h_i^\top G^+ h_i .
+$$
+
+Each block of rows that solves an update, the sample or a fold, builds its own $A$ and $G$ from its
+scored rows and holds them fixed.
+
+| part | what replaces the raw columns |
+| --- | --- |
+| direction of `algorithm="one_step"` and of `step_bound=` | $A^+ s / \sqrt{s^\top A^+ s}$. For the one-step walk this is the walk of Rytgaard and van der Laan (2024), Section 3.3, with $\Sigma = A$ |
+| step length, `step_size=` and `step_bound=` | the length $\sqrt{\Delta\epsilon^\top A\, \Delta\epsilon}$, which is the root mean square change of the logit with each row weighted by $w\,q(1-q)$ |
+| the one-step walk's test that a step does not raise the score, and the ranking of `iterate="best"` | $\sqrt{s^\top A^+ s}$ |
+| the default test of the one-step and the bounded walk | $L\sqrt{s^\top G^+ s} \le$ `tol` |
+| `scaled_var` | $\sqrt{s_u^\top C^{-1} s_u}\,\sqrt{n_u}\,\min(\log n_u, 10) \le 1$, with $s_u = \text{span}\cdot s$ and $C$ the sample covariance of the per-unit score columns |
+| `sample_size` | $n_u \cdot \text{span} \cdot \sqrt{s^\top G^+ s} \le 1$ |
+
+Every quantity on the right is the same number at every $B$, and so are the fits along the walk, up
+to rounding. A walk that ends early, by a loose `tol` or a declared rule, can carry that rounding
+into the estimate. In 2,400 small fits the largest change between codings was $8\times10^{-4}$
+standard errors, in a fit with 120 rows, and reordering the rows at one coding does the same.
+$q(1-q)$ is small for a rare outcome, so there a bound allows a larger change of the logit: at a
+risk of 0.1%, `step_bound=0.05` allows about 1.6.
+
+By the Cauchy-Schwarz inequality, $\lvert a^\top s\rvert / P_n w\lvert Ha\rvert \le L\sqrt{s^\top G^+ s}$
+for every combination $a$ of the columns. So a fit that meets the default test has a relative score
+of at most `tol` in every column of every coding. The left side of `scaled_var` is the largest value
+over $a$ of the one-column ratio of the column $Ha$. A coefficient's residual is one such
+combination, so in one block it is at most $c = 1/\min(\log n_u, 10)$ standard errors of its score
+part when that inequality itself holds. A fit accepted as solved, as below, has a residual at the
+solver's tolerance instead, which can be more standard errors than $c$. Under fold targeting each fold meets the rule on its own $n_k$ units and the residuals can
+add up, to at most $\sqrt{\frac{n-1}{n}\sum_k n_k / \{(n_k - 1)\,b_k^2\}}$ standard errors with
+$b_k = \min(\log n_k, 10)$. The bar of `sample_size` for column $j$ is $\sqrt{G_{jj}} / n_u$, and it
+bounds no residual in standard errors.
+
+Under a declared rule a fit also counts as met when it meets the default test at
+`min(tol, 1e-10)`. That case is needed when one row carries a direction alone, because its
+`scaled_var` ratio is $\log n_u$ however small the score is. The rule does not read a looser `tol`.
+`Fluctuation.rule_ratio` holds the joint ratio, or the statistic of the default test over that
+tolerance when it is smaller. `Fluctuation.thresholds` keeps one threshold per column, raised to
+what that tolerance allows.
+
+| case | what happens |
+| --- | --- |
+| `algorithm="iterative"` with every option at its default | the shipped Newton solver. Its root does not depend on the coding. Its inner exits read the raw columns, so with a column in very small units a solve can end just short of `tol` and warn |
+| `algorithm="iterative"` with a declared rule or `iterate="best"` | the Newton solve runs in the basis that makes $A$ the identity, because its exits read each column |
+| `target_weights=True` | the weighted form moves the covariate's size into the weights, so each column is first divided by its weighted mean size |
+| a continuous-dose `msm=` | $A$ and $G$ read the fitting covariate and weights of its weighted form |
+| a singular $A$, such as a fold that holds no row of a feature | the walk moves on the span of the scored rows |
+| a direction that rests on one row whose weight is far below the mean | rounding can leave the score unsolved, and the fit warns. Whether it does can then depend on the coding, while the predictions of the other rows agree. In a test with 500 rows this began at a weight of $10^{-5}$ of the mean, for a coding that also shifts the lone feature |
+| predictions that meet the `submodel_alpha` bound | the walks can end at another fit than Newton does, the same at every coding |
+| `method="drtmle"` | the walk and its rules read the columns as they are coded. The reduced regressions of a projection are fitted one basis column at a time, so the construction reads the coding under any solver |
+
+The log-ratio scale alternates the fluctuation with the projection, and that exit reads `tol`. Under
+a declared rule each round ends at a whole step, so the alternation can cycle and never settle. The
+fit then warns once and names the number of folds that did not settle.
+
+`tests/unit/test_projection_basis.py` compares the first steps, both ratios and the thresholds with a
+`numpy` reference. It fits each axis, scale and targeting scheme at three codings, and asserts equal
+estimates, errors, intervals and verdicts within $10^{-6}$ of a standard error. Its mutation controls
+replace the metric by the identity or by a scaling of each column, drop $q(1-q)$, accept steps on the
+raw norm, rank the iterates another way, sum the score in the raw columns, and let a declared rule
+read `tol`.
 
 ### Per-arm outcome regression
 
