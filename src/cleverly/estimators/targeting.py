@@ -92,6 +92,7 @@ from ..interventions import IPSISet
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler
 from ._nuisance import CompanionEstimates, NuisanceEstimates, Propensity
+from ._projection_rank import independent_columns
 from ._strata import companion_stratum_codes, stratum_probabilities
 from .composite import complement_form
 from .direct_effect import clever_covariate_inputs
@@ -837,7 +838,8 @@ class ProjectionFluctuation:
     converged: bool = True
     failure: str | None = None
     #: Per-fold detail under ``targeting_scheme="fold"``, where each fold ran its own
-    #: alternation and so had its own covariate.  Empty for a pooled fit.
+    #: alternation and so had its own covariate.  Empty for a pooled fit.  ``beta`` is ``NaN``
+    #: for a fold whose rows do not identify the coefficients.
     folds: tuple[ProjectionFluctuation, ...] = ()
 
     @property
@@ -971,9 +973,12 @@ def solve_with_projection(
     ``rows`` restricts the whole alternation to a subset -- one validation fold, for
     ``targeting_scheme="fold"``.  Each fold then gets its *own* :math:`\beta`, which is
     what makes fold-wise targeting mean here what it means everywhere else: no row
-    contributes to any coefficient that fluctuates it.  The covariate is built on the full
-    sample at that fold's :math:`\beta` and then restricted, rather than rebuilt from
-    sliced nuisances, because the covariate is row-wise and the two agree.
+    contributes to any coefficient that fluctuates it.  A fold whose rows do not identify
+    :math:`\beta` projects on the first columns that span the others
+    (:func:`~cleverly.estimators._projection_rank.independent_columns`): its fitted log ratio, and
+    so its covariate, is the same for every such choice, and its recorded coefficients are ``NaN``.
+    The covariate is built on the full sample at that fold's :math:`\beta` and then restricted,
+    rather than rebuilt from sliced nuisances, because the covariate is row-wise and the two agree.
 
     ``stop`` is the context of a declared stopping rule over **all** the rows, and a fold's
     solves receive ``stop.restrict(rows)``.  The loop's own exit tests the shift of the fitted
@@ -997,6 +1002,9 @@ def solve_with_projection(
     fold_stop = stop if stop is None or index is None else stop.restrict(index)
     scaler = nuisance.scaler
     contrast = contrast if index is None else contrast.subset(index)
+    kept = tuple(range(contrast.n_terms))
+    if index is not None:
+        kept = independent_columns(contrast.design.T @ (contrast.design * w[:, None]))
     if group == STRATIFIED_RATIO_GROUP:
         # One projection per stratum on that stratum's rows, stacked stratum-major, which is
         # the layout the stratified covariate reads them in (``_stratified_ratio_submodel``).
@@ -1020,9 +1028,21 @@ def solve_with_projection(
 
     else:
         designs = [contrast.design[w > 0.0]]
+        # The columns a singular fold identifies, which is every column of any other fold.
+        spanning = contrast
+        if len(kept) < contrast.n_terms:
+            spanning = replace(
+                contrast,
+                terms=tuple(contrast.terms[j] for j in kept),
+                design=contrast.design[:, list(kept)],
+            )
 
         def project(fit: InitialFit) -> FloatArray:
-            return contrast.project(_raw_arms(fit, contrast.arms, scaler), w).beta
+            solved = np.zeros(contrast.n_terms)
+            if kept:
+                raw = _raw_arms(fit, contrast.arms, scaler)
+                solved[list(kept)] = spanning.project(raw, w).beta
+            return solved
 
     def submodel_at(coefficients: FloatArray) -> Submodel:
         return _projection_submodel(
@@ -1065,7 +1085,11 @@ def solve_with_projection(
     last = trace[-1][2] if trace else 0.0
     failure = None if last <= _UNSOLVED else "max_iter_reached"
     projection = ProjectionFluctuation(
-        beta=beta, trace=tuple(trace), converged=bool(last <= spec.tol), failure=failure
+        # The fitted log ratio of a singular fold is unique, and its coefficients are not.
+        beta=beta if len(kept) == contrast.n_terms else np.full_like(beta, np.nan),
+        trace=tuple(trace),
+        converged=bool(last <= spec.tol),
+        failure=failure,
     )
     return submodel, replace(fluctuation, projection=projection)
 

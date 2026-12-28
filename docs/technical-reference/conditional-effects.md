@@ -187,7 +187,9 @@ pair of a three-arm treatment, repeats and the full-refit bootstrap.
 The stacked cross-fitted fit, a declared treatment law, `randomized=True` and fold-wise targeting
 (`targeting_scheme="fold"`) each reproduce the projection exactly on the same law, also at a wrong
 outcome regression. The fold-wise check groups six whole copies of the law into three folds,
-because a fold's own fluctuation reads its cell imbalance on a random split. The registered
+because a fold's own fluctuation reads its cell imbalance on a random split. A fold that holds no
+row of a rare modifier level leaves the estimate in place and has
+[no coefficients of its own](msm-projections.md#a-validation-fold-without-the-feature). The registered
 [`projection-evidence`](method-evidence/projection-evidence.md) study measures the stacked
 cross-fitted fit with a per-arm outcome regression at both levels on both scales, with a control
 for each vanishing term, so that fit reads `supported` on rows `T49.intermediate` and

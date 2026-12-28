@@ -1718,14 +1718,15 @@ class AdaptiveIPTW(TMLE):
         nuisance_bound: float | None = None,
         alpha_sig: float | None = None,
         classification: Classification | None = None,
+        repeat: int | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation], None]:
         """Target every key from the cached nuisances and build the estimates.
 
         The reduced regressions are fitted here, so unlike a TMLE retarget this runs
-        learners.  The signature is the inherited one; ``g_bounds_conditional`` and
-        ``intermediate_value`` are not read.
+        learners.  The signature is the inherited one; ``g_bounds_conditional``,
+        ``intermediate_value`` and ``repeat`` are not read.
         """
-        del g_bounds_conditional, intermediate_value
+        del g_bounds_conditional, intermediate_value, repeat
         self._refuse_undeclared_functions()
         requested = tuple(estimands)
         off_axis = [

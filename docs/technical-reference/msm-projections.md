@@ -356,7 +356,7 @@ pattern.
 | `link="log"`, `link="logit"` | the quasi-Poisson or quasi-binomial projection, with the same clever covariate and one fluctuation. `res.coefficients(scale="ratio")` exponentiates them |
 | `MSM.linear` | a model linear in the arm. **Refused on non-numeric labels**, because it would read the sort order as a dose scale nobody chose. The tuple levels of an all-categorical vector treatment are not numbers either, so `CausalStudy.identify` refuses `MSMProjection(MSM.linear(...))` on such a design with `CapabilityError` (`invalid_declaration`) before any learner (`tests/unit/test_vector_treatment_refusals.py`) |
 | longitudinal `msm=` | the same projection over regimen, horizon, and cause cells, with rank checked on the actual realized design. Above one fold, the fold recursions stay untargeted and one stacked fluctuation per node pools the update |
-| `targeting_scheme="fold"` | each fold solves its own fluctuation along the same covariate, under every link. The pooled score is exactly zero because each fold's is zero. Each fold needs its own [rows that identify the update](#rows-that-identify-a-point-treatment-model). This is a package extension and not the common-update CV-TMLE of Zheng and van der Laan |
+| `targeting_scheme="fold"` | each fold solves its own fluctuation along the same covariate, under every link. The pooled score is exactly zero because each fold's is zero. Each fold needs its own [rows that identify the update](#rows-that-identify-a-point-treatment-model), and a fold without a rare feature [reports no coefficients](#a-validation-fold-without-the-feature). This is a package extension and not the common-update CV-TMLE of Zheng and van der Laan |
 | point-treatment `"fold"` against longitudinal `n_folds` | point-treatment fold targeting is supported. A longitudinal fit never targets inside a fold: above one fold it pools the update over every follower |
 
 ### Baseline strata
@@ -543,6 +543,28 @@ the terms. `tests/unit/test_projection_fold_rank.py` checks each case beside a f
 compares the `TMLE` fits with pooled targeting and with an additive model at three codings of the
 modifier. `DRTMLE` keeps a small dependence on the units, because its own alternation stops on scores
 in those units.
+
+### A validation fold without the feature
+
+Under `targeting_scheme="fold"` a validation fold can hold no row of a rare level. Its projection
+then has no unique solution, although its update is identified: every row it predicts lies in the
+span of its fitted rows. The fit reports the coefficients, their influence curves and their standard
+errors, because each one projects the stitched targeted predictions of the whole sample and reads no
+fold's coefficients. It leaves the projection out of the fold-evaluated report
+(`result.cv_targeting.fold_evaluated`, `fold_estimates` and `variance`), as it leaves out an ATT
+that some fold cannot evaluate. A warning names the fold and the terms.
+
+The same holds for a fold whose rows all have weight 0, which also keeps its initial predictions. A
+fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
+condition number must exceed $10^{-10}$, and for `msm=` on the unscaled matrix too. A log-ratio
+contrast reads the fold's fitted $\varphi^\top\beta$ in its covariate. That fold solves for it on
+columns that span the others, so the covariate is unique, and its recorded coefficients are `NaN`.
+
+With the iterative fluctuation the estimate then does not depend on how the modifier is coded,
+beyond the solver's tolerance; `tests/unit/test_projection_fold_rank.py` compares three codings of
+each scale and link. One-step targeting walks in steps that read the units of the modifier, with or
+without such a fold. No registered study covers a fold-targeted projection, so its estimates read
+`experimental`.
 
 A few rows in the cell satisfy the rule, and the interval can still cover below its level there
 ([limits](inference.md#leverage-of-a-projection-coefficient)).
