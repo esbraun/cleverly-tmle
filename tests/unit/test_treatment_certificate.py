@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
+from typing import Any
 
 import numpy as np
 import pytest
@@ -296,3 +297,41 @@ def test_failed_exact_fallback_invalidates_prior_success(monkeypatch: pytest.Mon
     assert cert.method == "uncertified"
     assert math.isnan(cert.max_correction)
     assert math.isnan(cert.min_margin)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_overlap_proof_is_independent_of_saturated_residuals(reverse: bool) -> None:
+    a = np.array([0.0, 1.0, 0.0, 1.0])
+    h = np.ones((4, 1))
+    if reverse:
+        a = 1 - a
+    cert = TreatmentCertificate(h, h, a, np.ones(4), 4, _TOL)
+    assert not cert.check(a)
+    assert cert.check_overlap(a)
+    assert cert.method == "exact_overlap"
+    assert cert.max_correction == 0 and cert.min_margin > 0
+    assert not cert.check_overlap(np.full(4, 0.7))
+    tiny = h * 1e-14
+    scaled = TreatmentCertificate(tiny, h, a, np.ones(4), 4, _TOL)
+    assert not scaled.check_overlap(np.full(4, 0.7))
+
+
+def test_overlap_requires_solver_success_and_exact_proof(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    a = np.array([0.0, 1.0, 1.0])
+    h = np.array([[-1.0], [1.0], [0.0]])
+    for success in (False, True):
+        proposal = SimpleNamespace(success=success, x=np.ones(3))
+        monkeypatch.setattr(
+            _treatment_certificate, "linprog", lambda *a, result=proposal, **kw: result
+        )
+        cert = TreatmentCertificate(h, h, a, np.ones(3), 3, _TOL)
+        assert not cert.check_overlap(a)
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("solver failed")
+
+    monkeypatch.setattr(_treatment_certificate, "linprog", fail)
+    h = np.ones_like(h)
+    assert not TreatmentCertificate(h, h, a, np.ones(3), 3, _TOL).check_overlap(a)

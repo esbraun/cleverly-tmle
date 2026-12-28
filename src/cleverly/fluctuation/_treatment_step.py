@@ -128,6 +128,7 @@ class TreatmentBlock:
         self._shift = max(0, -math.frexp(self.mass)[1]) if self.mass < 2.0**-512 else 0
         self._weights = np.ldexp(self.w, self._shift) if self._shift else self.w
         self._mass = math.ldexp(self.mass, self._shift)
+        self._allow_overlap = False
         self._tol = tol
         self.threshold = tol * min(n, self.mass)
         if not math.isfinite(self.threshold):
@@ -160,6 +161,8 @@ class TreatmentBlock:
             return "treatment gradient exceeds tolerance"
         cert = self.certificate
         passed = cert.check(s)
+        if not passed and self._allow_overlap and math.isfinite(cert.max_correction):
+            passed = cert.check_overlap(s)
         checks.update(
             method=cert.method, max_correction=cert.max_correction, min_margin=cert.min_margin
         )
@@ -222,11 +225,13 @@ class TreatmentBlock:
             miss = self._miss(s)
             if miss is None:
                 return epsilon
+        # Retain the first previously certified coefficient for bitwise
+        # stability. This search no longer determines availability.
         # At saturation, rounding in the other rows can decide the sign
         # of the projected residual. Search the local floating-point
         # neighbourhood only for a fully certified coefficient. Preserve
         # the original rank map and the Newton likelihood comparison.
-        if np.any((s == 0) | (s == 1)) and self.certificate.max_correction <= self._tol:
+        if np.any((1 - s == 1) | (s == 1)) and self.certificate.max_correction <= self._tol:
             for power in range(8):
                 for sign in (-1, 1):
                     factor = 1 + sign * math.ldexp(1.0, power - 52)
@@ -236,6 +241,12 @@ class TreatmentBlock:
                     slack = _SLACK * max(self._mass, abs(objective), abs(value))
                     if value - objective >= -slack and self._miss(_tilt(self.p, delta)) is None:
                         return nearby
+        # Retry the original final iterate, never a failed neighbour.
+        # The same independent proof applies at the final recheck.
+        self._allow_overlap = True
+        miss = self._miss(s)
+        if miss is None:
+            return epsilon
         raise ValueError(f"treatment Newton update budget exhausted ({miss})")
 
     def finish(self, epsilon: FloatArray, bounds: _Bounds) -> TreatmentResult:

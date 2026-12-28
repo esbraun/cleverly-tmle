@@ -11,6 +11,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 import numpy as np
+from scipy.optimize import linprog
 
 from .._typing import FloatArray
 from ._treatment_design import solve_exact
@@ -21,6 +22,7 @@ class _Result(NamedTuple):
     method: str
     max_correction: float = math.nan
     min_margin: float = math.nan
+    correction_ok: bool = False
 
 
 def _integers(values: FloatArray) -> tuple[list[int], int]:
@@ -75,8 +77,9 @@ def _exact(
             correction[i] += factor * ci
     maximum = max(map(abs, correction))
     margin = min(y * (dx * r - u) for y, r, u in zip(signs, residual, correction, strict=True))
-    passed = maximum * dt <= t * ds * dx and margin > 0
-    return _Result(passed, "exact", maximum / (ds * dx), margin / (ds * dx))
+    small = maximum * dt <= t * ds * dx
+    passed = small and margin > 0
+    return _Result(passed, "exact", maximum / (ds * dx), margin / (ds * dx), small)
 
 
 def _interval_available() -> bool:
@@ -175,6 +178,7 @@ class TreatmentCertificate:
         self._tol = float(tol)
         self._inverse: _Inverse | None = None
         self._result = _Result(False, "unchecked")
+        self._proof: _Result | None = None
 
     @property
     def method(self) -> str:
@@ -223,6 +227,37 @@ class TreatmentCertificate:
         except (ArithmeticError, ValueError):
             return False
         return self._result.passed
+
+    def check_overlap(self, s: FloatArray) -> bool:
+        """Check a separate overlap witness after the ordinary certificate failed."""
+        try:
+            actual = _exact(self._h, self._c, self._a, self._w, self._n, self._tol, s)
+            if not actual.correction_ok:
+                return False
+            if self._proof is None:
+                self._proof = self._overlap()
+            if not self._proof.passed:
+                return False
+            self._result = _Result(
+                True, "exact_overlap", actual.max_correction, self._proof.min_margin
+            )
+            return True
+        except (ArithmeticError, ValueError, RuntimeError, np.linalg.LinAlgError):
+            return False
+
+    def _overlap(self) -> _Result:
+        # Homogeneity lets us fix the minimum magnitude at one. Only rank
+        # equalities and variable bounds are needed, even on large blocks.
+        a, c, w = self._a, self._c, self._w
+        sign = 2 * a - 1
+        equal = (c * (w * sign)[:, None]).T
+        found = linprog(np.ones(len(a)), A_eq=equal, b_eq=np.zeros(len(equal)), bounds=(1, None))
+        if not found.success or found.x is None or not np.all(np.isfinite(found.x) & (found.x > 0)):
+            return _Result(False, "no_witness")
+        # The LP supplies no evidence on its own. Project the signed
+        # proposal exactly and prove every sign. Its scale is arbitrary.
+        witness = a - sign * (found.x / np.max(found.x))
+        return _exact(c, c, a, w, self._n, 1.0, witness)
 
     def _interval(self, s: FloatArray) -> _Result | None:
         """Return None for an inconclusive comparison, including touching bounds."""
