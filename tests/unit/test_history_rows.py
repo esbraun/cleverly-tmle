@@ -204,7 +204,8 @@ def _small() -> LongitudinalData:
 
 
 def test_outside_a_fit_a_block_written_in_place_is_filled() -> None:
-    data = _small()
+    # A loaded panel's arrays are its own and take a write; a built panel's refuse one.
+    data = pickle.loads(pickle.dumps(_small()))
     block = data.time_varying[1]
     assert block.flags.writeable
     assert not np.isnan(data.history_rows(2)).any()

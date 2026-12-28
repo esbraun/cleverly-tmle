@@ -14,6 +14,7 @@ import numpy as np
 from .._refusal import Refusal, RefusalReason
 from .._typing import FloatArray
 from ..exceptions import CapabilityError, DataError, MethodConfigurationError
+from ..utils.frames import freeze_arrays
 
 __all__ = ["ContinuousSurvivalData", "continuous_kwargs", "static_arms"]
 
@@ -60,6 +61,9 @@ class ContinuousSurvivalData:
     names: tuple[str, ...]
     causes: dict[int, str] | None
     backend: str | None = None
+
+    def __post_init__(self) -> None:
+        freeze_arrays(self)
 
     @property
     def n(self) -> int:
@@ -124,7 +128,7 @@ class ContinuousSurvivalData:
             raise DataError(
                 f"event codes {sorted(set(codes) - set(causes))} are not named by causes"
             )
-        A = frame[names[2]].to_numpy()
+        A = np.array(frame[names[2]].to_numpy())
         return cls(
             T,
             D.astype(int),
