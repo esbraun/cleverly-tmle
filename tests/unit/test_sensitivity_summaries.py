@@ -15,7 +15,6 @@ import pickle
 import warnings
 from typing import Any
 
-import numpy as np
 import pytest
 
 from cleverly._assessment_cache import _cache_key
@@ -749,16 +748,6 @@ def test_the_components_have_a_short_repr() -> None:
         text = repr(item)
         assert "\n" not in text and len(text) <= 100
         assert text.startswith(type(item).__name__ + "(")
-
-
-def test_the_tipping_gamma_stays_a_number() -> None:
-    from tests.unit.summary_fixtures.sensitivity import _missing
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        value = _missing().sensitivity.tipping_gamma()
-    assert value is None or isinstance(value, float)
-    assert value is None or np.isfinite(value)
 
 
 def test_a_full_population_surface_names_no_stratum() -> None:

@@ -82,6 +82,14 @@ def _fit(estimator: Any) -> Any:
     return estimator.fit(_frame(), outcome="Y", treatment="A", covariates=["W1", "W2"]).single()
 
 
+def _assert_same_estimates(duck: Any, plain: Any) -> None:
+    """Every estimate of ``duck`` equals the fit on the scikit-learn learners it wraps."""
+    assert duck.estimates
+    assert set(duck.estimates) == set(plain.estimates)
+    for name, estimate in duck.estimates.items():
+        assert estimate.psi == pytest.approx(plain.estimates[name].psi, abs=1e-6), name
+
+
 def test_sklearn_cannot_read_the_duck_learners_and_cleverly_can() -> None:
     """The witness: without the helper, the classifier check raises on these learners."""
     with pytest.raises(AttributeError):
@@ -155,27 +163,41 @@ def test_a_super_learner_of_duck_learners_fits() -> None:
 
 
 def test_a_learned_rule_reads_a_duck_rule_learner() -> None:
-    rule = LearnedRule(loss="blip", learner=DuckRegressor())
-    result = _fit(
+    duck = _fit(
         TMLE(
             outcome_learner=DuckClassifier(),
             treatment_learner=DuckClassifier(),
-            learned_rule=rule,
+            learned_rule=LearnedRule(loss="blip", learner=DuckRegressor()),
             random_state=1,
         )
     )
-    assert result.estimates
+    plain = _fit(
+        TMLE(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            learned_rule=LearnedRule(loss="blip", learner=LinearRegression()),
+            random_state=1,
+        )
+    )
+    _assert_same_estimates(duck, plain)
     with pytest.raises(CapabilityError, match="DuckClassifier is a classifier"):
         LearnedRule(loss="blip", learner=DuckClassifier())
 
 
 def test_adaptive_iptw_fits_with_duck_learners() -> None:
-    result = _fit(
+    duck = _fit(
         AdaptiveIPTW(
             outcome_learner=DuckRegressor(), treatment_learner=DuckClassifier(), random_state=1
         )
     )
-    assert result.estimates
+    plain = _fit(
+        AdaptiveIPTW(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=1,
+        )
+    )
+    _assert_same_estimates(duck, plain)
 
 
 def test_drtmle_reads_a_duck_classifier_as_a_classifier() -> None:

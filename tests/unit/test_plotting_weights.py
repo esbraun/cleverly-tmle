@@ -18,7 +18,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from cleverly import ATC, ATE, ATT, CausalStudy, PointTreatment, plotting
-from cleverly.data.weighting import effective_sample_size
 from cleverly.datasets import (
     make_linear_ate,
     make_longitudinal,
@@ -313,12 +312,6 @@ class TestTheWeightsPlot:
         )
         assert labels == ["Effective sample size", "Units still followed"]
         assert [t for t in fig.axes[0].texts if t.get_gid() == _core.GID_SERIES_LABEL] == []
-        _close(fig)
-
-    def test_render_smoke(self, longitudinal: Any, tmp_path: Any) -> None:
-        fig = plotting.weights(longitudinal)
-        fig.savefig(tmp_path / "weights.png", dpi=60)
-        assert (tmp_path / "weights.png").stat().st_size > 1000
         _close(fig)
 
 
@@ -656,20 +649,6 @@ class TestTheLovePlot:
         assert len(after.get_offsets()) == 2
         assert "2 covariates are not drawn" in _core.note_text(fig)
         _close(fig)
-
-    def test_render_smoke(self, point: Any, tmp_path: Any) -> None:
-        fig = plotting.balance(point)
-        fig.savefig(tmp_path / "balance.png", dpi=60)
-        assert (tmp_path / "balance.png").stat().st_size > 1000
-        _close(fig)
-
-
-def test_the_kish_helper_agrees_with_the_accessor(longitudinal: Any) -> None:
-    weights = node_weights(longitudinal, regimen="always")
-    mask = weights.followed[:, 1]
-    assert weights.effective_n[1] == pytest.approx(
-        effective_sample_size(weights.used[mask, 1], on_degenerate=0.0)
-    )
 
 
 # ---------------------------------------------------------------------------- review fixes

@@ -478,7 +478,12 @@ def _tracked(keep_fits: bool, keep: str | None = None) -> dict[str, list[Any]]:
         alive_at_fit.append(
             sum(ref() is not None for ref in prepared if ref() is not data)
             + sum(ref() is not None for ref in fitted)
-            + sum(ref() is not None for ref in designs if ref() is not data.covariates)
+            # The data hold their design through a read-only view of it.
+            + sum(
+                not np.shares_memory(design, data.covariates)
+                for design in (ref() for ref in designs)
+                if design is not None
+            )
         )
         out = original_fit(self, data, **kwargs)
         fitted.append(weakref.ref(out))
@@ -1089,7 +1094,8 @@ def test_reading_a_fit_rebuilds_it_and_nothing_else_does() -> None:
         assert len(made) == 2
         assert first is not second
         _same(first, second)
-        first.data.covariates[:] = 99.0
+        with pytest.raises(ValueError, match="read-only"):
+            first.data.covariates[:] = 99.0
         _same(result.fits["X2"], second)
         made.clear()
         assert list(result.fits) == ["X1", "X2", "X3"]

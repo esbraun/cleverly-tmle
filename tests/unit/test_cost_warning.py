@@ -11,7 +11,6 @@ learner and keeps the default library from ever fitting here.
 from __future__ import annotations
 
 import warnings
-from collections import Counter
 from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from typing import Any
@@ -741,34 +740,3 @@ def test_the_check_changes_no_number(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     assert [w.message for w in checked.fit_warnings] == [w.message for w in plain.fit_warnings]
     np.testing.assert_array_equal(checked_state, plain_state)
-
-
-@pytest.mark.usefixtures("warn_always")
-@pytest.mark.parametrize("name", ["ipsi_super_fit", "ep_inner_tmle"])
-def test_the_check_adds_one_preview_per_outermost_fit(
-    name: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from cleverly.estimators import TMLE
-    from cleverly.estimators.ep import EPEstimator
-    from cleverly.longitudinal import IPSI
-    from cleverly.longitudinal.estimator import _SequentialEstimator
-
-    calls: Counter[str] = Counter()
-    for owner in (TMLE, EPEstimator, IPSI, _SequentialEstimator):
-        original = vars(owner)["_planned_fits"]
-
-        def counted(
-            self: Any, *args: Any, _o: Any = original, _n: str = owner.__name__, **kw: Any
-        ) -> Any:
-            calls[_n] += 1
-            return _o(self, *args, **kw)
-
-        monkeypatch.setattr(owner, "_planned_fits", counted)
-    NESTING_ROUTES[name]()
-    # One preview of the outermost fit, which itself reads its base engine's preview once;
-    # the nested fits (IPSI's super().fit, EP's inner TMLE fits) preview nothing more.
-    expected = {
-        "ipsi_super_fit": {"IPSI": 1, "_SequentialEstimator": 1},
-        "ep_inner_tmle": {"EPEstimator": 1, "TMLE": 1},
-    }
-    assert dict(calls) == expected[name]

@@ -44,6 +44,7 @@ from cleverly.estimators.iptw import AdaptiveIPTWFit
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, MethodConfigurationError
 from cleverly.interventions import Rule, Static
+from cleverly.learners import SuperLearner
 from tests.unit import _adaptive_iptw_support as s
 from tests.unit import _capability_sweep_support as sweep
 
@@ -512,24 +513,46 @@ class TestKeywordInventoryApplies:
         for name in ("ey1", "ey0"):
             assert 0.0 < result.estimates[name].psi < 1.0
 
-    def test_screen_treatment_runs_the_screen(self, frame: pd.DataFrame) -> None:
-        result = _run(_base(screen_treatment=True), frame)
-        assert np.isfinite(result.estimates["ey1"].psi)
+    def test_the_screen_drops_an_instrument_down_to_min_retain(self, frame: pd.DataFrame) -> None:
+        """``Z`` predicts the treatment and has no sample association with the outcome, so the
+        screen drops it, unless ``min_retain`` keeps every covariate."""
+        names = ["W1", "W2", "W3", "W4"]
+        fixed = np.column_stack([np.ones(len(frame)), frame[["A", *names, "Y"]]])
+        noise = np.random.default_rng(3).normal(size=len(frame))
+        noise -= fixed @ np.linalg.lstsq(fixed, noise, rcond=None)[0]
+        data = frame.assign(Z=frame["A"] + noise)
 
-    def test_nuisance_bound_applies_to_the_observation_factors(self) -> None:
-        data, _ = make_missing_outcome(n=300, seed=4)
-        loose = _run(
-            _base(
-                estimands=["ey1"], nuisance_bound=0.001, missingness_learner=LogisticRegression()
-            ),
-            data,
-            delta="Delta",
+        def ey1(covariates: list[str], **settings: Any) -> float:
+            return _run(_base(**settings), data, covariates=covariates).estimates["ey1"].psi
+
+        without, every = ey1(names), ey1([*names, "Z"])
+        assert abs(without - every) > 1e-3
+        screened = ey1([*names, "Z"], screen_treatment=True, min_retain=1)
+        assert screened == pytest.approx(without, abs=1e-9)
+        kept = ey1([*names, "Z"], screen_treatment=True, min_retain=5)
+        assert kept == pytest.approx(every, abs=1e-9)
+
+    def test_nuisance_bound_applies_to_the_observation_factors(self, frame: pd.DataFrame) -> None:
+        chance = 1.0 / (1.0 + np.exp(-2.0 * frame["W1"]))
+        observed = np.random.default_rng(1).uniform(size=len(frame)) < chance
+        data = frame.assign(Delta=observed.astype(int), Y=frame["Y"].where(observed))
+        loose, tight = (
+            _run(
+                _base(
+                    estimands=["ey1"],
+                    nuisance_bound=bound,
+                    missingness_learner=LogisticRegression(),
+                ),
+                data,
+                delta="Delta",
+            )
+            for bound in (0.001, 0.4)
         )
-        assert np.isfinite(loose.estimates["ey1"].psi)
+        assert abs(loose.estimates["ey1"].psi - tight.estimates["ey1"].psi) > 1e-3
 
     def test_run_id_and_n_jobs_do_not_change_the_estimate(self, frame: pd.DataFrame) -> None:
-        base = _run(_base(), frame)
-        other = _run(_base(run_id="x21", n_jobs=1), frame)
+        base = _run(_base(cross_fit=True, n_folds=3, n_jobs=1), frame)
+        other = _run(_base(cross_fit=True, n_folds=3, run_id="x21", n_jobs=2), frame)
         assert base.estimates["ey1"].psi == other.estimates["ey1"].psi
 
     def test_stratified_folds_meet_the_shipped_fold_policy_refusal(
@@ -538,17 +561,25 @@ class TestKeywordInventoryApplies:
         with pytest.raises(MethodConfigurationError, match="stratify_folds='treatment'"):
             _run(_base(cross_fit=True, n_folds=3, stratify_folds="treatment"), frame)
 
-    def test_learner_folds_applies_to_a_library_learner(self, frame: pd.DataFrame) -> None:
-        result = _run(_base(learner_folds=3), frame)
-        assert np.isfinite(result.estimates["ey1"].psi)
+    def test_learner_folds_sets_the_folds_of_the_default_library(
+        self, frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        folds: list[int] = []
+        original = SuperLearner.fit
+
+        def recorded(self: SuperLearner, *args: Any, **kwargs: Any) -> Any:
+            folds.append(self.n_folds)
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(SuperLearner, "fit", recorded)
+        _run(_base(treatment_learner=None, learner_folds=3), frame)
+        assert folds and set(folds) == {3}
 
     def test_reference_sets_the_contrast_reference(self, frame: pd.DataFrame) -> None:
-        result = _run(_base(reference=1), frame)
-        assert "ate" in result.estimates
-
-    def test_min_retain_applies_with_the_screen(self, frame: pd.DataFrame) -> None:
-        result = _run(_base(screen_treatment=True, min_retain=1), frame)
-        assert np.isfinite(result.estimates["ey1"].psi)
+        zero = _run(_base(reference=0), frame).estimates["ate"].psi
+        one = _run(_base(reference=1), frame).estimates["ate"].psi
+        assert abs(zero) > 0.1
+        assert one == pytest.approx(-zero, abs=1e-12)
 
     def test_treatment_covariates_restricts_the_mechanism_to_its_subset(
         self, frame: pd.DataFrame

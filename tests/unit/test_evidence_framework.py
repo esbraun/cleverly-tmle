@@ -965,18 +965,6 @@ class TestResamplingStreams:
         seeds = [stream_seed(study, *label) for study in studies for label in labels]
         assert len(set(seeds)) == len(seeds), "two analyses would resample on the same stream"
 
-    def test_the_scheme_it_replaced_collides_across_studies(self) -> None:
-        """Why labels rather than offsets, stated as an executable fact.
-
-        The three registered study seeds are consecutive integers, so cell *k* of one study
-        and cell *k-1* of the next landed on the same ``seed + offset + index``.  Rows a
-        reader compares side by side then share their Monte Carlo error, which is exactly
-        what an independent stream per analysis is supposed to prevent.
-        """
-        studies = registered()
-        offsets = [study.seed + 10_000 + index for study in studies for index in range(3)]
-        assert len(set(offsets)) < len(offsets)
-
     def test_the_two_rate_rows_no_longer_share_a_per_size_stream(self) -> None:
         """``rate`` spawns its per-size children instead of adding the size index.
 

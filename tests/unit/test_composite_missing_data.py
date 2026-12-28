@@ -1231,6 +1231,11 @@ def test_the_observational_guarded_fit_is_composite_and_moves() -> None:
     """The control of the pins: the guarded observational fit is the new route."""
     result = _pinned(DRTMLE)
     assert result.extra["missing_data"] == "composite"
+    # The construction follows the recorded route, not the missing-outcome flag, which this
+    # fit sets too: the randomized fit below takes ``"missing_outcome"``.
+    record = result.extra["drtmle"]
+    assert record.missing_data == "composite"
+    assert record.reduction != "missing_outcome"
     pinned = float.fromhex(PINNED["missing_outcome"]["ate"][0])
     assert abs(result.estimates["ate"].psi - pinned) > 1e-6 * abs(pinned)
 
@@ -1274,22 +1279,6 @@ def test_the_randomized_route_at_three_arms() -> None:
     )
     assert result.extra["missing_data"] == "randomized_missing_outcome"
     assert result.extra["drtmle"].reduction == "missing_outcome"
-
-
-def test_no_construction_is_chosen_by_the_outcome_flag() -> None:
-    """Every DR-TMLE construction is chosen by the recorded route, not by
-    ``has_missing_outcome``: an observational ``delta=`` fit would otherwise take the
-    randomized construction.  The flag may still record a bound or gate a refusal."""
-    import inspect
-
-    for method in (DRTMLE._fit_reduced, DRTMLE._reduction):
-        assert "has_missing_outcome" not in inspect.getsource(method), method.__name__
-    lines = [
-        line.strip()
-        for line in inspect.getsource(DRTMLE._nuisances).splitlines()
-        if "has_missing_outcome" in line
-    ]
-    assert lines == ["if data.has_missing_outcome or data.has_missing_treatment"]
 
 
 # ----------------------------------------------------------- the study route

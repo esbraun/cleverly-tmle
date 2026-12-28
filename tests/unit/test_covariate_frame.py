@@ -75,7 +75,6 @@ def test_a_write_to_the_direct_view_raises_and_leaves_the_data(data: CausalData)
     with pytest.raises(ValueError, match="read-only"):
         view.iloc[0, 0] = 1.0
     assert data.covariates.tobytes() == before
-    assert data.covariates.flags.writeable
 
 
 def test_a_write_through_a_source_reaches_neither_the_data_nor_the_next_call(

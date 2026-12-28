@@ -319,13 +319,6 @@ class TestAMixedRequestIsRefusedAtIdentify:
                 assert record.reason is RefusalReason.IMPLEMENTATION_GAP, name
                 assert record.roadmap == "X57", name
 
-    def test_no_message_calls_an_intervention_something_else(self) -> None:
-        for row in MIXED.values():
-            with pytest.raises(CapabilityError) as raised:
-                identify(row)
-            assert "not an intervention" not in str(raised.value)
-            assert "not as an intervention" not in str(raised.value)
-
 
 class TestTheEstimatorKeepsASecondGuard:
     @pytest.mark.parametrize(

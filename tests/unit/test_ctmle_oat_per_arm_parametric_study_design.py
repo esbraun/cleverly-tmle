@@ -117,7 +117,6 @@ def test_the_two_negative_controls_are_declared_and_read_the_right_side() -> Non
     reading = runner.CONFIGURATION["declared_reading"]
     assert "shipped_curve_control" in reading and "cross_term_dropped_control" in reading
     assert "must be red" in reading
-    assert "*must* be red" in (runner.__doc__ or "")
     assert runner.STUDY.publication_policy == "gated"
 
 

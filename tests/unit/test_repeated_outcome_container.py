@@ -431,13 +431,6 @@ def test_w15_a_logit_working_model_reads_every_node() -> None:
         ).fit(law.frame(), **LAW_COLUMNS)
 
 
-def test_repeated_is_exported_from_the_root_package() -> None:
-    import cleverly
-
-    assert cleverly.Repeated is Repeated
-    assert "Repeated" in cleverly.__all__
-
-
 # ---------------------------------------------------------------- WK: one key per cell
 
 

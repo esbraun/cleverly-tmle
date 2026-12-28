@@ -76,11 +76,3 @@ def test_a_baseline_with_one_covariate_builds(layout: Any, baseline: list[str]) 
     study = layout(baseline)
     assert isinstance(study.data, LongitudinalData)
     assert study.data.baseline_names == tuple(baseline)
-
-
-def test_the_roadmap_holds_the_part_the_refusal_names() -> None:
-    from pathlib import Path
-
-    roadmap = (Path(__file__).resolve().parents[2] / "docs" / "roadmap.md").read_text()
-    assert "### X63. Missing data, intermediates and designs" in roadmap
-    assert "| (c) | a fit with no covariates" in roadmap

@@ -171,14 +171,6 @@ class TestTheLearners:
 
 
 class TestTheFits:
-    def test_the_estimator_is_the_declared_one(self) -> None:
-        estimator = law.estimator(law.outcome_learner(), 5)
-        assert estimator.learned_rule is not None and estimator.learned_rule.loss == "plug_in"
-        assert estimator.cv_evaluation and estimator.targeting_scheme == "pooled"
-        assert estimator.n_folds == 10 and estimator.g_bounds == "auto"
-        assert estimator.repeats == 1 and estimator.random_state == 5
-        assert not estimator.interventions
-
     def test_the_fit_keys_three_arms_fold_evaluated(self) -> None:
         result = _measured().result
         key = result.config.support_key

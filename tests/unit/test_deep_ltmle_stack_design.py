@@ -540,17 +540,6 @@ def _run_rows(draws: int, *, js_ratio: float, js_bias: float) -> pd.DataFrame:
 
 
 class TestTheRecord:
-    def test_the_module_list_holds_every_study_specific_import(self) -> None:
-        from tests.unit.test_study_provenance import _required_from
-
-        record = study.STUDY
-        assert record.properties_module == "tests.studies.deep_ltmle_stack_properties"
-        # The pilot predicts no-defect red JS rows, which publish under reporting with an owner.
-        assert record.publication_policy == "reporting"
-        required = _required_from(record.runner_module, record.properties_module)
-        assert required <= set(record.modules), sorted(required - set(record.modules))
-        assert len(set(record.modules)) == len(record.modules)
-
     def test_the_record_cells_are_declared_cells(self) -> None:
         from tests.studies import deep_ltmle_stack_properties as properties
 

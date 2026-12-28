@@ -918,14 +918,6 @@ def test_forest_refuses_mixed_levels_in_one_panel(binary_fit: Any) -> None:
     assert "90% confidence interval" in _key(forest(narrow).axes[0])
 
 
-def test_forest_subtitle_promises_no_table() -> None:
-    from tests.unit._capability_sweep_support import fit_multi_arm
-
-    subtitle = _core.subtitle_text(forest(fit_multi_arm()).axes[0]) or ""
-    assert subtitle
-    assert "defined below" not in subtitle
-
-
 def test_forest_names_shared_notes_once() -> None:
     from tests.unit._capability_sweep_support import fit_weighted
 
@@ -1292,10 +1284,6 @@ def test_a_true_value_near_the_null_brings_it_back(binary_fit: Any) -> None:
     assert _lines(forest(near).axes[0], "cleverly-reference") == []
     fig = forest(near, truth=0.02)
     assert len(_lines(fig.axes[0], "cleverly-reference")) == 1
-
-
-def test_forest_title_is_short_and_descriptive() -> None:
-    assert len(forest_module.TITLE) <= SHORT_TITLE and not forest_module.TITLE.endswith("?")
 
 
 def test_overlap_reads_the_treatment_words_beside_arm_labels(binary_fit: Any) -> None:

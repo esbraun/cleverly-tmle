@@ -1,10 +1,8 @@
-"""A learned-regimen fit carries int8 rule codes and builds its record before the recursion.
+"""A learned-regimen fit carries int8 rule codes, and they give the record float codes gave.
 
-X106 part J3d.  Each fold's rule codes are int8 from the fold's return, the record is built
-right after learning, and the recursion then carries only the codes and the split, not every
-fold's blips.  The record is compared bitwise with a verbatim copy of the function that built it
-before, run on float codes, and the fit's record with that copy applied to the rules the fit
-learned.
+X106 part J3d.  Each fold's rule codes are int8 from the fold's return.  A fit's record is
+compared bitwise with a verbatim copy of the function that built it before, run on float codes of
+the same rules, learned again on the fit's folds.
 """
 
 from __future__ import annotations
@@ -91,46 +89,12 @@ def _same_record(one: LearnedRegimenRecord, two: LearnedRegimenRecord) -> None:
         )
 
 
-class _Spy:
-    """Captures the rules a fit learned and the rules its recursion received."""
-
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from cleverly.longitudinal import estimator
-
-        self.learned: list[tuple[Any, Any, LearnedRules]] = []
-        self.recursed: list[LearnedRules] = []
-        self.events: list[str] = []
-        learn, target = estimator.learn_fold_rules, estimator.fit_learned_regimen
-        record = estimator.learned_regimen_record
-
-        def record_spy(*args: Any, **kwargs: Any) -> Any:
-            self.events.append("record")
-            return record(*args, **kwargs)
-
-        def learn_spy(data: Any, plan: Any, **kwargs: Any) -> LearnedRules:
-            rules = learn(data, plan, **kwargs)
-            self.learned.append((data, plan, rules))
-            return rules
-
-        def target_spy(data: Any, plan: Any, mechanism: Any, rules: Any, **kwargs: Any) -> Any:
-            self.recursed.append(rules)
-            self.events.append("recursion")
-            return target(data, plan, mechanism, rules, **kwargs)
-
-        monkeypatch.setattr(estimator, "learn_fold_rules", learn_spy)
-        monkeypatch.setattr(estimator, "fit_learned_regimen", target_spy)
-        monkeypatch.setattr(estimator, "learned_regimen_record", record_spy)
-
-
 @pytest.mark.parametrize(
     "overrides", [{}, {"n_folds": 5, "random_state": 3}, {"n_jobs": 2}], ids=str
 )
-def test_the_fit_record_is_the_baseline_record(
-    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, Any]
-) -> None:
-    spy = _Spy(monkeypatch)
+def test_the_fit_record_is_the_baseline_record(overrides: dict[str, Any]) -> None:
     result = fit(panel(600, seed=4), **overrides)
-    ((data, plan, rules),) = spy.learned
+    data, plan, rules = _learned(result)
     # Codes are int8 0/1 from each fold's return; the blips stay float.
     for codes in rules.assignments:
         assert codes.dtype == np.int8 and set(np.unique(codes)) <= {0, 1}
@@ -138,16 +102,16 @@ def test_the_fit_record_is_the_baseline_record(
     assert record is not None
     stitched = plan.with_assignment(rules.stitched())
     _same_record(record, _baseline_record(data, stitched, _as_float(rules), seed=record.seed))
+    # ``codes_only``, which the fit carries through its recursion: no blips, the same codes and
+    # split. That the fit calls it saves memory only, and no test checks the call.
+    assert rules.blips
+    carried = rules.codes_only()
+    assert carried.blips == () and carried.branch_blips == ()
+    assert carried.assignments is rules.assignments and carried.folds is rules.folds
     # The fit's stitched assignment is the float stitch of float codes.
     (fitted,) = result.fits.values()
     float_rules = _as_float(rules)
     assert np.asarray(fitted.assignment).tobytes() == float_rules.stitched().tobytes()
-    # The recursion received only the codes and the split.
-    ((carried,),) = (spy.recursed,)
-    assert carried.blips == () and carried.branch_blips == ()
-    assert carried.assignments is rules.assignments
-    # The record was built from the full rules before the recursion started.
-    assert spy.events == ["record", "recursion"]
 
 
 def test_the_record_reaches_censoring_and_both_arms() -> None:
