@@ -26,6 +26,7 @@ from ._unseen_history_support import (
     UNSEEN,
     Constant,
     Moved,
+    Saturated,
     drawn,
     group_law,
     group_plan,
@@ -328,6 +329,50 @@ def test_a_tilted_coefficient_adds_the_signed_terms_by_group(
     found = np.array([e.unseen.shift for e in result.estimates.values()]) / sd(psi)
     np.testing.assert_allclose(found, moves, atol=2e-4 + 0.01 * moves.max())
     assert found[3] == pytest.approx(expected, rel=0.02)
+
+
+def test_a_tilted_coefficient_keeps_the_bounded_weight_in_its_treatment_term() -> None:
+    """After a policy whose weight the bound cuts, a natural course no longer cancels."""
+    rng = np.random.default_rng(8)
+    n = 3000
+    w = np.arange(n) % 2
+    a = (rng.random(n) < 0.92).astype(int)
+    later = np.where(a == 1, rng.random(n) < 0.5, False).astype(int)
+    y = (rng.random(n) < 0.2 + 0.1 * w).astype(int)
+    frame = pd.DataFrame({"W": w, "A1": a, "A2": later, "Y": y})
+    first = drawn(lambda h: share_of(0.5, h), "first")
+    plans = {
+        "t": DynamicRegimen("t", (first, Incremental(1.0))),
+        "n": DynamicRegimen("n", (first, 0)),
+    }
+
+    def fit(learner: Any) -> Any:
+        options = {
+            "outcome_learner": learner,
+            "pseudo_learner": Saturated(),
+            "treatment_learner": DummyClassifier(),
+        }
+        return quiet(
+            lambda: IPSI(
+                plans,
+                msm=interaction_model({"t": 1.0, "n": 0.0}),
+                g_bounds=(0.2, 1.0),
+                **settings(**(ITERATED | options)),
+            ).fit(frame, outcome="Y", treatment=["A1", "A2"], baseline=["W"], time_varying=[[], []])
+        )
+
+    def start(x: np.ndarray) -> np.ndarray:
+        if x.shape[1] == 2:  # the plan that treats nobody late keeps one treatment column
+            return np.zeros(len(x), dtype=bool)
+        return (x[:, 1] == 0) & (x[:, 2] == 1)
+
+    result = fit(Moved(start))
+    moves = model_moves(fit, [start])
+    psi = next(f.psi_scaled for f in result.msm_fits[0].fits if f.regimen.label == "t")
+    found = np.array([e.unseen.shift for e in result.estimates.values()]) / sd(psi)
+    assert moves[1] > 0.1
+    assert np.all(found >= moves - 1e-6)
+    assert found[3] == pytest.approx(moves[3], abs=2e-3)
 
 
 # ------------------------------------------------------------------------------ T8b

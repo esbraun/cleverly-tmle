@@ -421,7 +421,10 @@ def test_the_hazard_model_with_a_later_covariate_reads_its_weights() -> None:
     assert record(result, "q").share == pytest.approx(by_hand_group(result, frame), rel=1e-10)
 
 
-def test_three_levels_and_two_causes() -> None:
+@pytest.mark.parametrize(
+    "options", [ITERATED, {"survival_model": "hazard", "targeting": "one_step"}]
+)
+def test_three_levels_and_two_causes(options: dict[str, Any]) -> None:
     """A unit leaves the risk set at an event of either cause."""
     rng = np.random.default_rng(6)
     n = 2400
@@ -452,7 +455,7 @@ def test_three_levels_and_two_causes() -> None:
         ),
     )
     result = quiet(
-        lambda: LTMLE({"q": plan}, horizons=[2], **settings(**ITERATED)).fit(
+        lambda: LTMLE({"q": plan}, horizons=[2], **settings(**options)).fit(
             frame,
             outcome={"y": ["Y1", "Y2"], "z": ["Z1", "Z2"]},
             treatment=["A1", "A2"],
@@ -468,7 +471,9 @@ def test_three_levels_and_two_causes() -> None:
     fits = list(result.fits.values())
     assert len(fits) == 2
     for fit in fits:
-        assert fit.unseen_history.share == pytest.approx(expected[-1][0], rel=1e-10)
+        # The paths read the hazards of both causes in place of the weights.
+        close = 1e-10 if options is ITERATED else 0.01
+        assert fit.unseen_history.share == pytest.approx(expected[-1][0], rel=close)
         assert fit.unseen_history.largest.describe() == "A2 = 2 at time 2 after (A1 = 1)"
         # By hand: .5 at level 1, .64 free of both causes, .4 sent to level 2.
         assert fit.unseen_history.share == pytest.approx(0.5 * 0.64 * 0.4, abs=0.02)
@@ -593,7 +598,7 @@ def at(first: int, second: int) -> Any:
 def tilt_fit(plan: DynamicRegimen, frame: pd.DataFrame, **options: Any) -> Any:
     columns = {
         name: options.pop(name)
-        for name in ("weights", "treatment_probabilities")
+        for name in ("weights", "treatment_probabilities", "censoring")
         if name in options
     }
     merged = {"pseudo_learner": LinearRegression(), "treatment_learner": DummyClassifier()}
@@ -668,6 +673,30 @@ def test_a_tilt_counts_what_the_estimate_moves(
         assert next(iter(result.estimates.values())).inference != UNSEEN
 
 
+@pytest.mark.parametrize(("odds", "missing"), [((1, 1, 1), [1]), ((1, 0.2, 0.2), [1, 2])])
+def test_a_tilt_counts_the_level_of_a_censored_unit(
+    odds: tuple[float, ...], missing: list[int]
+) -> None:
+    """Everybody who takes level 1 late is lost, so no follower holds it, and some units do.
+
+    The treatment term reads the level that those units took.  On the second plan the terms of
+    the two missing levels have opposite signs, and each level has an error of its own.
+    """
+    frame = table({(0, 0): 600, (0, 1): 150, (1, 0): 250, (1, 1): 500, (1, 2): 500})
+    frame["C1"] = 1.0
+    frame["C2"] = np.where((frame["A1"] == 0) & (frame["A2"] == 1), 0.0, 1.0)
+    frame.loc[frame["C2"] == 0, "Y"] = np.nan
+    result, move = tilt_moves(
+        DynamicRegimen("q", (AS_IS, tilt(*odds))),
+        frame,
+        [(0, level) for level in missing],
+        censoring=["C1", "C2"],
+    )
+    assert record(result, "q").share == pytest.approx(move, abs=2e-4)
+    if odds == (1, 1, 1):
+        assert move == pytest.approx(150 / 2000, abs=1e-6)
+
+
 def test_a_tilt_reads_the_observation_weights() -> None:
     frame = table(TWO_EMPTY)
     rng = np.random.default_rng(3)
@@ -704,25 +733,33 @@ def test_declared_probabilities_count_a_tilt_in_full() -> None:
 
 
 class Rare(DummyClassifier):
-    """Marginal shares at visit 1; at visit 2 level 1 has probability .1 after no treatment."""
+    """Marginal shares at visit 1; at visit 2 level 1 has probability ``p`` after no treatment."""
+
+    def __init__(self, p: float = 0.1) -> None:
+        super().__init__()
+        self.p = p
 
     def predict_proba(self, x: Any) -> np.ndarray:
         x = np.asarray(x, dtype=float)
         if x.shape[1] == 1:
             return super().predict_proba(x)
-        return share_of(np.where(x[:, 1] == 0, 0.1, 0.5), x)
+        return share_of(np.where(x[:, 1] == 0, self.p, 0.5), x)
 
 
 @pytest.mark.parametrize(
-    ("odds", "pseudo", "passes"), [(1.0, Saturated(), "all"), (0.2, LinearRegression(), "none")]
+    ("odds", "pi", "first", "passes", "larger"),
+    [(1.0, 0.1, 30, "all", "raw"), (0.2, 0.1, 30, "none", "raw"), (0.2, 0.9, 60, "none", "bound")],
 )
-def test_a_tilt_under_a_bound_takes_the_larger_end(odds: float, pseudo: Any, passes: str) -> None:
+def test_a_tilt_under_a_bound_takes_the_larger_end(
+    odds: float, pi: float, first: int, passes: str, larger: str
+) -> None:
     """Few units are untreated first, so a bound cuts their weight.
 
     The treatment term keeps the bounded weight.  The prediction's own part has the raw one when
     the earlier regression passes the error on, and the bounded one when it passes nothing on.
     """
-    frame = table({(0, 0): 30, (1, 0): 985, (1, 1): 985})
+    frame = table({(0, 0): first, (1, 0): 1000 - first // 2, (1, 1): 1000 - first // 2})
+    pseudo: Any = Saturated()
     if passes == "none":
 
         class Flat(LinearRegression):
@@ -737,14 +774,19 @@ def test_a_tilt_under_a_bound_takes_the_larger_end(odds: float, pseudo: Any, pas
         DynamicRegimen("q", (HALF, Incremental(odds))),
         frame,
         [(0, 1)],
-        treatment_learner=Rare(),
+        treatment_learner=Rare(pi),
         pseudo_learner=pseudo,
         g_bounds=(0.1, 1.0),
     )
-    pi, raw, bounded = 0.1, 0.5 / 0.015, 0.5 / 0.1
+    untreated = first / 2000
+    raw, bounded = 0.5 / untreated, 0.5 / 0.1
     q = odds * pi / (odds * pi + 1 - pi)
     r = 1 / (odds * pi + 1 - pi)
-    ends = [abs(raw * q - bounded * r * q) * 0.015, abs(bounded * q * (1 - r)) * 0.015]
+    ends = [
+        abs(raw * q - bounded * r * q) * untreated,
+        abs(bounded * q * (1 - r)) * untreated,
+    ]
+    assert (ends[0] > ends[1]) == (larger == "raw")
     share = record(result, "q").share
     assert share == pytest.approx(max(ends), rel=1e-8)
     assert share > 0.0
