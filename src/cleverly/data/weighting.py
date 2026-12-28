@@ -458,11 +458,13 @@ def _prepare_weights(
     if weights is None:
         spec = WeightSpec(kind=kind, estimated=weights_estimated)
     else:
-        # This frame sits between the container's ``_build`` call and the emitter, so both
-        # warnings ask for one level more than a direct call does.
-        warn_if_counts(np.asarray(weights, dtype=float), label, stacklevel=4)
+        # The emitter is one frame below this one, so it asks for one level more.
+        from .._cost_check import _user_stacklevel
+
+        user = _user_stacklevel() + 1
+        warn_if_counts(np.asarray(weights, dtype=float), label, stacklevel=user)
         refuse_if_degenerate(obs_weights, label)
-        warn_if_concentrated(obs_weights, label, stacklevel=4)
+        warn_if_concentrated(obs_weights, label, stacklevel=user)
         spec = WeightSpec(
             kind=kind,
             estimated=weights_estimated,
@@ -490,8 +492,7 @@ def warn_if_counts(weights: FloatArray, name: str, *, stacklevel: int = 3) -> No
     stacklevel : int, optional
         Frames to skip when the warning is located. The default blames the caller's
         caller, which is where a diagnostic helper's user stands.
-        :func:`_prepare_weights` passes ``4`` because it sits one frame deeper, between
-        the container's ``_build`` call and this function.
+        A container's constructor passes the level of the line that called into the package.
     """
     w = np.asarray(weights, dtype=float).reshape(-1)
     if w.size == 0 or np.unique(w).size < 2:

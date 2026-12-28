@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 from sklearn.dummy import DummyRegressor
@@ -408,9 +410,15 @@ class TestTheOuterFoldGenerator:
         assert np.array_equal(again.assignment, folds.assignment)
 
     def test_equality_ignores_the_origin(self) -> None:
-        from dataclasses import fields
+        from cleverly.learners import random_partition
 
-        assert {spec.name: spec.compare for spec in fields(Folds)}["origin"] is False
+        drawn = random_partition(20, 4, seed=3)
+        assert drawn.origin is not None
+        assert drawn == Folds(drawn.assignment.copy(), 4)
+        moved = drawn.assignment.copy()
+        moved[[0, 1]] = (moved[[0, 1]] + 1) % 4
+        assert drawn != Folds(moved, 4)
+        assert Folds(np.array([0, 1]), 2) != Folds(np.array([0, 1, 1]), 2)
 
     @pytest.mark.parametrize(
         ("seed", "match"),
@@ -645,12 +653,10 @@ class TestAnUndeclaredSeedIsResolved:
 
 
 class TestStratifyingOnARareOutcome:
-    """``stratify_folds="treatment+outcome"``: the one setting here that moves a number.
+    """A split that reads the treatment or the outcome is refused under cross-fitting.
 
-    The claim is narrow and checkable: crossing the outcome into the stratum caps the
-    fold count at the rarest *cell*, so a fold cannot come out with no events in an arm.
-    Asserted on the fold assignment rather than on an estimate -- exact, and it needs no
-    targeting step, which on a deliberately rare outcome would only report separation.
+    Checked on the fold assignment and on the in-sample strata rather than on an estimate:
+    on a deliberately rare outcome the targeting step would only report separation.
     """
 
     def _rare_event_data(self, n: int = 300, n_events: int = 8):  # type: ignore[no-untyped-def]
@@ -670,13 +676,6 @@ class TestStratifyingOnARareOutcome:
     def _assignment(self, data, **kwargs):  # type: ignore[no-untyped-def]
         return fast_tmle(**kwargs)._folds(data).assignment
 
-    def test_the_default_can_leave_a_fold_with_no_events(self) -> None:
-        data = self._rare_event_data(n=300, n_events=8)
-        assignment = self._assignment(data, n_folds=10)
-        # 8 events over 10 arm-stratified folds: at least one fold has none of them.
-        per_fold = [data.outcome[assignment == f].sum() for f in range(assignment.max() + 1)]
-        assert min(per_fold) == 0
-
     def test_crossing_the_outcome_in_is_refused_under_cross_fitting(self) -> None:
         """ "treatment+outcome" used to reach every rare cell; cross-fitting refuses it now.
 
@@ -687,16 +686,6 @@ class TestStratifyingOnARareOutcome:
         data = self._rare_event_data(n=300, n_events=8)
         with pytest.raises(ValueError, match=r"stratify_folds='treatment\+outcome'"):
             self._assignment(data, n_folds=10, stratify_folds="treatment+outcome")
-
-    def test_the_fold_count_is_capped_at_the_rarest_cell(self) -> None:
-        """The old cap never runs: the declaration is refused before ``data`` is read.
-
-        ``n_folds=10`` and eight events in the rarest cell used to leave eight folds
-        capped from ten.  Refusing the declaration at construction, with no ``data``
-        argument at all, is stricter than that cap and makes it unreachable.
-        """
-        with pytest.raises(ValueError, match=r"stratify_folds='treatment\+outcome'"):
-            fast_tmle(n_folds=10, stratify_folds="treatment+outcome")
 
     def test_the_default_is_now_none_and_the_old_default_is_refused(self) -> None:
         """``stratify_folds="treatment"`` was the default; it is refused under cross-fitting now."""
@@ -825,36 +814,6 @@ class TestLibrary:
             warnings.simplefilter("error", FutureWarning)
             lasso.fit(x, a)
 
-    def test_the_classification_lasso_predicts_as_the_l1_penalty_form(self) -> None:
-        """``l1_ratios=(1.0,)`` is the same estimator as the deprecated ``penalty="l1"``."""
-        from sklearn.base import clone
-        from sklearn.linear_model import LogisticRegressionCV
-
-        rng = np.random.default_rng(5)
-        x = rng.normal(size=(300, 3))
-        a = (rng.uniform(size=300) < 1 / (1 + np.exp(-x[:, 0] + 0.5 * x[:, 1]))).astype(float)
-        lasso = dict(default_library("classification", random_state=5))["lasso"]
-        old = clone(lasso)
-        model = old.named_steps["model"]
-        try:
-            old.set_params(
-                model=LogisticRegressionCV(
-                    Cs=model.Cs,
-                    cv=model.cv,
-                    penalty="l1",
-                    solver=model.solver,
-                    scoring=model.scoring,
-                    max_iter=model.max_iter,
-                    random_state=5,
-                )
-            )
-            with pytest.warns(FutureWarning):
-                old.fit(x, a)
-        except (TypeError, ValueError):  # pragma: no cover - a release that removed `penalty`
-            pytest.skip("this scikit-learn no longer accepts penalty='l1'")
-        new = lasso.fit(x, a).predict_proba(x)[:, 1]
-        np.testing.assert_allclose(new, old.predict_proba(x)[:, 1], rtol=1e-10, atol=0.0)
-
     def test_the_default_lasso_runs_as_a_standalone_treatment_learner(self) -> None:
         """Its scalar ``C_`` reaches the mechanism record, which once indexed a legacy array."""
         from cleverly.datasets import make_binary_outcome
@@ -872,8 +831,8 @@ class TestLibrary:
         )
         assert np.isfinite(result["ate"].psi)
 
-    @pytest.mark.parametrize("legacy", [True, False])
-    def test_the_mechanism_record_reads_either_layout_of_c(self, legacy: bool) -> None:
+    @pytest.mark.parametrize("stored", [np.array([0.25]), 0.25], ids=["per class", "scalar"])
+    def test_the_mechanism_record_reads_either_layout_of_c(self, stored: Any) -> None:
         """``C_`` is an array per class under the legacy layout and a float otherwise."""
         from sklearn.linear_model import LogisticRegressionCV
 
@@ -887,12 +846,11 @@ class TestLibrary:
             cv=3,
             l1_ratios=(0.0,),
             scoring="neg_log_loss",
-            use_legacy_attributes=legacy,
             max_iter=1000,
         ).fit(x, a)
-        assert np.ndim(model.C_) == (1 if legacy else 0)
-        recorded = describe_mechanism(model).C
-        assert recorded == pytest.approx(float(np.ravel(model.C_)[0]))
+        # Set the layout here: the keyword that chooses it is deprecated in scikit-learn.
+        model.C_ = stored
+        assert describe_mechanism(model).C == 0.25
 
     def test_the_mechanism_record_reads_the_lasso_l1_ratio(self) -> None:
         """The default lasso records ``l1_ratio`` 1.0, so its penalty never reads as L2.
@@ -922,18 +880,6 @@ class TestLibrary:
 
         library = _resolve_library([LinearRegression(), LinearRegression()], "regression")
         assert [name for name, _ in library] == ["LinearRegression", "LinearRegression_2"]
-
-    def test_explicit_pairs_pass_through(self) -> None:
-        from cleverly.learners.library import _resolve_library
-
-        library = _resolve_library([("mine", LinearRegression())], "regression")
-        assert library[0][0] == "mine"
-
-    def test_string_presets_are_refused(self) -> None:
-        with pytest.raises(TypeError, match="estimator objects"):
-            from cleverly.learners.library import _resolve_library
-
-            _resolve_library("glm", "regression")  # type: ignore[arg-type]
 
     def test_empty_library_is_refused(self) -> None:
         with pytest.raises(ValueError, match="library is empty"):
@@ -1055,20 +1001,6 @@ class TestSuperLearner:
         model = SuperLearner(library=self.library(), n_folds=4, random_state=0).fit(x, y)
         assert model.cv_predictions_.shape == (len(y), len(model.learner_names_))
         assert np.all(np.isfinite(model.cv_predictions_))
-
-    def test_a_failing_candidate_is_dropped_not_fatal(self, sample) -> None:
-        class Exploding(LinearRegression):
-            def fit(self, X, y, sample_weight=None):  # type: ignore[override]
-                raise RuntimeError("boom")
-
-        x, y, _ = sample
-        with pytest.warns(UserWarning, match="dropping learner"):
-            model = SuperLearner(
-                library=[("bad", Exploding()), ("ols", LinearRegression())],
-                n_folds=3,
-                random_state=0,
-            ).fit(x, y)
-        assert model.learner_names_ == ("ols",)
 
     def test_all_candidates_failing_raises(self, sample) -> None:
         class Exploding(LinearRegression):

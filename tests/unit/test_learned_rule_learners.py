@@ -297,8 +297,7 @@ class TestTheRecord:
         assert "loss='blip'" in line
         assert "linear regression after polynomial terms" in line
 
-    def test_each_loss_has_its_rule_class(self) -> None:
-        assert set(RULE_CLASS) == {"plug_in", "blip", "weighted_classification", "ep"}
+    def test_a_plug_in_record_names_no_rule_learner(self) -> None:
         assert "sample weights |D|" in RULE_CLASS["weighted_classification"]
         plug_in = support.fit().extra["learned_rule"]
         assert (plug_in.loss, plug_in.learner) == ("plug_in", None)
@@ -371,7 +370,9 @@ class TestTheRecord:
         self, setting: dict[str, Any]
     ) -> None:
         """No cell measures a rule learner with either setting, so no row covers the fit."""
-        label = support.fit(learned_rule=blip_rule(), **setting).estimates[support.NAME].support
+        estimate = support.fit(learned_rule=blip_rule(), **setting).estimates[support.NAME]
+        assert np.isfinite(estimate.std_error)
+        label = estimate.support
         assert label.label == "experimental"
         assert label.row is None
         assert "Nearest row: T" in label.reason
@@ -1021,10 +1022,6 @@ class TestTheCompositions:
         for call in SpyRegressor.calls[-5:]:
             assert call["groups"] is not None
         assert fitted.estimates[support.NAME].support.label == "experimental"
-
-    def test_fold_targeting_runs(self) -> None:
-        result = support.fit(learned_rule=blip_rule(), targeting_scheme="fold")
-        assert np.isfinite(result.estimates[support.NAME].std_error)
 
     def test_the_mean_over_splits_is_the_mean_of_single_split_fits(self) -> None:
         repeated = support.fit(learned_rule=blip_rule(), repeats=2)

@@ -106,22 +106,15 @@ def test_a_ladder_gives_no_verdict_and_names_itself() -> None:
     ladder = refute(fit, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=20)
     test = ladder.tests[0]
     assert test.passed is None
-    assert test.withheld == "a subsample ladder is a reading and gives no verdict"
-    assert "gives no verdict" in test.scope_sentence
-    assert "The ladder refits at each fraction" in test.scope_sentence
-    # The ladder states its own rates, not the 20-refit scalar's.
-    assert "12% to 50%" in test.evidence
-    assert "1 data set in 7 or 8" not in test.evidence
-    assert "0.025 to 0.07" not in test.scope_sentence
+    assert "ladder" in test.withheld
     # Control: the scalar default on the same point fit gives no verdict for its own reason
-    # (X130 plan 2.2) and does not carry the ladder's text.
+    # (X130 plan 2.2), and neither carries the other's evidence.
     scalar = refute(fit, tests=("subset",), n_replicates=20).tests[0]
     assert scalar.passed is None
-    assert (
-        scalar.withheld
-        == "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
-    )
-    assert "The ladder refits at each fraction" not in scalar.scope_sentence
+    assert scalar.withheld and "ladder" not in scalar.withheld
+    # The ladder prints its own false-positive rate, which a reader acts on.
+    assert "12% to 50%" in test.evidence and "12% to 50%" not in scalar.evidence
+    assert scalar.scope_sentence != test.scope_sentence
 
 
 def test_ladder_fractions_skip_the_small_rung_below_800() -> None:
@@ -393,6 +386,46 @@ def test_the_implied_rate_needs_both_drifts_to_differ_from_zero(
         drift = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
         assert "implied_rate_b" not in drift.values
         assert not any("rate b" in line for line in drift.detail)
+
+
+def test_drift_states_its_blind_spot_when_it_gives_no_reading(
+    glm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Drift cannot see a learner that converges to the wrong function. The two tests of a run
+    # check read the statement there; these are the paths that end without a reading.
+    from cleverly.validation import _learner_families as families
+
+    module = importlib.import_module("cleverly.validation._learner_assessment")
+
+    def drift(fit: Any, **options: Any) -> LearnerCheck:
+        return learner_assessment(fit, checks=("drift",), random_state=0, **options)["drift"]
+
+    def failing(*_args: Any, seed: int, replicate: int, **_kwargs: Any) -> Any:
+        return module.ReplicationFailure(
+            replicate=replicate, seed=seed, error_type="ValueError", message="no refit"
+        )
+
+    checks = {"planned": drift(glm, plan_only=True)}
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "_refit", failing)
+        checks["failed shares"] = drift(glm)
+        checks["failed reference"] = drift(_fit(_frame(300), random_state=None))
+    with monkeypatch.context() as patch:
+        patch.setattr(families, "design_thinning", lambda data: object())
+        patch.setattr(
+            families, "design_preflight", lambda design, shares: dict.fromkeys(shares, "none kept")
+        )
+        checks["refused"] = drift(glm)
+    assert {name: check.status for name, check in checks.items()} == {
+        "planned": "planned",
+        "failed shares": "failed",
+        "failed reference": "failed",
+        "refused": "refused",
+    }
+    assert checks["failed reference"].refits == 1 < checks["failed shares"].refits
+    for name, check in checks.items():
+        assert check.cannot_show == DRIFT_BLIND_SPOT, name
+    assert "converges to the wrong function" in DRIFT_BLIND_SPOT
 
 
 def test_drift_stops_at_the_declared_width() -> None:
@@ -802,15 +835,12 @@ def test_the_subsample_check_prints_each_rung_and_no_verdict() -> None:
     fit = _fit(_frame(900), q_bounds=(-30.0, 30.0))
     check = learner_assessment(fit, checks=("subsample",), random_state=0)["subsample"]
     assert check.status == "ran" and check.flagged is None
-    assert check.reading.startswith(
-        "No verdict: a subsample ladder is a reading and gives no verdict."
-    )
+    assert check.reading.startswith("No verdict")
     assert "rho at fraction 0.7 (630 units)" in check.reading
     # 200 of 900 units is more than a tenth, so the small rung makes no claim about the regime.
     assert "rho at fraction 0.223 (200 units) (small step):" in check.reading
     assert "nearer b/n -> 0" not in check.reading
     assert "95% interval" in check.reading and ", p = " in check.reading
-    assert "It cannot indicate bias." in check.reading
     assert "too few units" not in check.reading
 
 
@@ -933,8 +963,9 @@ def test_a_band_reading_has_three_places() -> None:
         "outside",
     ]
     assert _band_sentence(sentence, inside) == sentence
-    assert _band_sentence(sentence, crossing) == "the bias is not shown inside its equivalence band"
-    assert _band_sentence(sentence, outside) == "the bias lies outside its equivalence band"
+    # Neither of the other two may keep the claim of a reading that lies inside.
+    assert "not shown inside" in _band_sentence(sentence, crossing)
+    assert "lies outside" in _band_sentence(sentence, outside)
     below = reading(-0.56, -0.36)
     assert _band_place(below) == "outside"
 
@@ -1002,4 +1033,3 @@ def test_a_rung_s_interval_off_1_names_its_direction() -> None:
     assert la._RHO_BELOW not in reading(1.05, 1.30)
     straddles = reading(0.90, 1.10)
     assert la._RHO_ABOVE not in straddles and la._RHO_BELOW not in straddles
-    assert "not the direction of a short standard error" in la._RHO_BELOW

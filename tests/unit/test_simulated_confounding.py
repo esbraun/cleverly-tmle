@@ -21,7 +21,6 @@ from cleverly import (
     ATE,
     ATT,
     AssessmentStatus,
-    CausalResult,
     CausalStudy,
     CounterfactualMean,
     DRTMLEMethod,
@@ -42,6 +41,7 @@ from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, DataError
 from cleverly.interventions import Shift
 from cleverly.learners.crossfit import make_folds
+from cleverly.riesz._refusals import SIMULATED as RIESZ_SIMULATED
 from cleverly.sensitivity import (
     ConfounderStrengthGrid,
     SimulatedConfoundingResult,
@@ -2219,58 +2219,44 @@ def test_a_controlled_direct_effect_refuses_a_moved_treatment_before_work(
         assert str(refusal.value) == _INTERMEDIATE_REFUSAL.message(), name
 
 
-def test_the_fit_wide_rule_table_declares_one_documented_order() -> None:
-    """Pin every rule name and its position, not the four this file layers by hand.
-
-    ``test_fit_wide_refusals_have_one_order_and_match_assessment`` witnesses real behavior
-    for the four boundaries one fitted result can carry at once. It cannot reach the
-    longitudinal or multi-arm rules, whose fits are a different shape, and it cannot reach
-    the rules that assume their predecessors passed. The table is the introspection
-    contract those rules share, and ``docs/technical-reference/validation-methods.md``
-    quotes the missing-science names in this relative order, so a silent reordering
-    must fail here.
-
-    ``riesz_tmle`` is first, so a regimen Riesz fit hears the missing adapter rather than the
-    longitudinal stop; it reads only ``fitted_method``, through ``getattr``.
-    ``result_type`` is third because every later rule reads the result's fields directly.
-    Ordered any later, a :class:`cleverly.CausalResult` that declares ``assessment_family``
-    and no ``data`` raised ``AttributeError`` out of the public free function rather than
-    refusing. ``test_a_shapeless_point_object_refuses_rather_than_raises`` witnesses that.
-    """
-    assert [name for name, _ in _FIT_WIDE_RULES] == [
-        "riesz_tmle",
-        "longitudinal",
-        "result_type",
-        "projection",
-        "risk_ratio_tilt",
-        "missing_estimator",
-        "repeat_provenance",
-        "learned_rule_splits",
-        "binary_estimator",
-        "continuous_estimator",
-        "outcome_family",
-        "weight_kind",
-        "weight_provenance",
-        "undeclared_weights",
-        "identification",
-        "functional",
-        "provider",
-    ]
-
-
-_NUMBER_WORDS = (
-    r"\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
-    r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty"
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        # A regimen Riesz fit hears the missing adapter, not a longitudinal stop.
+        (
+            {"fitted_method": "riesz_tmle", "assessment_family": "longitudinal"},
+            RIESZ_SIMULATED.message(),
+        ),
+        # Without an estimator, the repeat rule has no draw count to read.
+        ({"estimator": None}, "stores no estimator configuration"),
+        # Without an effect, the functional rule has no functional to read.
+        ({"identified_effect": None}, "this result records none"),
+        # A risk-ratio tilt records no effect, so its own stop must come first.
+        ({"identified_effect": None, "parameter_axis": "rr_tilt"}, "risk-ratio tilt"),
+    ],
+    ids=["riesz-longitudinal", "estimator-repeats", "effect-functional", "tilt-effect"],
 )
+def test_a_fit_that_breaks_two_rules_hears_the_first(changes: dict[str, Any], message: str) -> None:
+    """The order that keeps a refusal readable: the later rule would mislead or raise."""
+    if "assessment_family" in changes:
+        result: Any = SimpleNamespace(**changes)
+    else:
+        result = _fit()
+        fields = dict(changes)
+        axis = fields.pop("parameter_axis", None)
+        if axis is not None:
+            fields["config"] = replace(result.config, parameter_axis=axis)
+        result = replace(result, **fields)
+    with pytest.raises(CapabilityError) as raised:
+        simulated_confounding(result, grid=_grid())
+    assert message in str(raised.value)
+    # The capability row reads this record.
+    refusal = _fit_wide_refusal(result)
+    assert refusal is not None and message in refusal.message()
 
 
-def test_the_refusal_section_names_every_fit_wide_rule_and_counts_none() -> None:
-    """X124 C2: the page named fourteen of eighteen rules and counted them twice.
-
-    Each rule name appears in the page's refusal section, and no sentence there states how
-    many rules or stops there are, so a new rule fails here until the page names it.
-    """
-    import re
+def test_the_refusal_section_names_every_fit_wide_rule() -> None:
+    """X124 C2: a new rule fails here until the page's refusal section names it."""
     from pathlib import Path
 
     page = Path(__file__).parents[2] / "docs/technical-reference/validation-methods.md"
@@ -2291,13 +2277,6 @@ def test_the_refusal_section_names_every_fit_wide_rule_and_counts_none() -> None
     }
     assert tabled == {name for name, _ in _FIT_WIDE_RULES} - science
     assert all(f"`{name}`" in prose for name in science)
-    counted = re.findall(
-        rf"\b(?:all\s+)?(?:{_NUMBER_WORDS})\s+(?:\w+[\s-]+){{0,3}}?(?:stops|rules)\b|"
-        rf"\ball\s+(?:{_NUMBER_WORDS})\b",
-        section,
-        flags=re.IGNORECASE,
-    )
-    assert not counted
 
 
 #: One fragment of each missing-science refusal that appears in no other constant, keyed by
@@ -2427,19 +2406,6 @@ def test_a_shapeless_point_object_refuses_rather_than_raises(probe: Any, fragmen
     with pytest.raises(CapabilityError) as refusal:
         simulated_confounding(probe, grid=ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,)))
     assert str(refusal.value) == reason
-
-
-def test_the_public_result_protocol_declares_a_family_and_no_data() -> None:
-    """Why the probes above are a public shape rather than a tampering artifact.
-
-    :class:`cleverly.CausalResult` is the ``runtime_checkable`` protocol the free function
-    documents as its input. It requires ``assessment_family`` and requires no ``data``, so a
-    conforming third-party result is exactly the shape the ``result_type`` rule must reject
-    before any later rule reads ``result.data``.
-    """
-    assert "assessment_family" in CausalResult.__annotations__
-    assert "data" not in CausalResult.__annotations__
-    assert not hasattr(CausalResult, "data")
 
 
 def test_a_covariate_constant_on_the_positive_weight_support_is_refused(

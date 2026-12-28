@@ -1759,42 +1759,30 @@ class TestTheEmptyLevelCell:
         )
         assert set(fitted) == set(LEVELS)
 
-    def test_a_bootstrap_replicate_that_empties_a_cell_is_dropped(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """W-r6-8: each replicate meets R6 before its nuisances, and a refused one is counted."""
+    def test_a_bootstrap_replicate_that_empties_a_cell_is_dropped(self, spy: list[int]) -> None:
+        """W-r6-8: each replicate meets R6 before its learners, and a refused one is counted."""
         frame = cde_frame(800, 0).copy()
         treated = frame.index[(frame["A"] == 1) & (frame["Z"] == 1)]
         frame.loc[treated[2:], "Z"] = 0.0
-        events: list[str] = []
-        check, nuisances = TMLE._refuse_absent_cells, TMLE._nuisances
-
-        def checked(self: TMLE, *args: Any, **kwargs: Any) -> None:
-            events.append("check")
-            try:
-                check(self, *args, **kwargs)
-            except DataError:
-                events.append("refused")
-                raise
-
-        def fitted(self: TMLE, *args: Any, **kwargs: Any) -> Any:
-            events.append("nuisances")
-            return nuisances(self, *args, **kwargs)
-
-        monkeypatch.setattr(TMLE, "_refuse_absent_cells", checked)
-        monkeypatch.setattr(TMLE, "_nuisances", fitted)
-        result = fit_cde(
-            frame,
+        settings: dict[str, Any] = {
             **STACKED,
-            cross_fit=False,
-            learned_rule=None,
-            estimands=("ey", "ate"),
-            n_bootstrap=50,
-        )
-        refused = events.count("refused")
+            **_spied(),
+            "cross_fit": False,
+            "learned_rule": None,
+            "estimands": ("ey", "ate"),
+        }
+        fit_cde(frame, **settings)
+        once = len(spy)
+        spy.clear()
+        replicates = 50
+        result = fit_cde(frame, **settings, n_bootstrap=replicates)
+        failed = result[1.0].bootstrap.n_failed
         # About e^-2 of the resamples hold neither row of the (1, 1) cell.
-        assert 0 < refused < 25
-        assert result[1.0].bootstrap.n_failed == refused
+        assert 0 < failed < 25
         assert result[0.0].bootstrap.n_failed == 0
-        replicates = [index for index, event in enumerate(events) if event == "nuisances"]
-        assert replicates and all(events[index - 1] == "check" for index in replicates[1:])
+        for level in LEVELS:
+            for draws in result[level].bootstrap.draws.values():
+                assert np.isfinite(draws).all()
+        # Each level replicates on its own, and a refused replicate fits no learner.
+        assert once > 0
+        assert len(spy) == once * (1 + len(LEVELS) * replicates - failed)

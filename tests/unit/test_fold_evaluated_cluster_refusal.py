@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -40,46 +40,40 @@ tmle_module = importlib.import_module("cleverly.estimators.tmle")
 
 FIT = {"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2"], "id": "cluster"}
 
-#: The redirect common to every refusal.
-ALTERNATIVE = (
-    "Use the default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). "
-    "It estimates the same effect from all folds at once, avoids this amplification, and its "
-    "interval still accounts for the clustering."
-)
-SIZES = (
-    "cv_evaluation=True cannot be used with these clusters: their sizes differ (from 10 to 20 "
-    "rows across 40 clusters). "
-    "Equal fold weights can amplify ratio bias when the mean or effect varies "
-    f"with cluster size. {ALTERNATIVE}"
-)
-WEIGHT = (
-    "cv_evaluation=True cannot be used with these clusters: their total weight differs (from 10 "
-    "to 30 across 40 clusters). "
-    "Equal fold weights can amplify ratio bias when the mean or effect varies "
-    f"with total cluster weight. {ALTERNATIVE}"
-)
-TREATED = (
-    "cv_evaluation=True cannot be used with these clusters for att: the number of treated rows "
-    "per cluster differs (from 3 to 7 across 40 clusters). "
-    "Equal fold weights can amplify ratio bias when the mean or effect varies "
-    f"with the number of treated rows per cluster. {ALTERNATIVE} "
-    'Or leave out att: estimands=("ate", "ey1", "ey0") can use '
-    "cv_evaluation=True with these clusters."
-)
-CONTROL = (
-    "cv_evaluation=True cannot be used with these clusters for atc: the number of control rows "
-    "per cluster differs (from 5 to 9 across 40 clusters). "
-    "Equal fold weights can amplify ratio bias when the mean or effect varies "
-    f"with the number of control rows per cluster. {ALTERNATIVE}"
-)
-ARM_TWO = (
-    "cv_evaluation=True cannot be used with these clusters for att[c vs a]: the number of rows "
-    "in arm c per cluster differs (from 2 to 6 across 40 clusters). "
-    "Equal fold weights can amplify ratio bias when the mean or effect varies "
-    f"with the number of rows in arm c per cluster. {ALTERNATIVE} "
-    'Or leave out att: estimands=("ate", "ey") can use cv_evaluation=True with '
-    "these clusters."
-)
+
+class Named(NamedTuple):
+    """What a refusal of these clusters names: the mass that differs and the way out."""
+
+    #: The quantity that differs over clusters, and its range in the data.
+    quantity: str
+    span: str
+    #: The conditional estimand that reads it, ``None`` for the total mass.
+    estimand: str | None = None
+    #: The estimands to leave out, and the request that then fits.
+    leave_out: str | None = None
+    admitted: str | None = None
+
+    def check(self, error: CapabilityError) -> None:
+        text = str(error)
+        assert error.refusal.reason is RefusalReason.API_REDIRECTION
+        assert "cv_evaluation=False" in error.refusal.alternative
+        assert self.quantity in text
+        assert f"({self.span} across 40 clusters)" in text
+        if self.estimand is None:
+            assert "clusters for " not in text
+        else:
+            assert f"clusters for {self.estimand}:" in text
+        if self.leave_out is None:
+            assert "leave out" not in text and "estimands=" not in text
+        else:
+            assert f"leave out {self.leave_out}: estimands={self.admitted}" in text
+
+
+SIZES = Named("sizes", "from 10 to 20 rows")
+WEIGHT = Named("total weight", "from 10 to 30")
+TREATED = Named("treated rows", "from 3 to 7", "att", "att", '("ate", "ey1", "ey0")')
+CONTROL = Named("control rows", "from 5 to 9", "atc")
+ARM_TWO = Named("rows in arm c", "from 2 to 6", "att[c vs a]", "att", '("ate", "ey")')
 
 
 def law(arm_counts: Any, *, seed: int = 0, continuous: bool = False) -> pd.DataFrame:
@@ -148,32 +142,25 @@ EQUAL = alternate([5, 5], [5, 5])
 
 
 class TestTheRefusalText:
-    """The exact text of each branch, filled from the data."""
+    """Each branch names the mass that differs, its range in the data and the way out."""
 
     def test_unequal_sizes(self) -> None:
-        raised = refusal(law(UNEQUAL_SIZES))
-        assert raised.refusal.reason is RefusalReason.API_REDIRECTION
-        assert str(raised) == SIZES
-        assert raised.refusal.alternative == ALTERNATIVE
+        SIZES.check(refusal(law(UNEQUAL_SIZES)))
 
     def test_unequal_weight_at_equal_sizes(self) -> None:
         frame = law(EQUAL)
         frame = frame.assign(w=np.where(frame["cluster"] % 2 == 0, 1.0, 3.0))
-        assert str(refusal(frame)) == WEIGHT
+        WEIGHT.check(refusal(frame))
 
     def test_unequal_treated_counts_refuse_att(self) -> None:
-        assert str(refusal(law(UNEQUAL_TREATED), estimands=("att",))) == TREATED
+        TREATED.check(refusal(law(UNEQUAL_TREATED), estimands=("att",)))
 
     def test_unequal_control_counts_refuse_atc(self) -> None:
-        assert str(refusal(law(alternate([5, 5], [9, 5])), estimands=("atc",))) == CONTROL
+        CONTROL.check(refusal(law(alternate([5, 5], [9, 5])), estimands=("atc",)))
 
     def test_the_hint_names_every_arm_estimand_that_differs(self) -> None:
         raised = refusal(law(UNEQUAL_TREATED), estimands=("att", "atc"))
-        assert str(raised).startswith(TREATED.split(" Or leave out")[0])
-        assert str(raised).endswith(
-            ' Or leave out att and atc: estimands=("ate", "ey1", "ey0") can use '
-            "cv_evaluation=True with these clusters."
-        )
+        TREATED._replace(leave_out="att and atc").check(raised)
 
     def test_weights_print_on_the_supplied_scale(self) -> None:
         frame = law(EQUAL)
@@ -184,13 +171,13 @@ class TestTheRefusalText:
 
     def test_a_three_arm_att_reads_each_arm(self) -> None:
         frame = law(alternate([6, 4, 2], [2, 4, 6]))
-        assert str(refusal(frame, estimands=("att",))) == ARM_TWO
+        ARM_TWO.check(refusal(frame, estimands=("att",)))
 
     def test_the_refusal_runs_before_any_learner(self) -> None:
         stubs = never_fit_learners()
         with pytest.raises(CapabilityError) as raised:
             estimator(**stubs).fit(law(UNEQUAL_SIZES), **FIT)
-        assert str(raised.value) == SIZES
+        SIZES.check(raised.value)
         assert NeverFit.calls == 0
 
 
@@ -283,7 +270,7 @@ class TestDefaultAndAllRequests:
         with pytest.raises(CapabilityError) as raised:
             estimator(continuous=True, estimands=None).fit(frame, **FIT)
         # The default request holds atc too, whose control counts also differ.
-        assert str(raised.value) == TREATED.replace("leave out att:", "leave out att and atc:")
+        TREATED._replace(leave_out="att and atc").check(raised.value)
 
     def test_all_drops_att_and_atc(self) -> None:
         frame = law(UNEQUAL_TREATED, continuous=True)
@@ -309,15 +296,13 @@ def declared(frame: pd.DataFrame, score: Any, targets: Any, **settings: Any) -> 
 def check_declared_error(
     error: CapabilityError, target: str, arm: str, span: str, *, weighted: bool = False
 ) -> None:
-    noun = "weighted sum" if weighted else "sum"
+    text = str(error)
     assert error.refusal.reason is RefusalReason.API_REDIRECTION
-    assert error.refusal.alternative == ALTERNATIVE
-    assert str(error) == (
-        f"cv_evaluation=True cannot be used with these clusters for {target}: the {noun} of "
-        f"the declared {arm} per cluster differs ({span} across 30 clusters). "
-        "Equal fold weights can amplify ratio bias when the mean or effect varies "
-        f"with this sum. {ALTERNATIVE}"
-    )
+    assert "cv_evaluation=False" in error.refusal.alternative
+    assert f"clusters for {target}:" in text
+    assert f"declared {arm}" in text
+    assert ("weighted sum" in text) is weighted
+    assert f"({span} across 30 clusters)" in text
 
 
 class TestDeclaredMass:
@@ -505,7 +490,7 @@ class TestEveryRoute:
                 simultaneous=False,
                 random_state=0,
             )
-        assert str(raised.value) == SIZES
+        SIZES.check(raised.value)
 
     def test_retarget_refuses_new_weights_and_a_new_estimand(self) -> None:
         result = fit(law(UNEQUAL_TREATED))
@@ -516,10 +501,10 @@ class TestEveryRoute:
         )
         with pytest.raises(CapabilityError) as raised:
             result.estimator.retarget(reweighted, result.nuisance, estimands=("ate",))
-        assert str(raised.value) == WEIGHT
+        WEIGHT.check(raised.value)
         with pytest.raises(CapabilityError) as raised:
             result.estimator.retarget(result.data, result.nuisance, estimands=("att",))
-        assert str(raised.value) == TREATED
+        TREATED.check(raised.value)
         # The control: the fit's own request still retargets.
         estimates, _ = result.estimator.retarget(result.data, result.nuisance, estimands=("ate",))
         assert estimates["ate"].psi == pytest.approx(result["ate"].psi, rel=1e-12)

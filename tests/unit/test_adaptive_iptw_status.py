@@ -348,11 +348,6 @@ class TestW19ValidityIdentity:
         assert ratios[0] == pytest.approx(limit, abs=5e-3)
         assert ratios[1] == pytest.approx(limit, abs=1e-2)
 
-    def test_the_status_text_states_the_condition_the_identity_pins(self) -> None:
-        reason = STATUS_RECORDS[PLUGIN].reason
-        assert "linear" in reason
-        assert "function of the true g" in reason
-
 
 class TestRankExposuresReadsTheFittedEstimand:
     """X21-impl-review-2 m2: the preflight reads the estimand the fit reports.

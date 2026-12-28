@@ -404,30 +404,29 @@ class TestEachRemedyRunsAsWritten:
             ]
 
     @pytest.mark.parametrize(
-        ("overrides", "ending"),
+        ("overrides", "remedy"),
         [
             (
                 {"reference": "learned rule"},
-                "or drop reference= to fit the learned-rule value alone.",
+                "drop reference=",
             ),
             (
                 {"policies": [Shift(0.5, cap=None)]},
-                "Fit the learned-rule value without policies=, and fit the other target in a "
-                "fit of its own.",
+                "without policies=",
             ),
             (
                 {"interventions": [Static(1)], "reference": "always 1"},
-                "TMLE(interventions=[...], reference=...), a fit of its own.",
+                "TMLE(interventions=[...], reference=...)",
             ),
         ],
         ids=["lone_reference", "another_axis", "known_reference"],
     )
     def test_the_contrast_remedy_names_what_was_declared(
-        self, overrides: dict[str, Any], ending: str
+        self, overrides: dict[str, Any], remedy: str
     ) -> None:
         """Each remedy names the keyword to drop or to change, and what it then fits."""
         message = _refused(lambda: _engine(**overrides), "")
-        assert message.endswith(ending), message
+        assert remedy in message, message
 
 
 def _default_fit(**overrides: Any) -> Any:

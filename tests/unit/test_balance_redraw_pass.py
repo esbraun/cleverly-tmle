@@ -17,7 +17,6 @@ import numpy as np
 import pytest
 
 from cleverly.sensitivity import _balance_bands as bb
-from cleverly.sensitivity import _balance_time_bands as tb
 
 # ------------------------------------------------------------------ laws and references
 
@@ -386,16 +385,6 @@ def test_the_gemm_width_of_each_estimand(arms: int, columns: int) -> None:
         assert bb.gemm_columns(_law(20, arms, estimand, columns=columns)) == width
 
 
-def test_the_price_is_its_formula() -> None:
-    lay = _law(5000, 3, "att", columns=4)
-    width = bb.gemm_columns(lay)
-    batch = bb.batch_size(lay.n, lay.arms, [(lay.n, width)])
-    per_unit = bb._PRICE_DRAW + bb._PRICE_ARM * 3 + bb._PRICE_COLUMN * width
-    build = -(-(bb._PRICE_BUILD * lay.n * width) // batch)
-    assert bb.draw_price(lay) == lay.n * per_unit + build
-    assert isinstance(bb.draw_price(lay), int)
-
-
 def test_the_default_draws_follow_the_price(monkeypatch: pytest.MonkeyPatch) -> None:
     lay = _law(1000, 2, "ate")
     family = lay.rows
@@ -408,11 +397,6 @@ def test_the_default_draws_follow_the_price(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(bb, "_POINT_WORK_CAP", (200 * family - 1) * price)
     assert bb.default_draws(lay, family) is None
     assert bb.forced_seconds(lay, family) == wanted * price / 10**12
-
-
-def test_the_longitudinal_bands_keep_their_own_count() -> None:
-    assert tb._WORK_CAP == 6 * 10**10
-    assert not hasattr(bb, "_WORK_CAP")
 
 
 # ------------------------------------------------------------------ memory

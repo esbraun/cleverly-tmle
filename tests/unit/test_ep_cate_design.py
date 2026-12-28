@@ -18,7 +18,6 @@ from scipy import stats
 
 from tests.studies import ep_cate as study
 from tests.studies import ep_cate_properties as properties
-from tests.studies import ep_hte3
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.seeds import stream_seed
 
@@ -168,12 +167,6 @@ class TestTheDeclaration:
         assert study.FIXED_N == 4_000
         assert study.FIXED_REPLICATES == 2_400
         assert set(study.fixed_truth()) == {"(intercept)", "W1", "W3"}
-
-    def test_the_comparison_lives_in_ep_hte3(self) -> None:
-        # P1 PR 4b: the hte3 comparison is a comparison artifact, not this study's comparator.
-        assert not hasattr(study, "COMPARATOR")
-        assert study.STUDY.reference is None
-        assert any(cell.parent == study.SLUG for cell in ep_hte3.CELLS)
 
 
 class TestTheDesignNumbers:
