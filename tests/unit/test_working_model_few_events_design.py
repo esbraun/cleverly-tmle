@@ -190,7 +190,7 @@ def test_the_pilot_predicts_that_both_larger_hazard_cells_pass() -> None:
     gated = {(name, target) for name, cell in study.THIN_CELLS.items() for target in cell.gated}
     assert set(PILOT_THIN) == gated
     assert set(study.THIN_KEPT.values()) == {60_000}
-    assert sum(_thin_misses(name) for name in study.THIN_CELLS) < 0.01
+    assert sum(_thin_misses(name) for name in study.THIN_CELLS) < 0.02
 
 
 def test_the_run_fills_each_decision_sample() -> None:

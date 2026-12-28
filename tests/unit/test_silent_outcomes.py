@@ -360,7 +360,37 @@ def test_a_fitted_difference_between_two_cells_offsets_nothing() -> None:
     found = hidden(block(eta, y, squares=noise, **settings))
     assert found == pytest.approx(50 * variance - explained)
     assert found > 0.8 * 50 * variance
-    assert hidden(block(eta, y, **settings)) == 0.0
+
+
+def test_a_silent_cell_does_not_offset_itself_beside_a_noisy_one() -> None:
+    """The cell on its side has more noise than the block, so the residuals alone offset it all.
+
+    Its own distance from that cell is no variation, so the outcomes offset nothing.
+    """
+    eta = np.r_[np.ones(100), np.full(100, -1.0)]
+    y = np.r_[np.zeros(50), np.tile([8.0, 12.0], 25), np.tile([9.9, 10.1], 50)]
+    noise = np.r_[np.zeros(50), np.full(50, 4.0), np.full(100, 0.01)]
+    parts = np.r_[np.ones(50), np.zeros(150)]
+    variance = float(noise.mean())
+    settings: dict[str, Any] = {"squares": noise, "variance": variance}
+    assert hidden(block(eta, y, parts=parts, **settings)) == pytest.approx(50 * variance)
+    # Half of each silent loading lies along the direction: the other half still reads a level.
+    half = hidden(block(eta, y, parts=parts / 2, **settings))
+    assert half < 50 * variance / 4
+
+
+def test_the_residuals_are_read_against_their_own_mean() -> None:
+    """Rows of several cells hold the mean of their squares, whose mean is not the pooled one."""
+    silent = block(*group(40, 960))
+    eta, y = group(40, 960, events=2)
+    y[:40] = np.arange(40) % 2
+    squares = np.r_[np.full(40, 0.045), np.full(960, 0.04)]
+    excess = 40 * (0.045 - float(squares.mean()))
+    noise = 0.045 * np.sqrt(40)
+    assert 0.0 < excess < noise
+    for variance in (0.02, 0.0404, 0.06):
+        found = hidden(silent, block(eta, y, squares=squares, variance=variance))
+        assert found == pytest.approx(hidden(silent) - (excess + noise))
 
 
 def test_the_smaller_reading_of_what_chance_explains_counts() -> None:

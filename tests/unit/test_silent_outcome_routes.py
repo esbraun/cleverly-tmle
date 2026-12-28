@@ -947,11 +947,17 @@ def test_one_split_that_withholds_withholds_the_estimate() -> None:
     assert deciding_reference([varying, silent, varying])[0] == FEW
 
 
-def test_the_costs_of_other_cells_do_not_hide_a_silent_cell() -> None:
-    """Rare large costs in one of four cells, none of them seen, and costs near .1 elsewhere."""
+@pytest.mark.parametrize("wide", [1.0, 6.0])
+def test_the_costs_of_other_cells_do_not_hide_a_silent_cell(wide: float) -> None:
+    """Rare large costs in one of four cells, none of them seen, and costs near .1 elsewhere.
+
+    The costs of the cell that the estimate reads with it vary ``wide`` times as much as the rest.
+    """
     data = frame(300, events=False)
     silent = (data["V"] == 1.0) & (data["A1"] == 1.0)
-    data["Y"] = np.where(silent, 0.0, np.random.default_rng(1).uniform(0.09, 0.11, ROWS))
+    noise = np.random.default_rng(1).uniform(-0.01, 0.01, ROWS)
+    noise = np.where((data["V"] == 0.0) & (data["A1"] == 0.0), wide * noise, noise)
+    data["Y"] = np.where(silent, 0.0, 0.1 + noise)
     settings: dict[str, Any] = {
         "outcome_learner": LinearRegression(),
         "outcome_by_arm": True,

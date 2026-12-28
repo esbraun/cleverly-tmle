@@ -224,7 +224,7 @@ class OutcomeRows:
     values : ndarray
         The outcome of each code.
     squares : ndarray
-        ``(m,)``: the squared outcome residual of each row.
+        ``(m,)``: the squared outcome residual of each row, the mean over the cells that read it.
     variance : float
         The mean squared outcome residual over the block.
     silent : ndarray of int
@@ -376,10 +376,11 @@ def silent_variances(blocks: Sequence[OutcomeRows], coefficients: FloatArray) ->
     the block.  On each side the sum :math:`S` over the blocks of a cause is netted against the
     sets that vary: their squared deviations exceed the variance over the block by :math:`E` in sum,
     with noise :math:`D`, and chance can explain :math:`\max(0, \min(E, D) + D)` of :math:`S`.
-    That is read twice, and the smaller one counts.  The outcomes about their mean hold a fitted
-    difference between two cells, which is no noise, and the residuals leave it out.  At a node
-    with later horizons the residuals of a thin group can exceed those of the block with no event
-    more than its share, and the outcomes do not.
+    That is read three times, and the smallest one counts.  The outcomes about their mean hold a
+    fitted difference between two cells, which is no noise, and the residuals leave it out.  At a
+    node with later horizons the residuals of a thin group can exceed those of the block with no
+    event more than its share, and the outcomes do not.  The third time the outcomes are read
+    without the part of each loading along a silent direction, which shows a level and no variation.
 
     Parameters
     ----------
@@ -404,13 +405,13 @@ def silent_variances(blocks: Sequence[OutcomeRows], coefficients: FloatArray) ->
         floor = _NO_LOADING * max(float(np.max(size, initial=0.0)) for size in whole)
         if floor == 0.0 or not any(_may_be_silent(block, combination, floor) for block in blocks):
             continue
-        sums = {cause: np.zeros((2, 5)) for cause in causes}
+        sums = {cause: np.zeros((2, 7)) for cause in causes}
         for block in blocks:
             sums[block.cause] += _block_sums(block, combination, floor)
         for held in sums.values():
             for missing, *readings in held:
                 explained = np.inf
-                for excess, noise in (readings[:2], readings[2:]):
+                for excess, noise in zip(readings[::2], readings[1::2], strict=True):
                     bound = float(np.sqrt(noise))
                     explained = min(explained, max(0.0, min(excess, bound) + bound))
                 out[at] += max(0.0, missing - explained)
@@ -442,9 +443,10 @@ def _may_be_silent(block: OutcomeRows, combination: FloatArray, floor: float) ->
 def _block_sums(block: OutcomeRows, combination: FloatArray, floor: float) -> FloatArray:
     """For each side the silent variance, and the excess and the noise of the set that varies.
 
-    The excess and the noise stand twice: of the outcomes about their mean, and of the residuals.
+    The excess and the noise stand three times: of the outcomes about their mean, of the residuals,
+    and of the outcomes without the part of a loading along a silent direction.
     """
-    out = np.zeros((2, 5))
+    out = np.zeros((2, 7))
     if block.codes.size == 0:
         return out
     eta = block.loadings @ combination
@@ -452,6 +454,9 @@ def _block_sums(block: OutcomeRows, combination: FloatArray, floor: float) -> Fl
     mean = float(counts @ block.values) / block.codes.size
     spread = float(counts @ (block.values - mean) ** 2) / block.codes.size
     used = np.zeros(block.codes.size, dtype=bool)
+    part = block.parts @ combination
+    alone = np.zeros(block.codes.size)
+    alone[block.silent] = part
     for side, sign in enumerate((1.0, -1.0)):
         rows = np.flatnonzero(sign * eta > floor)
         if not rows.size:
@@ -466,16 +471,21 @@ def _block_sums(block: OutcomeRows, combination: FloatArray, floor: float) -> Fl
         at = rows[varying]
         own = block.values[block.codes[at]]
         if own.size and np.any(own != own[0]):
-            square = eta[at] ** 2
-            deviations = (own - own.mean()) ** 2, block.squares[at]
-            for column, far, level in zip(
-                (1, 3), deviations, (spread, block.variance), strict=True
-            ):
-                out[side, column] = float(np.sum(square * (far - level)))
-                out[side, column + 1] = float(np.sum((square * far) ** 2))
+            whole = eta[at]
+            left = whole - alone[at]
+            left[np.abs(left) <= floor] = 0.0
+            shown = own[left != 0.0]
+            readings = (
+                (whole, (own - own.mean()) ** 2, spread),
+                (whole, block.squares[at], float(np.mean(block.squares))),
+                (left, (own - (shown.mean() if shown.size else 0.0)) ** 2, spread),
+            )
+            for column, (loading, far, level) in enumerate(readings):
+                square = loading**2
+                out[side, 2 * column + 1] = float(np.sum(square * (far - level)))
+                out[side, 2 * column + 2] = float(np.sum((square * far) ** 2))
     if not block.silent.size:
         return out
-    part = block.parts @ combination
     free = ~used[block.silent]
     codes = block.codes[block.silent]
     for side, sign in enumerate((1.0, -1.0)):

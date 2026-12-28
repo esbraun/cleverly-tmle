@@ -1110,11 +1110,17 @@ E = \sum\eta_{it}^2(d_{it}^2 - v_t), \qquad D = \Bigl(\sum\eta_{it}^4d_{it}^4\Bi
 B = \max(0,\ \min(E, D) + D).
 $$
 
-$B$ is formed twice. The first time $d$ is the outcome less its mean in the leading set, and $v_t$ the variance of the
-outcome at the node. The second time $d$ is the residual, and $v_t$ is $\hat\sigma_t^2$. The smaller $B$ counts. The
-outcomes hold a fitted difference between two cells, which is no noise, and the residuals leave it out. At a node before
-the last horizon the residuals of a thin group can exceed those of the other rows although it had no more events than its share.
-There the outcomes give the smaller $B$. The variance of the silent rows is
+$B$ is formed three times, and the smallest one counts.
+
+- *Outcomes.* $d$ is the outcome less its mean in the leading set, and $v_t$ the variance of the outcome at the node.
+- *Residuals.* $d$ is the residual, and $v_t$ the mean of the squared residuals over the rows. A row that several
+  regimens or horizons read has the mean of their squares, also in a contrast that reads one horizon alone.
+- *Outcomes beside the silent part.* As the first, with $\eta$ less its part along a silent direction, because a row
+  that shows only a level apart shows no variation.
+
+The outcomes hold a fitted difference between two cells, which is no noise, and the residuals leave it out. At a node
+before the last horizon the residuals of a thin group can exceed those of the other rows although it had no more events
+than its share. There the outcomes give the smaller $B$. The variance of the silent rows is
 
 $$
 \hat V^s = \frac{1}{n^2}\sum_{\text{sides}}\max(0,\ S - B), \qquad
@@ -1155,6 +1161,8 @@ A group that cannot have the event is not told from one that had none by chance.
 among 600 the rule withheld the coefficient of the group in all of 100 fits, and 92 of those intervals covered. It also
 happens in a cell of 150 rows when the other outcomes vary little: with costs of 0 by design in one cell and near one level in the
 others, the rule withheld all of 1,000 intervals, which covered 0.935.
+The same holds for rare small values. With a cost of 0.01 in one of 200 rows of a cell and costs near 0.1 elsewhere, a
+cell of 150 rows had no cost in 299 of 600 fits. The rule withheld all 299 intervals, and 298 of them covered.
 
 The cost is highest in a hazard fit over several visits. There every interval of the group's
 coefficients together covers 0.95 before the rule, and the withheld ones do not have a short standard error.
@@ -1180,6 +1188,10 @@ point estimate without an interval. The other coefficients keep theirs.
   group.
 - A silent late node after early nodes with events in the group. The netting can leave a missing share of up
   to 0.44 unseen after nine early events, and of 0.24 after 100.
+- A silent cell beside cells whose outcomes vary much more, or both differ in level and vary more. The netting can then
+  take off the whole variance of the silent cell, and the interval can be far too short without any label. In 600
+  samples with a rare cost in one cell of 150 rows, 249 showed no such cost. With nine times the noise in the cell beside
+  it, all 249 intervals were shown and none covered.
 - A contrast of two separate fits, or of two blip nodes. It has no joint record and takes the worse status of its
   inputs.
 
