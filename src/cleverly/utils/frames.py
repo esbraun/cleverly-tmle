@@ -231,8 +231,8 @@ def own_frame(frame: nw.DataFrame[Any]) -> Any:
 
     A polars or Arrow column, and an Arrow-backed pandas one, can be a view of a NumPy array
     that the caller still holds. None of them copies its buffers on request (``copy`` and
-    ``clone`` are shallow), so each is written out and read back: an Arrow table through an IPC
-    stream, which also cuts a slice to its own rows, and the others through pickle. A polars
+    ``clone`` are shallow), so each is written out and read back: Arrow data through an IPC
+    stream, which also cuts a slice to its own rows, and polars through pickle. A polars
     object column cannot be pickled and holds references to Python objects, not a view of
     numbers, so it is kept.
 
@@ -251,7 +251,7 @@ def own_frame(frame: nw.DataFrame[Any]) -> Any:
         native = native.copy()
         for index, dtype in enumerate(native.dtypes):
             if hasattr(dtype, "pyarrow_dtype"):
-                native.isetitem(index, _through_pickle(native.iloc[:, index]))
+                native.isetitem(index, _own_arrow_array(native.iloc[:, index].array))
         return native
     if nw.dependencies.is_polars_dataframe(native):
         return native.with_columns(
@@ -262,13 +262,24 @@ def own_frame(frame: nw.DataFrame[Any]) -> Any:
             ]
         )
     if nw.dependencies.is_pyarrow_table(native):
-        import pyarrow as pa
-
-        sink = pa.BufferOutputStream()
-        with pa.ipc.new_stream(sink, native.schema) as writer:
-            writer.write_table(native)
-        return pa.ipc.open_stream(sink.getvalue()).read_all()
+        return _through_ipc(native)
     return _through_pickle(native)
+
+
+def _own_arrow_array(values: Any) -> Any:
+    """Copy an Arrow-backed pandas array: only its values, not the ``attrs`` of its frame."""
+    import pyarrow as pa
+
+    return type(values)(_through_ipc(pa.table({"values": values.__arrow_array__()}))["values"])
+
+
+def _through_ipc(table: Any) -> Any:
+    import pyarrow as pa
+
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+    return pa.ipc.open_stream(sink.getvalue()).read_all()
 
 
 def _through_pickle(value: Any) -> Any:

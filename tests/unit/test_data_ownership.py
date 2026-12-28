@@ -17,7 +17,6 @@ import pandas as pd
 import polars as pl
 import pyarrow as pa
 import pytest
-from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import ATE, CausalStudy, PointTreatment
@@ -422,6 +421,16 @@ def test_the_copy_of_an_arrow_slice_holds_only_its_rows() -> None:
     assert copy.get_total_buffer_size() < 10_000
 
 
+def test_the_copy_of_an_arrow_backed_column_holds_only_its_values() -> None:
+    """The frame's ``attrs`` are not copied with it: they need not be picklable."""
+    wide = pd.DataFrame({"x": pd.array(np.arange(100_000.0), dtype="float64[pyarrow]")})
+    frame = wide.iloc[10:110]
+    frame.attrs["note"] = lambda: None
+    copy = own_frame(as_frame(frame))
+    pd.testing.assert_frame_equal(copy, frame)
+    assert copy["x"].array.__arrow_array__().get_total_buffer_size() < 10_000
+
+
 def test_a_polars_object_column_beside_the_roles_is_kept() -> None:
     """Polars cannot serialize an object column, so the copy leaves that one as it is."""
     label = object()
@@ -431,25 +440,25 @@ def test_a_polars_object_column_beside_the_roles_is_kept() -> None:
     assert _study(frame)._source["label"][0] is label
 
 
-class _Centres(RegressorMixin, BaseEstimator):
+class _Centres(LogisticRegression):
     """A learner that centres its input in place, which scikit-learn does not forbid."""
 
-    def fit(self, X: np.ndarray, y: np.ndarray) -> _Centres:
-        X -= X.mean(axis=0) + 1.0
-        self.mean_ = float(np.mean(y))
-        return self
-
-    def predict(self, X: np.ndarray) -> np.ndarray:
+    def fit(self, X: np.ndarray, y: np.ndarray, **kwargs: Any) -> _Centres:
         X -= 1.0
-        return np.full(X.shape[0], self.mean_)
+        return super().fit(X, y, **kwargs)
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        X -= 1.0
+        return super().predict_proba(X)
 
 
 def test_a_learner_that_writes_to_its_input_leaves_the_covariates() -> None:
+    """A treatment learner, because its design is the covariates and nothing else."""
     study = _study(pd.DataFrame(_columns()))
     before = np.array(study.data.covariates)
     study.identify(ATE()).estimate(
-        outcome_learner=_Centres(),
-        treatment_learner=LogisticRegression(),
+        outcome_learner=LinearRegression(),
+        treatment_learner=_Centres(),
         cross_fit=False,
         random_state=0,
     )
