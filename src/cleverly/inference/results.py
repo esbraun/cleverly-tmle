@@ -2137,6 +2137,7 @@ def _finalize_bootstrap(
     if interval != "percentile":
         return replace(drawn, support=provisional)
     setting = None
+    withheld = drawn.withheld_reason
     complete = bootstrap.n_failed == 0 and drawn.n_replicates == bootstrap.n_requested
     reasons = [_percentile_counts(name, drawn)]
     if provisional.label == "supported":
@@ -2158,6 +2159,8 @@ def _finalize_bootstrap(
         if complete and incomplete is None:
             return replace(drawn, support=provisional)
         reasons.append(provisional.reason)
+    if withheld is not None:
+        reasons.append(withheld)
     if not complete or incomplete is not None:
         failed = bootstrap.n_failed
         failures = "was 1 failed refit" if failed == 1 else f"were {failed} failed refits"
@@ -2285,6 +2288,7 @@ def derived_bootstrap(
         draws={"derived": values},
         n_requested=bootstrap.n_requested,
         n_failed=bootstrap.n_requested - int(np.count_nonzero(np.isfinite(values))),
+        n_unidentified=bootstrap.n_unidentified,
         resampling=bootstrap.resampling,
     )
     if interval == "bca":
