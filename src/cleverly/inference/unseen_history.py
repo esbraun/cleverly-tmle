@@ -184,7 +184,7 @@ class UnseenShift:
                 errors = [e for p in positions if (e := self.record.last[p]) is not None]
                 saving += _shared_saving(self.gradient[positions], errors)
         # Two policies that agree cancel up to rounding, which must not read as a shift.
-        return 0.0 if saving > 0.0 and apart - saving <= _ROUNDING * apart else apart - saving
+        return 0.0 if apart - saving <= _ROUNDING * apart else apart - saving
 
     def withholds(self, variance: float) -> bool:
         """Whether the shift is too large for an interval at this variance.
