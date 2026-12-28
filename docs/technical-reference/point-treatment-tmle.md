@@ -990,7 +990,7 @@ $Q^*_a(W)$ term, so the threshold of such a column is about the one an arm colum
 clustered continuous fixture.
 
 The rule decides the outer test of the solver. The inner Newton step keeps `tol=min(tol, 1e-12)`,
-divided by the largest leverage for [columns the user codes](#columns-the-user-codes).
+divided by $L$ when that is above one for [columns the user codes](#columns-the-user-codes).
 On an unbounded iterative fit the rule therefore changes `converged`, `failure`, `n_iter` and the
 warning. It moves the estimate when the shrink binds after the first step, under `step_bound=`,
 and under `algorithm="one_step"`. The witnesses are in `tests/unit/test_stopping_rule.py`.

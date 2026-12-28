@@ -877,12 +877,12 @@ def _solve_fluctuation_ruled(
 
     For a submodel with a :attr:`~cleverly.fluctuation.submodel.Submodel.free_basis` the Newton
     solve runs in the whitened basis, because its two exits read the gradient and the step column
-    by column.  Its tolerance is divided by the largest leverage, so that an equation it calls
-    solved also meets the default test.  A declared rule is judged over every combination of the
-    columns, the best iterate is ranked by the whitened norm, and the exit for a step that moves
-    nothing reads the step's whitened length (:class:`~cleverly.fluctuation._basis.FreeBasis`),
-    so none of them reads the coding.  Under a declared rule that exit does not read a ``tol``
-    above 1e-10.
+    by column.  Its tolerance is divided by the root of the largest leverage when that is above
+    one, so that an equation it calls solved also meets the default test.  A declared rule is
+    judged over every combination of the columns, the best iterate is ranked by the whitened norm,
+    and the exit for a step that moves nothing reads the step's whitened length
+    (:class:`~cleverly.fluctuation._basis.FreeBasis`), so none of them reads the coding.  Under a
+    declared rule that exit does not read a ``tol`` above 1e-10.
     """
     declared = stopping != "relative"
     if declared and stop is None:
