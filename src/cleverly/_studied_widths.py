@@ -597,8 +597,30 @@ CONCENTRATED_LIMIT: Final[str] = (
 )
 
 
+# Only through the exact target matcher, never the later-node registry.
+G14_TERMINAL: Final = MappingProxyType({"plan_rows": (31, 348.0), "events": (31, 164.0)})
+
+
 def width_limits(row: str) -> tuple[str, ...]:
     """What the limits of an in-sample row with studied designs say about its width."""
+    if row == "G14.three_arm":
+        return (
+            "For the visit-3 Wald risk difference between arms 2 and 0 in either direction "
+            "(third and first treatment levels in data order), each separate terminal outcome "
+            "regression may use up to 31 columns with at least 348 effective plan rows and "
+            "41 effective events or non-events, whichever is fewer. The regressions at visits "
+            "1 and 2 keep their tighter limits.",
+            "The three-arm study measured 2 minus 0 on simulated samples of 2,000 people. "
+            "Every fit in the study had 31 columns at visit 3. No smaller width was tested, "
+            "and no fit was at both limits at once. Both limits come from arm 2. Arm 0 never "
+            "had fewer than 443 plan rows or 63 events. The opposite direction is the same "
+            "number with its sign changed, and was not studied separately.",
+            "The limits were set so that all but eight of the 1,600 fits qualify. "
+            "This exception does not cover either arm's risk alone. The study used an earlier "
+            "interval calculation. Support does not guarantee coverage on your data. "
+            "You choose and validate your nuisance fits.",
+            _EARLY_LIMIT,
+        )
     designs = LONGITUDINAL_DESIGNS.get(row, ())
     if not designs:
         return ()
