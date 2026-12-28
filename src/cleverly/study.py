@@ -8081,9 +8081,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         if self.functional.axis == "effect_modification":
             from .effect_modification import log_ratio_scale_refusal
 
-            projection = self.functional.effect_modification
-            assert projection is not None
-            ratio = log_ratio_scale_refusal(data, str(projection.scale), None)
+            contrast = _unwrapped_contrast(self.estimand)
+            assert isinstance(contrast, ConditionalContrast)
+            ratio = log_ratio_scale_refusal(data, str(contrast.scale), None)
             if ratio:
                 bounds = "q_bounds=(0, upper)"
             if name == "collaborative_tmle":
