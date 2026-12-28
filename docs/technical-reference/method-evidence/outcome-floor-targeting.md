@@ -16,7 +16,9 @@ the sample.
 
 ## What was tested
 
-One sample of a cell is fitted once for each floor, so the readings of a cell are paired.
+One sample of a cell is fitted once for each floor, so the readings of a cell are paired. The fixed floor of
+`hazard` has 100 samples, because its walks are slow: 91% of them stop at the step limit. No fit of
+`cost_visits` converges at the fixed floor. The bias of those two controls therefore includes an unfinished update.
 
 | cell | law and fit | n | samples | gated on |
 | --- | --- | --- | --- | --- |
@@ -309,20 +311,27 @@ and found none:
 - **Part of it needs no fit.** On the same 6,400 samples, the estimate built from the true nuisance
   functions covers 0.939, with an SE ratio of 0.958. That is about half of the lost coverage and most of
   the short standard error.
-- **Fitting and targeting add the rest.** The untargeted one-step estimate at the two fitted models
-  covers 0.935. Targeting costs another 0.75 points (standard error 0.16).
-- **It fades with more events.** At 80,000 rows, with about 78 events, the published fit covers 0.951 (0.935 to 0.964,
-  on 1,600 new samples) with an SE ratio of 1.018. The oracle covers 0.951 there.
+- **Targeting is what takes the cell past its limits.** The untargeted one-step estimate at the two fitted
+  models covers 0.935, with an SE ratio of 0.957. It would pass both gates, and so would the oracle.
+  Targeting costs another 0.75 points of coverage (standard error 0.16).
+- **The cost of targeting shrinks as the sample grows.** On the same samples, targeting makes the standard
+  error 0.56% shorter at 20,000 rows and 0.20% shorter at 80,000. It moves the estimate by 0.09 and by
+  0.05 standard errors (one SD). A wrong variance would not shrink.
+- **It fades with more events.** At 80,000 rows, with about 78 events, the published fit covers 0.951
+  (0.935 to 0.964, on 1,600 new samples) with an SE ratio of 1.018. On other samples of that size the
+  oracle covers 0.951.
 
-The interval therefore stays as it is, and the cell is published red. The
-[red-cell ledger](red-cells.md) names its owner. Two passing intervals of the same cell sit on the same
-side of nominal: the untreated risk by visit 6 (coverage 0.930 to 0.946) and the difference by visit 1
-(0.933 to 0.949).
+This is the pattern of a finite-sample term and not of a wrong variance. The interval therefore stays as
+it is, and the cell is published red. The [red-cell ledger](red-cells.md) names its owner. Two passing
+intervals of the same cell sit on the same side of nominal: the untreated risk by visit 6 (coverage 0.930
+to 0.946) and the difference by visit 1 (0.933 to 0.949).
 
-**The label does not warn of this.** The library marks an interval as
-[`experimental`](../inference.md#inference-status) when it rests on fewer than 10 effective events. That
-count uses the observation weights and not the inverse probability weights. It reads about 20 here, so
-1.4% of the fits carry the label, while 17% have fewer than 10 events after inverse probability weighting.
+**What a user sees.** On 1,400 new samples every fit gave a `SparseInfluenceWarning` for this risk, which
+says that the interval may under-cover. These fits also read
+[`experimental`](../inference.md#inference-status), because no support row covers a pooled hazard with these
+learners. The library's own check for few events is not the reason. It counts events by the observation
+weights and not by the inverse probability weights, so it reads about 20 here and flags 1.4% of the fits,
+while 17% have fewer than 10 events after inverse probability weighting.
 
 The script and its tables are in
 [`tests/diagnostics/x337_outcome_floor`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x337_outcome_floor/red_cell.py).
@@ -343,7 +352,8 @@ These cells gate stability, not accuracy, and the estimates of such learners are
 - In `tree_causes` the library withholds the interval in 31% of the fits. Coverage counts those as
   misses and is 0.50 to 0.69. The separable risk of relapse by visit 3 is biased by -0.44 SD at the default
   floor and -0.31 SD at the fixed one.
-- In `tree_4000` the treated risk covers 0.901 at the default floor and 0.936 at the fixed one.
+- In `tree_4000` the default floor is worse for accuracy. The treated risk covers 0.901, against 0.936 at the
+  fixed floor, and the untreated risk 0.919 against 0.933. Their biases are 0.16 and 0.18 SD against 0.09 SD.
 - The untreated risk by visit 1 covers 0.891 in `tree_early` and 0.888 in `tree_onestep`.
 - With one nearest neighbour the untreated mean covers 0.892 and 0.894.
 
@@ -357,7 +367,7 @@ ratios are 1.02 and 1.12 to 1.13, so it is wide at five nodes, by design. There 
 `visits_fixed` carries no gate, and it shows a limit. With a wrong treatment model, the difference of
 the two regimens keeps a bias of 0.38 SD at the default floor, and its interval covers 0.801. Without the
 residual term of the rule the bias is 1.61 SD and coverage 0.520. The two means are nearly unbiased,
-and every fit reads `experimental`, because fewer than 10 effective events decide one of its means.
+and the check for few events flags every fit, because fewer than 10 effective events decide one of its means.
 
 ## Fitting failures
 
@@ -433,7 +443,7 @@ the committed results and checked at the precision printed.
 
 | limit | what it means for use |
 | --- | --- |
-| few events under unequal weights | with about 20 events, worth 13 after inverse probability weighting, an interval covered 0.93. The `experimental` label does not count those weights, so it was usually absent |
+| few events under unequal weights | with about 20 events, worth 13 after inverse probability weighting, an interval covered 0.93. The check for few events does not count those weights. Heed a `SparseInfluenceWarning`, which does |
 | two visits, risks near 0 and 1 | if the treatment model is wrong, the difference of two regimens can keep a bias of 0.4 SD |
 | learners that memorize | the floor keeps the fit stable. It does not make the interval of an unpruned tree cover |
 | wrong treatment models | the bias cells measure the estimate and not its interval |
@@ -449,5 +459,6 @@ records the commit, the seeds and the artifact hashes, and
 holds every cell's measured row.
 
 The study was declared under the `gated` policy and is published under `reporting` because of the red
-cell. The shards ran before that change, and the merge refused any other difference in the study's code.
+cell. The shards ran before that change. The merge accepts no other difference in the study's code.
+Later edits of its modules guard an empty cell and choose the cells of a test, and `gates.csv` recomputes unchanged.
 No sample was refitted and no threshold moved.

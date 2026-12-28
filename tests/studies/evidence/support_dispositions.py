@@ -1623,9 +1623,9 @@ _X313: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] 
     ),
 )
 
-#: The risk by the first visit in ``outcome-floor-targeting``: a short interval on about 20 events, worth 13
-#: under the inverse probability weights. Its pooled hazard fit matches no row, and the study licenses only the two
-#: LTMLE price rows, so the entry stands on one of those.
+#: The risk by the first visit in ``outcome-floor-targeting``: a short interval on about 20 events,
+#: worth 13 under the inverse probability weights. Its pooled hazard fit matches no row, and the study
+#: licenses only the two LTMLE price rows, so the entry stands on one of those.
 _X337: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     (
         "outcome-floor-targeting",

@@ -11,15 +11,20 @@ The interval of the untreated risk at the first visit is too short: an SE ratio 
 ``paired``
     The same oracle on the 6,400 declared samples, beside the published fits and beside the untargeted
     one-step estimate at the two fitted models. The paired gaps say how much of the loss of coverage each
-    part explains. It also counts the samples below ten events, by the count of the label and by the
-    count that the inverse-probability weights leave. The label reads the first.
+    part explains. It also counts the samples below ten events, raw and under the inverse-probability
+    weights, beside the share that the library flags for few events. That flag reads the observation
+    weights alone, and it also fires below ten effective residuals.
+``targeting``
+    The published fit beside the one-step estimate on fresh samples of 20,000 and 80,000 rows: how far
+    the targeting step moves the standard error, and how often the fit warns of a sparse influence curve
+    for this risk. A finite-sample term shrinks with the rows, and a wrong variance does not.
 ``fits``
     The declared fit, on fresh seeds, at 20,000 rows under three floors on the same samples, and at 80,000 rows. The
     pair at 1e-9 clips nothing, so a difference from it is the work of the floor.
 
 ``python -m tests.diagnostics.x337_outcome_floor.red_cell --output DIR --part PART`` writes
 ``red-cell-oracle.csv`` in about two minutes on four cores, ``red-cell-paired.csv`` and
-``red-cell-events.csv`` in about ten, or ``red-cell-fits.csv`` and
+``red-cell-events.csv`` in about ten, ``red-cell-targeting.csv`` in about fifteen, or ``red-cell-fits.csv`` and
 ``red-cell-floors.csv`` in about an hour. The committed copies stand beside this module.
 """
 
@@ -34,6 +39,7 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 
+from cleverly.exceptions import SparseInfluenceWarning
 from tests.studies import outcome_floor_targeting as study
 from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.manifest import read_rows
@@ -48,6 +54,7 @@ from tests.studies.outcome_floor_targeting_law import (
 
 ORACLE_SEED: Final[int] = 777
 FITS_SEED: Final[int] = 888
+TARGETING_SEED: Final[int] = 999
 #: Rows and samples of each oracle reading.
 ORACLE: Final[tuple[tuple[int, int], ...]] = ((20_000, 20_000), (80_000, 8_000), (320_000, 3_000))
 #: Rows, samples and floors of each reading of the declared fit.
@@ -55,6 +62,8 @@ FITS: Final[tuple[tuple[int, int, tuple[str, ...]], ...]] = (
     (20_000, 300, (study.AUTO, study.TINY, study.FIXED)),
     (80_000, 1_600, (study.AUTO,)),
 )
+#: Rows and samples of each reading of the targeting step.
+TARGETING: Final[tuple[tuple[int, int], ...]] = ((20_000, 1_000), (80_000, 400))
 Z: Final[float] = 1.959963984540054
 CELL: Final[study.Cell] = study.CELLS["hazard_fitted"]
 
@@ -109,13 +118,62 @@ def fitted_sample(n: int, index: int, floors: tuple[str, ...]) -> list[dict[str,
 
 def paired_sample(index: int) -> dict[str, float]:
     """The untreated first-visit risk of one declared sample, untargeted, with its event counts."""
+    frame = CELL.law.draw(CELL.n, study.sample_rng(CELL.name, index))
+    return {"replicate": index, **untargeted(frame)}
+
+
+def targeting_sample(n: int, index: int) -> dict[str, float]:
+    """The published reading of the same risk on one fresh sample, beside the untargeted ones."""
+    law = CELL.law
+    assert isinstance(law, Survival)
+    frame = law.draw(n, np.random.default_rng([TARGETING_SEED, n, index]))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        estimate, error, *_ = law._fit(frame, study.AUTO).estimates["ey0_t1"]
+    warned = any(
+        issubclass(w.category, SparseInfluenceWarning)
+        and "risk_regimen[control @ t=1]" in str(w.message)
+        for w in caught
+    )
+    fitted = {"n": n, "estimate": estimate, "std_error": error, "warned": warned}
+    return {**fitted, **untargeted(frame)}
+
+
+def targeting_table(rows: pd.DataFrame) -> pd.DataFrame:
+    """The standard error of the published fit over the one-step's, by size, and the paired coverage."""
+    out = []
+    for n, own in rows.groupby("n"):
+        ratio = own["std_error"] / own["std_error_one_step"]
+        published, one_step = (
+            covers("ey0_t1", own[f"estimate{end}"].to_numpy(), own[f"std_error{end}"].to_numpy())
+            for end in ("", "_one_step")
+        )
+        gap = one_step.astype(float) - published
+        moved = (own["estimate"] - own["estimate_one_step"]) / own["std_error_one_step"]
+        out.append(
+            {
+                "n": n,
+                "samples": len(own),
+                "std_error_ratio": ratio.mean(),
+                "std_error_ratio_std_error": ratio.std(ddof=1) / len(own) ** 0.5,
+                "mean_estimate_change": moved.mean(),
+                "sd_estimate_change": moved.std(ddof=1),
+                "coverage_gap": gap.mean(),
+                "coverage_gap_std_error": gap.std(ddof=1) / len(own) ** 0.5,
+                "share_warned": own["warned"].mean(),
+            }
+        )
+    return pd.DataFrame(out)
+
+
+def untargeted(frame: pd.DataFrame) -> dict[str, float]:
+    """The oracle and the one-step estimate of the untreated first-visit risk, with event counts."""
     warnings.filterwarnings("ignore")
     law = CELL.law
     assert isinstance(law, Survival)
-    frame = law.draw(CELL.n, study.sample_rng(CELL.name, index))
     w, a = frame["w"].to_numpy(float), frame["a"].to_numpy(float)
     y = frame["y1"].to_numpy(float)
-    row: dict[str, float] = {"replicate": index}
+    row: dict[str, float] = {}
 
     def reading(name: str, share: np.ndarray, risk: np.ndarray) -> np.ndarray:
         weight = (a == 0) / (1.0 - share)
@@ -248,7 +306,7 @@ def main() -> None:
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--part", choices=("oracle", "paired", "fits"), required=True)
+    parser.add_argument("--part", choices=("oracle", "paired", "targeting", "fits"), required=True)
     known = parser.parse_args()
     known.output.mkdir(parents=True, exist_ok=True)
     if known.part == "paired":
@@ -256,6 +314,12 @@ def main() -> None:
         readings, events = paired_tables(pd.DataFrame(drawn))
         readings.to_csv(known.output / "red-cell-paired.csv", index=False)
         events.to_csv(known.output / "red-cell-events.csv", index=False)
+        return
+    if known.part == "targeting":
+        sizes = [(n, i) for n, count in TARGETING for i in range(count)]
+        drawn = Parallel(known.jobs)(delayed(targeting_sample)(*size) for size in sizes)
+        table = targeting_table(pd.DataFrame(drawn))
+        table.to_csv(known.output / "red-cell-targeting.csv", index=False)
         return
     tasks: list[Any]
     if known.part == "oracle":

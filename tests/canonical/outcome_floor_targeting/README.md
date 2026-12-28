@@ -17,7 +17,8 @@ risk by visit 1 in `hazard_fitted`; `tests/diagnostics/x337_outcome_floor` holds
 
 The three shards ran at commit `12fe60a9`, where the study was `gated`. The merge ran at `df7b4bcf`,
 where the policy is `reporting`, the route of a red cell without a defect. No row was fitted again.
-A later edit of `_spread` only returns 0 for an empty cell, and `gates.csv` recomputes unchanged.
+Two later edits change no result: `_spread` returns 0 for an empty cell, and `differential_cells` names
+fewer cells of the property differential. `gates.csv` recomputes unchanged.
 
 No canonical implementation is compared. `equivalence.csv` is empty and schema-valid.
 

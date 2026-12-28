@@ -1003,7 +1003,8 @@ bounds, rare events and learners that memorize. It shows two limits:
 - **Above ten events an interval can still be too narrow.** The 95% interval of a risk with about 20
   events covered 0.928, and 0.951 at four times the rows. The floor is not the cause. The label counts events under the
   observation weights alone, and unequal inverse probability weights cut these 20 to about 13. So a passing
-  `effective_events` does not clear the interval of a rare risk in an arm with unequal weights.
+  `effective_events` does not clear the interval of a rare risk in an arm with unequal weights. A
+  `SparseInfluenceWarning` reads those weights too.
 - **Two visits with risks near both ends keep a bias.** With risks of 0.0002 and 0.9998, a wrong treatment model and
   20,000 rows, the difference of the regimens had a bias of 0.38 standard deviations, and its interval covered
   0.801. Every one of these fits reads experimental.
