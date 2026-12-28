@@ -108,6 +108,7 @@ STUDY = StudyRecord(
 
 CONFIGURATION: Final[Mapping[str, Any]] = {
     "arms": {"bounded": "the bound of the cell", "open": list(design.OPEN)},
+    "open_arm_of_z1": "in sample, with a tree of two leaves",
     "cells": {
         name: {
             "role": cell.role,
@@ -121,6 +122,7 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
             "estimate": cell.estimate,
             "draws": cell.replicates,
             "coverage_floor": cell.floor,
+            "old_line_gate": cell.old_line,
         }
         for name, cell in design.CELLS.items()
     },

@@ -14,16 +14,19 @@ Red-cell reading (declared before the run).  No red is predicted.  The gates are
 
 * ``reference``: the law is thin.  The cell gets more rows, and the pilot, the design review and the
   declaration repeat with new seeds.
-* ``control`` or ``derived_control``: the cell cannot test the rule, and goes back to the design
-  review.
+* ``control``: the cell cannot test the rule, and goes back to the design review.
 * ``withheld``, ``kept``, ``shown``, ``price`` or ``added``: the rule is wrong for the cell.  The
-  change does not ship and its plan reopens.
+  change does not ship and its plan reopens.  ``kept`` on ``k4`` is a share that the pilot
+  misplaced, and sends the cell back to the design review.
 * ``selection``: the pilot misplaced the cell, which goes back to the design review.
-* ``decision`` or ``derived``: the rule or its record is wrong, and the change does not ship.
+* ``decision``: the rule or its record is wrong, and the change does not ship.
+* ``derived`` or ``derived_control``: the route of a derived estimate is wrong, and the change does
+  not ship.
 * ``old_line``: the cell does not show the difference from the former 5% rule, and that claim is
   dropped from the page.
 * A gated cell that lost a draw is red: a gate pairs the two fits of a draw, and no value of a lost
-  pair can be defended.
+  pair can be defended.  ``properties.csv`` holds that verdict, and ``gates.csv`` reads the draws
+  that were fitted.
 * The reported cells and the primary row turn nothing red.
 * No gate, draw count, law, learner or seed moves after a verdict is seen.  No rerun buys a pass.
 """

@@ -18,8 +18,10 @@ import pytest
 from scipy.optimize import minimize_scalar
 from scipy.stats import binom, norm
 
+from cleverly.exceptions import DataError
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.utils.quantiles import beta_quantile
+from tests.canonical import property_smoke
 from tests.studies import _cumulative_bound_omission_law as law
 from tests.studies import canonical_cumulative_bound_omission as declared
 from tests.studies import cumulative_bound_omission as study
@@ -423,7 +425,11 @@ def test_the_pilot_does_not_declare_a_cell_with_no_added_draw(cell: str) -> None
 
 
 def test_the_committed_pilot_gives_every_gate_room() -> None:
-    """At the pilot's own readings the declared draws pass every coverage and share gate."""
+    """At the pilot's own readings the gates near their lines pass together.
+
+    Every draw of the clipped and automatic cells was withheld.  The gates of ``d1`` and
+    ``old_line`` read numbers far from their lines, and the table does not hold them.
+    """
     table = pd.read_csv(Path(pilot.__file__).with_suffix(".csv"))
     assert set(table["stream"]) == {pilot.STREAM}
     read = table.set_index(["cell", "part"])
@@ -450,7 +456,8 @@ def test_the_committed_pilot_gives_every_gate_room() -> None:
             probability *= float(binom.sf(need - 1, cell.replicates, shown))
         if cell.role in ("edge", "price"):
             assert _in_the_band(cell.replicates, shown) > 0.999
-        for part in ("shown", "added") if cell.role == "price" else ():
+        parts = {"price": ("shown", "added")}.get(cell.role, ())
+        for part in ("added",) if name == "k4" else parts:
             chosen = read.loc[(name, part)]
             draws = round(chosen["draws"] / whole["draws"] * cell.replicates)
             probability *= _covers(draws, chosen["bounded_coverage"], study.PRICE_FLOOR)
@@ -527,6 +534,8 @@ def _property_rows(records: pd.DataFrame) -> pd.DataFrame:
         ("k4", {"covered": 0.90, "open": 0.90}, {"k4__open", "k4__bounded"}),
         ("b1", {"open": 0.5}, set()),
         ("b1", {"withheld": 0.95}, {"b1__bounded"}),
+        # The gate ``decision`` alone is red.
+        ("s1", {"reach": 0.01}, {"s1__bounded"}),
     ],
 )
 def test_a_red_gate_turns_its_own_property_cell_red(
@@ -537,6 +546,55 @@ def test_a_red_gate_turns_its_own_property_cell_red(
     )
     assert set(summary["cell"]) == {f"{cell}__bounded", f"{cell}__open"}
     assert set(summary.loc[~summary["passed"].astype(bool), "cell"]) == red
+
+
+def test_the_added_gate_alone_turns_its_property_cell_red() -> None:
+    rows = _rows("k4", covered=0.95, open=0.95, reach=0.3)
+    rows.loc[rows["replicate"] >= 3_600, "ratio"] = 0.9
+    gates = study.gate_table(rows)
+    assert gates.loc[gates["verdict"] == "red", "gate"].tolist() == ["added"]
+    assert properties.cell_verdicts(_property_rows(rows)) == {
+        "k4__open": True,
+        "k4__bounded": False,
+    }
+
+
+@pytest.mark.parametrize("lost", [None, 7])
+def test_one_lost_draw_turns_both_arms_of_its_cell_red(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lost: int | None
+) -> None:
+    """The driver's own property step on 1,000 given draws, with every fit kept or one lost."""
+    rows = _rows("c4", 1_000, covered=0.8, open=0.97, withheld=1.0, ratio=0.5)
+    rows["psi"] = np.random.default_rng(0).normal(size=len(rows))
+    given = dict.fromkeys(("low", "high"), 0.0)
+    records = rows.assign(n=4_000, status="given", **given).to_dict("records")
+
+    def key_records(cell: Any, index: int, *rest: Any) -> list[dict[str, Any]]:
+        if index == lost:
+            raise DataError("no fit")
+        return [records[index], records[index + 1_000]]
+
+    monkeypatch.setattr(study, "key_records", key_records)
+
+    def generate(*, n_jobs: int, budget: int | None = None) -> pd.DataFrame:
+        return properties._fit([("c4", i, 1_000, "design") for i in range(1_000)], n_jobs)
+
+    monkeypatch.setattr(properties, "generate_property_rows", generate)
+    summary, files = property_smoke.run(
+        properties, declared.STUDY, generate=generate, output=tmp_path
+    )
+    passed = dict(zip(summary["cell"], summary["passed"].astype(bool), strict=True))
+    assert passed == dict.fromkeys(("c4__bounded", "c4__open"), lost is None)
+    assert bool(files) == (lost is not None)
+    assert set(pd.read_csv(tmp_path / "gates.csv")["verdict"]) == {"pass"}
+
+
+def test_a_draw_is_that_of_its_key() -> None:
+    cell = study.CELLS["k2"]
+    got = properties._draw(("k2", 3, cell.replicates, declared.STREAM))
+    pd.testing.assert_frame_equal(got, study.draw(cell, 3, declared.STREAM))
+    for index, stream in ((0, declared.STREAM), (3, declared.SMOKE_STREAM), (3, pilot.STREAM)):
+        assert not got.equals(study.draw(cell, index, stream))
 
 
 def test_every_gate_belongs_to_a_positive_property_cell() -> None:
