@@ -384,7 +384,9 @@ matches one of them. Each row is a cross-fitted fit of a binary outcome with kno
 weights and complete covariates. The end-of-study rows cover nodes 1 and 2 of three binary nodes,
 the same with a three-level node 2, and three nodes with complete data. The pre-node rows cover
 censoring before a declared node over three nodes, and over two on a law with continuous
-covariates. The last row covers a survival outcome. A number for `alpha` matches no row, and a node fit whose clipped
+covariates. The last row covers a survival outcome.
+
+A number for `alpha` matches no row, and a node fit whose clipped
 predictions rest on too [few events](point-treatment-tmle.md#the-outcome-floor) makes the fit read
 `experimental`.
 
