@@ -6929,13 +6929,18 @@ def _unseen_sentences(fits: Iterable[RegimenFit]) -> str:
     read: dict[tuple[str, int], UnseenHistory] = {}
     for fit in fits:
         # A tilt whose learner stops early leaves a share of rounding size.
-        if fit.unseen_history is not None and fit.unseen_history.share > 1e-7:
+        if fit.unseen_history is not None and not fit.unseen_history.share <= 1e-7:
             read.setdefault((fit.regimen.label, fit.horizon), fit.unseen_history)
-    listed = sorted(read.items(), key=lambda item: -item[1].share)
+    # A share that is not known comes first.
+    listed = sorted(read.items(), key=lambda item: -np.nan_to_num(item[1].share, nan=np.inf))
     sentences = [
-        f"Regimen {label!r} at horizon {horizon}: {100.0 * record.share:.3g}% of its population "
-        "is in treatment histories that no unit following the regimen has. The largest is "
-        f"{record.largest.describe()}."
+        f"Regimen {label!r} at horizon {horizon}: it uses treatment histories that no unit "
+        "following it has, and how much is not known, because the treatment or censoring model "
+        "gave a probability that is not finite."
+        if np.isnan(record.share)
+        else f"Regimen {label!r} at horizon {horizon}: {100.0 * record.share:.3g}% of its "
+        "population is in treatment histories that no unit following the regimen has. The largest "
+        f"is {record.largest.describe()}."
         for (label, horizon), record in listed[:_WARNED_NAMES]
     ]
     if len(listed) > _WARNED_NAMES:
@@ -10824,6 +10829,7 @@ class _SequentialEstimator:
                 mechanism,
                 fits,
                 msm_fits,
+                regressions=self._estimator != "ipw",
                 initial=initial,
                 node_bounds=hazard_bounds(
                     node_bounds, prepared.n_times, prepared.cause_labels or (None,)
@@ -15235,6 +15241,7 @@ def _refit_bound(
             draw.mechanism,
             fits,
             msm_fits,
+            regressions=recipe.estimator != "ipw",
             initial=draw.initial_hazards,
             node_bounds=hazard_bounds(
                 recipe.node_bounds, result.data.n_times, result.data.cause_labels or (None,)

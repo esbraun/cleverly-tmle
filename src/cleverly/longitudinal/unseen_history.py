@@ -45,7 +45,7 @@ own chance of no event before :math:`k` on that path under the fit's initial haz
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, NamedTuple
 
@@ -126,18 +126,19 @@ class UnseenHistory:
     Parameters
     ----------
     share : float
-        The share at the fit's horizon.
+        The share at the fit's horizon.  ``nan`` where a weight it reads is not finite, as after a
+        treatment model with no finite prediction.
     shift : float
         How far an error of one standard deviation of the outcome in those histories moves the
         estimate, on the outcome's scale.  Infinite where the share is positive and the estimated
-        standard deviation is zero.
+        standard deviation is zero, and where the share is ``nan``.
     nodes : tuple of UnseenHistoryNode
         One entry per node through the horizon.
     last : LastVisitErrors or None
         What the horizon's own visit adds, per unit and level, with the predictions there, for a
         contrast with another regimen that uses the same histories.  ``None`` where that visit
-        adds nothing, where it is a tilt of a fitted treatment model, and on a hazard fit that is
-        read from its paths.
+        adds nothing, where it decides no treatment or is a tilt of a fitted treatment model, on a
+        hazard fit, on a fit without outcome regressions, and where no contrast reads it.
     """
 
     share: float
@@ -170,7 +171,7 @@ class _Visit(NamedTuple):
     node: UnseenHistoryNode
     unit: FloatArray | None
     signed: tuple[tuple[IntArray, FloatArray], ...] = ()
-    #: ``(n, K)`` the terms of ``unit`` by level, where the node decides a treatment.
+    #: ``(n, K)`` the terms of ``unit`` by level, where a contrast can read them.
     levels: FloatArray | None = None
 
     def reach(self, weights: FloatArray, loading: FloatArray | None = None) -> float:
@@ -199,7 +200,7 @@ def _cell_means(keys: IntArray, ends: FloatArray, weights: FloatArray) -> FloatA
     """Per history key, the larger absolute mean of the two ends of a signed term."""
     sums = [np.abs(np.bincount(keys, weights=weights * end)) for end in ends]
     means = np.max(sums, axis=0) / keys.size
-    return np.where(means > _ROUNDING, means, 0.0)
+    return np.where(means <= _ROUNDING, 0.0, means)
 
 
 def _draws(plan: Plan) -> bool:
@@ -218,6 +219,7 @@ def with_unseen_histories(
     fits: Mapping[str, RegimenFit],
     msm_fits: Sequence[MSMRegimenFit],
     *,
+    regressions: bool = True,
     initial: InitialHazards | None = None,
     node_bounds: HazardBounds | None = None,
 ) -> tuple[dict[str, RegimenFit], tuple[MSMRegimenFit, ...]]:
@@ -235,6 +237,9 @@ def with_unseen_histories(
         The draw's fits, before any isotonic projection.
     msm_fits : sequence of MSMRegimenFit
         The projections of a working-model fit, one per cause.
+    regressions : bool, default=True
+        Whether the steps hold predictions of an outcome regression.  A weighted mean predicts its
+        own value in an unseen history, so its errors differ between regimens.
     initial : InitialHazards or None, default=None
         The initial hazards of a ``survival_model="hazard"`` fit.
     node_bounds : HazardBounds or None, default=None
@@ -257,6 +262,9 @@ def with_unseen_histories(
         and is_multinode(data)
         and not later_covariates(data)
     )
+    drawing = {plan.label for plan in plans if plan.label in longest and _draws(plan)}
+    # Only a contrast of two means reads the last visit unit by unit.
+    shared = regressions and not msm_fits and len(drawing) > 1
     visits: dict[str, list[_Visit]] = {}
     if by_paths:
         if any(_draws(plan) for plan in plans):
@@ -268,8 +276,12 @@ def with_unseen_histories(
                     visits[plan.label] = _path_visits(data, plan, index, slots, alive)
     else:
         for plan in plans:
-            if plan.label in longest and _draws(plan):
-                visits[plan.label] = _weight_visits(data, plan, longest[plan.label], mechanism)
+            if plan.label in drawing:
+                own = [fit for fit in fits.values() if fit.regimen.label == plan.label]
+                kept = {fit.horizon for fit in own if shared and fit.hazard is None}
+                visits[plan.label] = _weight_visits(
+                    data, plan, longest[plan.label], mechanism, kept
+                )
     if not visits:
         return dict(fits), tuple(msm_fits)
     filed: dict[int, RegimenFit] = {}
@@ -281,8 +293,8 @@ def with_unseen_histories(
         if id(fit) not in filed:
             nodes = tuple(visit.node for visit in own[: fit.horizon])
             share = nodes[-1].share
-            shift = share * _outcome_sd(data, fit) if share > 0.0 else 0.0
-            if share > 0.0 and shift == 0.0:
+            shift = 0.0 if share == 0.0 else share * _outcome_sd(data, fit)
+            if share != 0.0 and not shift > 0.0:
                 shift = float("inf")
             last = None
             if share > 0.0 and np.isfinite(shift):
@@ -306,7 +318,7 @@ def _last_visit(
     data: LongitudinalData, fit: RegimenFit, visit: _Visit, sd: float
 ) -> LastVisitErrors | None:
     """What the horizon's own visit adds, unit by unit, with the fit's predictions there."""
-    if visit.levels is None or fit.hazard is not None or not fit.steps:
+    if visit.levels is None:
         return None
     step = fit.steps[fit.horizon - 1]
     n_levels = visit.levels.shape[1]
@@ -381,7 +393,8 @@ def _raw_weights(
         for time in range(1, last + 1):
             stored = _stored_weight(fit, time)
             raw = fit.cumulative_unbounded[:, time - 1]
-            read = (stored != 0.0) & (raw > 0.0)
+            # A probability that is not finite stays in the weight, and so in the share.
+            read = (stored != 0.0) & ~(raw <= 0.0)
             moved = np.divide(fit.cumulative[:, time - 1], raw, out=np.zeros(data.n), where=read)
             out.append(np.where(read, stored * moved, 0.0))
         return out
@@ -391,15 +404,22 @@ def _raw_weights(
     out = []
     for time in range(1, last + 1):
         below = raw[:, time - 1]
-        read = masks.following(time) & (below > 0.0)
+        read = masks.following(time) & ~(below <= 0.0)
         out.append(np.divide(density[:, time - 1], below, out=np.zeros(data.n), where=read))
     return out
 
 
 def _weight_visits(
-    data: LongitudinalData, plan: Plan, fit: RegimenFit, mechanism: Mechanism
+    data: LongitudinalData,
+    plan: Plan,
+    fit: RegimenFit,
+    mechanism: Mechanism,
+    kept: Collection[int] = (),
 ) -> list[_Visit]:
-    """Each node's mass from the fit's own weights, through the fit's horizon."""
+    """Each node's mass from the fit's own weights, through the fit's horizon.
+
+    The nodes in ``kept`` hold their terms by unit and level.
+    """
     if fit.policy:
         # An odds tilt's density is attached inside the fit, and a fitted policy is stitched there.
         plan = replace(plan, policy=fit.policy)
@@ -439,7 +459,8 @@ def _weight_visits(
             stored = np.ones(data.n) if time == 1 else _stored_weight(fit, time - 1)
             ends = _tilt_ends(density, plan.tilt_factors(time), observed, weight, stored)
         else:
-            ends = (weight[:, None] * density)[None]
+            # A level the policy gives to nobody adds nothing, whatever the weight.
+            ends = np.where(density > 0.0, weight[:, None] * density, 0.0)[None]
         ends = np.where(unseen, ends, 0.0)
         levels = [level for level in range(n_levels) if unseen[:, level].any()]
         cells = {level: _cell_means(history, ends[:, :, level], weights) for level in levels}
@@ -464,7 +485,7 @@ def _weight_visits(
                 node,
                 None if fitted_tilt else ends[0].sum(axis=1),
                 tuple((history, ends[:, :, level]) for level in levels) if fitted_tilt else (),
-                ends[0] if decides and levels and not fitted_tilt else None,
+                ends[0] if time in kept and decides and levels and not fitted_tilt else None,
             )
         )
         if decides:

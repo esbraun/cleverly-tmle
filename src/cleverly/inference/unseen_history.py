@@ -17,8 +17,8 @@ estimate with gradient :math:`\lambda` over the means can move by
 Its interval is withheld, under ``"unseen_history_plugin"``, when that sum is at least
 :data:`UNSEEN_HISTORY_BIAS` of its own analytic standard error. The absolute values are added
 because nothing says that the errors of two means cancel. The horizon's own visit is the exception:
-there the regressions of all policies predict one quantity, so an error in a history that several
-of them use is shared (:class:`LastVisitErrors`).
+there the outcome regressions of all policies predict one quantity, so an error in a history that
+several of them use is shared (:class:`LastVisitErrors`).
 """
 
 from __future__ import annotations
@@ -112,7 +112,7 @@ class UnseenShifts:
     shifts : ndarray
         ``(k,)`` the possible shift of each on the outcome's scale. Zero where the policy uses no
         unseen history, and infinite where it uses one and the outcome's standard deviation is
-        estimated as zero.
+        estimated as zero, or where how much it uses is not known.
     last : tuple of LastVisitErrors or None
         What the horizon's own visit adds to each shift, for the means where it is known.
     horizons : tuple
@@ -172,6 +172,8 @@ class UnseenShift:
         # A zero weight leaves a mean out, an infinite shift included.
         read = self.gradient != 0.0
         apart = float(np.sum(np.abs(self.gradient[read]) * self.record.shifts[read]))
+        if not np.isfinite(apart):
+            return apart
         saving = 0.0
         together: dict[object, list[int]] = {}
         for position, item in enumerate(self.record.last):

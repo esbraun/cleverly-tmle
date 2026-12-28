@@ -15,7 +15,7 @@ import pytest
 from sklearn.linear_model import LinearRegression
 
 from cleverly.inference.unseen_history import LastVisitErrors, UnseenShift, UnseenShifts
-from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen
+from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen, SequentialIPW
 
 from ._unseen_history_support import (
     GROUP_COLUMNS,
@@ -203,6 +203,39 @@ def test_two_equal_policies_have_no_shift() -> None:
         contrast = result["ate_regimen[wide vs same]"]
         assert contrast.unseen.shift == 0.0
         assert contrast.inference != UNSEEN
+
+
+def test_a_weighted_mean_keeps_the_sum() -> None:
+    """It predicts its own value in the empty history, so two policies have two errors.
+
+    A late start has no effect here, and the policies differ in who keeps the treatment.  The
+    contrast of the weighted means is wrong by half that difference.
+    """
+    frame = table({(0, 0): 400, (1, 0): 200, (1, 1): 200}, seed=4).assign(half=0.5)
+    frame["Y"] = (np.random.default_rng(8).random(800) < 0.2 + 0.5 * frame["A2"]).astype(int)
+    regimens = {"keep": plan("keep", 0.5, 0.3, 0.9), "stop": plan("stop", 0.5, 0.3, 0.1)}
+    known = {node: {0: "half", 1: "half"} for node in ("A1", "A2")}
+    result = quiet(
+        lambda: SequentialIPW(regimens, reference="stop", simultaneous=False).fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W"],
+            treatment_probabilities=known,
+        )
+    )
+    contrast = result["ate_regimen[keep vs stop]"]
+    apart = sum(result[mean(name)].unseen.shift for name in regimens)
+    assert contrast.unseen.shift == pytest.approx(apart, rel=1e-10)
+    assert contrast.inference == UNSEEN
+
+
+def test_an_infinite_shift_is_not_read_as_shared() -> None:
+    item = LastVisitErrors(np.array([1]), np.array([0.1]), np.array([0.3]), 0.4)
+    shifts = np.array([0.04, 0.04, np.inf])
+    held = UnseenShifts(("a", "b", "c"), shifts, (item, item, None), ((None, 2),) * 2 + (None,))
+    assert UnseenShift(held, np.array([1.0, -1.0, 0.0])).shift == 0.0
+    assert UnseenShift(held, np.array([1.0, -1.0, 1.0])).shift == np.inf
 
 
 def test_an_earlier_visit_keeps_the_sum() -> None:

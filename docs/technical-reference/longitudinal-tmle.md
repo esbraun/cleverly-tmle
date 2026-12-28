@@ -946,9 +946,10 @@ The gradient is the one of its variance: 1 and $-1$ for a contrast, $1 / \hat\ps
 ratio, the time weights for a restricted mean. Each estimate is judged by its own shift and its own
 standard error, so a difference of two policies can lose its interval while both means keep theirs. A
 share of zero withholds nothing. A positive share with $\sigma = 0$ or a standard error of zero
-withholds.
+withholds. So does a share that cannot be computed, because a treatment or censoring model gave a
+probability that is not finite. The next paragraph lowers the sum for some contrasts.
 
-**Policies that share an empty history.** At the last node of a horizon, the regressions of all
+**Policies that share an empty history.** At the last node of a horizon, the outcome regressions of all
 policies predict one quantity: the outcome given the unit's history and level. At a unit and an empty
 level there, let $m_c$ be how far the estimate moves per unit of error of mean $c$, and $p_c$ the
 prediction of its own regression. The errors of two means then differ by $p_c - p_o$, which the fit
@@ -961,8 +962,13 @@ $$
 
 Two policies that send the same share to the same empty history can therefore keep the interval of
 their difference. Absolute values are still added over units, over earlier nodes, over horizons and
-over causes. A working-model coefficient, a last node with a tilt of a fitted treatment model, and the
-hazard fit at several nodes keep the plain sum.
+over causes. These keep the plain sum:
+
+- sequential IPW, where a weighted mean predicts its own value in an empty history, so the errors of two
+  policies differ;
+- every hazard fit, and a working-model coefficient;
+- a last node that is a held visit, is continuous, or has a tilt of a fitted treatment model;
+- a level that `isotonic=True` pooled over horizons.
 
 | fit | what the share reads |
 | --- | --- |

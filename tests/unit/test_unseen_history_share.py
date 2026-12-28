@@ -6,6 +6,7 @@ the estimate when the outcome model moves in the missing history.
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -14,6 +15,7 @@ import pytest
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression
 
+from cleverly.exceptions import PositivityWarning
 from cleverly.interventions import Incremental, JointPolicy, ModifiedPolicy, Shift, Stochastic
 from cleverly.longitudinal import (
     IPSI,
@@ -404,6 +406,35 @@ def test_every_route_and_outcome_reads_the_same_share(name: str, outcome: str) -
     if outcome != "survival":
         sd = np.std(frame["Y3"])
         assert found.shift == pytest.approx(expected * sd, rel=1e-10)
+
+
+def test_a_treatment_model_without_a_finite_prediction_withholds() -> None:
+    """An empty level makes the default model singular.  The share is then not known, not zero."""
+    frame = table({(0, 0): 400, (1, 0): 200, (1, 1): 200}, seed=4)
+    frame["Y"] = np.random.default_rng(5).integers(0, 2, len(frame))
+
+    def second(late: float) -> Any:
+        return drawn(lambda h: share_of(np.where(np.asarray(h["A1"]) == 1, 0.5, late), h), "second")
+
+    columns: dict[str, Any] = {"outcome": "Y", "treatment": ["A1", "A2"], "baseline": ["W"]}
+    first = drawn(lambda h: share_of(0.5, h), "first")
+    regimens = {
+        "late": DynamicRegimen("late", (first, second(0.3))),
+        "never late": DynamicRegimen("never late", (first, second(0.0))),
+    }
+    with (
+        warnings.catch_warnings(action="ignore"),
+        pytest.warns(PositivityWarning, match="'late' at horizon 2.*is not known"),
+    ):
+        result = SequentialGComputation(
+            regimens, reference="never late", simultaneous=False, n_folds=1
+        ).fit(frame, **columns)
+    assert np.isnan(record(result, "late").share)
+    assert result["ey_regimen[late]"].inference == UNSEEN
+    assert result["ate_regimen[late vs never late]"].inference == UNSEEN
+    # This policy gives nobody the empty level, whatever the model predicts.
+    assert record(result, "never late").share == 0.0
+    assert result["ey_regimen[never late]"].inference != UNSEEN
 
 
 def test_the_hazard_model_with_a_later_covariate_reads_its_weights() -> None:
