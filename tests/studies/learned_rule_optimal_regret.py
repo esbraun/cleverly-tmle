@@ -65,7 +65,7 @@ PRIMARY_N = law.CELLS[PRIMARY_CELL].sample.n
 SCENARIOS = {PRIMARY_SCENARIO: (law.VALUE,)}
 
 #: Why a declared run is refused, or empty once the study is declared.
-DECLARATION_PENDING = "the pilot has not sized the settings, and the design review is open"
+DECLARATION_PENDING = ""
 
 COVERAGE = "regret_coverage"
 LARGE_SAMPLE = "regret_large_sample"
