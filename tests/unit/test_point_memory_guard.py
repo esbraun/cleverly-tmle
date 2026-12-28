@@ -29,7 +29,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.utils.memory as memory_module
-from cleverly import CausalStudy, ConditionalContrast, PointTreatment
+from cleverly import CausalStudy, ConditionalContrast, PointTreatment, ReplicateDesign
 from cleverly.bases import Additive, Linear, Modifiers, interactions
 from cleverly.data import CausalData
 from cleverly.effect_modification import EffectModification
@@ -540,6 +540,122 @@ def test_projection_band_workspace(recorded: list[Any], monkeypatch: pytest.Monk
     engine.simultaneous = None
     engine._planned_fits(data)
     assert recorded[-1].band == 0
+
+
+def _projection_design(
+    kind: str,
+    n: int,
+    p: int,
+    size: int,
+    arms: int = 2,
+    repeats: int = 1,
+    width: int | None = None,
+    bootstrap: int = 0,
+) -> tuple[TMLE, CausalData]:
+    """Prepare the data outside the trace, including the survey design."""
+    rng = np.random.default_rng(0)
+    columns = [f"x{i}" for i in range(width or p - 1)]
+    frame = pd.DataFrame(rng.uniform(-1, 1, (n, len(columns))), columns=columns)
+    frame["A"] = rng.integers(arms, size=n)
+    frame["Y"] = rng.binomial(1, 0.4 + 0.1 * (frame.A == 1) + 0.1 * frame.x0)
+    options: dict[str, Any] = {}
+    if kind == "JK1":
+        frame["w"] = 1.0
+        names = tuple(f"jk{i}" for i in range(80))
+        frame[list(names)] = (np.arange(n)[:, None] % 80 != np.arange(80)) * 80 / 79
+        options.update(weights="w", replicates=ReplicateDesign(columns=names, type="JK1"))
+    elif kind in ("strata", "ratio"):
+        frame["S"] = np.arange(n) % size
+        columns.append("S")
+        options.update(strata=["S"])
+    else:
+        frame["g"] = (
+            np.repeat(np.arange(50), [size] + [10] * 49) if bootstrap else np.arange(n) // size
+        )
+        options.update(id="g")
+    data = CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=columns, **options)
+    modifiers = columns[: p - 1]
+    spec = EffectModification(
+        Linear(modifiers),
+        Modifiers(modifiers, domains=dict.fromkeys(modifiers, (-1.0, 1.0))),
+        "log_ratio" if kind == "ratio" else "difference",
+        treatment=1,
+        reference=0,
+    )
+    engine = TMLE(
+        effect_modification=spec,
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=2,
+        n_jobs=1,
+        random_state=0,
+        repeats=repeats,
+        simultaneous=None if kind in ("JK1", "six") else False,
+        n_bootstrap=bootstrap,
+    )
+    return engine, data
+
+
+@pytest.mark.parametrize(
+    ("kind", "n", "p", "size", "arms", "repeats"),
+    [
+        ("JK1", 1000, 3, 0, 2, 1),
+        ("JK1", 1000, 3, 0, 2, 2),
+        ("six", 6000, 18, 6, 2, 1),
+        ("singleton", 1000, 12, 1, 2, 1),
+        ("singleton", 1600, 20, 1, 2, 1),
+        ("strata", 4000, 5, 10, 4, 1),
+        ("strata", 4000, 5, 20, 2, 1),
+        ("ratio", 4000, 5, 10, 2, 1),
+        ("bootstrap", 510, 3, 20, 2, 1),
+    ],
+)
+def test_projection_design_peak(
+    recorded: list[Any],
+    kind: str,
+    n: int,
+    p: int,
+    size: int,
+    arms: int,
+    repeats: int,
+) -> None:
+    """Check the margin against a warm fit above the prepared data."""
+    from threadpoolctl import threadpool_limits
+
+    boot = kind == "bootstrap"
+    engine, data = _projection_design(
+        kind, n, p, size, arms, repeats, 20 if boot else None, 6 if boot else 0
+    )
+    with threadpool_limits(limits=1), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        engine.fit(data)  # Exclude first-use imports even when run in isolation.
+        engine._planned_fits(data)
+        preview = recorded[-1]
+        if kind == "JK1":
+            engine.max_memory_bytes = 1_000_000
+        elif kind == "six":
+            engine.max_memory_bytes = 40_000_000
+        results = []
+        peak = generate.traced(lambda: results.append(engine.fit(data).single()))
+    assert recorded[-1].predicted == preview.predicted
+    # The bootstrap allows all 50 draws to pick the 20-row cluster.
+    assert peak <= preview.predicted <= (2.5 if boot else 2) * peak
+    if kind == "JK1":
+        assert preview.band == 0 and results[0].simultaneous is None
+    if kind == "six":
+        assert results[0].simultaneous is not None
+
+
+def test_projection_bootstrap_allows_every_cluster_to_be_the_largest(recorded: list[Any]) -> None:
+    engine, data = _projection_design("bootstrap", 1000, 3, 510, width=400, bootstrap=1000)
+    engine._planned_fits(data)
+    # The sample can hold 50 * 510 rows. In two folds the larger
+    # training gather holds at least half of them beside the sample.
+    matrix = 8 * 50 * 510 * 400
+    assert recorded[-1].bootstrap >= matrix + matrix // 2
+    engine.bootstrap_resampling = "iid"
+    engine._planned_fits(data)
+    assert recorded[-1].bootstrap < recorded[-2].bootstrap
 
 
 def test_projection_records_and_concurrent_work(recorded: list[Any]) -> None:

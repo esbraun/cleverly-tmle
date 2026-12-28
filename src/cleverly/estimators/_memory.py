@@ -70,8 +70,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 
+import numpy as np
+from numpy.typing import NDArray
+
 from ..exceptions import MethodConfigurationError, RefusalReason
-from ..inference._projection_leverage import _block_rows
+from ..inference._projection_leverage import _block_rows, _unit_blocks
 from ..inference.influence import _INFLUENCE_BLOCK
 from ..inference.multiplier import DEFAULT_N_REPLICATES, _block_size
 
@@ -148,6 +151,26 @@ class PointMemoryError(MethodConfigurationError):  # numpydoc ignore=PR01
     budget: int | None = None
 
 
+def _root_storage(units: int, roots: int) -> int:
+    """Square matrices live together in a clustered correction."""
+    # spread_g and pull_g cover the block. Only one solve group enters
+    # _unit_roots, alongside the previous matrices and maps. Its ten
+    # matrices are variance, pull, cross, fitted, vectors, half, inverse,
+    # inner, inner_vectors and root. Dropped directions can additionally
+    # keep basis, out, kept, shown and two product buffers.
+    return 2 * units + (2 + 10 + 6) * roots
+
+
+def _root_matrices(cluster: NDArray[np.int64], group: NDArray[np.int64] | None, p: int) -> int:
+    """Count units in the same whole-cluster blocks as the correction."""
+    parts = cluster if group is None else cluster * (int(group.max()) + 1) + group
+    peak = 0
+    for rows, starts, units in _unit_blocks(cluster.size, parts, _block_rows(1, p, p)):
+        roots = units.size if group is None else int(np.bincount(group[rows[starts]]).max())
+        peak = max(peak, _root_storage(units.size, roots))
+    return peak
+
+
 @dataclass(frozen=True)
 class _Projection:
     """One design per draw, shared by intermediate levels and strata.
@@ -165,30 +188,51 @@ class _Projection:
     folds: int
     leverage: bool
     multiplier: str
-    replicates: int
+    root_matrices: int
+    log_ratio: bool
+    cluster_bootstrap: bool
+    smallest_cluster: int
     weighted: bool
     components: int
     modifier_copies: int
 
-    def retained(self, n: int, p: int) -> int:
+    def basis_bytes(self, n: int, p: int) -> int:
+        """Component construction or the Gram check on the stacked design."""
+        return 8 * (n * (2 * p + self.modifier_copies) + max(n * self.components, p * p))
+
+    def retained(self, n: int, p: int, *, resampled: bool = False) -> int:
         """Bytes per level and draw, excluding the shared design."""
-        blocks = ((n, self.clusters), *self.strata)
+        blocks = 1 + len(self.strata)
         if not self.leverage:
-            return 8 * n * p * len(blocks)
+            return 8 * n * p * blocks
         triangle = p * (p + 1) // 2
+        # Strata partition the rows, but a cluster can occur in every
+        # stratum. Its actual memberships are unknown for a bootstrap draw.
+        rows = n * (1 + bool(self.strata))
+        units = self.clusters + (
+            min(n, self.clusters * len(self.strata))
+            if resampled
+            else sum(j for _, j in self.strata)
+        )
         # UnitVariances uses the smaller of factors and a packed triangle
         # for rows. Its cluster record aliases the row record without clusters.
-        return 8 * sum(
-            2 * n * p + rows * min(2 * p, triangle) + clusters * triangle + p * p
-            for rows, clusters in blocks
-        )
+        return 8 * (blocks * (2 * n * p + p * p) + rows * min(2 * p, triangle) + units * triangle)
 
-    def workspace(self, n: int, p: int) -> int:
+    def workspace(self, n: int, p: int, *, resampled: bool = False) -> int:
         """Peak extra bytes while building one level, beside its retained arrays."""
         # Numerators and the counterfactual covariate coexist during targeting.
         # Later only the observed and counterfactual covariates remain.
         targeting = n * p * (1 + 2 * self.arms)
         covariates = n * p * (1 + self.arms)
+        if self.strata:
+            # stratify holds the full input, scaled and stacked bundles next
+            # to the marginal submodel. The ratio iteration also keeps the
+            # previous stack and the stratum designs (n rows in total).
+            stacked = len(self.strata) * covariates
+            targeting = covariates + 3 * stacked
+            if self.log_ratio:
+                targeting += stacked + n * p
+            covariates += stacked
         # The first-order output is already charged. The LU and temporary
         # contribution, product and solve blocks are shared across columns.
         solve = p * p + 3 * min(n, _INFLUENCE_BLOCK) * p
@@ -201,11 +245,13 @@ class _Projection:
             totals = (2 * self.folds + 1) * p * p
             # free beside curve, or the contiguous output beside curve.
             # Clustered reduction and unit roots also keep square maps.
-            roots = min(b, self.clusters) * 12 * p * p
-            correction = n * p + totals + max(tile, 3 * b * p * p + roots)
+            # The row pull, score, root, design and factors survive into
+            # the unit solve. The larger tile is a separate phase.
+            roots = b * (p * p + 4 * p) + self.root_matrices * p * p
+            correction = n * p + totals + max(tile, roots)
         # Targeting precedes the current level's record. During the LU solve
         # only the first-order matrix of the pooled block has been allocated.
-        level = self.retained(n, p)
+        level = self.retained(n, p, resampled=resampled)
         return max(
             8 * targeting - level,
             8 * (covariates + solve + n * p) - level,
@@ -215,11 +261,6 @@ class _Projection:
     def band_workspace(self, n: int, p: int, draws: int) -> int:
         """Bytes for one band, reused across repeats and intermediate levels."""
         k = p * (1 + len(self.strata))
-        if self.replicates:
-            # replicate_critical_value multiplies Gaussian draws by the
-            # replicate units directly, without a row multiplier buffer.
-            r = self.replicates
-            return 8 * (r * k + draws * max(r + k, 3 * k))
         rows = self.clusters or n
         stack = 8 * (n + rows) * k
         if self.clusters and (self.weighted or self.strata):
@@ -615,7 +656,7 @@ def _projection_prediction(c: PointCounts, spec: _Projection) -> PointPrediction
     # median_estimates builds a distinct mean curve for each coefficient.
     pooled = 8 * n * p * (1 + len(spec.strata)) if c.repeats > 1 else 0
     retained = generic + c.repeats * (design + spec.levels * level) + spec.levels * pooled
-    basis = 8 * (n * (2 * p + spec.modifier_copies) + max(n * spec.components, p * p))
+    basis = spec.basis_bytes(n, p)
     validation = generic + (c.repeats - 1) * design + basis
     extra = spec.workspace(n, p)
     projection = retained + max(0, extra - pooled)
@@ -629,28 +670,53 @@ def _projection_prediction(c: PointCounts, spec: _Projection) -> PointPrediction
         nuisance += started
     band = retained + spec.band_workspace(n, p, c.n_multiplier) if c.band else 0
 
-    def resampling(count: int, workers: int) -> float:
-        if not count:
-            return 0.0
-        active = min(jobs, count)
-        # One level per refit. Earlier repeat estimates stay live, but
-        # each worker builds one design and one set of coefficient blocks.
-        vectors = 8 * n * (VECTORS_BASE + 2 * c.keys + 3 * (1 + len(spec.strata)))
-        worker = 8.0 * n * c.width + vectors + (c.repeats - 1) * level
-        worker += max(basis, design + max(held_bytes(c) + workers * gather, level + extra))
-        results = 16 * count * p * (1 + len(spec.strata))
-        return retained + results + active * worker + (started if active > 1 else 0)
+    # Projection jackknife and replicate refits are refused before preflight.
+    active = min(jobs, c.bootstrap)
+    bootstrap = 0.0
+    if active:
+        m = spec.clusters * spec.largest_cluster if spec.cluster_bootstrap else n
+        sample = replace(c, n=m)
+        worker = spec
+        if spec.clusters:
+            # Cluster draws get distinct occurrence codes. IID draws
+            # preserve source codes, so one unit can occupy 1 to m rows.
+            step = _block_rows(1, p, p)
+            smallest = spec.smallest_cluster if spec.cluster_bootstrap else 1
+            units = min(spec.clusters, max(1, step // smallest))
+            # Within a stratum a unit may have just one row. Only the
+            # difference splits pooled units into stratum parts.
+            strata = min(1, len(spec.strata)) if spec.log_ratio else len(spec.strata)
+            parts = min(step, spec.clusters * strata)
+            worker = replace(
+                spec,
+                largest_cluster=spec.largest_cluster if spec.cluster_bootstrap else m,
+                root_matrices=max(
+                    _root_storage(units, units), _root_storage(parts, min(parts, spec.clusters))
+                ),
+            )
+        worker_level = worker.retained(m, p, resampled=True)
+        worker_basis = worker.basis_bytes(m, p)
+        worker_fold = held_bytes(sample) + k * gather_bytes(sample)
+        vectors = 8 * m * (VECTORS_BASE + 2 * c.keys + 3 * (1 + len(spec.strata)))
+        # The sampled design and outcome, weights, observation flag and
+        # optional cluster and stratum codes stay live throughout the refit.
+        data = 8 * m * (c.width + 3 + int(c.clustered) + bool(spec.strata))
+        live: float = data + vectors + (c.repeats - 1) * worker_level
+        live += max(
+            worker_basis,
+            8 * m * p + max(worker_fold, worker_level + worker.workspace(m, p, resampled=True)),
+        )
+        results = 16 * c.bootstrap * p * (1 + len(spec.strata))
+        bootstrap = retained + results + active * live + (started if active > 1 else 0)
 
-    bootstrap = resampling(c.bootstrap, k)
-    refits = resampling(max(c.jackknife, c.refits), 1)
-    parallel = k > 1 or min(jobs, max(c.bootstrap, c.jackknife, c.refits)) > 1
-    peak = max(validation, nuisance, projection, band, bootstrap, refits)
+    parallel = k > 1 or active > 1
+    peak = max(validation, nuisance, projection, band, bootstrap)
     return PointPrediction(
         counts=c,
         nuisance=nuisance,
         band=band,
         bootstrap=bootstrap,
-        jackknife=refits,
+        jackknife=0,
         projection=projection,
         validation=validation,
         msm=0,

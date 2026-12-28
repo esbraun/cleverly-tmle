@@ -267,7 +267,12 @@ For a single-treatment effect curve, check the number of projection terms in
 The [memory estimate](../technical-reference/point-treatment-tmle.md#memory) includes the
 arrays for those coefficients and their uncertainty. It also allows for a simultaneous
 band when the fit could report one. Repeated fits keep each draw's results but build
-one band at a time.
+one band at a time. Linearized replicate weights rule out the band.
+
+Each baseline stratum adds arrays as long as the full data during targeting.
+For a cluster bootstrap, each worker could draw the largest cluster every time.
+The check allows for that many rows without drawing any samples. With unequal
+cluster sizes the estimate can exceed twice the memory a fit uses.
 
 A single-treatment fit refuses the keyword where it runs no check: collaborative TMLE, DR-TMLE,
 adaptive IPTW, the EP learner, a treatment of several columns, a

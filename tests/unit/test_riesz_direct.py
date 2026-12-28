@@ -553,7 +553,7 @@ def test_direct_plan_counts_optimizer_attempts(
         "representer": strategy,
         "n_folds": 2,
         "random_state": 0,
-        "outcome_learner": LogisticRegression(max_iter=1000),
+        "outcome_learner": LogisticRegression(max_iter=1000, tol=1e-10),
     }
     checks, converged = [], []
     paths = []
@@ -599,7 +599,7 @@ def test_direct_plan_counts_optimizer_attempts(
         fits = [f for member in result.stacks[0][0].direct.members for f in member.fits]
         assert [f.c1 for f in fits] == [0.75, 1.25, 0.75, 0.75]
         assert all(f.converged for f in fits)
-        assert result.estimates["ate"].psi == pytest.approx(0.2352531921)
+        assert result.estimates["ate"].psi == pytest.approx(0.2352617762)
     elif strategy.tuning == "theorem":
         assert len(checks) == len(converged) == high
     elif strategy.penalty == "cv":

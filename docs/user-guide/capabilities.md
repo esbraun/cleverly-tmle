@@ -151,10 +151,12 @@ of two plans, with cross-fitting on. `representer=AnalyticRepresenter()` builds 
 the fitted treatment model. The default, `representer=DirectRiesz()`, learns the weights on the
 same effects without a treatment or censoring model.
 
-For a binary outcome, both arm means, the ATE, the risk ratio and the odds ratio read
+With the default direct representer and a binary outcome, both arm means, the ATE,
+the risk ratio and the odds ratio read
 `experimental` (`sparse_arm_plugin`), whether outcomes are complete or missing at random.
 Without treatment probabilities, the fit cannot [check the effective number of rows in each arm](inference.md#treatment-groups-with-few-effective-rows).
-It reports intervals without adjusting for the influence of individual rows.
+If the fit converges and qualifies for inference, it reports intervals without adjusting
+for the influence of individual rows.
 
 With one round of cross-fitting, no sampling weights or clusters and the default direct weights,
 [study row RZ01](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence) covers all

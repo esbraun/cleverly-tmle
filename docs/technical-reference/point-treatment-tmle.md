@@ -3810,10 +3810,28 @@ The check compares basis construction and rank testing, fold fits, targeting, bl
 coefficient solves, leverage correction, bands and concurrent refits. It includes earlier
 draws and levels while the next one runs.
 
+For each baseline stratum, targeting builds one observed matrix and one matrix per
+treatment arm, each with $n$ rows and $p$ columns. The original matrices, their scaled
+copies and the combined matrices coexist with the marginal model. A log ratio can also
+keep the previous combined matrices and the designs on each stratum's rows.
+
+The correction packs whole clusters into blocks. The row arrays depend on the number
+of rows in a block. The variance and pull sums need one matrix per cluster in that
+block, split by targeting group. The matrix roots use one group at a time and can
+overlap the previous group's roots and maps.
+
+A cluster bootstrap draws as many clusters as the sample contains, with replacement.
+The check multiplies that count by the largest cluster size to bound each active
+worker's rows, including the resampled data, training arrays and projection.
+It reads no random draws. With unequal cluster sizes the forecast can exceed twice
+the traced peak. Row resampling keeps $n$ rows.
+
 A band spans the coefficients and strata of one level. Repeated fits build bands in
 sequence. Normal multipliers use the covariance and
 Gaussian draws. Mammen and Rademacher multipliers use a block of draws over rows or clusters
 and temporary arrays for generating and scoring them. A disabled band costs nothing.
+Linearized replicate weights also cost no band workspace because the design supplies
+the reference degrees of freedom.
 
 The same 1.35 margin applies to the largest phase. These projection estimates have no
 calibrated upper ratio to observed memory. A band reserved before fitting can turn out

@@ -6237,23 +6237,37 @@ class TMLE:
         )
 
     def _projection_memory(
-        self, data: CausalData, levels: int, folds: int, arms: int, leverage: bool
+        self, data: CausalData, levels: int, folds: int, arms: int, terms: int, leverage: bool
     ) -> point_memory._Projection:
         """Resolve the projection's storage dimensions without retaining its design."""
         from ..bases import Interactions
 
         spec = self.effect_modification
         assert spec is not None
-        clusters = largest = components = 0
+        clusters = largest = components = roots = 0
+        smallest = 1
+        codes = None
         if data.cluster is not None:
-            counts = np.unique(data.cluster, return_counts=True)[1]
+            _, codes, counts = np.unique(data.cluster, return_inverse=True, return_counts=True)
+            codes = codes.reshape(-1).astype(np.int64, copy=False)
             clusters, largest = len(counts), int(counts.max())
+            smallest = int(counts.min())
+            if leverage:
+                # The working-model piece solves over whole clusters. A
+                # fold never splits a cluster, but a stratum can. For the
+                # marginal log ratio the fluctuation pools all strata.
+                roots = point_memory._root_matrices(codes, None, terms)
+                if data.strata is not None and spec.scale != "log_ratio":
+                    strata = np.asarray(data.strata, dtype=np.int64)
+                    roots = max(roots, point_memory._root_matrices(codes, strata, terms))
         blocks = []
         if data.strata is not None:
             for code in range(data.n_strata):
                 mask = data.strata == code
-                units = 0 if data.cluster is None else len(np.unique(data.cluster[mask]))
+                units = 0 if codes is None else len(np.unique(codes[mask]))
                 blocks.append((int(mask.sum()), units))
+                if leverage and codes is not None:
+                    roots = max(roots, point_memory._root_matrices(codes[mask], None, terms))
         if isinstance(spec.basis, Interactions):
             components = sum(b.n_terms for b in spec.basis.basis.bases)
         return point_memory._Projection(
@@ -6265,7 +6279,10 @@ class TMLE:
             folds=(folds if self.targeting_scheme == "fold" else 1) * max(1, len(blocks)),
             leverage=leverage,
             multiplier=self.multiplier_kind,
-            replicates=0 if data.replicates is None else int(data.replicates.n_replicates),
+            root_matrices=roots,
+            log_ratio=spec.scale == "log_ratio",
+            cluster_bootstrap=data.cluster is not None and self.bootstrap_resampling != "iid",
+            smallest_cluster=smallest,
             weighted=data.is_weighted,
             components=components,
             modifier_copies=sum(
@@ -6337,6 +6354,7 @@ class TMLE:
                 levels,
                 n_folds,
                 arms,
+                terms,
                 inference and self.cluster_variance != "jackknife" and data.replicates is None,
             )
         jobs = max(1, int(effective_n_jobs(resolve_n_jobs(self.n_jobs))))
@@ -6362,6 +6380,7 @@ class TMLE:
             # Levels run separate bands, including median bands across repeats.
             band = (
                 self.simultaneous is not False
+                and data.replicates is None  # Design reference df excludes a band.
                 and terms * strata > 1
                 and inference
                 and not jackknife
