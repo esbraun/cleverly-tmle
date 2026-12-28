@@ -1017,6 +1017,14 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]",
         "cleverly-learned-rule-cvtmle/weak_blip/ey_learned_rule[learned rule]",
     ),
+    # The overfitting pair under the resolved outcome floor: the in-sample control no longer
+    # fails, and the joint clause of its family takes the cross-fitted cell with it.
+    "X337-overfitting-control": _keys(
+        "longitudinal-mtp",
+        "property",
+        "crossfit_overfitting/cross_fitted_mtp_ltmle",
+        "crossfit_overfitting/in_sample_control",
+    ),
     "mtp-longitudinal-limits": (
         *_keys(
             "longitudinal-mtp",

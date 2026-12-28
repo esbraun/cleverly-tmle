@@ -168,7 +168,8 @@ The test fails on four states.
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
 | [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) | 63 | the clustered interval floors of the other point estimates |
 | [`X337-few-events`](../../roadmap.md#red-cell-owners) | 1 | the targeting floor of the outcome scale |
-| total | 898 | 53 studies |
+| [`X337-overfitting-control`](../../roadmap.md#red-cell-owners) | 2 | longitudinal modified treatment policies |
+| total | 900 | 53 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -237,6 +238,8 @@ same text as the "measured" column of its study page.
 | [ordinary point modified treatment policies](point-modified-treatment-policies.md) | property | `interval_calibration/halve__correctly_specified` | positive | its own rule | coverage 0.9485 to 0.9713, SE ratio 1.0017 to 1.0886, empirical efficiency ratio 0.9202 to 1.0000, reported efficiency ratio 1.0003 to 1.0033 | [`mtp-point-calibration`](../../roadmap.md#red-cell-owners) |
 | [A point additive shift with a learned density](point-shift-learned-density.md) | truth | `cleverly-point-shift-learned-density/shift_law/in_sample_learned: ate_policy[+1.0 uncapped vs current practice]` | cleverly-point-shift-learned-density | its truth gate | bias -0.0023 to 0.0013, coverage 0.8967, SE ratio 0.8025 | [`X121-learned-density-finite-sample`](../../roadmap.md#red-cell-owners) |
 | [ordinary weighted end-of-study longitudinal TMLE](ordinary-weighted-end-of-study-longitudinal-tmle.md) | property | `interval_calibration/static__correctly_specified` | positive | its own rule | coverage 0.9241 to 0.9499, SE ratio 0.9263 to 0.9985, empirical efficiency ratio 0.9855 to 1.0615, reported efficiency ratio 0.9783 to 0.9899 | [`RM18-ordinary-weighted`](../../roadmap.md#red-cell-owners) |
+| [longitudinal modified treatment policies](longitudinal-modified-treatment-policies.md) | property | `crossfit_overfitting/cross_fitted_mtp_ltmle` | positive | the family's joint clause | SE ratio 1.1420 to 1.1834 | [`X337-overfitting-control`](../../roadmap.md#red-cell-owners) |
+| [longitudinal modified treatment policies](longitudinal-modified-treatment-policies.md) | property | `crossfit_overfitting/in_sample_control` | control | its own rule | SE ratio 1.1774 to 1.2214 | [`X337-overfitting-control`](../../roadmap.md#red-cell-owners) |
 | [longitudinal modified treatment policies](longitudinal-modified-treatment-policies.md) | property | `interval_calibration/categorical_mtp__correctly_specified` | positive | its own rule | coverage 0.9283 to 0.9555, SE ratio 0.9432 to 1.0214, empirical efficiency ratio 1.0746 to 1.1643, reported efficiency ratio 1.0948 to 1.1006 | [`mtp-longitudinal-limits`](../../roadmap.md#red-cell-owners) |
 | [modified treatment policies at declared boundaries](mtp-boundaries.md) | property | `interval_calibration/p4_sdr__correctly_specified` | positive | its own rule | coverage 0.9222 to 0.9458, SE ratio 0.9087 to 0.9764 | [`X40-sdr-heavy-ratios`](../../roadmap.md#red-cell-owners) |
 | [boundary-binding price plans over follow-up lengths](mtp-pricing.md) | truth | `cleverly-mtp-pricing/pricing_ltmle_tau5/ate_regimen[price_down vs natural_prices]` | cleverly-mtp-pricing | its truth gate | bias -0.000974 to 0.0024, coverage 0.9200, SE ratio 0.9310 | [`mtp-pricing-calibration`](../../roadmap.md#red-cell-owners) |
