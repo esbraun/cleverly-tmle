@@ -16,7 +16,6 @@ from types import MappingProxyType
 from typing import Final
 
 __all__ = [
-    "DECIDING_UNITS",
     "RERUNS_PENDING",
     "SPARSE_ARM_VARIANCE",
     "WINDOW_FIT",
@@ -33,16 +32,9 @@ SPARSE_ARM_VARIANCE: Final[str] = (
     "the smaller sparse-arm leverage correction and the calibrated variance propensity"
 )
 
-#: X319's leverage correction and its count of the units that decide a coefficient, as a clause.
-DECIDING_UNITS: Final[str] = (
-    "the leverage correction of working-model coefficients, which hides an interval that fewer "
-    "than three clusters decide"
-)
-
 #: Each registered study whose rerun is pending, and the change its committed run predates.
 RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "few-cluster-longitudinal-msm": DECIDING_UNITS,
         "few-cluster-point-estimands": SPARSE_ARM_VARIANCE,
     }
 )

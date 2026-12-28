@@ -2318,11 +2318,6 @@ truncation curve reads the status at each bound it replays, and a refit at the b
 The entries are measured on the default interval from the influence curve. A fit with
 `cluster_variance="jackknife"` reads the same entries, and its support label stays `experimental`.
 
-65 of the 180 working-model entries are raised above the study's measured floor, because the run
-predates the rule that hides an interval that [fewer than three clusters
-decide](#leverage-of-a-projection-coefficient). **Rerun pending**: the [study
-page](method-evidence/few-cluster-longitudinal-msm.md#entries-raised-after-the-run) lists them.
-
 **Working-model coefficients.** An `msm_*` entry covers a model with the number of terms that the study
 ran, five on an end-of-study design and six on a curve, and with the same projection weight on every
 plan and row. Every plan of the model must be inside the measured range, because each coefficient reads

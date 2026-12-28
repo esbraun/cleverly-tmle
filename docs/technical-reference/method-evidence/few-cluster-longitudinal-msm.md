@@ -1,13 +1,14 @@
 # The clustered interval floors of the longitudinal working models
 
-**Rerun pending.** The run predates a change to these coefficients' intervals (X319), and the [rerun
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md) names
-it. No estimate moves. An interval that [fewer than three clusters
-decide](../inference.md#leverage-of-a-projection-coefficient) is now withheld, which this study
-counts as a miss, so some low counts no longer pass. 65 entries are therefore [raised above their
-measured floor](#entries-raised-after-the-run). Those raises come from refits on the shipped code,
-not from the declared run, and stand until the affected counts are read again in full. Every other
-figure here is the declared run's.
+**Recorded before** X319, in part. X319 changed the intervals of these coefficients and moved no
+estimate. The counts where it could turn a verdict were [run again in
+full](#the-second-run-of-the-low-counts) on the changed code, and those results replace the first
+run's. Every other property cell is the first run's, and stands. A probe refitted 15 to 100 committed
+draws of every cell at the counts just from those floors up, and found no verdict in doubt. The
+standard error grew by 0.4% at the median. A probe of that size cannot show an event as rare as one
+draw in a thousand. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
 
 This study sets the clustered interval floor of the coefficients that a longitudinal `LTMLE` fit
 reports under `msm=`, on each of 30 panel designs and for the identity, log and logit links. A floor
@@ -19,9 +20,11 @@ interval floors of the longitudinal designs](few-cluster-longitudinal-designs.md
 the plan means and contrasts. This page says what differs and what was read.
 
 The study counts clusters. A fit compares its rounded effective number of clusters with the floor.
-The run's reference was $t$ on $\max(K_{df}-2, 1)$ degrees of freedom, which is $J-2$ for equal
-clusters, and normal when both rounded effective counts reach 40. With unequal clusters the
-effective number is smaller, so a fit can need more clusters than the floor ([few
+The reference is $t$ on $\max(K_{df}-2, 1)$ degrees of freedom, which is $J-2$ for equal clusters,
+and normal when both rounded effective counts reach 40. In the second run a coefficient that fewer
+clusters decide takes fewer degrees of freedom ([its
+count](../inference.md#leverage-of-a-projection-coefficient)). With unequal clusters the effective
+number is smaller, so a fit can need more clusters than the floor ([few
 clusters](../inference.md#few-clusters)).
 
 No comparator has been run. R `ltmle` evidence for these designs is pending, so nothing on this page
@@ -41,9 +44,7 @@ record.
 A design's name gives its nodes, levels, censoring and outcome: `k2_l3_censored_end` has two nodes
 of three levels, realized censoring and an end-of-study outcome, and `lc` marks a continuous dose.
 One entry covers every coefficient of a model with that link. An entry of 40 means that no count
-below 40 passed from there on, so the coefficients read `experimental` below 40 clusters. 65 of the
-entries below are [raised above the measured floor](#entries-raised-after-the-run), 14 of them to
-40.
+below 40 passed from there on, so the coefficients read `experimental` below 40 clusters.
 
 [Floors of `LTMLE` estimates](../inference.md#floors-of-ltmle-estimates) says which models, plans
 and weights the entries cover. A floor decides only the few-cluster label. The estimate's support
@@ -55,14 +56,14 @@ label also needs a study of that kind of fit, and most of these fits have none.
 | --- | --- | --- | --- |
 | `k1_l2_none_end` | 12 | 12 | 12 |
 | `k1_l2_censored_end` | 6 | 6 | 7 |
-| `k1_l3_none_end` | 8 | 8 | 8 |
-| `k1_l3_censored_end` | 9 | 9 | 9 |
-| `k2_l2_none_end` | 8 | 8 | 8 |
-| `k2_l2_censored_end` | 14 | 13 | 14 |
-| `k2_l3_none_end` | 40 | 40 | 40 |
-| `k2_l3_censored_end` | 39 | 39 | 40 |
-| `k3_l2_none_end` | 20 | 17 | 17 |
-| `k3_l2_censored_end` | 30 | 20 | 39 |
+| `k1_l3_none_end` | 6 | 6 | 6 |
+| `k1_l3_censored_end` | 6 | 6 | 6 |
+| `k2_l2_none_end` | 6 | 6 | 6 |
+| `k2_l2_censored_end` | 7 | 7 | 6 |
+| `k2_l3_none_end` | 30 | 30 | 19 |
+| `k2_l3_censored_end` | 39 | 30 | 30 |
+| `k3_l2_none_end` | 20 | 17 | 9 |
+| `k3_l2_censored_end` | 30 | 19 | 14 |
 | `k3_l3_none_end` | 40 | 40 | 40 |
 | `k3_l3_censored_end` | 40 | 40 | 40 |
 | `k2_l2_none_survival` | 12 | 12 | 11 |
@@ -81,27 +82,27 @@ label also needs a study of that kind of fit, and most of these fits have none.
 | `k3_l2_censored_competing` | 40 | 40 | 40 |
 | `k3_l3_none_competing` | 40 | 40 | 40 |
 | `k3_l3_censored_competing` | 40 | 40 | 40 |
-| `k1_lc_none_end` | 7 | 7 | 7 |
-| `k2_lc_censored_end` | 8 | 8 | 8 |
+| `k1_lc_none_end` | 6 | 7 | 6 |
+| `k2_lc_censored_end` | 6 | 6 | 6 |
 
 ### Cross-fitted `LTMLE`
 
 | design | `msm_identity` | `msm_log` | `msm_logit` |
 | --- | --- | --- | --- |
-| `k1_l2_none_end` | 8 | 8 | 8 |
-| `k1_l2_censored_end` | 10 | 7 | 8 |
-| `k1_l3_none_end` | 11 | 11 | 11 |
-| `k1_l3_censored_end` | 14 | 16 | 9 |
-| `k2_l2_none_end` | 14 | 14 | 9 |
-| `k2_l2_censored_end` | 19 | 15 | 12 |
-| `k2_l3_none_end` | 40 | 40 | 40 |
-| `k2_l3_censored_end` | 40 | 40 | 40 |
-| `k3_l2_none_end` | 40 | 40 | 40 |
-| `k3_l2_censored_end` | 39 | 40 | 39 |
+| `k1_l2_none_end` | 6 | 6 | 6 |
+| `k1_l2_censored_end` | 6 | 6 | 6 |
+| `k1_l3_none_end` | 7 | 7 | 7 |
+| `k1_l3_censored_end` | 7 | 7 | 7 |
+| `k2_l2_none_end` | 7 | 7 | 7 |
+| `k2_l2_censored_end` | 8 | 8 | 8 |
+| `k2_l3_none_end` | 20 | 19 | 17 |
+| `k2_l3_censored_end` | 30 | 30 | 19 |
+| `k3_l2_none_end` | 15 | 13 | 11 |
+| `k3_l2_censored_end` | 17 | 15 | 14 |
 | `k3_l3_none_end` | 40 | 40 | 40 |
 | `k3_l3_censored_end` | 40 | 40 | 40 |
 | `k2_l2_none_survival` | 11 | 12 | 11 |
-| `k2_l2_censored_survival` | 13 | 13 | 13 |
+| `k2_l2_censored_survival` | 14 | 12 | 14 |
 | `k2_l3_none_survival` | 20 | 20 | 20 |
 | `k2_l3_censored_survival` | 30 | 30 | 30 |
 | `k3_l2_none_survival` | 30 | 30 | 30 |
@@ -116,13 +117,13 @@ label also needs a study of that kind of fit, and most of these fits have none.
 | `k3_l2_censored_competing` | 40 | 40 | 40 |
 | `k3_l3_none_competing` | 40 | 40 | 40 |
 | `k3_l3_censored_competing` | 40 | 40 | 40 |
-| `k1_lc_none_end` | 7 | 8 | 7 |
-| `k2_lc_censored_end` | 13 | 15 | 12 |
+| `k1_lc_none_end` | 7 | 7 | 7 |
+| `k2_lc_censored_end` | 8 | 8 | 8 |
 
 **Entries above the measured floor.** The study read one working model. Under the identity link, a
 model with one coefficient per plan reports the plan means and their differences themselves, with
 nearly the same standard errors. An identity entry is therefore at least the largest entry of the
-design's plan means and contrasts, and that raises five entries. On one binary node the intercept of
+design's plan means and contrasts, and that raises three entries. On one binary node the intercept of
 the measured model is the mean under never on the link's scale. In sample
 [`few-cluster-arm-means`](few-cluster-arm-means.md) read that mean red at 11 clusters, on a law that
 this study did not run, so all three links take its entry of 12.
@@ -139,56 +140,59 @@ entries cover](#what-was-fitted)).
 | in-sample | `k1_l2_none_end` | `msm_log` | 6 | 12 |
 | in-sample | `k1_l2_none_end` | `msm_logit` | 6 | 12 |
 | in-sample | `k2_l3_censored_end` | `msm_identity` | 30 | 39 |
-| cross-fitted | `k2_l3_none_end` | `msm_identity` | 19 | 20 |
-| cross-fitted | `k2_l3_censored_end` | `msm_identity` | 20 | 30 |
 | cross-fitted | `k3_l2_censored_end` | `msm_identity` | 15 | 17 |
 
-### Entries raised after the run
+### The second run of the low counts
 
-The shipped code withholds the interval of a coefficient that fewer than three clusters decide. The
-run counted that interval by its coverage. The other changes are small: on the refitted draws the
-standard error grows by 0.4% at the median.
+The package now withholds the interval of a coefficient that [fewer than three clusters
+decide](../inference.md#leverage-of-a-projection-coefficient). The first run counted that interval by
+its coverage. The study counts a withheld interval as a miss, so a low count that passed could fail.
 
-The rule was fixed before the refits were read. At each key's floor and the counts just above it, 15
-to 30 committed draws of every cell were refitted on the shipped code. A count where no interval was
-newly withheld keeps the run's verdict. A count with one was refitted on 100 draws of every cell,
-and passes only when each cell passes both tests:
+A probe chose what to run again. On the 120 keys with a first floor below 40, it refitted 15 to 30
+committed draws of every cell at that floor and the counts just above it, and 100 draws where an
+interval was newly withheld. On 65 keys a count then looked unsafe. The second run read those keys
+from their first floor to one count past the entry the probe gave, on the same draws, looks and pass
+rule. It fitted 1,842 configurations, with 8,806 cells. All of these cells had passed in the first
+run. The counts above are the first run's.
 
-- The run's lower coverage bound, plus the mean change in coverage, less 2.33 of that change's
-  standard errors, is at least 0.90. A withheld interval counts as a miss.
-- The run's upper bound of the standard-error ratio, times the median change in the standard error,
-  is at most 1.20, for a cell that met that limit in the run.
+8,399 cells pass again and 407 fail:
 
-When the last count read failed, two more were read. The entry is the smallest count from which
-every later count that was read passes. A cell near its limit fails, so a raise can be larger than a
-full run would give. These are entries of the package, and not verdicts of the study. The record and
-its measured floors do not change. Each cell reads "measured to entry":
+- 403 fail the coverage test. There 3% to 33% of the draws show no interval. Over all draws the
+  coverage is 0.65 to 0.91, and among the intervals shown it is 0.92 to 0.99.
+- Four fail only the second control clause, on the coefficient of $W_1 s_d$ in the cross-fitted
+  `msm_identity` and `msm_logit` fits of `k2_l2_censored_survival` at 12 and 13 clusters of 40.
+  Their standard-error ratio is 1.02 to 1.03. In five to seven draws of 8,000 the interval is
+  withheld, and there the standard error can be 30 times its mean. The clause's bound gives each
+  lost draw such a value.
+
+The floors of 38 keys rose, and the other 27 did not move. Each cell reads "first floor to
+floor", or the floor alone where it did not move:
 
 | fit | design | `msm_identity` | `msm_log` | `msm_logit` |
 | --- | --- | --- | --- | --- |
-| in-sample | `k1_l3_none_end` | 6 to 8 | 6 to 8 | 6 to 8 |
-| in-sample | `k1_l3_censored_end` | 6 to 9 | 6 to 9 | 6 to 9 |
-| in-sample | `k2_l2_none_end` | 6 to 8 | 6 to 8 | 6 to 8 |
-| in-sample | `k2_l2_censored_end` | 6 to 14 | 6 to 13 | 6 to 14 |
-| in-sample | `k2_l3_none_end` | 30 to 40 | 30 to 40 | 11 to 40 |
-| in-sample | `k2_l3_censored_end` | 30 to 39 | 30 to 39 | 20 to 40 |
-| in-sample | `k3_l2_none_end` |  |  | 9 to 17 |
-| in-sample | `k3_l2_censored_end` |  | 19 to 20 | 14 to 39 |
-| in-sample | `k1_lc_none_end` | 6 to 7 |  | 6 to 7 |
-| in-sample | `k2_lc_censored_end` | 6 to 8 | 6 to 8 | 6 to 8 |
-| cross-fitted | `k1_l2_none_end` | 5 to 8 | 5 to 8 | 6 to 8 |
-| cross-fitted | `k1_l2_censored_end` | 5 to 10 | 5 to 7 | 6 to 8 |
-| cross-fitted | `k1_l3_none_end` | 5 to 11 | 5 to 11 | 5 to 11 |
-| cross-fitted | `k1_l3_censored_end` | 5 to 14 | 5 to 16 | 5 to 9 |
-| cross-fitted | `k2_l2_none_end` | 5 to 14 | 5 to 14 | 5 to 9 |
-| cross-fitted | `k2_l2_censored_end` | 5 to 19 | 6 to 15 | 6 to 12 |
-| cross-fitted | `k2_l3_none_end` | 19 to 40 | 15 to 40 | 8 to 40 |
-| cross-fitted | `k2_l3_censored_end` | 20 to 40 | 16 to 40 | 8 to 40 |
-| cross-fitted | `k3_l2_none_end` | 15 to 40 | 10 to 40 | 10 to 40 |
-| cross-fitted | `k3_l2_censored_end` | 15 to 39 | 8 to 40 | 13 to 39 |
-| cross-fitted | `k2_l2_censored_survival` | 12 to 13 | 12 to 13 | 12 to 13 |
-| cross-fitted | `k1_lc_none_end` | 5 to 7 | 6 to 8 | 5 to 7 |
-| cross-fitted | `k2_lc_censored_end` | 5 to 13 | 5 to 15 | 5 to 12 |
+| in-sample | `k1_l3_none_end` | 6 | 6 | 6 |
+| in-sample | `k1_l3_censored_end` | 6 | 6 | 6 |
+| in-sample | `k2_l2_none_end` | 6 | 6 | 6 |
+| in-sample | `k2_l2_censored_end` | 6 to 7 | 6 to 7 | 6 |
+| in-sample | `k2_l3_none_end` | 30 | 30 | 11 to 19 |
+| in-sample | `k2_l3_censored_end` | 30 | 30 | 20 to 30 |
+| in-sample | `k3_l2_none_end` |  |  | 9 |
+| in-sample | `k3_l2_censored_end` |  | 19 | 14 |
+| in-sample | `k1_lc_none_end` | 6 |  | 6 |
+| in-sample | `k2_lc_censored_end` | 6 | 6 | 6 |
+| cross-fitted | `k1_l2_none_end` | 5 to 6 | 5 to 6 | 6 |
+| cross-fitted | `k1_l2_censored_end` | 5 to 6 | 5 to 6 | 6 |
+| cross-fitted | `k1_l3_none_end` | 5 to 7 | 5 to 7 | 5 to 7 |
+| cross-fitted | `k1_l3_censored_end` | 5 to 7 | 5 to 7 | 5 to 7 |
+| cross-fitted | `k2_l2_none_end` | 5 to 7 | 5 to 7 | 5 to 7 |
+| cross-fitted | `k2_l2_censored_end` | 5 to 8 | 6 to 8 | 6 to 8 |
+| cross-fitted | `k2_l3_none_end` | 19 to 20 | 15 to 19 | 8 to 17 |
+| cross-fitted | `k2_l3_censored_end` | 20 to 30 | 16 to 30 | 8 to 19 |
+| cross-fitted | `k3_l2_none_end` | 15 | 10 to 13 | 10 to 11 |
+| cross-fitted | `k3_l2_censored_end` | 15 | 8 to 15 | 13 to 14 |
+| cross-fitted | `k2_l2_censored_survival` | 12 to 14 | 12 | 12 to 14 |
+| cross-fitted | `k1_lc_none_end` | 5 to 7 | 6 to 7 | 5 to 7 |
+| cross-fitted | `k2_lc_censored_end` | 5 to 8 | 5 to 8 | 5 to 8 |
 
 ## Floors set by refused fits
 
@@ -196,14 +200,14 @@ its measured floors do not change. Each cell reads "measured to entry":
 outcome, for example no event yet. The coefficients are defined over all the plans together, so the
 study could not drop the plan and refit the rest. That would estimate other coefficients. The whole
 draw is lost, a lost draw counts as a miss, and a cell with more than 1% of its draws lost is red.
-The run lost 187,912 fits, 187,492 of them this way. In the others a training fold held no follower
+The record holds 188,023 lost fits, 187,601 of them lost this way. In the others a training fold held no follower
 of a plan, or a GLM did not converge.
 
-On 90 of the 96 keys of the survival and competing-risks designs, every red cell that decides the
+On 88 of the 96 keys of the survival and competing-risks designs, every red cell that decides the
 floor has more than 1% of its fits refused, and no cell with fewer refusals is red at any count that
 was decided. **These floors say where the fit starts to run reliably. They do not say that a fit
-that runs has a poor interval below them.** The other six keys have a red cell at the deciding count
-that lost at most 1%, with a coverage of 0.901 to 0.908 that is not shown to be at least 0.90:
+that runs has a poor interval below them.** On six of the other keys, a red cell at the deciding count
+lost at most 1% and has a coverage of 0.901 to 0.908, which is not shown to be at least 0.90:
 
 | design | in-sample kinds | cross-fitted kinds |
 | --- | --- | --- |
@@ -211,7 +215,10 @@ that lost at most 1%, with a coverage of 0.901 to 0.908 that is not shown to be 
 | `k2_l2_censored_competing` | `msm_identity` | `msm_identity` |
 | `k2_l3_none_survival` | `msm_identity` | none |
 
-At the count that decides each of the 90 floors, coverage among the fits that ran is clearly below
+The last two are the cross-fitted `msm_identity` and `msm_logit` of `k2_l2_censored_survival`, whose
+red at 13 clusters is [the control clause's](#the-second-run-of-the-low-counts).
+
+At the count that decides each of the 88 floors, coverage among the fits that ran is clearly below
 0.90 (upper 99% limit) in some cell on only five keys, all in sample at 39 clusters: the three links
 of `k3_l3_censored_competing`, `msm_logit` of `k3_l3_censored_survival` and `msm_identity` of
 `k3_l3_none_competing`. That reading is descriptive, because the draws that ran are a selected set.
@@ -219,11 +226,7 @@ The refused share at 39 clusters goes up to 77% on `k3_l3_censored_competing`, 5
 `k3_l3_none_competing` and 15% on `k3_l3_censored_survival`. It is 2% to 8.4% on the other designs
 that read 40.
 
-No end-of-study floor rests on refusals alone. The closest is the cross-fitted `msm_identity` of
-`k2_l2_censored_end`, whose floor of 5 is the family's smallest count. At 4 clusters it has 14 red
-coefficients, all with unequal clusters and all read at 3,000 draws. Eight lost 32 fits, fewer than
-the 50 that make a cell red there, and are red for their coverage, 0.861 to 0.879. It is short
-because the fits with fewer than 3 effective clusters show no interval. The other six lost 54 fits.
+On the end-of-study designs, no red that decides a floor comes from refused fits.
 
 **Where the floors reach 40.** 60 of the 180 keys have a measured floor of 40, on ten designs: the
 six with three nodes of three levels, and the competing-risks designs `k2_l3_none`,
@@ -231,12 +234,11 @@ six with three nodes of three levels, and the competing-risks designs `k2_l3_non
 `k3_l3_none_end` and `k3_l3_censored_end`, almost never refuse a fit. There the interval itself
 fails: coverage at 39 clusters is 0.76 to 0.89 in the red cells.
 
-**Bias of a log or logit coefficient.** On 10 keys the cell that decides the floor fails the bias
-test and not coverage, which is 0.937 to 0.976 there. All are end-of-study designs, eight with the
-logit link and two the log link of `k1_lc_none_end`. Two more, the cross-fitted `msm_log` of
-`k2_l2_censored_end` and `msm_logit` of `k2_l3_none_end`, have only a standard error that is too
-wide or, on the first, too close to the IID one. The estimator targets the working model through a
-nonlinear link, so its error on the coefficient's scale has a mean of order $1/J$.
+**Bias of a log or logit coefficient.** On five keys the cell that decides the floor fails the bias
+test and not coverage, which is 0.937 to 0.976 there. All are end-of-study designs on one node or
+three, four with the logit link and one the in-sample log link of `k1_lc_none_end`. The estimator
+targets the working model through a nonlinear link, so its error on the coefficient's scale has a mean
+of order $1/J$.
 
 ## What was fitted
 
@@ -309,7 +311,7 @@ probabilities](few-cluster-longitudinal-designs.md#how-a-cell-passes) applies he
 because both studies read the same critical counts.
 
 The bias test can pass at a bias of exactly 0.25 SD with probability about 0.0054 for normal errors,
-not 0.005, because its margin uses the estimated SD. In a replay of the looks with each cell's own
+not 0.005, because its margin uses the estimated SD. In a replay of the first run's looks with each cell's own
 corrected variance, 3 of 32,066 cells turn from fail to pass. Each lies below a higher red of its
 key, so no floor moves. 93 cells pass at a neighbouring look, and 6 need a later look than their fit
 reached and pass there. With the variance that normal errors give, one cell turns from pass to fail,
@@ -372,7 +374,8 @@ interval therefore reads 40 for its coefficients. In a diagnostic of 400 draws o
 `k3_l2_censored_end` at 30 clusters with `g_bounds=(0.1, 1)`, in sample, the intervals of two plan
 coefficients held the coefficient's own average on 0.81 and 0.85 of draws. The withheld intervals
 here come from unequal clusters whose effective number is below 3, at 4 or 5 clusters
-(`"no_cluster_variance_plugin"`).
+(`"no_cluster_variance_plugin"`), and in the second run from coefficients that fewer than three
+clusters decide (`"few_deciding_units_plugin"`, which the audit rows record as `other`).
 
 ## Accuracy against known truth
 

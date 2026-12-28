@@ -440,8 +440,7 @@ def _longitudinal_kinds(design: _longitudinal_floors.Design) -> tuple[str, ...]:
 
 
 def _model_floor(family: str, design: _longitudinal_floors.Design, kind: str, measured: int) -> int:
-    """A working-model entry: the measured floor, raised after the run by
-    ``_longitudinal_floors.MODEL_ENTRY_RAISES``, and raised where a coefficient can equal a plan's
+    """A working-model entry: the measured floor, raised where a coefficient can equal a plan's
     mean or a contrast whose own entry is higher.
 
     Under the identity link the coefficients of a model saturated in its plans are those means and
@@ -450,10 +449,6 @@ def _model_floor(family: str, design: _longitudinal_floors.Design, kind: str, me
     link. In sample ``few-cluster-arm-means`` read that mean red at 11 clusters on a law the
     working-model study did not run, so there every link takes the mean's entry.
     """
-    for name, key, raised in _longitudinal_floors.MODEL_ENTRY_RAISES:
-        if (name, key) == (family, design):
-            after_run = raised[_longitudinal_floors.MODEL_KINDS.index(kind)]
-            measured = max(measured, after_run or 0)
     rows = {(name, key): floors for name, key, floors in _longitudinal_floors.FLOORS}
     entries = dict(zip(_longitudinal_kinds(design), rows[(family, design)], strict=True))
     if kind == "msm_identity":

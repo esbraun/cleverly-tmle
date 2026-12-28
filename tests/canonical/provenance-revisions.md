@@ -1775,9 +1775,17 @@ with no tolerance. One more key lost both draws to refused fits. The other 590 k
 deferred cells, so they never ran. The replay is evidence for the sampled draws, not a proof for the others.
 
 The branch merged X319 after that replay. X319 is not result-neutral here: it moves no estimate, but
-it changes standard errors and degrees of freedom and withholds more intervals. So the study has a
-row in [`reruns-pending.md`](reruns-pending.md), and `MODEL_ENTRY_RAISES` in
-`src/cleverly/_longitudinal_floors.py` holds the entries that refits of committed draws raised.
+it changes standard errors and degrees of freedom and withholds more intervals. So the 1,842
+configurations whose verdicts it put in doubt ran again at `54a175bc`, on that branch after the
+merge. `property-run.json` names that commit and those configurations under `rerun`, and
+`add_rerun` in `tests/studies/few_cluster_longitudinal_record.py` put them into the record. The other
+configurations are those of the first run, and [`recorded-before.md`](recorded-before.md) says why
+they stand.
+
+Draws 0 and 1 of the rerun's keys with audit rows were fitted again at `9055fced`, the commit its
+registration starts from: 18,376 rows of 320 keys. The estimate, standard error, IID standard error,
+degrees of freedom, truth, trigger and kind are equal with no tolerance. The declared primary ran
+again on the registration branch, at the commit that the manifest names.
 
 | source | edit |
 | --- | --- |
