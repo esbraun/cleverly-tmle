@@ -613,6 +613,17 @@ Giving the arms different tilts with `arm_gamma=` makes every shifted interval d
 So does an outcome model with too many columns for the rows it was both fitted and evaluated on,
 because the shifted intervals can then be too narrow, as the main analysis's own interval can.
 
+Read the last column of `tilt.to_frame()`, `interval_status`, alongside each row's bounds.
+
+| Value | What the bounds mean |
+| --- | --- |
+| `original` | The original fit's interval at zero shift. |
+| `targeted` | The interval was calculated again for this shift and the evidence covers it. |
+| `targeted_descriptive` | The interval was calculated again, but the evidence does not cover this case. |
+| `diagnostic` | The spread uses the original fit's uncertainty and gives no confidence interval. |
+
+`tilt.descriptive` lists the pairs of estimate name and shift marked `targeted_descriptive`.
+
 `tipping_gamma(use_ci=True)` searches from -8 to 8 unless you pass `search=`, and its answer also
 says that nothing nearer zero, on either side, changes the conclusion. When that claim reaches
 past what the study checked, the combined report calls the answer descriptive and says why.

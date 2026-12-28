@@ -249,7 +249,7 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
     Returns
     -------
     str
-        For example ``ParameterEstimate(ate=1.513, 95% CI [1.422, 1.603], n=2000)``.
+        For example ``ParameterEstimate(ate=1.513, 95% CI [1.422, 1.604], n=2000)``.
     """
     facts: list[tuple[str, Any]] = []
     if estimate.supplies_inference:

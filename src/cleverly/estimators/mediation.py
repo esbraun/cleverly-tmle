@@ -68,6 +68,7 @@ from ..exceptions import DataError, MethodConfigurationError, PositivityWarning,
 from ..inference import ParameterEstimate
 from ..inference.influence import make_estimate
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     estimate_covariance,
     estimate_curves,
     ratio_contrast,
@@ -542,7 +543,7 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Any = "difference",
+        scale: Any = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
     ) -> ParameterEstimate:
         """A smooth function of several estimates, by the delta method on their joint curve.
@@ -557,6 +558,8 @@ class MediationResult(Mapping[str, ParameterEstimate]):
             The derived estimate's name.
         scale : str
             Its reported scale.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             The analytic gradient; ``None`` takes central differences.
 

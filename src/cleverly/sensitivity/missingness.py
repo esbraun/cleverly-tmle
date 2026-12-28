@@ -585,7 +585,10 @@ def missingness_tilt(
     MissingnessTilt
         The tilt, whose ``to_frame()`` has one row per ``(gamma, estimand)``, with one
         ``gamma[<level>]`` column per arm giving the tilt that arm received, and whose
-        ``summary()`` prints one table per estimand.
+        ``summary()`` prints one table per estimand. The last column,
+        ``interval_status``, distinguishes the original interval, a targeted interval
+        within or outside the evidence, and a diagnostic spread. See
+        :class:`~cleverly.sensitivity.MissingnessTilt` for the values.
     """
     refuse_augmented_trial(result, "missingness_tilt", "bound")
     refuse_continuous_survival(result, "missingness_tilt")
@@ -603,11 +606,14 @@ def missingness_tilt(
         if name in inferential_names
     }
     # One reading per interval off zero, in row order; a repeated gamma keeps one.
-    readings = {
+    reading_keys = {
         (name, float(value)): None
         for value, name in zip(payload["gamma"], payload["estimand"], strict=True)
         if name in evidence and value != 0.0
     }
+    readings = tuple(
+        (name, value, evidence[name].reading(value, level)) for name, value in reading_keys
+    )
     declared = (
         None
         if arm_gamma is None
@@ -631,9 +637,7 @@ def missingness_tilt(
             for name, target in _tilt_targets(result).items()
             if name in names and target.kind == "ratio"
         ),
-        readings=tuple(
-            (name, value, evidence[name].reading(value, level)) for name, value in readings
-        ),
+        readings=readings,
         studied=tuple(
             (name, found)
             for name, item in evidence.items()
