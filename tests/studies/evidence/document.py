@@ -771,8 +771,8 @@ def measured(row: Any) -> str:
         "calibration_columns",
     }:
         # survival-calibration-continuous and -local, longitudinal-calibration (X131 Parts A to C)
-        # and calibration-columns (X344): each verdict reads the Wilson interval of the cell's rejection count, so the row
-        # prints the count and its rate.
+        # and calibration-columns (X344): each verdict reads the Wilson interval of the cell's
+        # rejection count, so the row prints the count and its rate.
         count = round(float(row.rejection_rate) * int(row.replicates))
         return (
             f"rejections {count} of {int(row.replicates)}, rate {render(float(row.rejection_rate))}"

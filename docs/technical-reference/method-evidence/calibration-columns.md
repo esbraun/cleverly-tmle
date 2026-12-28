@@ -136,11 +136,12 @@ longitudinal laws, `visit`. Each verdict reads the Wilson interval of the cell's
 
 Every gated reading passes, and no reading is a defect suspect.
 
-**Size.** The point fits reject correct models in 0.013 to 0.036 of fits (survival) and 0.011 to
-0.031 (censoring), against 0.009 to 0.016 with three columns. So the drift toward rejection is
-visible at 16 columns, and still below 5%. At $n = 8000$ with 32 columns, the same $d^2/n$, S5 rejects
-in 0.022 and 0.024, close to S1's 0.025 and 0.020 at $n = 2000$. The longitudinal fits reject in at
-most 0.011.
+**Size.** The cells that fitted 16 columns on every fold (S1 to S4) reject correct models in 0.019 to
+0.036 of fits (survival) and 0.020 to 0.031 (censoring), against 0.009 to 0.016 with three columns. So
+the drift toward rejection is visible, and still below 5%. The default library (D1 to D3) rejects in
+0.011 to 0.024. At $n = 8000$ with 32 columns, the same $d^2/n$, S5 rejects
+in 0.022 and 0.024, close to S1's 0.025 and 0.020 at $n = 2000$. The death
+and censoring readings of the longitudinal fits reject correct models in at most 0.011.
 
 **Power.** With the products in every model the tests detect the changing effect in 0.934 and 0.937
 of point fits (survival). They detect the changing censoring effect, at its raised sizes, in 0.899 and
@@ -158,7 +159,8 @@ lower power means fewer warnings and never a false assurance.
 A rejection there does not show that the model is wrong. The registry therefore caps the columns.
 
 **The width that was fitted.** Every fold model of the cells with one library fitted the declared
-width. The default library chose the products in 4% to 5% of the fold models of D1 to D3 and T4. It
+width. The default library chose the products in 4% to 5% of the survival and censoring fold
+models of D1 to D3 and T4. It
 mostly fits the narrower model, and the censoring models of T4 hold the treatment alone in 16% of the
 folds. So its cells do not carry a cap. The study publishes these shares in
 `gates.csv`.
@@ -267,12 +269,12 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package computes a censored calibration test. This is Python property evidence only |
-| Sizes above 8,000 rows rest on the scaling | The caps let the columns grow as the square root of $n$. S5 measured that at 8,000 rows. At 20,000 rows and 50 columns a pilot of 48 fits rejected 0.021 (survival) and 0.042 (censoring), with Monte Carlo errors of 0.021 and 0.029. That is weak support, and no cell ran above 8,000 rows |
+| Sizes above 8,000 rows rest on the scaling | The caps let the columns grow as the square root of $n$. S5 measured that at 8,000 rows. At 20,000 rows and 50 columns a pilot of 48 fits rejected 0.021 (survival) and 0.042 (censoring), with Monte Carlo errors of 0.021 and 0.029. That is weak support: no cell ran above 8,000 rows, and the pilot records are not committed. The size of wide longitudinal models was gated at 2,000 rows only |
 | Power was measured on models with products, at a larger error for the censoring curve | The gates on power read fits whose models all hold the products. For the censoring curve they read a change of effect larger than that of the censored PIT study. At the smaller change the default library detects 61% to 63% |
 | Correct Cox models only | The size was measured with models that hold the true hazard and columns that add nothing. A learner with a larger error for the same number of columns can fail more often |
 | Added columns of two kinds | The added columns are independent noise, or bounded functions of the covariates. Strongly correlated covariates were not run |
 | One kind of wrong model | The power cells test an effect that changes over time. An omitted interaction between covariates is a [known blind spot](survival-calibration-continuous.md#limitations) of the global test |
-| The covariates of the longitudinal fits | The gated longitudinal cells have three covariates, so the cap on covariates of `path_pit` did not move |
+| The covariates of the longitudinal fits | The longitudinal size and power cells have three covariates, so the cap on covariates of `path_pit` did not move |
 | No panel cell | The rows of `LTMLE` hazard fits keep the seven columns of their own study, because [pilots with 16 columns](longitudinal-calibration.md#limitations) came too near the ceiling |
 | The visit clock | Its global reading has no verdict. It rejects correct models in 0.007 to 0.012 of fits here, and in 0.055 with 45 columns |
 

@@ -91,13 +91,11 @@ def _alone(key: tuple[str, str, str]) -> VerdictEvidence:
     two global rows in continuous time to the cells of that study.
     """
     row = _row(key)
-    capped = row.scope.columns_squared_per_row_max is not None
+    if "calibration-columns" not in row.study_ids:
+        return row
     return replace(
         row,
-        scope=replace(
-            row.scope,
-            columns_squared_per_row_max=COLUMNS**2 / row.scope.n_min if capped else None,
-        ),
+        scope=replace(row.scope, columns_squared_per_row_max=COLUMNS**2 / row.scope.n_min),
         studies=tuple(part for part in row.studies if part.study == study.STUDY.slug),
     )
 

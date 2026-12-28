@@ -238,6 +238,23 @@ def test_the_boundary_is_covered_and_one_step_past_it_is_not(axis: str) -> None:
         assert slack, "no pair rounds past its cap, so the slack has no witness"
 
 
+@pytest.mark.parametrize("row", ROWS, ids=_name)
+def test_a_square_one_rounding_step_above_the_column_cap_is_inside(
+    row: VerdictEvidence, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No integer pair on some of the caps rounds above them, so this gives the slack its witness."""
+    scope, cap = row.scope, row.scope.columns_squared_per_row_max
+    assert cap is not None
+    fit = _at(scope, scope.n_min, 0, 1.0)
+    monkeypatch.setattr(
+        interpretation, "_columns_squared_per_row", lambda fit: math.nextafter(cap, math.inf)
+    )
+    assert scope.mismatches(fit) == [] == plain_mismatches(scope, fit)
+    # Mutation control: a comparison with no slack refuses it.
+    monkeypatch.setattr(interpretation, "exceeds_studied", lambda value, limit: value > limit)
+    assert len(scope.mismatches(fit)) == len(plain_mismatches(scope, fit)) == 1
+
+
 def test_the_survival_calibration_page_states_the_boundary() -> None:
     """The page gives 25 covariates at 20,000 rows, where ``p / n`` alone admits 80."""
     rows = [row for row in ROWS if row.instrument == "censored_pit"]

@@ -571,9 +571,10 @@ treatment columns, so it must answer for smaller numbers too.
 The same method serves a class of your own that models the event or dropout rate in
 [a fit with exact event times](survival-exact-times.md). There the
 [test of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)
-gives a pass or fail only when it can count the columns of your model. Your class must also declare
-its family with `cleverly_learner_family`, a class attribute. Without both, the test still prints
-its p-value.
+reports a failure only when it can count the columns of your model. Your class must also set the class
+attribute `cleverly_learner_family`, for example to `"parametric"`
+([which value to declare](../technical-reference/nuisance-learners.md)). Without both, the test
+prints its p-value and no verdict.
 
 Before you report, check your learners on your data with these tools:
 

@@ -759,8 +759,9 @@ It covers at most 0.004 covariates per row and a squared covariate count over $n
 which is 8 covariates at 2,000 rows and 16 at 8,000. The columns beside the treatment, squared over
 $n$, may not exceed 0.128: 16 columns at 2,000 rows and 32 at 8,000. A `CoxHazard` has none with
 `"treatment"`, one for each covariate with `"main"` and two with `"interaction"`. The count is that of
-the widest member of the library, whichever member the folds choose. A class that `cleverly` cannot
-count is outside the rules unless it defines
+the widest member of the library, whichever member the folds choose. A `StratifiedNelsonAalen`
+by treatment alone has none, and one with strata of a covariate is outside the rules. So is a class of
+your own, unless it declares both `cleverly_learner_family` and
 [`cleverly_design_columns`](../user-guide/methods-learners.md#choosing-and-checking-learners).
 The caps come from the study
 [`calibration-columns`](method-evidence/calibration-columns.md). A rejection past a cap is no verdict.
@@ -778,8 +779,9 @@ in 0.020 to 0.046 of fits. That rate is at about the nominal 5% and far below th
 0.046 it is still about three times the 0.016 of a correctly specified fit of the same law.
 
 With 8 to 16 covariates the [second study](method-evidence/calibration-columns.md) measured 0.011 to
-0.036 on correct models. The default library then detects a changing censoring effect of the first
-study's size in 0.614 to 0.627 of fits, against 0.879 to 0.881 with three covariates.
+0.036 on correct models, at up to 8,000 rows. Larger fits rest on the $d^2/n$ scaling. With 8 covariates
+the default library detects a changing censoring effect of the first study's size in 0.614 to 0.627 of
+fits, against 0.879 to 0.881 with three.
 
 A rejection is the only verdict read; a non-rejection never certifies a curve. What
 the reading cannot show is printed with every reading:

@@ -53,14 +53,15 @@ On a fit with exact event times (`ContinuousSurvivalTMLE`), `calibration` checks
 of staying event-free and the fitted chance of staying in follow-up. Each person's place on each
 fitted curve at their own time should be spread evenly between 0 and 1 when the curve is right,
 so the plot draws a histogram of those places for each curve against a flat line. The test of
-flatness reads only fits made with cross-fitting (out-of-fold predictions). It gives a pass or
-fail only on fits like those its
+flatness reads only fits made with cross-fitting (out-of-fold predictions). It reports a
+failure only on fits like those its
 [first](../technical-reference/method-evidence/survival-calibration-continuous.md) and
 [second](../technical-reference/method-evidence/calibration-columns.md) simulation studies checked:
 ten folds (the default), at least 2,000 people, one or two kinds of event, and shares of events and
-of censorings like the studies'. With 2,000 people it allows eight covariates, and with 8,000 people
-sixteen, because the test fails good models too often when they have many terms for the number of
-people. On any other fit it prints the p-value alone. A pass means only that the test found no misfit, and does not
+of censorings like the studies'. The number of covariates is limited too: eight for 2,000 people and
+sixteen for 8,000, so four times the people allows twice the covariates. With more, the test fails
+good models too often. On any other fit it prints the p-value alone. A test that does not fail found
+no misfit, which does not
 certify the curves; see
 [calibration of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves).
 `calibration(local_calibration(result))` draws the local check, which looks for groups of people

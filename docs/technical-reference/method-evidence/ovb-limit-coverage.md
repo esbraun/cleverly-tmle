@@ -170,7 +170,7 @@ over $n$ of at most 0.002, a square of the columns of any nuisance model over $n
 cells' 0.274.
 
 For `shift`, the count is that of the outcome model and of the dose density. The dose's declared atoms
-count as arms. The row needs the density route, with `ratio="density"` or `density_bins`: a classifier
+count as arms, and every recorded dose must be one of them. The row needs the density route, with `ratio="density"` or `density_bins`: a classifier
 of the dose ratio has no count and is outside the row.
 
 The cells read each end plus or minus 1.96 standard errors, so each limit is a one-sided 97.5%

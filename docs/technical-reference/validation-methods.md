@@ -2285,8 +2285,8 @@ to 0.967.
   on $p/n$, the one-sided 95% upper limit covered 0.88.
 
 A model whose columns cannot be counted is outside these rows. The columns are counted
-when the fit runs, so a learner that you change later does not move them. The caps were checked by
-simulation up to 100,000 rows, with main terms and with all pairwise products in the outcome model.
+when the fit runs, so a learner that you change later does not move them. The caps of the bounds, the
+tilted intervals and the optimal rule were checked by simulation up to 100,000 rows, with main terms and with all pairwise products in the outcome model.
 There the bias was about that of the cells or smaller.
 
 The count $d$ is of the widest model behind the reading, without the treatment's own columns:
@@ -2300,9 +2300,12 @@ The count $d$ is of the widest model behind the reading, without the treatment's
 | `path_pit` in continuous time, censoring | the Cox model of the censoring, likewise | 0.001125 (3 at 8,000 rows) | 0.0245 (14 at 8,000 rows) |
 | `path_pit` of an `LTMLE` hazard fit | the models of that clock, over every node | 0.0245 (7 at 2,000 rows) | 0.0245 (7 at 2,000 rows) |
 
+The point fits of the Cox rows were measured up to 8,000 rows. The size of wide longitudinal models was
+gated at 2,000 rows only. Above those sizes these caps rest on the $d^2/n$ scaling.
+
 Each curve of a global calibration test reads its own library, so a wide censoring model withdraws the
 censoring verdict alone. The [local tests](continuous-time-survival.md#local-calibration-of-the-fitted-curves)
-have neither cap: estimation noise on held-out rows gives them nothing to predict.
+cap $p/n$ alone: estimation noise on held-out rows gives them nothing to predict.
 
 A global calibration test reads the fitted curve as known, so the error of a correct model with $d$
 columns moves its statistic by a noncentrality of order $d^2/n$. The
@@ -2311,10 +2314,12 @@ At $n = 2{,}000$, correct Cox models with 45 columns failed the test in 14% (sur
 (censoring) of point fits, and in 27% and 35% of longitudinal ones, against a nominal 5%. So a failed
 global test past the cap does not show that the model is wrong, and it prints no verdict.
 
-The cap of the panel is the tightest because each of its six nodes fits its own $d$ coefficients on a
-risk set that shrinks, and the errors add over the nodes. In
+The panel keeps the 7 columns at 2,000 rows that its own study fitted. Each of its six nodes fits its
+own $d$ coefficients on a risk set that shrinks, and the errors add over the nodes, so false alarms can
+grow faster with $d$ than in one Cox fit. In
 [pilot fits](method-evidence/longitudinal-calibration.md#limitations) with 16 columns at
-$n = 2{,}000$ its censoring test already failed correct models in 6% of fits. A model of a panel with
+$n = 2{,}000$ its censoring test rejected 5.8% of correct models, with a Monte Carlo error of 1.0
+point. That is too close to the 7.5% ceiling to widen the cap. A model of a panel with
 no count, such as a tree or the default library, answers to the cap on covariates alone.
 
 ### Learners with no column count

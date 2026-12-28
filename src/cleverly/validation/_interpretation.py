@@ -2497,12 +2497,20 @@ _CENSORED_PIT_THEORY = (
 #: The registered study of the global tests under models with many columns (X344).
 _COLUMNS_STUDY = "calibration-columns"
 
-#: Its declared gates, which the four Cox rows of the global tests share.
+#: Its declared gates, for the two rows of each global test. They differ in the caps that moved and
+#: in the largest n of a size cell.
 _COLUMNS_THEORY = (
-    "The caps on covariates and columns: X344 plan rev 5, section 5. The error of a correct model "
-    "with d columns moves the statistic by a noncentrality of order d squared over n, so the caps "
-    "are those of cells that fitted that many columns on every fold, under the same size and power "
-    "gates. Sizes above n = 8,000 rest on that scaling."
+    "The error of a correct model with d columns moves the statistic by a noncentrality of order d "
+    "squared over n, so the caps are those of cells that fitted that many columns on every fold, "
+    "under the same size and power gates."
+)
+_COLUMNS_THEORY_PIT = (
+    f"The caps on covariates and columns: X344 plan rev 5, section 5. {_COLUMNS_THEORY} Sizes "
+    "above n = 8,000 rest on that scaling."
+)
+_COLUMNS_THEORY_PATH = (
+    f"The cap on columns: X344 plan rev 5, section 5. {_COLUMNS_THEORY} The size of wide models "
+    "was gated at n = 2,000, and above it rests on that scaling."
 )
 
 
@@ -2630,7 +2638,7 @@ def _censored_pit_rows() -> tuple[VerdictEvidence, ...]:
                 instrument=CENSORED_PIT_INSTRUMENT,
                 rule=curve,
                 rung="L2",
-                theory=f"{_CENSORED_PIT_THEORY} {_COLUMNS_THEORY}",
+                theory=f"{_CENSORED_PIT_THEORY} {_COLUMNS_THEORY_PIT}",
                 scope=CalibrationScope(
                     methods=frozenset({"ContinuousSurvivalTMLE"}),
                     estimand_kinds=frozenset({CENSORED_PIT_KIND}),
@@ -2935,12 +2943,16 @@ _PATH_WIDE: Final[dict[str, tuple[tuple[str, ...], str]]] = {
     "survival": (
         ("T1", "T2", "T4"),
         "With models of up to 14 columns a second study measured a false-alarm rate of 0.006 to "
-        "0.011 at n = 2,000, and detected the same change in 95.7% of fits at n = 4,000.",
+        "0.011 at n = 2,000, and detected the same change in 95.7% of fits at n = 4,000 whose "
+        "models all hold the products with the treatment. Power with the default library was not "
+        "measured.",
     ),
     "censoring": (
         ("T1", "T3", "T4"),
         "With models of up to 14 columns a second study measured a false-alarm rate of 0.002 to "
-        "0.005 at n = 2,000, and detected the same change in 94.9% of fits at n = 8,000.",
+        "0.005 at n = 2,000, and detected the same change in 94.9% of fits at n = 8,000 whose "
+        "models all hold the products with the treatment. Power with the default library was not "
+        "measured.",
     ),
 }
 
@@ -2969,7 +2981,7 @@ def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
                 instrument=instrument,
                 rule=rule,
                 rung="L2",
-                theory=f"{_PATH_THEORY} {_COLUMNS_THEORY}" if wide else _PATH_THEORY,
+                theory=f"{_PATH_THEORY} {_COLUMNS_THEORY_PATH}" if wide else _PATH_THEORY,
                 scope=CalibrationScope(
                     methods=frozenset({method}),
                     estimand_kinds=frozenset(

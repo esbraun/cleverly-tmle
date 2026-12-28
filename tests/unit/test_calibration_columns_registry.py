@@ -32,11 +32,13 @@ pytestmark = pytest.mark.xdist_group("calibration_columns_registry")
 ARTIFACTS = study.STUDY.artifacts
 GATES = pd.read_csv(ARTIFACTS / study.GATES_ARTIFACT).set_index(["cell", "reading"])
 KEYS = tuple(study.ROWS)
-CAPS = (
-    "covariates_per_row_max",
-    "covariates_squared_per_row_max",
-    "columns_squared_per_row_max",
-)
+#: Each cap, with the words of its containment message.
+CAPS = {
+    "covariates_per_row_max": ": covariates per row",
+    "covariates_squared_per_row_max": ": squared covariates per row",
+    "columns_squared_per_row_max": ": squared fitted columns per row",
+}
+P, P_SQUARED, D_SQUARED = CAPS
 
 
 @cache
@@ -134,9 +136,9 @@ def _wide(key: tuple[str, str], cells: dict[str, CalibrationCell]) -> dict[str, 
 def _caps(row: VerdictEvidence, cells: dict[str, CalibrationCell]) -> dict[str, float]:
     """The largest caps that the cells support: the smaller of the size and the power cells'."""
     reads = {
-        CAPS[0]: lambda fit: fit.covariates_per_row,
-        CAPS[1]: lambda fit: fit.covariates_per_row**2 * fit.n,
-        CAPS[2]: lambda fit: fit.fitted_columns**2 / fit.n,
+        P: lambda fit: fit.covariates_per_row,
+        P_SQUARED: lambda fit: fit.covariates_per_row**2 * fit.n,
+        D_SQUARED: lambda fit: fit.fitted_columns**2 / fit.n,
     }
     at = [cell for cell in cells.values() if cell.passed]
     return {
@@ -166,16 +168,15 @@ def test_the_caps_are_those_of_the_cells_that_fit_the_width(key: tuple[str, str]
     row = _row(key)
     cells = _wide(key, _cells(key))
     found = _caps(row, cells)
-    for axis in CAPS[1:]:
+    for axis, words in CAPS.items():
         cap = getattr(row.scope, axis)
-        if key[0] == "path_pit" and axis == CAPS[1]:
+        if key[0] == "path_pit" and axis == P_SQUARED:
             # Every cell fits three covariates, so the row keeps the cap of its first study.
             assert cap == pytest.approx(3**2 / row.scope.n_min)
         assert cap == pytest.approx(found[axis], rel=1e-12), axis
         # Control: one percent more is past the cells.
         raised = replace(row, scope=replace(row.scope, **{axis: 1.01 * cap}))
-        assert any("squared" in text for text in check_scope_containment(raised, _all(key)))
-    assert row.scope.covariates_per_row_max == pytest.approx(found[CAPS[0]], rel=1e-12)
+        assert any(words in text for text in check_scope_containment(raised, _all(key))), axis
     assert check_scope_containment(row, _all(key)) == []
 
 
@@ -190,7 +191,7 @@ def test_the_default_library_does_not_carry_the_cap(key: tuple[str, str]) -> Non
     support = study.ROWS[key]
     named = {_id(name, key[1]) for name in (*support.default, *support.power)}
     cells = {name: cell for name, cell in _cells(key).items() if name in named}
-    assert _caps(row, cells)[CAPS[2]] < 0.5 * row.scope.columns_squared_per_row_max
+    assert _caps(row, cells)[D_SQUARED] < 0.5 * row.scope.columns_squared_per_row_max
 
 
 @pytest.mark.parametrize("curve", study.CURVES)
@@ -202,7 +203,7 @@ def test_the_size_cell_at_8000_rows_holds_the_cap_at_that_size(curve: str) -> No
     s5 = _id("S5", curve)
     assert alone[s5].configuration.n == 8_000
     assert _caps(_row(key), {n: c for n, c in alone.items() if c.kind == "power" or n == s5})[
-        CAPS[2]
+        D_SQUARED
     ] == pytest.approx(cap)
     # Control: a failed S5 gives the row back the caps of its first study.
     red = _published().copy()
@@ -212,7 +213,7 @@ def test_the_size_cell_at_8000_rows_holds_the_cap_at_that_size(curve: str) -> No
 
 @pytest.mark.parametrize("key", KEYS, ids="-".join)
 def test_the_shares_of_the_wide_fits_lie_in_the_scope(key: tuple[str, str]) -> None:
-    """The size cells draw the laws of the first study, so their shares stay near its range."""
+    """The size cells draw the laws of the first study, so the mean share of each lies in its range."""
     low, high = _row(key).scope.observed_share_range or (0.0, 1.0)
     for name, cell in _cells(key).items():
         if cell.kind == "size":
