@@ -143,7 +143,9 @@ def _is_learner(value: Any) -> bool:
     from ..survival.cox import CoxHazard, StratifiedNelsonAalen
 
     return isinstance(value, (CoxHazard, StratifiedNelsonAalen)) or (
-        callable(getattr(value, "fit", None)) and callable(getattr(value, "get_params", None))
+        # ``fit_panel`` is the fit of a joint learner, which has no ``fit``.
+        any(callable(getattr(value, name, None)) for name in ("fit", "fit_panel"))
+        and callable(getattr(value, "get_params", None))
     )
 
 
