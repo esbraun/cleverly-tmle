@@ -1512,8 +1512,8 @@ def _newton_logistic(
 
 
 #: Eigenvalues of a unit-diagonal Hessian below this share of the largest count as zero, when the
-#: caller knows that the columns are dependent.
-_SINGULAR_RCOND = 1e-10
+#: caller knows that the columns are dependent.  A dependent direction sits at rounding, near 1e-16.
+_SINGULAR_RCOND = 1e-14
 
 
 def _solve_step(

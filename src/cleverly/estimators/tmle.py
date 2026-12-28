@@ -474,10 +474,10 @@ from ._nuisance import (
 from ._option_support import point_option_conditions
 from ._projection_rank import (
     ProjectionRows,
+    dependent_columns,
     folds_without_projection,
     projection_rows,
     refuse_unidentified_projection,
-    unidentified_terms,
 )
 from ._propensity_calibration import VarianceMechanism, variance_mechanism
 from ._strata import (
@@ -10912,9 +10912,9 @@ class TMLE:
                     along, weights = restrict(submodel, test), data.weights[test]
                     observed = data.observed[test]
                     if projects:
-                        fitted = along.observed[observed]
-                        gram = fitted.T @ (fitted * weights[observed, None])
-                        along = replace(along, singular=bool(unidentified_terms(gram)))
+                        root = np.sqrt(weights[observed])[:, None]
+                        dependent = dependent_columns(along.observed[observed] * root)
+                        along = replace(along, singular=dependent)
                     return along, self._solve_rows(
                         scaled[test],
                         _slice_fit(nuisance.outcome, test),

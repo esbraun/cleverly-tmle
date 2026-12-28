@@ -115,6 +115,30 @@ def unidentified_update(
     return None
 
 
+def dependent_columns(fitted: FloatArray) -> bool:
+    """Whether the rows a fluctuation is fitted on leave its columns linearly dependent.
+
+    The cut is that of :func:`unidentified_update`, on the singular values of the columns scaled to
+    unit length.  It is finer than the cut of :func:`unidentified_terms` on a Gram matrix, whose
+    condition number is the square, so a direction that few digits identify still gets its update.
+
+    Parameters
+    ----------
+    fitted : ndarray
+        ``(m, p)`` rows the coefficient is fitted on, each times the root of its weight.
+
+    Returns
+    -------
+    bool
+        ``True`` when some direction of the coefficient is not identified.
+    """
+    if fitted.shape[0] < fitted.shape[1]:
+        return True
+    scale = np.linalg.norm(fitted, axis=0)
+    singular = np.linalg.svd(fitted / np.where(scale > 0.0, scale, 1.0), compute_uv=False)
+    return bool(singular[-1] <= 1e-10 * singular[0])
+
+
 def independent_columns(gram: FloatArray) -> tuple[int, ...]:
     """The first columns that span what every column of the design spans.
 
@@ -141,6 +165,7 @@ def independent_columns(gram: FloatArray) -> tuple[int, ...]:
 
 __all__ = [
     "ProjectionRows",
+    "dependent_columns",
     "folds_without_projection",
     "independent_columns",
     "projection_rows",

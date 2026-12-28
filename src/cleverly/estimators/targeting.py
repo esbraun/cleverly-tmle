@@ -92,7 +92,7 @@ from ..interventions import IPSISet
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler
 from ._nuisance import CompanionEstimates, NuisanceEstimates, Propensity
-from ._projection_rank import independent_columns
+from ._projection_rank import dependent_columns, independent_columns
 from ._strata import companion_stratum_codes, stratum_probabilities
 from .composite import complement_form
 from .direct_effect import clever_covariate_inputs
@@ -1002,8 +1002,10 @@ def solve_with_projection(
     fold_stop = stop if stop is None or index is None else stop.restrict(index)
     scaler = nuisance.scaler
     contrast = contrast if index is None else contrast.subset(index)
-    kept = tuple(range(contrast.n_terms))
+    kept, dependent = tuple(range(contrast.n_terms)), False
     if index is not None:
+        fitted = seen & (w > 0.0)
+        dependent = dependent_columns(contrast.design[fitted] * np.sqrt(w[fitted])[:, None])
         kept = independent_columns(contrast.design.T @ (contrast.design * w[:, None]))
     if group == STRATIFIED_RATIO_GROUP:
         # One projection per stratum on that stratum's rows, stacked stratum-major, which is
@@ -1055,7 +1057,7 @@ def solve_with_projection(
             index,
             intermediate_value=intermediate_value,
         )
-        return replace(built, singular=len(kept) < contrast.n_terms)
+        return replace(built, singular=dependent)
 
     beta = project(initial)
     trace: list[tuple[int, float, float]] = []

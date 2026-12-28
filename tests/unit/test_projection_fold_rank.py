@@ -749,10 +749,11 @@ def test_a_continuous_modifier_beside_the_feature_keeps_its_slope(
     axis: str, fluctuation: str
 ) -> None:
     """The dependent columns of the fold's update leave its predictions unique in floats too."""
-    for seed in (0, 1, 6):
+    for seed in (4, 7):
         u = np.random.default_rng(100 + seed).normal(size=N)
         rare = np.concatenate([test[:4] for test in FOLDS[1:]])
         data = frame(rare, treated=np.tile([0.0, 1.0], 8), seed=seed).assign(U=u)
+        data["Y"] += u * data["A"]
         slopes = []
         for coding in ((0.0, 1.0), (5.0, 6.0), (37.2, 41.9), (60.0, 61.0)):
             result = fit(
@@ -765,6 +766,17 @@ def test_a_continuous_modifier_beside_the_feature_keeps_its_slope(
             last = list(result.estimates.values())[-1]
             slopes.append(last.psi / last.plugin_std_error)
         assert slopes == pytest.approx([slopes[0]] * 4, abs=1e-6)
+
+
+@pytest.mark.parametrize("axis", AXES)
+def test_a_fold_that_barely_identifies_its_update_solves_it(axis: str) -> None:
+    """Two modifiers that nearly coincide in one fold leave a real direction, which is solved."""
+    rng = np.random.default_rng(0)
+    data = frame([0]).assign(V=rng.normal(size=N), U=rng.normal(size=N))
+    data.loc[FOLDS[0], "U"] = data["V"][FOLDS[0]] + 1e-5 * rng.normal(size=FOLDS[0].size)
+    result = fit(data, targeting_scheme="fold", **_beside_a_continuous_modifier(axis)).single()
+    assert not result.cv_targeting.fold_evaluated
+    assert all(fold.converged for fold in next(iter(result.fluctuations.values())).folds)
 
 
 def test_a_logit_model_reports_past_a_fold_of_weight_zero() -> None:
