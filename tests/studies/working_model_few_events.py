@@ -525,6 +525,11 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
                 out.append(_share_gate("loss", kept, read, LOSS_SAMPLE, (0.0, cell.loss_limit)))
     table = pd.DataFrame(out, columns=list(GATE_COLUMNS))
     others = thin.gate_table(thin_rows(rows), THIN_CELLS, STUDY)
+    held = thin_rows(rows).groupby("cell").size()
+    for at, name in enumerate(others["cell"]):
+        cell, target, _ = cell_of(name)
+        if held[name] != cell.replicates(target):
+            others.loc[at, "passed"] = False
     return pd.concat([table, others], ignore_index=True)
 
 

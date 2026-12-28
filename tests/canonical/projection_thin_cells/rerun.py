@@ -10,8 +10,9 @@ carries the committed rows of every other cell. The design, the sizes, the gates
 
 * the committed run is the one of :data:`BASELINE`, and each of its files has the hash that its manifest names;
 * each selected fit equals its committed rows, or is one that the rule moved (:func:`replay`);
-* each moved primary fit, and the first :data:`REPLAYED` moved property fits of each cell, equal their committed rows when
-  they are fitted again with the rule off, so nothing but the rule moved them;
+* each moved primary fit, and the first :data:`REPLAYED` moved property fits of each cell, are fitted again twice. With
+  the rule on they equal the rows of the shards, and with the rule off the committed ones, so nothing but the rule moved
+  them (:func:`confirmed`);
 * no kept sample of a carried cell with a discrete outcome has a set of deciding rows with one outcome value
   (:func:`silent_samples`). The outcomes of the other carried cells are continuous, and the rule reads nothing there;
 * the first :data:`WITNESSES` replicates of every carried cell, fitted again, equal their committed rows;
@@ -66,7 +67,7 @@ BASELINE: Final[tuple[str, str]] = (
     "2118a52d7ca15d884ddecdd9a0e223aabf1867d68280740000804f7625b651b4",
 )
 WITNESSES: Final[int] = 5
-#: The moved property fits of each selected cell that are fitted again with the rule off.
+#: The moved property fits of each selected cell that are fitted again.
 REPLAYED: Final[int] = 2_000
 #: The carried cells whose outcome is no continuous variable, which the rule can reach.
 DISCRETE: Final[tuple[str, ...]] = tuple(
@@ -131,7 +132,7 @@ def replay(
     """Hold refitted rows to the committed ones, and return the replicates that the rule may have moved.
 
     With ``moves``, a property row may differ when it took more attempts than the committed one and the added ones were all
-    withheld. Primary rows carry no attempts, so any that differs is returned, and :func:`rule_off` decides.
+    withheld. Primary rows carry no attempts, so any that differs is returned, and :func:`confirmed` decides.
 
     Parameters
     ----------
@@ -181,13 +182,29 @@ def _without_rule(
         leverage.WITHHELD_SHARE = cut
 
 
-def rule_off(fits: list[tuple[Any, ...]], old: pd.DataFrame, index: list[str], n_jobs: int) -> int:
-    """Hold moved fits, fitted again with the rule off, to their committed rows, and count them."""
+def _with_rule(fit: Callable[..., list[dict[str, Any]]], *arguments: Any) -> list[dict[str, Any]]:
+    return fit(*arguments)
+
+
+def confirmed(
+    fits: list[tuple[Any, ...]],
+    new: pd.DataFrame,
+    old: pd.DataFrame,
+    index: list[str],
+    n_jobs: int,
+) -> int:
+    """Hold moved fits, fitted again, to both runs, and count them.
+
+    With the rule on they equal ``new``, the rows that the rerun publishes. With it off they equal
+    ``old``, the committed ones.
+    """
     if not fits:
         return 0
-    found = Parallel(n_jobs)(delayed(_without_rule)(*fit) for fit in fits)
-    rows = pd.DataFrame([row for part in found for row in part])[list(old)]
-    replay(rows, old[old["replicate"].isin(rows["replicate"])], index, moves=False)
+    for call, rows in ((_with_rule, new), (_without_rule, old)):
+        found = Parallel(n_jobs)(delayed(call)(*fit) for fit in fits)
+        again = pd.DataFrame([row for part in found for row in part])[list(old)]
+        own = rows.loc[rows["replicate"].isin(again["replicate"]), list(old)]
+        replay(again, own, index, moves=False)
     return len(fits)
 
 
@@ -310,7 +327,7 @@ class Rerun:
             self.record["primary"][name] = {
                 "keys": new["replicate"].nunique(),
                 "moved": len(moved),
-                "equal_with_the_rule_off": rule_off(refits, own, index, n_jobs),
+                "confirmed": confirmed(refits, new, own, index, n_jobs),
             }
         rows = joined(result.rows, old, old["scenario"], study.SCENARIOS)
         self._carry("primary_rows", rows, rows["scenario"], old, old["scenario"])
@@ -353,7 +370,7 @@ class Rerun:
             self.record["properties"][name] = {
                 "keys": fitted["replicate"].nunique(),
                 "moved": len(moved),
-                "equal_with_the_rule_off": rule_off(refits, own, index, n_jobs),
+                "confirmed": confirmed(refits, fitted, own, index, n_jobs),
             }
         audit = silent_samples(old, names, n_jobs)
         self.record["silent_samples"] = audit

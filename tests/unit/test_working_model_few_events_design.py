@@ -525,6 +525,30 @@ def test_a_gate_whose_sample_is_not_full_does_not_pass(monkeypatch: pytest.Monke
     assert not table.loc[["coverage", "control", "loss", "bystander"]].astype(bool).any()
 
 
+def test_a_larger_hazard_cell_that_lost_fits_passes_no_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every gate of ``projection-thin-cells`` is set to pass, and one fit of one cell is left out."""
+    names = [study.property_cell("hazard_140", t, thin.SHIPPED) for t in ("V", "a_V")]
+    whole = study.THIN_CELLS["hazard_140"].kept
+
+    def table(rows: pd.DataFrame, *_: object) -> pd.DataFrame:
+        passing = dict.fromkeys(study.GATE_COLUMNS, 0.0) | {"passed": True}
+        return pd.DataFrame([passing | {"gate": "coverage", "cell": name} for name in names])
+
+    monkeypatch.setattr(study, "CELLS", {})
+    monkeypatch.setattr(thin, "gate_table", table)
+    rows = pd.DataFrame(
+        {
+            "property": study.THIN_FAMILY,
+            "cell": np.repeat(names, whole),
+            "replicate": np.tile(np.arange(whole), 2),
+        }
+    )
+    assert study.gate_table(rows)["passed"].tolist() == [True, True]
+    assert study.gate_table(rows.iloc[1:])["passed"].tolist() == [False, True]
+
+
 def test_a_decision_gate_reads_the_withheld_fits_of_a_replicate_before_its_kept_one() -> None:
     rows = pd.DataFrame(
         {

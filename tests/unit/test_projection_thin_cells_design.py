@@ -735,7 +735,7 @@ def test_the_replay_refuses_every_difference_that_the_rule_did_not_make() -> Non
             rerun.replay(rows, old, index, moves=True)
 
 
-def test_a_moved_fit_equals_its_committed_rows_with_the_rule_off() -> None:
+def test_a_moved_fit_is_held_to_both_runs() -> None:
     """The committed run predates the rule, so a moved fit without it is the committed one."""
     index = ["cell", "replicate"]
     before, after = (_fitted(range(6), rule=rule) for rule in (False, True))
@@ -745,21 +745,27 @@ def test_a_moved_fit_equals_its_committed_rows_with_the_rule_off() -> None:
         (properties._fit, ("rows_hazard", replicate, 40, study.PROPERTY_SEED), None)
         for replicate in moved[:2]
     ]
-    assert rerun.rule_off(keys, before, index, 1) == len(keys)
-    with pytest.raises(rerun.ReplayMiss):
-        rerun.rule_off(keys, before.assign(estimate=before["estimate"] + 1.0), index, 1)
+    assert rerun.confirmed(keys, after, before, index, 1) == len(keys)
+    for new, old in ((after, _raised(before)), (_raised(after), before)):
+        with pytest.raises(rerun.ReplayMiss):
+            rerun.confirmed(keys, new, old, index, 1)
 
 
-def test_a_moved_primary_fit_is_held_to_its_committed_rows() -> None:
+def _raised(rows: pd.DataFrame) -> pd.DataFrame:
+    return rows.assign(estimate=rows["estimate"] + 1.0)
+
+
+def test_a_moved_primary_fit_is_held_to_both_runs() -> None:
     index = ["scenario", "replicate", "estimand"]
     fits = [(study.primary_rows, "rows_hazard", replicate) for replicate in range(2)]
     old = pd.DataFrame([row for fit in fits for row in rerun._without_rule(*fit)])
-    raised = old.assign(estimate=old["estimate"] + 1.0)
-    # The rows carry no attempts, so the first replay returns them and the second one refuses.
-    assert rerun.replay(raised, old, index, moves=True) == [0, 1]
-    assert rerun.rule_off(fits, old, index, 1) == 2
-    with pytest.raises(rerun.ReplayMiss):
-        rerun.rule_off(fits, raised, index, 1)
+    new = pd.DataFrame([row for fit in fits for row in rerun._with_rule(*fit)])
+    # The rows carry no attempts, so the first replay returns them and the refits refuse.
+    assert rerun.replay(_raised(new), old, index, moves=True) == [0, 1]
+    assert rerun.confirmed(fits, new, old, index, 1) == 2
+    for wrong in ((_raised(new), old), (new, _raised(old))):
+        with pytest.raises(rerun.ReplayMiss):
+            rerun.confirmed(fits, *wrong, index, 1)
 
 
 def test_the_audit_finds_a_silent_set_in_each_discrete_law() -> None:
