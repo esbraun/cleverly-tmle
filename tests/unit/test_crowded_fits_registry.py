@@ -470,7 +470,7 @@ def test_a_crowded_tilt_says_so_in_the_summary_and_the_figure(
 def test_a_learner_changed_after_the_fit_changes_no_reading(
     fitted: int, later: int, columns: float
 ) -> None:
-    """The result keeps the caller's own pipeline, and the predictions are those of the fit."""
+    """The result keeps its own copy of the pipeline, and the count that the fit recorded."""
     learner = make_pipeline(
         PolynomialFeatures(fitted, include_bias=False), LogisticRegression(max_iter=1000)
     )
@@ -493,7 +493,11 @@ def test_a_learner_changed_after_the_fit_changes_no_reading(
     before = missingness_tilt(fit, [1.0]).readings
     assert before[0][2].licensed == (fitted == 1)
     learner.set_params(polynomialfeatures__degree=later)
-    assert fit.estimator.outcome_learner is learner
+    kept = fit.estimator.outcome_learner
+    assert kept is not learner
+    assert kept.get_params()["polynomialfeatures__degree"] == fitted
+    # A user may change the result's own learner, to refit it on purpose.
+    kept.set_params(polynomialfeatures__degree=later)
     fit.assessment_cache.clear()
     for result in (fit, pickle.loads(pickle.dumps(fit))):
         assert fit_configuration(result, "ate").fitted_columns == columns

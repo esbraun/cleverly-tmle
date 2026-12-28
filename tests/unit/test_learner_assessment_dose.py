@@ -598,6 +598,8 @@ NOT_DECLARATIONS = frozenset(
         "one_vs_rest_",
         "get_params",
         "set_params",
+        # scikit-learn's own clone hook, read when a fit copies its learners (``_settled.py``).
+        "__sklearn_clone__",
         "fit",
         "steps",
         "_estimator_type",

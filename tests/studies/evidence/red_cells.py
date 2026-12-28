@@ -216,10 +216,11 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
             "The bias leg of the cross-validated form reads 0.0291 (0.20 SD, 99% interval 0.0216 "
             "to 0.0366 against the margin of 0.0356), from a finite-sample term of order K/n_v "
             "in its targeting step. The projection truth is within 0.0035 of Psi and the "
-            "projection coverage is 0.945. The margin, count, law, seed, learner and label "
-            "are unchanged since the declaration at c6f9e51c. The study was rerun once at "
-            "65a9ed7f for the interval's degrees of freedom (X148-F11), and that rerun left the "
-            "bias reading as it was, so this entry pins the rerun's replications."
+            "projection coverage is 0.945. The margin, count, law, study seed and label "
+            "are unchanged since the declaration at c6f9e51c. At the rerun for the interval's "
+            "degrees of freedom (X148-F11, 65a9ed7f), the automatic outcome solver had changed "
+            "from NNLS to cc_ls. The bias still exceeded its margin at the upper endpoint. "
+            "This entry pins the rerun's replications."
         ),
         replicates_sha256="c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
     ),

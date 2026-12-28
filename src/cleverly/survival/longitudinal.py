@@ -51,6 +51,7 @@ from .._warnings import records_fit
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, MethodConfigurationError, PositivityWarning
 from ..learners._fitting import seed_unset
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
@@ -860,6 +861,7 @@ class ContinuousLongitudinalTMLE:
 
     # ------------------------------------------------------------------ fit
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()
@@ -1063,6 +1065,7 @@ class ContinuousLongitudinalTMLE:
 
         raise CapabilityError.from_refusal(replay_refusal("refit()"))
 
+    @fits_a_copy
     @records_fit
     @cost_checked("_planned_fits_data")
     def fit_data(self, data: ContinuousLongitudinalData) -> Any:

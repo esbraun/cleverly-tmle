@@ -74,11 +74,6 @@ The `X41-negative-control` owner holds the three `misspecification_control` cell
 [sequential baselines study](sequential-baselines.md). They are a declared negative control. The
 study lists them as red before the run, and no work is owed.
 
-The `X90-cv-finite-sample` owner holds the `s6_cv` bias row of the
-[selective-enrollment study](adaptive-tmle-selective.md). It is a standing record of a reading with
-no defect: the cross-validated form's targeting carries a finite-sample term of about 0.2 error
-SDs at n = 3,200.
-
 The `X26-refusal-limited` owner holds the lower bounds of the ATE and the ATT of arm 2 against arm 0
 on the cross-fitted three-arm fit of the
 [plug-in bound study](omitted-variable-bound-plugin-standard-error.md). Their SE-ratio intervals end

@@ -2002,9 +2002,26 @@ every subject, so no follow indicator restricts the clusters they read.
 
 Three limits measured beside this rule belong to other items. The clustered ATT is experimental
 and can cover far below nominal (X151-F4). An arm whose inverse-propensity mass sits on a few
-dozen rows gives a short SE with or without clusters (X151-F5). Under cluster-level treatment at
-about 40 clusters the SE of 0.2.12 was 7% to 17% too large (X151-F6; 1.17 at 12 treated clusters of
-40), and [Clustered arm estimates](#clustered-arm-estimates) replaced the factor behind it.
+dozen rows gives a short SE with or without clusters (X151-F5).
+
+The cluster mass concentration study at library commit `a8e33bfe5456` used stacked TMLE with fixed allocation among 40 equal
+clusters. For the control mean with 20 treated clusters (`ctk20_equal40`), the root mean
+square reported SE divided by the empirical SD of estimates was 1.073. For the ATE with
+12 treated clusters (`ctk12_equal40`) it was 1.175. Both readings use that commit's
+equal-mass variance, the sum of squared centred cluster influence totals times $J/(J-1)$
+divided by the squared sample size. These are examples of the excess behind
+X151-F6.
+
+The X151-F6 follow-up comparison at library commit `e42b72ba` used joint stacked TMLE fits on
+40 equal clusters. For the experimental ATT, the same ratio under reconstructed
+equal-mass variance and under that commit's treated-mass variance with arm leverage
+was 1.144 and 1.280 respectively with 20 clusters assigned treatment. With assignment
+conditional on a cluster covariate the ratios were 1.038 and 1.356 respectively.
+These descriptive ratios say nothing about coverage of the separately assessed supported control mean.
+
+Today the ATT with estimated propensity centres on [treated mass](#unequal-cluster-sizes),
+retains nonzero control totals and corrects the [remaining arm leverage](#clustered-arm-estimates).
+Median interval widening also depends on the critical value and cannot be read from an RMS SE ratio.
 
 | path | variance at unequal sizes |
 | --- | --- |
@@ -2196,6 +2213,16 @@ A floor certifies coverage of 0.90 and not 0.95. From its floor to 10 clusters a
 0.927 to 0.956 in that rerun, and an in-sample `LTMLE` contrast 0.922 to 0.953. The lowest readings above
 10 are 0.938 and 0.932.
 **Rerun pending** for the few-cluster floors.
+
+For point TMLE, the [few-cluster reference study](method-evidence/clustered-few-cluster-tmle.md)
+named by T11 scores the ATE. Two auxiliary studies measured both `ey0` and `ey1`.
+[Arm means](method-evidence/few-cluster-arm-means.md) measured in-sample, stacked and
+fold-evaluated fits with estimated propensity at 30 clusters on the equal-size laws,
+and the first two fits on informative unequal sizes and unequal arms.
+[Point estimands](method-evidence/few-cluster-point-estimands.md#what-raised-the-shipped-floors)
+also measured unequal treatment shares and raised the in-sample and stacked arm floors.
+These studies inform the effective-count limits below. Each T11 row still requires its
+own minimum number of clusters and the fold-evaluated row requires equal masses.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
 from [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md).

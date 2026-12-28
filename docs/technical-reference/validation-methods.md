@@ -5411,7 +5411,9 @@ the follow-up study SI, so every study-backed reading prints descriptively until
 
 #### Longitudinal refutation
 
-A longitudinal result stores an unfitted copy of its estimator in `result.estimator`. The copy
+A longitudinal result stores an unfitted copy of its estimator in
+`result.estimator`, and the learners in it are copies too. A learner that the caller changes after
+the fit therefore changes no refit (`tests/unit/test_settings_ownership.py`). The stored copy
 fits no bootstrap and no simultaneous band. `refute()` refits it with the original fold labels and
 repeat seeds. The `refute` row reads the `rerun_configuration` slot of `replayability()`. That slot needs
 the stored copy and the regimen and MSM declarations, and it does not need seeded learners. The
@@ -5495,8 +5497,8 @@ leave the band that the refit reads, and the regression moves by more than 0.1.
 
 #### Continuous-time survival refutation
 
-A `ContinuousSurvivalResult` stores a copy of its estimator, with its seed resolved and the outer
-fold label of each row recorded, and its data as a `ContinuousSurvivalData`.
+A `ContinuousSurvivalResult` stores a copy of its estimator and hazard learners, with its seed
+resolved and the outer fold label of each row recorded, and its data as a `ContinuousSurvivalData`.
 `result.estimator.refit(result.data, random_state=result.estimator.random_state)` reproduces the fit
 bit for bit in one process. Every learner reads that seed: the folds, the lasso members, an unseeded
 user treatment learner or sklearn hazard member (through `seed_unset`), the off-grid draws and the

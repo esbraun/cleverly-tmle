@@ -71,6 +71,7 @@ from ..inference.multiplier import (
 from ..learners._fitting import refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners
 from ..learners._keeping import draw as keeping_draw
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds
 from ..learners.density import (
@@ -1716,6 +1717,7 @@ class DoseResponseTMLE:
             n_jobs=self.n_jobs,
         )
 
+    @fits_a_copy
     @keeps_learners
     @records_fit
     @carries_threads

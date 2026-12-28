@@ -73,6 +73,7 @@ from ..learners._keeping import (
     kept_as,
     not_kept,
 )
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.parametric import logistic_newton
 from .two_phase import refuse_design_estimator
@@ -1804,6 +1805,7 @@ class EPEstimator:
         chosen = sizes[int(np.argmin(risks))]
         return chosen, risks, tuple(seeds), tuple(dict.fromkeys(messages))
 
+    @fits_a_copy
     @keeps_learners
     @carries_threads
     @cost_checked()
