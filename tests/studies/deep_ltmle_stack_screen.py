@@ -646,7 +646,7 @@ def _solve_columns(
     loss_weights: np.ndarray,
     fitted_on: np.ndarray,
     *,
-    alpha: float,
+    floor: OutcomeFloor,
     max_iter: int,
     tol: float,
 ) -> Any:
@@ -672,7 +672,7 @@ def _solve_columns(
         Submodel(columns, {arm: columns}, names, "sequential"),
         loss_weights,
         fitted_on,
-        floor=OutcomeFloor.fixed(alpha),
+        floor=floor,
         max_iter=max_iter,
         tol=tol,
     )
@@ -709,7 +709,7 @@ def strata_fluctuation(
         *,
         label: str,
         time: int,
-        alpha: float,
+        floor: OutcomeFloor,
         max_iter: int,
         tol: float,
         arms: Any = None,
@@ -740,7 +740,7 @@ def strata_fluctuation(
             permuted=permuted,
             fixed_slope=fixed_slope,
         )
-        settings = {"floor": OutcomeFloor.fixed(alpha), "max_iter": max_iter, "tol": tol}
+        settings = {"floor": floor, "max_iter": max_iter, "tol": tol}
         if kind == "linear":
             names = (f"epsilon[{label}, t={time}]", f"epsilon_logH[{label}, t={time}]")
             return _solve_columns(
