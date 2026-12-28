@@ -831,7 +831,6 @@ For longitudinal fits,
 other `LTMLE` mean and contrast on 30 panel designs. The eighth,
 [`few-cluster-longitudinal-msm`](method-evidence/few-cluster-longitudinal-msm.md), reads the
 coefficients of a longitudinal working model on the same designs.
-
 The [in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-sample `TMLE` of a
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
 both ratios. The [site-composition study](method-evidence/clustered-site-composition.md) measures in-sample
