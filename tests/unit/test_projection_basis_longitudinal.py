@@ -28,8 +28,12 @@ RULES = ("scaled_var", "sample_size")
 TERMS = ("one", "a", "W", "a:W")
 
 
-def frame(n: int = 300, seed: int = 0, effect: float = 0.6) -> pd.DataFrame:
-    """Two nodes of an absorbing event whose risk varies with the modifier ``W``."""
+def frame(n: int = 300, seed: int = 0, effect: float = 0.6, causes: int = 1) -> pd.DataFrame:
+    """Two nodes of an absorbing event whose risk varies with the modifier ``W``.
+
+    With two causes, some of the events of ``Y1`` and ``Y2`` are the second cause's, ``D1`` and
+    ``D2``.
+    """
     rng = np.random.default_rng(seed)
     w = rng.normal(size=n)
     a = rng.binomial(1, 0.5, n)
@@ -39,13 +43,20 @@ def frame(n: int = 300, seed: int = 0, effect: float = 0.6) -> pd.DataFrame:
 
     first = rng.binomial(1, risk(0))
     second = np.where(first == 1, 1, rng.binomial(1, risk(1)))
-    return pd.DataFrame({"W": w, "A": a, "Y1": first, "Y2": second, "C1": 1, "C2": 1})
+    data = pd.DataFrame({"W": w, "A": a, "Y1": first, "Y2": second, "C1": 1, "C2": 1})
+    if causes == 2:
+        other = rng.binomial(1, 0.4, n)
+        for node in ("1", "2"):
+            data["D" + node] = data["Y" + node] * other
+            data["Y" + node] *= 1 - other
+    return data
 
 
 def fit(data: pd.DataFrame, *, basis: Any = None, **settings: Any) -> Any:
     """An LTMLE fit of the interaction model, on the design times ``basis``.
 
-    A column ``wt`` of the data is read as its weights.
+    A column ``wt`` of the data is read as its weights, a column ``c`` as its clusters, and
+    ``D1`` and ``D2`` as the events of a second cause.
     """
 
     def design(label: Any, horizon: int, x: Any) -> np.ndarray:
@@ -70,11 +81,12 @@ def fit(data: pd.DataFrame, *, basis: Any = None, **settings: Any) -> Any:
         ).fit(
             data,
             treatment="A",
-            outcome=["Y1", "Y2"],
+            outcome={"y": ["Y1", "Y2"], "d": ["D1", "D2"]} if "D1" in data else ["Y1", "Y2"],
             baseline=["W"],
             censoring=["C1", "C2"],
             time_varying=[[], []],
             weights="wt" if "wt" in data else None,
+            id="c" if "c" in data else None,
         )
 
 
@@ -216,7 +228,14 @@ def test_a_solved_test_on_the_columns_as_coded_is_caught(monkeypatch: pytest.Mon
 # ---- The rule against a reference ---------------------------------------------------------------
 
 
-def captured(rule: str, effect: float, **frame_settings: Any) -> tuple[tuple[Any, ...], Any, Any]:
+def uneven(clustered: bool) -> pd.DataFrame:
+    """Two causes and uneven weights, by rows or by clusters of about three."""
+    rng = np.random.default_rng(5)
+    data = frame(n=90, causes=2).assign(wt=rng.uniform(0.2, 3.0, 90))
+    return data.assign(c=rng.integers(0, 30, 90)) if clustered else data
+
+
+def captured(rule: str, data: pd.DataFrame, **settings: Any) -> tuple[tuple[Any, ...], Any, Any]:
     """The arguments of one hazard walk, its last state, and the fit that ran it."""
     seen: list[Any] = []
     walk = hazard.walk_curve
@@ -228,43 +247,160 @@ def captured(rule: str, effect: float, **frame_settings: Any) -> tuple[tuple[Any
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(hazard, "walk_curve", spy)
-        result = fit(frame(effect=effect, **frame_settings), **HAZARD, stopping=rule)
+        result = fit(data, **HAZARD, stopping=rule, **settings)
     (args, combination, state, record), *others = seen
     assert not others
     return (*args[:3], combination, state), record, result
 
 
-def check_covariate() -> None:
+def check_covariate(data: pd.DataFrame | None = None) -> None:
     """The covariate is the slope of the walk's score in each event, and so is its Gram matrix."""
-    (start, inputs, horizons, combination, state), record, _ = captured("sample_size", 0.6, n=60)
+    data = frame(n=60) if data is None else data
+    (start, inputs, horizons, combination, state), record, _ = captured("sample_size", data)
+    causes = inputs.n_causes
     for at in (start, state):
         covariate = combination.covariate(at, inputs, horizons)(np.arange(inputs.n))
         score, _ = hazard._walk_scores(at, inputs, horizons, combination)
         slopes = np.zeros_like(covariate)
         events = np.asarray(inputs.events, dtype=float)
         for unit, node, cause in zip(
-            *np.nonzero(np.repeat(inputs.at_risk[:, :, None], 1, 2)), strict=True
+            *np.nonzero(np.repeat(inputs.at_risk[:, :, None], causes, 2)), strict=True
         ):
             bumped = events.copy()
             bumped[unit, node, cause] += 1.0
             moved, _ = hazard._walk_scores(
                 at, replace(inputs, events=bumped), horizons, combination
             )
-            slopes[unit, node] = (moved - score).reshape(-1) * inputs.n / inputs.weights[unit]
-        np.testing.assert_allclose(covariate * inputs.at_risk[:, :, None], slopes, atol=1e-9)
+            slope = (moved - score).reshape(-1) * inputs.n / inputs.weights[unit]
+            slopes[unit, node * causes + cause] = slope
+        at_risk = np.repeat(inputs.at_risk, causes, axis=1)
+        np.testing.assert_allclose(covariate * at_risk[:, :, None], slopes, atol=1e-9)
         if at is start:
             rows = np.sqrt(inputs.weights / inputs.n)[:, None, None] * slopes
             rows = rows.reshape(-1, slopes.shape[-1])
             gram = rows.T @ rows
     final, _ = hazard._walk_scores(state, inputs, horizons, combination)
     s = final.reshape(-1)
-    ratio = inputs.n * float(np.sqrt(s @ np.linalg.solve(gram, s)))
+    units = data["c"].nunique() if "c" in data else inputs.n
+    ratio = units * float(np.sqrt(s @ np.linalg.solve(gram, s)))
     assert record.rule_ratio == pytest.approx(ratio, rel=1e-6)
-    np.testing.assert_allclose(record.thresholds, np.sqrt(np.diag(gram)) / inputs.n, rtol=1e-8)
+    np.testing.assert_allclose(record.thresholds, np.sqrt(np.diag(gram)) / units, rtol=1e-8)
 
 
 def test_the_sample_size_rule_reads_the_covariate_at_the_start() -> None:
     check_covariate()
+    for clustered in (False, True):
+        check_covariate(uneven(clustered))
+
+
+def test_a_gram_matrix_without_the_weights_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    mutate(
+        monkeypatch,
+        hazard,
+        hazard._TermRule,
+        "_whitened",
+        [("np.asarray(inputs.weights, dtype=float)", "np.ones(inputs.n)")],
+    )
+    check_covariate()
+    with pytest.raises(AssertionError):
+        check_covariate(uneven(False))
+
+
+def check_weighted_ratio(clustered: bool) -> None:
+    """The ``scaled_var`` ratio is that of the rows' shares of the weighted score.
+
+    The score is linear in the weights, so a row's share is its weight times the slope of the
+    score in that weight.
+    """
+    data = uneven(clustered)
+    (_, inputs, horizons, combination, state), record, _ = captured("scaled_var", data)
+
+    def score(weights: np.ndarray) -> np.ndarray:
+        moved = replace(inputs, weights=weights)
+        return hazard._walk_scores(state, moved, horizons, combination)[0].reshape(-1)
+
+    n, at = inputs.n, score(inputs.weights)
+    shares = (
+        n * inputs.weights[:, None] * np.stack([score(inputs.weights + e) - at for e in np.eye(n)])
+    )
+    np.testing.assert_allclose(shares.mean(axis=0), at, atol=1e-12)
+    codes = data["c"].to_numpy() if clustered else np.arange(n)
+    total = pd.DataFrame(shares).groupby(codes).sum().to_numpy()
+    units = total.shape[0]
+    spread = np.cov(total.T * units / n)
+    rate = np.sqrt(units) * np.log(units)
+    ratio = float(np.sqrt(at @ np.linalg.solve(spread, at))) * rate
+    assert record.converged and ratio > 0.1
+    assert record.rule_ratio == pytest.approx(ratio, rel=1e-6)
+    np.testing.assert_allclose(record.thresholds, np.sqrt(np.diag(spread)) / rate, rtol=1e-8)
+
+
+@pytest.mark.parametrize("clustered", [False, True])
+def test_the_scaled_rule_reads_the_weighted_score_parts(clustered: bool) -> None:
+    check_weighted_ratio(clustered)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("combine(terms * weights)", "combine(terms)"),
+        ("np.allclose(weights, 1.0, rtol=0.0, atol=1e-12)", "True"),
+    ],
+    ids=["unweighted", "reported"],
+)
+def test_other_contributions_under_weights_are_caught(
+    old: str, new: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mutate(monkeypatch, hazard, hazard._TermRule, "judge", [(old, new)])
+    with pytest.raises(AssertionError):
+        check_weighted_ratio(False)
+
+
+def check_solved_walk() -> None:
+    """One cluster holds every unit of a feature, so its ratio is ``log m`` until it is solved."""
+    data = frame(n=120, causes=2)
+    feature = np.arange(120) < 30
+    data = data.assign(W=feature * 1.0, c=np.where(feature, 0, np.arange(120)))
+    for shift in (0.0, 1.0):
+        *_, record, _ = captured("scaled_var", data.assign(W=data["W"] + shift))
+        assert record.converged and record.relative_score <= 1e-10 and np.any(record.score)
+        assert (np.abs(record.score) <= record.thresholds).all()
+
+
+def test_a_solved_walk_meets_the_rule() -> None:
+    check_solved_walk()
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("ratio = statistic", "pass"),
+        ("np.maximum(thresholds, self._solved * span * bar)", "thresholds"),
+    ],
+    ids=["no exit", "no floor"],
+)
+def test_a_rule_without_its_solved_part_is_caught(
+    old: str, new: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mutate(monkeypatch, hazard, hazard._TermRule, "judge", [(old, new)])
+    with pytest.raises(AssertionError):
+        check_solved_walk()
+
+
+def check_tolerance_is_not_read() -> None:
+    data = frame(n=120)
+    exact, loose = (captured("scaled_var", data, tol=tol)[1] for tol in (1e-10, 0.2))
+    np.testing.assert_array_equal(loose.score, exact.score)
+    assert (loose.converged, loose.n_iter) == (exact.converged, exact.n_iter)
+
+
+def test_a_rule_on_the_hazard_walk_does_not_read_the_tolerance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check_tolerance_is_not_read()
+    mutate(monkeypatch, hazard, hazard._TermRule, "__init__", [("min(tol, RULE_TOL)", "tol")])
+    with pytest.raises(AssertionError):
+        check_tolerance_is_not_read()
 
 
 def test_a_matrix_rebuilt_at_the_current_hazards_is_caught(
@@ -283,11 +419,12 @@ def test_a_matrix_rebuilt_at_the_current_hazards_is_caught(
         check_covariate()
 
 
-def check_reported_curve() -> None:
+def check_reported_curve(causes: int = 1) -> None:
     """The ``scaled_var`` ratio is the joint one of the influence curves the fit reports."""
-    (_, inputs, *_), record, result = captured("scaled_var", 1.5)
+    data = frame(effect=1.5, causes=causes)
+    (_, inputs, *_), record, result = captured("scaled_var", data)
     curves = np.stack([e.influence_curve for e in result.estimates.values()], axis=1)
-    assert curves.shape == (inputs.n, len(TERMS))
+    assert curves.shape == (inputs.n, causes * len(TERMS))
     n, mean = inputs.n, curves.mean(axis=0)
     spread = np.cov(curves.T)
     ratio = np.sqrt(mean @ np.linalg.solve(spread, mean)) * np.sqrt(n) * np.log(n)
@@ -299,7 +436,30 @@ def check_reported_curve() -> None:
 
 @pytest.mark.usefixtures("first_order_projection")
 def test_the_scaled_rule_reads_the_reported_curves() -> None:
-    check_reported_curve()
+    for causes in (1, 2):
+        check_reported_curve(causes)
+
+
+@pytest.mark.usefixtures("first_order_projection")
+def test_the_curves_of_one_cause_for_both_are_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    mutate(
+        monkeypatch,
+        hazard,
+        hazard._TermRule,
+        "judge",
+        [
+            (
+                "self._combination.project(state, inputs, horizons, j)",
+                "self._combination.project(state, inputs, horizons, 0)",
+            ),
+            (
+                "                        j,\n                        weights,",
+                "                        0,\n                        weights,",
+            ),
+        ],
+    )
+    with pytest.raises(AssertionError):
+        check_reported_curve(2)
 
 
 @pytest.mark.usefixtures("first_order_projection")

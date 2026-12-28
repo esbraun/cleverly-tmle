@@ -476,6 +476,86 @@ def test_a_score_is_summed_in_the_whitened_basis(monkeypatch: pytest.MonkeyPatch
         check_lone_rows()
 
 
+def whitened_norm(at: Law, observed: np.ndarray) -> float:
+    s = raw_score(at, at.covariate(), observed)
+    return float(np.sqrt(s @ np.linalg.solve(information(at, at.covariate()), s)))
+
+
+def check_best_iterate() -> None:
+    """The reported iterate has the smallest whitened score of the walk, at each coding."""
+    at = law("binary")
+    limit = 30
+    norms = [
+        whitened_norm(at, SOLVERS["fixed"](at, max_iter=k).targeted.observed)
+        for k in range(1, limit + 1)
+    ]
+    smallest = int(np.argmin(norms)) + 1
+    assert smallest < limit
+    for coding in (None, MIXED):
+        fit = SOLVERS["fixed"](at, coding, max_iter=limit, iterate="best")
+        assert fit.best_iterate == smallest
+        assert whitened_norm(at, fit.targeted.observed) == pytest.approx(min(norms), rel=1e-9)
+
+
+@pytest.mark.parametrize("ranked", ["-iterations,", "iterate_norm(score),"])
+def test_the_best_iterate_has_the_smallest_whitened_score(
+    ranked: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another ranking is caught: the last iterate, or the smallest raw score."""
+    check_best_iterate()
+    mutate(
+        monkeypatch,
+        iterative,
+        iterative,
+        "_solve_fluctuation_bounded",
+        [("iterate_norm(score) if state is None else state.norm,", ranked)],
+    )
+    with pytest.raises(AssertionError):
+        check_best_iterate()
+
+
+def test_a_newton_solve_ranks_its_iterates_by_the_whitened_score(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tight clip makes the solve repeat, so that there are iterates to rank."""
+    offered: list[tuple[float, np.ndarray]] = []
+    offer = iterative.BestIterate.offer
+
+    def spy(self: Any, k: int, norm: float, state: Any) -> None:
+        offered.append((norm, state[1].observed))
+        offer(self, k, norm, state)
+
+    monkeypatch.setattr(iterative.BestIterate, "offer", spy)
+    at = law("overlap")
+    alpha = 0.8
+    newton(at, MIXED, iterate="best", alpha=alpha, max_iter=8)
+    at.q = at.q.clip(1 - alpha, alpha)
+    assert len(offered) == 8
+    np.testing.assert_allclose(
+        [norm for norm, _ in offered], [whitened_norm(at, q) for _, q in offered], rtol=1e-8
+    )
+
+
+def check_failure_labels() -> None:
+    """The coefficient of a column in millionths is large, and that is not separation."""
+    at = law("binary")
+    small = 1e-6 * np.eye(3)
+    for solve, options, label in (
+        (bounded, {"step_search": False, "max_iter": 3}, "max_iter_reached"),
+        (newton, {"iterate": "best", "alpha": 0.8, "max_iter": 2}, "bounds_pinned"),
+    ):
+        for coding in (None, small):
+            fit = solve(at, coding, **options)
+            assert not fit.converged and fit.failure == label
+
+
+def test_a_failure_label_does_not_read_the_units(monkeypatch: pytest.MonkeyPatch) -> None:
+    check_failure_labels()
+    monkeypatch.setattr(iterative, "_reach", lambda epsilon, basis: epsilon)
+    with pytest.raises(AssertionError):
+        check_failure_labels()
+
+
 @pytest.mark.parametrize("kind", ["binary", "weights"])
 def test_the_walks_end_where_newton_does(kind: str) -> None:
     at = law(kind, seed=2)
@@ -554,6 +634,31 @@ def test_fewer_units_than_columns_run_to_the_root() -> None:
     same_fit(first, second)
     assert first.converged
     np.testing.assert_allclose(first.targeted.observed, newton(at).targeted.observed, atol=1e-8)
+
+
+def check_solved_thresholds() -> None:
+    """One cluster holds every row of the feature, so its ratio is ``log m`` at any score."""
+    at = law("binary")
+    units = np.where(at.basis[:, 2] == 1.0, 0, 1 + np.arange(at.n))
+    for coding in (None, MIXED):
+        fit = walk(at, coding, stopping="scaled_var", stop=StopContext(units, 7.0))
+        assert fit.converged and np.any(fit.score)
+        assert (7.0 * np.abs(fit.score) <= fit.thresholds).all()
+
+
+def test_a_solved_fit_puts_every_column_within_its_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check_solved_thresholds()
+    mutate(
+        monkeypatch,
+        _basis,
+        FreeBasis,
+        "rule",
+        [("np.maximum(thresholds, solved * stop.span * scale)", "thresholds")],
+    )
+    with pytest.raises(AssertionError):
+        check_solved_thresholds()
 
 
 def check_newton_units() -> None:
@@ -643,6 +748,34 @@ def test_the_weighted_form_does_not_read_the_units(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(_basis, "walk_form", submodel.walk_form)
     with pytest.raises(AssertionError):
         check_units_of_the_weighted_form()
+
+
+def check_unscored_rows() -> None:
+    """The covariate of a row whose outcome is missing does not move the weighted form."""
+    at, columns = cells(1.0)
+    seen = np.arange(at.n) % 4 != 0
+    grown = columns.observed * np.where(seen, 1.0, 1.0 + 5.0 * at.a)[:, None]
+    fits = [
+        solve_one_step(
+            at.y, at.initial, moved, at.weights, seen, target_weights=True, warn=False, max_steps=20
+        )
+        for moved in (columns, dataclasses.replace(columns, observed=grown))
+    ]
+    np.testing.assert_allclose(fits[1].epsilon, fits[0].epsilon, rtol=1e-9)
+
+
+def test_the_weighted_form_reads_the_scored_rows_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    check_unscored_rows()
+    mutate(
+        monkeypatch,
+        submodel,
+        submodel,
+        "walk_form",
+        [("scored = np.where(mask, weights, 0.0)", "scored = weights")],
+    )
+    monkeypatch.setattr(_basis, "walk_form", submodel.walk_form)
+    with pytest.raises(AssertionError):
+        check_unscored_rows()
 
 
 # ---- Fits ---------------------------------------------------------------------------------------
@@ -812,6 +945,28 @@ def test_a_continuous_dose_is_the_same_at_every_coding() -> None:
         check_codings(dosed(), AGE, columns=CONTINUOUS, **settings)
 
 
+def check_stratified_dose() -> None:
+    data = dosed().assign(S=np.arange(200) % 2)
+    columns = {**CONTINUOUS, "strata": ["S"]}
+    check_codings(data, AGE, 5, columns=columns, targeting="one_step", **dose_axis())
+
+
+def test_a_stratified_dose_model_is_the_same_at_every_coding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check_stratified_dose()
+    mutate(
+        monkeypatch,
+        submodel,
+        submodel,
+        "stratify",
+        [("free_basis=first.free_basis", "free_basis=False")],
+    )
+    monkeypatch.setattr(tmle, "stratify", submodel.stratify)
+    with pytest.raises(AssertionError):
+        check_stratified_dose()
+
+
 def test_a_dose_model_reads_its_fitting_form() -> None:
     """The metric of a dose model is that of the covariate and weights its walk moves along."""
     captured: list[tuple[Any, ...]] = []
@@ -924,6 +1079,16 @@ def test_a_fold_without_the_feature_walks_as_newton_does() -> None:
 
 
 # ---- What a fit reports -------------------------------------------------------------------------
+
+
+def test_a_walk_by_fold_converges_when_every_fold_does() -> None:
+    """The scores of folds that missed their test can cancel in the pooled relative score."""
+    settings = {**SCHEMES["fold"], **axis("difference"), "tol": 0.01, "max_iter": 10}
+    result = fit(frame("age", seed=3), step_bound=0.05, step_search=False, **settings)
+    (fluctuation,) = result.fluctuations.values()
+    assert not all(record.converged for record in fluctuation.folds)
+    assert _score.relative_score(fluctuation.score, fluctuation.score_scale) <= 0.01
+    assert not fluctuation.converged
 
 
 @pytest.mark.parametrize("scale", ["difference", "identity"])

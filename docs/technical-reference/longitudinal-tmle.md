@@ -1557,14 +1557,21 @@ of every combination of them, as [for a point fit](point-treatment-tmle.md#colum
 
 | part | the walk with `msm=` under a declared rule |
 | --- | --- |
-| $C$ of `scaled_var` | the covariance of the reported coefficients' influence curves before their inverse Jacobian. So each coefficient's residual is at most $1/\min(\log n_u, 10)$ of its first-order standard error. With weights other than one it is the covariance of the score parts |
+| $C$ of `scaled_var` | the covariance of the reported coefficients' influence curves before their inverse Jacobian. So each coefficient's residual is at most $1/\min(\log n_u, 10)$ of its first-order standard error, when the joint inequality itself holds. A fit accepted as solved has a residual at the solver's tolerance instead. With weights other than one it is the covariance of the score parts |
 | $G$ of `sample_size` | $P_n\, w \sum_{k,l} h h^\top$ over the nodes $k$ where the unit is at risk and the causes $l$, with $h$ the coefficients' clever covariate at the initial hazards |
-| ridge of the metric | $10^{-12}\, t\, G$ with $t = \operatorname{tr}(G^+ \Sigma) / p$, in place of the $10^{-12}$ floor. It follows a recoding of the basis, so a walk that stops short of the root stops at the same hazards |
+| ridge of the metric | $10^{-12}\, t\, G$ with $t = \operatorname{tr}(G^+ \Sigma) / p$, in place of the $10^{-12}$ floor. It follows a recoding of the basis, so a walk that stops short of the root stops at the same hazards. With a cause that has very few events, $\Sigma$ is nearly singular and rounding is larger: with one event in 300 rows, a coefficient of that cause moved by $2.4\times10^{-3}$ standard errors between two codings, and as much when the rows were reordered |
 | solved | a relative score of at most `min(tol, 1e-10)` in every column of every coding also meets the rule. It is judged by the bound $L\sqrt{s^\top G^+ s}$ of a point fit, with $G$ and $L$ read at the current hazards |
 
-The default test and its metric are unchanged. `tests/unit/test_projection_basis_longitudinal.py`
+The default test and its metric are unchanged, and they read the columns as they are coded. The
+default test can therefore call an equation solved that is not: in a column such as $W + 1$ the other
+units enlarge the scale, which hides the unsolved score of a rare group. With 120
+units, eight of them in a group with no event and weight 0.001, and `alpha=0.9999995`, a thousand
+times closer to 1 than the default, the walk read converged at `W + 1` and unconverged at `W`. The
+estimates were 0.006 and 0.217. A declared rule reads the bound of the last row above and does not have this fault.
+
+`tests/unit/test_projection_basis_longitudinal.py`
 compares both ratios with a hand computation, from the reported influence curves and from numerical
-slopes of the score. It checks that a shift of the modifier by 1,000 standard deviations moves a
+slopes of the score, with one and two causes, uneven weights and clusters. It checks that a shift of the modifier by 1,000 standard deviations moves a
 coefficient by at most $10^{-6}$ standard errors, and one by 10,000 by at most $10^{-5}$.
 
 The record holds `stopping`, `thresholds`, `rule_ratio` and `best_iterate`. The fit judges

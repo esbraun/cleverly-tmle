@@ -454,7 +454,8 @@ class Fluctuation:
     thresholds : ndarray or None
         Under a declared rule, the threshold of each score column at the reported fit,
         in the outcome's units; the rule is met when ``|score| * span`` is at most the
-        threshold in every column.  ``None`` under ``"relative"``.
+        threshold in every column.  For a basis the user codes the thresholds describe each
+        column alone and ``rule_ratio`` decides.  ``None`` under ``"relative"``.
     rule_ratio : float or None
         Under a declared rule, ``max_j |P_n S_j| * span / threshold_j`` at the reported fit
         (:func:`~cleverly.fluctuation._score.rule_ratio_at`); the rule is met when it is at

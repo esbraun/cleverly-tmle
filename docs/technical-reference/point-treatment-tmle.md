@@ -1016,7 +1016,7 @@ nuisance remainder, so it is not a linear-remainder term. Write $c = 1/\min(\log
 | --- | --- |
 | one arm-mean column with unit weights | $\lvert r_j\rvert \le c\, \mathrm{se}_j$, so the residual is at most $c$ standard errors |
 | a score-column arm row (D4) | about $c$. The score part and $Q^*_a(W)$ are uncorrelated in the population and not exactly in the sample |
-| a coefficient of a working model or a conditional contrast, solved in one block | at most $c$ standard errors of its score part ([columns the user codes](#columns-the-user-codes)) |
+| a coefficient of a working model or a conditional contrast, solved in one block | at most $c$ standard errors of its score part, when the joint inequality itself holds. A fit accepted as solved has a residual at the solver's tolerance instead ([columns the user codes](#columns-the-user-codes)) |
 | a contrast $g$ of other columns | $\lvert g\cdot r\rvert \le c \sum_j \lvert g_j\rvert\, \mathrm{se}_j$, so $b \le c \sum_j \lvert g_j\rvert\, \mathrm{se}_j / \mathrm{se}_{\text{contrast}}$ |
 
 Such a contrast has no small a priori bound. The threshold of each column uses the full arm curve. The
@@ -1324,7 +1324,10 @@ scored rows and holds them fixed.
 | `scaled_var` | $\sqrt{s_u^\top C^{-1} s_u}\,\sqrt{n_u}\,\min(\log n_u, 10) \le 1$, with $s_u = \text{span}\cdot s$ and $C$ the sample covariance of the per-unit score columns |
 | `sample_size` | $n_u \cdot \text{span} \cdot \sqrt{s^\top G^+ s} \le 1$ |
 
-Every quantity on the right is the same number at every $B$, and so are the fits along the walk.
+Every quantity on the right is the same number at every $B$, and so are the fits along the walk, up
+to rounding. A walk that ends early, by a loose `tol` or a declared rule, can carry that rounding
+into the estimate. In 2,400 small fits the largest change between codings was $8\times10^{-4}$
+standard errors, in a fit with 120 rows, and reordering the rows at one coding does the same.
 $q(1-q)$ is small for a rare outcome, so there a bound allows a larger change of the logit: at a
 risk of 0.1%, `step_bound=0.05` allows about 1.6.
 
@@ -1333,7 +1336,8 @@ for every combination $a$ of the columns. So a fit that meets the default test h
 of at most `tol` in every column of every coding. The left side of `scaled_var` is the largest value
 over $a$ of the one-column ratio of the column $Ha$. A coefficient's residual is one such
 combination, so in one block it is at most $c = 1/\min(\log n_u, 10)$ standard errors of its score
-part. Under fold targeting each fold meets the rule on its own $n_k$ units and the residuals can
+part when that inequality itself holds. A fit accepted as solved, as below, has a residual at the
+solver's tolerance instead, which can be more standard errors than $c$. Under fold targeting each fold meets the rule on its own $n_k$ units and the residuals can
 add up, to at most $\sqrt{\frac{n-1}{n}\sum_k n_k / \{(n_k - 1)\,b_k^2\}}$ standard errors with
 $b_k = \min(\log n_k, 10)$. The bar of `sample_size` for column $j$ is $\sqrt{G_{jj}} / n_u$, and it
 bounds no residual in standard errors.
@@ -1348,10 +1352,11 @@ what that tolerance allows.
 | case | what happens |
 | --- | --- |
 | `algorithm="iterative"` with every option at its default | the shipped Newton solver, whose fit does not read the coding beyond rounding |
+| `algorithm="iterative"` with a declared rule or `iterate="best"` | the Newton solve runs in the basis that makes $A$ the identity, because its exits read each column |
 | `target_weights=True` | the weighted form moves the covariate's size into the weights, so each column is first divided by its weighted mean size |
 | a continuous-dose `msm=` | $A$ and $G$ read the fitting covariate and weights of its weighted form |
 | a singular $A$, such as a fold that holds no row of a feature | the walk moves on the span of the scored rows |
-| a direction that rests on one row whose weight is far below the mean | rounding can leave the score unsolved, and the fit warns. In a test with 500 rows this began at a weight between $10^{-6}$ and $10^{-7}$ of the mean |
+| a direction that rests on one row whose weight is far below the mean | rounding can leave the score unsolved, and the fit warns. Whether it does can then depend on the coding, while the predictions of the other rows agree. In a test with 500 rows this began at a weight of $10^{-5}$ of the mean, for a coding that also shifts the lone feature |
 | predictions that meet the `submodel_alpha` bound | the walks can end at another fit than Newton does, the same at every coding |
 | `method="drtmle"` | the walk and its rules read the columns as they are coded. The reduced regressions of a projection are fitted one basis column at a time, so the construction reads the coding under any solver |
 
@@ -1363,7 +1368,8 @@ fit then warns once and names the number of folds that did not settle.
 `numpy` reference. It fits each axis, scale and targeting scheme at three codings, and asserts equal
 estimates, errors, intervals and verdicts within $10^{-6}$ of a standard error. Its mutation controls
 replace the metric by the identity or by a scaling of each column, drop $q(1-q)$, accept steps on the
-raw norm, sum the score in the raw columns, and let a declared rule read `tol`.
+raw norm, rank the iterates another way, sum the score in the raw columns, and let a declared rule
+read `tol`.
 
 ### Per-arm outcome regression
 
