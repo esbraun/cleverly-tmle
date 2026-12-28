@@ -6,14 +6,17 @@ rules, weighted by fold (equal weights in the example below). The interval can u
 [Learned rules](../technical-reference/point-treatment-tmle.md#learned-rules) states the
 conditions.
 
-Two registered studies measure the 95% interval over 6,000 replications at n = 2,000. The table
-gives its coverage at each law.
+A registered study, [covariance between folds of a learned
+rule](../technical-reference/method-evidence/learned-rule-fold-covariance.md), measures the 95%
+interval in 2,000 rows with ten folds and an outcome model that fits the data. The table gives the share
+of samples in which the interval holds the value.
 
-| law | coverage | reading |
+| effect of the treatment | the rule's value | the rule compared with treating no one |
 | --- | --- | --- |
-| no effect for any unit | 0.8938, with a 99% interval of 0.8832 to 0.9038 | `under-covers at the exceptional law`, in the [boundary study](../technical-reference/method-evidence/learned-rule-cvtmle-boundary.md) |
-| a weak effect, $0.15 W_1$ on the logit scale | 0.8948, with a 99% interval of 0.8842 to 0.9048 | `under-covers at the weak_blip law`, in the same study |
-| two laws that meet the published conditions, one with a correctly specified outcome learner and one with a misspecified one | 0.9465 and 0.9413 | every verdict passes, in the [gated study](../technical-reference/method-evidence/learned-rule-cvtmle.md) |
+| none for anyone | 0.938 | 0.935 |
+| weak, up to 0.15 either way on the logit scale | 0.943 | 0.937 |
+| the same small one for everyone, 0.05 on the logit scale | 0.939 | 0.930 |
+| clear, and different between units | 0.949 | 0.947 |
 
 ```python
 from sklearn.linear_model import LogisticRegression
@@ -73,14 +76,18 @@ rule and the plan have equal value in a new sample.
 Every value of a learned rule, and every comparison with it, reads `experimental`, however you set up
 the fit. Where the treatment effect was clear, the studies on this page found intervals that covered about as they
 should. When the effect is small, the interval can cover less than it says, even with
-the part above added. In the package's simulations with 2,000 rows, two covariates and little or no effect, a
-95% interval covered:
+the part above added. It depends on the
+outcome model. In the study above, with 2,000 rows, two covariates and small effects, a 95% interval
+covered:
 
 | outcome model | rule's value | rule compared with treating no one |
 | --- | --- | --- |
-| logistic, with treatment-by-covariate products | about 94%, 92% in one case, and less when few comparable people got one of the options | about 93% to 94% |
-| logistic, without such products | 88% to 94% | 85% to 92% |
-| picks its own terms by BIC, a score for choosing among models | about 90% | about 90% |
+| logistic, with treatment-by-covariate products | about 94% | 93% to 94% |
+| logistic, without such products | 89% to 93% | 86% to 90% |
+| picks its own terms by BIC, a score for choosing among models | 90% to 94% | 91% to 96% |
+
+It can cover less when few comparable people got one of the options. The package's simulations of that case,
+with no effect, read 89% and 88%.
 
 Your output cannot tell you that you are in one of these cases. A small effect looks like a larger one
 in some samples, and those are the samples where the interval misses most. So the label does not change with the

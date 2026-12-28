@@ -13,8 +13,8 @@ It also predates X332, which adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
 rule's value. A refit of the first 40 committed draws of each primary cell moves no estimate and
 adds 42% to 60% to the variance of the primary cells. Judging every committed row again with a
-standard error that much longer takes coverage from 0.894 to about 0.94 at both laws. That forecast
-is not a result. The readings on this page stand as the record of the interval without the term, and
+standard error that much longer takes coverage from 0.894 to about 0.94 at both laws. The later [study of that covariance](learned-rule-fold-covariance.md) measures 0.938 and 0.943
+at the two laws. The readings on this page stand as the record of the interval without the term, and
 they do not describe the interval that ships. The [refitted
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
 give each cell.

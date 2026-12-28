@@ -253,6 +253,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measured the value of a learned rule averaged over repeated splits, and no fit of "
         "that value has a row, for the reason given at learned-rule-cvtmle."
     ),
+    "learned-rule-fold-covariance": (
+        "It measured the value of a learned rule with the covariance between its folds, at laws "
+        "where the fold rules settle and where they do not, and no fit of that value has a row, "
+        "for the reason given at learned-rule-cvtmle."
+    ),
     "learned-rule-learners": (
         "It measured the value of a rule learned by a blip or a classification learner, and no "
         "fit of that value has a row, for the reason given at learned-rule-cvtmle."

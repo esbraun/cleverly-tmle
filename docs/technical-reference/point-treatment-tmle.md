@@ -1987,7 +1987,8 @@ C3 fails at an exceptional law, where the effect is zero for a share of units an
 consistent. The fold rules then have no fixed limit. The curve's variance alone is too small
 there, because the folds are correlated, and the covariance between the folds is added for that
 reason. No limit theorem covers the interval at such a law, with the added part or without it. Two
-registered studies measured the interval before that part existed. The table gives their readings.
+registered studies measured the interval before that part existed, and a third measures it with that part. The
+table gives their readings.
 
 The omitted-variable bound's limits need three more conditions of their own, stated with the bound
 ([the bound of a learned-rule value](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
@@ -1999,6 +2000,7 @@ away from 0.
 | --- | --- | --- |
 | [gated study](method-evidence/learned-rule-cvtmle.md) | `non_exceptional` and `misspecified_limit`, which meet C3 | every primary test and every property cell passes. Coverage is 0.9465 and 0.9413 over 6,000 replications at n = 2,000 |
 | [boundary study](method-evidence/learned-rule-cvtmle-boundary.md) | `exceptional`, where C3 fails, and `weak_blip`, within C3 | the interval under-covers at each law. Coverage is 0.8938 and 0.8948, and the SE ratio is 0.8211 and 0.8314 |
+| [study of the covariance between the folds](method-evidence/learned-rule-fold-covariance.md) | the same two laws and a constant effect of 0.05 | with that covariance the value covers 0.9376, 0.9435 and 0.9393 at n = 2,000, over 20,000 to 100,000 replications |
 
 #### The covariance between the folds
 
@@ -2087,23 +2089,28 @@ stored matrices by hand.
 #### The label of a learned rule's value
 
 Every fit that targets the learned rule's own value or its contrast with a known regime reads `experimental`, whichever
-composition below it uses. The studies cited below measured each composition at laws where the rules
-settle, and their intervals covered well there. At small effects the interval covers less, even with the
+composition below it uses. Where the rules settle, the studies
+cited below found intervals that cover well. At small effects the interval covers less, even with the
 covariance between the folds.
 
-The package's simulations of the 95% interval with the term show how much. They ran before the registered study
-of the term, on a numpy copy of the fit with a known mechanism, at 2,000 rows, 2 covariates and effects
-from 0 to 0.15 on the logit scale (0.2 for BIC). The folds number 10, or 5 to 10 for the main-terms model.
+The gated [study of that covariance](method-evidence/learned-rule-fold-covariance.md) shows how much.
+The table gives the coverage of the 95% interval at 2,000 rows, with known treatment probabilities,
+2 covariates and 10 folds, or 5 to 10 for the last two rows. Only the first two rows are gated, at a
+floor of 0.92.
 
-| outcome model | the value | the contrast with treating no one |
+| outcome model and effect on the logit scale | the value | the contrast with treating no one |
 | --- | --- | --- |
-| logistic, with treatment-by-covariate terms, good overlap | about 0.94 | about 0.93 to 0.94 |
-| the same, no effect for 60% of units | 0.92 | 0.93 |
-| the same, poor overlap and no effect | 0.89 | 0.88 |
-| logistic, main terms only | 0.88 to 0.94 | 0.85 to 0.92 |
-| terms chosen by BIC | 0.89 to 0.90 | 0.89 to 0.91 |
+| logistic, with treatment-by-covariate terms, a clear effect that varies by unit | 0.949 | 0.947 |
+| the same, effects of 0 to 0.15 | 0.938 to 0.943 | 0.930 to 0.937 |
+| the same, no effect for 60% of units | 0.947 | 0.951 |
+| logistic, main terms only, effects of 0.05 and 0.10 | 0.893 to 0.927 | 0.862 to 0.896 |
+| terms chosen by BIC, an effect of 0.20 | 0.896 to 0.936 | 0.912 to 0.960 |
 
-With poor overlap the interval of a known regime alone covers 0.86, so most of that miss is not the rule's.
+Without the term the second row covers 0.886 to 0.900 and 0.848 to 0.868. The study also gates three rule
+learners and eight compositions where no unit has an effect, and their values cover 0.931 to 0.946. It does not measure poor
+overlap. In the package's simulations with poor overlap and no effect, on a numpy copy of the fit, the
+value covers 0.89 and the contrast 0.88. The interval of a known regime alone covers 0.86 there, so most of
+that miss is not the rule's.
 
 No number of a fit shows which case it is. A label read from the estimated effect or from the
 agreement of the fold rules would be read from the sample whose interval it judges, and it would be

@@ -1350,6 +1350,7 @@ class TestPublishedVerdicts:
             families
             - BIAS_GATED_PROPERTIES
             - ENDPOINT_GATED_PROPERTIES
+            - FOLD_COVARIANCE_PROPERTIES
             - GATED_IN_STUDY.get(study.slug, frozenset())
             - diagnostic
         )
@@ -1949,6 +1950,36 @@ class TestPublishedVerdicts:
                 assert bool(row.passed) is bool(decided[row.cell]), row.cell
             reported = published.loc[few_rows & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
+
+        # ``learned-rule-fold-covariance`` (X332): the coverage floor of every gated row, the band
+        # of a settled law, the SE-ratio band where the row's description names it, and the two
+        # kinds of control, each against the interval on its own row.
+        fold_covariance = published["property"].isin(FOLD_COVARIANCE_PROPERTIES)
+        if fold_covariance.any():
+            assert study.slug == "learned-rule-fold-covariance", (
+                f"{study.slug} reuses a family name of X332, which only the rule below checks; "
+                f"give it its own per-row rule"
+            )
+            for row in published.loc[fold_covariance].itertuples():
+                _, required = descriptions.STUDY_CELLS[study.slug, row.property, row.cell]
+                if row.property == "term_necessity":
+                    assert row.role == "control", row.cell
+                    squares = row.cell.endswith("squared_transfers")
+                    expected = (
+                        row.se_ratio_ci_lower > 1.07 if squares else row.coverage_ci_upper < 0.92
+                    )
+                else:
+                    assert row.role == "positive", row.cell
+                    expected = row.coverage_ci_lower >= 0.92
+                    if row.property == "settled_calibration":
+                        expected = expected and row.coverage_ci_upper <= 0.98
+                    if "SE-ratio" in required:
+                        expected = (
+                            expected
+                            and row.se_ratio_ci_lower >= 0.93
+                            and row.se_ratio_ci_upper <= 1.07
+                        )
+                assert bool(row.passed) is bool(expected), f"{row.property}/{row.cell}"
 
         # ``clustered-arm-reference`` (X313): the same rule on its own family.
         clustered_arm = published["property"] == "clustered_arm_calibration"
@@ -3775,8 +3806,25 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         "levels",
         # X290: the heavy-tailed, sieve and stratified pairs of the near-floor dose study.
         "near_floor_reported",
+        # ``learned-rule-fold-covariance`` (X332): the contrasts of the compositions, and the
+        # learners and samples where the interval still misses.
+        "composition_contrasts",
+        "coverage_limits",
     }
 )
+
+#: The gated families of ``learned-rule-fold-covariance`` (X332), checked row by row above.
+FOLD_COVARIANCE_PROPERTIES = frozenset(
+    {
+        "settled_calibration",
+        "unsettled_coverage",
+        "contrast_calls",
+        "rule_learner_coverage",
+        "composition_coverage",
+        "term_necessity",
+    }
+)
+
 
 #: A family name that one study reports with no verdict and another gates.  The family of
 #: ``few-cluster-adaptive-learners`` shares its name with the sequential baselines' reported

@@ -382,3 +382,26 @@ PROPERTY_RULES = (
         ),
     ),
 )
+
+#: The size of the property differential. Every extra column of every cell is one perturbation and
+#: each summarizes every row, so it reads a few cells of each family at a capped size.
+DIFFERENTIAL_BUDGET = 1_000
+
+
+def differential_cells() -> frozenset[str]:
+    """The replication cells the property differential reads: each kind of gate of each family."""
+    return frozenset(
+        {
+            f"{study.SETTLED}/settled__value",
+            f"{study.SETTLED}/settled_20_covariates__none",
+            f"{study.UNSETTLED}/no_effect__none",
+            f"{study.UNSETTLED}/no_effect_500_rows__all",
+            f"{study.CALLS}/no_effect__none",
+            f"{study.RULE_LEARNERS}/ep_learner__value",
+            f"{study.COMPOSITIONS}/strata__value",
+            f"{study.COMPOSITION_CONTRASTS}/strata__none_w2_0",
+            f"{study.LIMITS}/bic_10_folds__none",
+            f"{study.NECESSITY}/no_effect__value__{study.CURVE_ALONE}",
+            f"{study.NECESSITY}/no_effect__value__{study.SQUARED_TRANSFERS}",
+        }
+    )
