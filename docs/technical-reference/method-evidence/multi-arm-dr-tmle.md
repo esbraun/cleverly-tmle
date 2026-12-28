@@ -152,12 +152,17 @@ packages expose a vector intervention API, and this row measures their armwise e
 not claim a new multi-arm theorem. The [red-cell ledger](red-cells.md) lists each red cell of this
 study with the roadmap ask that owns it.
 
-The contraction ladder explains the `treatment_correct` level cell. That cell
-misses its equivalence margin at n = 2,000 by 0.0004, which is about six per cent of the margin.
-The two figures print four units of the last digit apart in the generated table above.
-The ladder redraws that regime on independent streams at three sizes and puts the bias inside the
-margin at every one.
-The cell fits `reduced_crossfit="pooled"`; the shipped foldwise default passes on its draws
+<!-- generated: result -->
+18 of 18 primary checks passed. 18 of 22 scored property checks passed both individually and within their family. 13 of 17 positive checks passed. 5 of 5 control checks passed. The other 2 rows are diagnostics without a verdict.
+
+With only the treatment model correct, the pooled fit fails the bias check at n = 2,000.
+The upper bias bound is 0.0072 (0.000413 above 0.0068).
+Calibration fails. The lower SE-ratio bound is 0.9281 (0.0019 below 0.9300).
+The check with only the outcome model correct at n = 4,000 fails with a lower coverage bound of 0.8988 (0.0012 below 0.9000).
+The size check at n = 500 fails with a lower coverage bound of 0.8965 (0.0035 below 0.9000).
+<!-- /generated -->
+
+For the treatment-correct setting, compare the pooled fit with the shipped foldwise default
 ([`drtmle-foldwise`](dr-tmle-foldwise.md#theory-properties)), and its primary rows are in
 [multi-arm DR-TMLE with fold-wise reduced regressions](multi-arm-dr-tmle-foldwise.md).
 
@@ -201,35 +206,24 @@ original interval and what the readings do not show.
 `tests/unit/test_rm18_slopes_reading.py` independently computes the current full-rung bias intervals and checks each reading.
 The composite manifests separate inherited evidence from the replacement fits and complete analysis.
 
-The three remaining red cells are red on their own terms, and each misses by less than the width
-of its own last printed digit. Four property rows are red in all: these three and the
-`treatment_correct` level cell above. The `interval_calibration` SE-ratio interval reaches
-`0.9258` against a band that opens at `0.93`. The `outcome_correct` rung at n = 4,000 has a coverage lower bound of `0.8988`
-against a floor of `0.90`. The `n_500` size cell has a lower bound of `0.8965` against the same
-floor.
-
-RM18 design BD re-read these three cells on fresh draws, under a declaration written before its
-run. Each reads `resolved: truth satisfies the gate`. The re-read does not move a verdict. Over
-17,000 fresh replicates, the calibration cell's SE-ratio interval runs 0.9932 to 1.0217. Over
+RM18 design BD re-read three of the four failures on fresh draws, under a declaration written
+before its run: calibration, the n = 4,000 check with only the outcome model correct, and the
+n = 500 check. The registered budgets of 400 to 1,600 draws leave each interval just across its
+limit. Each re-read cell reads `resolved: truth satisfies the gate`. The re-read does not move a
+verdict. Over 17,000 fresh replicates, the calibration cell's SE-ratio interval runs 0.9932 to 1.0217. Over
 6,000 each, the n = 4,000 rung covers 0.9464 to 0.9605, and the `n_500` cell covers 0.9439 to
 0.9584. The roadmap record,
 [What design BD found](https://github.com/esbraun/cleverly-tmle/blob/985849c668a18cf800094714ddae3fea0675cb91/docs/roadmap.md#what-design-bd-found) at commit `985849c6`, gives every leg and what the re-read does not
 show.
 [`tests/diagnostics/rm18_boundary/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/rm18_boundary) holds the rows.
 
-The `n_500` cell was green at `0.9057` on the treatment-stratified split this row used before.
-Nothing but the fold draw moved, and 400 replications at n = 500 do not resolve a coverage
-endpoint to better than about a point. Read it as one Monte Carlo resolution rather than as a
-property of the estimator. The same cell in the outcome-adaptive multi-arm row moved the other way
-under the same change.
-
-The `fold_policy` family now measures that comparison. It runs the two split policies on one
-binary law and on one set of draws. It reports and it does not gate. Neither cell declares a
-margin, so the pass counts above leave both out.
+The `fold_policy` family compares two ways to draw folds: with and without balancing on the
+treatment. It runs both on one binary law and on one set of draws. It reports and it does not
+gate. Neither cell declares a margin, so the pass counts above leave both out.
 
 The measured table above gives the paired coverage difference and its two endpoints. That
 interval covers zero. The upper endpoint stays below the threshold the declared rule names. The
-fold policy does not explain the endpoint move on this law at this size.
+comparison detects no effect of the fold policy on coverage on this law at this size.
 
 This reading has less room than its design asked for. The declaration budgeted 8,000 draws for a
 99% half-width of 0.0046, which would resolve the 0.005 the rule names. The realized half-width

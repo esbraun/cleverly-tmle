@@ -39,14 +39,15 @@ zero-row equivalence artifact records the absence of a comparator.
 
 ## Result
 
-Every primary verdict passed (12 of 12), and no fit failed. Coverage runs from 0.9500 to 0.9808
-and the SE ratio from 1.0083 to 1.0878. The largest standardized bias is 0.1490, on design I's
-`ey1` at one control per case, inside the 0.25 margin.
+<!-- generated: result -->
+12 of 12 primary checks passed.
 
-The committed run is a rerun at release 0.2.12, on the same draws. Every point estimate is
-unchanged, and the matched design's risk ratio, which the previous run read as too wide, passes.
+Primary coverage ranges from 0.9500 to 0.9808 and the SE ratio from 1.0083 to 1.0878.
+The largest absolute standardized bias is 0.1490 SD.
+This smaller study reports accuracy only. It adds no support row or separate calibration test.
+<!-- /generated -->
 
-This reporting record adds no support row and has no separate interval calibration checks.
+The 0.2.12 rerun supersedes commit `fb828d6ec16`, where the matched risk ratio failed.
 
 ## Measured values
 
