@@ -26,6 +26,7 @@ import argparse
 import contextlib
 import fileinput
 import functools
+import gzip
 import importlib
 import json
 import math
@@ -355,6 +356,8 @@ class Counter:
 
         for cell, members_ in groups.items():
             wanted = {name for name in cell.split(";") if (self.slug, name) in scored()}
+            if self.slug == G14_SOURCE[0]:
+                wanted.discard(G14_SOURCE[1])
             if self.near is not None:
                 wanted &= self.near
             if not wanted:
@@ -559,6 +562,20 @@ ALSO_SHOWS = {
 Counted = dict[Shown, dict[tuple[str, str, str], list[dict[Group, float]]]]
 
 
+# The original row-wide CSV is a historical control. The two scoped designs
+# and per-ID decisions are in g14_designs_v1.csv and g14_cells_v1.csv.
+G14_SOURCE = ("point-treatment-survival", "interval_calibration/three_arm_t3__correctly_specified")
+
+
+def g14_views() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Paired census dd68127d, rows/X316/width-census, identical report and repeat stored once."""
+    with gzip.open(Path(__file__).with_name("g14_views.json.gz")) as stream:
+        views, records = json.load(stream)
+    if [r["i"] for r in records] != list(range(1600)):
+        raise ValueError("incomplete G14 census")
+    return views, records
+
+
 def collect(texts: Iterable[str]) -> Counted:
     """The ratios past a limit in each draw of each scored target, from the lines of a count."""
     found: dict[Any, dict[Any, dict[int, Any]]] = defaultdict(lambda: defaultdict(dict))
@@ -592,10 +609,49 @@ def collect(texts: Iterable[str]) -> Counted:
     }
 
 
+def _join_g14(found: Counted) -> None:
+    """Join the historical control once, only when deriving the full tables."""
+    shown = ("G14.three_arm", "wald", "wald")
+    name = "ate_regimen[arm2 vs arm0 @ t=3]"
+    if tuple(scored().get(G14_SOURCE, ())) != ((*shown, name),):
+        raise ValueError("expected exactly one scored G14 source")
+    if any(key[:2] == G14_SOURCE for cells in found.values() for key in cells):
+        raise ValueError("duplicate historical G14 source")
+    views, records = g14_views()
+    (view,) = [
+        v
+        for v in views
+        if v["target"]
+        == {"statistic": "difference", "regimens": ["2", "0"], "visit": 3, "cause": 0}
+        and (v["kind"], v["interval"]) == shown[1:]
+    ]
+    draws: list[dict[Group, float]] = []
+    for record in records:
+        ratios = [
+            (
+                r["role"],
+                r["plan"],
+                r["cause"],
+                r["visit"],
+                r["horizon"],
+                c,
+                round(r["units"], 3),
+                r["unit"],
+                r["limit"],
+                r["lower_bound"],
+            )
+            for r, c in zip(record["catalog"], record["old"], strict=True)
+        ]
+        draws.append(past(ratios, view["reads"]))
+    found.setdefault(shown, {})[(*G14_SOURCE, name)] = draws
+
+
 def derive(texts: Iterable[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The designs of every row and kind, and what each counted cell keeps with them."""
     designs, cells = [], []
-    for shown, counted in sorted(collect(texts).items()):
+    found = collect(texts)
+    _join_g14(found)
+    for shown, counted in sorted(found.items()):
         own = pruned(counted.values())
         designs += [(*shown, *design) for design in own]
         for cell, draws in sorted(counted.items()):
