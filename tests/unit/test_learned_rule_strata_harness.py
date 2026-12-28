@@ -60,7 +60,7 @@ class TestTheFit:
         for name in law.PARAMETERS:
             curve = np.asarray(fitted.result.estimates[name].influence_curve, dtype=float)
             assert curve.shape == (N,)
-            assert float(fitted.result.estimates[name].std_error) == pytest.approx(
+            assert float(fitted.result.estimates[name].curve_std_error) == pytest.approx(
                 strata.curve_se(curve), rel=1e-12
             )
 
@@ -312,7 +312,7 @@ class TestTheUnnormalisedControl:
             expected = np.sqrt(np.sum((curve * share) ** 2)) / N
             assert law.unnormalised_se(fitted.result, label) == pytest.approx(expected, rel=1e-12)
             ratio = law.unnormalised_se(fitted.result, label) / float(
-                fitted.result.estimates[law.parameter(label)].std_error
+                fitted.result.estimates[law.parameter(label)].curve_std_error
             )
             assert ratio == pytest.approx(law.SHARES[code], abs=0.05)
 

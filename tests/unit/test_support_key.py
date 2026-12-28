@@ -1173,19 +1173,23 @@ def test_linear_targeting_ignores_submodel_alpha_except_live_ep_learning(frame: 
     assert baseline["ate"].psi == other["ate"].psi
 
 
-def test_submodel_alpha_applies_to_live_ep_learning_and_its_retarget_only() -> None:
+def test_submodel_alpha_applies_to_live_ep_learning_and_its_retarget_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from cleverly.interventions.learned import freeze_learned_rule
     from tests.unit._learned_rule_support import fit
     from tests.unit.test_learned_rule_ep import FIXED, ep_rule
 
     live = fit(fluctuation="linear", alpha=0.65, learned_rule=ep_rule(sieve=FIXED))
     assert dict(live.config.support_key.options)["submodel_alpha"] == 0.65
+    monkeypatch.setenv(RECORD_ENVIRONMENT_VARIABLE, str(tmp_path))
     retargeted, _ = live.estimator.retarget(
         live.data, live.nuisance, estimands=live.config.estimands
     )
-    assert retargeted
-    for estimate in retargeted.values():
-        assert "submodel_alpha" in estimate.support.reason
+    monkeypatch.delenv(RECORD_ENVIRONMENT_VARIABLE)
+    keys = [record["key"] for record in read_records(tmp_path) if "key" in record]
+    assert retargeted and keys
+    assert all(dict(key["options"])["submodel_alpha"] == 0.65 for key in keys)
 
     frozen = fit(fluctuation="linear", alpha=0.65, learned_rule=freeze_learned_rule(live))
     assert "submodel_alpha" not in dict(frozen.config.support_key.options)

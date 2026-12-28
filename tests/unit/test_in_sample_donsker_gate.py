@@ -192,10 +192,13 @@ def test_a_learned_rule_key_reads_its_learners_itself() -> None:
         cross_fit=False,
         simultaneous=False,
         learned_rule=LearnedRule(),
+        estimands=("ey_optimal_rule",),
         outcome_learner=LogisticRegression(),
         treatment_learner=LogisticRegression(),
     )
-    frame = support_cases.frame(400)
+    # The optimal rule's value with a known mechanism, the one in-sample learned-rule fit that
+    # has a row.
+    frame = support_cases.frame(400, known=True)
     classification = classify(*support_cases._build(estimator, frame))
     assert classification.row is not None
     assert "outcome_learner_family" in dict(classification.key.options)

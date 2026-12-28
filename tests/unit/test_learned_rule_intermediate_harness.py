@@ -237,10 +237,11 @@ class TestTheTruth:
             result = fitted.results[z]
             with_factor, without = law.curve_variances(result, z)
             assert with_factor == pytest.approx(
-                float(result.estimates[law.ESTIMAND].variance), rel=law.EXACTNESS_TOLERANCE
+                float(result.estimates[law.ESTIMAND].curve_std_error) ** 2,
+                rel=law.EXACTNESS_TOLERANCE,
             )
             assert np.sqrt(without) == fitted.truths[z].dropped_std_error
-            assert np.sqrt(without) < 0.9 * float(result.estimates[law.ESTIMAND].std_error)
+            assert np.sqrt(without) < 0.9 * float(result.estimates[law.ESTIMAND].curve_std_error)
 
     def test_a_curve_that_is_not_the_fits_stops(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The exactness gate is read: a longhand variance off by 1e-6 raises."""

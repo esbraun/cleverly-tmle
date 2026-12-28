@@ -35,8 +35,7 @@ of the stacked regime report, :math:`\{n(n-1)\}^{-1}\sum_i (\phi_i - \bar\phi)^2
   shipped stratified fluctuation solves each stratum's pooled score under that weighting, while
   each fold's own stratum score stays unsolved.
 * The record is built for the stacked report, ``learned_rule_truth`` reads its fold weights, the
-  summary names the report, the fit reads its registered row T42 under its own ``stacked`` key
-  while fold targeting reads experimental, and the omitted-variable bound refuses as an
+  summary names the report, the fit reads experimental under its own ``stacked`` key, and the omitted-variable bound refuses as an
   implementation gap.
 * The stacked record survives ``save``, ``dumps`` and ``retarget``. A blip rule learner builds it,
   and under ``id=`` the stored variance is the cluster-total rule, rebuilt by hand.
@@ -199,7 +198,7 @@ class TestTheVarianceIdentity:
         terms = _terms(*_longhand(fit), estimate.psi)
         assert np.max(np.abs(terms["s"])) < EXACT, terms["s"]
         assert abs(terms["cross"]) < EXACT
-        assert estimate.variance * n * (n - 1) == pytest.approx(
+        assert support.curve_variance(estimate) * n * (n - 1) == pytest.approx(
             terms["within"] + terms["between"], rel=1e-9
         )
         # The target keeps the fold weights W_v / W.
@@ -231,9 +230,9 @@ class TestTheVarianceIdentity:
             rtol=0,
             atol=1e-12,
         )
-        within = evaluated.estimates[NAME].variance * n**2
+        within = support.curve_variance(evaluated.estimates[NAME]) * n**2
         assert within == pytest.approx(terms["within"], rel=1e-10)
-        assert estimate.variance * n * (n - 1) == pytest.approx(
+        assert support.curve_variance(estimate) * n * (n - 1) == pytest.approx(
             within + terms["cross"] + terms["between"], rel=1e-9
         )
         assert terms["cross"] < -terms["between"] < 0.0, terms
@@ -352,11 +351,13 @@ class TestTheMeanOverSplits:
         curves = [fit.estimates[NAME].influence_curve for fit in _singles()]
         phibar = np.mean(curves, axis=0)
         np.testing.assert_array_equal(reported.influence_curve, phibar)
-        assert reported.variance == influence_variance(phibar)
+        assert support.curve_variance(reported) == influence_variance(phibar)
         # Each split's curve is centred at its own pooled estimate.
         assert max(abs(float(np.mean(curve))) for curve in curves) < 1e-8
         n = _repeated().data.n
-        assert reported.variance == pytest.approx(np.sum(phibar**2) / (n * (n - 1)), rel=1e-6)
+        assert support.curve_variance(reported) == pytest.approx(
+            np.sum(phibar**2) / (n * (n - 1)), rel=1e-6
+        )
 
 
 # ----------------------------------------------------------------------------- strata
@@ -449,17 +450,14 @@ class TestTheRecordAndTheSurfaces:
                 rule_disagreement=0.0,
             )
 
-    def test_the_fit_reads_its_registered_row(self) -> None:
-        """``learned-rule-stacked`` registers T42; a composition it did not measure stays off."""
+    def test_the_fit_keys_its_report_and_reads_experimental(self) -> None:
+        """The key names the stacked report, and no composition of it has a support row (X332)."""
         result = support.fit(cv_evaluation=False)
         assert result.config.support_key.splitting == ("stacked",)
-        assert result.estimates[NAME].support.label == "supported"
-        assert result.estimates[NAME].support.row == "T42.rows"
-        # The mutation: fold targeting under the stacked report keys ``fold_targeted``, which
-        # no row of the study declares.
+        support.assert_reads_experimental(result.estimates)
         folded = support.fit(cv_evaluation=False, targeting_scheme="fold")
         assert folded.config.support_key.splitting == ("fold_targeted",)
-        assert folded.estimates[NAME].support.label == "experimental"
+        support.assert_reads_experimental(folded.estimates)
         clustered = _unequal(False)
         assert "unequal_clusters" in clustered.config.support_key.qualifiers
 
@@ -531,7 +529,7 @@ class TestThePersistenceAndTheCompositions:
         assert clusters == 60
         deleted = (totals - shares * totals.sum()) / (1.0 - shares)
         by_hand = (clusters - 1) / clusters * float(np.sum(deleted**2)) / n**2
-        assert fit.estimates[NAME].variance == pytest.approx(by_hand, rel=1e-12)
+        assert support.curve_variance(fit.estimates[NAME]) == pytest.approx(by_hand, rel=1e-12)
         # The de-meaned rule of the same totals differs at these unequal sizes, so the check
         # reads the share-weighted terms.
         de_meaned = clusters / (clusters - 1) * float(np.sum((totals - totals.mean()) ** 2)) / n**2
