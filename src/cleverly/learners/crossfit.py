@@ -420,6 +420,12 @@ class Folds:
     n_folds: int
     origin: FoldOrigin | None = field(default=None, compare=False)
 
+    def __eq__(self, other: object) -> bool:
+        """Whether two splits hold out the same rows in the same folds."""
+        if not isinstance(other, Folds):
+            return NotImplemented
+        return self.n_folds == other.n_folds and np.array_equal(self.assignment, other.assignment)
+
     def __post_init__(self) -> None:
         """Check what an assignment on its own can be wrong about.
 
