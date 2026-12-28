@@ -185,7 +185,8 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     estimate says which case it is: its variance carries the leverage correction, it keeps a
     jackknife or replicate-weight variance, few rows decide the coefficient, a
     part of its variance comes from cells whose outcome never varies, its estimand has no derived
-    correction, or its fit has no count of the arm's rows.
+    correction, or its fit has no count of the arm's rows. A contrast of a trial with external
+    data names the function its interval targets.
 
     Parameters
     ----------
@@ -218,6 +219,8 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
             return vocabulary.SPARSE_RULE_UNCORRECTED
         if estimate.support != UNCLASSIFIED:
             return vocabulary.SPARSE_ARM_UNCORRECTED
+    if vocabulary.WORKING_MODEL_CONTRAST_REASON in estimate.support.reason:
+        return vocabulary.WORKING_MODEL_CONTRAST
     return status_record(estimate.inference).plain_reason
 
 

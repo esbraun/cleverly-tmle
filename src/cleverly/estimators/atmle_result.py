@@ -835,8 +835,8 @@ def _support(*, contrast: bool = False) -> Support:
     assert shown is not None
     if contrast:
         shown = (
-            "The interval targets the supplied function of the working-model projection. "
-            "It covers the same function of the trial effect only when the selected working "
+            f"{vocabulary.WORKING_MODEL_CONTRAST_REASON} It covers the same function of the trial "
+            "effect only when the selected working "
             "model approximates the true conditional effect and bias well enough (the "
             "oracle-approximation condition of arXiv:2405.07186v2, Theorem 1), and no data "
             "check can confirm that. F40 in docs/roadmap.md holds the testable condition "

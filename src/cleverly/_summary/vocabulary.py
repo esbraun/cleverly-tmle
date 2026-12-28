@@ -153,6 +153,17 @@ SPARSE_RULE_UNCORRECTED: Final = (
     "follow the treatment rule, so cleverly marks its interval experimental: no validation study "
     "supports it there. Its standard error carries no correction for the leverage of those rows."
 )
+#: Opens the support reason of a contrast of an adaptive TMLE estimate. The summary, which reads
+#: ``support.reason``, recognizes the case by this text.
+WORKING_MODEL_CONTRAST_REASON: Final = (
+    "The interval targets the supplied function of the working-model projection."
+)
+WORKING_MODEL_CONTRAST: Final = (
+    "The interval is valid for the supplied function of the effect within the model the fit "
+    "selected. It is valid for that function of the trial effect itself only if that model is "
+    "rich enough to describe how the external data differ from the trial, which the data cannot "
+    "confirm."
+)
 SPARSE_ARM_OWN_VARIANCE: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "

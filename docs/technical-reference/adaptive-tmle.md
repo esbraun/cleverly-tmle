@@ -689,7 +689,7 @@ reporting-only binary stress scenario `b1y`.
 The [study A page](method-evidence/adaptive-tmle-trial.md) lists every row of study A. The study declares no
 property cell and no registered comparator, so the
 [implementation validation grid](method-evidence/validation-grid.md) does not list it, and the
-method has no grid row. Study S6 is declared the same way, under `reporting`. A property cell declared before a run,
+method has no grid row. Study S6 is declared the same way, also under the `gated` policy. A property cell declared before a run,
 or the R `atmle` pairing record, would give the method a row.
 
 ### Unit tests

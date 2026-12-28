@@ -1,4 +1,4 @@
-# adaptive-tmle-selective (X90 T3, run 2 accepted by a named exception)
+# adaptive-tmle-selective (X90 T3, rerun at `65a9ed7f`, accepted by a named exception)
 
 The gated study of cell S6 (selective enrollment, a large wiggly bias, Super Learner nuisances,
 both forms) and control K6 (main-terms GLM nuisances on the same draws, reported only: a pilot found it does not under-cover at n = 3,200).

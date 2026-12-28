@@ -731,7 +731,12 @@ def test_trial_contrast_interval_target(form: str) -> None:
                 assert "function of the working-model projection" in reason
                 assert "same function of the trial effect" in reason
                 assert "oracle-approximation" in reason
+            # The default summary has its own plain sentences for the same two targets.
+            plain = derived.summary().note("experimental").text
+            assert "supplied function of the effect within the model" in plain
+            assert "valid for the trial effect itself" not in plain
     assert result.estimate.support.reason == base.support.reason
+    assert "valid for the trial effect itself" in base.summary().note("experimental").text
 
 
 def test_the_cv_form_reads_its_folds_centred(result: AdaptiveTMLEResult) -> None:
