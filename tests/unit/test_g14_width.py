@@ -402,6 +402,8 @@ def test_width_limits() -> None:
         "This exception does not cover either arm's risk alone.",
         "The study used an earlier interval calculation.",
         "Support does not guarantee coverage on your data.",
+        "(third and first treatment levels in data order)",
+        "You choose and validate your nuisance fits. Use the assessment tools to check them.",
     ):
         assert sentence in limits
 

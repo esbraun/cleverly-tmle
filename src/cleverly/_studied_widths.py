@@ -618,7 +618,7 @@ def width_limits(row: str) -> tuple[str, ...]:
             "The limits were set so that all but eight of the 1,600 fits qualify. "
             "This exception does not cover either arm's risk alone. The study used an earlier "
             "interval calculation. Support does not guarantee coverage on your data. "
-            "You choose and validate your nuisance fits.",
+            "You choose and validate your nuisance fits. Use the assessment tools to check them.",
             _EARLY_LIMIT,
         )
     designs = LONGITUDINAL_DESIGNS.get(row, ())
