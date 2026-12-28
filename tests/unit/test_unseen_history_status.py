@@ -103,6 +103,45 @@ def level(name: str, horizon: int = 3) -> str:
     return f"risk_regimen[{name} @ t={horizon}]"
 
 
+def twin_shift(twins: Any, slopes: tuple[float, float], horizon: int = 3) -> float:
+    """By hand, what the two means of one horizon can move together.
+
+    An error at an earlier visit is each plan's own.  At the horizon's own visit a unit that is
+    untreated has one, which both plans read.  The hazard fit adds that one as well.
+    """
+    names, lates = ("rare", "rarer"), (0.01, 0.0005)
+    sds = [sd(twins[level(name, horizon)].psi) for name in names]
+    records = [record(twins, name, horizon) for name in names]
+    if twins.fits and next(iter(twins.fits.values())).hazard is not None:
+        parts = zip(slopes, sds, records, strict=True)
+        return sum(abs(slope) * size * item.share for slope, size, item in parts)
+    total = 0.0
+    for slope, size, item in zip(slopes, sds, records, strict=True):
+        total += abs(slope) * size * (item.nodes[horizon - 2].share if horizon > 1 else 0.0)
+    if horizon == 1:
+        return total
+    frame = late_start(1000)
+    off = (frame[f"A{horizon - 1}"] == 0) & frame[f"A{horizon}"].notna()
+    steps = [
+        next(
+            fit.steps
+            for fit in twins.fits.values()
+            if fit.regimen.label == name and fit.horizon == horizon
+        )
+        for name in names
+    ]
+    for unit in np.flatnonzero(off):
+        mass = [
+            slope * step[horizon - 2].clever[unit] * late / len(frame)
+            for slope, step, late in zip(slopes, steps, lates, strict=True)
+        ]
+        apart = abs(np.subtract(*[step[-1].targeted_by_arm[unit, 1] for step in steps]))
+        lead = int(abs(mass[1]) > abs(mass[0]))
+        together = sds[lead] * abs(sum(mass)) + abs(mass[1 - lead]) * apart
+        total += min(together, sum(size * abs(m) for size, m in zip(sds, mass, strict=True)))
+    return total
+
+
 def test_a_contrast_is_judged_by_its_own_shift(twins: Any) -> None:
     """The means are shown.  Their difference has a far smaller standard error."""
     a, b = twins[level("rare")], twins[level("rarer")]
@@ -110,40 +149,39 @@ def test_a_contrast_is_judged_by_its_own_shift(twins: Any) -> None:
     shifts = [record(twins, name).share * sd(twins[level(name)].psi) for name in ("rare", "rarer")]
     assert a.unseen.shift == pytest.approx(shifts[0], rel=1e-10)
     difference = twins["ate_regimen[rare vs rarer @ t=3]"]
-    assert difference.unseen.shift == pytest.approx(sum(shifts), rel=1e-10)
+    expected = twin_shift(twins, (1.0, -1.0))
+    assert difference.unseen.shift == pytest.approx(expected, rel=1e-8)
     assert difference.inference == UNSEEN
     with pytest.raises(CapabilityError, match="treatment histories"):
         _ = difference.ci
     assert np.isfinite(difference.plugin_std_error)
     own = twins.contrast(lambda p: p[0] - p[1], [level("rare"), level("rarer")])
-    assert own.unseen.shift == pytest.approx(sum(shifts), rel=1e-6)
+    assert own.unseen.shift == pytest.approx(expected, rel=1e-6)
     assert own.inference == UNSEEN
 
 
 @pytest.mark.parametrize("kind", ["rr", "or"])
 @pytest.mark.parametrize("view", ["risk", "survival"])
 def test_a_ratio_reads_the_derivatives_of_its_logarithm(twins: Any, kind: str, view: str) -> None:
-    expected = 0.0
+    slopes = []
     for name in ("rare", "rarer"):
         psi = twins[level(name)].psi
         value = psi if view == "risk" else 1 - psi
         slope = 1 / value if kind == "rr" else 1 / (psi * (1 - psi))
-        expected += slope * record(twins, name).share * sd(psi)
+        slopes.append(slope)
+    expected = twin_shift(twins, (slopes[0], -slopes[1]))
     ratio = twins.ratio(level("rare"), level("rarer"), kind=kind, view=view)
-    assert ratio.unseen.shift == pytest.approx(expected, rel=1e-10)
+    assert ratio.unseen.shift == pytest.approx(expected, rel=1e-8)
     assert ratio.inference == UNSEEN
 
 
 def test_a_nonlinear_contrast_reads_its_gradient(twins: Any) -> None:
     names = [level("rare"), level("rare", 2), level("rarer")]
     psi = [twins[name].psi for name in names]
-    b = [
-        record(twins, "rare", 3).share * sd(psi[0]),
-        record(twins, "rare", 2).share * sd(psi[1]),
-        record(twins, "rarer", 3).share * sd(psi[2]),
-    ]
     found = twins.contrast(lambda p: p[0] ** 2 - 3 * p[1] * p[2], names)
-    expected = 2 * psi[0] * b[0] + 3 * psi[2] * b[1] + 3 * psi[1] * b[2]
+    # The first and the last are means of one horizon, and the second is of another.
+    expected = twin_shift(twins, (2 * psi[0], -3 * psi[1]))
+    expected += 3 * psi[2] * record(twins, "rare", 2).share * sd(psi[1])
     assert found.unseen.shift == pytest.approx(expected, rel=1e-5)
 
 
@@ -156,11 +194,7 @@ def test_a_mean_that_cancels_adds_nothing(twins: Any) -> None:
 def test_a_restricted_mean_adds_its_horizons(twins: Any) -> None:
     """Time lost through t = 3 sums the risks of t = 1 and 2, and a difference both plans."""
     lost = twins.rmtl("rare", 3, versus="rarer")
-    expected = sum(
-        record(twins, name, horizon).share * sd(twins[level(name, horizon)].psi)
-        for name in ("rare", "rarer")
-        for horizon in (1, 2)
-    )
+    expected = sum(twin_shift(twins, (1.0, -1.0), horizon) for horizon in (1, 2))
     assert lost.unseen.shift == pytest.approx(expected, rel=1e-8)
     assert lost.inference == UNSEEN
 

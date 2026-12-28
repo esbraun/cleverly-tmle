@@ -16,22 +16,25 @@ estimate with gradient :math:`\lambda` over the means can move by
 
 Its interval is withheld, under ``"unseen_history_plugin"``, when that sum is at least
 :data:`UNSEEN_HISTORY_BIAS` of its own analytic standard error. The absolute values are added
-because nothing says that the errors of two means cancel.
+because nothing says that the errors of two means cancel. The horizon's own visit is the exception:
+there the regressions of all policies predict one quantity, so an error in a history that several
+of them use is shared (:class:`LastVisitErrors`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
 import numpy as np
 
 from .._inference_status import UNSEEN_HISTORY_STATUS, InferenceStatus, precedent_status
-from .._typing import FloatArray
+from .._typing import FloatArray, IntArray
 
 __all__ = [
     "UNSEEN_HISTORY_BIAS",
+    "LastVisitErrors",
     "UnseenShift",
     "UnseenShifts",
     "with_unseen",
@@ -41,6 +44,61 @@ __all__ = [
 #: tolerance: for a normal estimate with a right standard error, a fixed bias of half a standard
 #: error leaves a 95% interval with 92% coverage, and a bias of one with 83%.
 UNSEEN_HISTORY_BIAS: Final[float] = 0.5
+
+#: The part of a sum of shifts below which what is left of it is rounding.
+_ROUNDING: Final[float] = 1e-12
+
+
+@dataclass(frozen=True, eq=False)
+class LastVisitErrors:
+    """What an error of the outcome regression at the horizon's own visit does to one mean.
+
+    Parameters
+    ----------
+    index : ndarray
+        ``(q,)`` the sorted position ``row * n_levels + level`` of each unit and unseen level that
+        the mean uses at that visit.
+    mass : ndarray
+        ``(q,)`` how far the mean moves per unit of error there.
+    prediction : ndarray
+        ``(q,)`` what the mean's own regression predicts there.
+    sd : float
+        One standard deviation of the outcome.
+    """
+
+    index: IntArray
+    mass: FloatArray
+    prediction: FloatArray
+    sd: float
+
+
+def _shared_saving(gradient: FloatArray, errors: Sequence[LastVisitErrors]) -> float:
+    r"""How much less than the sum of absolute values the means of one horizon can move together.
+
+    At a unit and a level that several means use, their regressions predict the same quantity.
+    With masses :math:`m_c` (the gradient times the mass), errors :math:`e_c`, predictions
+    :math:`p_c` and the mean ``o`` of the largest :math:`|m_c|`,
+
+    .. math::
+
+        \Bigl|\sum_c m_c e_c\Bigr| \le \sigma_o\Bigl|\sum_c m_c\Bigr|
+        + \sum_c |m_c|\,|p_c - p_o| ,
+
+    because :math:`e_c - e_o = p_c - p_o`, which the fit knows.
+    """
+    shared = np.unique(np.concatenate([item.index for item in errors]))
+    mass, prediction = np.zeros((2, len(errors), shared.size))
+    for row, (slope, item) in enumerate(zip(gradient, errors, strict=True)):
+        at = np.searchsorted(shared, item.index)
+        mass[row, at] = slope * item.mass
+        prediction[row, at] = item.prediction
+    sd = np.array([item.sd for item in errors])
+    first = np.argmax(np.abs(mass), axis=0)
+    own = np.take_along_axis(prediction, first[None], axis=0)
+    apart = sd @ np.abs(mass)
+    together = sd[first] * np.abs(mass.sum(axis=0))
+    together += np.sum(np.abs(mass) * np.abs(prediction - own), axis=0)
+    return float(np.sum(np.maximum(apart - together, 0.0)))
 
 
 @dataclass(frozen=True, eq=False)
@@ -55,10 +113,17 @@ class UnseenShifts:
         ``(k,)`` the possible shift of each on the outcome's scale. Zero where the policy uses no
         unseen history, and infinite where it uses one and the outcome's standard deviation is
         estimated as zero.
+    last : tuple of LastVisitErrors or None
+        What the horizon's own visit adds to each shift, for the means where it is known.
+    horizons : tuple
+        The cause and the horizon of each mean.  Two means with the same entry have the same
+        outcome at their last visit.
     """
 
     names: tuple[str, ...]
     shifts: FloatArray
+    last: tuple[LastVisitErrors | None, ...] = ()
+    horizons: tuple[object, ...] = ()
 
     def same_as(self, other: UnseenShifts) -> bool:
         """Whether ``other`` holds the shifts of the same fit.
@@ -100,10 +165,24 @@ class UnseenShift:
 
     @property
     def shift(self) -> float:
-        r""":math:`\sum_c|\lambda_c|\,b_c`, on the estimate's inference scale."""
+        r""":math:`\sum_c|\lambda_c|\,b_c`, on the estimate's inference scale.
+
+        Less what the means of one cause and horizon share at that horizon's own visit.
+        """
         # A zero weight leaves a mean out, an infinite shift included.
         read = self.gradient != 0.0
-        return float(np.sum(np.abs(self.gradient[read]) * self.record.shifts[read]))
+        apart = float(np.sum(np.abs(self.gradient[read]) * self.record.shifts[read]))
+        saving = 0.0
+        together: dict[object, list[int]] = {}
+        for position, item in enumerate(self.record.last):
+            if item is not None and read[position]:
+                together.setdefault(self.record.horizons[position], []).append(position)
+        for positions in together.values():
+            if len(positions) > 1:
+                errors = [e for p in positions if (e := self.record.last[p]) is not None]
+                saving += _shared_saving(self.gradient[positions], errors)
+        # Two policies that agree cancel up to rounding, which must not read as a shift.
+        return 0.0 if saving > 0.0 and apart - saving <= _ROUNDING * apart else apart - saving
 
     def withholds(self, variance: float) -> bool:
         """Whether the shift is too large for an interval at this variance.

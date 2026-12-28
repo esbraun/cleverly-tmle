@@ -948,6 +948,22 @@ standard error, so a difference of two policies can lose its interval while both
 share of zero withholds nothing. A positive share with $\sigma = 0$ or a standard error of zero
 withholds.
 
+**Policies that share an empty history.** At the last node of a horizon, the regressions of all
+policies predict one quantity: the outcome given the unit's history and level. At a unit and an empty
+level there, let $m_c$ be how far the estimate moves per unit of error of mean $c$, and $p_c$ the
+prediction of its own regression. The errors of two means then differ by $p_c - p_o$, which the fit
+knows, so with $o$ the mean of the largest $|m_c|$ the unit and level add the smaller of
+
+$$
+\sigma_o \Bigl|\sum_c m_c\Bigr| + \sum_{c \ne o} |m_c|\,|p_c - p_o|
+\quad\text{and}\quad \sum_c \sigma_c |m_c| .
+$$
+
+Two policies that send the same share to the same empty history can therefore keep the interval of
+their difference. Absolute values are still added over units, over earlier nodes, over horizons and
+over causes. A working-model coefficient, a last node with a tilt of a fitted treatment model, and the
+hazard fit at several nodes keep the plain sum.
+
 | fit | what the share reads |
 | --- | --- |
 | iterated means, `SDR`, the hazard fit with later covariates, sequential IPW and g-computation | the formula above |
@@ -959,7 +975,11 @@ withholds.
 
 With a normal estimate and a right standard error, a bias of half a standard error leaves a 95%
 interval with 92% coverage, and a bias of one standard error with 83%. The cutoff is a chosen
-tolerance. It says nothing about the coverage of the intervals that remain.
+tolerance. It says nothing about the coverage of the intervals that remain. An error of more than
+one standard deviation of the outcome is outside the rule, for a mean and for a difference. In a law
+with a risk of .03 to .05 and a true risk of .60 in the empty history, two policies with the same late
+start had shifts just below the cutoff. The interval of one mean covered .73 and the interval of the
+difference .77 (n = 1,000, 300 samples).
 [F46](../roadmap.md#f46-inference-for-histories-that-no-unit-has) names the result that reopens the
 interval.
 

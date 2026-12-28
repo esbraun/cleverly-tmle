@@ -5016,7 +5016,9 @@ def _project_fits(
             shift = float(np.mean([0.0 if item is None else item.shift for item in records]))
             for key, record in zip(block, records, strict=True):
                 if record is not None:
-                    out[key] = replace(out[key], unseen_history=replace(record, shift=shift))
+                    out[key] = replace(
+                        out[key], unseen_history=replace(record, shift=shift, last=None)
+                    )
     return out, tuple(moves)
 
 
@@ -6339,6 +6341,7 @@ def _estimates(
             _with_floors(estimates, family, data, floor_records, effective_of),
             contributors,
             lambda status: _support_of(classification, status, None),
+            scaler,
         ),
         index=index,
         contributors=contributors,
@@ -6398,6 +6401,7 @@ def _judge_unseen_means(
     estimates: Mapping[str, ParameterEstimate],
     contributors: Mapping[str, tuple[RegimenFit, ...]],
     support_of: Callable[[InferenceStatus], Support],
+    scaler: OutcomeScaler,
 ) -> dict[str, ParameterEstimate]:
     """:func:`_judge_unseen` of a report of means and their contrasts."""
     levels = {name: read[0] for name, read in contributors.items() if len(read) == 1}
@@ -6408,7 +6412,15 @@ def _judge_unseen_means(
     return _judge_unseen(
         data,
         estimates,
-        UnseenShifts(tuple(levels), np.array(shifts, dtype=float)),
+        UnseenShifts(
+            tuple(levels),
+            np.array(shifts, dtype=float),
+            tuple(
+                None if fit.unseen_history is None else fit.unseen_history.last_on(scaler.range)
+                for fit in levels.values()
+            ),
+            tuple((fit.cause, fit.horizon) for fit in levels.values()),
+        ),
         {
             name: {positions[id(fit)]: sign for fit, sign in zip(read, (1.0, -1.0), strict=False)}
             for name, read in contributors.items()
@@ -6615,6 +6627,7 @@ def _policy_estimates(
         estimates,
         contributors,
         lambda status: _support_of(classification, status, None, policy=True),
+        scaler,
     )
     return _Reported(estimates=estimates, index=index, contributors=contributors)
 

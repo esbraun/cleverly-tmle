@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
+from ..inference.unseen_history import LastVisitErrors
 from .hazard import (
     HazardBounds,
     InitialHazards,
@@ -132,16 +133,30 @@ class UnseenHistory:
         standard deviation is zero.
     nodes : tuple of UnseenHistoryNode
         One entry per node through the horizon.
+    last : LastVisitErrors or None
+        What the horizon's own visit adds, per unit and level, with the predictions there, for a
+        contrast with another regimen that uses the same histories.  ``None`` where that visit
+        adds nothing, where it is a tilt of a fitted treatment model, and on a hazard fit that is
+        read from its paths.
     """
 
     share: float
     shift: float
     nodes: tuple[UnseenHistoryNode, ...]
+    last: LastVisitErrors | None = None
 
     @property
     def largest(self) -> UnseenHistoryNode:
         """The node whose largest unseen history holds the most of the policy's population."""
         return max(self.nodes, key=lambda node: node.largest)
+
+    def last_on(self, span: float) -> LastVisitErrors | None:
+        """:attr:`last`, with its predictions on an outcome scale of width ``span``."""
+        return (
+            None
+            if self.last is None
+            else replace(self.last, prediction=span * self.last.prediction)
+        )
 
 
 class _Visit(NamedTuple):
@@ -155,6 +170,8 @@ class _Visit(NamedTuple):
     node: UnseenHistoryNode
     unit: FloatArray | None
     signed: tuple[tuple[IntArray, FloatArray], ...] = ()
+    #: ``(n, K)`` the terms of ``unit`` by level, where the node decides a treatment.
+    levels: FloatArray | None = None
 
     def reach(self, weights: FloatArray, loading: FloatArray | None = None) -> float:
         """The move of the mean of ``weights * loading * mass`` per unit of error at this node.
@@ -267,7 +284,10 @@ def with_unseen_histories(
             shift = share * _outcome_sd(data, fit) if share > 0.0 else 0.0
             if share > 0.0 and shift == 0.0:
                 shift = float("inf")
-            filed[id(fit)] = replace(fit, unseen_history=UnseenHistory(share, shift, nodes))
+            last = None
+            if share > 0.0 and np.isfinite(shift):
+                last = _last_visit(data, fit, own[fit.horizon - 1], _outcome_sd(data, fit))
+            filed[id(fit)] = replace(fit, unseen_history=UnseenHistory(share, shift, nodes, last))
         return filed[id(fit)]
 
     out = {key: file(fit) for key, fit in fits.items()}
@@ -280,6 +300,26 @@ def with_unseen_histories(
         for model in msm_fits
     )
     return out, models
+
+
+def _last_visit(
+    data: LongitudinalData, fit: RegimenFit, visit: _Visit, sd: float
+) -> LastVisitErrors | None:
+    """What the horizon's own visit adds, unit by unit, with the fit's predictions there."""
+    if visit.levels is None or fit.hazard is not None or not fit.steps:
+        return None
+    step = fit.steps[fit.horizon - 1]
+    n_levels = visit.levels.shape[1]
+    mass = (np.asarray(fit.obs_weights, dtype=float)[:, None] * visit.levels).reshape(-1) / data.n
+    index = np.flatnonzero(mass)
+    if not index.size:
+        return None
+    if step.targeted_by_arm is not None:
+        prediction = np.asarray(step.targeted_by_arm, dtype=float).reshape(-1)[index]
+    else:
+        # A label or a rule gives each unit one level, and the step holds the prediction there.
+        prediction = np.asarray(step.targeted, dtype=float)[index // n_levels]
+    return LastVisitErrors(index, mass[index], prediction, sd)
 
 
 def _outcome_sd(data: LongitudinalData, fit: RegimenFit) -> float:
@@ -424,6 +464,7 @@ def _weight_visits(
                 node,
                 None if fitted_tilt else ends[0].sum(axis=1),
                 tuple((history, ends[:, :, level]) for level in levels) if fitted_tilt else (),
+                ends[0] if decides and levels and not fitted_tilt else None,
             )
         )
         if decides:
