@@ -3237,7 +3237,8 @@ class LearnedRuleValue:
     the effect is zero or near zero for a share of units, where no limiting rule exists, and
     no number of the fit shows it.  So every fit reads experimental.
 
-    The fit needs cross-fitting with at least two folds.  The fold-evaluated report,
+    A cross-fitted fit needs at least two folds.  Without cross-fitting the target is the value
+    of the one rule learned on all rows.  The fold-evaluated report,
     ``CrossFitting(fold_evaluation=True)``, weights each fold by ``1/V``.  The default
     ``CrossFitting()`` gives the stacked report, which weights each fold by its share of
     the rows (of the weight mass under weights).  "The label of a learned rule's value" in
@@ -3436,8 +3437,10 @@ class LearnedRuleContrast:
     the regime.  The contrast with the natural course is exact when the outcome regression
     is consistent or the treatment mechanism is declared; with a misspecified outcome
     regression and a fitted treatment mechanism no result says its variance is
-    conservative.  Every row of the fit reads experimental, for the reason
-    :class:`LearnedRuleValue` gives.  The "Learned rules" section of
+    conservative.  The learned rule's value and the contrast read
+    experimental, for the reason :class:`LearnedRuleValue` gives.  The comparator's own value
+    reads experimental because no registered row covers a fit with a learned rule.  Request the
+    comparator in a fit of its own to read its label there.  The "Learned rules" section of
     ``docs/technical-reference/point-treatment-tmle.md`` says which compositions a study
     measured.
 

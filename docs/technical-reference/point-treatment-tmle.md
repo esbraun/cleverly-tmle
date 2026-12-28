@@ -2117,7 +2117,7 @@ No number of a fit shows which case it is. A label read from the estimated effec
 agreement of the fold rules would be read from the sample whose interval it judges, and it would be
 granted most often where the interval misses. So no support row covers the value, and each estimate's
 `support.reason` says so. A known regime or the natural course beside the rule has a fixed rule, but its
-fit is no fit that a study licenses, and it reads `experimental` too.
+fit is no fit that a study licenses, and it reads `experimental` too, with a reason of its own. In a fit of its own it gets its own label.
 `tests/unit/test_learned_rule_fold_covariance_readers.py` checks the label of each name, and a control that puts
 one withdrawn row back shows that the row alone decides it.
 

@@ -66,9 +66,9 @@ def assert_reads_experimental(estimates: Any) -> None:
     """Every estimate of a learned-rule fit is experimental (X332), for the reason that fits it.
 
     The learned rule's value and its contrasts carry ``LEARNED_RULE_REASON``.  A fixed rule or the
-    natural course beside it carries the reason of a fit that no study covers.
+    natural course beside it carries ``FIXED_BESIDE_LEARNED_REASON``.
     """
-    from cleverly._support import LEARNED_RULE_REASON
+    from cleverly._support import FIXED_BESIDE_LEARNED_REASON, LEARNED_RULE_REASON
 
     assert estimates
     for name, estimate in estimates.items():
@@ -76,7 +76,7 @@ def assert_reads_experimental(estimates: Any) -> None:
         assert (support.label, support.row) == ("experimental", None), name
         learned = name.startswith(("ey_learned_rule", "ate_learned_rule"))
         assert learned or name.startswith(("ey_known_regime", "ey_natural_course")), name
-        start = LEARNED_RULE_REASON if learned else "No registered study covers this configuration."
+        start = LEARNED_RULE_REASON if learned else FIXED_BESIDE_LEARNED_REASON
         assert support.reason.startswith(start), (name, support.reason)
 
 

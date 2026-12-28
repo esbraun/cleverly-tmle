@@ -2481,6 +2481,12 @@ NO_FOLD_COVARIANCE_REASON: Final = (
 #: no registered row covers a fit of the family.
 _FIXED_RULE_VALUES: Final = ("ey_known_regime", "ey_natural_course")
 
+#: Why a value of :data:`_FIXED_RULE_VALUES` is experimental.
+FIXED_BESIDE_LEARNED_REASON: Final = (
+    "This fit also learns a treatment rule from the data, and no registered row covers a fit with "
+    "a learned rule. Request this value in a fit of its own to read its label there."
+)
+
 
 def stochastic_comparators(regimes: Sequence[Any]) -> bool:
     """Whether a known regime beside a learned rule is not a ``Static`` level or a known ``Rule``.
@@ -4533,14 +4539,13 @@ def _configuration_support(
     row = classification.row
     reasons: list[str] = []
     evidence: list[str] = []
-    if (
-        row is None
-        and LEARNED_RULE_FAMILY in classification.key.family
-        and not (estimand or "").startswith(_FIXED_RULE_VALUES)
-    ):
-        reasons.append(LEARNED_RULE_REASON)
-        if NO_FOLD_COVARIANCE in classification.key.qualifiers:
-            reasons.append(NO_FOLD_COVARIANCE_REASON)
+    if row is None and LEARNED_RULE_FAMILY in classification.key.family:
+        if (estimand or "").startswith(_FIXED_RULE_VALUES):
+            reasons.append(FIXED_BESIDE_LEARNED_REASON)
+        else:
+            reasons.append(LEARNED_RULE_REASON)
+            if NO_FOLD_COVARIANCE in classification.key.qualifiers:
+                reasons.append(NO_FOLD_COVARIANCE_REASON)
     elif row is None:
         text = "No registered study covers this configuration."
         if classification.nearest is not None:

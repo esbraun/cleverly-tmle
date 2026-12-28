@@ -652,6 +652,11 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
             "miss it more often than its level says, and nothing in the fit shows when, so "
             "cleverly marks {names} experimental."
         ),
+        "beside_learned_rule": (
+            "cleverly gives no validated label to a fixed plan or current practice in a fit that "
+            "also learns a rule, so it marks {names} experimental. A fit of that plan alone "
+            "shows the plan's own label."
+        ),
     }
 )
 
