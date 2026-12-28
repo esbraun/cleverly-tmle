@@ -151,6 +151,19 @@ $\max(\nu, 5)$ (`to_frame()` and `to_dict()` carry it as `effective_df`), `inter
 above that. A working-model coefficient, the working model's level means and an effect-curve row
 of a continuous outcome take it too, from the curve of each.
 
+**The allowance for regret.** An estimate that reads the
+[value of the optimal rule](point-treatment-tmle.md#learned-rules) moves one end of its interval
+out by an estimate of the regret of its fold rules, after the rules above and on the reported scale.
+The end stays in the parameter's range. `ParameterEstimate.regret` holds the amounts, and
+`interval_scale`, `std_error` and `effective_df` do not change. The p-value is the one without the
+allowance at the value of $[h - \hat R_{\rm above},\ h + \hat R_{\rm below}]$ nearest
+$\hat\psi$, with $h$ the null, so it is below $\alpha$ exactly when $h$ lies outside the interval,
+wherever the interval without the allowance grows with its level. With an allowance above 0, a null
+outside the parameter's range has p-value 0.
+The statistic is the one at that value, and 0 when the range holds $\hat\psi$. `to_dict()` and
+`to_frame()` add `regret_below`, `regret_above` and `unsettled_share`. The median over repeated
+splits refuses such an estimate, because a learned-rule fit combines its splits by the mean.
+
 What the evidence covers differs by target. The containment of the t interval holds for every one of them, on every sample. The tail
 clause below was measured on stratified TMLE level means and stratum effects, with one
 identity-MSM coefficient reported, and $K$ is the polynomial of a studentized mean; for a
@@ -1191,9 +1204,10 @@ candidate.
 
 A class that declares its own family states its width with a
 `cleverly_design_columns(self, inputs)` method, which is also called with the count of the inputs
-without the treatment columns. If it raises, the label reads experimental and names the error.
-Without one the package counts the input columns as
-a lower bound, and it cannot see terms that the class adds itself. The mechanisms are not counted:
+without the treatment columns. Its number holds one column for the treatment, or one for each group
+beyond the first, also when the class fits products of the treatment and leaves the treatment itself
+out. If it raises, the label reads experimental and names the error. Without one the package counts
+the input columns as a lower bound, and it cannot see terms that the class adds itself. The mechanisms are not counted:
 a wide mechanism spreads the weights, which the standard error and the
 [sparse-arm floor](#arm-leverage-correction) already read.
 
@@ -1238,9 +1252,9 @@ training residuals. These uses were not measured:
 - fits of more than 8,000 rows
 
 **Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
-high, and the formula says nothing about bias. The in-sample value of the learned rule reads
-experimental at every size, and the row of the optimal rule's in-sample value, `T57.in_sample`, stops at
-the size its study ran: 6 columns on at least 2,000 rows. A yes-or-no outcome
+high, and the formula says nothing about bias. Every such fit, and the in-sample value of the optimal
+rule, reads experimental at every size. A fit past the size that the studies ran, 6 columns on at
+least 2,000 rows, says so beside that label. A yes-or-no outcome
 must also have the 12.5 events per column.
 
 **Other intervals.** A bootstrap interval, or a replicate variance that refits the learners, does not

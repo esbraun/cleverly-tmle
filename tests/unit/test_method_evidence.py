@@ -1352,6 +1352,7 @@ class TestPublishedVerdicts:
             - BIAS_GATED_PROPERTIES
             - ENDPOINT_GATED_PROPERTIES
             - FOLD_COVARIANCE_PROPERTIES
+            - REGRET_PROPERTIES
             - GATED_IN_STUDY.get(study.slug, frozenset())
             - diagnostic
         )
@@ -1472,7 +1473,9 @@ class TestPublishedVerdicts:
                 )
 
         local = published.loc[
-            published["property"].isin({"censored_pit_local", "path_calibration"})
+            published["property"].isin(
+                {"censored_pit_local", "path_calibration", "calibration_columns"}
+            )
         ]
         if not local.empty:
             declared = study.runner()
@@ -1481,7 +1484,10 @@ class TestPublishedVerdicts:
                 cell = declared.CELLS[name]
                 count = round(row.rejection_rate * row.replicates)
                 verdict = declared.reading_verdict(cell, reading, count, int(row.replicates))
-                if verdict["role"] == declared.READING:
+                # X344 writes an ungated reading of a correct model as positive, so that the
+                # failure accounting reads it: too many rejections there are a defect suspect.
+                suspect = row.property == "calibration_columns" and declared.suspect(cell, reading)
+                if verdict["role"] == declared.READING and not suspect:
                     assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
                 else:
                     assert row.role != property_verdicts.DIAGNOSTIC_ROLE, row.cell
@@ -1975,6 +1981,25 @@ class TestPublishedVerdicts:
                 assert bool(row.passed) is bool(decided[row.cell]), row.cell
             reported = published.loc[few_rows & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
+
+        # ``learned-rule-optimal-regret`` (X331): coverage alone, against the band, the floor or,
+        # for the two controls, the floor from below.
+        regret = published["property"].isin(REGRET_PROPERTIES)
+        if regret.any():
+            assert study.slug == "learned-rule-optimal-regret", (
+                f"{study.slug} reuses a family name of X331, which only the rule below checks; "
+                f"give it its own per-row rule"
+            )
+            for row in published.loc[regret].itertuples():
+                if row.property == "allowance_necessity":
+                    assert row.role == "control", row.cell
+                    expected = row.coverage_ci_upper < 0.92
+                else:
+                    assert row.role == "positive", row.cell
+                    expected = row.coverage_ci_lower >= 0.92
+                    if row.property == "regret_coverage":
+                        expected = expected and row.coverage_ci_upper <= 0.98
+                assert bool(row.passed) is bool(expected), f"{row.property}/{row.cell}"
 
         # ``learned-rule-fold-covariance`` (X332): the coverage floor of every gated row, the band
         # of a settled law, the SE-ratio band where the row's description names it, and the two
@@ -3224,6 +3249,9 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # their own Wilson limits (checked below against the study's declared gates); the other
         # clocks of the power cells, LC's unit sums, LF6's censoring clock and L1 are readings.
         "path_calibration",
+        # X344: the size, power, control and suspect rows of the wide models answer to their own
+        # Wilson limits, as above.
+        "calibration_columns",
         # X45's positive cells answer to the calibration rule at one simulated history per
         # unit; its removed-share rows carry the diagnostic role.
         "monte_carlo_accounting",
@@ -3838,8 +3866,15 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # learners and samples where the interval still misses.
         "composition_contrasts",
         "coverage_limits",
+        # ``learned-rule-optimal-regret`` (X331): the compositions, and the laws and learners where
+        # the interval can still miss.
+        "regret_compositions",
+        "regret_limits",
     }
 )
+
+#: The gated families of ``learned-rule-optimal-regret`` (X331), checked row by row above.
+REGRET_PROPERTIES = frozenset({"regret_coverage", "regret_large_sample", "allowance_necessity"})
 
 #: The gated families of ``learned-rule-fold-covariance`` (X332), checked row by row above.
 FOLD_COVARIANCE_PROPERTIES = frozenset(

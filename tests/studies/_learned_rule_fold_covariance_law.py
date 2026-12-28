@@ -63,7 +63,9 @@ BLIPS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
     "exceptional": base.BLIPS["exceptional"],
     "weak_blip": base.BLIPS["weak_blip"],
     "constant_05": lambda w1: 0.05 + 0.0 * w1,
+    "weaker_blip": lambda w1: 0.05 * w1,
     "constant_10": lambda w1: 0.10 + 0.0 * w1,
+    "constant_15": lambda w1: 0.15 + 0.0 * w1,
     "constant_20": lambda w1: 0.20 + 0.0 * w1,
     "partially_exceptional": optimal_law.BLIPS["partially_exceptional"],
 }
@@ -103,6 +105,16 @@ def _logistic() -> LogisticRegression:
 def treatment_products_learner() -> Pipeline:
     """A logistic model with a main term of every column and every treatment-by-covariate term."""
     return Pipeline([("features", FunctionTransformer(treatment_products)), ("model", _logistic())])
+
+
+def ridge_learner() -> Pipeline:
+    """:func:`treatment_products_learner` with a ridge penalty of 20, which shrinks the effects."""
+    return Pipeline(
+        [
+            ("features", FunctionTransformer(treatment_products)),
+            ("model", LogisticRegression(C=1.0 / 20.0, max_iter=5000, tol=1e-10)),
+        ]
+    )
 
 
 def main_terms_learner() -> LogisticRegression:
@@ -155,6 +167,7 @@ def boosting_learner() -> HistGradientBoostingClassifier:
 OUTCOME_LEARNERS: dict[str, Callable[[], Any]] = {
     "all_products": base.outcome_learner,
     "treatment_products": treatment_products_learner,
+    "ridge": ridge_learner,
     "main_terms": main_terms_learner,
     "bic": SelectedByBIC,
     "hinge": optimal_law.hinge_learner,
@@ -381,7 +394,7 @@ def share_value(cell: Cell, share: Mapping[float, np.ndarray], z: float = 0.0) -
     """The value of a rule that treats ``share[w2]`` of the rows at each grid point of ``W1``.
 
     The trapezoid rule on :data:`~tests.studies._learned_rule_law.GRID`, with the known weight of
-    the ``weights`` composition, whose jump at ``W1 = 0`` costs the rule about 3e-6.
+    the ``weights`` composition, whose jump at ``W1 = 0`` costs the rule up to 1e-5.
     """
     grid = base.GRID
     weight = compositions.weight(grid) if cell.composition == "weights" else np.ones_like(grid)
@@ -427,16 +440,19 @@ def _grid_shares(rule: Callable[[np.ndarray], np.ndarray]) -> dict[float, np.nda
     }
 
 
-def linear_shares(model: Any, covariates: int) -> dict[float, np.ndarray]:
+def linear_shares(
+    model: Any, covariates: int, level: float | None = None
+) -> dict[float, np.ndarray]:
     r"""The share treated at each ``(W1, W2)`` by a rule linear in standard normal covariates.
 
     The rule treats where :math:`c_0 + c_1 W_1 + c_2 W_2 + \sum_j c_j X_j > 0`, so given
     ``(W1, W2)`` it treats with probability
     :math:`\Phi\{(c_0 + c_1 W_1 + c_2 W_2) / \lVert c_X \rVert\}`. The coefficients are read off
-    the fitted effect on the logit scale at 0 and at each unit vector.
+    the fitted effect on the logit scale at 0 and at each unit vector, at ``level`` of an
+    intermediate.
     """
     points = np.vstack([np.zeros(covariates), np.eye(covariates)])
-    effect = _blip(model, points, None, scale="logit")
+    effect = _blip(model, points, level, scale="logit")
     constant, slopes = effect[0], effect[1:] - effect[0]
     spread = np.linalg.norm(slopes[2:])
     return {
@@ -449,7 +465,7 @@ def _fold_values(cell: Cell, result: Any, view: Any, fold: int, z: float) -> tup
     """The value of one fold's refit rule, and the validation rows on which it is the fit's."""
     train, test = list(view.nuisance.folds)[fold]
     covariates = np.asarray(result.data.covariates, dtype=float)
-    model = None
+    model = level = None
     if cell.rule == "plug_in":
         data = result.data
         design = (
@@ -481,7 +497,9 @@ def _fold_values(cell: Cell, result: Any, view: Any, fold: int, z: float) -> tup
         raise base.HarnessMismatch(f"fold {fold}: the refit rule is not the fit's rule")
     if cell.law == "exceptional":
         return static_value(cell, 0.0, z), len(test)
-    shares = _grid_shares(rule) if cell.covariates == 2 else linear_shares(model, cell.covariates)
+    shares = (
+        _grid_shares(rule) if cell.covariates == 2 else linear_shares(model, cell.covariates, level)
+    )
     return share_value(cell, shares, z), len(test)
 
 

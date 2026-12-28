@@ -7872,6 +7872,135 @@ STUDY_CELLS[_LFC_SLUG, "term_necessity", "no_effect__value__squared_transfers"] 
 )
 
 
+#: ``learned-rule-optimal-regret`` (X331): the interval of the optimal rule's value with the
+#: allowance for the learned rules' regret. The settings, readings and gates are those of
+#: ``tests/studies/learned_rule_optimal_regret.py``, restated here.
+_LOR_SLUG = "learned-rule-optimal-regret"
+PROPERTIES.update(
+    {
+        "regret_coverage": (
+            "the interval of the optimal rule's value stays calibrated as covariates are added, "
+            "with 5 folds and with 500 rows"
+        ),
+        "regret_large_sample": (
+            "the interval keeps its coverage at 10,000 rows, where the gap it allows for is a small "
+            "share of the value and still a large share of a standard error"
+        ),
+        "allowance_necessity": (
+            "the study can see the allowance: without it, and with it on the wrong end, the interval "
+            "covers too little"
+        ),
+        "regret_compositions": (
+            "what the interval covers for contrasts, strata, weights, an intermediate held at each "
+            "level and an EP rule learner"
+        ),
+        "regret_limits": (
+            "what the interval covers where effects are small or absent, and for outcome models that "
+            "choose or shrink their terms"
+        ),
+    }
+)
+IMPLEMENTATIONS["cleverly-learned-rule-optimal-regret"] = (
+    "`cleverly` fold-evaluated CV-TMLE of the optimal rule's value, its interval with the allowance "
+    "for regret"
+)
+STUDY_SCENARIOS[_LOR_SLUG, "non_exceptional"] = (
+    "learned-rule law with blip 0.1 + W1 and 2 covariates, known treatment mechanism"
+)
+STUDY_ESTIMANDS[_LOR_SLUG, "ey_optimal_rule[learned rule]"] = "value of the optimal rule"
+_LOR_SETTINGS = {
+    "covariates_2": "blip 0.1 + W1, 2 covariates",
+    "covariates_20": "blip 0.1 + W1, 20 covariates",
+    "covariates_30": "blip 0.1 + W1, 30 covariates",
+    "covariates_20_5_folds": "blip 0.1 + W1, 20 covariates, 5 folds",
+    "covariates_10_500_rows": "blip 0.1 + W1, 10 covariates, 500 rows",
+    "covariates_40_10000_rows": "blip 0.1 + W1, 40 covariates, 10,000 rows",
+    "weights": "20 covariates, observation weights",
+    "strata": "20 covariates, baseline strata on W2",
+    "contrasts": "20 covariates, contrasts with known regimes",
+    "contrasts_reversed": "20 covariates, the learned rule as the reference of the contrasts",
+    "levels": "20 covariates, an intermediate held at each level",
+    "ep_learner": "2 covariates, `LearnedRule(loss='ep')`",
+    "weak_effect": "blip 0.15 W1",
+    "small_constant_effect": "constant blip 0.15",
+    "very_weak_effect": "blip 0.05 W1",
+    "very_small_constant_effect": "constant blip 0.05",
+    "bic_learner": "constant blip 0.20, outcome terms chosen by BIC, 5 folds",
+    "ridge_learner": "blip 0.1 + W1, 20 covariates, a ridge outcome model",
+    "no_effect": "no effect, 20 covariates",
+}
+_LOR_READINGS = {
+    "value": "the optimal value",
+    "none": "its contrast with treating no one",
+    "all": "its contrast with treating everyone",
+    "value_w2_0": "the optimal value in the stratum W2 = 0",
+    "value_w2_1": "the optimal value in the stratum W2 = 1",
+    "value_z0": "the optimal value at level 0",
+    "value_z1": "the optimal value at level 1",
+}
+_LOR_GATES = {
+    "regret_coverage": "the 99% coverage interval inside 0.92 to 0.98",
+    "regret_large_sample": "the 99% coverage interval at or above 0.92",
+    "regret_compositions": _DIAGNOSTIC_REQUIRED,
+    "regret_limits": _DIAGNOSTIC_REQUIRED,
+}
+_LOR_CELLS: dict[str, dict[str, tuple[str, ...]]] = {
+    "regret_coverage": dict.fromkeys(
+        (
+            "covariates_2",
+            "covariates_20",
+            "covariates_30",
+            "covariates_20_5_folds",
+            "covariates_10_500_rows",
+        ),
+        ("value",),
+    ),
+    "regret_large_sample": {"covariates_40_10000_rows": ("value",)},
+    "regret_compositions": {
+        "weights": ("value",),
+        "strata": ("value", "value_w2_0", "value_w2_1"),
+        "contrasts": ("value", "none", "all"),
+        "contrasts_reversed": ("value", "none", "all"),
+        "levels": ("value_z0", "value_z1"),
+        "ep_learner": ("value",),
+    },
+    "regret_limits": dict.fromkeys(
+        (
+            "weak_effect",
+            "small_constant_effect",
+            "very_weak_effect",
+            "very_small_constant_effect",
+            "bic_learner",
+        ),
+        ("value", "none", "all"),
+    )
+    | {"ridge_learner": ("value",), "no_effect": ("value",)},
+}
+STUDY_CELLS.update(
+    {
+        (_LOR_SLUG, family, f"{setting}__{tag}"): (
+            f"{_LOR_SETTINGS[setting]}: {_LOR_READINGS[tag]}",
+            _LOR_GATES[family],
+        )
+        for family, settings in _LOR_CELLS.items()
+        for setting, tags in settings.items()
+        for tag in tags
+    }
+)
+STUDY_CELLS.update(
+    {
+        (_LOR_SLUG, "allowance_necessity", f"covariates_20__value__{kind}"): (
+            f"{_LOR_SETTINGS['covariates_20']}: the optimal value, the same fits {words}",
+            "control: the 99% coverage interval below 0.92",
+        )
+        for kind, words in (
+            ("no_allowance", "without the allowance"),
+            ("wrong_side", "with the allowance on the other end"),
+        )
+    }
+)
+
+
 #: ``learned-rule-learners`` (X11 PR C): the learned-rule value when a blip or a
 #: weighted-classification rule learner sets each fold's rule.
 _LEARNERS_SLUG = "learned-rule-learners"
@@ -18465,6 +18594,104 @@ def _lcal_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 
 STUDY_CELLS.update(_lcal_cells())
+
+#: ``calibration-columns`` (X344): the two global calibration tests of continuous-time hazards under
+#: models with many columns. The laws, cells and gates are those of
+#: ``tests/studies/calibration_columns.py``, which this module does not import.
+_CCOL_SLUG = "calibration-columns"
+IMPLEMENTATIONS["cleverly-calibration-columns"] = (
+    "`cleverly` `ContinuousSurvivalTMLE`, ten-fold cross-fitted with the default Cox library and "
+    "eight covariates, the primary phase of the study of models with many columns: a sanity row on "
+    "the law that no verdict reads"
+)
+STUDY_SCENARIOS[(_CCOL_SLUG, "C")] = (
+    "law C with five added covariates that enter no hazard: Weibull-type event and censoring "
+    "hazards with log hazards linear in L1, L2, L3 and the treatment, n = 2,000"
+)
+STUDY_ESTIMANDS[(_CCOL_SLUG, "ate_regimen[1 vs 0 @ t=1.29545]")] = STUDY_ESTIMANDS[
+    (_SCC_SLUG, "ate_regimen[1 vs 0 @ t=1.29545]")
+]
+PROPERTIES["calibration_columns"] = (
+    "the global calibration tests of continuous-time survival, censoring and visit models hold "
+    "their size when correct models have as many columns as the registry's caps allow, detect an "
+    "effect that changes over time at that width, and reject correct models with far more columns"
+)
+_CCOL_PRODUCTS = "every Cox model with the products of the treatment"
+_CCOL_LAWS = {
+    "S1": f"law C, 8 covariates, {_CCOL_PRODUCTS} (16 columns)",
+    "S2": f"law Cc (two causes), 8 covariates, {_CCOL_PRODUCTS} (16 columns)",
+    "S3": f"law Ch (heavy censoring), 8 covariates, {_CCOL_PRODUCTS} (16 columns)",
+    "S4": "law C, 3 covariates and 13 bounded functions of them, main-terms Cox models "
+    "(16 columns)",
+    "S5": f"law C at n = 8,000, 16 covariates, {_CCOL_PRODUCTS} (32 columns)",
+    "D1": "law C, 8 covariates, the default library",
+    "D2": "law Cc (two causes), 8 covariates, the default library",
+    "D3": "law Ch (heavy censoring), 8 covariates, the default library",
+    "P1": "law NPH (the event effect of L1 changes sign, size 0.8), 8 covariates, "
+    f"{_CCOL_PRODUCTS} (16 columns)",
+    "P2": f"law NPHc (NPH with a competing cause, size 1.2), 8 covariates, {_CCOL_PRODUCTS} "
+    "(16 columns)",
+    "P3": "law CW (the censoring effect of L2 changes sign) at the raised size 1.3, 8 covariates, "
+    f"{_CCOL_PRODUCTS} (16 columns)",
+    "P4": "law CWc (CW with a competing cause) at the raised size 1.5, 8 covariates, "
+    f"{_CCOL_PRODUCTS} (16 columns)",
+    "R1": "law NPH at its registered size 0.8, 8 covariates, the default library",
+    "R2": "law NPHc at its registered size 1.2, 8 covariates, the default library",
+    "R3": "law CW at its registered size 1.1, 8 covariates, the default library",
+    "R4": "law CWc at its registered size 1.2, 8 covariates, the default library",
+    "R5": "law NPH at P1's size 0.8, 8 covariates, the default library",
+    "R6": "law NPHc at P2's size 1.2, 8 covariates, the default library",
+    "R7": "law CW at P3's size 1.3, 8 covariates, the default library",
+    "R8": "law CWc at P4's size 1.5, 8 covariates, the default library",
+    "K1": "law C, 3 covariates and 42 bounded functions of them, main-terms Cox models "
+    "(45 columns)",
+    "T1": f"law CT, 3 covariates, {_CCOL_PRODUCTS} (14 columns)",
+    "T2": "law CTn-d (the death effect of L moves by 0.7 at day 10) at n = 4,000, 3 covariates, "
+    f"{_CCOL_PRODUCTS} (14 columns)",
+    "T3": "law CTn-c (the censoring effect of L moves by 1.5 at day 10) at n = 8,000, 3 covariates, "
+    f"{_CCOL_PRODUCTS} (14 columns)",
+    "T4": "law CT, 3 covariates, the default library",
+    "K2": "law CT, 41 covariates, main-terms Cox models (45 columns)",
+}
+#: The gated runs of each cell; every other run is reported with no verdict.
+_CCOL_GATED: dict[str, dict[str, str]] = {
+    **{
+        cell: dict.fromkeys(("survival", "censoring"), "size")
+        for cell in ("S1", "S2", "S3", "S4", "S5", "D1", "D2", "D3", "T1", "T4")
+    },
+    **{cell: {"survival": "power"} for cell in ("P1", "P2", "T2")},
+    **{cell: {"censoring": "power"} for cell in ("P3", "P4", "T3")},
+    **{cell: dict.fromkeys(("survival", "censoring"), "control") for cell in ("K1", "K2")},
+}
+#: The ungated runs of a model that is wrong by design, and the visit run beside a control. Every
+#: other ungated run reads a correct model, so it is a defect suspect when it rejects too often.
+_CCOL_UNREAD = {
+    *((f"R{index}", "survival") for index in (1, 2, 5, 6)),
+    *((f"R{index}", "censoring") for index in (3, 4, 7, 8)),
+    ("K2", "visit"),
+}
+_CCOL_RULES = {
+    **_SCC_RULES,
+    "control": "control: 95% Wilson lower limit of the rejection rate above 0.075",
+    "suspect": "no gate: a defect suspect when the 95% Wilson lower limit is above 0.075",
+}
+
+
+def _ccol_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    cells: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for cell, law in _CCOL_LAWS.items():
+        paths = cell[0] == "T" or cell == "K2"
+        for run in ("survival", "censoring", *(("visit",) if paths else ())):
+            ungated = "reading" if (cell, run) in _CCOL_UNREAD else "suspect"
+            role = _CCOL_GATED.get(cell, {}).get(run, ungated)
+            cells[(_CCOL_SLUG, "calibration_columns", f"{cell}__{run}")] = (
+                f"{law}: the rejection rate at 5% of the global test of the {run} models",
+                _CCOL_RULES[role],
+            )
+    return cells
+
+
+STUDY_CELLS.update(_ccol_cells())
 
 #: ``learner-assessment-reassignment`` (X130 A3): the fail-only readings of the ``reassignment``
 #: refutation, read on pipelines of known status. Its property rows map the committed rows of the
