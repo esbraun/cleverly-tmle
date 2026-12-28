@@ -1790,7 +1790,8 @@ estimator.
   $\hat\sigma\hat{\bar\nu}$ and of the wide side's scale equal their Gateaux derivatives in one
   row's weight, the fitted nuisances held fixed. Dropping the $\sigma^2$ term of the delta method
   or the stratum share term of the upper curve misses them.
-- At zero strength and matched levels the limits recover the interval on fold-evaluated fits with
+- At zero strength and matched levels the limits recover the interval, with its allowance for the
+  regret on the optimal value, on fold-evaluated fits with
   equal and unequal folds, and on stacked, repeated and clustered fits; the row rule in place of
   the cluster rule misses the clustered interval. The in-sample fit reads the point scale.
 - A fold rule that treats every row, beside the comparator that treats everyone, refuses the
@@ -2078,11 +2079,12 @@ $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, on the bound and in `robustnes
 `SensitivityBounds.rva_reading` holds that resolution, `rva_descriptive` is true when it is
 unlicensed, and `to_dict()` adds `rva_limit_licensed` and `rva_limit_sentence`.
 
-The `learned_rule+optimal_rule` row covers a known treatment mechanism only, and a limit whose
-estimate is not `supported` stays unlicensed under every row. The learned rule's own value reads
-`experimental` at every fit ([the label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)), so
-today the other seven rows license no limit. They keep what the study measured, and the descriptive
-reading names them. The `learned_rule+split_mean` row
+A limit whose estimate is not `supported` stays unlicensed under every row. The learned rule's own
+value ([its label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and the value of the
+optimal rule ([its label](point-treatment-tmle.md#the-value-of-the-optimal-rule)) read `experimental`
+at every fit, so today none of the eight rows licenses a limit. They keep what the study measured,
+and the descriptive reading names the estimate as the cause. The `learned_rule+optimal_rule` row
+covers a known treatment mechanism only, and the `learned_rule+split_mean` row
 covers `repeats=5` only. The law of the data and $n$ above 2,000 are not keyed;
 [the study's page](method-evidence/learned-rule-ovb-limits.md#limitations) states why.
 `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a declared fit of
@@ -2153,8 +2155,8 @@ that the covariate has in the population.
 
 **What a licensed limit covers.** The study's band for a 95% limit is 0.92 to 0.98, so a licensed
 limit can cover a little less than its level. Each row's sentence gives the lowest coverage its cells
-measured. That is 93.4% for the upper limit of the value of the optimal rule, 93.9% for the ATC of a plain cross-fitted
-fit with a binary outcome, and 94.1% with a continuous one. It is about 94.2% or more for every other rule.
+measured. That is 93.9% for the ATC of a plain cross-fitted fit with a binary outcome, and 94.1% with
+a continuous one. It is about 94.2% or more for every other rule.
 The pages of [the default-level study](method-evidence/ovb-limit-default-level.md#result) and of [the
 study of plain fits](method-evidence/ovb-limit-plain.md#result) name each end that falls short and say why.
 

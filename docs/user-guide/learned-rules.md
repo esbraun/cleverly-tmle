@@ -153,8 +153,8 @@ cannot detect that case.
 You can also pass your own shapes or final model (`sieve=` or `learner=`): a
 [second study](../technical-reference/method-evidence/learned-rule-ep-declared.md) measured a
 fixed number of spline shapes and a shallow boosted model. No study measured this rule with weights,
-groups, several splits or a comparison with a fixed policy. `OptimalRuleValue` below, with this rule, is
-supported only when you pass the known treatment probabilities.
+groups, several splits or a comparison with a fixed policy. `OptimalRuleValue` below is
+experimental with every rule.
 
 ## What the result holds
 
@@ -241,8 +241,9 @@ each rule on rows that did not choose it, and it does not lean this way.
 
 To estimate the value of the best possible rule instead, ask for `OptimalRuleValue()` in place of
 `LearnedRuleValue()`. The best rule gives every unit the option with the highest average outcome
-among units with the same covariates. The fit and its numbers are the same as above, reported as
-`ey_optimal_rule[learned rule]`, and only the question changes. The answer is the best rule's value
+among units with the same covariates. The fit, the estimate and its standard error are the same as
+above, reported as `ey_optimal_rule[learned rule]`. The question changes, and so does the interval.
+The answer is the best rule's value
 only if the outcome model (or the rule learner) can learn the true pattern of benefit, the benefit is exactly zero for
 almost no unit, and the learned rules settle on the best rule fast enough as the data grow. When
 the outcome model misses the pattern, the fit estimates the value of a worse rule, which sits below
@@ -252,22 +253,61 @@ An [optimal-value study](../technical-reference/method-evidence/learned-rule-opt
 measures this fit when the treatment probabilities are known, as in a randomized trial, and
 declared with `treatment_probabilities=` ([declare the design](data-design.md)). On one setting
 with 2,000 rows and an outcome model that matched the truth, its 95% interval covered the best
-rule's value 0.949 of the time over 13,200 samples. The estimate sits slightly below the best
-value, by about a tenth of a standard error there, because the learned rules are a little worse
-than the best rule, and that gap shrinks as the data grow. When cleverly fits the treatment
-probabilities instead, or the fit uses clusters, several splits or a rule learner other than the
-`LearnedRule(loss="ep")` rule above, it marks the result experimental.
+rule's value 0.949 of the time over 13,200 samples, before the interval had the step below.
+
+The estimate sits below the best value, because the learned rules are a little worse than the best
+rule. The gap was about a tenth of a standard error in that study. It grows with the number of
+covariates the rule can read and shrinks as the data grow. With two treatment options and
+cross-fitting, `cleverly` estimates the gap from how much the folds disagree about each unit's
+benefit, and adds it to the upper end of the interval. A note under the table gives the amount.
+
+A registered study, [regret allowance of the optimal
+rule](../technical-reference/method-evidence/learned-rule-optimal-regret.md), measures the 95%
+interval on 2,000 rows with ten folds, where the effect is clear and the outcome model fits the
+data. The table gives the share of samples in which the interval holds the best value.
+
+| covariates | with the added amount | without it |
+| --- | --- | --- |
+| 2 | 0.957 | 0.949 |
+| 20 | 0.963 | 0.889 |
+| 30 | 0.964 | 0.840 |
+
+`cleverly` always marks the value of the best rule experimental
+([its label](../technical-reference/point-treatment-tmle.md#the-value-of-the-optimal-rule)), because the
+interval does not always do this well. In the same study with small effects and two covariates, a 95%
+interval held:
+
+| outcome model | best rule's value | compared with treating no one | compared with treating everyone |
+| --- | --- | --- | --- |
+| logistic, with treatment-by-covariate products | 94% to 96% | 91% to 95% | 92% to 98% |
+| picks its own terms by BIC, 5 folds | 32% | 21% | 55% |
+
+The two rows come from different simulated effects, so they show the size of the problem and not an
+exact comparison. The second row is the case to avoid. The model often drops the treatment effect in every fold, so the
+folds agree on the wrong rule, and the added amount, which reads how much they disagree, is far too
+small. Give the outcome model a fixed set of terms, products of the treatment with the covariates
+included. Trees, forests and boosting also choose their own terms, and no study measured the best rule's
+interval with them. A penalty that shrinks the terms also makes the added amount too small: with a ridge
+model, 20 covariates and a clear effect, the interval held the best value in 94% of samples, against
+96% without the penalty.
+
+No number in the output shows whether the interval is right. One sign of trouble is visible. A
+comparison of exactly 0 with an interval from 0 to 0 means that every learned rule copied the option it
+is compared with. That happened in 58% of the samples with the BIC model, and the interval missed the
+best rule's gain in all of them. The note under the table also gives the share of unsettled
+rows, where the rule could go either way. A large share is a reason for caution, and a small one is
+no proof that the interval is right. With many covariates or small effects, `LearnedRuleValue()` asks
+an easier question: how good are the rules these data can teach.
 
 No setting tells cleverly whether the outcome model learned the true pattern of benefit, or whether
-the benefit is zero for many people. In the study, an outcome model that missed the pattern gave
+the benefit is zero for many people. In the optimal-value study, an outcome model that missed the pattern gave
 an interval that contained the best value in 9% of samples, and a setting where the benefit was
 zero for 60% of people gave 91%. The fit takes `weights=` (then the answer is the best rule's
 value in the population the weights describe), `strata=` (the best rule's value inside each
-group), the in-sample fit (with the learner families the study measured) and an intermediate
-held at a value. With the treatment probabilities
-passed, as above, each of these reads supported, from an
-[optimal-compositions study](../technical-reference/method-evidence/learned-rule-optimal-compositions.md),
-and with estimated probabilities each reads experimental.
+group), the in-sample fit and an intermediate held at a value. An
+[optimal-compositions study](../technical-reference/method-evidence/learned-rule-optimal-compositions.md)
+measured each of these with known treatment probabilities, at settings where the benefit was
+clear. The in-sample fit has one rule and no folds to compare, so its interval gets no added amount.
 
 Two checks of hidden confounding run on this fit. The omitted-variable bound, the range the
 estimate could move to under left-out common causes of a stated strength, reads that strength as
@@ -275,11 +315,11 @@ holding for every rule. Its range reaches further above the estimate than below 
 causes could also make another rule the best one. Its one-sided confidence limits add to each
 end of the range the sampling uncertainty of the estimate and of that shift.
 
-A [simulation study](../technical-reference/method-evidence/ovb-limit-default-level.md) covers them
-at the default `level=0.95` and at 0.975, when the treatment probabilities are known, as in a
-randomized trial, and the fit matches the one it measured. The upper limit held a little less often
-than it says there: in 93.4% of samples at 95%. In any other case the output labels the limits
-descriptive. The bound runs with every setting the fit takes, including a comparison with a fixed
+A [simulation study](../technical-reference/method-evidence/ovb-limit-default-level.md) measured
+them at the default `level=0.95` and at 0.975 with known treatment probabilities, before the
+interval had its added amount. The upper limit held a little less often than it says: in 93.4% of
+samples at 95%. The limits of this value always print as descriptive, because the value itself is
+experimental. The bound runs with every setting the fit takes, including a comparison with a fixed
 policy.
 
 When the treatment probabilities are estimated, `benchmark()` runs on this fit too. It reports the
@@ -329,8 +369,7 @@ instead, reported as `ate_optimal_rule[learned rule vs always 1]`.
 
 Each row carries a support label, and every row of a `LearnedRuleContrast` reads `experimental`
 ([why](#why-the-result-reads-experimental)). The
-best-rule comparison, `OptimalRuleContrast`, reads supported only when the treatment chances are
-supplied (`treatment_probabilities=`), and experimental when the fit estimates them
+best-rule comparison, `OptimalRuleContrast`, always reads experimental too
 ([the value of the optimal rule](../technical-reference/point-treatment-tmle.md#learned-rules)).
 Comparisons with a random plan and with current practice have their own
 [study](../technical-reference/method-evidence/learned-rule-contrast-comparators.md).

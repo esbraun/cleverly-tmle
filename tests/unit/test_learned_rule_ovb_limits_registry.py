@@ -83,6 +83,20 @@ def _result(scenario: str, label: str) -> tuple[Any, str]:
     return law.result_of(_fitted(scenario), scenario, parameter), parameter.name
 
 
+def _supported_result(scenario: str, label: str) -> tuple[Any, str]:
+    """The declared fit with its estimate relabeled ``supported``.
+
+    No estimate of a learned or an optimal rule reads ``supported``, so the label alone would
+    make every limit descriptive. The relabeled fit shows what the strength alone decides.
+    """
+    result, name = _result(scenario, label)
+    assert result[name].support.label == "experimental"
+    estimate = replace(
+        result[name], support=replace(result[name].support, label="supported", reason="")
+    )
+    return replace(result, estimates={**result.estimates, name: estimate}), name
+
+
 @cache
 def _configuration(scenario: str, label: str) -> FitConfiguration:
     """The declared fit's configuration, read at the calibration cells' strength."""
@@ -178,7 +192,9 @@ def test_each_row_covers_a_declared_fit_of_every_cell_it_names(row: VerdictEvide
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: row.rule)
-def test_the_declared_fit_prints_licensed_limits(row: VerdictEvidence) -> None:
+def test_only_the_estimates_label_withholds_the_license_of_the_declared_fit(
+    row: VerdictEvidence,
+) -> None:
     for scenario, label in _cells(row):
         result, name = _result(scenario, label)
         bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0, level=LEVEL)
@@ -186,21 +202,11 @@ def test_the_declared_fit_prints_licensed_limits(row: VerdictEvidence) -> None:
             continue
         reading = bounds.limit_reading
         assert reading is not None, (scenario, label)
-        if scenario not in law.SUPPORTED:
-            # The row covers the fit, and the estimate's own label withholds the license (X332).
-            assert result[name].support.label == "experimental"
-            assert not reading.licensed and reading.causes is not None
-            assert reading.causes.estimate and not reading.causes.configuration
-            assert reading.causes.width is None
-            continue
-        assert reading.licensed, (scenario, label)
-        assert reading.sentence == row.sentence
-
-
-def test_only_the_learned_rules_own_rows_wait_on_the_estimates_label() -> None:
-    # A cell dropped from ``SUPPORTED`` without cause would hide a lost license of another row.
-    withheld = {row.rule for row in _rows() for s, _ in _cells(row) if s not in law.SUPPORTED}
-    assert withheld == {row.rule for row in _rows()} - {"learned_rule+optimal_rule"}
+        # The row covers the fit, and the estimate's own label withholds the license.
+        assert result[name].support.label == "experimental"
+        assert not reading.licensed and reading.causes is not None
+        assert reading.causes.estimate and not reading.causes.configuration
+        assert reading.causes.width is None
 
 
 def test_every_binary_outcome_row_has_an_event_floor() -> None:
@@ -439,7 +445,7 @@ def test_a_fit_just_inside_or_outside_the_cap(cf_d: float, licensed: bool) -> No
     multiplier = float(np.sqrt(0.3 * cf_d / (1.0 - cf_d)))
     assert (multiplier < CALIBRATION_STRENGTH) == licensed
     assert abs(multiplier / CALIBRATION_STRENGTH - 1.0) < 0.02
-    result, name = _result("S7", "optimal")
+    result, name = _supported_result("S7", "optimal")
     bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=cf_d, rho=1.0, level=LEVEL)
     assert bounds.limit_reading is not None and bounds.limit_reading.licensed == licensed
 
@@ -456,7 +462,7 @@ def test_the_bound_reads_its_robustness_value_at_its_own_strength() -> None:
     against 0 lies near 0.555, whose multiplier lies far above the cap, so it prints
     descriptive in the summary and in ``to_dict()``, as ``robustness_value()`` reads it.
     """
-    result, name = _result("S7", "optimal")
+    result, name = _supported_result("S7", "optimal")
     bounds = ov.omitted_variable_bounds(result, name, level=LEVEL)
     assert bounds.limit_reading is not None and bounds.limit_reading.licensed
     rva = bounds.robustness_value_ci
@@ -500,7 +506,7 @@ def _null_at_rva(result: Any, name: str, target: float) -> tuple[float, float]:
 )
 def test_the_robustness_value_licence_reads_its_strength(target: float, licensed: bool) -> None:
     """N2: robustness_value() licenses its limit only at the multiplier its RVa implies."""
-    result, name = _result("S7", "optimal")
+    result, name = _supported_result("S7", "optimal")
     null, rva = _null_at_rva(result, name, target)
     assert (_rva_multiplier(rva) <= CALIBRATION_STRENGTH) == licensed
     value = ov.robustness_value(result, name, null_hypothesis=null, level=LEVEL)
@@ -510,7 +516,7 @@ def test_the_robustness_value_licence_reads_its_strength(target: float, licensed
 
 
 def test_a_stronger_confounder_prints_descriptive_limits() -> None:
-    result, name = _result("S7", "optimal")
+    result, name = _supported_result("S7", "optimal")
     licensed = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0, level=LEVEL)
     assert licensed.limit_reading is not None and licensed.limit_reading.licensed
     weaker = ov.omitted_variable_bounds(result, name, cf_y=0.1, cf_d=0.1, rho=1.0, level=LEVEL)
