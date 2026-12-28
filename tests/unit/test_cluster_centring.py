@@ -783,7 +783,7 @@ class TestTheSensitivityLimits:
         assert (bound.ci_lower, bound.ci_upper) == pytest.approx(estimate.ci, rel=1e-10)
         module = import_module("cleverly.sensitivity.omitted_variable")
         shipped = module._bound_std_error
-        monkeypatch.setattr(module, "_bound_std_error", lambda *a: shipped(*a[:-1], None))
+        monkeypatch.setattr(module, "_bound_std_error", lambda *a: shipped(*a[:4], None, *a[5:]))
         without = omitted_variable_bounds(result, "att", cf_y=0.0, cf_d=0.0, level=0.975)
         assert (without.ci_lower, without.ci_upper) != pytest.approx(estimate.ci, rel=1e-10)
 

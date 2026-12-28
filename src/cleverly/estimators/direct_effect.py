@@ -297,7 +297,7 @@ if TYPE_CHECKING:  # pragma: no cover - import cycle only matters for type check
     from ..data.causal_data import CausalData
     from ._nuisance import NuisanceEstimates
 
-__all__ = ["LEVELS", "check_level", "clever_covariate_inputs", "declares_intermediate", "describe"]
+__all__ = ["LEVELS", "check_level", "clever_covariate_inputs", "declares_intermediate"]
 
 #: The levels of the intermediate variable a controlled direct effect may be targeted at.
 #: ``Z`` is validated binary on the way in (:func:`cleverly.data.validate.encode_binary`),
@@ -401,13 +401,3 @@ def declares_intermediate(result: Any) -> bool:
         level of one.
     """
     return bool(result.data.has_intermediate or result.intermediate_value is not None)
-
-
-def describe(intermediate_value: float, name: str | None) -> str:
-    """The estimand line reported in :meth:`~cleverly.estimators.base.TMLEResult.summary`.
-
-    Lives beside the derivation so that the words a user reads and the parameter the code
-    estimates cannot drift apart.
-    """
-    level = check_level(intermediate_value)
-    return f"controlled direct effect at {name or 'Z'} = {level:.0f}"

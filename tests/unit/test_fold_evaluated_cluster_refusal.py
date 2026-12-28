@@ -539,9 +539,8 @@ class TestEveryRoute:
             "ey_known_regime",
             "ate_learned_rule",
         }
+        learned.assert_reads_experimental(estimates)
         for estimate in estimates.values():
-            assert estimate.support.label == "experimental"
-            assert "unequal_clusters" in estimate.support.reason
             # Kish K over sizes 10/20 is 600**2 / 10_000 = 36, so the reference is
             # min(J - V, max(K_df - 2, 1)) = min(40 - 5, 36 - 2) = 34, not J - V = 35.
             assert estimate.reference_df == 34

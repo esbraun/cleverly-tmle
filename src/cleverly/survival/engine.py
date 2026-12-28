@@ -1097,7 +1097,7 @@ class ContinuousSurvivalTMLE:
         container = ContinuousSurvivalData(
             T,
             D_raw.astype(int),
-            frame[treatment].to_numpy(),
+            np.array(frame[treatment].to_numpy()),
             L,
             (str(time), str(event), str(treatment), *(str(name) for name in baseline)),
             None,
