@@ -581,10 +581,10 @@ LONGITUDINAL_COLUMNS = {
 REGIMENS = {"always": 1, "never": 0}
 
 
-def _panel() -> pd.DataFrame:
+def _panel(n: int = 300) -> pd.DataFrame:
     from cleverly.datasets import make_longitudinal
 
-    frame, _ = make_longitudinal(n=300, seed=0, censoring=True)
+    frame, _ = make_longitudinal(n=n, seed=0, censoring=True)
     return frame
 
 
@@ -617,7 +617,8 @@ def _labels(result: Any) -> set[tuple[str, str | None, bool]]:
 class TestLongitudinalFits:
     @pytest.mark.parametrize("bounds", [(0.01, 1.0), 0.01])
     def test_the_default_cumulative_bound_reads_supported(self, bounds: Any) -> None:
-        result = _quiet(lambda: _ltmle(bounds).fit(_panel(), **LONGITUDINAL_COLUMNS))
+        # Enough rows follow each plan for the width of its outcome models.
+        result = _quiet(lambda: _ltmle(bounds).fit(_panel(4_000), **LONGITUDINAL_COLUMNS))
         assert _labels(result) == {("supported", "G01", False)}
 
     def test_a_narrow_cumulative_bound_reads_experimental(self) -> None:
@@ -637,8 +638,26 @@ class TestLongitudinalFits:
             ).fit(_panel(), **LONGITUDINAL_COLUMNS)
 
         row = "G66.pre_node_censoring.two_nodes"
-        assert _labels(_quiet(lambda: fit((0.01, 1.0)))) == {("supported", row, False)}
-        assert _labels(_quiet(lambda: fit((0.05, 1.0)))) == {("experimental", row, True)}
+        # Few of these rows decide the other two blips, which reads experimental at any bound.
+        dense = "blip_projection[A2:1.0:intercept]"
+        for bounds, expected in (
+            ((0.01, 1.0), ("supported", row, False)),
+            ((0.05, 1.0), ("experimental", row, True)),
+        ):
+            result = _quiet(lambda bounds=bounds: fit(bounds))
+            support = result[dense].support
+            assert result[dense].stamped_df is None
+            assert (support.label, support.row, TRUNCATION_OPENING in support.reason) == expected
+            assert all(shown == expected[2] for _, _, shown in _labels(result))
+            # The summary says which rows a reason holds for.
+            why = [
+                w
+                for w in str(result.summary(detail="full")).split("Why ")[1:]
+                if " experimental: " in w
+            ]
+            assert why and all(not w.startswith("the rows are") for w in why)
+            named = [dense in w.split("experimental: ")[0] for w in why]
+            assert any(named) == expected[2]
 
     def test_the_g_computation_baseline_is_exempt(self) -> None:
         # The baseline's bound moves diagnostics only, so on G01's row it adds no condition,

@@ -294,6 +294,10 @@ class CellMeans(BaseEstimator):
 
     classes_ = np.array([0.0, 1.0])
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The cells of as many binary columns, less the one the intercept holds."""
+        return 2**columns - 1
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellMeans:
         matrix = np.asarray(X, dtype=float)
         outcome = np.asarray(y, dtype=float).reshape(-1)
@@ -327,6 +331,10 @@ class NoWQuasiBinomial(QuasiBinomialGLM):
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The arm columns."""
+        return max(columns - 2, 0)
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> NoWQuasiBinomial:
         super().fit(np.asarray(X, dtype=float)[:, 2:], y, sample_weight=sample_weight)

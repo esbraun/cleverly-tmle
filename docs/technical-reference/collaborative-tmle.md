@@ -16,7 +16,7 @@ mechanism against the *target parameter* instead.
 | a large adjustment set with unknown structure | a treatment mechanism selected by cross-validated loss on the targeted estimate, so an instrument is left out | one nuisance fit per candidate along the selection path, on top of cross-fitting. The greedy search fits $p'(p'+1)/2 \times (V + S(V_{\text{inner}} + 1))$ top-level treatment models over $p'$ encoded mechanism columns, $V$ outer folds and $S$ selection folds: about 1.6 million at 100,000 rows and 100 covariates ([the search's cost](#the-searchs-cost)) |
 | near-positivity failure driven by strong treatment predictors | a less adaptive mechanism when the data says a less adaptive one estimates better | selection is data-dependent, and post-selection coverage has not been established |
 | the outcome regression is already good | the *empty* propensity model is a legitimate choice, and the selector will make it | that is not evidence the search discriminates. See the validation section |
-| a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: about 25 days per horizon at 100,000 rows and 100 covariates, priced and warned before the search ([time-to-event outcomes](#time-to-event-outcomes)) |
+| a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: about 3 days per horizon at 100,000 rows and 100 covariates, priced and warned before the search ([time-to-event outcomes](#time-to-event-outcomes)) |
 
 Reach for a different entry when your worry is the *inference* rather than the *selection*
 ([DR-TMLE](dr-tmle/index.md)), or when the adjustment set is small and you would include all of it
@@ -107,13 +107,18 @@ Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju e
 ### The search's cost
 
 The greedy search scores every remaining covariate at each step, so a branch scores
-$p'(p'+1)/2 + 1$ covariate sets over $p'$ encoded mechanism columns: a categorical covariate
-contributes one column per level. The empty set is the intercept and fits no learner. Each other
+$p'(p'+1)/2 + 1$ covariate sets over $p'$ encoded mechanism columns: each retained numeric
+input contributes one column and a categorical input with $L$ observed levels contributes
+$L-1$ indicators. The first sorted level is the reference. A binary category therefore
+counts once. Use the mechanism's adjustment set after constant columns are dropped. The empty set is the intercept and fits no learner. Each other
 set is cross-fitted over the $V$ outer folds on the analysis sample and over $V_{\text{inner}} + 1$
 fits in each of the $S$ selection folds, so the search fits
 $p'(p'+1)/2 \times (V + S(V_{\text{inner}} + 1))$ treatment models. At 100,000 rows and 100
-covariates with 355 encoded columns and the defaults, that is
-$63{,}190 \times 25 = 1{,}579{,}750$ fits. `strategy="ordered"` fits $p'$ sets per branch, plus
+covariates, 90 numeric inputs and ten categorical inputs with 5, 10, …, 50 levels give
+$90 + 275 - 10 = 355$ columns. With the default folds the search makes
+$63{,}190 \times 25 = 1{,}579{,}750$ treatment fits. With simple learners the 25 outcome
+fits bring the total to 1,579,775. For comparison, a four-level category, a binary
+category and a numeric input give 375 search fits and 400 total. `strategy="ordered"` fits $p'$ sets per branch, plus
 a logistic preorder of one fit per column and branch. `strategy="lasso"` fits no treatment learner
 in its search, and `patience=` stops a path once its risk stops falling.
 
@@ -124,6 +129,14 @@ about 90 numeric covariates, and a slow learner can take hours below it. The mes
 count, as an upper bound under `patience=`, the sets per branch and the cheaper strategies. When the
 default library's priced time also passes its line, the fit raises one warning that states both.
 Nested fits (refits, bootstrap replicates) do not warn again.
+
+**Memory.** The search scores the selection folds first, one candidate at a time in each, and adds
+up the penalty fold by fold. It then runs the full-data path to the last scored position and keeps the
+row arrays of the selected position alone. So the memory of a search does not grow with the number
+of covariate sets on its path. A `strategy="lasso"` search also holds the propensities of every
+penalty, one $n \times K$ array each for $K$ arms, and the fitted result keeps one of them.
+`tests/unit/test_ctmle_search_memory.py` holds the traced peak at 14 and 28 covariate sets and at 20
+and 40 penalties.
 
 ## Variations
 
@@ -339,6 +352,7 @@ different estimates.
 | item | rule |
 | --- | --- |
 | a candidate solve | it gets the stop context of its training rows, so $n_u$ counts the units of those rows |
+| a projection from `effect_modification=` | the steps, norms and rules are read in the design's own scale, as [for `TMLE`](point-treatment-tmle.md#columns-the-user-codes) |
 | `outcome_by_arm=True` | it applies at the selection base and at the honest base of `oat` |
 | `strategy="derivative"` | it passes the stop context to its update and reads $W_g$. It raises when a step bound stops short of the derivative equation |
 
@@ -422,7 +436,10 @@ the template requires. The fit does not refuse.
 
 Under `lasso`, `treatment_learner` remains the fallback for a missingness mechanism, and the lasso
 candidates do not use it. A scikit-learn `FrozenEstimator` passes as a learner entry and is not
-refitted, because `clone` returns it unchanged. This holds for every learner argument.
+refitted, because `clone` returns it unchanged. The fit reads a deep copy of it, or of any
+learner with a `__sklearn_clone__` of its own, so a later `fit` of the wrapped model does not
+reach the result. This holds for every learner argument. A model that `copy.deepcopy` refuses, such
+as one that holds a lock, stays shared, so do not fit it again.
 
 **Evidence.** `tests/unit/test_ctmle_candidate_sequences.py` holds the scripted construction rule,
 the solver residual, the path ends, the row-identity audits, the refusals, and forced selection.
@@ -632,10 +649,20 @@ so the clip is a backstop. The default cumulative bound `g_bounds="auto"` applie
 [`LTMLE`](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm), while the
 paper truncated nothing.
 
-Each selection record also counts the search's work. `target_solves` holds the hazard targeting
-solves of the full-data path and of each selection fold's path, and `candidate_pairs` the distinct
+Each selection record also counts the search's work. `target_solves` holds the candidates scored,
+one hazard targeting solve each, on the full-data path and on each selection fold's path, and `candidate_pairs` the distinct
 mechanism pairs each path targeted. Regimens on one arm share that arm's search, so their
 records report the same counts, and a sum over regimens counts that search once per regimen.
+
+**Trials.** Targeting arm $a$ at horizon $t$ moves no other arm and no later node, and reads neither.
+So the search scores a move as a trial: it forms and solves the candidate at arm $a$ and the nodes up
+to $t$ alone, with the operations of a whole targeted fit in the same order. The risk, iteration
+count and convergence of a trial equal those of the whole fit bit for bit, so exact ties between
+moves stay ties. The best trial of each pass is then built as a whole fit, which everything the
+search reports comes from. When the two risks of that trial differ, the pass is scored again by whole
+fits. A trial whose Newton step fails, and so needs the maximum-likelihood fluctuation, is scored by a whole fit
+too. `tests/unit/test_survival_ctmle_search_speed.py` compares every trial of whole searches with the
+fit it stands for.
 
 **Cost.** A path scores every remaining move at each of its $M$ steps, so it targets
 $1 + M(M + 1)/2$ distinct pairs, and a restart can rescore a step once, so its solves lie between
@@ -653,28 +680,40 @@ exact, since the search fits no learner.
 
 `planned_fits` also prices the search as serial work (`PlannedFits.serial_work`, Serial CPU in the
 summary). Each kind of call has its own single-core power law, fitted to timings of each call in
-isolation: a targeting solve and its score, $c\,(nT)^a$, which works on whole $(n, T)$ arrays
-whatever the horizon; a candidate build from the cached fits, $c\,(nTL)^a(1 + \beta k_2)$, with
-$L$ treatment levels and $k_2$ censoring terms; and a Newton fit, $c\,\text{rows}^a k^b$, with
-$k$ columns. The point price takes the exact pairs, and for the Newton fits the geometric middle
-of full sharing (the paths of a branch share every model they can) and least sharing (they share
-only the single terms), since how far the paths share is known only as they run. The range runs
-from the fewest solves and fits at each term's low calibration spread to the most at its high
-one.
+isolation. In them $k$ is the columns of a fit, $k_2$ the censoring terms of a candidate and $L$ the
+treatment levels.
+
+| call | how many | seconds |
+| --- | --- | --- |
+| a trial | one per remaining move in each pass | $c\,n^a t^b$ |
+| the censoring predictions of a trial | one per trial that adds a censoring term | $c\,n^a t^b(1 + \beta k)$ |
+| the targeting solve and score of a whole fit | the start, and one per pass | $c\,(nT)^a$ |
+| the build of a whole fit's candidate | the same | $c\,(nTL)^a(1 + \beta k_2)$ |
+| a Newton fit, with one law for treatment models and one for stacked censoring models | one per distinct term set and split | $c\,\text{rows}^a k^b$ |
+
+The point price takes the paths with no pass repeated and the middle of the orders of moves. For the
+Newton fits it takes the geometric middle of full sharing (the paths of a branch share every model they
+can) and least sharing (they share only the single terms), since how far the paths share is known only
+as they run. The range runs from the fewest calls at each term's low calibration spread to every pass
+run twice, with the most Newton fits, at its high one. Three kinds of work are not priced: a trial
+that needs the maximum-likelihood fluctuation and so a whole fit, the censoring predictions formed
+again after a pass accepts a censoring term, and the cross-validation score of each accepted
+position. The calibration met no trial of the first kind, and the other two are small.
 
 The calibration covers $n$ from 2,000 to 32,000 by $w$ from 7 to 50 at 20 nodes, $w = 100$ at
 $n = 2{,}000$, and 10 and 40 nodes, on one BLAS thread. A held-out cell ($n = 8{,}000$,
-$w = 50$) ran 0.86 to 1.31 times its price, term by term, and a check at $n = 100{,}000$,
-$w = 100$ ran 0.79 to 1.17 times. A price past $nT = 640{,}000$, past $w = 100$, or past
+$w = 50$) ran at a median 0.80 to 1.16 times its price, term by term, and a check at
+$n = 100{,}000$, $w = 100$ at 0.86 to 1.31 times. A price past $nT = 640{,}000$, past $w = 100$, or past
 $w = 50$ above $nT = 40{,}000$ is marked extrapolated. Two caveats: Newton fits on more BLAS
-threads run faster than priced, and the build's cost per cell rose sharply from $n = 8{,}000$ to
-32,000, a cache effect its exponent carries on, so a price far past $n = 100{,}000$ is likely high.
+threads run faster than priced, and the cost per cell of a build and of the censoring predictions
+rose sharply from $n = 8{,}000$ to 32,000, a cache effect their exponents carry on, so those parts
+are likely priced high far past $n = 100{,}000$.
 
 On the audit's discrete-survival law with 20 nodes and the study's 10 outer folds, at
-$n = 100{,}000$ and $w = 100$ with every node a horizon, the price is about 12,000 core-hours
-(4,500 to 63,000), about 25 days per horizon. One horizon alone is about 950 core-hours (420 to
-3,200): more per horizon, because the horizons share the model fits. At $n = 10{,}000$ the 20
-horizons are about 630 core-hours (270 to 3,200).
+$n = 100{,}000$ and $w = 100$ with every node a horizon, the price is about 2,000 core-hours
+(650 to 14,000), about 4 days per horizon. The last horizon alone is about 340 core-hours (190 to
+750): more per horizon, because the horizons share the model fits. At $n = 10{,}000$ the 20
+horizons are about 180 core-hours (70 to 1,200).
 
 Because the search runs in turn, its price is wall time whatever `n_jobs` is. When the price
 and the learners' priced fits pass an hour at best, the fit raises a `CostWarning` before the
@@ -908,6 +947,7 @@ the [stacked curve](#parametric-per-arm-intervals) instead.
 | the source's warnings | Section 4.1 (p. 12): "the estimated standard errors of CTMLE had poor performance, often underestimating the true variability of the estimator". The Discussion (pp. 17-18) calls the CTMLE "an irregular estimator, it may perform poorly for certain data generating distributions", and notes "the poor behavior of the confidence intervals in both simulations". The limit is pointwise at a fixed law. It is not locally uniform |
 | the diagnostic's cases | `strategy="oat"`, `oat_design="per_arm"`, complete outcomes and treatment, no `strata=`, no weights or fixed weights, and `repeats >= 1`. In sample and cross-fitted, at any arm count. Estimands `ey`, `ey1`, `ey0`, `ate`, `rr`, `or`, `ey_obs`, `par` and `paf`. The coefficients of a conditional contrast's projection on complete, unstratified data, as points, are a further case ([per-arm C-TMLE points](conditional-effects.md#per-arm-c-tmle-points)). These fits report the diagnostic curve, and they withhold their interval unless `per_arm_parametric_support` admits them |
 | withheld | every `strategy="oat"` fit of either design that `per_arm_parametric_support` refuses. [F19](../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference) holds the generated-design term of both designs. A per-arm fit with `strata=`, `delta=` or `treatment_delta=` reports a point estimate under [the contract below](#baseline-strata-and-missing-data-in-the-per-arm-design), and the predicate refuses it on the `strata`, `missing_outcome` or `missing_treatment` axis |
+| `effect_modification=` | the fit is refused when its rows do not [identify the targeting update](msm-projections.md#rows-that-identify-a-point-treatment-model) |
 | bootstrap | `n_bootstrap=` is a diagnostic on every `oat` fit. Theorem 1 does not cover the bootstrap of a superefficient estimator |
 | predicate | `per_arm_parametric_support(estimator, data)` in `cleverly.estimators.ctmle` returns a `SupportVerdict` with `admitted`, `axis` and `detail`. It admits a per-arm fit with `outcome_learner` exactly `ParametricOutcome` and `treatment_learner` exactly `ParametricMechanism`, on an arm-coded treatment of any arm count, declared with `arm_columns` equal to the number of arms minus one, with complete and unstratified data, and with fixed observation weights or none. The fit is in sample, or cross-fitted inside the fold-count cap with any `repeats`. `axis` names the first unmet requirement. The predicate reads the configuration and the prepared data, and never a fitted array. An admitted fit reports `"influence_curve"` with the stacked-equation curve of [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome). An arm whose stack fails takes `"stack_failure_plugin"` on the estimates that read it |
 

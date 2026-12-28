@@ -1,0 +1,29 @@
+=== few-cluster-longitudinal-msm declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/few_cluster_longitudinal_msm/regenerate.py --output /root/x54-l3-primary-scratch --jobs 1
+commit: 066eec4559794e8f5cd499fbcec24ba19bcff4ab; upstream 066eec4559794e8f5cd499fbcec24ba19bcff4ab
+clean tree: True
+cleverly 0.2.12 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-25T07:57:10+00:00
+finished: 2026-12-25T08:03:00+00:00
+wall seconds: 349.8
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 45c489a4c83972742492c6bc2ce41db9bb308b2f3dfec46dbe0b54038155c7ee
+sha256 performance-tests.csv: 3e0a99f5ec5b171dbb0a01d34da22f606a6b7a9dfd4e773ffb8062dc5fb3f1fb
+sha256 point-floors.csv: 8cfb84e6b9bc7b471bba33be9f5b9eef9fa3ea729a405ce91c99e3223316638c
+sha256 properties.csv: 197c3728a7db4c1b2c2faf4d039a500e1d819f9bd291379155e78183a65ec0ce
+sha256 property-audit-rows.parquet: 8d6d2d5332c773f5bbc43224e7fd1226a847ee9ae8d21c622d270888800e65bf
+sha256 property-looks.parquet: 1184b05ab64cc5559e63e5c350dc0ce9525af72b072da8cfd8d0a2b9bdb778b4
+sha256 property-lost.parquet: e226fa0848e83c712b409e47897d3bf42678d6a110c7863332cda1c8250cb55e
+sha256 property-moments.parquet: fc05f698cbf2f904a43e203761ee83146012bc0e0a10c22d0af30e772edfd1b0
+sha256 property-not-decided.csv: 4f458e1e93e085e5c658b49034656d6901693be7971b7dd086385c5aeb7dec40
+sha256 property-run.json: 68ad5d694c1c84969ede6dfc83cd91615e932b185f6aeb789210b2c03ceaedde
+sha256 property-timing.csv: 34787816b1ff1e942116f56e0b2c7f5cf9c22ba0cfba34b3a9f9259336644591
+sha256 property-unreadable.csv: 1bda0c879a5b224ec0682dafa9f2d6c2cda4ade5483c69939ef84132abbe10e0
+sha256 replicates.parquet: 53820fc42749012bb548c922841a36146c9ce37972a8f39b70067a0ede34254d
+sha256 summary.csv: e9aaa8bec4c32b5c6884538fd85e3c176e1fc8797153c2481316718278e66f01
+

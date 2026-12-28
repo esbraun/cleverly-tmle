@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands.
+
 This study validates `LTMLE(node_bounds=..., hazard_pooling="pooled")` on a held point-treatment
 survival design with five visits. It fits two models on every sample. The `mean_model` is the
 iterated-mean recursion with every node bounded. The `hazard_model` is the hazard fit with

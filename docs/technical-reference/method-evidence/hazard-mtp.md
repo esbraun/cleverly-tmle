@@ -1,5 +1,11 @@
 # Modified treatment policy on the hazard path, one-step targeting
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates longitudinal TMLE with `survival_model="hazard"` and
 `targeting="one_step"` when a regimen is a modified treatment policy at the baseline decision,
 held over every visit. Each policy is targeted by its own walk, whose loss is weighted by

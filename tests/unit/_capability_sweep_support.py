@@ -2458,9 +2458,9 @@ def reconfigured_stratified() -> Any:
 # ----------------------------------------------------------------------- longitudinal
 
 
-def fit_ltmle() -> Any:
-    """The in-sample two-node regime fit of ``make_longitudinal(400, 12)``."""
-    frame, _ = make_longitudinal(n=400, seed=12)
+def fit_ltmle(n: int = 400) -> Any:
+    """The in-sample two-node regime fit of ``make_longitudinal(n, 12)``."""
+    frame, _ = make_longitudinal(n=n, seed=12)
     study = CausalStudy(
         frame,
         design=LongitudinalTreatment(

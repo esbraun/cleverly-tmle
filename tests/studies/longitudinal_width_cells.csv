@@ -1,0 +1,1050 @@
+row,kind,interval,study,cell,target,draws,inside,kept
+G01,band,wald,canonical-ltmle,simultaneous_coverage/regimens__simultaneous_band,*,2000,0.0,0.9955
+G01,bootstrap,percentile,full-refit-bootstrap-and-derived-contrasts,interval_calibration/boot_ate_end_of_study__correctly_specified,ate_regimen[always vs never],2000,0.0,0.997
+G01,bootstrap,percentile,full-refit-bootstrap-and-derived-contrasts,interval_calibration/boot_ey_end_of_study__correctly_specified,ey_regimen[always],2000,0.0,0.997
+G01,derived,wald,full-refit-bootstrap-and-derived-contrasts,interval_calibration/or_end_of_study__correctly_specified,or_regimen[always vs never],2000,0.0,0.9955
+G01,derived,wald,full-refit-bootstrap-and-derived-contrasts,interval_calibration/rr_end_of_study__correctly_specified,rr_regimen[always vs never],2000,0.0,0.9955
+G01,derived,wald,full-refit-bootstrap-and-derived-contrasts,primary/end_of_study_ratio,or_regimen[always vs never],2000,0.0,0.997
+G01,derived,wald,full-refit-bootstrap-and-derived-contrasts,primary/end_of_study_ratio,rr_regimen[always vs never],2000,0.0,0.997
+G01,wald,wald,canonical-ltmle,interval_calibration/dynamic__correctly_specified,ate_regimen[treat then continue if l2 positive vs never],2000,1.0,1.0
+G01,wald,wald,canonical-ltmle,interval_calibration/static__correctly_specified,ate_regimen[always vs never],2000,0.0,0.9955
+G01,wald,wald,canonical-ltmle,primary/censored_end_of_study,ate_regimen[always vs never],10,1.0,1.0
+G01,wald,wald,canonical-ltmle,primary/censored_end_of_study,ate_regimen[treat then continue if l2 positive vs never],10,1.0,1.0
+G01,wald,wald,canonical-ltmle,primary/censored_end_of_study,ey_regimen[always],10,1.0,1.0
+G01,wald,wald,canonical-ltmle,primary/censored_end_of_study,ey_regimen[never],10,1.0,1.0
+G01,wald,wald,canonical-ltmle,primary/censored_end_of_study,ey_regimen[treat then continue if l2 positive],10,1.0,1.0
+G03,wald,wald,weighted-ltmle,interval_calibration/dynamic__correctly_specified,ate_regimen[treat then continue if l2 positive vs never],2000,0.999,0.999
+G03,wald,wald,weighted-ltmle,primary/selected_censored_end_of_study,ate_regimen[always vs never],10,1.0,1.0
+G03,wald,wald,weighted-ltmle,primary/selected_censored_end_of_study,ate_regimen[treat then continue if l2 positive vs never],10,1.0,1.0
+G03,wald,wald,weighted-ltmle,primary/selected_censored_end_of_study,ey_regimen[always],10,1.0,1.0
+G03,wald,wald,weighted-ltmle,primary/selected_censored_end_of_study,ey_regimen[never],10,1.0,1.0
+G03,wald,wald,weighted-ltmle,primary/selected_censored_end_of_study,ey_regimen[treat then continue if l2 positive],10,1.0,1.0
+G06,wald_t,wald,clustered-few-cluster-tmle,primary/few_unequal_informative_j20,ate_regimen[always vs never],1998,0.31932,0.996
+G06,wald_t,wald,clustered-few-cluster-tmle,primary/few_unequal_informative_j20,ey_regimen[always],1998,0.4985,0.998
+G06,wald_t,wald,clustered-few-cluster-tmle,primary/few_unequal_informative_j20,ey_regimen[never],1998,0.498,0.9975
+G08.in_sample,band,wald,stochastic-categorical-ltmle,simultaneous_coverage/primary__simultaneous_band,*,10,1.0,1.0
+G08.in_sample,wald,wald,canonical-categorical-ltmle,interval_calibration/dynamic__correctly_specified,ate_regimen[respond vs low],2000,1.0,1.0
+G08.in_sample,wald,wald,canonical-categorical-ltmle,interval_calibration/static__correctly_specified,ate_regimen[high vs low],2000,0.7435,0.996
+G08.in_sample,wald,wald,canonical-categorical-ltmle,primary/categorical_end_of_study,ate_regimen[high vs low],10,1.0,1.0
+G08.in_sample,wald,wald,canonical-categorical-ltmle,primary/categorical_end_of_study,ate_regimen[respond vs low],10,1.0,1.0
+G08.in_sample,wald,wald,canonical-categorical-ltmle,primary/categorical_end_of_study,ate_regimen[standard vs low],10,1.0,1.0
+G08.in_sample,wald,wald,canonical-categorical-ltmle,primary/categorical_end_of_study,ate_regimen[step_down vs low],10,1.0,1.0
+G08.in_sample,wald,wald,canonical-categorical-ltmle,primary/categorical_end_of_study,ey_regimen[high],10,1.0,1.0
+G08.in_sample,wald,wald,canonical-categorical-ltmle,primary/categorical_end_of_study,ey_regimen[low],10,1.0,1.0
+G08.in_sample,wald,wald,canonical-categorical-ltmle,primary/categorical_end_of_study,ey_regimen[respond],10,1.0,1.0
+G08.in_sample,wald,wald,canonical-categorical-ltmle,primary/categorical_end_of_study,ey_regimen[standard],10,1.0,1.0
+G08.in_sample,wald,wald,canonical-categorical-ltmle,primary/categorical_end_of_study,ey_regimen[step_down],10,1.0,1.0
+G08.in_sample,wald,wald,stochastic-categorical-ltmle,interval_calibration/mix__correctly_specified,ate_regimen[mix vs low],2000,0.0,0.9975
+G08.in_sample,wald,wald,stochastic-categorical-ltmle,primary/categorical_policy_end_of_study,ate_regimen[mix vs low],10,1.0,1.0
+G08.in_sample,wald,wald,stochastic-categorical-ltmle,primary/categorical_policy_end_of_study,ate_regimen[taper vs low],10,1.0,1.0
+G08.in_sample,wald,wald,stochastic-categorical-ltmle,primary/categorical_policy_end_of_study,ey_regimen[low],10,1.0,1.0
+G08.in_sample,wald,wald,stochastic-categorical-ltmle,primary/categorical_policy_end_of_study,ey_regimen[mix],10,1.0,1.0
+G08.in_sample,wald,wald,stochastic-categorical-ltmle,primary/categorical_policy_end_of_study,ey_regimen[taper],10,1.0,1.0
+G10.categorical,wald,wald,longitudinal-mtp,primary/mtp_categorical,ate_regimen[gated vs natural],10,1.0,1.0
+G10.categorical,wald,wald,longitudinal-mtp,primary/mtp_categorical,ate_regimen[minus one vs natural],10,1.0,1.0
+G10.categorical,wald,wald,longitudinal-mtp,primary/mtp_categorical,ey_regimen[gated],10,1.0,1.0
+G10.categorical,wald,wald,longitudinal-mtp,primary/mtp_categorical,ey_regimen[minus one],10,1.0,1.0
+G10.categorical,wald,wald,longitudinal-mtp,primary/mtp_categorical,ey_regimen[natural],10,1.0,1.0
+G10.continuous,band,wald,longitudinal-mtp,simultaneous_coverage/primary__simultaneous_band,*,10,1.0,1.0
+G10.continuous,wald,wald,longitudinal-mtp,interval_calibration/up__correctly_specified,ate_regimen[up vs natural],10,1.0,1.0
+G10.continuous,wald,wald,longitudinal-mtp,primary/mtp_continuous,ate_regimen[scale at 2 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,longitudinal-mtp,primary/mtp_continuous,ate_regimen[up then history vs natural],10,1.0,1.0
+G10.continuous,wald,wald,longitudinal-mtp,primary/mtp_continuous,ate_regimen[up vs natural],10,1.0,1.0
+G10.continuous,wald,wald,longitudinal-mtp,primary/mtp_continuous,ey_regimen[natural],10,1.0,1.0
+G10.continuous,wald,wald,longitudinal-mtp,primary/mtp_continuous,ey_regimen[scale at 2],10,1.0,1.0
+G10.continuous,wald,wald,longitudinal-mtp,primary/mtp_continuous,ey_regimen[up then history],10,1.0,1.0
+G10.continuous,wald,wald,longitudinal-mtp,primary/mtp_continuous,ey_regimen[up],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,interval_calibration/p1__correctly_specified,ate_regimen[p1 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,interval_calibration/p2__correctly_specified,ate_regimen[p2 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,interval_calibration/p3__correctly_specified,ate_regimen[p3 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,interval_calibration/p4__correctly_specified,ate_regimen[p4 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ate_regimen[p1 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ate_regimen[p2 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ate_regimen[p3 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ate_regimen[p4 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ey_regimen[natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ey_regimen[p1],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ey_regimen[p2],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ey_regimen[p3],10,1.0,1.0
+G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ey_regimen[p4],10,1.0,1.0
+G10.continuous,wald,wald,mtp-policy-variance,interval_calibration/p4_twin__correctly_specified,ate_regimen[p4 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-policy-variance,primary/p4_ltmle_tail,ate_regimen[p4 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-policy-variance,primary/p4_ltmle_tail,ey_regimen[p4],10,1.0,1.0
+G10.continuous,wald_policy,policy,mtp-policy-variance,policy_variance/boundaries_ltmle_p4__ate__option,ate_regimen[p4 vs natural],10,1.0,1.0
+G10.continuous,wald_policy,policy,mtp-policy-variance,policy_variance/boundaries_ltmle_p4__ey__option,ey_regimen[p4],10,1.0,1.0
+G10.continuous_atoms,wald,wald,mtp-boundaries,interval_calibration/p5__correctly_specified,ate_regimen[p5 vs natural],10,1.0,1.0
+G10.continuous_atoms,wald,wald,mtp-boundaries,primary/atom_ltmle,ate_regimen[p5 vs natural],10,1.0,1.0
+G10.continuous_atoms,wald,wald,mtp-boundaries,primary/atom_ltmle,ey_regimen[natural],10,1.0,1.0
+G10.continuous_atoms,wald,wald,mtp-boundaries,primary/atom_ltmle,ey_regimen[p5],10,1.0,1.0
+G10.rr_tilt,wald,wald,longitudinal-mtp,primary/rr_tilt,ate_regimen[rr 0.25 vs natural],10,1.0,1.0
+G10.rr_tilt,wald,wald,longitudinal-mtp,primary/rr_tilt,ey_regimen[natural],10,1.0,1.0
+G10.rr_tilt,wald,wald,longitudinal-mtp,primary/rr_tilt,ey_regimen[rr 0.25],10,1.0,1.0
+G11,band,wald,canonical-ltmle-survival,simultaneous_coverage/all_reported__simultaneous_band,*,2000,0.0,0.996
+G11,band,wald,canonical-ltmle-survival,simultaneous_coverage/curve_always__simultaneous_band,*,2000,0.0,0.996
+G11,wald,wald,canonical-ltmle-survival,interval_calibration/dynamic_t2__correctly_specified,ate_regimen[treat then continue if l2 positive vs never @ t=2],2000,0.0,1.0
+G11,wald,wald,canonical-ltmle-survival,interval_calibration/static_t1__correctly_specified,ate_regimen[always vs never @ t=1],2000,1.0,1.0
+G11,wald,wald,canonical-ltmle-survival,interval_calibration/static_t2__correctly_specified,ate_regimen[always vs never @ t=2],2000,0.0,0.996
+G11,wald,wald,canonical-ltmle-survival,primary/censored_survival_curve,ate_regimen[always vs never @ t=1],2000,1.0,1.0
+G11,wald,wald,canonical-ltmle-survival,primary/censored_survival_curve,ate_regimen[always vs never @ t=2],2000,1.0,1.0
+G11,wald,wald,canonical-ltmle-survival,primary/censored_survival_curve,ate_regimen[treat then continue if l2 positive vs never @ t=2],2000,1.0,1.0
+G11,wald,wald,canonical-ltmle-survival,primary/censored_survival_curve,risk_regimen[always @ t=1],2000,1.0,1.0
+G11,wald,wald,canonical-ltmle-survival,primary/censored_survival_curve,risk_regimen[always @ t=2],2000,1.0,1.0
+G11,wald,wald,canonical-ltmle-survival,primary/censored_survival_curve,risk_regimen[never @ t=1],2000,1.0,1.0
+G11,wald,wald,canonical-ltmle-survival,primary/censored_survival_curve,risk_regimen[never @ t=2],2000,1.0,1.0
+G11,wald,wald,canonical-ltmle-survival,primary/censored_survival_curve,risk_regimen[treat then continue if l2 positive @ t=2],2000,1.0,1.0
+G11.nodes4,bootstrap,percentile,full-refit-bootstrap-and-derived-contrasts,interval_calibration/boot_risk2_survival__correctly_specified,risk_regimen[always @ t=2],2000,0.0005,0.995
+G11.nodes4,bootstrap,percentile,full-refit-bootstrap-and-derived-contrasts,interval_calibration/boot_risk4_survival__correctly_specified,risk_regimen[always @ t=4],2000,0.0,0.9955
+G11.nodes4,derived,wald,full-refit-bootstrap-and-derived-contrasts,interval_calibration/rr_survival__correctly_specified,rr_regimen[always vs never @ t=4],2000,0.0,0.996
+G11.nodes4,derived,wald,full-refit-bootstrap-and-derived-contrasts,interval_calibration/survival_rr_survival__correctly_specified,survival_rr_regimen[always vs never @ t=4],2000,0.0,0.996
+G11.nodes4,restricted_mean,percentile,full-refit-bootstrap-and-derived-contrasts,interval_calibration/boot_rmst_survival__correctly_specified,"arms(1,)",2000,0.0,0.9955
+G11.nodes4,restricted_mean,wald,full-refit-bootstrap-and-derived-contrasts,interval_calibration/rmst_survival__correctly_specified,"arms(1,)",2000,0.0,0.996
+G11.nodes4,restricted_mean_difference,wald,full-refit-bootstrap-and-derived-contrasts,interval_calibration/rmst_contrast_survival__correctly_specified,"arms(1, 0)",2000,0.0,0.996
+G13.in_sample,band,wald,canonical-ltmle-competing,simultaneous_coverage/all_reported__simultaneous_band,*,10,1.0,1.0
+G13.in_sample,band,wald,canonical-ltmle-competing,simultaneous_coverage/curve_always__simultaneous_band,*,10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,interval_calibration/death_static_t2__correctly_specified,"ate_regimen[always vs never, death @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,interval_calibration/relapse_dynamic_t2__correctly_specified,"ate_regimen[continue_if_l2 vs never, relapse @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"ate_regimen[always vs never, death @ t=1]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"ate_regimen[always vs never, death @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"ate_regimen[always vs never, relapse @ t=1]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"ate_regimen[always vs never, relapse @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"ate_regimen[continue_if_l2 vs never, death @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"ate_regimen[continue_if_l2 vs never, relapse @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"cif_regimen[always, death @ t=1]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"cif_regimen[always, death @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"cif_regimen[always, relapse @ t=1]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"cif_regimen[always, relapse @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"cif_regimen[continue_if_l2, death @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"cif_regimen[continue_if_l2, relapse @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"cif_regimen[never, death @ t=1]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"cif_regimen[never, death @ t=2]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"cif_regimen[never, relapse @ t=1]",10,1.0,1.0
+G13.in_sample,wald,wald,canonical-ltmle-competing,primary/censored_competing_risk_curve,"cif_regimen[never, relapse @ t=2]",10,1.0,1.0
+G14.competing,wald,wald,point-treatment-survival,interval_calibration/competing_t4__correctly_specified,"ate_regimen[arm1 vs arm0, death @ t=4]",1600,0.0,0.995
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"ate_regimen[arm1 vs arm0, death @ t=2]",2000,0.671,0.996
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"ate_regimen[arm1 vs arm0, death @ t=4]",2000,0.1935,0.9995
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"ate_regimen[arm1 vs arm0, relapse @ t=2]",2000,1.0,1.0
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"ate_regimen[arm1 vs arm0, relapse @ t=4]",2000,0.997,1.0
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"cif_regimen[arm0, death @ t=2]",2000,1.0,1.0
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"cif_regimen[arm0, death @ t=4]",2000,0.9985,1.0
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"cif_regimen[arm0, relapse @ t=2]",2000,1.0,1.0
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"cif_regimen[arm0, relapse @ t=4]",2000,0.9985,1.0
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"cif_regimen[arm1, death @ t=2]",2000,0.671,0.996
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"cif_regimen[arm1, death @ t=4]",2000,0.1935,0.9995
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"cif_regimen[arm1, relapse @ t=2]",2000,1.0,1.0
+G14.competing,wald,wald,point-treatment-survival,primary/competing,"cif_regimen[arm1, relapse @ t=4]",2000,0.9985,1.0
+G14.continuous_time,wald,wald,point-treatment-survival,interval_calibration/continuous_t4__correctly_specified,ate_regimen[arm1 vs arm0 @ t=4],1600,0.6775,0.995
+G14.end_of_study,wald,wald,point-treatment-survival,interval_calibration/end_of_study__correctly_specified,ate_regimen[arm1 vs arm0],10,1.0,1.0
+G14.survival,band,wald,point-treatment-survival,simultaneous_coverage/all_reported__simultaneous_band,*,2000,0.0,0.9955
+G14.survival,restricted_mean_difference,wald,point-treatment-survival,interval_calibration/rmst_5__correctly_specified,"arms(1, 0)",2000,0.0,0.9955
+G14.survival,wald,wald,point-treatment-survival,interval_calibration/survival_t5__correctly_specified,ate_regimen[arm1 vs arm0 @ t=5],2000,0.0,0.995
+G14.survival,wald,wald,point-treatment-survival,primary/survival,ate_regimen[arm1 vs arm0 @ t=1],2000,1.0,1.0
+G14.survival,wald,wald,point-treatment-survival,primary/survival,ate_regimen[arm1 vs arm0 @ t=3],2000,1.0,1.0
+G14.survival,wald,wald,point-treatment-survival,primary/survival,ate_regimen[arm1 vs arm0 @ t=5],2000,1.0,1.0
+G14.survival,wald,wald,point-treatment-survival,primary/survival,risk_regimen[arm0 @ t=1],2000,1.0,1.0
+G14.survival,wald,wald,point-treatment-survival,primary/survival,risk_regimen[arm0 @ t=3],2000,1.0,1.0
+G14.survival,wald,wald,point-treatment-survival,primary/survival,risk_regimen[arm0 @ t=5],2000,1.0,1.0
+G14.survival,wald,wald,point-treatment-survival,primary/survival,risk_regimen[arm1 @ t=1],2000,1.0,1.0
+G14.survival,wald,wald,point-treatment-survival,primary/survival,risk_regimen[arm1 @ t=3],2000,1.0,1.0
+G14.survival,wald,wald,point-treatment-survival,primary/survival,risk_regimen[arm1 @ t=5],2000,1.0,1.0
+G14.three_arm,wald,wald,point-treatment-survival,interval_calibration/three_arm_t3__correctly_specified,ate_regimen[arm2 vs arm0 @ t=3],1600,0.0,0.995
+G16,wald_t,wald,point-treatment-survival,clustered_inference/clustered_t5__cluster_robust,risk_regimen[arm0 @ t=5],1600,0.0,0.995
+G18.policy,wald,wald,point-treatment-survival-policies,interval_calibration/mtp_t5__correctly_specified,ate_regimen[baseline minus one vs natural course @ t=5],1600,0.0,0.99625
+G18.policy,wald,wald,point-treatment-survival-policies,primary/mtp,ate_regimen[baseline minus one vs natural course @ t=1],2000,1.0,1.0
+G18.policy,wald,wald,point-treatment-survival-policies,primary/mtp,ate_regimen[baseline minus one vs natural course @ t=3],2000,1.0,1.0
+G18.policy,wald,wald,point-treatment-survival-policies,primary/mtp,ate_regimen[baseline minus one vs natural course @ t=5],2000,1.0,1.0
+G18.policy,wald,wald,point-treatment-survival-policies,primary/mtp,risk_regimen[baseline minus one @ t=1],2000,1.0,1.0
+G18.policy,wald,wald,point-treatment-survival-policies,primary/mtp,risk_regimen[baseline minus one @ t=3],2000,1.0,1.0
+G18.policy,wald,wald,point-treatment-survival-policies,primary/mtp,risk_regimen[baseline minus one @ t=5],2000,1.0,1.0
+G18.policy,wald,wald,point-treatment-survival-policies,primary/mtp,risk_regimen[natural course @ t=1],2000,1.0,1.0
+G18.policy,wald,wald,point-treatment-survival-policies,primary/mtp,risk_regimen[natural course @ t=3],2000,1.0,1.0
+G18.policy,wald,wald,point-treatment-survival-policies,primary/mtp,risk_regimen[natural course @ t=5],2000,1.0,1.0
+G18.stochastic,wald,wald,point-treatment-survival-policies,interval_calibration/policy_t5__correctly_specified,ate_regimen[baseline policy vs natural course @ t=5],1600,0.0,0.995
+G18.stochastic,wald,wald,point-treatment-survival-policies,primary/policy,ate_regimen[baseline policy vs natural course @ t=1],2000,1.0,1.0
+G18.stochastic,wald,wald,point-treatment-survival-policies,primary/policy,ate_regimen[baseline policy vs natural course @ t=3],2000,1.0,1.0
+G18.stochastic,wald,wald,point-treatment-survival-policies,primary/policy,ate_regimen[baseline policy vs natural course @ t=5],2000,1.0,1.0
+G18.stochastic,wald,wald,point-treatment-survival-policies,primary/policy,risk_regimen[baseline policy @ t=1],2000,1.0,1.0
+G18.stochastic,wald,wald,point-treatment-survival-policies,primary/policy,risk_regimen[baseline policy @ t=3],2000,1.0,1.0
+G18.stochastic,wald,wald,point-treatment-survival-policies,primary/policy,risk_regimen[baseline policy @ t=5],2000,1.0,1.0
+G18.stochastic,wald,wald,point-treatment-survival-policies,primary/policy,risk_regimen[natural course @ t=1],2000,1.0,1.0
+G18.stochastic,wald,wald,point-treatment-survival-policies,primary/policy,risk_regimen[natural course @ t=3],2000,1.0,1.0
+G18.stochastic,wald,wald,point-treatment-survival-policies,primary/policy,risk_regimen[natural course @ t=5],2000,1.0,1.0
+G19,wald,wald,longitudinal-msm,interval_calibration/(intercept)__correctly_specified,msm_regimen[(intercept)],2000,0.0,0.995
+G19,wald,wald,longitudinal-msm,interval_calibration/duration__correctly_specified,msm_regimen[duration],2000,0.0,0.995
+G19,wald,wald,longitudinal-msm,primary/censored_regimen_projection,msm_regimen[(intercept)],2000,1.0,1.0
+G19,wald,wald,longitudinal-msm,primary/censored_regimen_projection,msm_regimen[duration],2000,1.0,1.0
+G21,wald,wald,known-node-mechanisms,primary/smart_q_correct,ate_regimen[always vs never],10,1.0,1.0
+G21,wald,wald,known-node-mechanisms,primary/smart_q_correct,ey_regimen[always],10,1.0,1.0
+G21,wald,wald,known-node-mechanisms,primary/smart_q_correct,ey_regimen[never],10,1.0,1.0
+G23.in_sample,wald,wald,longitudinal-sdr,primary/sdr_end_of_study,ate_regimen[always vs never],10,1.0,1.0
+G23.in_sample,wald,wald,longitudinal-sdr,primary/sdr_end_of_study,ate_regimen[treat then continue if l2 positive vs never],10,1.0,1.0
+G23.in_sample,wald,wald,longitudinal-sdr,primary/sdr_end_of_study,ey_regimen[always],10,1.0,1.0
+G23.in_sample,wald,wald,longitudinal-sdr,primary/sdr_end_of_study,ey_regimen[never],10,1.0,1.0
+G23.in_sample,wald,wald,longitudinal-sdr,primary/sdr_end_of_study,ey_regimen[treat then continue if l2 positive],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,longitudinal-sdr,primary/sdr_mtp,ate_regimen[scale at 2 vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,longitudinal-sdr,primary/sdr_mtp,ate_regimen[up then history vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,longitudinal-sdr,primary/sdr_mtp,ate_regimen[up vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,longitudinal-sdr,primary/sdr_mtp,ey_regimen[natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,longitudinal-sdr,primary/sdr_mtp,ey_regimen[scale at 2],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,longitudinal-sdr,primary/sdr_mtp,ey_regimen[up then history],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,longitudinal-sdr,primary/sdr_mtp,ey_regimen[up],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ate_regimen[p1 vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ate_regimen[p2 vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ate_regimen[p3 vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ate_regimen[p4 vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ey_regimen[natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ey_regimen[p1],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ey_regimen[p2],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ey_regimen[p3],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ey_regimen[p4],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-policy-variance,interval_calibration/p4_sdr_twin__correctly_specified,ate_regimen[p4 vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-policy-variance,primary/p4_sdr_tail,ate_regimen[p4 vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-policy-variance,primary/p4_sdr_tail,ey_regimen[p4],10,1.0,1.0
+G24.mtp.in_sample,wald_policy,policy,mtp-policy-variance,policy_variance/boundaries_sdr_p4__ate__option,ate_regimen[p4 vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald_policy,policy,mtp-policy-variance,policy_variance/boundaries_sdr_p4__ey__option,ey_regimen[p4],10,1.0,1.0
+G24.mtp.in_sample_atoms,wald,wald,mtp-boundaries,interval_calibration/p5_sdr__correctly_specified,ate_regimen[p5 vs natural],10,1.0,1.0
+G24.mtp.in_sample_atoms,wald,wald,mtp-boundaries,primary/atom_sdr,ate_regimen[p5 vs natural],10,1.0,1.0
+G24.mtp.in_sample_atoms,wald,wald,mtp-boundaries,primary/atom_sdr,ey_regimen[natural],10,1.0,1.0
+G24.mtp.in_sample_atoms,wald,wald,mtp-boundaries,primary/atom_sdr,ey_regimen[p5],10,1.0,1.0
+G24.policy.in_sample,wald,wald,longitudinal-sdr,primary/sdr_policy,ate_regimen[mix vs low],10,1.0,1.0
+G24.policy.in_sample,wald,wald,longitudinal-sdr,primary/sdr_policy,ate_regimen[taper vs low],10,1.0,1.0
+G24.policy.in_sample,wald,wald,longitudinal-sdr,primary/sdr_policy,ey_regimen[low],10,1.0,1.0
+G24.policy.in_sample,wald,wald,longitudinal-sdr,primary/sdr_policy,ey_regimen[mix],10,1.0,1.0
+G24.policy.in_sample,wald,wald,longitudinal-sdr,primary/sdr_policy,ey_regimen[taper],10,1.0,1.0
+G24.survival.in_sample,wald,wald,longitudinal-sdr,primary/sdr_survival,ate_regimen[always vs never @ t=1],10,1.0,1.0
+G24.survival.in_sample,wald,wald,longitudinal-sdr,primary/sdr_survival,ate_regimen[always vs never @ t=2],10,1.0,1.0
+G24.survival.in_sample,wald,wald,longitudinal-sdr,primary/sdr_survival,ate_regimen[treat then continue if l2 positive vs never @ t=2],10,1.0,1.0
+G24.survival.in_sample,wald,wald,longitudinal-sdr,primary/sdr_survival,risk_regimen[always @ t=1],10,1.0,1.0
+G24.survival.in_sample,wald,wald,longitudinal-sdr,primary/sdr_survival,risk_regimen[always @ t=2],10,1.0,1.0
+G24.survival.in_sample,wald,wald,longitudinal-sdr,primary/sdr_survival,risk_regimen[never @ t=1],10,1.0,1.0
+G24.survival.in_sample,wald,wald,longitudinal-sdr,primary/sdr_survival,risk_regimen[never @ t=2],10,1.0,1.0
+G24.survival.in_sample,wald,wald,longitudinal-sdr,primary/sdr_survival,risk_regimen[treat then continue if l2 positive @ t=2],10,1.0,1.0
+G27,band,wald,longitudinal-repeated-outcome,simultaneous_coverage/all_reported__simultaneous_band,*,10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/always_t1__estimated_mechanisms,ey_regimen[always @ t=1],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/always_t2__estimated_mechanisms,ey_regimen[always @ t=2],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/always_t3__estimated_mechanisms,ey_regimen[always @ t=3],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/always_vs_never_t1__estimated_mechanisms,ate_regimen[always vs never @ t=1],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/always_vs_never_t2__estimated_mechanisms,ate_regimen[always vs never @ t=2],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/always_vs_never_t3__estimated_mechanisms,ate_regimen[always vs never @ t=3],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/never_t1__estimated_mechanisms,ey_regimen[never @ t=1],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/never_t2__estimated_mechanisms,ey_regimen[never @ t=2],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/never_t3__estimated_mechanisms,ey_regimen[never @ t=3],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/rule_t2__estimated_mechanisms,ey_regimen[treat then treat after an outcome @ t=2],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/rule_t3__estimated_mechanisms,ey_regimen[treat then treat after an outcome @ t=3],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/rule_vs_never_t2__estimated_mechanisms,ate_regimen[treat then treat after an outcome vs never @ t=2],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,interval_calibration/rule_vs_never_t3__estimated_mechanisms,ate_regimen[treat then treat after an outcome vs never @ t=3],10,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ate_regimen[always vs never @ t=1],2000,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ate_regimen[always vs never @ t=2],2000,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ate_regimen[always vs never @ t=3],2000,0.7345,0.9955
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ate_regimen[treat then treat after an outcome vs never @ t=2],2000,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ate_regimen[treat then treat after an outcome vs never @ t=3],2000,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ey_regimen[always @ t=1],2000,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ey_regimen[always @ t=2],2000,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ey_regimen[always @ t=3],2000,0.7345,0.9955
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ey_regimen[never @ t=1],2000,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ey_regimen[never @ t=2],2000,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ey_regimen[never @ t=3],2000,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ey_regimen[treat then treat after an outcome @ t=2],2000,1.0,1.0
+G27,wald,wald,longitudinal-repeated-outcome,primary/censored_repeated_outcome,ey_regimen[treat then treat after an outcome @ t=3],2000,1.0,1.0
+G28.d2.gcomp,wald,wald,sequential-baselines,interval_calibration/ice_d2_contrast__correctly_specified,ate_regimen[static_12 vs static_00],2000,0.0,0.995
+G28.d2.gcomp,wald,wald,sequential-baselines,interval_calibration/ice_d2_policy__correctly_specified,ey_regimen[policy],2000,0.0,0.995
+G28.d2.gcomp,wald,wald,sequential-baselines,interval_calibration/ice_d2_rule__correctly_specified,ey_regimen[rule],2000,0.024,1.0
+G28.d2.gcomp,wald,wald,sequential-baselines,interval_calibration/ice_d2_static_00__correctly_specified,ey_regimen[static_00],2000,0.0,0.995
+G28.d2.gcomp,wald,wald,sequential-baselines,interval_calibration/ice_d2_static_12__correctly_specified,ey_regimen[static_12],2000,0.685,1.0
+G28.d2.gcomp,wald,wald,sequential-baselines,primary/d2_ice,ate_regimen[static_12 vs static_00],10,1.0,1.0
+G28.d2.gcomp,wald,wald,sequential-baselines,primary/d2_ice,ey_regimen[policy],10,1.0,1.0
+G28.d2.gcomp,wald,wald,sequential-baselines,primary/d2_ice,ey_regimen[rule],10,1.0,1.0
+G28.d2.gcomp,wald,wald,sequential-baselines,primary/d2_ice,ey_regimen[static_00],10,1.0,1.0
+G28.d2.gcomp,wald,wald,sequential-baselines,primary/d2_ice,ey_regimen[static_12],10,1.0,1.0
+G28.g.gcomp,wald,wald,sequential-baselines,interval_calibration/ice_g_contrast__correctly_specified,ate_regimen[treat_all vs treat_none],2000,0.0,1.0
+G28.g.gcomp,wald,wald,sequential-baselines,interval_calibration/ice_g_rule__correctly_specified,ey_regimen[rule],2000,0.0,0.9955
+G28.g.gcomp,wald,wald,sequential-baselines,interval_calibration/ice_g_treat_all__correctly_specified,ey_regimen[treat_all],2000,0.102,1.0
+G28.g.gcomp,wald,wald,sequential-baselines,interval_calibration/ice_g_treat_none__correctly_specified,ey_regimen[treat_none],2000,0.0015,1.0
+G28.g.gcomp,wald,wald,sequential-baselines,primary/g_ice,ate_regimen[treat_all vs treat_none],10,1.0,1.0
+G28.g.gcomp,wald,wald,sequential-baselines,primary/g_ice,ey_regimen[rule],10,1.0,1.0
+G28.g.gcomp,wald,wald,sequential-baselines,primary/g_ice,ey_regimen[treat_all],10,1.0,1.0
+G28.g.gcomp,wald,wald,sequential-baselines,primary/g_ice,ey_regimen[treat_none],10,1.0,1.0
+G29.g1,wald,wald,parametric-gformula,interval_calibration/nice_g1_contrast__correctly_specified,ate_regimen[treat_all vs treat_none],10,1.0,1.0
+G29.g1,wald,wald,parametric-gformula,interval_calibration/nice_g1_odds_x2__correctly_specified,ey_regimen[odds x2],10,1.0,1.0
+G29.g1,wald,wald,parametric-gformula,interval_calibration/nice_g1_rule__correctly_specified,ey_regimen[rule],10,1.0,1.0
+G29.g1,wald,wald,parametric-gformula,interval_calibration/nice_g1_treat_none__correctly_specified,ey_regimen[treat_none],10,1.0,1.0
+G29.g1,wald,wald,parametric-gformula,primary/g1_nice,ate_regimen[treat_all vs treat_none],10,1.0,1.0
+G29.g1,wald,wald,parametric-gformula,primary/g1_nice,ey_regimen[odds x2],10,1.0,1.0
+G29.g1,wald,wald,parametric-gformula,primary/g1_nice,ey_regimen[rule],10,1.0,1.0
+G29.g1,wald,wald,parametric-gformula,primary/g1_nice,ey_regimen[treat_all],10,1.0,1.0
+G29.g1,wald,wald,parametric-gformula,primary/g1_nice,ey_regimen[treat_none],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,interval_calibration/nice_g2_contrast__correctly_specified,ate_regimen[treat_all vs treat_none],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,interval_calibration/nice_g2_policy_b__correctly_specified,ey_regimen[policy_b],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,interval_calibration/nice_g2_rule__correctly_specified,ey_regimen[rule],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,interval_calibration/nice_g2_treat_all__correctly_specified,ey_regimen[treat_all],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,interval_calibration/nice_g2_treat_none__correctly_specified,ey_regimen[treat_none],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,interval_calibration/nice_g5_contrast__correctly_specified,ate_regimen[treat_all vs treat_none],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,interval_calibration/nice_g5_odds_x2__correctly_specified,ey_regimen[odds x2],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,interval_calibration/nice_g5_rule__correctly_specified,ey_regimen[rule],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,interval_calibration/nice_g5_treat_all__correctly_specified,ey_regimen[treat_all],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,interval_calibration/nice_g5_treat_none__correctly_specified,ey_regimen[treat_none],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,primary/g2_nice,ate_regimen[treat_all vs treat_none],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,primary/g2_nice,ey_regimen[policy_b],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,primary/g2_nice,ey_regimen[treat_all],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,primary/g2_nice,ey_regimen[treat_none],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,primary/g5_nice,ate_regimen[treat_all vs treat_none],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,primary/g5_nice,ey_regimen[odds x2],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,primary/g5_nice,ey_regimen[treat_all],10,1.0,1.0
+G29.g2_g5,wald,wald,parametric-gformula,primary/g5_nice,ey_regimen[treat_none],10,1.0,1.0
+G29.g3,wald,wald,parametric-gformula,interval_calibration/nice_g3_contrast_h4__correctly_specified,"ate_regimen[treat_all_4 vs treat_none_4, relapse @ t=4]",2000,0.0,0.995
+G29.g3,wald,wald,parametric-gformula,interval_calibration/nice_g3_death_h4__correctly_specified,"cif_regimen[treat_all_4, death @ t=4]",2000,0.0,0.995
+G29.g3,wald,wald,parametric-gformula,interval_calibration/nice_g3_relapse_h2__correctly_specified,"cif_regimen[treat_all_4, relapse @ t=2]",2000,0.8985,0.995
+G29.g3,wald,wald,parametric-gformula,interval_calibration/nice_g3_relapse_h4__correctly_specified,"cif_regimen[treat_all_4, relapse @ t=4]",2000,0.0,0.995
+G29.g3,wald,wald,parametric-gformula,primary/g3_nice,"ate_regimen[treat_all_4 vs treat_none_4, relapse @ t=4]",10,1.0,1.0
+G29.g3,wald,wald,parametric-gformula,primary/g3_nice,"cif_regimen[treat_all_4, death @ t=4]",10,1.0,1.0
+G29.g3,wald,wald,parametric-gformula,primary/g3_nice,"cif_regimen[treat_all_4, relapse @ t=2]",10,1.0,1.0
+G29.g3,wald,wald,parametric-gformula,primary/g3_nice,"cif_regimen[treat_all_4, relapse @ t=4]",10,1.0,1.0
+G29.g4,wald,wald,parametric-gformula,interval_calibration/nice_g4_contrast__correctly_specified,ate_regimen[shift_half vs natural course],10,1.0,1.0
+G29.g4,wald,wald,parametric-gformula,interval_calibration/nice_g4_dose__correctly_specified,ey_regimen[dose_half],10,1.0,1.0
+G29.g4,wald,wald,parametric-gformula,interval_calibration/nice_g4_rule_dose__correctly_specified,ey_regimen[rule_dose],10,1.0,1.0
+G29.g4,wald,wald,parametric-gformula,interval_calibration/nice_g4_shift__correctly_specified,ey_regimen[shift_half],10,1.0,1.0
+G29.g4,wald,wald,parametric-gformula,primary/g4_nice,ate_regimen[shift_half vs natural course],10,1.0,1.0
+G29.g4,wald,wald,parametric-gformula,primary/g4_nice,ey_regimen[dose_half],10,1.0,1.0
+G29.g4,wald,wald,parametric-gformula,primary/g4_nice,ey_regimen[rule_dose],10,1.0,1.0
+G29.g4,wald,wald,parametric-gformula,primary/g4_nice,ey_regimen[shift_half],10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,interval_calibration/competing_t4__correctly_specified,"ate_regimen[arm1 vs arm0, death @ t=4]",2000,0.0,0.9955
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"ate_regimen[arm1 vs arm0, death @ t=2]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"ate_regimen[arm1 vs arm0, death @ t=4]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"ate_regimen[arm1 vs arm0, relapse @ t=2]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"ate_regimen[arm1 vs arm0, relapse @ t=4]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"cif_regimen[arm0, death @ t=2]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"cif_regimen[arm0, death @ t=4]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"cif_regimen[arm0, relapse @ t=2]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"cif_regimen[arm0, relapse @ t=4]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"cif_regimen[arm1, death @ t=2]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"cif_regimen[arm1, death @ t=4]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"cif_regimen[arm1, relapse @ t=2]",10,1.0,1.0
+G30.competing,wald,wald,point-survival-hazard,primary/competing,"cif_regimen[arm1, relapse @ t=4]",10,1.0,1.0
+G30.survival,band,wald,point-survival-hazard,simultaneous_coverage/all_reported__simultaneous_band,*,10,1.0,1.0
+G30.survival,wald,wald,point-survival-hazard,interval_calibration/survival_t5__correctly_specified,ate_regimen[arm1 vs arm0 @ t=5],10,1.0,1.0
+G30.survival,wald,wald,point-survival-hazard,primary/survival,ate_regimen[arm1 vs arm0 @ t=1],10,1.0,1.0
+G30.survival,wald,wald,point-survival-hazard,primary/survival,ate_regimen[arm1 vs arm0 @ t=3],10,1.0,1.0
+G30.survival,wald,wald,point-survival-hazard,primary/survival,ate_regimen[arm1 vs arm0 @ t=5],10,1.0,1.0
+G30.survival,wald,wald,point-survival-hazard,primary/survival,risk_regimen[arm0 @ t=1],10,1.0,1.0
+G30.survival,wald,wald,point-survival-hazard,primary/survival,risk_regimen[arm0 @ t=3],10,1.0,1.0
+G30.survival,wald,wald,point-survival-hazard,primary/survival,risk_regimen[arm0 @ t=5],10,1.0,1.0
+G30.survival,wald,wald,point-survival-hazard,primary/survival,risk_regimen[arm1 @ t=1],10,1.0,1.0
+G30.survival,wald,wald,point-survival-hazard,primary/survival,risk_regimen[arm1 @ t=3],10,1.0,1.0
+G30.survival,wald,wald,point-survival-hazard,primary/survival,risk_regimen[arm1 @ t=5],10,1.0,1.0
+G31.clustered,wald_t,wald,point-survival-curve,clustered_inference/clustered_t5__cluster_robust,risk_regimen[arm0 @ t=5],2000,0.0,0.995
+G31.clustered_per_horizon,wald_t,wald,point-survival-curve,clustered_inference/clustered_t5_per_horizon__cluster_robust,risk_regimen[arm0 @ t=5],2000,0.0,0.9965
+G31.competing,wald,wald,point-survival-curve,interval_calibration/competing_t4__correctly_specified,"ate_regimen[arm1 vs arm0, death @ t=4]",2000,0.0,0.996
+G31.isotonic,wald,wald,isotonic-binding,interval_calibration/projected_t1__correctly_specified,risk_regimen[never @ t=1],2000,1.0,1.0
+G31.isotonic,wald,wald,isotonic-binding,primary/LG2,risk_regimen[never @ t=1],2000,1.0,1.0
+G31.isotonic,wald,wald,point-survival-curve,interval_calibration/isotonic_t2__correctly_specified,risk_regimen[always @ t=2],2000,0.0,0.996
+G31.survival,band,wald,point-survival-curve,simultaneous_coverage/all_reported__simultaneous_band,*,10,1.0,1.0
+G31.survival,band,wald,point-survival-curve,simultaneous_coverage/curve_arm0__simultaneous_band,*,10,1.0,1.0
+G31.survival,band,wald,point-survival-curve,simultaneous_coverage/curve_arm1__simultaneous_band,*,10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,interval_calibration/survival_t5__correctly_specified,ate_regimen[arm1 vs arm0 @ t=5],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,ate_regimen[arm1 vs arm0 @ t=1],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,ate_regimen[arm1 vs arm0 @ t=2],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,ate_regimen[arm1 vs arm0 @ t=3],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,ate_regimen[arm1 vs arm0 @ t=4],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,ate_regimen[arm1 vs arm0 @ t=5],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,risk_regimen[arm0 @ t=1],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,risk_regimen[arm0 @ t=2],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,risk_regimen[arm0 @ t=3],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,risk_regimen[arm0 @ t=4],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,risk_regimen[arm0 @ t=5],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,risk_regimen[arm1 @ t=1],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,risk_regimen[arm1 @ t=2],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,risk_regimen[arm1 @ t=3],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,risk_regimen[arm1 @ t=4],10,1.0,1.0
+G31.survival,wald,wald,point-survival-curve,primary/survival,risk_regimen[arm1 @ t=5],10,1.0,1.0
+G31.three_arm,wald,wald,point-survival-curve,interval_calibration/policy_t3__correctly_specified,ate_regimen[policy vs arm0 @ t=3],10,1.0,1.0
+G31.three_arm,wald,wald,point-survival-curve,interval_calibration/rule_t3__correctly_specified,ate_regimen[rule vs arm0 @ t=3],10,1.0,1.0
+G31.weighted,wald,wald,point-survival-curve,interval_calibration/weighted_t5__correctly_specified,ate_regimen[arm1 vs arm0 @ t=5],10,1.0,1.0
+G31.weighted_per_horizon,wald,wald,point-survival-curve,interval_calibration/weighted_t5_per_horizon__correctly_specified,ate_regimen[arm1 vs arm0 @ t=5],10,1.0,1.0
+G33.in_sample,wald,wald,longitudinal-incremental,interval_calibration/contrast_x2_in_sample__correctly_specified,ate_regimen[odds x2 vs natural course],10,1.0,1.0
+G34.in_sample,wald,wald,longitudinal-incremental-dropout,interval_calibration/dropout_contrast_x2_in_sample__correctly_specified,ate_regimen[odds x2 vs natural course],10,1.0,1.0
+G34.in_sample,wald,wald,longitudinal-incremental-dropout,primary/dropout_folds_1,ate_regimen[odds x0.5 vs natural course],10,1.0,1.0
+G34.in_sample,wald,wald,longitudinal-incremental-dropout,primary/dropout_folds_1,ate_regimen[odds x2 vs natural course],10,1.0,1.0
+G34.in_sample,wald,wald,longitudinal-incremental-dropout,primary/dropout_folds_1,ey_regimen[natural course],10,1.0,1.0
+G34.in_sample,wald,wald,longitudinal-incremental-dropout,primary/dropout_folds_1,ey_regimen[odds x0.5],10,1.0,1.0
+G34.in_sample,wald,wald,longitudinal-incremental-dropout,primary/dropout_folds_1,ey_regimen[odds x2],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,interval_calibration/survival_contrast_x2_h3_in_sample__correctly_specified,ate_regimen[odds x2 vs natural course @ t=3],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,ate_regimen[odds x0.5 vs natural course @ t=1],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,ate_regimen[odds x0.5 vs natural course @ t=2],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,ate_regimen[odds x0.5 vs natural course @ t=3],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,ate_regimen[odds x2 vs natural course @ t=1],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,ate_regimen[odds x2 vs natural course @ t=2],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,ate_regimen[odds x2 vs natural course @ t=3],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,risk_regimen[natural course @ t=1],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,risk_regimen[natural course @ t=2],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,risk_regimen[natural course @ t=3],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,risk_regimen[odds x0.5 @ t=1],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,risk_regimen[odds x0.5 @ t=2],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,risk_regimen[odds x0.5 @ t=3],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,risk_regimen[odds x2 @ t=1],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,risk_regimen[odds x2 @ t=2],10,1.0,1.0
+G34.survival.in_sample,wald,wald,longitudinal-incremental-dropout,primary/survival_folds_1,risk_regimen[odds x2 @ t=3],10,1.0,1.0
+G35.classifier,wald,wald,vector-mtp,interval_calibration/longitudinal_vector_classifier__correctly_specified,ate_regimen[flag scaled vs natural course],10,1.0,1.0
+G35.density,wald,wald,vector-mtp,interval_calibration/longitudinal_vector_density__correctly_specified,ate_regimen[flag scaled vs natural course],10,1.0,1.0
+G35.density,wald,wald,vector-mtp,primary/longitudinal_vector_mixed,ate_regimen[dose up vs natural course],10,1.0,1.0
+G35.density,wald,wald,vector-mtp,primary/longitudinal_vector_mixed,ate_regimen[flag scaled vs natural course],10,1.0,1.0
+G35.density,wald,wald,vector-mtp,primary/longitudinal_vector_mixed,ey_regimen[dose up],10,1.0,1.0
+G35.density,wald,wald,vector-mtp,primary/longitudinal_vector_mixed,ey_regimen[flag scaled],10,1.0,1.0
+G35.density,wald,wald,vector-mtp,primary/longitudinal_vector_mixed,ey_regimen[natural course],10,1.0,1.0
+G36.classifier,wald,wald,vector-mtp,interval_calibration/longitudinal_vector_ordered_classifier__correctly_specified,ate_regimen[full vs natural course],10,1.0,1.0
+G36.classifier,wald,wald,vector-mtp,primary/longitudinal_vector_ordered_classifier,ate_regimen[full vs natural course],10,1.0,1.0
+G36.classifier,wald,wald,vector-mtp,primary/longitudinal_vector_ordered_classifier,ate_regimen[ordered vs natural course],10,1.0,1.0
+G36.classifier,wald,wald,vector-mtp,primary/longitudinal_vector_ordered_classifier,ey_regimen[full],10,1.0,1.0
+G36.classifier,wald,wald,vector-mtp,primary/longitudinal_vector_ordered_classifier,ey_regimen[natural course],10,1.0,1.0
+G36.classifier,wald,wald,vector-mtp,primary/longitudinal_vector_ordered_classifier,ey_regimen[ordered],10,1.0,1.0
+G36.density,wald,wald,vector-mtp,interval_calibration/longitudinal_vector_ordered_density__correctly_specified,ate_regimen[full vs natural course],10,1.0,1.0
+G37.bounded,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_t3__continuous,ey_regimen[odds x0.5 @ t=3],2000,0.0,0.995
+G37.bounded,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_vs_1.0_t3__continuous,ate_regimen[odds x0.5 vs natural course @ t=3],2000,0.0,0.995
+G37.bounded,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_1.0_t3__continuous,ey_regimen[natural course @ t=3],2000,0.0,0.995
+G37.bounded,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_t3__continuous,ey_regimen[odds x2 @ t=3],2000,0.0,0.995
+G37.bounded,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t3__continuous,ate_regimen[odds x2 vs natural course @ t=3],2000,0.0,0.995
+G37.in_sample,band,wald,longitudinal-repeated-ipsi,simultaneous_coverage/all_reported__simultaneous_band,*,2000,0.0,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_t1__in_sample,ey_regimen[odds x0.5 @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_t2__in_sample,ey_regimen[odds x0.5 @ t=2],2000,0.994,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_t3__in_sample,ey_regimen[odds x0.5 @ t=3],2000,0.0,0.9955
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_vs_1.0_t1__in_sample,ate_regimen[odds x0.5 vs natural course @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_vs_1.0_t2__in_sample,ate_regimen[odds x0.5 vs natural course @ t=2],2000,0.994,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_vs_1.0_t3__in_sample,ate_regimen[odds x0.5 vs natural course @ t=3],2000,0.0,0.9955
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_1.0_t1__in_sample,ey_regimen[natural course @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_1.0_t2__in_sample,ey_regimen[natural course @ t=2],2000,0.994,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_1.0_t3__in_sample,ey_regimen[natural course @ t=3],2000,0.0,0.9955
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_t1__in_sample,ey_regimen[odds x2 @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_t2__in_sample,ey_regimen[odds x2 @ t=2],2000,0.994,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_t3__in_sample,ey_regimen[odds x2 @ t=3],2000,0.0,0.9955
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t1__in_sample,ate_regimen[odds x2 vs natural course @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t2__in_sample,ate_regimen[odds x2 vs natural course @ t=2],2000,0.994,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t3__in_sample,ate_regimen[odds x2 vs natural course @ t=3],2000,0.0,0.9955
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x0.5 vs natural course @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x0.5 vs natural course @ t=2],2000,0.996,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x0.5 vs natural course @ t=3],2000,0.0,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x2 vs natural course @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x2 vs natural course @ t=2],2000,0.996,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x2 vs natural course @ t=3],2000,0.0,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[natural course @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[natural course @ t=2],2000,0.996,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[natural course @ t=3],2000,0.0,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x0.5 @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x0.5 @ t=2],2000,0.996,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x0.5 @ t=3],2000,0.0,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x2 @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x2 @ t=2],2000,0.996,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x2 @ t=3],2000,0.0,0.995
+G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t3__continuous,ey_regimen[always @ t=3],2000,0.0,0.995
+G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t3__continuous,ate_regimen[always vs never @ t=3],2000,0.0,0.995
+G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t3__continuous,ey_regimen[never @ t=3],2000,0.0,1.0
+G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_t3__continuous,ey_regimen[treat then treat after an outcome @ t=3],2000,0.0,1.0
+G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_vs_never_t3__continuous,ate_regimen[treat then treat after an outcome vs never @ t=3],2000,0.0,1.0
+G38.in_sample,band,wald,longitudinal-repeated-sdr,simultaneous_coverage/all_reported__simultaneous_band,*,2000,0.0,0.9955
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t1__in_sample,ey_regimen[always @ t=1],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t2__in_sample,ey_regimen[always @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t3__in_sample,ey_regimen[always @ t=3],2000,0.0,0.9955
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t1__in_sample,ate_regimen[always vs never @ t=1],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t2__in_sample,ate_regimen[always vs never @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t3__in_sample,ate_regimen[always vs never @ t=3],2000,0.0,0.9955
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t1__in_sample,ey_regimen[never @ t=1],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t2__in_sample,ey_regimen[never @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t3__in_sample,ey_regimen[never @ t=3],2000,0.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_t2__in_sample,ey_regimen[treat then treat after an outcome @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_t3__in_sample,ey_regimen[treat then treat after an outcome @ t=3],2000,0.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_vs_never_t2__in_sample,ate_regimen[treat then treat after an outcome vs never @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_vs_never_t3__in_sample,ate_regimen[treat then treat after an outcome vs never @ t=3],2000,0.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ate_regimen[always vs never @ t=1],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ate_regimen[always vs never @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ate_regimen[always vs never @ t=3],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ate_regimen[treat then treat after an outcome vs never @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ate_regimen[treat then treat after an outcome vs never @ t=3],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ey_regimen[always @ t=1],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ey_regimen[always @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ey_regimen[always @ t=3],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ey_regimen[never @ t=1],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ey_regimen[never @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ey_regimen[never @ t=3],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ey_regimen[treat then treat after an outcome @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ey_regimen[treat then treat after an outcome @ t=3],2000,1.0,1.0
+G39.ltmle.tau2,wald,wald,mtp-pricing,interval_calibration/up_learned_classifier_tau2__correctly_specified,ey_regimen[price_up],10,1.0,1.0
+G39.ltmle.tau2,wald,wald,mtp-pricing,interval_calibration/up_oracle_tau2__correctly_specified,ey_regimen[price_up],10,1.0,1.0
+G39.ltmle.tau2,wald,wald,mtp-pricing,primary/pricing_ltmle_tau2,ate_regimen[price_down vs natural_prices],10,1.0,1.0
+G39.ltmle.tau2,wald,wald,mtp-pricing,primary/pricing_ltmle_tau2,ate_regimen[price_up vs natural_prices],10,1.0,1.0
+G39.ltmle.tau2,wald,wald,mtp-pricing,primary/pricing_ltmle_tau2,ey_regimen[natural_prices],10,1.0,1.0
+G39.ltmle.tau2,wald,wald,mtp-pricing,primary/pricing_ltmle_tau2,ey_regimen[price_down],10,1.0,1.0
+G39.ltmle.tau2,wald,wald,mtp-pricing,primary/pricing_ltmle_tau2,ey_regimen[price_up],10,1.0,1.0
+G39.ltmle.tau2,wald_policy,policy,mtp-policy-variance,policy_variance/pricing_ltmle_tau2__ate__option,ate_regimen[price_down vs natural_prices],10,1.0,1.0
+G39.ltmle.tau2,wald_policy,policy,mtp-policy-variance,policy_variance/pricing_ltmle_tau2__ey__option,ey_regimen[price_down],10,1.0,1.0
+G39.ltmle.tau3,wald,wald,mtp-pricing,interval_calibration/up_learned_classifier_tau3__correctly_specified,ey_regimen[price_up],10,1.0,1.0
+G39.ltmle.tau3,wald,wald,mtp-pricing,interval_calibration/up_oracle_tau3__correctly_specified,ey_regimen[price_up],10,1.0,1.0
+G39.ltmle.tau3,wald,wald,mtp-pricing,primary/pricing_ltmle_tau3,ate_regimen[price_down vs natural_prices],10,1.0,1.0
+G39.ltmle.tau3,wald,wald,mtp-pricing,primary/pricing_ltmle_tau3,ate_regimen[price_up vs natural_prices],10,1.0,1.0
+G39.ltmle.tau3,wald,wald,mtp-pricing,primary/pricing_ltmle_tau3,ey_regimen[natural_prices],10,1.0,1.0
+G39.ltmle.tau3,wald,wald,mtp-pricing,primary/pricing_ltmle_tau3,ey_regimen[price_down],10,1.0,1.0
+G39.ltmle.tau3,wald,wald,mtp-pricing,primary/pricing_ltmle_tau3,ey_regimen[price_up],10,1.0,1.0
+G39.ltmle.tau3_revenue,wald,wald,mtp-pricing,interval_calibration/revenue_learned_classifier_tau3__correctly_specified,ey_regimen[price_up],10,1.0,1.0
+G39.ltmle.tau5,wald,wald,mtp-policy-variance,interval_calibration/up_oracle_tau5_twin__correctly_specified,ate_regimen[price_up vs natural_prices],10,1.0,1.0
+G39.ltmle.tau5,wald,wald,mtp-policy-variance,primary/pricing_ltmle_tau5_tail,ate_regimen[price_down vs natural_prices],10,1.0,1.0
+G39.ltmle.tau5,wald,wald,mtp-policy-variance,primary/pricing_ltmle_tau5_tail,ey_regimen[price_down],10,1.0,1.0
+G39.ltmle.tau5,wald,wald,mtp-pricing,interval_calibration/up_learned_classifier_tau5__correctly_specified,ey_regimen[price_up],10,1.0,1.0
+G39.ltmle.tau5,wald,wald,mtp-pricing,interval_calibration/up_oracle_tau5__correctly_specified,ey_regimen[price_up],10,1.0,1.0
+G39.ltmle.tau5,wald,wald,mtp-pricing,primary/pricing_ltmle_tau5,ate_regimen[price_up vs natural_prices],10,1.0,1.0
+G39.ltmle.tau5,wald,wald,mtp-pricing,primary/pricing_ltmle_tau5,ey_regimen[natural_prices],10,1.0,1.0
+G39.ltmle.tau5,wald,wald,mtp-pricing,primary/pricing_ltmle_tau5,ey_regimen[price_down],10,1.0,1.0
+G39.ltmle.tau5,wald,wald,mtp-pricing,primary/pricing_ltmle_tau5,ey_regimen[price_up],10,1.0,1.0
+G39.ltmle.tau5,wald_policy,policy,mtp-policy-variance,policy_variance/pricing_ltmle_tau5__ate__option,ate_regimen[price_down vs natural_prices],10,1.0,1.0
+G39.ltmle.tau5,wald_policy,policy,mtp-policy-variance,policy_variance/pricing_ltmle_tau5__ey__option,ey_regimen[price_down],10,1.0,1.0
+G39.sdr.tau2,wald,wald,mtp-pricing,primary/pricing_sdr_tau2,ate_regimen[price_down vs natural_prices],10,1.0,1.0
+G39.sdr.tau2,wald,wald,mtp-pricing,primary/pricing_sdr_tau2,ate_regimen[price_up vs natural_prices],10,1.0,1.0
+G39.sdr.tau2,wald,wald,mtp-pricing,primary/pricing_sdr_tau2,ey_regimen[natural_prices],10,1.0,1.0
+G39.sdr.tau2,wald,wald,mtp-pricing,primary/pricing_sdr_tau2,ey_regimen[price_down],10,1.0,1.0
+G39.sdr.tau2,wald,wald,mtp-pricing,primary/pricing_sdr_tau2,ey_regimen[price_up],10,1.0,1.0
+G39.sdr.tau2,wald_policy,policy,mtp-policy-variance,policy_variance/pricing_sdr_tau2__ate__option,ate_regimen[price_down vs natural_prices],10,1.0,1.0
+G39.sdr.tau2,wald_policy,policy,mtp-policy-variance,policy_variance/pricing_sdr_tau2__ey__option,ey_regimen[price_down],10,1.0,1.0
+G39.sdr.tau3,wald,wald,mtp-pricing,primary/pricing_sdr_tau3,ate_regimen[price_down vs natural_prices],10,1.0,1.0
+G39.sdr.tau3,wald,wald,mtp-pricing,primary/pricing_sdr_tau3,ate_regimen[price_up vs natural_prices],10,1.0,1.0
+G39.sdr.tau3,wald,wald,mtp-pricing,primary/pricing_sdr_tau3,ey_regimen[natural_prices],10,1.0,1.0
+G39.sdr.tau3,wald,wald,mtp-pricing,primary/pricing_sdr_tau3,ey_regimen[price_down],10,1.0,1.0
+G39.sdr.tau3,wald,wald,mtp-pricing,primary/pricing_sdr_tau3,ey_regimen[price_up],10,1.0,1.0
+G39.sdr.tau5,wald,wald,mtp-policy-variance,primary/pricing_sdr_tau5_tail,ate_regimen[price_down vs natural_prices],10,1.0,1.0
+G39.sdr.tau5,wald,wald,mtp-policy-variance,primary/pricing_sdr_tau5_tail,ey_regimen[price_down],10,1.0,1.0
+G39.sdr.tau5,wald,wald,mtp-pricing,primary/pricing_sdr_tau5,ate_regimen[price_up vs natural_prices],10,1.0,1.0
+G39.sdr.tau5,wald,wald,mtp-pricing,primary/pricing_sdr_tau5,ey_regimen[natural_prices],10,1.0,1.0
+G39.sdr.tau5,wald,wald,mtp-pricing,primary/pricing_sdr_tau5,ey_regimen[price_down],10,1.0,1.0
+G39.sdr.tau5,wald,wald,mtp-pricing,primary/pricing_sdr_tau5,ey_regimen[price_up],10,1.0,1.0
+G39.sdr.tau5,wald_policy,policy,mtp-policy-variance,policy_variance/pricing_sdr_tau5__ate__option,ate_regimen[price_down vs natural_prices],10,1.0,1.0
+G39.sdr.tau5,wald_policy,policy,mtp-policy-variance,policy_variance/pricing_sdr_tau5__ey__option,ey_regimen[price_down],10,1.0,1.0
+G40.tau5,wald,wald,mtp-pricing,interval_calibration/up_learned_density_tau5__correctly_specified,ey_regimen[price_up],10,1.0,1.0
+G41.ltmle,wald,wald,mtp-tuning,interval_calibration/population_dose_quantile_tau2__correctly_specified,ey_regimen[tuned_cap],10,1.0,1.0
+G41.ltmle,wald,wald,mtp-tuning,interval_calibration/population_quantile_regression_tau2__correctly_specified,ey_regimen[tuned_cap],10,1.0,1.0
+G41.ltmle,wald,wald,mtp-tuning,primary/population_quantile_ltmle,ey_regimen[tuned_cap],10,1.0,1.0
+G41.ltmle_atoms,wald,wald,mtp-tuning-extensions,interval_calibration/population_quantile_atoms__correctly_specified,ey_regimen[tuned_cap],10,1.0,1.0
+G41.ltmle_atoms,wald,wald,mtp-tuning-extensions,interval_calibration/population_quantile_in_jump__correctly_specified,ey_regimen[tuned_cap],10,1.0,1.0
+G41.ltmle_atoms,wald,wald,mtp-tuning-extensions,interval_calibration/population_regression_atoms__correctly_specified,ey_regimen[tuned_cap],10,1.0,1.0
+G41.ltmle_atoms,wald,wald,mtp-tuning-extensions,primary/population_quantile_atoms_ltmle,ey_regimen[tuned_cap],10,1.0,1.0
+G41.sdr,wald,wald,mtp-tuning,primary/population_quantile_sdr,ey_regimen[tuned_cap],10,1.0,1.0
+G45.hazard_model,wald,wald,survival-node-bounds,interval_calibration/hazard_model_f5_arm1__correctly_specified,risk_regimen[arm1 @ t=5],2000,1.0,1.0
+G45.hazard_model,wald,wald,survival-node-bounds,interval_calibration/hazard_model_rd5__correctly_specified,ate_regimen[arm1 vs arm0 @ t=5],2000,1.0,1.0
+G45.hazard_model,wald,wald,survival-node-bounds,primary/hazard_model,ate_regimen[arm1 vs arm0 @ t=3],10,1.0,1.0
+G45.hazard_model,wald,wald,survival-node-bounds,primary/hazard_model,ate_regimen[arm1 vs arm0 @ t=5],10,1.0,1.0
+G45.hazard_model,wald,wald,survival-node-bounds,primary/hazard_model,risk_regimen[arm0 @ t=3],10,1.0,1.0
+G45.hazard_model,wald,wald,survival-node-bounds,primary/hazard_model,risk_regimen[arm0 @ t=5],10,1.0,1.0
+G45.hazard_model,wald,wald,survival-node-bounds,primary/hazard_model,risk_regimen[arm1 @ t=3],10,1.0,1.0
+G45.hazard_model,wald,wald,survival-node-bounds,primary/hazard_model,risk_regimen[arm1 @ t=5],10,1.0,1.0
+G45.mean_model,wald,wald,survival-node-bounds,interval_calibration/mean_model_f5_arm1__correctly_specified,risk_regimen[arm1 @ t=5],2000,0.0815,1.0
+G45.mean_model,wald,wald,survival-node-bounds,interval_calibration/mean_model_rd5__correctly_specified,ate_regimen[arm1 vs arm0 @ t=5],2000,0.01,0.9995
+G45.mean_model,wald,wald,survival-node-bounds,primary/mean_model,ate_regimen[arm1 vs arm0 @ t=3],2000,0.0035,0.9955
+G45.mean_model,wald,wald,survival-node-bounds,primary/mean_model,ate_regimen[arm1 vs arm0 @ t=5],2000,0.0095,0.9985
+G45.mean_model,wald,wald,survival-node-bounds,primary/mean_model,risk_regimen[arm0 @ t=3],2000,0.0395,0.997
+G45.mean_model,wald,wald,survival-node-bounds,primary/mean_model,risk_regimen[arm0 @ t=5],2000,0.0975,1.0
+G45.mean_model,wald,wald,survival-node-bounds,primary/mean_model,risk_regimen[arm1 @ t=3],2000,0.057,0.9985
+G45.mean_model,wald,wald,survival-node-bounds,primary/mean_model,risk_regimen[arm1 @ t=5],2000,0.0865,0.9985
+G46.sdr.sdr_binary_k3,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_binary_k3,ey_regimen[always],2000,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,interval_calibration/binary_policy__k3__known_mechanism,ey_regimen[coin],10,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,interval_calibration/binary_policy_vs_policylast__k3__known_mechanism,ate_regimen[coin vs coinlast],10,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,interval_calibration/binary_policy_vs_ref__k3__known_mechanism,ate_regimen[coin vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,interval_calibration/binary_respond_vs_ref__k3__known_mechanism,ate_regimen[respond vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,interval_calibration/binary_static_contrast__k3__known_mechanism,ate_regimen[always vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,primary/sdr_binary_k3,ate_regimen[always vs never],2000,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,primary/sdr_binary_k3,ate_regimen[coin vs never],2000,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,primary/sdr_binary_k3,ate_regimen[respond vs never],2000,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,primary/sdr_binary_k3,ate_regimen[switch vs never],2000,0.978,0.9955
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,primary/sdr_binary_k3,ey_regimen[coin],2000,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,primary/sdr_binary_k3,ey_regimen[never],2000,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,primary/sdr_binary_k3,ey_regimen[respond],2000,1.0,1.0
+G46.sdr.sdr_binary_k3,wald,wald,long-horizon-sdr,primary/sdr_binary_k3,ey_regimen[switch],2000,0.978,0.9955
+G46.sdr.sdr_binary_k4,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_binary_k4,ey_regimen[always],10,1.0,1.0
+G46.sdr.sdr_binary_k4,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_binary_k4,ey_regimen[never],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,interval_calibration/binary_policy__k4__known_mechanism,ey_regimen[coin],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,interval_calibration/binary_policy_vs_policylast__k4__known_mechanism,ate_regimen[coin vs coinlast],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,interval_calibration/binary_policy_vs_ref__k4__known_mechanism,ate_regimen[coin vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,interval_calibration/binary_respond_vs_ref__k4__known_mechanism,ate_regimen[respond vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,interval_calibration/binary_static_contrast__k4__known_mechanism,ate_regimen[always vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,primary/sdr_binary_k4,ate_regimen[always vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,primary/sdr_binary_k4,ate_regimen[coin vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,primary/sdr_binary_k4,ate_regimen[respond vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,primary/sdr_binary_k4,ate_regimen[switch vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,primary/sdr_binary_k4,ey_regimen[coin],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,primary/sdr_binary_k4,ey_regimen[respond],10,1.0,1.0
+G46.sdr.sdr_binary_k4,wald,wald,long-horizon-sdr,primary/sdr_binary_k4,ey_regimen[switch],10,1.0,1.0
+G46.sdr.sdr_binary_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_binary_k5,ate_regimen[coin vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_binary_k5,ate_regimen[respond vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_binary_k5,ey_regimen[always],10,1.0,1.0
+G46.sdr.sdr_binary_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_binary_k5,ey_regimen[never],10,1.0,1.0
+G46.sdr.sdr_binary_k5,wald,wald,long-horizon-sdr,interval_calibration/binary_policy__k5__known_mechanism,ey_regimen[coin],10,1.0,1.0
+G46.sdr.sdr_binary_k5,wald,wald,long-horizon-sdr,interval_calibration/binary_policy_vs_policylast__k5__known_mechanism,ate_regimen[coin vs coinlast],10,1.0,1.0
+G46.sdr.sdr_binary_k5,wald,wald,long-horizon-sdr,interval_calibration/binary_policy_vs_ref__k5__known_mechanism,ate_regimen[coin vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k5,wald,wald,long-horizon-sdr,interval_calibration/binary_respond_vs_ref__k5__known_mechanism,ate_regimen[respond vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k5,wald,wald,long-horizon-sdr,interval_calibration/binary_static_contrast__k5__known_mechanism,ate_regimen[always vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k5,wald,wald,long-horizon-sdr,primary/sdr_binary_k5,ate_regimen[always vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k5,wald,wald,long-horizon-sdr,primary/sdr_binary_k5,ate_regimen[switch vs never],10,1.0,1.0
+G46.sdr.sdr_binary_k5,wald,wald,long-horizon-sdr,primary/sdr_binary_k5,ey_regimen[coin],10,1.0,1.0
+G46.sdr.sdr_binary_k5,wald,wald,long-horizon-sdr,primary/sdr_binary_k5,ey_regimen[respond],10,1.0,1.0
+G46.sdr.sdr_binary_k5,wald,wald,long-horizon-sdr,primary/sdr_binary_k5,ey_regimen[switch],10,1.0,1.0
+G46.sdr.sdr_categorical_k3,wald,wald,long-horizon-sdr,interval_calibration/categorical_policy__k3__known_mechanism,ey_regimen[mix],10,1.0,1.0
+G46.sdr.sdr_categorical_k3,wald,wald,long-horizon-sdr,interval_calibration/categorical_policy_vs_policylast__k3__known_mechanism,ate_regimen[mix vs mixlast],10,1.0,1.0
+G46.sdr.sdr_categorical_k3,wald,wald,long-horizon-sdr,interval_calibration/categorical_policy_vs_ref__k3__known_mechanism,ate_regimen[mix vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k3,wald,wald,long-horizon-sdr,interval_calibration/categorical_respond_vs_ref__k3__known_mechanism,ate_regimen[respond vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k3,wald,wald,long-horizon-sdr,interval_calibration/categorical_static_contrast__k3__known_mechanism,ate_regimen[high vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k4,wald,wald,long-horizon-sdr,interval_calibration/categorical_policy__k4__known_mechanism,ey_regimen[mix],10,1.0,1.0
+G46.sdr.sdr_categorical_k4,wald,wald,long-horizon-sdr,interval_calibration/categorical_policy_vs_policylast__k4__known_mechanism,ate_regimen[mix vs mixlast],10,1.0,1.0
+G46.sdr.sdr_categorical_k4,wald,wald,long-horizon-sdr,interval_calibration/categorical_policy_vs_ref__k4__known_mechanism,ate_regimen[mix vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k4,wald,wald,long-horizon-sdr,interval_calibration/categorical_respond_vs_ref__k4__known_mechanism,ate_regimen[respond vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k4,wald,wald,long-horizon-sdr,interval_calibration/categorical_static_contrast__k4__known_mechanism,ate_regimen[high vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_categorical_k5,ate_regimen[mix vs mixlast],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_categorical_k5,ey_regimen[mixlast],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_categorical_k5,ey_regimen[respond],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_categorical_k5_high,ey_regimen[high],2000,0.0,0.995
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_categorical_k5_mix,ey_regimen[mix],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_categorical_k5_static,ate_regimen[high vs low],2000,1.0,1.0
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_categorical_k5_static,ey_regimen[switch],2000,0.999,1.0
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_categorical_k5_switch,ate_regimen[switch vs low],2000,0.181,1.0
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_policy_k5,ate_regimen[taper vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_policy_k5_mix,ate_regimen[taper vs mix],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,bootstrap_bca,bca,long-horizon-sdr,primary/sdr_policy_k5_taper,ey_regimen[taper],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,wald,wald,long-horizon-sdr,interval_calibration/categorical_policy__k5__known_mechanism,ey_regimen[mix],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,wald,wald,long-horizon-sdr,interval_calibration/categorical_policy_vs_policylast__k5__known_mechanism,ate_regimen[mix vs mixlast],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,wald,wald,long-horizon-sdr,interval_calibration/categorical_policy_vs_ref__k5__known_mechanism,ate_regimen[mix vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,wald,wald,long-horizon-sdr,interval_calibration/categorical_respond_vs_ref__k5__known_mechanism,ate_regimen[respond vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,wald,wald,long-horizon-sdr,interval_calibration/categorical_static_contrast__k5__known_mechanism,ate_regimen[high vs low],2000,0.0,0.9955
+G46.sdr.sdr_categorical_k5,wald,wald,long-horizon-sdr,primary/sdr_categorical_k5,ate_regimen[mixlast vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,wald,wald,long-horizon-sdr,primary/sdr_categorical_k5,ate_regimen[respond vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,wald,wald,long-horizon-sdr,primary/sdr_policy_k5,ate_regimen[mix vs low],10,1.0,1.0
+G46.sdr.sdr_categorical_k5,wald,wald,long-horizon-sdr,primary/sdr_policy_k5,ey_regimen[low],10,1.0,1.0
+G46.tmle.binary_k3,bootstrap_bca,bca,long-horizon-ltmle,primary/binary_k3,ey_regimen[always],2000,1.0,1.0
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,interval_calibration/policy__k3__known_mechanism,ey_regimen[coin],10,1.0,1.0
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,interval_calibration/policy_vs_policylast__k3__known_mechanism,ate_regimen[coin vs coinlast],10,1.0,1.0
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,interval_calibration/policy_vs_ref__k3__known_mechanism,ate_regimen[coin vs never],10,1.0,1.0
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,interval_calibration/respond_vs_ref__k3__known_mechanism,ate_regimen[respond vs never],10,1.0,1.0
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,interval_calibration/static_contrast__k3__known_mechanism,ate_regimen[always vs never],10,1.0,1.0
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,primary/binary_k3,ate_regimen[always vs never],2000,1.0,1.0
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,primary/binary_k3,ate_regimen[respond vs never],2000,1.0,1.0
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,primary/binary_k3,ate_regimen[switch vs never],2000,0.978,0.996
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,primary/binary_k3,ey_regimen[never],2000,1.0,1.0
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,primary/binary_k3,ey_regimen[respond],2000,1.0,1.0
+G46.tmle.binary_k3,wald,wald,long-horizon-ltmle,primary/binary_k3,ey_regimen[switch],2000,0.978,0.996
+G46.tmle.binary_k4,bootstrap_bca,bca,long-horizon-ltmle,primary/binary_k4,ey_regimen[always],10,1.0,1.0
+G46.tmle.binary_k4,bootstrap_bca,bca,long-horizon-ltmle,primary/binary_k4,ey_regimen[never],10,1.0,1.0
+G46.tmle.binary_k4,wald,wald,long-horizon-ltmle,interval_calibration/policy__k4__known_mechanism,ey_regimen[coin],10,1.0,1.0
+G46.tmle.binary_k4,wald,wald,long-horizon-ltmle,interval_calibration/policy_vs_policylast__k4__known_mechanism,ate_regimen[coin vs coinlast],10,1.0,1.0
+G46.tmle.binary_k4,wald,wald,long-horizon-ltmle,interval_calibration/policy_vs_ref__k4__known_mechanism,ate_regimen[coin vs never],10,1.0,1.0
+G46.tmle.binary_k4,wald,wald,long-horizon-ltmle,interval_calibration/respond_vs_ref__k4__known_mechanism,ate_regimen[respond vs never],10,1.0,1.0
+G46.tmle.binary_k4,wald,wald,long-horizon-ltmle,interval_calibration/static_contrast__k4__known_mechanism,ate_regimen[always vs never],10,1.0,1.0
+G46.tmle.binary_k4,wald,wald,long-horizon-ltmle,primary/binary_k4,ate_regimen[always vs never],10,1.0,1.0
+G46.tmle.binary_k4,wald,wald,long-horizon-ltmle,primary/binary_k4,ate_regimen[respond vs never],10,1.0,1.0
+G46.tmle.binary_k4,wald,wald,long-horizon-ltmle,primary/binary_k4,ate_regimen[switch vs never],10,1.0,1.0
+G46.tmle.binary_k4,wald,wald,long-horizon-ltmle,primary/binary_k4,ey_regimen[respond],10,1.0,1.0
+G46.tmle.binary_k4,wald,wald,long-horizon-ltmle,primary/binary_k4,ey_regimen[switch],10,1.0,1.0
+G46.tmle.binary_k5,band,wald,long-horizon-ltmle,simultaneous_coverage/k5__simultaneous_band,*,10,1.0,1.0
+G46.tmle.binary_k5,bootstrap_bca,bca,long-horizon-ltmle,primary/binary_k5,ate_regimen[coin vs never],10,1.0,1.0
+G46.tmle.binary_k5,bootstrap_bca,bca,long-horizon-ltmle,primary/binary_k5,ate_regimen[coinlast vs never],10,1.0,1.0
+G46.tmle.binary_k5,bootstrap_bca,bca,long-horizon-ltmle,primary/binary_k5,ate_regimen[respond vs never],10,1.0,1.0
+G46.tmle.binary_k5,bootstrap_bca,bca,long-horizon-ltmle,primary/binary_k5,ey_regimen[always],10,1.0,1.0
+G46.tmle.binary_k5,bootstrap_bca,bca,long-horizon-ltmle,primary/binary_k5,ey_regimen[never],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,interval_calibration/policy__k5__known_mechanism,ey_regimen[coin],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,interval_calibration/policy_vs_policylast__k5__known_mechanism,ate_regimen[coin vs coinlast],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,interval_calibration/policy_vs_ref__k5__known_mechanism,ate_regimen[coin vs never],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,interval_calibration/respond_vs_ref__k5__known_mechanism,ate_regimen[respond vs never],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,interval_calibration/static_contrast__k5__known_mechanism,ate_regimen[always vs never],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,primary/binary_k5,ate_regimen[always vs never],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,primary/binary_k5,ate_regimen[coin vs coinlast],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,primary/binary_k5,ate_regimen[switch vs never],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,primary/binary_k5,ey_regimen[coin],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,primary/binary_k5,ey_regimen[coinlast],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,primary/binary_k5,ey_regimen[respond],10,1.0,1.0
+G46.tmle.binary_k5,wald,wald,long-horizon-ltmle,primary/binary_k5,ey_regimen[switch],10,1.0,1.0
+G46.tmle.binary_k5_msm,wald,wald,long-horizon-ltmle,interval_calibration/msm_duration__k5__known_mechanism,msm_regimen[duration],10,1.0,1.0
+G46.tmle.binary_k5_msm,wald,wald,long-horizon-ltmle,primary/binary_k5_msm,msm_regimen[(intercept)],10,1.0,1.0
+G46.tmle.binary_k5_msm,wald,wald,long-horizon-ltmle,primary/binary_k5_msm,msm_regimen[duration],10,1.0,1.0
+G46.tmle.categorical_k3,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k3,ate_regimen[high vs low],10,1.0,1.0
+G46.tmle.categorical_k3,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k3,ey_regimen[high],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,interval_calibration/policy__k3__known_mechanism,ey_regimen[mix],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,interval_calibration/policy_vs_policylast__k3__known_mechanism,ate_regimen[mix vs mixlast],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,interval_calibration/policy_vs_ref__k3__known_mechanism,ate_regimen[mix vs low],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,interval_calibration/respond_vs_ref__k3__known_mechanism,ate_regimen[respond vs low],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,interval_calibration/static_contrast__k3__known_mechanism,ate_regimen[high vs low],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k3,ate_regimen[mix vs low],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k3,ate_regimen[mix vs mixlast],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k3,ate_regimen[mixlast vs low],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k3,ate_regimen[respond vs low],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k3,ate_regimen[switch vs low],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k3,ey_regimen[low],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k3,ey_regimen[mix],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k3,ey_regimen[mixlast],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k3,ey_regimen[respond],10,1.0,1.0
+G46.tmle.categorical_k3,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k3,ey_regimen[switch],10,1.0,1.0
+G46.tmle.categorical_k4,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k4,ate_regimen[switch vs low],10,1.0,1.0
+G46.tmle.categorical_k4,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k4,ey_regimen[switch],10,1.0,1.0
+G46.tmle.categorical_k4,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k4_high,ey_regimen[high],10,1.0,1.0
+G46.tmle.categorical_k4,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k4_static,ate_regimen[high vs low],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,interval_calibration/policy__k4__known_mechanism,ey_regimen[mix],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,interval_calibration/policy_vs_policylast__k4__known_mechanism,ate_regimen[mix vs mixlast],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,interval_calibration/policy_vs_ref__k4__known_mechanism,ate_regimen[mix vs low],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,interval_calibration/respond_vs_ref__k4__known_mechanism,ate_regimen[respond vs low],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,interval_calibration/static_contrast__k4__known_mechanism,ate_regimen[high vs low],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k4,ate_regimen[mix vs low],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k4,ate_regimen[mix vs mixlast],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k4,ate_regimen[mixlast vs low],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k4,ate_regimen[respond vs low],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k4,ey_regimen[low],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k4,ey_regimen[mix],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k4,ey_regimen[mixlast],10,1.0,1.0
+G46.tmle.categorical_k4,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k4,ey_regimen[respond],10,1.0,1.0
+G46.tmle.categorical_k5,bootstrap_band,wald,long-horizon-categorical-ltmle,simultaneous_coverage/k5__simultaneous_band,*,2000,0.0,0.996
+G46.tmle.categorical_k5,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k5,ate_regimen[mix vs mixlast],10,1.0,1.0
+G46.tmle.categorical_k5,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k5,ey_regimen[mixlast],10,1.0,1.0
+G46.tmle.categorical_k5,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k5,ey_regimen[respond],10,1.0,1.0
+G46.tmle.categorical_k5,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k5_high,ey_regimen[high],2000,0.0,0.997
+G46.tmle.categorical_k5,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k5_mix,ey_regimen[mix],10,1.0,1.0
+G46.tmle.categorical_k5,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k5_static,ate_regimen[high vs low],2000,1.0,1.0
+G46.tmle.categorical_k5,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k5_static,ey_regimen[switch],2000,1.0,1.0
+G46.tmle.categorical_k5,bootstrap_bca,bca,long-horizon-categorical-ltmle,primary/categorical_k5_switch,ate_regimen[switch vs low],2000,0.194,1.0
+G46.tmle.categorical_k5,wald,wald,long-horizon-categorical-ltmle,interval_calibration/policy__k5__known_mechanism,ey_regimen[mix],10,1.0,1.0
+G46.tmle.categorical_k5,wald,wald,long-horizon-categorical-ltmle,interval_calibration/policy_vs_policylast__k5__known_mechanism,ate_regimen[mix vs mixlast],10,1.0,1.0
+G46.tmle.categorical_k5,wald,wald,long-horizon-categorical-ltmle,interval_calibration/policy_vs_ref__k5__known_mechanism,ate_regimen[mix vs low],10,1.0,1.0
+G46.tmle.categorical_k5,wald,wald,long-horizon-categorical-ltmle,interval_calibration/respond_vs_ref__k5__known_mechanism,ate_regimen[respond vs low],10,1.0,1.0
+G46.tmle.categorical_k5,wald,wald,long-horizon-categorical-ltmle,interval_calibration/static_contrast__k5__known_mechanism,ate_regimen[high vs low],2000,0.0,0.996
+G46.tmle.categorical_k5,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k5,ate_regimen[mix vs low],10,1.0,1.0
+G46.tmle.categorical_k5,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k5,ate_regimen[mixlast vs low],10,1.0,1.0
+G46.tmle.categorical_k5,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k5,ate_regimen[respond vs low],10,1.0,1.0
+G46.tmle.categorical_k5,wald,wald,long-horizon-categorical-ltmle,primary/categorical_k5,ey_regimen[low],10,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,interval_calibration/hazard_a1_t3__correctly_specified,ate_regimen[a1 vs a0 @ t=3],2000,0.0,0.998
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,ate_regimen[a1 vs a0 @ t=1],2000,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,ate_regimen[a1 vs a0 @ t=2],2000,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,ate_regimen[a1 vs a0 @ t=3],2000,0.0,0.9975
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,ate_regimen[a2 vs a0 @ t=1],2000,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,ate_regimen[a2 vs a0 @ t=2],2000,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,ate_regimen[a2 vs a0 @ t=3],2000,0.0,0.9955
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,risk_regimen[a0 @ t=1],2000,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,risk_regimen[a0 @ t=2],2000,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,risk_regimen[a0 @ t=3],2000,0.0,0.9975
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,risk_regimen[a1 @ t=1],2000,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,risk_regimen[a1 @ t=2],2000,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,risk_regimen[a1 @ t=3],2000,0.0,0.9975
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,risk_regimen[a2 @ t=1],2000,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,risk_regimen[a2 @ t=2],2000,1.0,1.0
+G48.hazard,wald,wald,eliminated-competing-events,primary/hazard_held_baseline,risk_regimen[a2 @ t=3],2000,0.0,0.9955
+G48.in_sample,wald,wald,eliminated-competing-events,interval_calibration/ltmle_always_t2__correctly_specified,ate_regimen[always vs never @ t=2],2000,1.0,1.0
+G48.in_sample,wald,wald,eliminated-competing-events,primary/ltmle_time_varying,ate_regimen[always vs never @ t=1],2000,1.0,1.0
+G48.in_sample,wald,wald,eliminated-competing-events,primary/ltmle_time_varying,ate_regimen[always vs never @ t=2],2000,1.0,1.0
+G48.in_sample,wald,wald,eliminated-competing-events,primary/ltmle_time_varying,ate_regimen[continue_if_l2 vs never @ t=2],2000,1.0,1.0
+G48.in_sample,wald,wald,eliminated-competing-events,primary/ltmle_time_varying,risk_regimen[always @ t=1],2000,1.0,1.0
+G48.in_sample,wald,wald,eliminated-competing-events,primary/ltmle_time_varying,risk_regimen[always @ t=2],2000,1.0,1.0
+G48.in_sample,wald,wald,eliminated-competing-events,primary/ltmle_time_varying,risk_regimen[continue_if_l2 @ t=2],2000,1.0,1.0
+G48.in_sample,wald,wald,eliminated-competing-events,primary/ltmle_time_varying,risk_regimen[never @ t=1],2000,1.0,1.0
+G48.in_sample,wald,wald,eliminated-competing-events,primary/ltmle_time_varying,risk_regimen[never @ t=2],2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,interval_calibration/in_sample_sde_relapse_t3__correctly_specified,"ate_regimen[sep10 vs a0, relapse @ t=3]",2000,0.0,0.996
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[a1 vs a0, death @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[a1 vs a0, death @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[a1 vs a0, death @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[a1 vs a0, relapse @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[a1 vs a0, relapse @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[a1 vs a0, relapse @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep01 vs a0, death @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep01 vs a0, death @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep01 vs a0, death @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep01 vs a0, relapse @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep01 vs a0, relapse @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep01 vs a0, relapse @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep10 vs a0, death @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep10 vs a0, death @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep10 vs a0, relapse @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep10 vs a0, relapse @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"ate_regimen[sep10 vs a0, relapse @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a0, death @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a0, death @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a0, death @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a0, relapse @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a0, relapse @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a0, relapse @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a1, death @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a1, death @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a1, death @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a1, relapse @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a1, relapse @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[a1, relapse @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep01, death @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep01, death @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep01, death @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep01, relapse @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep01, relapse @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep01, relapse @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep10, death @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep10, death @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep10, death @ t=3]",2000,0.0,0.995
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep10, relapse @ t=1]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep10, relapse @ t=2]",2000,1.0,1.0
+G49.in_sample,wald,wald,separable-effects,primary/in_sample,"cif_regimen[sep10, relapse @ t=3]",2000,0.0,0.995
+G50.in_sample,point,point,survival-ctmle,primary/or10_qcorrect,ate_regimen[a1 vs a0 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/or10_qcorrect,risk_regimen[a1 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/or15_qcorrect,ate_regimen[a1 vs a0 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/or15_qcorrect,risk_regimen[a1 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/or15_qcorrect_n2000,ate_regimen[a1 vs a0 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/or15_qcorrect_n2000,risk_regimen[a1 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/or1_qcorrect,ate_regimen[a1 vs a0 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/or1_qcorrect,risk_regimen[a1 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/s2_or10_qcorrect,ate_regimen[a1 vs a0 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/s2_or10_qcorrect,risk_regimen[a1 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/s2_or15_qcorrect,ate_regimen[a1 vs a0 @ t=2],10,1.0,1.0
+G50.in_sample,point,point,survival-ctmle,primary/s2_or15_qcorrect,risk_regimen[a1 @ t=2],10,1.0,1.0
+G55.sample_size.end_of_study,wald,wald,option-stopping-ltmle,interval_calibration/l3_ss_newton__widened,ate_regimen[always vs never],10,1.0,1.0
+G55.sample_size.survival,wald,wald,option-stopping-ltmle,interval_calibration/l4_ss_one_step__widened,ate_regimen[arm1 vs arm0 @ t=5],2000,1.0,1.0
+G55.scaled_var.end_of_study,wald,wald,option-stopping-ltmle,interval_calibration/l3_sv_newton__widened,ate_regimen[always vs never],10,1.0,1.0
+G55.scaled_var.end_of_study,wald,wald,option-stopping-ltmle,primary/L3,ate_regimen[always vs never],10,1.0,1.0
+G55.scaled_var.survival,wald,wald,option-stopping-ltmle,interval_calibration/l4_sv_one_step__widened,ate_regimen[arm1 vs arm0 @ t=5],2000,1.0,1.0
+G55.scaled_var.survival,wald,wald,option-stopping-ltmle,primary/L4,ate_regimen[arm1 vs arm0 @ t=5],10,1.0,1.0
+G55.scaled_var.survival,wald,wald,option-stopping-ltmle,primary/L4,risk_regimen[arm1 @ t=5],10,1.0,1.0
+G56.ltmle.in_sample,point,point,option-ratio-trim,primary/LE,ey_regimen[always],10,1.0,1.0
+G56.ltmle.in_sample,point,point,option-ratio-trim,trim_point/ltmle_in_sample,ey_regimen[always],10,1.0,1.0
+G56.sdr.in_sample,point,point,option-ratio-trim,trim_point/sdr_in_sample,ey_regimen[always],10,1.0,1.0
+G57,wald,wald,option-markov-order,interval_calibration/order1_ate__correctly_specified,ate_regimen[always vs never],2000,1.0,1.0
+G57,wald,wald,option-markov-order,interval_calibration/order1_ey__correctly_specified,ey_regimen[always],2000,1.0,1.0
+G57,wald,wald,option-markov-order,interval_calibration/order2_ate__correctly_specified,ate_regimen[always vs never],2000,0.9355,0.9955
+G57,wald,wald,option-markov-order,primary/LF1,ate_regimen[always vs never],2000,1.0,1.0
+G57,wald,wald,option-markov-order,primary/LF1,ey_regimen[always],2000,1.0,1.0
+G57,wald,wald,option-markov-order,primary/LF1,ey_regimen[never],2000,1.0,1.0
+G60.competing,wald,wald,hazard-msm,interval_calibration/competing_logit_a_W1_death__correctly_specified,"msm_regimen[a_W1, death]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,interval_calibration/competing_logit_a_W1_relapse__correctly_specified,"msm_regimen[a_W1, relapse]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,interval_calibration/competing_logit_a_death__correctly_specified,"msm_regimen[a, death]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,interval_calibration/competing_logit_a_relapse__correctly_specified,"msm_regimen[a, relapse]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,interval_calibration/competing_logit_intercept_death__correctly_specified,"msm_regimen[(intercept), death]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,interval_calibration/competing_logit_intercept_relapse__correctly_specified,"msm_regimen[(intercept), relapse]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,interval_calibration/competing_logit_t_death__correctly_specified,"msm_regimen[t, death]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,interval_calibration/competing_logit_t_relapse__correctly_specified,"msm_regimen[t, relapse]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,primary/competing,"msm_regimen[(intercept), death]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,primary/competing,"msm_regimen[(intercept), relapse]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,primary/competing,"msm_regimen[a, death]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,primary/competing,"msm_regimen[a, relapse]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,primary/competing,"msm_regimen[a_W1, death]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,primary/competing,"msm_regimen[a_W1, relapse]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,primary/competing,"msm_regimen[t, death]",10,1.0,1.0
+G60.competing,wald,wald,hazard-msm,primary/competing,"msm_regimen[t, relapse]",10,1.0,1.0
+G60.survival,band,wald,hazard-msm,simultaneous_coverage/survival_logit_coefficients__simultaneous_band,*,10,1.0,1.0
+G60.survival,wald,wald,hazard-msm,interval_calibration/survival_identity_a_W1__correctly_specified,msm_regimen[a_W1],10,1.0,1.0
+G60.survival,wald,wald,hazard-msm,interval_calibration/survival_logit_a_W1__correctly_specified,msm_regimen[a_W1],10,1.0,1.0
+G60.survival,wald,wald,hazard-msm,interval_calibration/survival_logit_a__correctly_specified,msm_regimen[a],10,1.0,1.0
+G60.survival,wald,wald,hazard-msm,interval_calibration/survival_logit_intercept__correctly_specified,msm_regimen[(intercept)],10,1.0,1.0
+G60.survival,wald,wald,hazard-msm,interval_calibration/survival_logit_t__correctly_specified,msm_regimen[t],10,1.0,1.0
+G60.survival,wald,wald,hazard-msm,primary/survival,msm_regimen[(intercept)],10,1.0,1.0
+G60.survival,wald,wald,hazard-msm,primary/survival,msm_regimen[a],10,1.0,1.0
+G60.survival,wald,wald,hazard-msm,primary/survival,msm_regimen[a_W1],10,1.0,1.0
+G60.survival,wald,wald,hazard-msm,primary/survival,msm_regimen[t],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,interval_calibration/gaussian_classifier_contrast__correctly_specified,ate_regimen[shift vs natural @ t=5],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,interval_calibration/gaussian_classifier_risk__correctly_specified,risk_regimen[shift @ t=5],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,ate_regimen[shift vs natural @ t=1],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,ate_regimen[shift vs natural @ t=2],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,ate_regimen[shift vs natural @ t=3],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,ate_regimen[shift vs natural @ t=4],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,ate_regimen[shift vs natural @ t=5],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,risk_regimen[natural @ t=1],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,risk_regimen[natural @ t=2],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,risk_regimen[natural @ t=3],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,risk_regimen[natural @ t=4],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,risk_regimen[natural @ t=5],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,risk_regimen[shift @ t=1],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,risk_regimen[shift @ t=2],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,risk_regimen[shift @ t=3],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,risk_regimen[shift @ t=4],10,1.0,1.0
+G61.classifier,wald,wald,hazard-mtp,primary/gaussian_classifier,risk_regimen[shift @ t=5],10,1.0,1.0
+G61.density,band,wald,hazard-mtp,simultaneous_coverage/gaussian_density_curve__simultaneous_band,*,10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,interval_calibration/gaussian_density_contrast__correctly_specified,ate_regimen[shift vs natural @ t=5],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,interval_calibration/gaussian_density_risk__correctly_specified,risk_regimen[shift @ t=5],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,interval_calibration/untruncated_density_contrast__correctly_specified,ate_regimen[shift vs natural @ t=5],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,interval_calibration/untruncated_density_risk__correctly_specified,risk_regimen[shift @ t=5],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,ate_regimen[shift vs natural @ t=1],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,ate_regimen[shift vs natural @ t=2],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,ate_regimen[shift vs natural @ t=3],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,ate_regimen[shift vs natural @ t=4],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,ate_regimen[shift vs natural @ t=5],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,risk_regimen[natural @ t=1],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,risk_regimen[natural @ t=2],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,risk_regimen[natural @ t=3],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,risk_regimen[natural @ t=4],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,risk_regimen[natural @ t=5],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,risk_regimen[shift @ t=1],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,risk_regimen[shift @ t=2],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,risk_regimen[shift @ t=3],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,risk_regimen[shift @ t=4],10,1.0,1.0
+G61.density,wald,wald,hazard-mtp,primary/gaussian_density,risk_regimen[shift @ t=5],10,1.0,1.0
+G61.levels,band,wald,hazard-mtp,simultaneous_coverage/levels_curve__simultaneous_band,*,10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,interval_calibration/levels_contrast__correctly_specified,ate_regimen[shift vs natural @ t=5],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,interval_calibration/levels_risk__correctly_specified,risk_regimen[shift @ t=5],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,ate_regimen[shift vs natural @ t=1],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,ate_regimen[shift vs natural @ t=2],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,ate_regimen[shift vs natural @ t=3],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,ate_regimen[shift vs natural @ t=4],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,ate_regimen[shift vs natural @ t=5],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,risk_regimen[natural @ t=1],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,risk_regimen[natural @ t=2],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,risk_regimen[natural @ t=3],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,risk_regimen[natural @ t=4],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,risk_regimen[natural @ t=5],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,risk_regimen[shift @ t=1],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,risk_regimen[shift @ t=2],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,risk_regimen[shift @ t=3],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,risk_regimen[shift @ t=4],10,1.0,1.0
+G61.levels,wald,wald,hazard-mtp,primary/levels,risk_regimen[shift @ t=5],10,1.0,1.0
+G61.vector,wald,wald,hazard-mtp,interval_calibration/vector_contrast__correctly_specified,ate_regimen[shift vs natural @ t=1],10,1.0,1.0
+G61.vector,wald,wald,hazard-mtp,interval_calibration/vector_risk__correctly_specified,risk_regimen[shift @ t=1],10,1.0,1.0
+G61.vector,wald,wald,hazard-mtp,primary/vector,ate_regimen[shift vs natural @ t=1],10,1.0,1.0
+G61.vector,wald,wald,hazard-mtp,primary/vector,risk_regimen[natural @ t=1],10,1.0,1.0
+G61.vector,wald,wald,hazard-mtp,primary/vector,risk_regimen[shift @ t=1],10,1.0,1.0
+G62.four_node,band,wald,hazard-multinode,simultaneous_coverage/four_curve__simultaneous_band,*,10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,interval_calibration/four_contrast__correctly_specified,ate_regimen[always vs never @ t=4],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,interval_calibration/four_policy__correctly_specified,risk_regimen[policy @ t=4],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,ate_regimen[always vs never @ t=1],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,ate_regimen[always vs never @ t=2],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,ate_regimen[always vs never @ t=3],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,ate_regimen[always vs never @ t=4],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,ate_regimen[policy vs never @ t=1],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,ate_regimen[policy vs never @ t=2],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,ate_regimen[policy vs never @ t=3],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,ate_regimen[policy vs never @ t=4],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[always @ t=1],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[always @ t=2],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[always @ t=3],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[always @ t=4],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[never @ t=1],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[never @ t=2],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[never @ t=3],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[never @ t=4],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[policy @ t=1],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[policy @ t=2],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[policy @ t=3],10,1.0,1.0
+G62.four_node,wald,wald,hazard-multinode,primary/four,risk_regimen[policy @ t=4],10,1.0,1.0
+G62.msm,wald,wald,hazard-multinode,interval_calibration/msm_dose_W1__correctly_specified,msm_regimen[dose_W1],10,1.0,1.0
+G62.msm,wald,wald,hazard-multinode,interval_calibration/msm_dose__correctly_specified,msm_regimen[dose],10,1.0,1.0
+G62.msm,wald,wald,hazard-multinode,primary/msm,msm_regimen[(intercept)],10,1.0,1.0
+G62.msm,wald,wald,hazard-multinode,primary/msm,msm_regimen[dose],10,1.0,1.0
+G62.msm,wald,wald,hazard-multinode,primary/msm,msm_regimen[dose_W1],10,1.0,1.0
+G62.msm,wald,wald,hazard-multinode,primary/msm,msm_regimen[t],10,1.0,1.0
+G62.three_node,band,wald,hazard-multinode,simultaneous_coverage/base_curve__simultaneous_band,*,10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,interval_calibration/base_contrast__correctly_specified,ate_regimen[always vs never @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,interval_calibration/base_policy__correctly_specified,risk_regimen[policy @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,interval_calibration/base_rule__correctly_specified,risk_regimen[rule @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,interval_calibration/base_stay__correctly_specified,risk_regimen[stay @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[always vs never @ t=1],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[always vs never @ t=2],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[always vs never @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[policy vs never @ t=1],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[policy vs never @ t=2],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[policy vs never @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[rule vs never @ t=1],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[rule vs never @ t=2],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[rule vs never @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[stay vs never @ t=1],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[stay vs never @ t=2],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,ate_regimen[stay vs never @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[always @ t=1],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[always @ t=2],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[always @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[never @ t=1],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[never @ t=2],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[never @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[policy @ t=1],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[policy @ t=2],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[policy @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[rule @ t=1],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[rule @ t=2],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[rule @ t=3],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[stay @ t=1],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[stay @ t=2],10,1.0,1.0
+G62.three_node,wald,wald,hazard-multinode,primary/base,risk_regimen[stay @ t=3],10,1.0,1.0
+G63.held.competing,band,wald,hazard-time-varying,simultaneous_coverage/competing_curve__simultaneous_band,*,2000,0.0,0.995
+G63.held.competing,wald,wald,hazard-time-varying,interval_calibration/competing_contrast__correctly_specified,"ate_regimen[always vs never, relapse @ t=4]",2000,0.0,0.995
+G63.held.competing,wald,wald,hazard-time-varying,interval_calibration/competing_risk__correctly_specified,"cif_regimen[always, relapse @ t=4]",2000,0.0,0.9975
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"ate_regimen[always vs never, death @ t=1]",2000,0.966,0.9955
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"ate_regimen[always vs never, death @ t=2]",2000,0.963,0.997
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"ate_regimen[always vs never, death @ t=3]",2000,0.0495,0.996
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"ate_regimen[always vs never, death @ t=4]",2000,0.0,0.9955
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"ate_regimen[always vs never, relapse @ t=1]",2000,0.966,0.9955
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"ate_regimen[always vs never, relapse @ t=2]",2000,0.963,0.997
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"ate_regimen[always vs never, relapse @ t=3]",2000,0.0495,0.996
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"ate_regimen[always vs never, relapse @ t=4]",2000,0.0,0.9955
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[always, death @ t=1]",2000,0.966,0.9955
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[always, death @ t=2]",2000,0.963,0.997
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[always, death @ t=3]",2000,0.128,0.996
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[always, death @ t=4]",2000,0.0,0.998
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[always, relapse @ t=1]",2000,0.966,0.9955
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[always, relapse @ t=2]",2000,0.963,0.997
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[always, relapse @ t=3]",2000,0.128,0.996
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[always, relapse @ t=4]",2000,0.0,0.998
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[never, death @ t=1]",2000,0.966,0.9955
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[never, death @ t=2]",2000,0.966,1.0
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[never, death @ t=3]",2000,0.438,1.0
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[never, death @ t=4]",2000,0.0,0.9975
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[never, relapse @ t=1]",2000,0.966,0.9955
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[never, relapse @ t=2]",2000,0.966,1.0
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[never, relapse @ t=3]",2000,0.438,1.0
+G63.held.competing,wald,wald,hazard-time-varying,primary/competing,"cif_regimen[never, relapse @ t=4]",2000,0.0,0.9975
+G63.held.in_sample,band,wald,hazard-time-varying,simultaneous_coverage/one_cause_curve__simultaneous_band,*,2000,0.0,0.9955
+G63.held.in_sample,wald,wald,hazard-time-varying,interval_calibration/one_cause_contrast__correctly_specified,ate_regimen[always vs never @ t=5],2000,0.0,0.9975
+G63.held.in_sample,wald,wald,hazard-time-varying,interval_calibration/one_cause_risk__correctly_specified,risk_regimen[always @ t=5],2000,0.0,0.9985
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,ate_regimen[always vs never @ t=1],2000,0.9745,0.995
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,ate_regimen[always vs never @ t=2],2000,0.9745,0.995
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,ate_regimen[always vs never @ t=3],2000,0.9745,0.995
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,ate_regimen[always vs never @ t=4],2000,0.867,0.9955
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,ate_regimen[always vs never @ t=5],2000,0.0,0.995
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,risk_regimen[always @ t=1],2000,0.9745,0.995
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,risk_regimen[always @ t=2],2000,0.9745,0.995
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,risk_regimen[always @ t=3],2000,0.9745,0.995
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,risk_regimen[always @ t=4],2000,0.867,0.9955
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,risk_regimen[always @ t=5],2000,0.0,0.996
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,risk_regimen[never @ t=1],2000,0.9745,0.995
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,risk_regimen[never @ t=2],2000,0.9745,0.995
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,risk_regimen[never @ t=3],2000,0.9745,0.995
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,risk_regimen[never @ t=4],2000,0.9745,0.998
+G63.held.in_sample,wald,wald,hazard-time-varying,primary/one_cause,risk_regimen[never @ t=5],2000,0.1275,0.9975
+G63.held.mtp,wald,wald,hazard-time-varying,interval_calibration/three_arm_contrast__correctly_specified,ate_regimen[up vs natural @ t=5],2000,0.0,0.9955
+G63.held.mtp,wald,wald,hazard-time-varying,interval_calibration/three_arm_risk__correctly_specified,risk_regimen[up @ t=5],2000,0.0,0.997
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,ate_regimen[up vs natural @ t=1],2000,0.2305,0.997
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,ate_regimen[up vs natural @ t=2],2000,0.2305,0.997
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,ate_regimen[up vs natural @ t=3],2000,0.2305,0.997
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,ate_regimen[up vs natural @ t=4],2000,0.0,0.995
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,ate_regimen[up vs natural @ t=5],2000,0.0,0.995
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,risk_regimen[natural @ t=1],2000,0.2305,0.997
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,risk_regimen[natural @ t=2],2000,0.2305,0.997
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,risk_regimen[natural @ t=3],2000,0.2305,0.997
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,risk_regimen[natural @ t=4],2000,0.0,0.996
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,risk_regimen[natural @ t=5],2000,0.0,0.9955
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,risk_regimen[up @ t=1],2000,0.2305,0.997
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,risk_regimen[up @ t=2],2000,0.2305,0.997
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,risk_regimen[up @ t=3],2000,0.2305,0.997
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,risk_regimen[up @ t=4],2000,0.0,0.9955
+G63.held.mtp,wald,wald,hazard-time-varying,primary/three_arm,risk_regimen[up @ t=5],2000,0.0,0.9955
+G63.multinode.in_sample,band,wald,hazard-time-varying-multinode,simultaneous_coverage/multinode_curve__simultaneous_band,*,2000,0.0,0.9965
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,interval_calibration/multinode_contrast__correctly_specified,ate_regimen[always vs never @ t=3],2000,0.0,0.995
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,interval_calibration/multinode_policy__correctly_specified,ate_regimen[policy vs never @ t=3],2000,0.0,0.9985
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,interval_calibration/multinode_risk__correctly_specified,risk_regimen[always @ t=3],2000,0.0,0.996
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,interval_calibration/multinode_rule__correctly_specified,ate_regimen[rule vs never @ t=3],2000,0.0,0.999
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,ate_regimen[always vs never @ t=1],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,ate_regimen[always vs never @ t=2],2000,0.7665,0.995
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,ate_regimen[always vs never @ t=3],2000,0.0,0.9955
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,ate_regimen[policy vs never @ t=1],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,ate_regimen[policy vs never @ t=2],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,ate_regimen[policy vs never @ t=3],2000,0.0,0.995
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,ate_regimen[rule vs never @ t=1],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,ate_regimen[rule vs never @ t=2],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,ate_regimen[rule vs never @ t=3],2000,0.0,0.9985
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[always @ t=1],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[always @ t=2],2000,0.7665,0.995
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[always @ t=3],2000,0.0,0.997
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[never @ t=1],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[never @ t=2],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[never @ t=3],2000,0.0,0.9985
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[policy @ t=1],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[policy @ t=2],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[policy @ t=3],2000,0.0,0.9965
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[rule @ t=1],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[rule @ t=2],2000,1.0,1.0
+G63.multinode.in_sample,wald,wald,hazard-time-varying-multinode,primary/multinode,risk_regimen[rule @ t=3],2000,1.0,1.0
+G65.iterative.in_sample,point,point,option-ratio-trim-hazard,hazard_trim_point/iterative_in_sample_always,risk_regimen[always @ t=3],10,1.0,1.0
+G65.iterative.in_sample,point,point,option-ratio-trim-hazard,hazard_trim_point/iterative_in_sample_policy,risk_regimen[policy @ t=3],10,1.0,1.0
+G65.iterative.in_sample,point,point,option-ratio-trim-hazard,primary/LH,risk_regimen[always @ t=3],10,1.0,1.0
+G65.one_step.in_sample,point,point,option-ratio-trim-hazard,hazard_trim_point/one_step_in_sample_always,risk_regimen[always @ t=3],10,1.0,1.0
+G65.one_step.in_sample,point,point,option-ratio-trim-hazard,hazard_trim_point/one_step_in_sample_policy,risk_regimen[policy @ t=3],10,1.0,1.0
+G67.linearized_in_sample_brr,wald_t,wald,replicate-weight-ltmle,primary/l31_linearized_brr,ate_regimen[always vs never],2000,0.028,0.9965
+G67.linearized_in_sample_brr,wald_t,wald,replicate-weight-ltmle,primary/l31_linearized_brr,ey_regimen[always],2000,0.0355,1.0
+G67.linearized_in_sample_brr,wald_t,wald,replicate-weight-ltmle,primary/l31_linearized_brr,ey_regimen[never],2000,0.238,0.9965
+G67.linearized_in_sample_brr,wald_t,wald,replicate-weight-ltmle,replicate_variance/L31__linearized_brr,ate_regimen[always vs never],2000,0.0345,0.995
+G67.linearized_in_sample_jkn,wald_t,wald,replicate-weight-ltmle,replicate_variance/L31__linearized_jkn,ate_regimen[always vs never],2000,0.0345,0.995
+G67.refit_in_sample_brr,wald_t,wald,replicate-weight-ltmle,replicate_variance/L31__refit_brr,ate_regimen[always vs never],2000,0.0345,0.995
+G67.refit_in_sample_jkn,wald_t,wald,replicate-weight-ltmle,replicate_variance/L31__refit_jkn,ate_regimen[always vs never],2000,0.0345,0.995

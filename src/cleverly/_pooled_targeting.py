@@ -158,6 +158,10 @@ class PooledFit:
         The norm of the solved score equations.
     hessian_condition : float
         The condition number of the Newton Hessian, NaN when the solver does not report it.
+    numerators_t : ndarray
+        The ``(n, k)`` numerators the fluctuation was solved along, at arm ``t``.
+    numerators_r : ndarray
+        The same at arm ``r``.
     """
 
     q_t: FloatArray
@@ -171,6 +175,8 @@ class PooledFit:
     d_r: FloatArray
     score_norm: float
     hessian_condition: float
+    numerators_t: FloatArray
+    numerators_r: FloatArray
 
     @property
     def targeted_t(self) -> FloatArray:
@@ -299,4 +305,6 @@ def solve_pooled(
         d_r=d_r,
         score_norm=float(fluctuation.score_norm),
         hessian_condition=condition,
+        numerators_t=numerators_t,
+        numerators_r=numerators_r,
     )

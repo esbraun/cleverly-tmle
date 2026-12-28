@@ -47,6 +47,7 @@ from tests.unit.test_reduced_regressions import (
     ARMS,
     INERT_BOUNDS,
     causal_data,
+    count_fits,
     fitted,
     nuisances,
 )
@@ -371,21 +372,11 @@ class TestTheReductionsAreRefittedInsideTheLoop:
         self, monkeypatch, guard, columns_per_round
     ) -> None:
         """Two arms times one Qr or two reduced-mechanism families, never both twice."""
-        from cleverly.estimators import reduced as reduced_module
-
-        calls = 0
-        original = reduced_module._reduced_column
-
-        def counted(*args, **kwargs):
-            nonlocal calls
-            calls += 1
-            return original(*args, **kwargs)
-
-        monkeypatch.setattr(reduced_module, "_reduced_column", counted)
+        fits = count_fits(monkeypatch)
         fluctuation = alternate(WRONG_G, WRONG_Q, guard=guard)
 
         initial_columns = 3 * len(ARMS)
-        assert calls == initial_columns + columns_per_round * fluctuation.reduction.rounds
+        assert len(fits) == initial_columns + columns_per_round * fluctuation.reduction.rounds
 
 
 class TestTheGuardSelectsTheEquations:

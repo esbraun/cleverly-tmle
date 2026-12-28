@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 2e-12 relative, so the result stands.
+
 This study validates `SurvivalDRTMLE` in `cleverly.longitudinal`, the hazard TMLE of a risk
 curve with the drift correction of Díaz (2019), Section 5, under the corrected eq. (9). The
 parameter is the risk $F_a(5)$ of each arm of a binary baseline treatment at $t = 5$, and their

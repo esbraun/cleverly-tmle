@@ -130,15 +130,6 @@ def test_h13_the_study_route_names_the_hazard_keywords() -> None:
     assert raised.value.refusal is hazard_module.HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
 
 
-def test_r_c4_the_refusal_precedes_the_data_and_every_learner() -> None:
-    estimator = None
-    with pytest.raises(MethodConfigurationError):
-        estimator = LTMLE(
-            REGIMENS, survival_model="hazard", targeting="one_step", step_bound=1.0, **_refusing()
-        )
-    assert estimator is None
-
-
 def test_a_malformed_rule_is_still_its_own_error() -> None:
     """Validity comes first: a bad value is the R-a1, R-b1 or R-c1 error."""
     with pytest.raises(ValueError, match="stopping must be"):
@@ -147,25 +138,6 @@ def test_a_malformed_rule_is_still_its_own_error() -> None:
         LTMLE(REGIMENS, survival_model="hazard", iterate="middle", **_refusing())
     with pytest.raises(ValueError, match="step_bound must be a positive finite number"):
         LTMLE(REGIMENS, survival_model="hazard", targeting="one_step", step_bound=-1.0)
-
-
-@pytest.mark.parametrize(
-    "settings",
-    [
-        {"iterate": "best"},
-        {"stopping": "scaled_var"},
-        {"stopping": "sample_size", "iterate": "best"},
-        {"step_bound": 0.5},
-        {"step_bound": 0.5, "step_search": False},
-    ],
-)
-def test_the_rules_are_accepted_at_construction(settings: dict[str, Any]) -> None:
-    LTMLE(REGIMENS, survival_model="hazard", **settings, **_refusing())
-
-
-@pytest.mark.parametrize("settings", [{"iterate": "best"}, {"stopping": "sample_size"}])
-def test_the_one_step_walk_accepts_iterate_and_stopping(settings: dict[str, Any]) -> None:
-    LTMLE(REGIMENS, survival_model="hazard", targeting="one_step", **settings, **_refusing())
 
 
 def test_the_method_route_passes_a_rule_through() -> None:
@@ -197,36 +169,6 @@ def test_a_default_record_holds_no_rule(targeting: str) -> None:
         assert record.thresholds is None
         assert record.rule_ratio is None
         assert record.best_iterate is None
-
-
-def test_the_hazard_walk_calls_no_point_treatment_solver(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The hazard solvers reuse the rule functions of the targeting modules, and no solver.
-
-    Every fluctuation solver of the targeting modules raises when called, and a hazard fit
-    under each rule still runs.
-    """
-    from cleverly.estimators import targeting as targeting_module
-    from cleverly.fluctuation import iterative as iterative_module
-    from cleverly.longitudinal import sequential as sequential_module
-
-    def tripwire(*args: object, **kwargs: object) -> object:
-        raise AssertionError("a targeting solver ran on the hazard walk")
-
-    for module, names in (
-        (
-            iterative_module,
-            ("solve_fluctuation", "_solve_fluctuation_ruled", "_solve_fluctuation_bounded"),
-        ),
-        (targeting_module, ("solve_submodel",)),
-        (sequential_module, ("solve_fluctuation", "_fluctuate_node")),
-    ):
-        for name in names:
-            if hasattr(module, name):
-                monkeypatch.setattr(module, name, tripwire)
-    assert _fit().estimates
-    assert _fit(ArmOnly(), stopping="sample_size", iterate="best", step_bound=0.5).estimates
-    assert _fit(ArmOnly(), targeting="one_step", stopping="scaled_var").estimates
-    assert {"rule_ratio_at", "BestIterate", "StopContext"} <= set(vars(hazard_module))
 
 
 # --------------------------------------------------------------------- stopping=

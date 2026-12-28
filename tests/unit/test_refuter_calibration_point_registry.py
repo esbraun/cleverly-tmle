@@ -44,7 +44,7 @@ INSTRUMENTS = {
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
 
 
 @functools.cache
@@ -152,7 +152,7 @@ def test_the_study_registers_one_row_per_size_reading() -> None:
         # license the same fits (X129 PR 4).
         and (name, reading) != ("T3", "placebo")
     }
-    found = {(row.instrument, row.study[1].split("/")[1].split("__")[0]) for row in _rows()}
+    found = {(row.instrument, row.cells[0].split("/")[1].split("__")[0]) for row in _rows()}
     assert found == expected
     assert len(_rows()) == 8
 
@@ -167,23 +167,23 @@ def test_the_negative_control_floors_are_the_recomputed_counts() -> None:
             assert values[-1] == max(size, power)
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.study[1]}")
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.cells[0]}")
 def test_each_row_lies_inside_its_passing_cells(row: VerdictEvidence) -> None:
     assert _problems(row, _cells()) == []
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.study[1]}")
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.cells[0]}")
 def test_each_row_names_cells_the_run_recorded(row: VerdictEvidence) -> None:
     cells = _cells()
-    assert all(cell in cells for cell in row.study[1:])
-    assert {cells[cell].kind for cell in row.study[1:]} == {"size", "power"}
+    assert all(cell in cells for cell in row.cells)
+    assert {cells[cell].kind for cell in row.cells} == {"size", "power"}
 
 
 def test_a_failed_size_cell_would_withdraw_the_row() -> None:
     # Deliberate-mutation control: the containment check reads the recorded verdicts.
     row = _rows()[0]
     cells = _cells()
-    size = row.study[1]
+    size = row.cells[0]
     cells[size] = replace(cells[size], passed=False)
     assert _problems(row, cells) == [f"{row.instrument}/{row.rule}: no passing size cell"]
 

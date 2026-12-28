@@ -1,0 +1,33 @@
+=== few-cluster-longitudinal-designs declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/few_cluster_longitudinal_designs/regenerate.py --output /root/x54-l2-primary-scratch --jobs 1
+commit: 348b2cd98c14c841bb0826d7abfb773ced0ee719; upstream 348b2cd98c14c841bb0826d7abfb773ced0ee719
+clean tree: True
+cleverly 0.2.12 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-25T00:18:13+00:00
+finished: 2026-12-25T00:28:32+00:00
+wall seconds: 619.5
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 2bcaf8fc4b8d45e3c35b8cf549fbcee3ca673c32e408e0471176c382b3b86c27
+sha256 performance-tests.csv: 7364269b313f060c26eb2aff36e41af6f84668c761f07899b346d91a6bb6972d
+sha256 point-floors.csv: 195f401625a9800c48790e046a3cd864f2533a3e7f7c2cce936e8e87ec4bab06
+sha256 properties.csv: ac55e9421ca658483a300bfd1b6f09a7cad5562c647a6f7679007719c41f8e50
+sha256 property-audit-rows.part-001.parquet: 72e455256c0845eaa4c348397b3fe85a50734ac8fb5691cdef97bc0b9a9ddec8
+sha256 property-audit-rows.part-002.parquet: 69764b81aaac3689a74d85619443f4b13c32eda8ba8549ef896af4077d759e0d
+sha256 property-audit-rows.part-003.parquet: e9d26eab592bc227a8413a220cc81ac8943e56717ee093305e6f1eb1c28caa6f
+sha256 property-audit-rows.part-004.parquet: 0e3c5b617de6ac2f455f856a3ed1ab6956c68c6594b3579954e29ef9eb17652f
+sha256 property-looks.parquet: bdd3c42773aef913a88b68b380aabe08d58d1f8ea4ec462c0e757a9669cce030
+sha256 property-lost.parquet: dba092f7213a4a1134b25f64718c762e7be5c87936b06dd51c3b3d8cd08dc33d
+sha256 property-moments.part-001.parquet: 1b8fa5aef1bc853d4192ed7336a996d17e05218eb60482ea0cf2d016ae4da17e
+sha256 property-moments.part-002.parquet: 9afc8d24e96ede051d9ad67c3ef65db08bc4a8393de814527126b2d2689d62cc
+sha256 property-not-decided.csv: 9f90541e62593c74a8ab2f9ec1d9e7bc70569e9eb2eb6ae7ca3db624dcc27e68
+sha256 property-run.json: 66936e03501093e330c4ca2c6d5b49c777a6180afb74c150f05d6d583e591670
+sha256 property-timing.csv: b09239ddc254be2bdad9565794a7ae178d79dcc6ce07c096cc3befa07b7d97d1
+sha256 property-unreadable.csv: 1bda0c879a5b224ec0682dafa9f2d6c2cda4ade5483c69939ef84132abbe10e0
+sha256 replicates.parquet: 6519ae7e2be52f1126f25a24ff2b59e67e0e57103bb54e56b09c7aedef991864
+sha256 summary.csv: ad2639a138801d113efacca1db3da69ea45c6f8e94060acf09148ede354fa7ec
+

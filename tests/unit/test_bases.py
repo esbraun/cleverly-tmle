@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,7 @@ MODIFIERS = Modifiers(["x", "g"], domains={"x": (0.0, 2.0)}, levels={"g": ("a", 
 FRAME = {"x": np.array([0.0, 0.5, 1.0, 2.0]), "g": np.array(["a", "b", "c", "a"])}
 
 
-def test_module_is_a_leaf_that_imports_numpy_and_exceptions_only() -> None:
+def test_module_imports_no_package_beside_numpy_and_exceptions() -> None:
     tree = ast.parse(Path(bases_module.__file__).read_text())
     imported: set[str] = set()
     for node in ast.walk(tree):
@@ -41,8 +42,8 @@ def test_module_is_a_leaf_that_imports_numpy_and_exceptions_only() -> None:
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             imported.add("." * node.level + (node.module or ""))
-    standard = {"__future__", "collections.abc", "dataclasses", "math", "typing", "itertools"}
-    assert imported - standard <= {"numpy", ".exceptions"}
+    packages = {name for name in imported if name.split(".")[0] not in sys.stdlib_module_names}
+    assert packages == {"numpy", ".exceptions"}
 
 
 @pytest.mark.parametrize(

@@ -692,7 +692,7 @@ def test_no_longitudinal_row_escapes_the_design_axes() -> None:
         for row in VERDICT_EVIDENCE
         if not row.exact and any(value is not None for value in row.scope.nodes or ())
     ]
-    assert {row.study[0] for row in rows} == {
+    assert {row.study_ids[0] for row in rows} == {
         study.STUDY.slug,
         evalue_study.STUDY.slug,
         path_study.STUDY.slug,
@@ -700,8 +700,8 @@ def test_no_longitudinal_row_escapes_the_design_axes() -> None:
     }
     for row in rows:
         for field in ("decisions", "horizons", "survival_models", "regimens", "procedures"):
-            assert getattr(row.scope, field) is not None, (row.study[1], field)
-        assert row.scope.weighted == {False} and row.scope.targets is not None, row.study[1]
+            assert getattr(row.scope, field) is not None, (row.cells[0], field)
+        assert row.scope.weighted == {False} and row.scope.targets is not None, row.cells[0]
 
 
 def test_a_held_dose_has_no_placebo() -> None:
@@ -745,17 +745,18 @@ def _licensed_fits() -> list[tuple[VerdictEvidence, FitConfiguration]]:
     """Each longitudinal row of the three studies, with the configuration of its measured fit."""
     out = []
     for row in VERDICT_EVIDENCE:
-        if row.study[:1] == (study.STUDY.slug,):
-            cell = row.study[1].split("/")[1].split("__")[0]
+        if study.STUDY.slug in row.study_ids:
+            cell = row.cells[0].split("/")[1].split("__")[0]
             fit = fit_configuration(measured(cell), study.CELLS[cell].estimand)
             if row.instrument == "placebo":
                 fit = replace(fit, replicates=20, placebo_draw="markov")
             else:
                 fit = replace(fit, replicates=1)
             out.append((row, fit))
-        elif row.study[:1] == (evalue_study.STUDY.slug,) and row.rule == "time_to_event":
-            out.append((row, fit_configuration(time_to_event(), evalue_study.NUMERATOR)))
-        elif row.study[1:2] == ("refuter_size/LJ1__placebo",):
+        elif evalue_study.STUDY.slug in row.study_ids and row.rule == "time_to_event":
+            fit = fit_configuration(time_to_event(), evalue_study.NUMERATOR)
+            out.append((row, replace(fit, level=0.95)))
+        elif row.cells[:1] == ("refuter_size/LJ1__placebo",):
             cell = band_study.CELLS["LJ1"]
             fit = fit_configuration(dose_panel(1), cell.estimand)
             out.append((row, replace(fit, replicates=20, placebo_draw=cell.placebo_draw)))
@@ -771,7 +772,7 @@ def test_changing_one_axis_withdraws_the_licence_and_names_it() -> None:
             if field == "decisions" and fit.decisions == value:
                 value = 2
             changed = replace(fit, **{field: value})
-            assert row.scope.mismatches(changed) == [f"{axis} {value!r}"], (row.study, field)
+            assert row.scope.mismatches(changed) == [f"{axis} {value!r}"], (row.studies, field)
             assert len(plain_mismatches(row.scope, changed)) == 1
             assert not resolve(row.instrument, row.rule, changed).licensed
 
@@ -821,7 +822,7 @@ def test_a_fit_is_compared_with_a_study_of_its_own_method() -> None:
     )
     rows = [row for row in VERDICT_EVIDENCE if (row.instrument, row.rule) == ("placebo", "t")]
     other, own = (
-        next(row for row in rows if row.study[1:2] == (f"refuter_size/{cell}__placebo",))
+        next(row for row in rows if row.cells[:1] == (f"refuter_size/{cell}__placebo",))
         for cell in ("B1", "SN1")
     )
     assert rows.index(other) < rows.index(own)

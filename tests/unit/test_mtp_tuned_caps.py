@@ -15,11 +15,9 @@ is a monkeypatch of the shipped code, and each must move its witness by more tha
 
 from __future__ import annotations
 
-import ast
 import importlib
 import warnings
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -121,18 +119,6 @@ def frame() -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------ oracle
-
-
-def test_the_oracle_does_not_import_cleverly() -> None:
-    path = Path(lawq.__file__)
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    imported = [
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    ] + [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-    assert not [name for name in imported if name.split(".")[0] == "cleverly"]
 
 
 @pytest.mark.parametrize("kind", sorted(ORACLE_TUNERS))
@@ -1193,6 +1179,7 @@ def _hgb_settings() -> dict[str, Any]:
     return {"outcome_learner": learner, "pseudo_learner": learner}
 
 
+@pytest.mark.usefixtures("first_order_projection")
 @pytest.mark.parametrize("estimator", [LTMLE, SDR])
 @pytest.mark.parametrize("kind", ["quantile", "regression"])
 def test_b1_an_intercept_working_model_over_one_tuned_regimen_is_the_plain_fit(

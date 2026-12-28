@@ -24,11 +24,12 @@ from .._summary import short_repr
 from .._trial_family import refuse_augmented_trial
 from ..data.causal_data import arm_share
 from ..data.known_mechanism import divides_by_declaration
+from ..exceptions import CapabilityError
 from ..learners._sklearn_logistic import logistic_regression
 from ..utils.frames import emit_frame
 from ..utils.random import resolve_assessment_seed
 from ..validation.simulation import ReplicationFailure
-from ._simulated_confounding_request import _validate_request, _ValidatedRequest
+from ._simulated_confounding_request import _fit_wide_refusal, _validate_request, _ValidatedRequest
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -2184,6 +2185,9 @@ def simulated_confounding(
             validate_longitudinal_request,
         )
 
+        refusal = _fit_wide_refusal(result)
+        if refusal is not None:
+            raise CapabilityError.from_refusal(refusal)
         longitudinal = validate_longitudinal_request(
             result,
             estimand,

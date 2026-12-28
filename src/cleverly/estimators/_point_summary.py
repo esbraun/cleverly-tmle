@@ -26,6 +26,7 @@ from .._design_width import (
 )
 from .._inference_status import (
     BOUNDARY_NODE_BAND_NOTE,
+    DECIDING_ROWS_NOTE,
     DEFAULT_POINT_INTERVAL_CLUSTERS,
     NO_CONSTANT_ARM_BANDS,
     NO_JACKKNIFE_BANDS,
@@ -61,6 +62,7 @@ from .._summary._estimates import (
 )
 from .._summary._learners import is_parametric, learner_name
 from ..data.treatment_covariates import treatment_mechanism_restriction
+from ..fluctuation._score import residual_se
 from ..inference.cluster import (
     cluster_sizes,
     cluster_weight_mass,
@@ -74,6 +76,7 @@ from ..inference.influence import (
     BOOTSTRAP_INTERVAL_LABELS,
     bootstrap_diagnostic_reason,
     bootstrap_is_diagnostic,
+    has_t_reference,
 )
 from ..inference.multiplier import (
     band_member,
@@ -886,6 +889,9 @@ def _fit_notes(
                 vocabulary.NOTE_TEXTS[text].format(repeats=result.n_repeats, spread=spread),
             )
         )
+    if config.parameter_axis == "learned_rule":
+        notes.extend(_fold_covariance_note(result, spread))
+        notes.extend(_copied_comparator_notes(result))
     if config.cross_fit and config.crossfit.n_folds != config.n_folds:
         # Replicate strata deal whole PSUs within strata, so the smallest stratum caps the
         # folds (X151-F9).
@@ -936,19 +942,82 @@ def _fit_notes(
     return notes
 
 
+def _fold_covariance_note(result: TMLEResult, spread: str) -> list[Note]:
+    """The two parts of each standard error that adds the covariance between folds."""
+    curves = {
+        name: estimate.curve_std_error
+        for name, estimate in result.estimates.items()
+        if estimate.folds is not None and estimate.folds.added > 0.0
+    }
+    if not curves:
+        return []
+    return [
+        note(
+            "fold_covariance",
+            vocabulary.NOTE_TEXTS["fold_covariance"].format(
+                spread=spread,
+                names=_listed(curves),
+                curves=_listed(f"{value:.3g}" for value in curves.values()),
+            ),
+        )
+    ]
+
+
+def _copied_comparator_notes(result: TMLEResult) -> list[Note]:
+    """The notes on each contrast whose learned rule treats as its comparator does.
+
+    The densities the fit stored are compared row by row in every split, on the rows the
+    contrast reads. An estimate near 0 is no evidence that the two treatments agree. The natural
+    course gets no note: it is the mean of the observed outcomes, so a rule that repeats the
+    observed treatment in every row still leaves a difference.
+    """
+    from ..sensitivity._rule_bound import NATURAL_COURSE_CODE
+    from ..sensitivity.omitted_variable import axis_parameters
+    from ..targets.base import stratum_alias
+
+    data = result.data
+    whole: list[str] = []
+    within: list[str] = []
+    for name, parameter in axis_parameters(result).items():
+        if parameter.versus is None:
+            continue
+        code = parameter.versus or parameter.arm
+        if code == NATURAL_COURSE_CODE:
+            continue
+        differs = np.zeros(data.n, dtype=bool)
+        for repeat in result.repeats:
+            regimes = repeat.nuisance.regimes
+            assert regimes is not None
+            other = regimes.values[:, :, list(regimes.codes).index(code)]
+            differs |= np.any(regimes.values[:, :, 0] != other, axis=1)
+        if not differs.any():
+            whole.append(name)
+        if data.strata is None:
+            continue
+        for stratum in range(data.n_strata):
+            alias = stratum_alias(name, data.stratum_label(stratum))
+            if alias in result.estimates and not differs[data.strata == stratum].any():
+                within.append(alias)
+    return [
+        note("copied_comparator", vocabulary.NOTE_TEXTS[key].format(names=_listed(names)))
+        for key, names in (("copied_comparator", whole), ("copied_comparator_stratum", within))
+        if names
+    ]
+
+
 def _score_notes(result: TMLEResult) -> list[Note]:
     """The notes on how well the fit solved its estimating equation."""
     verdict = result.score_verdict
     notes: list[Note] = []
     if verdict.declared:
-        # The remainder in the standard error the interval itself uses, which can be
-        # cluster-robust, cross-validated or the median over splits.
+        # The remainder in the standard error of the curve, which can be cluster-robust,
+        # cross-validated or the median over splits: the number score_check() prints.
         remainders = {
-            name: abs(float(estimate.score)) / float(estimate.std_error)
+            name: residual_se(estimate)
             for name, estimate in result.estimates.items()
             if estimate.supplies_inference
             and np.isfinite(estimate.score)
-            and float(estimate.std_error) > 0.0
+            and estimate.curve_std_error > 0.0
         }
         if remainders:
             name, b = max(remainders.items(), key=lambda item: item[1])
@@ -1167,7 +1236,9 @@ def _settings(result: TMLEResult, clipping: _Clipping) -> SummarySection:
         )
     lines.extend(_band_settings(result))
     estimates = result.estimates
-    if any(estimate.reference_df is not None for estimate in estimates.values()):
+    if data.cluster is None and has_t_reference(estimates):
+        lines.append(DECIDING_ROWS_NOTE)
+    elif has_t_reference(estimates):
         assert data.cluster is not None
         lines.append(
             T_REFERENCE_NOTE.format(
@@ -1284,7 +1355,7 @@ def _band_settings(result: TMLEResult) -> list[str]:
     if getattr(result.estimator, "simultaneous", None) is False:
         # Bands were not asked for, so no reason why the fit has none applies.
         return []
-    t_reference = any(estimate.reference_df is not None for estimate in estimates.values())
+    t_reference = has_t_reference(estimates)
     if not supplies_inference(result.inference_status):
         return [NO_SIMULTANEOUS_BANDS]
     estimator = result.estimator
@@ -1408,7 +1479,7 @@ def point_repr(result: TMLEResult) -> str:
     Returns
     -------
     str
-        For example ``TMLEResult(ate=1.513, 95% CI [1.422, 1.603], n=2000, method=TMLE)``.
+        For example ``TMLEResult(ate=1.513, 95% CI [1.422, 1.604], n=2000, method=TMLE)``.
     """
     from .._summary import short_repr
     from .._summary._render import decimals_for

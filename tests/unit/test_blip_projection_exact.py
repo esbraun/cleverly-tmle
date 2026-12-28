@@ -35,6 +35,9 @@ from cleverly.msm import MSM
 from .. import discrete_law_blip as laws
 from ._source_mutation import mutate
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: Saturated learners: every product of the binary columns.
 OUTCOME = GLM(family="binomial", interactions=8, tol=1e-13)
 TREATMENT = GLM(interactions=8, tol=1e-13)
@@ -229,6 +232,7 @@ def test_a_residual_on_the_initial_fit_moves_the_curve_mean(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The residual of ``cell_terms`` on ``step.initial``: invisible at a zero fluctuation."""
+    monkeypatch.setattr(module, "_corrected", lambda *args, **settings: ())
     mutate(
         monkeypatch,
         msm_module,
@@ -334,6 +338,7 @@ def _curve_gap(law: laws.Law, node: int = 2) -> float:
 def test_m4_dropping_the_later_node_terms_breaks_the_curve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(module, "_corrected", lambda *args, **settings: ())
     law = laws.law_p()
     mutate(
         monkeypatch,
@@ -347,6 +352,7 @@ def test_m4_dropping_the_later_node_terms_breaks_the_curve(
 
 
 def test_m5_dropping_the_node_t_term_breaks_the_curve(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(module, "_corrected", lambda *args, **settings: ())
     law = laws.law_p()
     mutate(
         monkeypatch,
@@ -368,6 +374,7 @@ M6 = (
 
 
 def test_m6_the_printed_appendix_index_breaks_the_curve(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(module, "_corrected", lambda *args, **settings: ())
     law = laws.law_p()
     mutate(monkeypatch, msm_module, msm_module, "cell_terms", [M6])
     monkeypatch.setattr(module, "cell_terms", msm_module.cell_terms)

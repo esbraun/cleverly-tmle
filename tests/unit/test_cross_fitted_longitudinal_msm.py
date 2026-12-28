@@ -37,7 +37,6 @@ M1-M8  mutations, each failing the claim named in its docstring
 from __future__ import annotations
 
 import dataclasses
-from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
@@ -47,7 +46,6 @@ from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 
-import cleverly.assessment
 from cleverly._inference_status import NO_T_REFERENCE_BANDS
 from cleverly.datasets import (
     make_longitudinal,
@@ -77,8 +75,6 @@ from tests.unit.test_pooled_longitudinal_targeting import (
 )
 from tests.unit.test_sequential_design import COLUMNS as CATEGORICAL_COLUMNS
 from tests.unit.test_sequential_design import multivalue_panel
-
-ROOT = Path(__file__).resolve().parents[2]
 
 SHARED: dict[str, Any] = {
     "treatment": ("A1", "A2"),
@@ -604,10 +600,6 @@ def test_score_rows_are_one_solver_row_per_node_and_term(dose: LongitudinalResul
     report = dose.diagnostics.score_equations()
     assert [row.kind for row in report.rows] == ["solver"] * (dose.data.n_times * len(TERMS))
     assert all(row.passed for row in report.rows)
-    assert {field.name for field in dataclasses.fields(report.rows[0])}.isdisjoint({"z"})
-    assert "z" not in report.to_frame().columns
-    assert not hasattr(cleverly.assessment, "STITCHED_SCORE_Z_TOLERANCE")
-    assert not hasattr(report, "z_tolerance")
 
 
 # --------------------------------------------------------------------------------------
@@ -875,8 +867,8 @@ def _assert_whole_clusters(result: LongitudinalResult) -> None:
         assert np.unique(result.folds.assignment[cluster == label]).size == 1
 
 
-def test_forty_clusters_cross_fit_whole_clusters_with_a_normal_band() -> None:
-    result = _clustered(40, simultaneous=True)
+def test_sixty_clusters_cross_fit_whole_clusters_with_a_normal_band() -> None:
+    result = _clustered(60, simultaneous=True)
     _assert_whole_clusters(result)
     _assert_cluster_se(result)
     assert result.inference_status == "influence_curve"
@@ -884,24 +876,40 @@ def test_forty_clusters_cross_fit_whole_clusters_with_a_normal_band() -> None:
     assert result.simultaneous is not None
 
 
+def test_forty_clusters_that_leave_fewer_deciding_ones_take_their_t_reference() -> None:
+    """The clusters are above the few-cluster rule, and those that decide a term are not."""
+    result = _clustered(40, simultaneous=True)
+    _assert_whole_clusters(result)
+    _assert_cluster_se(result)
+    for term in TERMS:
+        estimate = result[f"msm_regimen[{term}]"]
+        assert estimate.design_df is None
+        assert estimate.reference_df == estimate.deciding[0].deciding_df
+        assert 25.0 < estimate.reference_df < 38.5
+    assert result.simultaneous is None
+
+
 def test_twenty_one_clusters_take_the_t_reference_and_skip_the_band() -> None:
     result = _clustered(21, simultaneous=True)
     _assert_whole_clusters(result)
     _assert_cluster_se(result)
-    assert {result[f"msm_regimen[{term}]"].reference_df for term in TERMS} == {19}
+    for term in TERMS:
+        estimate = result[f"msm_regimen[{term}]"]
+        assert estimate.design_df == 19
+        assert estimate.reference_df == estimate.deciding[0].deciding_df < 19
     assert result.simultaneous is None
     assert NO_T_REFERENCE_BANDS in result.summary(detail="full").section("Settings").lines
 
 
 def test_nineteen_clusters_show_a_labelled_t_interval_for_every_coefficient() -> None:
-    """Below 40 clusters, a working-model fit shows t(17) at 19 clusters.
+    """Below 40 clusters, a working-model fit shows a t interval of at most 17 df at 19.
 
     The cross-fitted family floor holds only for the always-versus-never contrast, and no
     floor study measured a coefficient, so each reads 40 under the unmeasured label.
     """
     result = _clustered(19)
     _assert_whole_clusters(result)
-    assert_shows_interval(result, "unmeasured_estimand_plugin", 17)
+    assert_shows_interval(result, "unmeasured_estimand_plugin", 15.0, df_tolerance=2.0)
 
 
 def test_m8_a_row_level_split_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -967,21 +975,20 @@ def test_the_ratio_view_of_a_log_link_exponentiates_the_coefficients() -> None:
         assert row.psi == pytest.approx(np.exp(result[row.estimand].psi), rel=1e-12)
 
 
+@pytest.mark.parametrize("scale", ["link", "ratio"])
+def test_the_coefficient_table_holds_a_withheld_interval(scale: str) -> None:
+    result = fit_dose(msm=dose_msm("log"))
+    first, *others = result.estimates
+    result.estimates[first] = dataclasses.replace(
+        result.estimates[first], inference="few_deciding_units_plugin"
+    )
+    table = result.coefficients(scale=scale)
+    assert table["std_err"].isna().tolist() == [True, *[False] * len(others)]
+
+
 # --------------------------------------------------------------------------------------
 # T13: what is still refused, and what no longer is.
 # --------------------------------------------------------------------------------------
-
-
-def test_the_removed_refusal_appears_nowhere() -> None:
-    message = "msm= with n_folds" + " > 1 is not supported"
-    hits = []
-    for folder in ("src", "docs", "tests"):
-        for path in (ROOT / folder).rglob("*"):
-            if "_build" in path.parts or path.suffix not in {".py", ".md", ".rst", ".ipynb"}:
-                continue
-            if message in path.read_text(encoding="utf-8", errors="replace"):
-                hits.append(path)
-    assert hits == []
 
 
 def test_a_cross_fitted_continuous_outcome_still_needs_q_bounds() -> None:

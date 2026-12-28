@@ -46,7 +46,7 @@ from sklearn.linear_model import LogisticRegression
 
 from cleverly.bases import Linear, Modifiers
 from cleverly.effect_modification import EffectModification
-from cleverly.estimators._estimand_kinds import point_estimand_kind
+from cleverly.estimators._estimand_kinds import point_estimand_kind, point_model_scope
 from cleverly.interventions import (
     Incremental,
     LearnedRule,
@@ -759,6 +759,7 @@ def fit_rows(
         truth, fallbacks, treated = truths(option, spec), 0, math.nan
     rows = []
     names = list(result.estimates)
+    scope = point_model_scope(result.nuisance, result.data)
     for estimand, estimate in result.estimates.items():
         if estimand.startswith(REPORTED_ONLY):
             continue  # an optimal-rule value is reported, not gated (plan 1.3)
@@ -772,6 +773,7 @@ def fit_rows(
             data=result.data,
             regimes=getattr(result.nuisance, "regimes", None),
             names=names,
+            scope=scope,
             family=PACKAGE_FAMILIES[family_of(fit)],
         )
         read, target = on_interval_scale(estimate, truth[estimand])
@@ -1486,6 +1488,11 @@ STUDY = StudyRecord(
     property_cells={FAMILY: published_cells()},
     publication_policy="reporting",
     record_kind="moments",
+    moment_files=(
+        "property-moments.parquet",
+        "property-audit-rows.parquet",
+        "property-replacements.csv",
+    ),
 )
 
 

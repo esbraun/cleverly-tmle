@@ -53,10 +53,12 @@ import numpy as np
 
 from .._inference_status import (
     ESTIMAND_FLOOR_STATUSES,
+    FEW_DECIDING_UNITS_STATUS,
     JACKKNIFE_REFIT_STATUS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
     SPARSE_ARM_STATUS,
+    UNSEEN_HISTORY_STATUS,
     supplies_inference,
 )
 from .._refusal import Refusal, RefusalReason
@@ -86,8 +88,10 @@ __all__ = [
     "jackknife_learner",
     "jackknife_learner_refusal",
     "jackknife_summary_line",
+    "keep_withheld",
     "leave_one_cluster_out",
     "positive_mass_clusters",
+    "reads_refits",
     "refit_folds",
     "refit_withheld",
     "with_jackknife",
@@ -154,29 +158,30 @@ JACKKNIFE_FOLD_REFUSAL: Final[str] = (
 #: (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS` keys): the measured reason and the
 #: roadmap item that reopens it. ``few-cluster-floor-tmle`` compares the jackknife interval with
 #: the influence-curve interval on the same draws (X54 part (c)). For in-sample ``TMLE`` the
-#: jackknife is not non-inferior at the family's floor of 9 clusters, so the option is refused
-#: (plan rule 5). Stacked ``TMLE`` takes the option from :data:`STACKED_JACKKNIFE_CLUSTERS`
+#: jackknife is not non-inferior from the count of 5 clusters its record reads, so the option is
+#: refused (plan rule 5), although each single count from 7 passes. Stacked ``TMLE``
+#: takes the option from :data:`STACKED_JACKKNIFE_CLUSTERS`
 #: (:func:`jackknife_count_refusal`).
 JACKKNIFE_FAMILY_REFUSALS: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
     {
         "tmle_in_sample": (
             "cluster_variance='jackknife' is refused for an in-sample TMLE. The registered "
             "few-cluster-floor-tmle study finds it not non-inferior to the influence-curve "
-            "interval. At the family's floor of 9 clusters the 99% lower end of the paired "
-            "all-draw coverage difference is -0.034 to -0.039, below the declared margin of "
-            "-0.03, with the treatment mechanism estimated and declared known. At 6 clusters "
-            "of 10 rows, a leave-one-cluster-out refit withholds the interval on about one "
-            "draw in ten, and that lower end is -0.11.",
+            "interval over the counts its declared rule compares, from 5 clusters. With clusters "
+            "of 10 rows, the 99% lower end of the paired all-draw coverage difference is -0.164 to "
+            "-0.170 at 5 clusters and -0.076 to -0.078 at 6, below the declared margin of -0.03, "
+            "with the treatment mechanism declared known and estimated. There a "
+            "leave-one-cluster-out refit withholds the interval on one draw in five and one "
+            "in ten.",
             "F28",
         ),
     }
 )
 
 #: The fewest positive-mass clusters from which a stacked cross-fitted ``TMLE`` takes
-#: ``cluster_variance="jackknife"``: the first run of ``few-cluster-floor-stacked`` found the
-#: jackknife admissible from 10 clusters on every stacked configuration, its five-covariate one
-#: included (X54 part (j)), and it measures no count below. In the rerun at 0.2.12 the jackknife
-#: covers 0.939 to 0.957 there and falls short of a default interval that covers above nominal.
+#: ``cluster_variance="jackknife"``: ``few-cluster-floor-stacked`` finds the jackknife
+#: admissible from 10 clusters on every stacked configuration, its five-covariate one
+#: included (X54 part (j)), and it measures no count below.
 STACKED_JACKKNIFE_CLUSTERS: Final[int] = 10
 
 #: The refusal of a stacked ``TMLE`` jackknife below :data:`STACKED_JACKKNIFE_CLUSTERS`.
@@ -620,8 +625,8 @@ class JackknifeVariance:
         return tuple((code, recorded.get(code, "withheld its interval")) for code in sorted(failed))
 
 
-def refit_withheld(status: str) -> bool:
-    """Whether a refit's estimate under ``status`` leaves the jackknife undefined.
+def refit_withheld(estimate: Any) -> bool:
+    """Whether a refit's ``estimate`` leaves the variance over the refits undefined.
 
     A parameter status (a constant arm cell, a constant node, a failed stack) says the point
     value of the refit is not the estimator's, so the jackknife of that estimate is undefined.
@@ -632,24 +637,85 @@ def refit_withheld(status: str) -> bool:
     shown interval, or ``"sparse_arm_plugin"``, which a refit on fewer rows takes from its arm
     counts and which only labels a shown interval too.
 
+    ``"few_deciding_units_plugin"`` says that the refit's own variance cannot be read, and the
+    variance over the refits never reads it.  Such an estimate counts unless its point value is an
+    extrapolation, because it reads a direction that no informative row of the refit sets
+    (:attr:`~cleverly.inference._projection_leverage.DecidingCombination.extrapolates`), or the
+    status it had before (:attr:`~cleverly.inference.ParameterEstimate.design_status`) does not
+    count.
+
+    ``"unseen_history_plugin"`` says that the refit's interval leaves out an error of the outcome
+    model, and nothing against its point value.  Such an estimate counts when the status it had
+    before does.
+
     Parameters
     ----------
-    status : str
-        The refit estimate's inference status.
+    estimate : ParameterEstimate
+        The refit's estimate.
 
     Returns
     -------
     bool
         ``True`` for a parameter status other than ``"out_of_range_plugin"``,
         ``"few_cluster_estimand_plugin"``, ``"unmeasured_estimand_plugin"`` and
-        ``"sparse_arm_plugin"``.
+        ``"sparse_arm_plugin"``, and for a ``"few_deciding_units_plugin"`` and an
+        ``"unseen_history_plugin"`` as above.
     """
+    status, before = str(estimate.inference), str(estimate.design_status or "influence_curve")
+    if status == UNSEEN_HISTORY_STATUS:
+        status, before = before, "influence_curve"
+    if status == FEW_DECIDING_UNITS_STATUS and estimate.deciding:
+        if any(part.extrapolates for part in estimate.deciding):
+            return True
+        status = before
     return (
         status in PARAMETER_STATUSES
         and status != OUT_OF_RANGE_STATUS
         and status not in ESTIMAND_FLOOR_STATUSES
         and status != SPARSE_ARM_STATUS
     )
+
+
+def reads_refits(estimate: Any) -> bool:
+    """Whether a full-sample estimate takes a covariance over the refits.
+
+    One that supplies inference does.  So does a coefficient that too few units decide: its own
+    interval stays withheld, but a function of it can rest on many units, and its variance then
+    comes from the refits as every other of the fit does.  An estimate that the rule for unseen
+    treatment histories withholds is read by the status it had before, so its functions have a
+    variance too.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The full-sample estimate.
+    """
+    if estimate.inference == UNSEEN_HISTORY_STATUS:
+        before = estimate.design_status or "influence_curve"
+        return reads_refits(replace(estimate, inference=before, design_status=None))
+    return bool(estimate.supplies_inference) or (
+        estimate.inference == FEW_DECIDING_UNITS_STATUS
+        and bool(estimate.deciding)
+        and supplies_inference(estimate.design_status or "influence_curve")
+    )
+
+
+def keep_withheld(estimate: Any, read: Any, **record: Any) -> Any:
+    """An estimate that stays withheld, with the ``record`` of its refits.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        A coefficient that too few units decide, or an estimate whose policy uses unseen treatment
+        histories.  Its interval stays withheld.
+    read : ParameterEstimate
+        The same one at the status it had before.  A status that withholds it there is what a
+        function of the estimate takes.
+    **record : object
+        The field that holds the record of the refits.
+    """
+    status = estimate.design_status if read.supplies_inference else read.inference
+    return replace(estimate, variance=read.variance, design_status=status, **record)
 
 
 def jackknife_estimates(
@@ -677,9 +743,11 @@ def jackknife_estimates(
         The estimates. One that supplies inference and whose every refit gives a finite value
         (:func:`refit_withheld`) carries :class:`JackknifeVariance` and stores its jackknife
         variance. One whose refit failed
-        takes ``"jackknife_refit_plugin"``. One that supplies no inference is unchanged.
+        takes ``"jackknife_refit_plugin"``. A coefficient that too few units decide stays withheld
+        and carries the record, which its contrasts read (:func:`reads_refits`). Any other that
+        supplies no inference is unchanged.
     """
-    names = tuple(name for name, estimate in estimates.items() if estimate.supplies_inference)
+    names = tuple(name for name, estimate in estimates.items() if reads_refits(estimate))
     codes = np.array([code for code, _, _ in refits], dtype=np.int64)
     values = np.full((len(refits), len(names)), np.nan)
     failed: dict[str, list[int]] = {name: [] for name in names}
@@ -695,7 +763,7 @@ def jackknife_estimates(
             value = None if estimate is None else float(estimate.inference_value)
             if (
                 estimate is None
-                or refit_withheld(estimate.inference)
+                or refit_withheld(estimate)
                 or value is None
                 or not np.isfinite(value)
             ):
@@ -729,7 +797,11 @@ def jackknife_estimates(
             ),
             failed_refits=tuple(failed[name]),
         )
-        out[name] = with_jackknife(estimate, record, support_of=support_of)
+        if estimate.supplies_inference:
+            out[name] = with_jackknife(estimate, record, support_of=support_of)
+            continue
+        before = replace(estimate, inference=estimate.design_status or "influence_curve")
+        out[name] = keep_withheld(estimate, with_jackknife(before, record), jackknife=record)
     return out
 
 

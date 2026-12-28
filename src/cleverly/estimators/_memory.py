@@ -3,7 +3,9 @@
 Before any learner, the outermost :meth:`TMLE.fit <cleverly.TMLE.fit>` predicts the peak memory
 of the whole call from counts known once the folds are drawn (:class:`PointCounts`), and raises
 :class:`PointMemoryError` when the prediction exceeds ``max_memory_bytes``, or the memory
-available when that is ``None``.  The prediction is
+available when that is ``None``. Conditional contrasts use the phase comparison in
+``_projection_prediction``, including basis validation, coefficient inference and the
+band for one level at a time. For other fits the prediction is
 
     max(MARGIN * (max(nuisance, band, bootstrap, jackknife, refits) - msm) + msm,
         MARGIN * mechanism + (R - 1) msm_one)
@@ -66,9 +68,15 @@ import math
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from decimal import Context, Decimal, localcontext
+
+import numpy as np
+from numpy.typing import NDArray
 
 from ..exceptions import MethodConfigurationError, RefusalReason
+from ..inference._projection_leverage import _block_rows, _unit_blocks
+from ..inference.influence import _INFLUENCE_BLOCK
 from ..inference.multiplier import DEFAULT_N_REPLICATES, _block_size
 
 __all__ = [
@@ -82,6 +90,7 @@ __all__ = [
     "PointMemoryError",
     "PointPrediction",
     "band_bytes",
+    "coefficient_vectors",
     "fold_jobs",
     "gather_bytes",
     "held_bytes",
@@ -143,6 +152,229 @@ class PointMemoryError(MethodConfigurationError):  # numpydoc ignore=PR01
     budget: int | None = None
 
 
+def _root_storage(units: int, roots: int) -> int:
+    """Square matrices live together in a clustered correction."""
+    # spread_g and pull_g cover the block. Only one solve group enters
+    # _unit_roots, alongside the previous matrices and maps. Its ten
+    # matrices are variance, pull, cross, fitted, vectors, half, inverse,
+    # inner, inner_vectors and root. Dropped directions can additionally
+    # keep basis, out, kept, shown and two product buffers.
+    return 2 * units + (2 + 10 + 6) * roots
+
+
+def _root_matrices(cluster: NDArray[np.int64], group: NDArray[np.int64] | None, p: int) -> int:
+    """Count units in the same whole-cluster blocks as the correction."""
+    parts = cluster if group is None else cluster * (int(group.max()) + 1) + group
+    peak = 0
+    for rows, starts, units in _unit_blocks(cluster.size, parts, _block_rows(1, p, p)):
+        roots = units.size if group is None else int(np.bincount(group[rows[starts]]).max())
+        peak = max(peak, _root_storage(units.size, roots))
+    return peak
+
+
+def _resampled_rows(sizes: NDArray[np.int64], replicates: int) -> int:
+    """Allow at most one chance in a million of any sample exceeding this row count.
+
+    Each sample draws as many clusters as the data contain, with replacement.
+    Apply the Chernoff bound to one sample and sum the risks over all samples.
+    """
+    count, largest = sizes.size, int(sizes.max())
+    limit = count * largest
+    if sizes.min() == largest:
+        return limit
+
+    size, times = np.unique(sizes, return_counts=True)
+    odds = replicates * 1_000_000
+    log_odds = math.log(odds)
+    # Subtract the largest size. Every exponent lies in [-100, 0] and
+    # at least one term is 1. The omitted offset is the same at every scale.
+    offsets = size / largest - 1.0
+
+    def threshold(scale: float) -> float:
+        mean = float(times @ np.exp(scale * offsets)) / count
+        return (log_odds + count * math.log(mean)) / scale
+
+    index = min(range(61), key=lambda k: threshold(10 ** (k / 12 - 3)))
+    # Round only the winning threshold. Floats can lose whole rows when
+    # the product of the largest size and the cluster count is large.
+    with localcontext(Context(prec=50)):
+        a = Decimal(10) ** (Decimal(index) / 12 - 3) / largest
+        total = Decimal(0)
+        for rows, freq in zip(size, times, strict=True):
+            total += int(freq) * (a * int(rows)).exp()
+        bound = (Decimal(odds).ln() + count * (total / count).ln()) / a
+        return min(limit, max(int(sizes.sum()), math.ceil(bound)))
+
+
+@dataclass(frozen=True)
+class _Projection:
+    """One design per draw, shared by intermediate levels and strata.
+
+    Each stratum contributes its row and cluster counts in addition to the
+    pooled block. The two score pieces have one residual each. With no
+    leverage correction neither the row nor cluster record is allocated.
+    """
+
+    levels: int
+    arms: int
+    clusters: int
+    largest_cluster: int
+    strata: tuple[tuple[int, int], ...]
+    folds: int
+    leverage: bool
+    multiplier: str
+    root_matrices: int
+    log_ratio: bool
+    cluster_bootstrap: bool
+    smallest_cluster: int
+    resampled_rows: int
+    weighted: bool
+    components: int
+    modifier_copies: int
+    replicate_columns: int = 0
+
+    def replicate_record(self, p: int) -> int:
+        """Doubles kept by the replicate forms of one draw and level."""
+        r = self.replicate_columns
+        if not r:
+            return 0
+        groups = [self.clusters, *(g for _, g in self.strata)]
+        # The fluctuation and working model each store unit codes, maps,
+        # variance and pull. Only a marginal difference splits the first
+        # piece by stratum. Targeting folds never split a sampling unit.
+        pieces = 2 * sum(groups)
+        if self.strata and not self.log_ratio:
+            pieces += sum(groups[1:]) - self.clusters
+        # QR limits the factor width. Each form also keeps unit weights
+        # and the change, whole and unseen matrices.
+        return pieces * (1 + 3 * p * p) + sum(g * (min(g, r) + 1) + 3 * p * p for g in groups)
+
+    def replicate_workspace(self, n: int, p: int) -> int:
+        """Extra doubles while making one form or reading one coefficient."""
+        r = self.replicate_columns
+        if not r:
+            return 0
+        split = sum(g for _, g in self.strata) if not self.log_ratio else 0
+        peak = 0
+        for rows, g in ((n, self.clusters), *self.strata):
+            k = min(g, r)
+            first = split if rows == n and split else g
+            # A stratum takes a copy of its multipliers. The pooled fit
+            # reads the prepared matrix. Neither keeps a new copy.
+            subset = 0 if rows == n else rows * r
+            # The last piece's blocks survive concatenation. Its score,
+            # root, pull, design and factors survive the last row block.
+            b = min(rows, max(_block_rows(1, p, p), self.largest_cluster))
+            blocks = g * (1 + 3 * p * p) + b * (p * p + 4 * p)
+            # Gather and sum the rows, then centre and scale the means.
+            # The record already includes the final factor.
+            factor = max((rows + g) * r, 5 * g * r) - g * k
+            # Original and scaled maps overlap the final maps. Expectation
+            # also reads one block's columns, spread and projected totals.
+            maps = (first + g) * p * p
+            expected = g * k + (2 * g + 3 * k) * p * p
+            build = blocks + max(factor, maps + max(maps, expected))
+            # Degrees of freedom read one direction at a time during a fit.
+            moments = 2 * g * k + 4 * k * k
+            peak = max(peak, subset + build, moments)
+        return peak
+
+    def basis_bytes(self, n: int, p: int) -> int:
+        """Component construction or the Gram check on the stacked design."""
+        return 8 * (n * (2 * p + self.modifier_copies) + max(n * self.components, p * p))
+
+    def retained(self, n: int, p: int, *, resampled: bool = False) -> int:
+        """Bytes per level and draw, excluding the shared design."""
+        blocks = 1 + len(self.strata)
+        if not self.leverage:
+            return 8 * n * p * blocks
+        triangle = p * (p + 1) // 2
+        # Strata partition the rows, but a cluster can occur in every
+        # stratum. Its actual memberships are unknown for a bootstrap draw.
+        rows = n * (1 + bool(self.strata))
+        units = self.clusters + (
+            min(n, self.clusters * len(self.strata))
+            if resampled
+            else sum(j for _, j in self.strata)
+        )
+        # UnitVariances uses the smaller of factors and a packed triangle
+        # for rows. Its cluster record aliases the row record without clusters.
+        return 8 * (
+            blocks * (2 * n * p + p * p)
+            + rows * min(2 * p, triangle)
+            + units * triangle
+            + self.replicate_record(p)
+        )
+
+    def workspace(self, n: int, p: int, *, resampled: bool = False) -> int:
+        """Peak extra bytes while building one level, beside its retained arrays."""
+        # Numerators and the counterfactual covariate coexist during targeting.
+        # Later only the observed and counterfactual covariates remain.
+        targeting = n * p * (1 + 2 * self.arms)
+        covariates = n * p * (1 + self.arms)
+        if self.strata:
+            # stratify holds the full input, scaled and stacked bundles next
+            # to the marginal submodel. The ratio iteration also keeps the
+            # previous stack and the stratum designs (n rows in total).
+            stacked = len(self.strata) * covariates
+            targeting = covariates + 3 * stacked
+            if self.log_ratio:
+                targeting += stacked + n * p
+            covariates += stacked
+        elif self.log_ratio:
+            # The covariate depends on the coefficients. Each round builds the
+            # next submodel while the previous one is still referenced.
+            targeting += covariates
+        # The first-order output is already charged. The LU and temporary
+        # contribution, product and solve blocks are shared across columns.
+        solve = p * p + 3 * min(n, _INFLUENCE_BLOCK) * p
+        correction = 0
+        if self.leverage:
+            # Both pieces in effect_modification_coefficients have one
+            # residual and p columns. _unit_blocks never splits a cluster.
+            b = min(n, max(_block_rows(1, p, p), self.largest_cluster))
+            tile = b * (6 * p + 7 * p * p)
+            totals = (2 * self.folds + 1) * p * p
+            # free beside curve, or the contiguous output beside curve.
+            # Clustered reduction and unit roots also keep square maps.
+            # The row pull, score, root, design and factors survive into
+            # the unit solve. The larger tile is a separate phase.
+            roots = b * (p * p + 4 * p) + self.root_matrices * p * p
+            if self.replicate_columns:
+                # Replicate units always take the clustered path. The row
+                # tile holds pull, spread and the selected rows in _totals
+                # beside the previous piece's pull. Roots use unit counts.
+                tile = b * (8 * p + 4 * p * p)
+            correction = n * p + totals + max(tile, roots, self.replicate_workspace(n, p))
+        # Targeting precedes the current level's record. During the LU solve
+        # only the first-order matrix of the pooled block has been allocated.
+        level = self.retained(n, p, resampled=resampled)
+        return max(
+            8 * targeting - level,
+            8 * (covariates + solve + n * p) - level,
+            8 * (covariates + correction),
+        )
+
+    def band_workspace(self, n: int, p: int, draws: int) -> int:
+        """Bytes for one band, reused across repeats and intermediate levels."""
+        k = p * (1 + len(self.strata))
+        rows = self.clusters or n
+        stack = 8 * (n + rows) * k
+        if self.clusters and (self.weighted or self.strata):
+            stack += 8 * n * k
+        # Cluster reduction stacks a column per group beside its sums.
+        reduction = 16 * self.clusters * k
+        if self.multiplier == "normal":
+            return stack + max(reduction, 8 * (3 * k * k + 3 * draws * k + draws))
+        u = _block_size(rows, draws)
+        # uint32 words and flags for Mammen, packed then unpacked bits
+        # for Rademacher. The preceding block's two outputs survive refill.
+        fill = u * (5 * rows if self.multiplier == "mammen" else rows + (rows + 7) // 8)
+        previous = 8 * u * k if draws > u else 0
+        scratch = max(fill + 2 * previous, 24 * u * k + previous)
+        return stack + max(reduction, 8 * (u * rows + draws) + scratch, 16 * draws)
+
+
 @dataclass(frozen=True)
 class PointCounts:
     """The counts the prediction of a point-treatment fit reads.
@@ -160,6 +392,12 @@ class PointCounts:
         Predicted vectors per draw (:func:`vector_count`).
     estimates : int
         Reported estimates, every stratum's included.
+    coefficients : int
+        The coefficients of a projection or a working model, over the strata and the levels that
+        :attr:`estimates` counts, each with a corrected curve and a share of the record of the
+        rows that decide it (:func:`coefficient_vectors`); 0 without one.
+    terms : int
+        The coefficients of one such model, whose matrix a row the record holds.
     repeats : int
         Cross-fitting draws.
     held : bool
@@ -199,6 +437,8 @@ class PointCounts:
         The binned density's knot reading after its fold loop, over every row; 0 otherwise.
     kept_density : int
         One draw's fitted density kept through the later phases; 0 off the density route.
+    projection : _Projection or None
+        Resolved widths and storage of a conditional contrast.
     kept_ratio : int
         One draw's classifier ratios at every policy, kept through the later phases; 0 off
         the classifier route.
@@ -210,6 +450,8 @@ class PointCounts:
     keys: int
     estimates: int
     repeats: int = 1
+    coefficients: int = 0
+    terms: int = 0
     held: bool = False
     jobs: int = 1
     processes: bool = True
@@ -226,6 +468,7 @@ class PointCounts:
     reading: int = 0
     kept_density: int = 0
     kept_ratio: int = 0
+    projection: _Projection | None = None
 
 
 @dataclass(frozen=True)
@@ -258,6 +501,10 @@ class PointPrediction:
     factor : float
         The most the prediction can exceed the true peak by: :data:`FACTOR`, or the Riesz
         phase's where that phase sets the prediction.
+    projection : float
+        Peak during targeting and coefficient inference.
+    validation : float
+        Peak during basis evaluation and rank checking.
     riesz_sets : bool
         Whether the direct Riesz phase, with its own margin, sets the prediction.
     """
@@ -274,6 +521,8 @@ class PointPrediction:
     riesz: float = 0.0
     factor: float = FACTOR
     riesz_sets: bool = False
+    projection: float = 0.0
+    validation: float = 0.0
 
 
 def band_bytes(n: int, n_multiplier: int = DEFAULT_N_REPLICATES) -> float:
@@ -321,7 +570,9 @@ def training_rows(n: int, folds: int) -> float:
 
 
 def vector_count(counts: PointCounts) -> int:
-    """The ``n``-vectors a fit keeps: ``repeats (2 keys + 3 estimates) + VECTORS_BASE``.
+    """The ``n``-vectors a fit keeps: ``repeats (2 keys + 3 estimates + c) + VECTORS_BASE``.
+
+    ``c`` is :func:`coefficient_vectors`, 0 without a projection or a working model.
 
     A fold loop holds every fold's predictions of a key and then the key's whole vector, so a
     key counts twice; each estimate keeps its influence curve and the targeted fit's vectors
@@ -337,7 +588,39 @@ def vector_count(counts: PointCounts) -> int:
     int
         Vectors of ``n`` doubles.
     """
-    return counts.repeats * (2 * counts.keys + 3 * counts.estimates) + VECTORS_BASE
+    each = 2 * counts.keys + 3 * counts.estimates + coefficient_vectors(counts)
+    return counts.repeats * each + VECTORS_BASE
+
+
+def coefficient_vectors(counts: PointCounts) -> int:
+    """The ``n``-vectors one draw keeps for the coefficients of a projection or a working model.
+
+    A conditional contrast shares its design across levels and uses the smaller
+    of factors and packed triangles per row. Round to whole vectors here only.
+    For a working model each coefficient keeps its design column and two curves. The
+    record of the rows that decide the coefficients holds the triangle of a ``p x p`` matrix a
+    row, and a second one a cluster on a clustered fit
+    (:class:`~cleverly.inference._projection_leverage.DecidingDesign`).
+
+    Parameters
+    ----------
+    counts : PointCounts
+        The fit's counts.
+
+    Returns
+    -------
+    int
+        Vectors of ``n`` doubles, 0 without such a model.
+    """
+    if counts.projection is not None:
+        spec = counts.projection
+        return counts.terms + math.ceil(
+            spec.levels * spec.retained(counts.n, counts.terms) / (8 * counts.n)
+        )
+    if not counts.coefficients:
+        return 0
+    triangle = (counts.terms + 1) * (2 if counts.clustered else 1)
+    return counts.coefficients * 3 + math.ceil(counts.coefficients * triangle / 2)
 
 
 def fold_jobs(counts: PointCounts) -> int:
@@ -459,6 +742,86 @@ def warm_workers() -> int:
     return len(getattr(executor, "_processes", None) or {})
 
 
+def _projection_prediction(c: PointCounts, spec: _Projection) -> PointPrediction:
+    """Compare live phases of a discrete conditional contrast above prepared data."""
+    n, p = c.n, c.terms
+    design = 8 * n * p
+    level = spec.retained(n, p)
+    # The generic vectors count target stems. The coefficient storage
+    # replaces the working-model allowance rather than expanding each stem.
+    generic = 8 * n * vector_count(replace(c, projection=None, coefficients=0))
+    # median_estimates builds a distinct mean curve for each coefficient.
+    pooled = 8 * n * p * (1 + len(spec.strata)) if c.repeats > 1 else 0
+    retained = generic + c.repeats * (design + spec.levels * level) + spec.levels * pooled
+    basis = spec.basis_bytes(n, p)
+    validation = generic + (c.repeats - 1) * design + basis
+    extra = spec.workspace(n, p)
+    projection = retained + max(0, extra - pooled)
+    jobs = max(1, c.jobs)
+    k = fold_jobs(c)
+    gather = gather_bytes(c)
+    started = started_bytes(c)
+    fold = held_bytes(c) + k * gather
+    nuisance = generic + c.repeats * design + fold + shared_bytes(c)
+    if k > 1:
+        nuisance += started
+    band = retained + spec.band_workspace(n, p, c.n_multiplier) if c.band else 0
+
+    # Projection jackknife and replicate refits are refused before preflight.
+    active = min(jobs, c.bootstrap)
+    bootstrap = 0.0
+    if active:
+        m = spec.resampled_rows if spec.cluster_bootstrap else n
+        sample = replace(c, n=m)
+        worker = spec
+        if spec.clusters:
+            # Cluster draws get distinct occurrence codes. IID draws
+            # preserve source codes, so one unit can occupy 1 to m rows.
+            step = _block_rows(1, p, p)
+            smallest = spec.smallest_cluster if spec.cluster_bootstrap else 1
+            units = min(spec.clusters, max(1, step // smallest))
+            # Within a stratum a unit may have just one row. Only the
+            # difference splits pooled units into stratum parts.
+            strata = min(1, len(spec.strata)) if spec.log_ratio else len(spec.strata)
+            parts = min(step, spec.clusters * strata)
+            worker = replace(
+                spec,
+                largest_cluster=spec.largest_cluster if spec.cluster_bootstrap else m,
+                root_matrices=max(
+                    _root_storage(units, units), _root_storage(parts, min(parts, spec.clusters))
+                ),
+            )
+        worker_level = worker.retained(m, p, resampled=True)
+        worker_basis = worker.basis_bytes(m, p)
+        worker_fold = held_bytes(sample) + k * gather_bytes(sample)
+        vectors = 8 * m * (VECTORS_BASE + 2 * c.keys + 3 * (1 + len(spec.strata)))
+        # The sampled design and outcome, weights, observation flag and
+        # optional cluster and stratum codes stay live throughout the refit.
+        data = 8 * m * (c.width + 3 + int(c.clustered) + bool(spec.strata))
+        live: float = data + vectors + (c.repeats - 1) * worker_level
+        live += max(
+            worker_basis,
+            8 * m * p + max(worker_fold, worker_level + worker.workspace(m, p, resampled=True)),
+        )
+        results = 16 * c.bootstrap * p * (1 + len(spec.strata))
+        bootstrap = retained + results + active * live + (started if active > 1 else 0)
+
+    parallel = k > 1 or active > 1
+    peak = max(validation, nuisance, projection, band, bootstrap)
+    return PointPrediction(
+        counts=c,
+        nuisance=nuisance,
+        band=band,
+        bootstrap=bootstrap,
+        jackknife=0,
+        projection=projection,
+        validation=validation,
+        msm=0,
+        workers=started if parallel else 0,
+        predicted=math.ceil(MARGIN * peak),
+    )
+
+
 def predict(counts: PointCounts) -> PointPrediction:
     """The predicted peak of a point-treatment fit, with :data:`MARGIN`.
 
@@ -472,6 +835,8 @@ def predict(counts: PointCounts) -> PointPrediction:
     PointPrediction
         The prediction and its phases.
     """
+    if counts.projection is not None:
+        return _projection_prediction(counts, counts.projection)
     c = counts
     design = 8.0 * c.n * c.width
     gather = gather_bytes(c)
@@ -625,6 +990,10 @@ def _described(counts: PointCounts) -> str:
     parts.append("in sample" if counts.folds == 1 else f"{counts.folds} folds")
     if counts.repeats > 1:
         parts.append(f"{counts.repeats} repeats")
+    if counts.projection is not None:
+        parts.append(f"{counts.terms} projection terms")
+        if counts.projection.levels > 1:
+            parts.append(f"{counts.projection.levels} intermediate levels")
     if counts.held:
         parts.append("a whole missingness or intermediate design")
     if counts.mechanism:
@@ -645,6 +1014,8 @@ def _phase(prediction: PointPrediction) -> str:
     phases = {
         "the nuisance fits": prediction.nuisance,
         "the treatment mechanism's fits": prediction.mechanism,
+        "projection basis evaluation": prediction.validation,
+        "projection targeting and inference": prediction.projection,
         "the simultaneous band": prediction.band,
         "the bootstrap replicates": prediction.bootstrap,
         "the refits": prediction.jackknife,
@@ -700,13 +1071,17 @@ def refusal(prediction: PointPrediction, budget: int, *, explicit: bool) -> Poin
     """
     predicted = prediction.predicted
     source = "which max_memory_bytes sets" if explicit else "the memory available now"
+    accuracy = (
+        "The projection forecast includes workspace for a band whenever one may be built. The "
+        if prediction.counts.projection is not None
+        else f"The prediction can exceed the arrays' true peak by up to {prediction.factor:g} "
+        f"times{_riesz_floor(prediction)}{_msm_factor(prediction)}, and the "
+    )
     condition = (
         f"the point-treatment fit ({_described(prediction.counts)}) is predicted to need about "
         f"{_size(predicted)} ({predicted:,} bytes) above the prepared data at its peak"
         f"{_phase(prediction)}; the budget is {_size(budget)} ({budget:,} bytes), {source}. "
-        f"{LEARNERS}{_msm_sentence(prediction)} The prediction can exceed the arrays' true "
-        f"peak by up to {prediction.factor:g} times{_riesz_floor(prediction)}"
-        f"{_msm_factor(prediction)}, and the "
+        f"{LEARNERS}{_msm_sentence(prediction)} {accuracy}"
         "available memory is read once, before the first learner. No learner was fitted."
         f"{_program_note(prediction)}"
     )

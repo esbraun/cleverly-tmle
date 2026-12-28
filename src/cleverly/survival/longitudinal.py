@@ -43,6 +43,7 @@ from typing import Any, Final, Literal
 import numpy as np
 
 from .._cost_check import cost_checked
+from .._design_width import hazard_columns
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._survival_time import time_token as _t
 from .._typing import FloatArray, IntArray
@@ -50,6 +51,7 @@ from .._warnings import records_fit
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, MethodConfigurationError, PositivityWarning
 from ..learners._fitting import seed_unset
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
@@ -296,6 +298,12 @@ class ContinuousLongitudinalRecord:
         The grid times up to the last target time.
     dropped_visits : int
         The visits read as following a death at the same time and dropped.
+    hazard_columns : float
+        The most columns beside the treatment's that a member of the hazard library fits
+        (:func:`~cleverly._design_width.hazard_columns`), counted when the nuisances were fitted.
+        Infinite where they cannot be read.
+    censoring_columns : float
+        The same for the censoring library.
     resolution : float or None
         The grid width the data were coarsened to, ``None`` for times as recorded.
     treatment_changes : int
@@ -336,6 +344,8 @@ class ContinuousLongitudinalRecord:
     n_folds: int
     grid_size: int
     dropped_visits: int
+    hazard_columns: float
+    censoring_columns: float
     step_runs: tuple[StepRuns, ...] = field(repr=False, compare=False)
     treatment_rows: TreatmentRows | None = None
     clocks: ClockRows | None = None
@@ -851,6 +861,7 @@ class ContinuousLongitudinalTMLE:
 
     # ------------------------------------------------------------------ fit
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()
@@ -891,7 +902,8 @@ class ContinuousLongitudinalTMLE:
         time_varying : sequence of str
             The covariates measured at each visit.
         decision : str or None
-            A boolean column of the visits where the treatment may change.
+            A boolean (or 0/1) column of the visits where the treatment may change. A unit's
+            first row is always one, so its mark may be missing.
         resolution : float or None
             Coarsen the times to the grid of this width before the fit
             (:meth:`ContinuousLongitudinalData.coarsen`): the fit then targets the risk of the
@@ -1053,6 +1065,7 @@ class ContinuousLongitudinalTMLE:
 
         raise CapabilityError.from_refusal(replay_refusal("refit()"))
 
+    @fits_a_copy
     @records_fit
     @cost_checked("_planned_fits_data")
     def fit_data(self, data: ContinuousLongitudinalData) -> Any:
@@ -1562,7 +1575,10 @@ class _Fit:
         stop_c = np.where((exit_code != 0) & (exit_code != _NO_EXIT), stop - delta, stop)
         labels = np.unique(self.folds) if est.cross_fit else np.array([0])
         hazards, visits, censors, p1s = [], [], [], []
-        records: dict[str, Any] = {}
+        records: dict[str, Any] = {
+            "hazard_columns": hazard_columns(est.hazard_library, X.shape[1] - 1),
+            "censoring_columns": hazard_columns(est.censoring_library, X.shape[1] - 1),
+        }
         # The hazards of every fold are fitted first, reading the rows of the segment design in
         # place, so the design is freed before the treatment fits build theirs (X171-F8). The
         # inner labels are drawn in the same order as fold by fold.
@@ -2398,6 +2414,8 @@ class _Fit:
             n_folds=int(np.unique(self.folds).size) if est.cross_fit else 1,
             grid_size=int(self.grid.size),
             dropped_visits=int(data.dropped_visits),
+            hazard_columns=first.records["hazard_columns"],
+            censoring_columns=first.records["censoring_columns"],
             resolution=data.resolution,
             treatment_changes=int(data.treatment_changes),
             treatment_rows=self._treatment_rows(fits[max(self.caps)]),

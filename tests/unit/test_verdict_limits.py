@@ -209,7 +209,8 @@ def _changed(settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def limit_of(cell: str, fitted: tuple[Any, str]) -> FitConfiguration:
-    return replace(fit_configuration(*fitted), strength=ovb_study.CELLS[cell].strength)
+    strength = ovb_study.CELLS[cell].strength
+    return replace(fit_configuration(*fitted), strength=strength, level=0.975)
 
 
 def other_coin() -> list[Any]:
@@ -454,12 +455,18 @@ BORROWED: dict[
         ),
         target("static plans that differ at 1 of 2 decisions"),
     ),
-    # Finding 6: another density ratio method.
+    # Finding 6: another density ratio method. The columns of its classifier are not counted.
     "classifier_ratio": (
         "ovb_limit",
         "shift",
         lambda: limit_of("O5", ovb("O5", "plus1", ratio="classifier")),
-        (["density ratio method 'classifier'"], ["a classifier density ratio"]),
+        (
+            ["density ratio method 'classifier'", "squared fitted columns per row inf"],
+            [
+                "a classifier density ratio",
+                "a model whose columns for this number of rows cleverly cannot count",
+            ],
+        ),
     ),
     # Finding 7: the settings of a point fit.
     "limit_one_step": (

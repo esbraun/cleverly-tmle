@@ -106,6 +106,7 @@ from .interventions.learned import (
     natural_course_intermediate_refusal,
     refuse_learned_rule_composition,
 )
+from .learners._settled import already_settled, own_copy
 from .longitudinal import (
     IPSI,
     LTMLE,
@@ -214,7 +215,7 @@ from .targets.population_intervention import (
     NATURAL_COURSE_TARGET,
     POPULATION_INTERVENTION_TARGETS,
 )
-from .utils.frames import as_frame, is_dataframe
+from .utils.frames import as_frame, is_dataframe, numeric_column, own_frame
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .assessment import AssessmentReport
@@ -3234,16 +3235,15 @@ class LearnedRuleValue:
     split and on the fitted rules.  It is not the value of one rule fitted on all rows, and
     it is not the value of the optimal rule.  Van der Laan and Luedtke (2015), Section 7 and
     Appendix B, define it and its cross-validated TMLE.  The interval can under-cover when
-    the effect is zero or near zero for a share of units, where no limiting rule exists.
+    the effect is zero or near zero for a share of units, where no limiting rule exists, and
+    no number of the fit shows it.  So every fit reads experimental.
 
-    The fit needs cross-fitting with at least two folds.  The fold-evaluated report,
+    A cross-fitted fit needs at least two folds.  Without cross-fitting the target is the value
+    of the one rule learned on all rows.  The fold-evaluated report,
     ``CrossFitting(fold_evaluation=True)``, weights each fold by ``1/V``.  The default
     ``CrossFitting()`` gives the stacked report, which weights each fold by its share of
-    the rows (of the weight mass under weights).  The ``learned-rule-stacked`` study registers
-    the stacked report of the plug-in rule on rows, with a known weight and with clusters,
-    with ``repeats=1`` and pooled targeting.  Strata, fold targeting, a rule-learner loss,
-    repeats above 1, weights declared estimated, weights with clusters, and fewer than 40
-    clusters (the t reference) read experimental.
+    the rows (of the weight mass under weights).  "The label of a learned rule's value" in
+    ``docs/technical-reference/point-treatment-tmle.md`` gives the measured coverage.
 
     With ``intermediate=z`` on a design that declares ``PointTreatment(intermediate=...)``,
     the binary intermediate is held at ``z``: each fold learns the best treatment given
@@ -3438,11 +3438,12 @@ class LearnedRuleContrast:
     the regime.  The contrast with the natural course is exact when the outcome regression
     is consistent or the treatment mechanism is declared; with a misspecified outcome
     regression and a fitted treatment mechanism no result says its variance is
-    conservative.  The support label of each fit, in the "Learned rules" section of
-    ``docs/technical-reference/point-treatment-tmle.md``, says which compositions a study
-    measured: a fixed plan, a known random plan or the natural course beside the rule reads
-    supported on rows under the default settings, from the ``learned-rule-contrast`` and
-    ``learned-rule-contrast-comparators`` studies.
+    conservative.  The learned rule's value and the contrast read
+    experimental, for the reason :class:`LearnedRuleValue` gives.  The comparator's own value
+    reads experimental because no registered row covers a fit with a learned rule.  Request the
+    comparator in a fit of its own to read its label there.  The "Learned rules" section of
+    ``docs/technical-reference/point-treatment-tmle.md`` says which compositions a study
+    measured.
 
     Parameters
     ----------
@@ -4429,7 +4430,12 @@ def _narrow_bands(
         )
     # No study measures a band over a narrowed family, so the band is experimental whatever its
     # row licenses for the engine's own band.
-    return replace(narrowed, support=combine_support([bands.support, _NARROWED_BAND]))
+    return replace(
+        narrowed,
+        support=combine_support(
+            [bands.support, _NARROWED_BAND], interval="wald", width_kind="band"
+        ),
+    )
 
 
 #: The support of a band narrowed to the parameters an effect reports.
@@ -4483,7 +4489,12 @@ def _narrow_bootstrap_band(result: Any, retained: Mapping[str, Any]) -> Any:
         {name: estimate.plugin_std_error for name, estimate in family.items()},
         alpha=band.alpha,
     )
-    return replace(narrowed, support=combine_support([band.support, _NARROWED_BAND]))
+    return replace(
+        narrowed,
+        support=combine_support(
+            [band.support, _NARROWED_BAND], interval="wald", width_kind="bootstrap_band"
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -5846,6 +5857,18 @@ SCORE_BOOTSTRAP_REFUSAL = Refusal(
     alternative="Fit with n_bootstrap=0; the Wald intervals are reported.",
 )
 
+#: Why the assessment refuses the cluster jackknife and the replicate refit.
+SCORE_REFIT_VARIANCE_REFUSAL = Refusal(
+    RefusalReason.INFERENCE_GAP,
+    "The assessment does not refit its own fluctuation and projections with a cluster left out "
+    "or under each replicate weight column, so its intervals come from the influence curves "
+    "whatever variance the ATE fit declares.",
+    alternative=(
+        "Fit with cluster_variance='influence_curve' and replicate_variance='linearized', the "
+        "defaults."
+    ),
+)
+
 #: Why the assessment's fluctuation carries no observation weight in the covariate.
 SCORE_TARGET_WEIGHTS_REFUSAL = Refusal(
     RefusalReason.IMPLEMENTATION_GAP,
@@ -5902,6 +5925,10 @@ def _check_score_settings(estimator: Any) -> None:
     for refused, refusal in (
         (int(estimator.repeats) > 1, SCORE_REPEATS_REFUSAL),
         (int(estimator.n_bootstrap) > 0, SCORE_BOOTSTRAP_REFUSAL),
+        (
+            estimator.cluster_variance == "jackknife" or estimator.replicate_variance == "refit",
+            SCORE_REFIT_VARIANCE_REFUSAL,
+        ),
         (bool(spec.target_weights), SCORE_TARGET_WEIGHTS_REFUSAL),
         (spec.stopping != "relative", SCORE_STOPPING_REFUSAL),
         (
@@ -7125,7 +7152,8 @@ class CausalStudy:
     ----------
     data : dataframe, CausalData, or LongitudinalData
         Observed study data: a pandas (numpy- or Arrow-backed) or polars dataframe, or a
-        pyarrow Table.
+        pyarrow Table. The study copies the columns it reads, so a later edit of the frame
+        does not change it.
     design : StudyDesign
         One of PointTreatment, MediatedTreatment, LongitudinalTreatment, TimeToEvent, LongPanel
         or TrialWithExternalData: the column roles and treatment-time structure.
@@ -7172,6 +7200,8 @@ class CausalStudy:
     ) -> None:
         if protocol is not None and not isinstance(protocol, StudyProtocol):
             raise MethodConfigurationError("protocol must be a StudyProtocol or None")
+        # A repeated outcome is declared as a list, which the caller could still edit.
+        design = own_copy(design, {})
         self._design = design
         self._data = design.prepare(data)
         self._protocol = protocol
@@ -7290,6 +7320,8 @@ class CausalStudy:
                     + "."
                 ),
             )
+        # The effect keeps the estimand, and so does every result of it.
+        estimand = own_copy(estimand, {})
         effect = (provider or ExplicitAdjustmentProvider()).identify(self, estimand)
         return replace(effect, protocol=self.protocol, _study=self)
 
@@ -7509,7 +7541,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         assert isinstance(data, CausalData)
         source = None if self._study._source is None else as_frame(self._study._source)
         if source is not None and column in source.columns:
-            score = source[column].to_numpy().astype(float)
+            score = numeric_column(source, column, "score")
         else:
             score = _design_score(self._study.design, data, column)
         if score.shape[0] != data.n or not np.all(np.isfinite(score)):
@@ -7937,7 +7969,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         ``TMLEMethod()`` fits the stacked report, and
         ``TMLEMethod(cross_fitting=CrossFitting(fold_evaluation=True))`` fits the
         fold-evaluated report; ``CrossFitting(enabled=False)`` fits the value of the one rule
-        learned on every row, a different target (experimental).
+        learned on every row, a different target.
         """
         records = self._listed_methods()
         # Table output comes back in the study's backend (X147-F9).
@@ -8849,7 +8881,16 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         >>> sorted(result.estimates)
         ['ate']
         """
-        normalized = self._checked_method(method, overrides)
+        # One memo, so the result's estimator, method and effect hold the same copies, and two
+        # results of one effect share none.
+        memo: dict[int, Any] = {}
+        normalized = own_copy(self._checked_method(method, overrides), memo)
+        effect = own_copy(self, memo)
+        with already_settled(memo):
+            return effect._run_method(normalized)
+
+    def _run_method(self, normalized: EstimationMethod) -> Any:
+        """Fit by the route of the functional. Not named ``_estimate_*``, which marks a route."""
         assert self._study is not None
         if self.functional.axis == "trial":
             return self._estimate_trial(normalized)
@@ -9803,9 +9844,10 @@ def _unused_columns(data: Any, design: StudyDesign) -> Any:
     Only an external score (:meth:`IdentifiedEffect.assess_score`) reads them, and only a
     :class:`PointTreatment` study can assess one, so every other design keeps none.  The
     selection holds the unused columns alone, so a saved result does not store the used ones
-    twice: they are in the prepared data.  A pandas selection is copied, so it does not pin
-    the caller's whole block in memory; a polars or arrow column is its own buffer.  ``None``
-    when every column is used or ``data`` is already prepared.
+    twice: they are in the prepared data.  The selection is a copy
+    (:func:`~cleverly.utils.frames.own_frame`), so an edit of the caller's frame does not reach
+    a score, and it does not pin the caller's whole block in memory.  ``None`` when every
+    column is used or ``data`` is already prepared.
     """
     if not isinstance(design, PointTreatment) or not is_dataframe(data):
         return None
@@ -9816,8 +9858,7 @@ def _unused_columns(data: Any, design: StudyDesign) -> Any:
     unused = [index for index, name in enumerate(frame.columns) if name not in roles]
     if not unused:
         return None
-    native = frame[:, unused].to_native()
-    return native.copy() if nw.dependencies.is_pandas_dataframe(native) else native
+    return own_frame(frame[:, unused])
 
 
 def _design_score(design: StudyDesign, data: CausalData, column: str) -> FloatArray:

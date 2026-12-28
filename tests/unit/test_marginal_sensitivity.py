@@ -769,10 +769,10 @@ def test_a_gamma_above_the_studied_one_prints_apart_from_it(
     moved = dataclasses.replace(bounds, null=bounds.rows[-1].upper)
     assert moved.breakdown == bounds.rows[-1].gamma
     assert _marginal_item(moved, fit).detail.endswith(f"breakdown gamma {shown[-1]}")
-    for row, text in zip(bounds.rows, shown, strict=True):
+    for row in bounds.rows:
         if not row.limit_licensed:
             assert row.limit_reading is not None
-            assert f"strength {text} (above 1.5)" in row.limit_reading.sentence
+            assert "measured no gamma above 1.5" in row.limit_reading.sentence
 
 
 def test_a_fit_outside_the_study_on_another_axis_keeps_the_general_note(binary: Any) -> None:
@@ -988,11 +988,6 @@ def test_other_families_are_refused(family: str, owner: str) -> None:
 
     refusal = marginal_bound_refusal(Stub())
     assert refusal is not None and refusal.roadmap == owner
-
-
-def test_the_module_names_one_owner() -> None:
-    assert marginal_module._OWNER == "X87"
-    assert marginal_module._PART_H2 == "X82"
 
 
 def test_the_frame_follows_the_backend_of_the_fit() -> None:

@@ -1,5 +1,14 @@
 # Ordinary longitudinal MSM projection
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the working-model coefficients (X319). A paired probe of the committed draws at both versions
+(4,800 intervals) moves the median standard error of a cell by at most 2.4 percent, moves no point
+estimate and changes whether 11 intervals cover. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is, so the result stands. Some of these fits now carry the
+`sparse_arm_plugin` label. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the ordinary identity-link projection over four censored two-time-point
 treatment plans. The working model has an intercept and treatment-duration term, so four regimen
 means are reduced to two coefficients under a fixed nonuniform measure. The R comparison fits each

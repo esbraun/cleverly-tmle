@@ -434,6 +434,13 @@ class BaselineOnly(BaseEstimator):
         return np.asarray(self.fitted_.predict_proba(np.asarray(X, dtype=float)[:, :1]))
 
 
+#: The cells of an outcome design of the repeated law, by its column count.  ``W`` and ``L_t`` have
+#: three levels, ``Y_t`` and ``A_t`` two.  A static plan's design is ``[W, Y_1, L_2, ...]``, of 1, 3
+#: or 5 columns, and that of a tilted plan adds the arms, for 2, 5 or 8.  Five columns read the
+#: larger of 108 cells, which is also the count within an arm at the last visit, and 72.
+REPEATED_CELLS = {1: 3, 2: 6, 3: 18, 5: 108, 8: 864}
+
+
 class CellMeansBackoff(BaseEstimator):
     """Cell means on a seen design row, and a main-terms quasibinomial GLM on an unseen one.
 
@@ -451,10 +458,22 @@ class CellMeansBackoff(BaseEstimator):
     iterate then predicts close to 1 on such a row, which is the limit.  The fit therefore
     keeps it and drops :class:`QuasiBinomialSeparationWarning`.  A fit whose deviance does
     not settle still raises.
+
+    Parameters
+    ----------
+    cells : dict of int to int, or None
+        How many cells a design of each column count has, as :class:`CellMeans` reads it.
     """
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def __init__(self, cells: dict[int, int] | None = None) -> None:
+        self.cells = cells
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The cells of the law at that many columns, less the one the intercept holds."""
+        return CellMeans(self.cells).cleverly_design_columns(columns)
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellMeansBackoff:
         matrix = np.asarray(X, dtype=float)
@@ -554,7 +573,7 @@ def _learners(configuration: str) -> tuple[Any, Any, Any, Any]:
     elif configuration in BASELINE_Q:
         q, pseudo = CellMeansOn("baseline", CellMeans()), CellMeansOn("baseline", CellMeans())
     elif configuration in {"outcome_correct", "full_history"}:
-        q, pseudo = CellMeansBackoff(), CellMeansBackoff()
+        q, pseudo = CellMeansBackoff(REPEATED_CELLS), CellMeansBackoff(REPEATED_CELLS)
     elif configuration == "markov_history":
         q = CellMeansOn("markov", CellMeansBackoff())
         pseudo = CellMeansOn("markov", CellMeansBackoff())
@@ -650,8 +669,8 @@ def absorbing_fit(frame: pd.DataFrame, horizon: int) -> Any:
     return LTMLE(
         plans,
         reference="never",
-        outcome_learner=CellMeansBackoff(),
-        pseudo_learner=CellMeansBackoff(),
+        outcome_learner=CellMeansBackoff(REPEATED_CELLS),
+        pseudo_learner=CellMeansBackoff(REPEATED_CELLS),
         treatment_learner=g,
         censoring_learner=c,
         n_folds=1,

@@ -9,6 +9,14 @@ within 0.1% where strata divide clusters.
 The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
 identifies the recorded run.
 
+The recorded `msm_*` and `projection_*` cells also predate the
+[few-row correction](../inference.md#leverage-of-a-projection-coefficient) (X319). In a paired probe
+of 10 draws a cell, the median standard error rose by 1% to 10% at 6 clusters and by 0.5% to 1.4%
+at 39. The package now also withholds 2% to 12% of these intervals at 6 clusters. The recorded
+`package_kind` of these cells predates the
+[conditions on the model](../inference.md#few-clusters) (X339), which leave the kind empty on up to
+about 9% of draws, most at the lowest counts. No verdict reads that column.
+
 This study sets the clustered interval floor of every other estimate a point-treatment fit
 reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment mean and the
 attributable risk and fraction, working-model and projection coefficients, regime, shift, tilt
@@ -84,7 +92,8 @@ ratio) also reads 40.
 
 These are the readings of the pre-X151 record (commit `fda49c30`), which set the shipped floors.
 The X151 regeneration no longer shows this under-coverage (the in-sample ATE on `unequal_share`
-covers 0.955 to 0.968 at 6 to 8 clusters), so the shipped floors are now conservative there.
+covers 0.955 to 0.968 at 6 to 8 clusters). Its intervals are too wide, so this is no sign that the
+shipped floors are conservative.
 
 Three ATE floors and two arm-mean floors rise. The in-sample and stacked ATE floors were 6 from
 [`few-cluster-floor-tmle`](few-cluster-floor-tmle.md) and
@@ -403,8 +412,15 @@ from the committed results and checked at the precision printed.
 
 ## Limitations
 
-- **Measured magnitudes.** A regime, learned rule or shift outside the measured range, a working
-  model with more terms, a fourth arm or a policy tuned on the data reads 40 clusters.
+- **Measured magnitudes.** A regime, learned rule or shift outside the measured range, a fourth arm
+  or a policy tuned on the data reads 40 clusters.
+- **Two working models.** The study ran the working model $(1, a, W_1, a W_1)$ and the projection on
+  $(1, W_1)$, on two arms, with equal projection weights, a normal covariate drawn by row and a
+  binary outcome. A coefficient reads an entry only under the
+  [conditions on its model](../inference.md#few-clusters): the number of terms, the arms, the weights,
+  terms that vary within clusters and enough clusters behind the coefficient. Any other model of four
+  or two terms that meets them reads the entry as an extrapolation. The condition on the clusters is
+  a screen, and no study shows coverage for every law that passes it.
 - **Parametric learners.** Every nuisance is a main-terms GLM or the law's own mechanism.
 - **Binary outcomes, no weights.** The laws have binary outcomes, two size types and no sampling
   weights.

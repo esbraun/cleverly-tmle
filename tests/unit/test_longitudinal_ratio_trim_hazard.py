@@ -569,7 +569,10 @@ class TestTheNoOp:
         assert all(fit.ratio_trim is not None for fit in trimmed.fits.values())
         for trim in trimmed.repeats[0].mechanism.ratio_trims.values():
             assert trim.trimmed_share == 0.0
-        assert trimmed.inference_status == "influence_curve"
+        assert trimmed.inference_status == plain.inference_status
+        # Fewer than 40 rows decide a coefficient of the working model on this small sample.
+        expected = "sparse_arm_plugin" if engine == "msm" else "influence_curve"
+        assert trimmed.inference_status == expected
         for name, estimate in plain.estimates.items():
             assert trimmed[name].psi == estimate.psi
             assert np.array_equal(trimmed[name].influence_curve, estimate.influence_curve)
@@ -811,15 +814,6 @@ class TestTheEngines:
 # ----------------------------------------------------------------------------- refusals
 class TestTheRefusals:
     def test_a_separable_regimen_refuses_the_trim(self, frame: pd.DataFrame) -> None:
-        message = (
-            "ratio_trim= trims each regimen's per-node density ratios at a quantile of their "
-            "n x T matrix, as lmtp's .trim does. A separable regimen's weight reads two "
-            "treatment arms and multiplies them by a ratio of survival and cause-specific "
-            "hazard factors, so it has no single matrix of per-node density ratios whose "
-            "quantile would set the threshold, and no result gives the remainder of a trimmed "
-            "separable fit. Fit the separable regimen without ratio_trim= and bound the "
-            "treatment mechanism with g_bounds=, or trim a static, rule or policy regimen."
-        )
         refused = law.estimator(
             {"a0": 0, "split": Separable(arms={"one": 1, "two": 0}, first="one")},
             targeting="one_step",
@@ -839,7 +833,6 @@ class TestTheRefusals:
         }
         with pytest.raises(CapabilityError) as raised:
             refused.fit(two, **columns)
-        assert str(raised.value) == message
         assert raised.value.refusal == SEPARABLE_RATIO_TRIM_REFUSAL
         assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
         assert raised.value.refusal.roadmap is None

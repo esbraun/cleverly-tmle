@@ -45,7 +45,7 @@ POWER_CELLS = {"survival": ("D1", "D2"), "censoring": ("D3", "D4")}
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
 
 
 def _row(curve: str) -> VerdictEvidence:
@@ -126,8 +126,8 @@ def test_the_study_registers_one_row_per_curve() -> None:
 def test_each_row_names_its_size_and_power_cells(curve: str) -> None:
     row = _row(curve)
     expected = {f"{cell}/{curve}" for cell in (*SIZE_CELLS, *POWER_CELLS[curve])}
-    assert set(row.study[1:]) == expected
-    assert set(row.study[1:]) == set(_cells(curve))
+    assert set(row.cells) == expected
+    assert set(row.cells) == set(_cells(curve))
     for cell in SIZE_CELLS:
         assert study.CELLS[cell].role(curve) == study.SIZE
     for cell in POWER_CELLS[curve]:
@@ -139,7 +139,7 @@ def test_each_row_names_its_size_and_power_cells(curve: str) -> None:
 
 @pytest.mark.parametrize("curve", RUNS)
 def test_readings_oracle_and_control_cells_stay_out_of_the_rows(curve: str) -> None:
-    named = {name.split("/")[0] for name in _row(curve).study[1:]}
+    named = {name.split("/")[0] for name in _row(curve).cells}
     assert not named & {"O1", "O2", "O3", "M1", "M2", "L1", "D5", "D5c", "D6", "D7"}
 
 
@@ -317,17 +317,22 @@ def test_an_explicit_regressor_prints_no_verdict(replayed: tuple[Any, pd.Series]
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "technical-reference"
 
 
+def _flat(page: Path) -> str:
+    """The page's text on one line, so that a re-wrapped paragraph reads the same."""
+    return " ".join(page.read_text().split())
+
+
 def test_the_pages_state_the_committed_rates() -> None:
     """The method-evidence page, the grid row and the technical reference quote ``gates.csv`` and
     the records: the size, oracle, power, global-test and control rates written by hand there are
     the run's, at the digits printed, in the phrases that name them."""
-    page = (DOCS / "method-evidence" / "survival-calibration-local.md").read_text()
+    page = _flat(DOCS / "method-evidence" / "survival-calibration-local.md")
     grid = next(
         line
         for line in (DOCS / "method-evidence" / "validation-grid.md").read_text().splitlines()
         if "(survival-calibration-local.md)" in line
     )
-    reference = (DOCS / "continuous-time-survival.md").read_text()
+    reference = _flat(DOCS / "continuous-time-survival.md")
     for curve in RUNS:
         assert _span([_rate(cell, curve) for cell in SIZE_CELLS], 4) in page, curve
         assert _span([_rate(cell, curve) for cell in ("O1", "O2", "O3")], 4) in page, curve
@@ -336,22 +341,20 @@ def test_the_pages_state_the_committed_rates() -> None:
         cell: _global_rate(cell, curve) for curve, cells in POWER_CELLS.items() for cell in cells
     }
     assert (
-        f"{power['D1']:.3f} (INT55) and {power['D2']:.3f} (INT55c) of fits on the\nsurvival run"
+        f"{power['D1']:.3f} (INT55) and {power['D2']:.3f} (INT55c) of fits on the survival run"
         in page
     )
     assert f"{power['D3']:.3f} (CINT) and {power['D4']:.3f} (CINTc)" in page
     rejected = ", ".join(f"{missed[cell]:.3f}" for cell in ("D1", "D2", "D3"))
-    assert f"rejected {rejected} and {missed['D4']:.3f}" in " ".join(page.split())
-    assert f"in {_rate('M2', 'survival'):.3f} of fits against D1's {power['D1']:.3f}" in " ".join(
-        page.split()
-    )
+    assert f"rejected {rejected} and {missed['D4']:.3f}" in page
+    assert f"in {_rate('M2', 'survival'):.3f} of fits against D1's {power['D1']:.3f}" in page
     others = [
         _rate(cell, run)
         for cell in ("D1", "D2", "D3", "D4", "D5", "D5c", "D6", "D7")
         for run in RUNS
         if study.CELLS[cell].role(run) == study.READING and study.CELLS[cell].null(run)
     ]
-    assert f"reject in {_span(others, 3)} of fits" in " ".join(page.split())
+    assert f"reject in {_span(others, 3)} of fits" in page
     fitted = [_rate(cell, run) for cell in SIZE_CELLS for run in RUNS]
     oracle = [_rate(cell, run) for cell in ("O1", "O2", "O3") for run in RUNS]
     spans = (
@@ -362,10 +365,9 @@ def test_the_pages_state_the_committed_rates() -> None:
     )
     for span in spans:
         assert span in grid, span
-    flat = " ".join(reference.split())
     assert (
         f"rejection rate of {_span(fitted, 3)} in each run, and {_span(oracle, 3)} on the true"
-        in flat
+        in reference
     )
-    assert f"omits in {_span(list(power.values()), 3)} of fits" in flat
-    assert f"rejected {_span(list(missed.values()), 3)} of the same fits" in flat
+    assert f"omits in {_span(list(power.values()), 3)} of fits" in reference
+    assert f"rejected {_span(list(missed.values()), 3)} of the same fits" in reference

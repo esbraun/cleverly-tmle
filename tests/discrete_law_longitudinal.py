@@ -599,10 +599,23 @@ class CellMeans(BaseEstimator):
     holding ``P_0``'s conditionals while its estimand is at ``P_w``, so ``epsilon`` would
     not come back zero and every exactness argument in the weighted test module would
     quietly become an approximation.
+
+    Parameters
+    ----------
+    cells : dict of int to int, or None
+        How many cells a design of each column count has, where a column of the law has more than
+        two levels. It moves no fit.
     """
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def __init__(self, cells: dict[int, int] | None = None) -> None:
+        self.cells = cells
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The cells of as many binary columns or of the law, less the one the intercept holds."""
+        return (self.cells or {}).get(columns, 2**columns) - 1
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellMeans:
         matrix = np.asarray(X, dtype=float)

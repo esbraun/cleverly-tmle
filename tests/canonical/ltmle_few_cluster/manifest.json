@@ -5,8 +5,8 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly",
-      "cleverly_version": "0.2.11",
-      "cleverly_commit": "4940e26bc9fcdb626c9f03544899c95fdf31a680",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "837c744627adf2f3361137192ec8e125d960ee1b",
       "cleverly_worktree_clean": true,
       "python": "3.13.18",
       "numpy": "2.5.4",
@@ -103,7 +103,7 @@
     "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
     "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
-    "tests/studies/evidence/property_verdicts.py": "130a9bf804b15a7101fc2987ec7d9b4abf25112c8b8f6168c51e61b814855e0e",
+    "tests/studies/evidence/property_verdicts.py": "874fb9bb0df5b958868b98fa3246eabb597f17637fc064d71b924d4215749e14",
     "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
@@ -117,7 +117,7 @@
     "summary.csv": "aa73275ebc5509a5b490e6a3d7774ecb5db2755cf4945592c18708c0bf0b4bb8",
     "equivalence.csv": "e901060c68712e13c19a1c0c301d195b9c73977d056e390ef3cfa8eb46680b82",
     "performance-tests.csv": "982f3709855df071458394eee38f54798efcd789b59869da73a3afa845acc48a",
-    "property-replicates.parquet": "a3e3e6afe5871dc9c7739fd7b686fe825830e7419223d5991771aef3a1838716",
-    "properties.csv": "7b4cf64fde356ad394d24092b229749b6fd9aaf34ca532e34494c5389e02eacc"
+    "property-replicates.parquet": "bcc8b2d587f6c54fa46d6773208f6a112f7e533b6d03119494cca90c4e8596eb",
+    "properties.csv": "b63cf090088152f0f1257107430351589799696403bc94f4c83375e66c74b338"
   }
 }

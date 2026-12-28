@@ -19,14 +19,19 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 from .._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
+    CONSTANT_OUTCOME_REASON,
+    COUNTED_RULE_ROWS,
+    DECIDING_ROWS_NOTE,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     SPARSE_ARM_STATUS,
+    SPARSE_ROWS_REASON,
     is_labelled,
     status_record,
 )
 from .._support import (
     CLUSTER_POPULATION,
+    RULE_CONDITIONS,
     UNCLASSIFIED,
     UNDECLARED_BOUNDS,
     Support,
@@ -97,10 +102,16 @@ def reason_kind(reason: str) -> str:
     str
         ``"no_row"`` when no validation study covers the configuration, ``"family"`` when
         the study covers other outcome types or interval kinds, ``"target"`` when it covers
-        the configuration but did not measure this estimate, ``"condition"`` otherwise.
+        the configuration but did not measure this estimate, ``"learned_rule"`` for a fit of the
+        value of a rule it learned, ``"beside_learned_rule"`` for a fixed rule or the natural
+        course in such a fit, ``"condition"`` otherwise.
     """
     if reason.startswith("No registered study"):
         return "no_row"
+    if reason.startswith("This fit targets the value of a rule that it learned"):
+        return "learned_rule"
+    if reason.startswith("This fit also learns a treatment rule"):
+        return "beside_learned_rule"
     if " licenses the " in reason or " licenses no " in reason:
         return "family"
     if _UNMEASURED_TARGET.search(reason):
@@ -178,8 +189,12 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
 
     They are the ``plain_reason`` of the status's record, except that a ``sparse_arm_plugin``
     estimate says which case it is: its variance carries the leverage correction, it keeps a
-    jackknife or replicate-weight variance, its estimand has no derived correction, or its fit
-    has no count of the arm's rows.
+    jackknife or replicate-weight variance, few rows decide the coefficient, a
+    part of its variance comes from cells whose outcome never varies, its estimand has no derived
+    correction, or its fit has no count of the arm's rows. A contrast of a trial with external
+    data names the function its interval targets. A projection or working-model
+    coefficient below its cluster floor takes the floor's status, which outranks that one, so its
+    sentences name the few rows or the sparse arm first.
 
     Parameters
     ----------
@@ -194,15 +209,41 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     if estimate.inference == SPARSE_ARM_STATUS:
         if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
             return vocabulary.SPARSE_ARM_UNCOUNTED
+        if CONSTANT_OUTCOME_REASON in estimate.support.reason:
+            few = SPARSE_ROWS_REASON in estimate.support.reason
+            return " ".join([vocabulary.SPARSE_ROWS] * few + [vocabulary.CONSTANT_OUTCOME])
+        if estimate.deciding:
+            sparse = any(part.sparse for part in estimate.deciding)
+            return vocabulary.SPARSE_ROWS if sparse else vocabulary.SPARSE_ARM_PROJECTION
+        if SPARSE_ROWS_REASON in estimate.support.reason:
+            return vocabulary.SPARSE_ROWS
         if estimate.jackknife is not None or estimate.replicate is not None:
             return vocabulary.SPARSE_ARM_OWN_VARIANCE
         if estimate.leverage is not None:
             if estimate.leverage.scales_variance:
                 return vocabulary.SPARSE_ARM_WIDENED
             return vocabulary.SPARSE_ARM_OWN_VARIANCE
+        if COUNTED_RULE_ROWS in estimate.support.reason:
+            return vocabulary.SPARSE_RULE_UNCORRECTED
         if estimate.support != UNCLASSIFIED:
             return vocabulary.SPARSE_ARM_UNCORRECTED
-    return status_record(estimate.inference).plain_reason
+    if vocabulary.WORKING_MODEL_CONTRAST_REASON in estimate.support.reason:
+        return vocabulary.WORKING_MODEL_CONTRAST
+    plain = status_record(estimate.inference).plain_reason
+    if estimate.inference in ESTIMAND_FLOOR_STATUSES and estimate.deciding:
+        return " ".join([*_sparse_coefficient(estimate), plain])
+    return plain
+
+
+def _sparse_coefficient(estimate: ParameterEstimate) -> list[str]:
+    """What the sparse-arm label says of a coefficient whose cluster-floor status outranks it."""
+    if any(part.sparse for part in estimate.deciding):
+        return [vocabulary.SPARSE_ROWS]
+    if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
+        return [vocabulary.SPARSE_ARM_UNCOUNTED]
+    if str(status_record(SPARSE_ARM_STATUS).shown_reason) in estimate.support.reason:
+        return [vocabulary.SPARSE_ARM_PROJECTION]
+    return []
 
 
 def plain_support_reason(reason: str) -> str:
@@ -373,6 +414,7 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
         estimate.interval_scale == "skew_t"
         or estimate.curve_t_reference
         or estimate.leverage is not None
+        or estimate.deciding_df is not None
     ) and estimate.effective_df is not None:
         df = float(estimate.effective_df)
         return Cell(df, f"{df:.1f}" if df < DF_SHOWN_BELOW else f"{DF_SHOWN_BELOW:.0f}+")
@@ -427,6 +469,32 @@ def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
     return note("cluster_population", " ".join(sentences))
 
 
+def experimental_reason_lines(estimates: Mapping[str, Any]) -> list[str]:
+    """One line for each reason that estimates of a report are experimental.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The report.
+
+    Returns
+    -------
+    list of str
+        The lines. A line names its estimates unless its reason holds for all of them.
+    """
+    reasons: dict[str, list[str]] = {}
+    for name, estimate in estimates.items():
+        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
+            reasons.setdefault(estimate.support.reason, []).append(name)
+    lines = []
+    for reason, names in reasons.items():
+        subject = "the rows are"
+        if len(names) < len(estimates):
+            subject = f"{', '.join(names)} {'is' if len(names) == 1 else 'are'}"
+        lines.append(f"Why {subject} experimental: {additional_support_reason(reason)}")
+    return lines
+
+
 def _reads_clusters(estimate: ParameterEstimate) -> bool:
     """Whether the clusters, and not the rows, set the degrees of freedom of a leverage record."""
     return estimate.leverage is not None and estimate.leverage.cluster_df is not None
@@ -464,7 +532,7 @@ def estimates_table(
     items = list(estimates.items())
     inferential = {name: bool(estimate.supplies_inference) for name, estimate in items}
     whole_diagnostic = not any(inferential.values())
-    t_reference = any(estimate.reference_df is not None for _, estimate in items)
+    t_reference = any(estimate.stamped_df is not None for _, estimate in items)
     skewed = [
         name
         for name, estimate in items
@@ -663,6 +731,14 @@ def estimates_table(
     population = cluster_population_note(dict(items))
     if population is not None:
         notes.append(population)
+    for text, code in RULE_CONDITIONS.items():
+        ruled = [
+            name
+            for name, estimate in items
+            if inferential[name] and text in estimate.support.reason
+        ]
+        if ruled:
+            notes.append(note(code, f"{_names(ruled)}: {text}"))
     ratio = [
         name for name, estimate in items if estimate.scale == "ratio" and estimate.transform is None
     ]
@@ -718,9 +794,11 @@ def estimates_table(
         notes.append(
             note(
                 "t_reference",
-                vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
-                if replicate is None
-                else replicate,
+                replicate
+                if replicate is not None
+                else vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
+                if any(e.n_clusters < e.n or e.reference_df is not None for _, e in items)
+                else DECIDING_ROWS_NOTE,
             )
         )
     return table, notes

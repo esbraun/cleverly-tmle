@@ -1,0 +1,121 @@
+cell,role,flag,N,D,gained,lost,gate,inside,old,change,new,lo,hi
+O1_ey1_lower__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.9494,0.0,0.9494,0.94283,0.95607
+O1_ey1_lower__default,positive,covered_975,20000,1000,0,0,lower end >= .955,True,0.9742,0.0,0.9742,0.96813,0.98017
+O1_ey1_lower__measured,positive,covered,20000,1000,8,0,"[.92,.98]",True,0.9454,0.008,0.9534,0.94477,0.96467
+O1_ey1_lower__measured,positive,covered_975,20000,1000,7,0,lower end >= .955,True,0.9722,0.007,0.9792,0.97136,0.98968
+O1_ey1_lower__measured,positive,covered_850,20000,1000,4,0,upper end < .92,True,0.8488,0.004,0.8528,0.84377,0.86355
+O1_ey1_lower__measured,positive,covered_995,20000,1000,3,0,lower end > .98,True,0.9932,0.003,0.9962,0.9901,1.00427
+O1_ey1_upper__default,positive,covered,20000,1000,1,0,"[.92,.98]",True,0.9488,0.001,0.9498,0.94309,0.95736
+O1_ey1_upper__default,positive,covered_975,20000,1000,0,0,lower end >= .955,True,0.9744,0.0,0.9744,0.96833,0.98037
+O1_ey1_upper__measured,positive,covered,20000,1000,7,0,"[.92,.98]",True,0.9417,0.007,0.9487,0.94029,0.95962
+O1_ey1_upper__measured,positive,covered_975,20000,1000,8,0,lower end >= .955,True,0.9694,0.008,0.9774,0.96925,0.98839
+O1_ey1_upper__measured,positive,covered_850,20000,1000,8,0,upper end < .92,True,0.8428,0.008,0.8508,0.84069,0.86315
+O1_ey1_upper__measured,positive,covered_995,20000,1000,3,0,lower end > .98,True,0.9923,0.003,0.9953,0.98917,1.00339
+O3_coin_lower__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.9506,0.0,0.9506,0.94395,0.95715
+O3_coin_lower__default,positive,covered_975,20000,1000,0,0,lower end >= .955,True,0.9734,0.0,0.9734,0.96741,0.97949
+O3_coin_lower__measured,positive,covered,20000,1000,1,0,"[.92,.98]",True,0.949,0.001,0.95,0.94329,0.95756
+O3_coin_lower__measured,positive,covered_975,20000,1000,2,0,lower end >= .955,True,0.9734,0.002,0.9754,0.96902,0.98316
+O3_coin_lower__measured,positive,covered_850,20000,1000,1,0,upper end < .92,True,0.8482,0.001,0.8492,0.84069,0.8583
+O3_coin_lower__measured,positive,covered_995,20000,1000,1,0,lower end > .98,True,0.9935,0.001,0.9945,0.98893,1.00107
+O3_coin_upper__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.9509,0.0,0.9509,0.94431,0.95749
+O3_coin_upper__default,positive,covered_975,20000,1000,1,0,lower end >= .955,True,0.9752,0.001,0.9762,0.97017,0.98325
+O3_coin_upper__measured,positive,covered,20000,1000,4,0,"[.92,.98]",True,0.9492,0.004,0.9532,0.94578,0.96263
+O3_coin_upper__measured,positive,covered_975,20000,1000,2,0,lower end >= .955,True,0.9741,0.002,0.9761,0.96978,0.9839
+O3_coin_upper__measured,positive,covered_850,20000,1000,4,0,upper end < .92,True,0.852,0.004,0.856,0.84696,0.86666
+O3_coin_upper__measured,positive,covered_995,20000,1000,0,0,lower end > .98,True,0.9942,0.0,0.9942,0.98879,0.99971
+O5_plus1_lower__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.9484,0.0,0.9484,0.94181,0.95509
+O5_plus1_lower__default,positive,covered_975,20000,1000,0,0,lower end >= .955,True,0.9733,0.0,0.9733,0.96725,0.97935
+O5_plus1_lower__measured,positive,covered,20000,1000,3,0,"[.92,.98]",True,0.9466,0.003,0.9496,0.9424,0.95853
+O5_plus1_lower__measured,positive,covered_975,20000,1000,3,0,lower end >= .955,True,0.971,0.003,0.974,0.96729,0.98245
+O5_plus1_lower__measured,positive,covered_850,20000,1000,1,0,upper end < .92,True,0.8465,0.001,0.8475,0.83901,0.85667
+O5_plus1_lower__measured,positive,covered_995,20000,1000,0,0,lower end > .98,True,0.9943,0.0,0.9943,0.98884,0.99976
+O5_plus1_upper__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.951,0.0,0.951,0.94436,0.95754
+O5_plus1_upper__default,positive,covered_975,20000,1000,0,0,lower end >= .955,True,0.9772,0.0,0.9772,0.97131,0.98319
+O5_plus1_upper__measured,positive,covered,20000,1000,4,0,"[.92,.98]",True,0.9486,0.004,0.9526,0.94517,0.96204
+O5_plus1_upper__measured,positive,covered_975,20000,1000,2,0,lower end >= .955,True,0.9748,0.002,0.9768,0.97045,0.98453
+O5_plus1_upper__measured,positive,covered_850,20000,1000,5,0,upper end < .92,True,0.8478,0.005,0.8528,0.84347,0.86395
+O5_plus1_upper__measured,positive,covered_995,20000,1000,0,0,lower end > .98,True,0.9944,0.0,0.9944,0.98889,0.99981
+S1_value_lower__default,positive,covered,20000,1000,1,0,"[.92,.98]",True,0.9493,0.001,0.9503,0.9436,0.95785
+S1_value_lower__default,positive,covered_975,20000,1000,1,0,lower end >= .955,True,0.9758,0.001,0.9768,0.97069,0.98374
+S1_value_lower__measured,positive,covered,20000,1000,4,0,"[.92,.98]",True,0.9498,0.004,0.9538,0.9464,0.96322
+S1_value_lower__measured,positive,covered_975,20000,1000,1,0,lower end >= .955,True,0.9745,0.001,0.9755,0.9694,0.98252
+S1_value_lower__measured,positive,covered_850,20000,1000,7,0,upper end < .92,True,0.848,0.007,0.855,0.84524,0.86699
+S1_value_lower__measured,positive,covered_995,20000,1000,2,0,lower end > .98,True,0.9948,0.002,0.9968,0.99109,1.00421
+S1_value_upper__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.9502,0.0,0.9502,0.9436,0.9568
+S1_value_upper__default,positive,covered_975,20000,1000,1,0,lower end >= .955,True,0.9754,0.001,0.9764,0.97033,0.9834
+S1_value_upper__measured,positive,covered,20000,1000,4,0,"[.92,.98]",True,0.9477,0.004,0.9517,0.94425,0.96115
+S1_value_upper__measured,positive,covered_975,20000,1000,2,0,lower end >= .955,True,0.9736,0.002,0.9756,0.96922,0.98336
+S1_value_upper__measured,positive,covered_850,20000,1000,4,0,upper end < .92,True,0.8474,0.004,0.8514,0.8423,0.86211
+S1_value_upper__measured,positive,covered_995,20000,1000,0,0,lower end > .98,True,0.9938,0.0,0.9938,0.98838,0.99932
+S2_value_lower__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.9512,0.0,0.9512,0.94457,0.95773
+S2_value_lower__default,positive,covered_975,20000,1000,0,0,lower end >= .955,True,0.9762,0.0,0.9762,0.97018,0.98212
+S2_value_lower__measured,positive,covered,20000,1000,3,0,"[.92,.98]",True,0.951,0.003,0.954,0.94695,0.9629
+S2_value_lower__measured,positive,covered_975,20000,1000,4,0,lower end >= .955,True,0.9758,0.004,0.9798,0.97291,0.98874
+S2_value_lower__measured,positive,covered_850,20000,1000,3,0,upper end < .92,True,0.8496,0.003,0.8526,0.84385,0.86291
+S2_value_lower__measured,positive,covered_995,20000,1000,1,0,lower end > .98,True,0.9941,0.001,0.9951,0.98954,1.00166
+S2_value_upper__default,positive,covered,20000,1000,1,0,"[.92,.98]",True,0.9484,0.001,0.9494,0.94268,0.95697
+S2_value_upper__default,positive,covered_975,20000,1000,0,0,lower end >= .955,True,0.9733,0.0,0.9733,0.96725,0.97935
+S2_value_upper__measured,positive,covered,20000,1000,7,0,"[.92,.98]",True,0.9454,0.007,0.9524,0.94406,0.96327
+S2_value_upper__measured,positive,covered_975,20000,1000,3,0,lower end >= .955,True,0.9714,0.003,0.9744,0.9678,0.98294
+S2_value_upper__measured,positive,covered_850,20000,1000,3,0,upper end < .92,True,0.8455,0.003,0.8485,0.83965,0.85881
+S2_value_upper__measured,positive,covered_995,20000,1000,1,0,lower end > .98,True,0.9934,0.001,0.9944,0.98888,1.00102
+S3_value_lower__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.9491,0.0,0.9491,0.94247,0.95573
+S3_value_lower__default,positive,covered_975,20000,1000,2,0,lower end >= .955,True,0.9744,0.002,0.9764,0.97014,0.98424
+S3_value_lower__measured,positive,covered,20000,1000,2,0,"[.92,.98]",True,0.9485,0.002,0.9505,0.94359,0.95878
+S3_value_lower__measured,positive,covered_975,20000,1000,3,0,lower end >= .955,True,0.9725,0.003,0.9755,0.96888,0.98397
+S3_value_lower__measured,positive,covered_850,20000,1000,2,0,upper end < .92,True,0.8501,0.002,0.8521,0.84351,0.86183
+S3_value_lower__measured,positive,covered_995,20000,1000,2,0,lower end > .98,True,0.9955,0.002,0.9975,0.99175,1.00484
+S3_value_upper__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.9481,0.0,0.9481,0.94145,0.95475
+S3_value_upper__default,positive,covered_975,20000,1000,0,0,lower end >= .955,True,0.9732,0.0,0.9732,0.9672,0.9793
+S3_value_upper__measured,positive,covered,20000,1000,4,0,"[.92,.98]",True,0.9452,0.004,0.9492,0.94165,0.95864
+S3_value_upper__measured,positive,covered_975,20000,1000,2,0,lower end >= .955,True,0.9712,0.002,0.9732,0.96681,0.98105
+S3_value_upper__measured,positive,covered_850,20000,1000,2,0,upper end < .92,True,0.8463,0.002,0.8483,0.83966,0.85808
+S3_value_upper__measured,positive,covered_995,20000,1000,0,0,lower end > .98,True,0.9934,0.0,0.9934,0.98786,0.99884
+S5_z0_lower__default,positive,covered,18897,957,1,0,"[.92,.98]",True,0.9504,0.001,0.9515,0.94452,0.95929
+S5_z0_lower__default,positive,covered_975,18897,957,0,0,lower end >= .955,True,0.9763,0.0,0.9763,0.97013,0.98256
+S5_z0_lower__measured,positive,covered,18897,957,5,0,"[.92,.98]",True,0.9464,0.0052,0.9516,0.94355,0.962
+S5_z0_lower__measured,positive,covered_975,18897,957,4,0,lower end >= .955,True,0.9731,0.0042,0.9773,0.9701,0.98672
+S5_z0_lower__measured,positive,covered_850,18897,957,5,0,upper end < .92,True,0.8451,0.0052,0.8503,0.84062,0.86194
+S5_z0_lower__measured,positive,covered_995,18897,957,2,0,lower end > .98,True,0.9938,0.0021,0.9958,0.9898,1.00355
+S5_z0_upper__default,positive,covered,18897,957,1,0,"[.92,.98]",True,0.9465,0.001,0.9475,0.94052,0.95545
+S5_z0_upper__default,positive,covered_975,18897,957,1,0,lower end >= .955,True,0.9734,0.001,0.9745,0.9681,0.98182
+S5_z0_upper__measured,positive,covered,18897,957,8,0,"[.92,.98]",True,0.9378,0.0084,0.9461,0.93701,0.95797
+S5_z0_upper__measured,positive,covered_975,18897,957,7,0,lower end >= .955,True,0.9679,0.0073,0.9752,0.96699,0.98625
+S5_z0_upper__measured,positive,covered_850,18897,957,9,0,upper end < .92,True,0.8354,0.0094,0.8448,0.83399,0.8581
+S5_z0_upper__measured,positive,covered_995,18897,957,0,0,lower end > .98,True,0.9929,0.0,0.9929,0.98717,0.99865
+S5_z1_lower__default,positive,covered,19943,997,2,0,"[.92,.98]",True,0.9515,0.002,0.9535,0.94661,0.96172
+S5_z1_lower__default,positive,covered_975,19943,997,0,0,lower end >= .955,True,0.9744,0.0,0.9744,0.96834,0.98041
+S5_z1_lower__measured,positive,covered,19943,997,1,0,"[.92,.98]",True,0.9484,0.001,0.9494,0.94267,0.95699
+S5_z1_lower__measured,positive,covered_975,19943,997,6,0,lower end >= .955,True,0.9718,0.006,0.9778,0.97027,0.98791
+S5_z1_lower__measured,positive,covered_850,19943,997,4,0,upper end < .92,True,0.8479,0.004,0.8519,0.84287,0.86271
+S5_z1_lower__measured,positive,covered_995,19943,997,2,0,lower end > .98,True,0.9935,0.002,0.9955,0.98967,1.0029
+S5_z1_upper__default,positive,covered,19943,997,1,0,"[.92,.98]",True,0.9483,0.001,0.9493,0.94257,0.95689
+S5_z1_upper__default,positive,covered_975,19943,997,0,0,lower end >= .955,True,0.9734,0.0,0.9734,0.96731,0.97943
+S5_z1_upper__measured,positive,covered,19943,997,5,0,"[.92,.98]",True,0.9425,0.005,0.9475,0.93965,0.95755
+S5_z1_upper__measured,positive,covered_975,19943,997,4,0,lower end >= .955,True,0.9692,0.004,0.9732,0.96616,0.9823
+S5_z1_upper__measured,positive,covered_850,19943,997,5,0,upper end < .92,True,0.8409,0.005,0.846,0.83658,0.85725
+S5_z1_upper__measured,positive,covered_995,19943,997,1,0,lower end > .98,True,0.9925,0.001,0.9935,0.98791,1.00015
+S6_value_lower__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.948,0.0,0.948,0.94135,0.95465
+S6_value_lower__default,positive,covered_975,20000,1000,0,0,lower end >= .955,True,0.9736,0.0,0.9736,0.96761,0.97969
+S6_value_lower__measured,positive,covered,20000,1000,1,0,"[.92,.98]",True,0.9463,0.001,0.9473,0.94053,0.95491
+S6_value_lower__measured,positive,covered_975,20000,1000,1,0,lower end >= .955,True,0.972,0.001,0.973,0.96689,0.98012
+S6_value_lower__measured,positive,covered_850,20000,1000,4,0,upper end < .92,True,0.8466,0.004,0.8506,0.84159,0.86142
+S6_value_lower__measured,positive,covered_995,20000,1000,4,0,lower end > .98,True,0.995,0.004,0.999,0.99257,1.00759
+S6_value_upper__default,positive,covered,20000,1000,0,0,"[.92,.98]",True,0.9495,0.0,0.9495,0.94288,0.95612
+S6_value_upper__default,positive,covered_975,20000,1000,0,0,lower end >= .955,True,0.9741,0.0,0.9741,0.96808,0.98012
+S6_value_upper__measured,positive,covered,20000,1000,3,0,"[.92,.98]",True,0.9482,0.003,0.9512,0.94404,0.9601
+S6_value_upper__measured,positive,covered_975,20000,1000,2,0,lower end >= .955,True,0.9727,0.002,0.9747,0.96835,0.98252
+S6_value_upper__measured,positive,covered_850,20000,1000,5,0,upper end < .92,True,0.848,0.005,0.853,0.84377,0.86424
+S6_value_upper__measured,positive,covered_995,20000,1000,0,0,lower end > .98,True,0.994,0.0,0.994,0.98853,0.99947
+S7_optimal_lower__default,positive,covered,20000,4000,3,0,"[.92,.98]",True,0.9509,0.0008,0.9516,0.94744,0.95606
+S7_optimal_lower__default,positive,covered_975,20000,4000,1,0,lower end >= .955,True,0.9773,0.0002,0.9776,0.97452,0.9807
+S7_optimal_lower__measured,positive,covered,20000,4000,13,0,"[.92,.98]",True,0.9509,0.0032,0.9542,0.9496,0.95917
+S7_optimal_lower__measured,positive,covered_975,20000,4000,13,0,lower end >= .955,True,0.9768,0.0032,0.9801,0.97654,0.98425
+S7_optimal_lower__measured,positive,covered_850,20000,4000,8,0,upper end < .92,True,0.8534,0.002,0.8554,0.84874,0.86241
+S7_optimal_lower__measured,positive,covered_995,20000,4000,3,0,lower end > .98,True,0.9949,0.0008,0.9956,0.99368,0.99803
+S7_optimal_upper__default,positive,covered,20000,4000,1,0,"[.92,.98]",True,0.9368,0.0002,0.937,0.93237,0.94172
+S7_optimal_upper__default,positive,covered_975,20000,4000,0,0,lower end >= .955,True,0.9651,0.0,0.9651,0.9615,0.9687
+S7_optimal_upper__measured,positive,covered,20000,4000,21,0,"[.92,.98]",True,0.9344,0.0052,0.9396,0.93434,0.9455
+S7_optimal_upper__measured,positive,covered_975,20000,4000,11,0,lower end >= .955,True,0.9636,0.0028,0.9664,0.96238,0.9709
+S7_optimal_upper__measured,positive,covered_850,20000,4000,28,0,upper end < .92,True,0.8276,0.007,0.8346,0.827,0.84264
+S7_optimal_upper__measured,positive,covered_995,20000,4000,8,0,lower end > .98,True,0.9914,0.002,0.9934,0.99087,0.99653

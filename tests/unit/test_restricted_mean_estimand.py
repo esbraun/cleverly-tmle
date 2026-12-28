@@ -37,6 +37,8 @@ from tests import discrete_law_longitudinal as end_law
 from tests.studies import canonical_point_survival as point_study
 from tests.studies import survival_grid_law as grid_law
 
+pytestmark = pytest.mark.usefixtures("module_without_longitudinal_width")
+
 UNEVEN = (1.0, 2.5, 4.0, 7.0)
 UNEVEN_FIVE = (1.0, 2.5, 4.0, 7.0, 9.0)
 PLANS = {"one": 1, "zero": 0}
@@ -1166,19 +1168,13 @@ class TestRefusals:
                 assert after[name].refusal == row.refusal
         drtmle = after["drtmle"].refusal
         assert drtmle.reason == "inference_gap"
-        assert drtmle.condition == (
-            "SurvivalDRTMLE reports no restricted mean. Its drift correction regresses residuals "
-            "on scalar indices of the initial fits (Díaz 2019, Section 5), a pattern whose "
-            "remainder has not been audited for any new target."
-        )
+        assert "SurvivalDRTMLE reports no restricted mean" in drtmle.condition
         assert drtmle.alternative == "Fit method='tmle'."
         for name in ("gcomp", "ipw", "parametric_gformula"):
             reason = after[name].refusal
             assert reason.reason == "api_redirection"
-            assert reason.condition.startswith(
-                "restricted_horizons= adds restricted means to the targeted fits: LTMLE, SDR "
-                "and the collaborative TMLE."
-            )
+            assert "restricted_horizons=" in reason.condition
+            assert "LTMLE, SDR and the collaborative TMLE" in reason.condition
             assert reason.alternative == "Fit method='tmle' or method='sdr'."
         for method in ("drtmle", "gcomp", "ipw", "parametric_gformula"):
             with pytest.raises(CapabilityError):

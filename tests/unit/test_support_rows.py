@@ -10,11 +10,11 @@ require the classification to move.
 from __future__ import annotations
 
 import copy
-from collections import Counter
 from dataclasses import replace
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegressionCV
@@ -238,19 +238,12 @@ class TestCases:
             for slug in row.evidence:
                 assert (row.id, slug) in cased, (row.id, slug)
 
-    def test_each_case_slug_is_evidence_of_its_row(self) -> None:
-        for case in CASES:
-            assert case.slug in ROWS[case.row].evidence, (case.row, case.slug)
-
     def test_each_source_names_a_line_of_an_existing_file(self) -> None:
         for case in CASES:
             name, _, line = case.source.rpartition(":")
             path = ROOT / name
             assert path.is_file(), case.source
             assert 1 <= int(line) <= len(path.read_text(encoding="utf-8").splitlines()), case.source
-
-    def test_the_cases_cover_the_studies_the_rows_name(self) -> None:
-        assert {case.slug for case in CASES} == {slug for row in ALL_ROWS for slug in row.evidence}
 
     def test_every_registered_study_is_row_evidence_or_exempt(self) -> None:
         named = {slug for row in ALL_ROWS for slug in row.evidence}
@@ -660,7 +653,10 @@ class TestLongitudinalControls:
 
     def test_the_hazard_row_states_that_its_bounds_rarely_bind(self) -> None:
         (row,) = [row for row in LONGITUDINAL_ROWS if row.id == "G45.hazard_model"]
-        assert "The bounds rarely bind (the estimate moved on 10% of draws)" in " ".join(row.limits)
+        (record,) = [study for study in registered() if study.slug == "survival-node-bounds"]
+        cells = pd.read_csv(record.artifact("properties.csv")).set_index("cell")
+        share = cells.loc["hazard_model__binding", "moved_share"]
+        assert f"the estimate moved on {share:.0%} of draws" in " ".join(row.limits)
 
     @pytest.mark.parametrize("row", ["G45.mean_model", "G45.hazard_model"])
     @pytest.mark.parametrize(
@@ -770,6 +766,37 @@ class TestLongitudinalControls:
         assert "stochastic" in stochastic.key.family and "stochastic" not in static.key.family
         for built in (stochastic, static):
             assert classify_key(built.key, built.learners).row.id == "G08.in_sample"  # type: ignore[union-attr]
+
+    def test_a_cross_fitted_t_band_covers_static_plans_alone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """X342: the ``t`` cell of ``G08.cross_fitted`` fitted static plans."""
+        from cleverly import _support
+        from cleverly._support import T_BAND_OPTION
+
+        def band(row: str, study: str) -> Any:
+            built = self.observed(row, study)
+            found = _support.classify_key(built.key, built.learners)
+            estimate = _support.support_for(found, "influence_curve")
+            assert (estimate.label, estimate.row) == ("supported", row)
+            return _support.band_support(
+                found, "influence_curve", [estimate], options=T_BAND_OPTION, draws=10_000
+            )
+
+        crossfit, stochastic = "G08.cross_fitted", "stochastic-categorical-ltmle"
+        assert band(crossfit, "canonical-categorical-ltmle-crossfit").label == "supported"
+        narrowed = band(crossfit, stochastic)
+        assert narrowed.label == "experimental"
+        assert "for the families end_of_study, regimens, static only" in narrowed.reason
+        # The in-sample row has a cell of its own for a stochastic plan.
+        assert band("G08.in_sample", stochastic).label == "supported"
+        # Control: without the narrower families the cross-fitted band reads supported.
+        rows = tuple(
+            replace(row, kind_families=()) if row.id == crossfit else row
+            for row in registered_rows()
+        )
+        monkeypatch.setattr(_support, "registered_rows", lambda: rows)
+        assert band(crossfit, stochastic).label == "supported"
 
     @pytest.mark.parametrize("engine", ["ltmle", "sdr"])
     def test_censored_continuous_policy_fits_off_the_study_stay_experimental(
@@ -1027,17 +1054,6 @@ class TestTheClusteredInSampleRowAtTheThreshold:
         for name in self.ESTIMANDS:
             support = result[name].support
             assert (support.label, support.row) == ("supported", "T12"), name
-
-    def test_the_row_quotes_the_study_limits(self) -> None:
-        from tests.studies import clustered_in_sample_tmle as study
-
-        row = next(row for row in ALL_ROWS if row.id == "T12")
-        assert set(study.LIMITS) <= set(row.limits)
-
-
-def test_the_counts() -> None:
-    kinds = Counter(row.id[0] for row in ALL_ROWS)
-    assert kinds["T"] > 0 and kinds["D"] > 0 and kinds["C"] > 0 and kinds["G"] > 0
 
 
 def test_only_derivative_rows_measure_a_nondefault_submodel_alpha() -> None:

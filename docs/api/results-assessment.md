@@ -92,7 +92,17 @@ validation fold.
 `CandidateReports`, which maps each candidate to its own report.
 
 `TMLEResult.effect_curve()` returns an `EffectCurveResult` for a fit of a `ConditionalContrast`,
-and `TMLEResult.heterogeneity_test()` returns a `HeterogeneityTest`.
+and `TMLEResult.heterogeneity_test()` returns a `HeterogeneityTest`. Its `reference` names the law
+the p-value reads, `deciding_units` the smallest number of rows or clusters that decide a tested
+coefficient, and `p_value_is_bound` whether the p-value is an upper bound
+([joint test](../technical-reference/inference.md#joint-test-of-projection-coefficients)). An effect
+curve without a band gives the reason in `band_reason`, and `result.effect_curve().model.point_supports(rows)`
+gives the support of each point.
+
+`ParameterEstimate.stamped_df` holds the degrees of freedom that an estimate's interval reads
+because few clusters, or few deciding rows, stand behind it, and `None` otherwise
+([the counts](../technical-reference/inference.md#leverage-of-a-projection-coefficient)).
+
 `IdentifiedEffect.assess_score()` returns a `ScoreAssessment` for a score fitted on other data:
 its risk difference against the best constant and its calibration intercept and slope. With
 `compare=` it also holds the second score's three parameters in `compared` and the paired risk

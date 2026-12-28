@@ -695,7 +695,9 @@ class CrossFitting:
         unused declaration. No shipped result covers a partition read off the data the
         fit then conditions on.
     targeting_scheme : {"pooled", "fold"}, default="pooled"
-        Pooled or fold-specific targeting scheme.
+        Pooled or fold-specific targeting scheme. Under ``"fold"`` a working model's rows
+        must identify the update in every validation fold. A fold without its own
+        coefficients leaves the estimate and drops them from the fold-evaluated report.
     fold_evaluation : bool, default=False
         Whether to retain fold-evaluated CV-TMLE estimates.
     split_plan : SplitPlan, optional
@@ -847,7 +849,10 @@ class Targeting:
     target_weights : bool, default=False
         Whether probability weights enter the targeting score.
     step_size : float, default=1e-3
-        Step size for compatible targeting.
+        Step size for compatible targeting. For the working model or the conditional
+        contrast of a point treatment it is the root mean square change of the logit, with
+        each row weighted by its weight times ``q (1 - q)`` at the initial fit, so it does not
+        depend on how the basis is coded.
     max_iter : int, default=20
         Maximum targeting iterations.
     tol : float, default=1e-10
@@ -860,13 +865,17 @@ class Targeting:
         ``convergence_type`` rules. Each compares the score, in the outcome's units, with
         ``sd / (sqrt(n_u) * min(log(n_u), 10))`` or ``1 / n_u``, where ``n_u`` counts the
         distinct units among the rows the solver receives and ``sd`` is the sample SD of
-        the column's per-unit influence curve. A declared rule is refused beside
-        ``fluctuation="linear"``, which has no iteration to stop.
+        the column's per-unit influence curve. For a working model or a conditional
+        contrast the rule is asked of every combination of the columns at once, and
+        ``Fluctuation.rule_ratio`` holds the ratio that decides it. A declared rule is
+        refused beside ``fluctuation="linear"``, which has no iteration to stop.
     step_bound : float or None, default=None
         The longest step of one targeting iteration, in the units of the fluctuation
         coefficient. ``None`` takes the full Newton step. A positive number replaces the
         Newton step by the ``tmle3`` constrained step: the iteration moves along the
         normalised score vector ``s / ||s||`` and goes no further than ``step_bound``.
+        For a working model or a conditional contrast, also at the nodes of ``LTMLE``, the
+        direction and the length are measured in the design's own scale.
         It needs ``algorithm="iterative"`` and ``fluctuation="logistic"``. A bounded walk
         can stop short of ``tol``. Then the fit warns, reports ``converged=False`` and
         ``failure="max_iter_reached"``, and ``score_check`` fails it. The ``tmle3`` pairing
@@ -885,9 +894,11 @@ class Targeting:
         Which iterate of the targeting walk the fit reports. ``"last"`` reports the iterate
         at which the walk stopped. ``"best"`` is ``use_best`` of ``tmle3``: it reports the
         iterate ``k >= 1`` whose raw score vector has the smallest 2-norm, the first of any
-        tie. The initial fit is never reported while a step exists. The walk still stops by
-        the rule, ``n_iter`` and ``trace`` describe the whole walk, and ``converged`` is
-        judged at the reported iterate. ``Fluctuation.best_iterate`` records the index. The
+        tie. For a working model or a conditional contrast the norm is that of the score
+        whitened by the design's information. The initial fit is never reported while a step
+        exists. The walk still stops by the rule, ``n_iter`` and ``trace`` describe the whole
+        walk, and ``converged`` is judged at the reported iterate.
+        ``Fluctuation.best_iterate`` records the index. The
         best iterate differs from the last on a walk that oscillates, such as
         ``step_search=False``. On ``algorithm="one_step"`` the norm never rises, so the best
         iterate is the last. It is refused beside ``fluctuation="linear"``, which has no
@@ -1202,11 +1213,13 @@ class Runtime:
         :func:`cleverly.learners.thread_limit` block, which by default limits nothing. An
         integer also sets the ``n_jobs`` of the default learner library's forests and
         cross-validated penalties while they fit; a learner you configure keeps its own thread
-        argument (CatBoost ``thread_count``, a forest's ``n_jobs``). At an integer setting,
+        argument (a forest's ``n_jobs``, for example). CatBoost's training ``thread_count``
+        does not set the count for ``predict_proba``. At an integer setting,
         results are bitwise equal across ``n_jobs`` unless a learner sets its own thread count.
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
-        drift-corrected survival TMLE fit, the continuous-time TMLE and a point-treatment
+        drift-corrected survival TMLE fit, sequential g-computation, longitudinal IPW and the
+        parametric g-formula, the continuous-time TMLE and a point-treatment
         :class:`~cleverly.TMLE` fit of a binary or categorical treatment or of a
         continuous-dose MSM, the Riesz-representer TMLE (:class:`RieszTMLEMethod`), and the
         smoothed dose-response curve (:class:`~cleverly.estimators.DoseResponseTMLE`), run
@@ -1555,15 +1568,13 @@ _BASELINE_JACKKNIFE = Refusal(
 )
 
 
-def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
+def memory_budget_refusal(estimator: str) -> Refusal:
     """The refusal of ``max_memory_bytes=`` on a fit that runs no memory guard.
 
     Parameters
     ----------
     estimator : str
         The fit, as the condition names it, such as ``"A point-treatment fit"``.
-    verb : str
-        ``"runs"``, or ``"run"`` when ``estimator`` names several fits.
 
     Returns
     -------
@@ -1573,12 +1584,13 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
         "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI, "
-        "SurvivalDRTMLE, SurvivalCTMLE and adaptive TMLE fits, of BlipProjection and "
+        "SurvivalDRTMLE, SurvivalCTMLE and adaptive TMLE fits, of the sequential "
+        "g-computation, IPW and parametric g-formula baselines, of BlipProjection and "
         "StructuralNestedMean, of the continuous-time TMLE, "
         "of the TMLE point-treatment fit of a binary or categorical treatment or of a "
         "continuous-dose MSM, of the Riesz-representer TMLE, and of the smoothed "
         "dose-response curve. "
-        f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
+        f"{estimator} runs no memory guard, so the setting would change nothing. The "
         "max_memory_bytes= keyword of targeting_curve() is a separate budget for the "
         "targeting curve.",
         alternative="Remove it.",
@@ -1666,10 +1678,10 @@ def _refuse_mediation_only(method: TMLEMethod) -> None:
         )
 
 
-def _refuse_unguarded_memory(method: TMLEMethod, estimator: str, verb: str = "runs") -> None:
+def _refuse_unguarded_memory(method: TMLEMethod, estimator: str) -> None:
     """Refuse ``max_memory_bytes=`` on an engine that runs no memory guard."""
     if method.runtime.max_memory_bytes is not None:
-        raise MethodConfigurationError.from_refusal(memory_budget_refusal(estimator, verb))
+        raise MethodConfigurationError.from_refusal(memory_budget_refusal(estimator))
 
 
 def _refuse_jackknife(method: TMLEMethod, refusal: Refusal) -> None:
@@ -1696,9 +1708,6 @@ def _refuse_baseline_inference(method: TMLEMethod) -> None:
         raise MethodConfigurationError.from_refusal(BASELINE_POLICY_VARIANCE_REFUSAL)
     if method.inference.bootstrap_interval != "percentile":
         raise MethodConfigurationError.from_refusal(BASELINE_BCA_REFUSAL)
-    _refuse_unguarded_memory(
-        method, "The sequential g-computation, IPW and parametric g-formula baselines", "run"
-    )
 
 
 def _refuse_ipsi_variance(method: TMLEMethod) -> None:
@@ -3557,7 +3566,7 @@ class _BaselineMethod(TMLEMethod):
         # Neither engine parameter exists on a baseline; the refusal above guarantees both are
         # at their defaults. ``variance`` and ``bootstrap_interval`` stay, so the engine's own
         # refusals back this one up.
-        del kwargs["cluster_variance"], kwargs["replicate_variance"], kwargs["max_memory_bytes"]
+        del kwargs["cluster_variance"], kwargs["replicate_variance"]
         for engine_name in (
             "alpha",
             "max_iter",
@@ -4116,7 +4125,8 @@ class RieszTMLEMethod:
     Raises
     ------
     MethodConfigurationError
-        When a setting has no Riesz implementation (a bootstrap, fold evaluation or fold
+        When ``targeting`` is not a :class:`RieszTargeting`, a setting has no Riesz
+        implementation (a bootstrap, fold evaluation or fold
         targeting, independent representer folds), a direct fit turns cross-fitting off, a
         representer that fits no mechanism is given a mechanism setting, or a setting would
         be ignored.
@@ -4153,6 +4163,10 @@ class RieszTMLEMethod:
             raise MethodConfigurationError(
                 "representer must be AnalyticRepresenter(), DirectRiesz() or a "
                 f"ProvidedRepresenter; got {self.representer!r}"
+            )
+        if not isinstance(self.targeting, RieszTargeting):
+            raise MethodConfigurationError(
+                f"targeting must be a RieszTargeting instance, got {type(self.targeting).__name__}"
             )
         defaults = {
             "models": ModelSpec(),

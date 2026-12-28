@@ -108,17 +108,19 @@ def test_combined_records_keep_the_condition_once(
         for pair in ([point, interval], [interval, point]):
             assert s.combine_support(pair) == interval
     derived = {
-        parents: s.combine_support(records, kind="derived")
+        parents: s.combine_support(records, kind="derived", interval="wald")
         for parents, records in {"point": [point, point], "interval": [interval, interval]}.items()
     }
     for record in derived.values():
         assert record.reason.count(CLUSTER) == 1
         assert not record.reason.startswith(CLUSTER)
-    assert CLUSTER not in s.combine_support([point, point], kind="point").reason
+    assert CLUSTER not in s.combine_support([point, point], kind="point", interval="point").reason
     _without(monkeypatch)
     before = _support(row, _wald(row))
     for parents, records in {"point": [point, point], "interval": [before, before]}.items():
-        assert _unconditioned(derived[parents]) == s.combine_support(records, kind="derived")
+        assert _unconditioned(derived[parents]) == s.combine_support(
+            records, kind="derived", interval="wald"
+        )
 
 
 def test_a_combination_that_compares_the_whole_reason_would_be_experimental(
@@ -137,11 +139,11 @@ def test_a_derived_interval_restores_the_condition_its_parents_lack(
 ) -> None:
     row = next(row for row in ROWS if row.id == "T12")
     point = _support(row, "point")
-    assert CLUSTER in s.combine_support([point], kind="derived").reason
+    assert CLUSTER in s.combine_support([point], kind="derived", interval="wald").reason
     assert CLUSTER not in point.reason
     interval = _support(row, "wald")
     for parents, rates in (([point, point], 0), ([point, interval], 1)):
-        combined = s.combine_support(parents, kind="derived")
+        combined = s.combine_support(parents, kind="derived", interval="wald")
         assert combined.label == "supported"
         for gap in (
             s.point_contrast_gap(combined, parents, custom=True),
@@ -154,7 +156,7 @@ def test_a_derived_interval_restores_the_condition_its_parents_lack(
             assert gap.reason.count(s.BINARY_ASSUMPTION) == 1
             assert gap.reason.count(s.RATE_CONDITION_SENTENCE) == rates
     monkeypatch.setattr(s, "with_cluster_condition", lambda support: support)
-    assert CLUSTER not in s.combine_support([point], kind="derived").reason
+    assert CLUSTER not in s.combine_support([point], kind="derived", interval="wald").reason
 
 
 def test_a_replay_keeps_the_condition_once() -> None:

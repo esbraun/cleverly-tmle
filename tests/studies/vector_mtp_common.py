@@ -1276,6 +1276,10 @@ class SquaredLogistic(BaseEstimator):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The design, the squares and the product."""
+        return columns + len(self.squared) + bool(self.product)
+
     def __init__(self, squared: tuple[int, ...] = (), product: tuple[int, ...] = ()) -> None:
         self.squared = squared
         self.product = product
@@ -1312,6 +1316,10 @@ class RichPseudo(BaseEstimator):
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The columns of :meth:`_design`, or ``W`` alone where the arms hold ``F1`` and ``D1``."""
+        return columns if columns < 3 else int(self._design(np.zeros((1, columns))).shape[1])
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> RichPseudo:
         self.model_ = LinearRegression().fit(self._design(X), y, sample_weight=sample_weight)

@@ -905,13 +905,6 @@ def test_scheduled_visits_are_judged_over_the_whole_node(monkeypatch: Any) -> No
     pd.testing.assert_frame_equal(blocked.to_frame(), whole.to_frame(), rtol=1e-9, atol=1e-12)
 
 
-def test_in_sample_fits_take_the_default_libraries(monkeypatch: Any) -> None:
-    """C13 lets the shipped hazard learners through in sample."""
-    estimator = ContinuousLongitudinalTMLE([10.0], regimens=REGIMES, cross_fit=False, **COX)
-    assert estimator._default_nuisances_only()
-    assert longitudinal.IN_SAMPLE_LEARNER_TEXT.startswith("an in-sample fit")
-
-
 class _Captured(Exception):
     pass
 
@@ -945,12 +938,13 @@ def test_default_treatment_model_reads_the_baseline_interaction(
 
     from sklearn.linear_model import LogisticRegression
 
-    supplied = LogisticRegression()
+    supplied = LogisticRegression(C=0.7)
     seen.clear()
     monkeypatch.setattr(longitudinal, "_user_learners_in_sample", lambda estimator: None)
     with pytest.raises(_Captured):
         _fit(frame, treatment_learner=supplied)
-    assert seen[0][0] is supplied
+    assert type(seen[0][0]) is LogisticRegression
+    assert seen[0][0].get_params() == supplied.get_params()
     np.testing.assert_array_equal(seen[0][1], X)
 
 

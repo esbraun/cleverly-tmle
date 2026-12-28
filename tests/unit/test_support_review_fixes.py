@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 from sklearn.linear_model import LogisticRegression
 
+from cleverly import _inference_status
 from cleverly._inference_status import (
     CLUSTER_INTERVAL_FLOORS,
     FEW_CLUSTER_ESTIMAND_STATUS,
@@ -84,10 +85,13 @@ class TestTheBootstrapBelowTheClusterFloor:
         assert "percentile CI" in bootstrap_line(estimate)
         assert {"bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(estimate.to_dict())
 
-    def test_an_unmeasured_longitudinal_design_has_the_floor_of_forty(self) -> None:
-        """A two-node censored panel is not the in-sample floor's measured design, so every
-        estimate's bootstrap, the always-versus-never contrast included, reads 40 (the
-        ``unmeasured`` branch of ``attach_bootstrap``, X54 (l))."""
+    def test_an_unmeasured_longitudinal_design_has_the_floor_of_forty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """On a panel design without floor entries every estimate's bootstrap, the
+        always-versus-never contrast included, reads 40 (the ``unmeasured`` branch of
+        ``attach_bootstrap``, X54 (l)). The test takes the entries of a measured panel away."""
+        monkeypatch.setattr(_inference_status, "LONGITUDINAL_ESTIMAND_FLOORS", {})
         columns = {"id": "id", **_end_columns()}
         flags = {}
         for clusters in (15, FEW_CLUSTER_THRESHOLD):
@@ -203,14 +207,17 @@ class TestTheDerivedKind:
         """The control: with the kind dropped from the row the same ratio reads experimental."""
         listed = ROWS["T01.binary"]
         support = Support("supported", "Row T01.binary covers this configuration.", row=listed.id)
-        assert combine_support([support, support], kind="derived").label == "supported"
+        assert (
+            combine_support([support, support], kind="derived", interval="wald").label
+            == "supported"
+        )
         rows = {**ROWS, listed.id: replace(listed, kinds=listed.kinds - {"derived"})}
         original = registered_rows
         import cleverly._support as module
 
         module.registered_rows = lambda: tuple(rows.values())  # type: ignore[assignment]
         try:
-            dropped = combine_support([support, support], kind="derived")
+            dropped = combine_support([support, support], kind="derived", interval="wald")
         finally:
             module.registered_rows = original  # type: ignore[assignment]
         assert dropped.label == "experimental"
@@ -227,7 +234,7 @@ class TestTheDerivedKind:
         for row_id in ("G01", "G02", "G11.nodes4", "G12.nodes4"):
             assert "derived" in ROWS[row_id].kinds
             support = Support("supported", "Covered.", row=row_id)
-            assert combine_support([support], kind="derived").label == "supported"
+            assert combine_support([support], kind="derived", interval="wald").label == "supported"
 
     def test_no_row_lists_a_kind_that_is_never_checked(self) -> None:
         listed = {kind for row in ROWS.values() for kind in row.kinds}

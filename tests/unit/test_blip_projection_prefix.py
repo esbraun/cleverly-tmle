@@ -38,6 +38,9 @@ from .test_blip_projection_exact import (
     truth,
 )
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: The floor every mutation's gap must clear before its test means anything.
 FLOOR = 1e-3
 #: The reductions of B8: equal in algebra, not in floating point.
@@ -566,6 +569,7 @@ def test_b18_under_observation_weights_the_curve_is_the_derivative() -> None:
 def test_m13_the_stage_a_curve_scaled_to_the_sub_panel_breaks_the_curve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(module, "_corrected", lambda *args, **settings: ())
     law = laws.law_q()
     mutate(
         monkeypatch,
@@ -590,6 +594,7 @@ def test_m13_the_sub_panel_weights_in_the_post_node_curve_break_the_curve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The likelier slip: the sub-panel's renormalised weights read in place of the panel's."""
+    monkeypatch.setattr(module, "_corrected", lambda *args, **settings: ())
     law = laws.law_q()
     mutate(
         monkeypatch,

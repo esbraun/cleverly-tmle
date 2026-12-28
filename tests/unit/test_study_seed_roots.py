@@ -523,6 +523,14 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         "crc32(cell)]), an entropy pair that no SeedSequence(entropy=root, spawn_key=...) draw "
         "of ep-outcome-types reproduces, and draws no study sample",
     ),
+    2026106001: SharedRoot(
+        _holders(
+            _study("point-treatment-survival", *RESAMPLING),
+            _module("tests.studies.curve_levels_replay", "SeedSequence() in seed"),
+        ),
+        "auxiliary: curve_levels_replay.seed rebuilds the study's own registered draws on purpose, "
+        "to read the widths of the recorded fits, and draws no sample of its own",
+    ),
 }
 
 
@@ -661,6 +669,10 @@ def test_no_two_owners_share_a_root_unless_listed(roots: dict[int, frozenset[Hol
         "these seed roots are written down by more than one study, pilot or helper; give the "
         f"newer holder a fresh seed that nothing else uses: {unlisted}"
     )
+
+
+def test_no_study_resamples_from_its_own_draw_root() -> None:
+    assert [r.slug for r in registered() if r.seed == r.resampling_seed] == []
 
 
 def test_every_listed_root_is_still_shared(roots: dict[int, frozenset[Holder]]) -> None:

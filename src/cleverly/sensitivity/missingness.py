@@ -59,7 +59,9 @@ sampling variability of a tilted estimate, and can understate it badly.  On an o
 (:mod:`cleverly.sensitivity._tilt_targeting`), and each row carries the estimate,
 standard error and interval of that targeted tilt.  A registered study measured those
 intervals at 95% and :math:`\gamma` = -1, 1 and 2, so a row outside that range, at another
-level, or beside an in-sample outcome model past the width limit reads descriptive
+level, or beside an in-sample outcome model past the width limit and wider than
+the study ran reads descriptive.  So does every nonzero :math:`\gamma` of a fit with more
+covariates for its rows, or a nuisance model with more columns for them, than the study ran
 (:func:`missingness_tilt`).  A regime mean, an MSM coefficient,
 and every parameter of a fit the targeted tilt excludes keep the plug-in point, and
 report the MAR standard error on its inference scale, centred on the tilted point, under
@@ -546,7 +548,10 @@ def missingness_tilt(
     ``gamma``, so -2 and -1.5 of the default grid, any other level and any ``arm_gamma``
     keeps its numbers and reads descriptive.  So does every nonzero ``gamma`` of an in-sample
     fit whose support label says that the outcome model has too many columns, or that they
-    could not be counted, because the tilt's standard error reads the same residuals.
+    could not be counted, because the tilt's standard error reads the same residuals.  So does
+    every nonzero ``gamma`` of a fit with more covariates for its rows than the study ran, or
+    with a nuisance model that builds more columns for them or columns that cannot be counted,
+    because the bias of a tilted interval grows with both.
     :attr:`~cleverly.sensitivity.MissingnessTilt.descriptive` lists those rows, and the
     summary and the figure say why.
 
@@ -580,7 +585,10 @@ def missingness_tilt(
     MissingnessTilt
         The tilt, whose ``to_frame()`` has one row per ``(gamma, estimand)``, with one
         ``gamma[<level>]`` column per arm giving the tilt that arm received, and whose
-        ``summary()`` prints one table per estimand.
+        ``summary()`` prints one table per estimand. The last column,
+        ``interval_status``, distinguishes the original interval, a targeted interval
+        within or outside the evidence, and a diagnostic spread. See
+        :class:`~cleverly.sensitivity.MissingnessTilt` for the values.
     """
     refuse_augmented_trial(result, "missingness_tilt", "bound")
     refuse_continuous_survival(result, "missingness_tilt")
@@ -598,11 +606,14 @@ def missingness_tilt(
         if name in inferential_names
     }
     # One reading per interval off zero, in row order; a repeated gamma keeps one.
-    readings = {
+    reading_keys = {
         (name, float(value)): None
         for value, name in zip(payload["gamma"], payload["estimand"], strict=True)
         if name in evidence and value != 0.0
     }
+    readings = tuple(
+        (name, value, evidence[name].reading(value, level)) for name, value in reading_keys
+    )
     declared = (
         None
         if arm_gamma is None
@@ -626,9 +637,7 @@ def missingness_tilt(
             for name, target in _tilt_targets(result).items()
             if name in names and target.kind == "ratio"
         ),
-        readings=tuple(
-            (name, value, evidence[name].reading(value, level)) for name, value in readings
-        ),
+        readings=readings,
         studied=tuple(
             (name, found)
             for name, item in evidence.items()
@@ -690,9 +699,12 @@ class _TiltEvidence:
 
     def reading(self, gamma: float, level: float) -> Resolution:
         """What the registry licenses for the interval at a nonzero ``gamma`` and ``level``."""
-        from ..validation._interpretation import cap_tilt, resolve
+        from ..validation._interpretation import cap_tilt, resolve, tilt_width, without_columns
 
-        fit = None if self.fit is None else replace(self.fit, tilt=gamma, level=level)
+        fit = self.fit
+        if fit is not None:
+            # cap_tilt withdraws the reading of a fit with a width fault.
+            fit = without_columns(replace(fit, tilt=gamma, level=level), tilt_width(self.support))
         reading = resolve(TILT_INTERVAL_INSTRUMENT, self.rule, fit)
         return cap_tilt(reading, self.support, gamma)
 

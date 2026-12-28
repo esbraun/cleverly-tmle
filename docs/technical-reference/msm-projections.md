@@ -132,7 +132,9 @@ fit too. For the same reason the warning of `fluctuation="linear"` about targete
 outside the outcome's range scans the doubled rule's nodes as well, and can fire on a node that
 carries no weight in the reported projection. `targeting="one_step"` walks the same arms; on a
 simulated fit with linear learners (n 4,000 and 6,000) it took 1.2 to 1.3 times the wall time of
-the iterative fluctuation, at the same peak memory.
+the iterative fluctuation, at the same peak memory. Its steps, `step_bound=` and the declared
+stopping rules are read in the scale of the design, so none of them depends on how the terms are
+coded ([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)).
 
 At the `K` nodes of both rules the fit holds two `(n, K)` arrays: the initial node predictions,
 kept per fold as the outcome regression returned them, and their targeted copy, formed once after
@@ -356,7 +358,7 @@ pattern.
 | `link="log"`, `link="logit"` | the quasi-Poisson or quasi-binomial projection, with the same clever covariate and one fluctuation. `res.coefficients(scale="ratio")` exponentiates them |
 | `MSM.linear` | a model linear in the arm. **Refused on non-numeric labels**, because it would read the sort order as a dose scale nobody chose. The tuple levels of an all-categorical vector treatment are not numbers either, so `CausalStudy.identify` refuses `MSMProjection(MSM.linear(...))` on such a design with `CapabilityError` (`invalid_declaration`) before any learner (`tests/unit/test_vector_treatment_refusals.py`) |
 | longitudinal `msm=` | the same projection over regimen, horizon, and cause cells, with rank checked on the actual realized design. Above one fold, the fold recursions stay untargeted and one stacked fluctuation per node pools the update |
-| `targeting_scheme="fold"` | each fold solves its own fluctuation along the same covariate, under every link. The pooled score is exactly zero because each fold's is zero. This is a package extension and not the common-update CV-TMLE of Zheng and van der Laan |
+| `targeting_scheme="fold"` | each fold solves its own fluctuation along the same covariate, under every link. The pooled score is exactly zero because each fold's is zero. Each fold needs its own [rows that identify the update](#rows-that-identify-a-point-treatment-model), and a fold without a rare feature [reports no coefficients](#a-validation-fold-without-the-feature). This is a package extension and not the common-update CV-TMLE of Zheng and van der Laan |
 | point-treatment `"fold"` against longitudinal `n_folds` | point-treatment fold targeting is supported. A longitudinal fit never targets inside a fold: above one fold it pools the update over every follower |
 
 ### Baseline strata
@@ -488,6 +490,97 @@ change can have either sign, and it vanishes at $\beta_W=0$. The class
 `TestAKnownDesignKeepsItsInterval` fits two controls, a design with the fixed centre 0.7 and
 `MSM.linear`. Both keep their intervals. The code cannot detect the false `"known"` declaration: the
 fixed-centre curve and the witness curve are bitwise equal.
+
+## Coefficients that few rows decide
+
+A coefficient rests on the rows where its term varies, such as the treated and untreated rows of a
+rare modifier level. Each coefficient's influence curve carries the leverage correction of those
+rows, and its interval reads a Student $t$ on their number when it is below 40. When fewer than 3
+rows or clusters decide it, the coefficient keeps its value and has no interval
+(`few_deciding_units_plugin`). In a longitudinal model, if every row of a level received one arm,
+the terms that read the empty cell are withheld, and the sum that describes the filled cell keeps
+its interval through `result.contrast()`. A point-treatment `msm=` whose terms read an empty cell is
+refused ([the rows that identify the model](#rows-that-identify-a-point-treatment-model)).
+`working_model_means` reads each level's own rows. For a rare level, merge it
+with another, drop its term, or use cross-fitting. [Leverage of a projection
+coefficient](inference.md#leverage-of-a-projection-coefficient) gives the correction for each estimator and each variance, replicate
+weights and the jackknife included, and its limits.
+
+A coefficient of a longitudinal model over policies can also lose its interval because a policy uses
+treatment histories that no unit has (`unseen_history_plugin`). Each coefficient is judged by its own
+shift ([histories that no unit has](longitudinal-tmle.md#histories-that-no-unit-has)).
+
+A contrast of two coefficients is read on the rows that decide the contrast, which can be more or
+fewer than for either coefficient.
+
+Below 40 effective clusters, a coefficient also reads the few-cluster floor of its kind. That floor
+covers only models like those its study ran, so unequal projection weights, a site-level covariate
+or a third arm take a coefficient of a point fit off it. [Few clusters](inference.md#few-clusters) lists the
+conditions.
+
+## Rows that identify a point-treatment model
+
+A point-treatment fit with `msm=` or `effect_modification=` checks two conditions on its basis
+$\varphi$ before any learner. Neither reads an outcome value.
+
+- **The projection.** The rows of positive weight must identify every coefficient. An `msm=` whose
+  modifier varies only among rows of weight 0 is refused, as `effect_modification=` is.
+- **The update.** The fluctuation is fitted on the rows with positive weight, an observed outcome
+  and, for a controlled direct effect, the intermediate at its level. It then moves the prediction
+  of every row at every arm of the projection. The loss is strictly convex in the linear predictor,
+  so two minimizers agree at each row whose $\varphi$ is in the span of the fitted rows. At any other
+  row the prediction depends on which minimizer the solver returns, and that depends on how the
+  modifier is coded. The fit is refused when a prediction that the projection reads is outside the
+  span.
+
+For `msm=` the basis reads the arm, so with a term $aV$ and a rare level of $V$ that one arm never
+holds, the fit is refused. An additive model of the same data runs, because the rows of the other
+levels span the prediction. For `effect_modification=` both arms of the contrast share the row
+$\varphi(V)$, so one arm is enough. The fit is refused when every row that holds the level has a
+missing outcome, or received a third arm.
+
+The rule applies to `TMLE`, `CTMLE` and `DRTMLE`, in each stratum of `strata=`, and to each refit of
+the bootstrap, a replicate-weight variance or a jackknife. Under `targeting_scheme="fold"` it also
+applies inside each validation fold, and the message names the fold. For a continuous dose it reads the nodes of
+the quadrature rule, so observed doses outside `doses=` do not count. Each column is scaled to unit
+mean square, singular values below $10^{-10}$ of the largest count as zero, and a row is in the span
+when at most $10^{-6}$ of its length is outside. The error is a `DataError` that names the arm and
+the terms. `tests/unit/test_projection_fold_rank.py` checks each case beside a fit that must run. It
+compares the `TMLE` fits with pooled targeting and with an additive model at three codings of the
+modifier. `DRTMLE` keeps a small dependence on the units, because its own alternation stops on scores
+in those units.
+
+A few rows in the cell satisfy the rule, and the interval can still cover below its level there
+([limits](inference.md#leverage-of-a-projection-coefficient)).
+
+### A validation fold without the feature
+
+Under `targeting_scheme="fold"` a validation fold can hold no row of a rare level. Its projection
+then has no unique solution, although its update is identified: every row it predicts lies in the
+span of its fitted rows. The fit reports the coefficients, their influence curves and their standard
+errors, because each one projects the stitched targeted predictions of the whole sample and reads no
+fold's coefficients. It leaves the projection out of the fold-evaluated report
+(`result.cv_targeting.fold_evaluated` and `variance`), as it leaves out an ATT that some fold cannot
+evaluate. Under `repeats=` one such draw is enough for that. `fold_estimates` describes the first draw
+and leaves the projection out when that draw has such a fold. A warning names the fold and the terms.
+
+The same holds for a fold whose rows all have weight 0, which also keeps its initial predictions. A
+fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
+condition number must exceed $10^{-10}$, and for `msm=` on the unscaled matrix too. A log-ratio
+contrast reads the fold's fitted $\varphi^\top\beta$ in its covariate. That fold solves for it in a
+basis of the directions its rows determine, so the covariate is unique, and its recorded coefficients
+are `NaN`.
+
+The covariate columns of such a fold are linearly dependent, so its steps are taken in a basis built
+from the weighted covariate rows, which leaves out only the directions whose singular value is below
+$10^{-10}$ of the largest. A direction that the rows barely see is still solved. The estimate then
+does not depend on how the modifier is coded, beyond the solver's tolerance and the digits that a
+shift of the modifier costs. This needs learners whose predictions do
+not depend on the coding, one split, and no separated cells of a binary outcome.
+`tests/unit/test_projection_fold_rank.py` compares codings of both scales and of `msm=` links, alone
+and beside a continuous modifier. Under `repeats=` the median is taken coefficient by coefficient, so
+an intercept that a shift of the modifier mixes with a slope can move. No registered study covers a
+fold-targeted projection, so its estimates read `experimental`.
 
 ## Assessing a projection
 

@@ -48,6 +48,12 @@ cross-fitting, predicts each row from models trained without it, and on a contin
 needs a declared range of values, which this simulated `Y` lacks. If you have your own fitted
 result, skip the fit and use your result, with its own settings, in place of `linear_fit`.
 
+You choose the two models and are responsible for validating them on your data.
+For example, on a fit with cross-fitting, use the
+[model checks](methods-learners.md#choosing-and-checking-learners) in
+`result.diagnostics.learners()` to compare predictions with what you observed on
+rows held out of training.
+
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -155,11 +161,49 @@ A confounder with both strengths at 0.05 could move the estimate anywhere in the
 effect. There is no standard strength to declare: try the strengths of a covariate you recorded, as
 the next section does.
 
+For the share of people with a yes-or-no outcome in one group, such as `ey1`, a strong confounder can
+push the range and its limits below 0 or above 1. Read that part as "anywhere up to the edge". When
+a group has only a handful of outcomes, these limits are rough: in
+[simulations](../technical-reference/inference.md#small-sample-scale) with 4 or more in each
+group, a 95% limit held in at least 91% of samples. With only 1 or 2 in one group, it held in as few as
+87%, for either group.
+
 The robustness value needs no choice. It is the strength, equal on both sides, that would move the
 estimate to 0: here 0.51, or 0.48 for the 95% limit nearest 0 (`robustness_value()` returns it
 alone). A value near 0 means a weak confounder could erase the
 effect; a value near 1 means only one that explains almost all the remaining variation on both sides
 could.
+
+To check the estimate's two-sided 95% interval, set both strengths to zero and leave
+2.5% in each tail. The two one-sided limits then match the interval endpoints.
+
+```python
+zero = linear_fit.sensitivity.omitted_confounding(cf_y=0, cf_d=0, level=0.975)
+print(zero.ci_lower, zero.ci_upper)
+```
+
+For this fit, the two numbers should round to 1.336 and 1.590, the endpoints printed
+above. At positive strengths the limits account for how much each row moves both the
+estimate and the possible bias.
+
+If you average estimates across held-out groups and take the median over repeated
+splits, a declared stopping rule leaves you with the range and the estimate's
+robustness value. The fit widens its interval for the correction left unfinished in
+the middle split or pair. A different split can move to the middle as the assumed
+strength changes, and it may need a wider margin. In this case
+[the bound omits the limits](../technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
+even at zero strength.
+
+:::{dropdown} Details
+For one split, the calculation uses how much each row moves the bound to choose
+the shape of its interval. A treatment rule learned from the data can average results
+over splits. That average counts as one estimate here.
+
+For a median with limits, each split contributes its own uncertainty and its distance
+from the median bound. The calculation keeps the original middle split or pair for
+the interval shape and keeps the fit's degrees of freedom. Repeating the split adds
+no new observations.
+:::
 
 The bound also assumes that the treatment model gets each row's chance of treatment right, at least
 approximately, and more closely as the data grow. If it does not, the average squared weight comes
@@ -196,6 +240,10 @@ You could tell a manager, "We tested a missing factor that explains almost all t
 outcome variation but adds little to predicting treatment. Under those assumptions, the estimated
 effect could fall from 1.463 to 1.205. Even the one-sided 95% lower limit of 1.097 stays above
 zero."
+
+The limits treat the two strengths as fixed numbers. The benchmark estimated them from the same data,
+and the limits leave out the error of that estimate. So report the two numbers with the limits. Do not
+claim 95% confidence for "a factor as strong as `W1`".
 
 :::{dropdown} Details
 Adding `W1` reduces the residual variance from 1.969323 (`w1_strength.sigma2_short`) to
@@ -236,8 +284,10 @@ factor with both links below 3.4, or with either link below about 2.0 (the risk 
 explain the estimate away. For any other pair, read the curve that `evalue.plot()` draws. The
 interval gives way sooner: two links of 3.17 each are enough to move its limit to no effect.
 
-Some setups have no simulation study for their interval-limit E-value yet; a note then calls it
-descriptive, and `EValue.limit_descriptive` is true. The [E-value
+Some setups have no simulation study for their interval-limit E-value yet, and the studies that
+exist measured only 95% intervals. An outcome model with too many columns for the rows it was both
+fitted and evaluated on can also make the interval too narrow. In each case a note calls the value
+descriptive and gives the reason, and `EValue.limit_descriptive` is true. The [E-value
 reference](../technical-reference/validation-methods.md#e-value) lists those setups.
 `evalue.plot()` draws the trade-off: each curve holds the weakest pairs of links that could explain
 the estimate, or its interval limit, away, and the E-value is the point where the two links are
@@ -435,6 +485,34 @@ change the curve.
 A `method="riesz_tmle"` fit that learned its weights directly has no treatment model, so it
 refuses the plug-in estimator and runs the default, doubly robust one.
 
+The summary prints a note when no simulation study checked limits like yours. The example's limits
+carry it: its models are fitted and evaluated on the same rows, and with a continuous outcome no
+study covers that. The studies cover a complete-data effect from cross-fitted models, and with a
+yes/no outcome from models fitted on all rows too, given at least 2,000 rows, few enough
+covariates and few enough terms built from them ([the exact
+limits](../technical-reference/validation-methods.md#omitted-variable-limits-and-their-coverage-evidence)).
+With more covariates, or more such terms, for the number of rows, the limits can miss the truth more
+often than their level says, so the summary calls them descriptive.
+
+The same holds when the model of who gets treated is a tree, a random forest, boosting, a neural
+network, the default library or a model calibrated by isotonic regression. With such a model the
+limits can be too short. In [one simulation](../technical-reference/validation-methods.md#learners-with-no-column-count) with
+boosting at 2,000 rows and small trees, 95% limits for the effect on the untreated held in 85% to
+92% of samples. Boosting with scikit-learn's default settings did much worse. The error of these
+models cannot be read from their size, as it can for a regression, so the summary prints a note and
+leaves the numbers as they are.
+
+Such a model of the outcome alone does not raise this note, except for the value of the best rule,
+where it is the outcome model that counts. A model whose terms `cleverly` cannot count, such as a
+bagged or stacked one or a class of your own, does raise it, whichever model it is. You choose the
+models and [check how well they predict](assessment.md).
+
+The studies checked one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` the
+summary calls the limits descriptive. Where a study did check them, `summary(detail="full")` says how often the
+simulated limits held at worst: a 95% limit held in 93.4% to 95.1% of samples, by the kind of fit.
+The note also names a confounder stronger than the studies tried, and an outcome model with too many
+columns for the rows it was both fitted and evaluated on, which can make any fit's limits too narrow.
+
 The bound withholds its limits when a cap on extreme weights binds or nearly binds, when its bias
 correction is unstable, or when the corrected term is not positive. More rows, or a cap on the
 predicted chances (`g_bounds`) that the fitted treatment model does not approach, can clear the
@@ -448,8 +526,8 @@ A [simulation study](../technical-reference/method-evidence/marginal-bound-limit
 the interval for the range for the average effect of a two-arm `TMLE` fit cross-fitted on five
 folds with at least 8,000 unweighted rows; an arm is one treatment group. It backs the default
 targeting and probability limits only, so a declared `g_bounds=` makes the interval descriptive. It
-measured `gamma=1.5`, so it backs
-the interval up to that value only; the summary marks the interval at a larger `gamma` as
+measured `gamma=1.5`, so it backs the interval up to that value only, and at the default
+`level=0.95` only. The summary marks the interval at a larger `gamma` or another level as
 descriptive, meaning no study checked its coverage there. The study ran its own regression
 models, and it covers yours under the usual condition that they predict well enough as the
 sample grows, which no simulation checked.
@@ -511,11 +589,21 @@ mean, such as `ey1` or `ey_obs`, has no natural null, so `tipping_gamma()` asks 
 
 A [simulation study](../technical-reference/method-evidence/missingness-tilt.md) backs those
 intervals for a yes/no outcome with two arms and at least 1,000 rows. The study fitted correctly
-specified logistic regressions. Other models are covered only when they predict well enough as
-the sample grows, which no simulation checked, and a wrong outcome model moves the tilted answer
-itself. The summary and the figure call the
+specified logistic regressions. Another model of treatment or of missingness is covered only when it
+predicts well enough as the sample grows, which no simulation checked. A tree, a random forest,
+boosting, a neural network or the default library as the outcome model is not covered, because its
+error can shift the tilted answer by an amount the interval leaves out. A wrong outcome model moves
+that answer itself.
+
+The summary and the figure call the
 intervals of every other fit descriptive. That includes a continuous outcome, a declared
 `g_bounds=`, and a weighted fit that is cross-fitted.
+
+It also includes a fit with many covariates
+for its rows, or a model with many terms built from them: the study backs 2 covariates at 1,000 rows
+and 6 at 10,000 ([the exact
+limits](../technical-reference/validation-methods.md#targeted-missingness-tilt)). Beyond that the
+shifted estimate can drift by a large part of its standard error.
 
 The study checked 95% intervals at `gamma` -1, 1 and 2. An interval at any other nonzero `gamma`
 between -1 and 2 is covered only when the estimate itself is labelled `supported`. Outside that
@@ -524,6 +612,17 @@ descriptive. The default grid runs from -2 to 2, so its rows at -2 and -1.5 are 
 Giving the arms different tilts with `arm_gamma=` makes every shifted interval descriptive too.
 So does an outcome model with too many columns for the rows it was both fitted and evaluated on,
 because the shifted intervals can then be too narrow, as the main analysis's own interval can.
+
+Read the last column of `tilt.to_frame()`, `interval_status`, alongside each row's bounds.
+
+| Value | What the bounds mean |
+| --- | --- |
+| `original` | The original fit's interval at zero shift. |
+| `targeted` | The interval was calculated again for this shift and the evidence covers it. |
+| `targeted_descriptive` | The interval was calculated again, but the evidence does not cover this case. |
+| `diagnostic` | The spread uses the original fit's uncertainty and gives no confidence interval. |
+
+`tilt.descriptive` lists the pairs of estimate name and shift marked `targeted_descriptive`.
 
 `tipping_gamma(use_ci=True)` searches from -8 to 8 unless you pass `search=`, and its answer also
 says that nothing nearer zero, on either side, changes the conclusion. When that claim reaches

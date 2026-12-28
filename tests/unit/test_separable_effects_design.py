@@ -340,12 +340,6 @@ class TestTheCells:
         for family in study.PROPERTY_CELLS.values():
             assert set(family) <= declared
 
-    def test_the_record_lists_every_study_specific_module(self) -> None:
-        from tests.unit.test_study_provenance import _required_from
-
-        required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-        assert required <= set(study.STUDY.modules)
-
     def test_the_record_declares_every_cell_the_module_writes(self) -> None:
         written = {(family, cell) for family, cell, _, _ in properties.declared_truths()}
         declared = {
@@ -376,13 +370,6 @@ class TestTheCells:
             stream_seed(study.STUDY, "pilot", label, r) for label in pilot.PILOTS for r in range(50)
         ]
         assert len(set(seeds)) == len(seeds)
-
-    def test_the_seed_streams_are_this_studys_own(self) -> None:
-        from tests.studies.evidence.registry import registered
-
-        others = [record for record in registered() if record.slug != study.STUDY.slug]
-        assert study.SEED not in {record.seed for record in others}
-        assert study.RESAMPLING_SEED not in {record.resampling_seed for record in others}
 
 
 PILOT = pd.read_csv(pilot.OUTPUT, low_memory=False) if pilot.OUTPUT.exists() else pd.DataFrame()

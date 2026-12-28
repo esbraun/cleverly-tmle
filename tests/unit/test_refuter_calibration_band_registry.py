@@ -30,6 +30,7 @@ from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
     CalibrationCell,
     FitConfiguration,
+    StudyCells,
     VerdictEvidence,
     check_scope_containment,
     resolve,
@@ -44,7 +45,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
 
 
 def _recorded_table() -> pd.DataFrame:
@@ -97,7 +98,7 @@ def _cells(recorded_table: pd.DataFrame | None = None) -> dict[str, CalibrationC
 
 
 def test_the_study_registers_one_placebo_row_per_cell() -> None:
-    found = {(row.instrument, row.study[1].split("/")[1].split("__")[0]) for row in _rows()}
+    found = {(row.instrument, row.cells[0].split("/")[1].split("__")[0]) for row in _rows()}
     assert found == {("placebo", name) for name in study.CELLS}
     assert len(_rows()) == 2
 
@@ -108,23 +109,23 @@ def test_each_cell_recorded_its_declared_draw() -> None:
         assert configurations.loc[name, "placebo_draw"] == cell.placebo_draw
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: row.study[1])
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: row.cells[0])
 def test_each_row_lies_inside_its_passing_cells(row: VerdictEvidence) -> None:
     assert check_scope_containment(row, _cells()) == []
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: row.study[1])
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: row.cells[0])
 def test_each_row_names_cells_the_run_recorded(row: VerdictEvidence) -> None:
     cells = _cells()
-    assert all(cell in cells for cell in row.study[1:])
-    assert {cells[cell].kind for cell in row.study[1:]} == {"size", "power"}
+    assert all(cell in cells for cell in row.cells)
+    assert {cells[cell].kind for cell in row.cells} == {"size", "power"}
 
 
 def test_a_failed_size_cell_would_withdraw_the_row() -> None:
     # Deliberate-mutation control: the containment check reads the recorded verdicts.
     row = _rows()[0]
     cells = _cells()
-    size = row.study[1]
+    size = row.cells[0]
     cells[size] = replace(cells[size], passed=False)
     assert check_scope_containment(row, cells) == [
         f"{row.instrument}/{row.rule}: no passing size cell"
@@ -135,7 +136,7 @@ def test_a_failed_power_cell_would_withdraw_the_row() -> None:
     # The power-side twin of the size control.
     for row in _rows():
         cells = _cells()
-        power = row.study[2]
+        power = row.cells[1]
         cells[power] = replace(cells[power], passed=False)
         assert check_scope_containment(row, cells) == [
             f"{row.instrument}/{row.rule}: no passing power cell"
@@ -143,7 +144,7 @@ def test_a_failed_power_cell_would_withdraw_the_row() -> None:
 
 
 def _row(cell: str) -> VerdictEvidence:
-    return next(row for row in _rows() if row.study[1] == f"refuter_size/{cell}__placebo")
+    return next(row for row in _rows() if row.cells[0] == f"refuter_size/{cell}__placebo")
 
 
 @pytest.mark.parametrize("cell", ["PJ1", "LJ1"])
@@ -297,7 +298,7 @@ def test_only_the_measured_ratio_route_is_licensed(cell: str) -> None:
     for routes in (None, frozenset({"classifier", "density"})):
         widened = replace(row.scope, ratio_routes=routes)
         assert check_scope_containment(replace(row, scope=widened), cells)
-    for key in row.study[1:]:
+    for key in row.cells:
         measured = cells[key].configuration
         assert resolve("placebo", "t", measured).licensed
         for route in ("density", None, "unrecognized"):
@@ -312,7 +313,7 @@ def test_only_the_measured_ratio_route_is_licensed(cell: str) -> None:
             # the classifier ran with a different number of draws.
             other = replace(cells[key], configuration=replace(measured, replicates=19))
             extra = f"{key}_other"
-            combined = replace(row, study=(*row.study, extra))
+            combined = replace(row, studies=(replace(row.studies[0], cells=(*row.cells, extra)),))
             assert check_scope_containment(combined, {**cells, key: mutation, extra: other})
 
 
@@ -325,7 +326,7 @@ def test_only_the_same_band_design_takes_precedence(cell: str, axis: str) -> Non
     # A closer comparison that still misses on the draw count.
     neighbor = replace(
         row,
-        study=("other",),
+        studies=(StudyCells("other", ("cell",)),),
         scope=replace(
             row.scope, methods=None, estimand_kinds=None, placebo_draws=None, ratio_routes=None
         ),

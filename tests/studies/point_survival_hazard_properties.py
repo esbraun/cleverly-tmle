@@ -131,6 +131,10 @@ class AdditiveLogistic(BaseEstimator, ClassifierMixin):
     #: :func:`cleverly._support.learner_family` reads it as parametric.
     cleverly_learner_family = "parametric"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """An indicator per arm, one for ``W1`` and three for the four levels of ``W2``."""
+        return columns + 2
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> AdditiveLogistic:
         self.model_ = make_pipeline(
             OneHotEncoder(drop="first", handle_unknown="ignore", sparse_output=False),
@@ -148,7 +152,9 @@ class AdditiveLogistic(BaseEstimator, ClassifierMixin):
         return np.asarray(self.model_.predict_proba(np.round(np.asarray(X, dtype=float), 9)))
 
 
-def learners(configuration: str = "both_correct", *, causes: int = 1) -> dict[str, Any]:
+def learners(
+    configuration: str = "both_correct", *, causes: int = 1, scenario: common.Scenario | None = None
+) -> dict[str, Any]:
     """The learners of one nuisance configuration.  No pseudo-outcome is fitted.
 
     The correct hazard learner of a one-cause law is :class:`AdditiveLogistic`.  A cause-
@@ -157,13 +163,19 @@ def learners(configuration: str = "both_correct", *, causes: int = 1) -> dict[st
     """
     hazard_correct = configuration in {"both_correct", "outcome_correct"}
     mechanism_correct = configuration in {"both_correct", "mechanism_correct"}
-    correct_hazard = AdditiveLogistic() if causes == 1 else common.CellMeans()
+    if scenario is None:
+        scenario = common.SURVIVAL if causes == 1 else common.COMPETING
+    if causes != scenario.causes:
+        raise ValueError("Cause count does not match the scenario")
+    correct_hazard = AdditiveLogistic() if causes == 1 else common.CellMeans("hazard", scenario)
     return {
         "outcome_learner": correct_hazard if hazard_correct else InterceptOnly(),
         "treatment_learner": (
             common.CellProbabilities() if mechanism_correct else MarginalProbabilities()
         ),
-        "censoring_learner": common.CellMeans() if mechanism_correct else MarginalProbabilities(),
+        "censoring_learner": common.CellMeans("retention", scenario)
+        if mechanism_correct
+        else MarginalProbabilities(),
     }
 
 
@@ -188,7 +200,7 @@ def fit_label(
         max_iter=study.MAX_ITER,
         tol=study.TOL,
         random_state=0,
-        **learners(configuration, causes=scenario.causes),
+        **learners(configuration, causes=scenario.causes, scenario=scenario),
     ).fit(scenario.container(frame))
 
 

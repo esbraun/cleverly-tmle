@@ -41,6 +41,8 @@ class _Row:
     source: int = 0
     #: The name the fit reports the estimate under, which ``truth=`` keys.
     estimand: str = ""
+    #: Whether the row is a custom function whose quantity was never stated.
+    unspecified: bool = False
 
 
 def _null_defined(estimate: Any) -> bool:
@@ -62,6 +64,8 @@ def _row(label: str, estimate: Any, outcome: str | None, estimand: str | None = 
         str(estimate.scale),
         outcome,
         _null_defined(estimate),
+        unspecified=getattr(estimate, "_unspecified_contrast", False)
+        and estimate.components is None,
         estimand=str(estimand if estimand is not None else getattr(estimate, "name", label)),
     )
 
@@ -78,8 +82,20 @@ def _outcome(result: Any) -> str | None:
 
 def _method(result: Any) -> str:
     from .._summary import vocabulary
+    from ..longitudinal._summary import method_key
+    from ..longitudinal.estimator import LongitudinalResult
+    from ..longitudinal.structural import StructuralNestedMeanResult
 
-    return vocabulary.method_short_name(str(getattr(result, "fitted_method", "tmle")))
+    if isinstance(result, LongitudinalResult):
+        key = method_key(result)
+        return vocabulary.LONGITUDINAL_SHORT_NAMES.get(
+            key, vocabulary.LONGITUDINAL_METHOD_NAMES.get(key, key)
+        )
+    if isinstance(result, StructuralNestedMeanResult):
+        return "SNMM"
+    # A result that records no method is a TMLE.
+    key = str(getattr(result, "fitted_method", "tmle"))
+    return vocabulary.METHOD_SHORT_NAMES.get(key, vocabulary.METHOD_NAMES.get(key, key))
 
 
 def _result_rows(result: Any, prefix: str | None) -> list[_Row]:
@@ -125,18 +141,31 @@ def _expand(item: Any, label: str | None, several: bool) -> list[_Row]:
 
 
 def _axis_label(
-    scale: str, outcome_label: str | None, outcome: str | None, units: str | None
+    scale: str,
+    outcome_label: str | None,
+    outcome: str | None,
+    units: str | None,
+    *,
+    unspecified: bool = False,
+    mixed: bool = False,
 ) -> str:
     """The x label of one scale's panel.
 
     ``outcome_label=`` names the whole quantity (``"Difference in orders in month 3"``), as
     in :func:`cleverly.plotting.curve`; the outcome column follows ``"mean"`` without it.
+    ``unspecified`` marks a panel that holds a custom function of unknown quantity, and
+    ``mixed`` one that holds a known difference beside it.
     """
     unit = f" ({units})" if units else ""
     if scale == "ratio":
         return "Ratio (log scale)"
     if scale == "fraction":
         return "Share of the mean outcome"
+    if unspecified:
+        if outcome_label and mixed:
+            # The caller's words alone would read as the mean, beside a difference.
+            return f"Contrast in {_core.mid_phrase(outcome_label)}{unit}"
+        return f"{outcome_label or 'Contrast'}{unit}"
     difference = scale == "difference"
     if outcome_label or outcome:
         words = _core.quantity(outcome_label, str(outcome), units, difference=difference)
@@ -204,6 +233,9 @@ def forest(
     confidence interval; the numbers are printed in a column on the right with the decimals
     the printed summary uses. Estimates on different scales go in separate panels:
     differences around 0, ratios on a log axis around 1, and arm means with no null line.
+    A panel containing a custom function with no declared scale reads "Contrast" unless
+    its estimate records the means it subtracts, and its line at 0 reads "Zero", since 0 is
+    no effect only for a difference. A log transform alone gives no quantity.
     The no-effect line is drawn when it lies near the intervals; when it lies far from them,
     the axis keeps to the intervals and :func:`~cleverly.plotting.notes` says on which side
     no effect lies.
@@ -219,7 +251,8 @@ def forest(
         contributes each value under its key as the label.
     labels : sequence of str or None, default=None
         One label per item. A result's default label is its method's short name when
-        several items are drawn, and nothing when one is.
+        several items are drawn, and nothing when one is. A method without a short
+        name uses its full name or its identifier.
     title : str, False or None, default=None
         The title; a short description of the figure when omitted, and none when ``False``.
     subtitle : str, False or None, default=None
@@ -240,7 +273,9 @@ def forest(
         Words for the quantity on the axis of differences and means, such as ``"orders in
         the third month"``: the labels read ``"Difference in orders in the third month"``
         and ``"orders in the third month"``. Without it they read ``"Difference in mean"``
-        and ``"Mean"`` the outcome column's name when every row shares one.
+        and ``"Mean"`` the outcome column's name when every row shares one. A panel of custom
+        functions with no declared scale takes these words alone, and one that also holds a
+        difference reads ``"Contrast in orders in the third month"``.
     units : str or None, default=None
         Units of the outcome, added to the axis label of differences and means.
     truth : float, mapping of str to float, or None, default=None
@@ -533,20 +568,22 @@ def _panel(
             zorder=3,
         )
     null = _core.null_for(scale)
+    # Zero means no effect only for a known difference: a custom function can be a quotient.
+    unspecified = any(row.unspecified for row in rows)
     off_axis = None
     keep_off = None
     if null is not None and all(row.null_defined for row in rows):
         placed = _null_side(scale, null, rows, truths, include_null)
         if placed is None:
-            _core.reference_line(ax, null, orientation="vertical", label="No effect")
+            _core.reference_line(
+                ax, null, orientation="vertical", label="Zero" if unspecified else "No effect"
+            )
         else:
             side, edge = placed
             # Only rows that all have an interval can say none reaches the null.
             reach = " and no interval here reaches it" if _all_intervals(rows) else ""
-            off_axis = (
-                f"no effect ({null:g}) lies off the axis to the {side}, so its line is not "
-                f"drawn{reach}."
-            )
+            name = "zero" if unspecified else f"no effect ({null:g})"
+            off_axis = f"{name} lies off the axis to the {side}, so its line is not drawn{reach}."
             keep_off = (side, null, edge, scale == "ratio")
     if scale == "ratio":
         _core.log_axis(ax, "x")
@@ -556,7 +593,16 @@ def _panel(
     ax.spines["left"].set_visible(False)
     outcomes = {row.outcome for row in rows}
     outcome = outcomes.pop() if len(outcomes) == 1 else None
-    ax.set_xlabel(_axis_label(scale, outcome_label, outcome, units))
+    ax.set_xlabel(
+        _axis_label(
+            scale,
+            outcome_label,
+            outcome,
+            units,
+            unspecified=unspecified,
+            mixed=not all(row.unspecified for row in rows),
+        )
+    )
     _numbers(ax, rows, positions, texts)
     return off_axis, keep_off
 

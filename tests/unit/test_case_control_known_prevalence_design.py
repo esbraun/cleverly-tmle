@@ -277,7 +277,7 @@ def test_design_i_support_by_reported_target(design: str) -> None:
     row = classify_key(*point_key(mixed.estimator, mixed.data, tuple(mixed.estimates))).row
     assert row is not None and row.id == "T-case-control.design-i"
     assert any(
-        "X315-calibrated-variance" in limit
+        "Accepted limit (X315-calibrated-variance)" in limit
         and "conservative" in limit
         and "mean under no treatment and the risk ratio" in limit
         for limit in row.limits
@@ -392,10 +392,12 @@ def test_matched_target_gate_independent_of_sparse_arms() -> None:
     assert arms.row == row
     parents = [support_for(arms, "influence_curve", estimand=name) for name in names]
     assert all(parent.label == "supported" for parent in parents)
-    odds = combine_support(parents, kind="derived", arm_ratio="or")
+    odds = combine_support(parents, kind="derived", interval="wald", arm_ratio="or")
     _check_or(odds, row)
     assert odds.reason.count(OR_REASON) == 1
-    ratio = combine_support(parents, kind="derived", quantity="risk ratio", arm_ratio="rr")
+    ratio = combine_support(
+        parents, kind="derived", interval="wald", quantity="risk ratio", arm_ratio="rr"
+    )
     assert ratio == parents[0]
     for record in (odds, ratio):
         assert record.reason.count(CLUSTER_POPULATION) == 1
@@ -590,7 +592,7 @@ def test_the_cells() -> None:
     every = [cell for design in law.DESIGNS for cell in properties._design_cells(design)]
     declared = [f"{p}/{c}" for p, cells in study.PROPERTY_CELLS.items() for c in cells]
     assert sorted(every) == sorted(declared)
-    assert study.STUDY.publication_policy == "reporting"  # X315 over-wide design-I cells
+    assert study.STUDY.publication_policy == "reporting"  # Accepted X315 limit in design I
     assert study.STUDY.bias_row_families == frozenset({study.BIAS})
 
 

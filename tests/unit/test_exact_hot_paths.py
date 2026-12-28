@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from cleverly.estimators.tmle import _coefficients_on_constant_cells
+from cleverly.inference import _projection_leverage as projection_leverage
 from cleverly.inference.multiplier import (
     _MAMMEN_HIGH,
     _MAMMEN_LOW,
@@ -210,7 +211,7 @@ def _indicator_design(levels: np.ndarray, count: int) -> np.ndarray:
 @pytest.mark.parametrize("block", [1, 3, 7, 4096])
 def test_projection_check_matches_the_full_loop_on_random_designs(monkeypatch, block) -> None:
     # Blocks of 1, 3 and 7 rows cross the scan's block boundary (X159-F5).
-    monkeypatch.setattr(tmle, "_PATTERN_BLOCK", block)
+    monkeypatch.setattr(projection_leverage, "_PATTERN_BLOCK", block)
     rng = np.random.default_rng(20261114)
     nonempty = 0
     for _ in range(600):
@@ -301,7 +302,7 @@ def test_more_patterns_than_terms_skips_the_cell_scan(monkeypatch) -> None:
 
 @pytest.mark.parametrize("block", [1, 3, 7, 4096])
 def test_working_model_check_is_unchanged(monkeypatch, block) -> None:
-    monkeypatch.setattr(tmle, "_PATTERN_BLOCK", block)
+    monkeypatch.setattr(projection_leverage, "_PATTERN_BLOCK", block)
     rng = np.random.default_rng(11)
     for _ in range(200):
         n = int(rng.integers(8, 40))
@@ -348,7 +349,7 @@ def test_a_saturated_working_model_reports_its_constant_cell() -> None:
 @pytest.mark.parametrize("block", [1, 3, 7, 4096])
 def test_positions_read_the_rows_of_the_whole_design(monkeypatch, block) -> None:
     # X159-F5: the caller passes the full design and the rows it reads, not a subset copy.
-    monkeypatch.setattr(tmle, "_PATTERN_BLOCK", block)
+    monkeypatch.setattr(projection_leverage, "_PATTERN_BLOCK", block)
     rng = np.random.default_rng(20261218)
     for _ in range(300):
         n = int(rng.integers(10, 60))

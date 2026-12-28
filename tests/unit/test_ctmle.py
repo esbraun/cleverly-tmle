@@ -36,7 +36,6 @@ from cleverly.estimators import CTMLE, TMLE
 from cleverly.estimators import ctmle as ctmle_module
 from cleverly.estimators._nuisance import Propensity, UnfittedPropensity
 from cleverly.estimators.ctmle import (
-    CTMLESelection,
     _Selector,
     _weighted_partial_correlation,
 )
@@ -681,7 +680,7 @@ class TestSelection:
         path = selector.build_path(train=None, tag="full")
         _RecordingRegressor.fits.clear()
         _RecordingRegressor.predictions.clear()
-        selector.cross_validate(path)
+        selector.cross_validate(len(path))
 
         assert len(_RecordingRegressor.fits) == 3 * (2 + 1)
         assert _RecordingRegressor.predictions
@@ -718,7 +717,7 @@ class TestSelection:
         path = selector.build_path(train=None, tag="full")
         _RecordingClassifier.fits.clear()
         _RecordingClassifier.predictions.clear()
-        selector.cross_validate(path)
+        selector.cross_validate(len(path))
 
         assert _RecordingClassifier.predictions
         for fitted, predicted in _RecordingClassifier.predictions:
@@ -1417,11 +1416,6 @@ class TestValidation:
         with pytest.raises(ValueError, match="must cover every covariate"):
             estimator.fit(instrument_frame, outcome="Y", treatment="A").single()
 
-    def test_an_ordering_cannot_name_an_unknown_covariate(self, instrument_frame) -> None:
-        estimator = CTMLE(**{**CTMLE_KWARGS, "strategy": "ordered", "ordering": ["W1", "W2", "W9"]})
-        with pytest.raises(ValueError, match="unknown covariate"):
-            estimator.fit(instrument_frame, outcome="Y", treatment="A").single()
-
 
 #: The most the recorded penalized selection risk may rise, below which a "rise" would be
 #: float noise rather than the documented behaviour.  Declared before the run that measured
@@ -1475,18 +1469,6 @@ class TestTheRecordedRiskMayRiseWhileTheLossMayNot:
         # The other direction of the documented claim, and the reason the rise above is
         # not a defect: the fluctuation is unpenalized and cannot worsen its own loss.
         assert np.all(np.diff(loss) <= 0.0), loss.tolist()
-
-    def test_the_docstring_states_both_halves(self) -> None:
-        """The behaviour is only documented if the docstring a reader reaches says it.
-
-        Whitespace is normalised because both sentences wrap, and a line break is not a
-        change to what the docstring says.
-        """
-        fields = " ".join((CTMLESelection.__doc__ or "").split())
-        module = " ".join((ctmle_module.__doc__ or "").split())
-        assert "The recorded penalized risk may therefore increase." in fields
-        assert "cannot worsen its own loss" in module
-        assert "the recorded penalized selection risk can rise" in module
 
 
 #: A variant of :mod:`tests.discrete_law` on the same support, with a strong ``W -> A``

@@ -108,11 +108,9 @@ def test_the_declared_runner_streams_one_scenario_per_worker(study: object) -> N
     source = path.read_bytes()
     assert b"\r\n" not in source
     text = source.decode("utf-8")
-    assert "X59" in text
-    # X59 replaced the stub: the runner streams its archive in chunks the driver sizes.
+    # The runner streams its archive in chunks the driver sizes.
     assert 'source("/fixture/study_harness.R")' in text
     assert "chunk_lines = horizon_chunk_lines()" in text
-    assert not re.search(r"^stop\(", text, re.M)
 
 
 def test_the_msm_pair_is_labelled_a_different_estimator() -> None:

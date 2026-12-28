@@ -139,6 +139,17 @@ VERIFICATION_BUDGETS: Mapping[str, VerificationBudget] = {
     # 10 cells and reaches each of the 8 scenarios, 3 parameters, 2 bounds and 3 cell kinds.
     # The failure accounting of every cell took 8 minutes of a CI shard.
     "omitted-variable-bound-plugin-se": VerificationBudget(stride=7),
+    # 139 independent cells, 3.4 million rows, none red and no floor.  One summary takes about
+    # four minutes and the mutation controls eight, near the budget of one CI unit.  One cell in
+    # three is kept, 47 in all, and they reach each of the eight families.
+    "in-sample-design-width-longitudinal": VerificationBudget(stride=3),
+    # 109 pairs of readings, 9.6 million rows, none red and no floor.  The interval screen of every
+    # pair takes 11 minutes and 5.8 GB.  One pair in four is kept, 28 in all (2.2 million rows), and
+    # they reach each of the nine fit families, both layouts, and each kind of gate and control.
+    "projection-thin-cells": VerificationBudget(stride=4),
+    # 22 groups of readings, 4 million rows, no floor.  One group in two is kept (2 million rows), and
+    # they reach each design, estimator and kind of gate and control.
+    "replicate-thin-projections": VerificationBudget(stride=2),
 }
 
 

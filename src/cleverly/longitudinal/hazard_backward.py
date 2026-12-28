@@ -95,6 +95,7 @@ from ..fluctuation._score import relative_score
 from ..learners._keeping import file_constant, held_out, kept_as
 from ..learners.crossfit import Folds
 from ._fit_cache import frozen
+from ._node_widths import width_log
 from .data import LongitudinalData, RegimenMasks
 from .hazard import (
     HAZARD_BOUND_EXCLUDES_DATA,
@@ -785,6 +786,7 @@ def fit_continuation(
     folds: Folds,
     n_jobs: int = 1,
     cause_order: Sequence[int] | None = None,
+    regimen: str | None = None,
 ) -> FloatArray:
     """Fit the continuation of one node: the hazards of the future, the later covariates out.
 
@@ -817,6 +819,9 @@ def fit_continuation(
         Worker count.
     cause_order : sequence of int or None
         The cause indices in fit order, ``None`` for code order.
+    regimen : str or None
+        The label of the plan whose in-sample fit this is, under which its width is logged, or
+        ``None`` to log none.
 
     Returns
     -------
@@ -848,6 +853,17 @@ def fit_continuation(
                 file_constant(ConstantFit(value), stacked_folds)
             fraction = np.full((n, n_later, slots.n_slots), value)
         else:
+            log = width_log()
+            if log is not None and regimen is not None:
+                log.continuation(
+                    regimen,
+                    label,
+                    slots.node,
+                    learner=learner,
+                    columns=design.shape[1],
+                    weights=weight,
+                    target=target,
+                )
             with kept_as(cause=label):
                 predictions, _ = cross_fit_predictions(
                     learner,
@@ -1451,7 +1467,14 @@ def target_time_varying(
             rows = masks.at_risk(k + 1) if train is None else masks.at_risk(k + 1) & train
             with kept_as(nuisance="continuation", role="pseudo_learner", regimen=label, node=k):
                 return fit_continuation(
-                    data, node, pseudo, rows, learner=pseudo_learner, folds=split, n_jobs=n_jobs
+                    data,
+                    node,
+                    pseudo,
+                    rows,
+                    learner=pseudo_learner,
+                    folds=split,
+                    n_jobs=n_jobs,
+                    regimen=label if single else None,
                 )
 
         if single:

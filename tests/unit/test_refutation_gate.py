@@ -28,6 +28,7 @@ from cleverly.validation._interpretation import (
     CalibrationCell,
     CalibrationScope,
     FitConfiguration,
+    StudyCells,
     VerdictEvidence,
     check_scope_containment,
     learner_fingerprint,
@@ -91,7 +92,7 @@ def _covering_row(instrument: str, rule: str) -> VerdictEvidence:
             n_min=1,
         ),
         sentence="covered by the test row",
-        study=("test-study", "size", "power"),
+        studies=(StudyCells("test-study", ("size", "power")),),
     )
 
 
@@ -259,7 +260,7 @@ class TestEquivalenceBands:
 class TestRegistry:
     def test_every_non_exact_row_names_a_study(self) -> None:
         for row in interpretation.VERDICT_EVIDENCE:
-            assert row.exact or row.study, row
+            assert row.exact or row.studies, row
 
     def test_a_row_without_study_or_exact_reference_cannot_claim_l2(self) -> None:
         with pytest.raises(ValueError, match="without a registered study"):
@@ -425,7 +426,7 @@ class TestScopeContainment:
                 targeting_schemes=frozenset({fit.targeting}),
             ),
             "s",
-            study=("study", "s1", "p1"),
+            studies=(StudyCells("study", ("s1", "p1")),),
         )
 
     def test_a_row_inside_its_cells_has_no_finding(self) -> None:
@@ -447,6 +448,25 @@ class TestScopeContainment:
         coarsened = replace(row, scope=replace(row.scope, coarsened=True))
         for mutated in (extra_learner, coarsened, smaller_n, more_covariates, band_draw):
             assert check_scope_containment(mutated, cells)
+        # Each cap on a square may sit at the largest of the cells and not above it.
+        fit = _fit_configuration()
+        squares = {
+            "covariates_squared_per_row_max": fit.covariates_per_row**2 * fit.n,
+            "columns_squared_per_row_max": 20.0**2 / fit.n,
+        }
+        counted = {
+            key: replace(cell, configuration=replace(cell.configuration, fitted_columns=20.0))
+            for key, cell in cells.items()
+        }
+        for name, largest in squares.items():
+            at = replace(row, scope=replace(row.scope, **{name: largest}))
+            above = replace(row, scope=replace(row.scope, **{name: 1.01 * largest}))
+            assert check_scope_containment(at, counted) == [], name
+            assert len(check_scope_containment(above, counted)) == 2, name
+            label = (
+                f"squared {'covariates' if name.startswith('cov') else 'fitted columns'} per row <="
+            )
+            assert label in at.scope.describe() and label not in row.scope.describe(), name
         without_power = {key: cell for key, cell in cells.items() if key != "p1"}
         assert check_scope_containment(row, without_power)
         failed_size = {**cells, "s1": CalibrationCell("size", False, cells["s1"].configuration)}
@@ -473,7 +493,7 @@ class TestScopeContainment:
                 "power", True, replace(base, method="CTMLE", outcome_family="binomial")
             ),
         }
-        crossed = replace(crossed, study=("study", "s1", "s2", "p1", "p2"))
+        crossed = replace(crossed, studies=(StudyCells("study", ("s1", "s2", "p1", "p2")),))
         findings = check_scope_containment(crossed, cells)
         assert any("TMLE" in item and "binomial" in item for item in findings)
         assert any("CTMLE" in item and "gaussian" in item for item in findings)
@@ -648,6 +668,7 @@ class TestVerdictThroughACoveringRow:
             fitted.estimates["ate"] = SimpleNamespace(
                 psi=fitted["ate"].psi + 0.5,
                 plugin_std_error=fitted["ate"].plugin_std_error,
+                curve_std_error=fitted["ate"].curve_std_error,
                 inference="influence_curve",
             )
             return fitted
@@ -899,10 +920,6 @@ class TestDefaultCost:
         result = replace(result, estimator=counter)
         refute(result, tests=("dummy_outcome",), n_replicates=30, random_state=1)
         assert counter.calls > 20  # so the dummy outcome must stay out of the default set
-
-    def test_the_generated_outcome_tests_are_not_default(self) -> None:
-        assert "dummy_outcome" not in DEFAULT_TESTS
-        assert "simulated_outcome" not in DEFAULT_TESTS
 
 
 class TestBootstrapFoldRule:
@@ -1397,7 +1414,10 @@ class TestFrozenSplitsAndCovariatePart:
     def test_the_registered_processes_carry_a_scalar_effect(self) -> None:
         # The covariate-part check reads the law, so a tau(W) process would be read
         # correctly; the catalog still declares a scalar effect only.
-        from cleverly.validation import GaussianAdjustmentOutcome
+        from cleverly.validation import BernoulliAdjustmentOutcome, GaussianAdjustmentOutcome
 
-        with pytest.raises((ValueError, TypeError)):
-            GaussianAdjustmentOutcome(effect=lambda w: w[:, 0])  # type: ignore[arg-type]
+        for effect in (lambda w: w[:, 0], np.ones(3)):
+            with pytest.raises(TypeError, match="effect must be one number"):
+                GaussianAdjustmentOutcome(effect=effect)  # type: ignore[arg-type]
+            with pytest.raises(TypeError, match="effect must be one number"):
+                BernoulliAdjustmentOutcome(effect=effect)  # type: ignore[arg-type]

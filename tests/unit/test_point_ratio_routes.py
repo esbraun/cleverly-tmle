@@ -57,7 +57,7 @@ def _restricted(means: Any, full: Any, row: str) -> None:
             assert result.support.label == "experimental"
             assert reason in result.support.reason
             assert result.support == combine_support(
-                [fit[k].support for k in PAIR], kind="derived", arm_ratio=kind
+                [fit[k].support for k in PAIR], kind="derived", interval="wald", arm_ratio=kind
             )
             if row.startswith("T-case-control"):
                 missing = "It did not measure the odds ratio interval."

@@ -162,7 +162,9 @@ _DIFFERENCE_CELL = re.compile(r"(^|_)(ate|att|atc)(_|$|\[)")
 _LEVEL_CELL = re.compile(r"(^|_)(ey\d*|ey_[a-z_]+|risk|cif|survival)(_|$|\[)")
 
 #: Studies the screen does not recompute, and why: their committed rows already hold the
-#: shipped interval, or hold a candidate rule as the record of what a study measured.
+#: shipped interval, or hold a candidate rule as the record of what a study measured.  Shipped
+#: speaks of MOVER, the logit interval and the skew-widened t; ``tests/canonical/recorded-before.md``
+#: dates each later change.
 CURRENT: dict[str, str] = {
     "asymmetric-wald": "its rows carry the shipped rules: MOVER, the logit interval and the "
     "skew-widened t",
@@ -217,6 +219,7 @@ CURRENT: dict[str, str] = {
     "8e4cda89)",
     "survival-calibration-local": "run under the shipped intervals (X131 Part B rerun at ef741538)",
     "longitudinal-calibration": "run under the shipped intervals (X131 Part C rerun at 041cd884)",
+    "calibration-columns": "run under the shipped intervals (X344 declared run at 009bf1f9)",
     "learner-assessment-reassignment": "run under the shipped intervals (X130 A3 declared "
     "primary run at d8ec2236)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
@@ -226,11 +229,20 @@ CURRENT: dict[str, str] = {
     "mediation-incremental": "run under the shipped intervals (X5 PR 2 declared run at 84741ebc)",
     "mediation-incremental-slow-g": "run under the shipped intervals (X5 PR 2 declared run at "
     "84741ebc)",
-    "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
-    "80da1a41)",
+    "learned-rule-ovb-limits": "run under the intervals shipped at 80da1a41 (X11 (n2) declared run)"
+    "; the limits of a binary mean changed in #1310, see recorded-before.md",
+    "ovb-limit-default-level": "run under the intervals shipped at 3c19a0c6 (X321 declared run)"
+    "; the limits of a binary mean changed in #1310, see recorded-before.md",
+    "ovb-limit-plain": "run under the shipped intervals (X326 declared run at d533fa17)",
     "few-cluster-point-estimands": "run under the shipped intervals (X54 (l) S-l1 declared runs: "
     "the primary at fda49c30c reads each estimate's shipped interval; the property cells read "
     "the study's own reference intervals from the moments)",
+    "few-cluster-longitudinal-designs": "run under the shipped intervals (X54 (l) S-l2 declared "
+    "runs: the primary reads the estimate's shipped interval; the property cells read the study's "
+    "own reference intervals from the moments)",
+    "few-cluster-longitudinal-msm": "run under the shipped intervals (X54 (l) S-l3 declared "
+    "runs: the primary reads the estimate's shipped interval; the property cells read the study's "
+    "own reference intervals from the moments)",
     "replicate-weight-tmle": "run under the shipped intervals (X2 S1 declared run at 9e1de8e9)",
     "replicate-weight-ltmle": "run under the shipped intervals (X2 S2 declared run at 5a7d6609)",
     # X182-F8: every positive row reads the fit's reported interval (``reported_inference``,
@@ -241,6 +253,10 @@ CURRENT: dict[str, str] = {
     # whose interval is not its standard error times the shipped critical value.
     "clustered-site-composition": "run under the shipped intervals (X238 declared run at c69b4202)",
     "in-sample-design-width": "run under the shipped intervals (X237 declared run at d80d4309)",
+    "in-sample-design-width-events": "run under the shipped intervals (X237 declared run at "
+    "f264877c)",
+    "in-sample-design-width-longitudinal": "run under the shipped intervals (X237 declared run at "
+    "04bc4e2e)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
@@ -263,7 +279,11 @@ CURRENT: dict[str, str] = {
     "structural-nested-mean-repeated": "run under the shipped intervals (X165-F10b declared "
     "run at caaa4a2f)",
     "dose-response-near-floor": "run under the shipped intervals (X290 declared run at 0a173895)",
+    "projection-thin-cells": "run under the shipped intervals (X319 declared run at b5268477)",
+    "learned-rule-fold-covariance": "run under the shipped intervals (X332 declared run at 98b6dd88)",
+    "replicate-thin-projections": "run under the shipped intervals (X336 declared run at 89fd4bbc)",
     "snmm-clustered-thin": "run under the shipped intervals (X318 declared run at b19edeba)",
+    "snmm-few-rows": "run under the shipped intervals (X327 declared run at de96b5af)",
     "clustered-arm-reference": "run under the shipped intervals (X313 declared run at 4a5c1f63)",
     "snmm-near-floor": "run under the shipped intervals (X231 declared run at 2ab5edb8)",
     "composite-tmle-targets": "run under the shipped intervals (X239 declared run at e92cafce)",
@@ -280,7 +300,8 @@ SCREEN_REASONS: dict[str, str] = {
 }
 
 #: The studies whose rows are ends of a sensitivity bound, read through
-#: :func:`~cleverly.sensitivity._limits.bound_limits`.  Refit records of these studies count
+#: :func:`~cleverly.sensitivity._limits.bound_limits` or
+#: :func:`~cleverly.sensitivity._limits.moved_mean_half_width`.  Refit records of these studies count
 #: only when a recorder at :data:`~asymmetric_refit.BOUND_RECORDER` or later wrote them, as an
 #: older recorder never saw those reads and matched every row ``own``.
 #: ``tests/unit/test_asymmetric_audit.py`` ties this set to the studies that call the bounds.
@@ -291,6 +312,8 @@ BOUND_END_STUDIES = frozenset(
         "omitted-variable-bound-plugin-se",
         "marginal-bound-limit-coverage",
         "learned-rule-ovb-limits",
+        "ovb-limit-default-level",
+        "ovb-limit-plain",
     }
 )
 

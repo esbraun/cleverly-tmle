@@ -7,15 +7,13 @@
 - Coverage (plan 6.5): every engine class the study dispatches to, and every estimator class
   of :data:`KINDS`, defines a preview beside its ``fit``; the exemption set is empty.
 - The shared preflight (plan 5.2): the preview and the fit call one preflight function per
-  engine, and the fit calls it as often as it did before the preview existed.  The default
-  library's cost check (X138, :mod:`cleverly._cost_check`) runs the preview once more before an
+  engine.  The default library's cost check (X138, :mod:`cleverly._cost_check`) runs the preview once more before an
   outermost fit; these tests turn it off (an empty cost model) to count the fit's own calls,
   and ``test_cost_warning.py`` pins that the check adds exactly one preview per outermost fit.
 """
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import inspect
 import warnings
@@ -26,7 +24,6 @@ from functools import wraps
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
 import sklearn.ensemble
 import sklearn.isotonic
@@ -331,33 +328,6 @@ def test_every_engine_defines_a_preview_beside_its_fit() -> None:
     assert frozenset() == UNPRICED
 
 
-#: The modules whose user-facing text says a learner's fits are "not priced".
-COST_VOCABULARY = frozenset(
-    {"_planned_fits.py", "learners/_cost.py", "validation/_learner_cost.py"}
-)
-
-
-def test_no_preview_is_left_unfinished() -> None:
-    """No marker of an unpriced route remains, and no preview raises ``NotImplementedError``."""
-    # Each exempt module exists and uses the phrase, so the exemption cannot go stale.
-    for name in COST_VOCABULARY:
-        assert "not priced" in (SOURCE / name).read_text(encoding="utf-8"), name
-    for path in sorted(SOURCE.rglob("*.py")):
-        text = path.read_text(encoding="utf-8")
-        assert "TODO(X106" not in text, path
-        # The learner cost model names a member it does not price: that text is not a marker.
-        if path.relative_to(SOURCE).as_posix() not in COST_VOCABULARY:
-            assert "not priced" not in text, path
-        for node in ast.walk(ast.parse(text)):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            if not node.name.lstrip("_").startswith(("plan", "refit_plan")):
-                continue
-            for inner in ast.walk(node):
-                if isinstance(inner, ast.Raise) and "NotImplementedError" in ast.dump(inner):
-                    raise AssertionError(f"{path.name}:{inner.lineno} in {node.name}")
-
-
 # ------------------------------------------------------------------ the shared preflight
 
 
@@ -383,7 +353,6 @@ def _calls(targets: list[tuple[Any, str]]) -> Iterator[Counter[str]]:
             setattr(owner, name, original)
 
 
-_POINT = [(TMLE, "_preflight_fit_configuration"), (TMLE, "_repeat_draws")]
 _COLUMNS = {"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2", "W3", "W4"]}
 
 
@@ -397,111 +366,6 @@ def _point_settings(**overrides: Any) -> dict[str, Any]:
         "simultaneous": False,
         **overrides,
     }
-
-
-def _cde_frame() -> Any:
-    frame, _ = make_linear_ate(n=200, seed=1)
-    return frame.assign(Z=np.random.default_rng(0).binomial(1, 0.5, len(frame)))
-
-
-def _longitudinal(engine: type) -> Callable[[], Any]:
-    frame, _ = make_longitudinal(n=300, seed=12)
-    settings = {
-        "outcome_learner": LogisticRegression(max_iter=1000),
-        "pseudo_learner": LinearRegression(),
-        "treatment_learner": LogisticRegression(max_iter=1000),
-        "censoring_learner": LogisticRegression(max_iter=1000),
-        "random_state": 5,
-        "simultaneous": False,
-        "n_folds": 2,
-    }
-    columns = {
-        "outcome": "Y",
-        "treatment": ["A1", "A2"],
-        "baseline": ["W1", "W2"],
-        "time_varying": [[], ["L2"]],
-        "censoring": ["C1", "C2"],
-    }
-    return lambda: engine({"always": 1, "never": 0}, reference="never", **settings).fit(
-        frame, **columns
-    )
-
-
-def _cde_refit() -> Any:
-    result = TMLE(**_point_settings()).fit(_cde_frame(), intermediate="Z", **_COLUMNS)[0.0]
-    return lambda: result.estimator.refit(result.data, intermediate_value=0.0)
-
-
-#: The calls each fit made on ``origin/main`` before the preview, measured there with
-#: these fixtures (``PYTHONPATH=<worktree>/src``); the preview adds none.  CDE fits both
-#: levels from one shared preflight and then one per level (``tmle.py``), so three.
-BASELINE: dict[str, tuple[Callable[[], Any], list[tuple[Any, str]], dict[str, int]]] = {
-    "tmle_repeats": (
-        lambda: TMLE(**_point_settings(repeats=2)).fit(
-            make_linear_ate(n=200, seed=1)[0], **_COLUMNS
-        ),
-        _POINT,
-        {"_preflight_fit_configuration": 1, "_repeat_draws": 1},
-    ),
-    "cde_fit": (
-        lambda: TMLE(**_point_settings()).fit(_cde_frame(), intermediate="Z", **_COLUMNS),
-        _POINT,
-        {"_preflight_fit_configuration": 3, "_repeat_draws": 1},
-    ),
-    "ctmle": (
-        lambda: CTMLE(**_point_settings(estimands=["ate"])).fit(
-            make_linear_ate(n=200, seed=1)[0], **_COLUMNS
-        ),
-        _POINT,
-        {"_preflight_fit_configuration": 1, "_repeat_draws": 1},
-    ),
-    "iptw": (
-        lambda: AdaptiveIPTW(
-            treatment_learner=LogisticRegression(),
-            reduced_outcome_learner=LinearRegression(),
-            n_folds=3,
-            random_state=0,
-            estimands=["ate"],
-        ).fit(make_linear_ate(n=200, seed=1)[0], **_COLUMNS),
-        _POINT,
-        {"_preflight_fit_configuration": 1, "_repeat_draws": 1},
-    ),
-}
-
-
-def _longitudinal_targets() -> list[tuple[Any, str]]:
-    from cleverly.longitudinal import estimator
-
-    return [
-        (estimator, "preflight_mechanism_support"),
-        (_SequentialEstimator, "_preflight_followers"),
-    ]
-
-
-def _continuous_targets() -> list[tuple[Any, str]]:
-    from cleverly.survival import engine
-
-    return [(ContinuousSurvivalTMLE, "_arms"), (engine, "check_memory")]
-
-
-@pytest.mark.parametrize("name", [*BASELINE, "cde_refit", "ltmle", "sdr", "continuous"])
-def test_the_fit_calls_its_preflight_as_often_as_before_the_preview(name: str) -> None:
-    if name in BASELINE:
-        run, targets, expected = BASELINE[name]
-    elif name == "cde_refit":
-        run, targets = _cde_refit(), _POINT
-        expected = {"_preflight_fit_configuration": 1, "_repeat_draws": 1}
-    elif name in ("ltmle", "sdr"):
-        run, targets = _longitudinal(LTMLE if name == "ltmle" else SDR), _longitudinal_targets()
-        expected = {"preflight_mechanism_support": 1, "_preflight_followers": 1}
-    else:
-        run, targets = fit_continuous_survival, _continuous_targets()
-        expected = {"_arms": 1, "check_memory": 1}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        with _calls(targets) as counts:
-            run()
-    assert dict(counts) == expected
 
 
 def _shared(

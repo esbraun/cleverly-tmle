@@ -14,7 +14,6 @@ from __future__ import annotations
 import warnings
 from dataclasses import replace
 from functools import cache
-from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -24,13 +23,13 @@ import pytest
 import cleverly.sensitivity.omitted_variable as ov
 from cleverly.validation import _interpretation as interpretation
 from cleverly.validation._interpretation import (
-    ESTIMATE_CAP_SENTENCE,
     VERDICT_EVIDENCE,
     FitConfiguration,
+    LimitCauses,
     VerdictEvidence,
-    cap_by_estimate,
     event_count,
     fit_configuration,
+    read_limits,
 )
 from tests.studies import _learned_rule_ovb_limits_law as law
 from tests.studies import learned_rule_ovb_limits as study
@@ -45,15 +44,24 @@ CONFIGURATION_SEEDS = (123_457, 98_765)
 #: cf_d 0.2 and rho 1, computed here apart from the registry's own constant.
 CALIBRATION_STRENGTH = float(np.sqrt(0.3 * 0.2 / 0.8))
 
+#: The one-sided level at which the cells read each limit.
+LEVEL = law.LIMIT_LEVEL
+
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
+
+
+def _cited(row: VerdictEvidence) -> tuple[str, ...]:
+    """The cells of ``learned-rule-ovb-limits`` that the row cites."""
+    (cells,) = [record.cells for record in row.studies if record.study == study.STUDY.slug]
+    return cells
 
 
 def _cells(row: VerdictEvidence) -> list[tuple[str, str]]:
     """Each ``(scenario, parameter label)`` a row names, in order and without repeats."""
     named: list[tuple[str, str]] = []
-    for cell in row.study[1:]:
+    for cell in _cited(row):
         family, rest = cell.split("/", 1)
         assert family == "interval_calibration"
         scenario, label = rest.split("__", 1)[0].rsplit("_", 1)[0].split("_", 1)
@@ -79,7 +87,7 @@ def _result(scenario: str, label: str) -> tuple[Any, str]:
 def _configuration(scenario: str, label: str) -> FitConfiguration:
     """The declared fit's configuration, read at the calibration cells' strength."""
     result, name = _result(scenario, label)
-    return replace(fit_configuration(result, name), strength=CALIBRATION_STRENGTH)
+    return replace(fit_configuration(result, name), strength=CALIBRATION_STRENGTH, level=LEVEL)
 
 
 def _covered(row: VerdictEvidence) -> FitConfiguration:
@@ -145,8 +153,8 @@ def test_each_row_names_passing_cells(row: VerdictEvidence) -> None:
         f"{record.property}/{record.cell}": bool(record.property_passed)
         for record in table.itertuples()
     }
-    assert len(row.study) > 1
-    for cell in row.study[1:]:
+    assert _cited(row)
+    for cell in _cited(row):
         assert passed[cell], cell
 
 
@@ -173,14 +181,26 @@ def test_each_row_covers_a_declared_fit_of_every_cell_it_names(row: VerdictEvide
 def test_the_declared_fit_prints_licensed_limits(row: VerdictEvidence) -> None:
     for scenario, label in _cells(row):
         result, name = _result(scenario, label)
-        bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0)
+        bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0, level=LEVEL)
         if bounds.limit_refusal is not None:
             continue
-        assert bounds.limit_reading is not None and bounds.limit_reading.licensed, (
-            scenario,
-            label,
-        )
-        assert bounds.limit_reading.sentence == row.sentence
+        reading = bounds.limit_reading
+        assert reading is not None, (scenario, label)
+        if scenario not in law.SUPPORTED:
+            # The row covers the fit, and the estimate's own label withholds the license (X332).
+            assert result[name].support.label == "experimental"
+            assert not reading.licensed and reading.causes is not None
+            assert reading.causes.estimate and not reading.causes.configuration
+            assert reading.causes.width is None
+            continue
+        assert reading.licensed, (scenario, label)
+        assert reading.sentence == row.sentence
+
+
+def test_only_the_learned_rules_own_rows_wait_on_the_estimates_label() -> None:
+    # A cell dropped from ``SUPPORTED`` without cause would hide a lost license of another row.
+    withheld = {row.rule for row in _rows() for s, _ in _cells(row) if s not in law.SUPPORTED}
+    assert withheld == {row.rule for row in _rows()} - {"learned_rule+optimal_rule"}
 
 
 def test_every_binary_outcome_row_has_an_event_floor() -> None:
@@ -228,6 +248,8 @@ _WIDENINGS: tuple[tuple[str, Any, str], ...] = (
     ("arms", 3, "arm count 3"),
     ("known_mechanism", None, "known mechanism"),
     ("covariates_per_row", 0.01, "covariates per row 0.01"),
+    ("fitted_columns", 10.0, "squared fitted columns per row 0.05"),
+    ("fitted_columns", float("inf"), "squared fitted columns per row inf"),
     ("rule_learner", "blip:LinearRegression()", "rule learner 'blip:LinearRegression()'"),
     ("weighted", True, "weighted True"),
     ("targeting", "fold", "targeting scheme 'fold'"),
@@ -287,8 +309,9 @@ def test_the_optimal_row_covers_a_known_mechanism_only() -> None:
 
 
 def test_the_rows_pin_the_rule_learner_and_no_nuisance_learner() -> None:
-    """X129 PR 4: a row keeps the rule learner, which picks the rule the estimand values, and
-    pins no nuisance learner. Another outcome, treatment or intermediate learner is covered."""
+    """A row keeps the rule learner, which picks the rule the estimand values, and names no
+    nuisance learner (X129 PR 4). It asks for a column count of the models whose error its limits
+    carry, and covers any learner for the others (X341)."""
     for row in _rows():
         assert row.scope.rule_learners == {"plug_in"}
         assert row.scope.weighted == {False}
@@ -301,6 +324,15 @@ def test_the_rows_pin_the_rule_learner_and_no_nuisance_learner() -> None:
             intermediate_learner="RandomForestClassifier()",
         )
         assert row.scope.mismatch(other) is None, row.rule
+        counted = {
+            "learned_rule+optimal_rule": {"outcome"},
+            "intermediate+learned_rule": {"treatment", "intermediate"},
+        }.get(row.rule, {"treatment"})
+        assert row.scope.counted_models == counted, row.rule
+        for model in ("outcome", "treatment", "response", "intermediate"):
+            flexible = replace(other, uncounted_models=frozenset({model}))
+            expected = [f"no column count for the {model} model"] if model in counted else []
+            assert row.scope.mismatches(flexible) == expected, (row.rule, model)
 
 
 @cache
@@ -372,23 +404,32 @@ def _variant(change: str) -> tuple[Any, str]:
 def test_a_fresh_fit_that_no_cell_ran_prints_descriptive_limits(change: str, named: str) -> None:
     """The review's probes: each setting reads off the fit and unlicenses its limits."""
     result, name = _variant(change)
-    bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0)
+    bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0, level=LEVEL)
     assert bounds.limit_reading is not None and not bounds.limit_reading.licensed
     features = "+".join(bounds.features)
     row = next(row for row in _rows() if row.rule == features)
-    found = row.scope.mismatches(replace(fit_configuration(result, name), strength=0.1))
+    found = row.scope.mismatches(
+        replace(fit_configuration(result, name), strength=0.1, level=LEVEL)
+    )
     assert any(item.startswith(named) for item in found), found
 
 
-def test_a_fresh_fit_with_a_forest_intermediate_is_covered() -> None:
-    """X129 PR 4: the cross-fitted forest intermediate no cell ran reads the row's limits."""
+def test_a_fresh_fit_with_a_forest_intermediate_is_descriptive() -> None:
+    """The representer holds the intermediate's model, and a forest has no column count (X341)."""
     result, name = _variant("intermediate_learner")
-    bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0)
+    bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0, level=LEVEL)
     features = "+".join(bounds.features)
     row = next(row for row in _rows() if row.rule == features)
-    configuration = replace(fit_configuration(result, name), strength=0.1)
+    configuration = replace(fit_configuration(result, name), strength=0.1, level=LEVEL)
     assert not configuration.in_sample_adaptive
-    assert row.scope.mismatches(configuration) == []
+    assert row.scope.mismatches(configuration) == ["no column count for the intermediate model"]
+    assert bounds.limit_reading is not None
+    assert bounds.limit_reading.causes == LimitCauses(
+        estimate=True, crowding="flexible_intermediate"
+    )
+    # Mutation control: a row that names the treatment model alone covers the fit.
+    fewer = replace(row.scope, counted_models=frozenset({"treatment"}))
+    assert fewer.covers(configuration)
 
 
 @pytest.mark.parametrize(("cf_d", "licensed"), [(0.195, True), (0.205, False)])
@@ -398,8 +439,8 @@ def test_a_fit_just_inside_or_outside_the_cap(cf_d: float, licensed: bool) -> No
     multiplier = float(np.sqrt(0.3 * cf_d / (1.0 - cf_d)))
     assert (multiplier < CALIBRATION_STRENGTH) == licensed
     assert abs(multiplier / CALIBRATION_STRENGTH - 1.0) < 0.02
-    result, name = _result("S1", "value")
-    bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=cf_d, rho=1.0)
+    result, name = _result("S7", "optimal")
+    bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=cf_d, rho=1.0, level=LEVEL)
     assert bounds.limit_reading is not None and bounds.limit_reading.licensed == licensed
 
 
@@ -412,11 +453,11 @@ def test_the_bound_reads_its_robustness_value_at_its_own_strength() -> None:
     """N1: the bound's printed RVa and robustness_value() agree on one licence.
 
     At the default strengths (multiplier 0.03) the limits are licensed. Their robustness value
-    against 0 lies near 0.575, whose multiplier lies far above the cap, so it prints
+    against 0 lies near 0.555, whose multiplier lies far above the cap, so it prints
     descriptive in the summary and in ``to_dict()``, as ``robustness_value()`` reads it.
     """
-    result, name = _result("S1", "value")
-    bounds = ov.omitted_variable_bounds(result, name)
+    result, name = _result("S7", "optimal")
+    bounds = ov.omitted_variable_bounds(result, name, level=LEVEL)
     assert bounds.limit_reading is not None and bounds.limit_reading.licensed
     rva = bounds.robustness_value_ci
     assert rva is not None and _rva_multiplier(rva) > CALIBRATION_STRENGTH
@@ -425,8 +466,8 @@ def test_the_bound_reads_its_robustness_value_at_its_own_strength() -> None:
     row = bounds.to_dict()
     assert row["limit_licensed"] is True and row["rva_limit_licensed"] is False
     text = str(bounds.summary())
-    assert "licenses the robustness value of the 95% limit" in " ".join(text.split())
-    value = ov.robustness_value(result, name)
+    assert "licenses the robustness value of the 97.5% limit" in " ".join(text.split())
+    value = ov.robustness_value(result, name, level=LEVEL)
     assert value["rva"] == pytest.approx(rva, rel=1e-12)
     assert value["limit_licensed"] is False
     assert value["limit_sentence"] == bounds.rva_reading.sentence
@@ -438,7 +479,7 @@ def _null_at_rva(result: Any, name: str, target: float) -> tuple[float, float]:
     low, high = 0.0, psi
     for _ in range(40):
         null = (low + high) / 2.0
-        rva = float(ov.robustness_value(result, name, null_hypothesis=null)["rva"])
+        rva = float(ov.robustness_value(result, name, null_hypothesis=null, level=LEVEL)["rva"])
         if abs(rva - target) < 0.005:
             return null, rva
         low, high = (null, high) if rva > target else (low, null)
@@ -453,39 +494,39 @@ def _null_at_rva(result: Any, name: str, target: float) -> tuple[float, float]:
         # rva 0.25 lies below the cap, but its multiplier 0.289 lies above: dropping the
         # inversion would license it.
         (0.25, False),
-        # Multiplier 0.88, far above the cap: forcing the strength to 0 would license it.
-        (0.575, False),
+        # Multiplier 0.71, far above the cap: forcing the strength to 0 would license it.
+        (0.5, False),
     ],
 )
 def test_the_robustness_value_licence_reads_its_strength(target: float, licensed: bool) -> None:
     """N2: robustness_value() licenses its limit only at the multiplier its RVa implies."""
-    result, name = _result("S1", "value")
+    result, name = _result("S7", "optimal")
     null, rva = _null_at_rva(result, name, target)
     assert (_rva_multiplier(rva) <= CALIBRATION_STRENGTH) == licensed
-    value = ov.robustness_value(result, name, null_hypothesis=null)
+    value = ov.robustness_value(result, name, null_hypothesis=null, level=LEVEL)
     assert value["limit_licensed"] is licensed
-    bounds = ov.omitted_variable_bounds(result, name, null_hypothesis=null)
+    bounds = ov.omitted_variable_bounds(result, name, null_hypothesis=null, level=LEVEL)
     assert bounds.rva_reading is not None and bounds.rva_reading.licensed is licensed
 
 
 def test_a_stronger_confounder_prints_descriptive_limits() -> None:
-    result, name = _result("S1", "value")
-    licensed = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0)
+    result, name = _result("S7", "optimal")
+    licensed = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0, level=LEVEL)
     assert licensed.limit_reading is not None and licensed.limit_reading.licensed
-    weaker = ov.omitted_variable_bounds(result, name, cf_y=0.1, cf_d=0.1, rho=1.0)
+    weaker = ov.omitted_variable_bounds(result, name, cf_y=0.1, cf_d=0.1, rho=1.0, level=LEVEL)
     assert weaker.limit_reading is not None and weaker.limit_reading.licensed
-    stronger = ov.omitted_variable_bounds(result, name, cf_y=0.9, cf_d=0.9, rho=1.0)
+    stronger = ov.omitted_variable_bounds(result, name, cf_y=0.9, cf_d=0.9, rho=1.0, level=LEVEL)
     assert stronger.limit_reading is not None and not stronger.limit_reading.licensed
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: row.rule)
 def test_an_experimental_estimate_under_any_row_prints_unlicensed(row: VerdictEvidence) -> None:
     """W17 (d): the cap withdraws every row's licence from an experimental estimate."""
-    reading = interpretation.resolve("ovb_limit", row.rule, _covered(row))
-    assert reading.licensed
-    features = tuple(row.rule.split("+"))
-    capped = cap_by_estimate(reading, SimpleNamespace(label="experimental"), features)
-    assert not capped.licensed and capped.sentence == ESTIMATE_CAP_SENTENCE
+    assert read_limits("ovb_limit", row.rule, _covered(row), LEVEL).licensed
+    capped = read_limits("ovb_limit", row.rule, _covered(row), LEVEL, supported=False)
+    assert not capped.licensed
+    assert capped.causes == interpretation.LimitCauses(estimate=True)
+    assert "the estimate that these limits adjust is experimental" in capped.sentence
 
 
 #: The axis on which each reporting cell lies outside the row its features name.
@@ -497,7 +538,7 @@ def test_a_reporting_cell_prints_unlicensed_limits(scenario: str) -> None:
     for parameter in law.PARAMETERS[scenario]:
         result, name = _result(scenario, parameter.label)
         assert result[name].support.label == "experimental"
-        bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0)
+        bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0, level=LEVEL)
         assert bounds.limit_reading is not None and not bounds.limit_reading.licensed
         assert bounds.limit_descriptive
         # Independent of the estimate cap: the row the features name does not cover the fit.

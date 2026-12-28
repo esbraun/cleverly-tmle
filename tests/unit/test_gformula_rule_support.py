@@ -24,7 +24,10 @@ from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal.estimator import ParametricGFormula
 from tests.studies import canonical_parametric_gformula as study
 
-pytestmark = pytest.mark.xdist_group("gformula_rule_support")
+pytestmark = [
+    pytest.mark.usefixtures("module_without_longitudinal_width"),
+    pytest.mark.xdist_group("gformula_rule_support"),
+]
 
 
 #: The estimates of the ``G3`` fit that a gated cell of ``G29.g3`` scored, or that lie between two

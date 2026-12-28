@@ -19,6 +19,7 @@ from cleverly.assessment import replayability
 from cleverly.estimators import _arm_leverage
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, DataError
+from cleverly.inference import _projection_leverage
 from cleverly.longitudinal import LTMLE, LongitudinalData, resolve_plans, resolve_regimens
 from cleverly.longitudinal.msm import Cell, RegimenMSM, evaluate_regimen_msm
 from cleverly.msm import MSM
@@ -105,6 +106,8 @@ class TestSavedWorkingModelDeclarations:
         # The patch holds while the class runs, because a replay reads the label again.
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+            # The 120 rows also leave fewer than 40 that decide the coefficients.
+            patch.setattr(_projection_leverage.DecidingDesign, "row_floor", 0.0)
             yield fitted_regimens(msm=DOSE)
 
     def test_new_evaluation_and_roundtrip_keep_known_inference(self, known: Any) -> None:

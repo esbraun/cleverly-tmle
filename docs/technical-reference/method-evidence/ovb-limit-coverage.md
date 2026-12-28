@@ -7,6 +7,18 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [few-row
+correction](../inference.md#leverage-of-a-projection-coefficient) of the modifier-projection
+limits (X319). A paired probe of the committed draws at both versions (2,400 intervals) moves the
+median standard error of a cell by at most 0.3 percent, moves no point estimate and changes
+whether 2 intervals cover. Rescaling the committed standard error ratios by that shift leaves
+every verdict as it is, so the result stands.
+
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 8e-5 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study measures the coverage of the one-sided confidence limits that X82 part G added to
 `omitted_variable_bounds`. Each part G configuration resolves its limit through the evidence
 registry with the instrument `ovb_limit` and one rule. A passing cell adds one registry row for the
@@ -15,9 +27,12 @@ population value, with the standard error of that end's own influence curve.
 
 The committed rows were written when each limit was the end plus or minus `z_0.95` standard errors,
 so the standard error read back off the limit then is this one. The limits now read the estimate's
-own interval rule (MOVER, range-logit or identity, by parameter). The row interval stays the normal
-one. The interval audits judge the committed rows under the shipped rule, in
-`tests/canonical/asymmetric-audit-screen.csv` and `tests/canonical/interval-audit-screen.csv`.
+own interval rule (MOVER or identity, by parameter), and that of a binary mean moves the mean and
+the bias term each on its own scale ([small-sample scale](../inference.md#small-sample-scale)). The row interval stays the normal
+one. The interval audits judge the committed rows in
+`tests/canonical/asymmetric-audit-screen.csv` and `tests/canonical/interval-audit-screen.csv`. They
+read a binary mean on the logit scale at the end, the rule before #1310. The paired probe of
+[the default-level study](ovb-limit-default-level.md) covers the new rule on the same laws.
 
 **No canonical implementation is compared.** No maintained implementation computes these bounds
 for a response mechanism, an intermediate variable, a regime, an MSM coefficient or a shift. The
@@ -141,15 +156,36 @@ configuration only, as the table below states.
 | rule | covered configuration |
 | --- | --- |
 | `response` | `ate` or `ey1`, binary outcome, two arms |
-| `intermediate` | the `ate` at a level of `Z`, binary outcome, two arms |
+| `intermediate` | the `ate` at a level of `Z`, measured at `Z = 0`, binary outcome, two arms |
 | `regime` | `ey_regime[coin]` or `ate_regime[coin vs always]`: the level of a regime that gives arm 1 to every row with probability 0.7, or its difference from always giving arm 1, binary outcome |
 | `msm` | `msm[W2]` or `msm[a:W2]` of a linear working model with one modifier and its interactions, the identity link and no projection weights, binary outcome |
 | `shift` | `ey_policy[+1]` or `ate_policy[+1 vs natural course]`: the level of a shift by 1 capped at a dose of 3, or its difference from the natural course, a dose on declared atoms, with the density route (`ratio=None` or `"density"`) |
 
 Every row also requires in-sample TMLE, the saturated logistic learner above for every nuisance,
 influence-curve inference, no declared mechanism, no repeats, unweighted rows, targeting no looser
-than the default, $n \ge 2000$, at most 0.001 adjustment columns per row, and a smallest event
-count of 250 (O1, O2) or 325 (O3, O4).
+than the default, $n \ge 2000$, at most 0.001 adjustment columns per row, a square of those columns
+over $n$ of at most 0.002, a square of the columns of any nuisance model over $n$ of at most 0.0125
+(0.0405 for O2 and O5), a smallest event count of
+250 (O1, O2) or 325 (O3, O4), and a bias multiplier $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ of at most the
+cells' 0.274.
+
+For `shift`, the count is that of the outcome model and of the dose density. The dose's declared atoms
+count as arms, and every recorded dose must be one of them. The row needs the density route, with `ratio="density"` or `density_bins`: a classifier
+of the dose ratio has no count and is outside the row.
+
+The cells read each end plus or minus 1.96 standard errors, so each limit is a one-sided 97.5%
+limit. The gate judged the two limits of an end together, not each side. The package default is a
+one-sided 95% limit, which this study did not measure. [Omitted-variable bound limits at the default
+level](ovb-limit-default-level.md) measured the package's own limits at both levels, one side at a
+time, and the rows cover both.
+
+The `intermediate` row does not cite the passing cells at `Z = 1`. The arm-count floor came after
+this run and marks the interval of that estimate experimental on nearly every draw of this law
+(`sparse_arm_plugin`), so its limits stay descriptive here.
+`tests/unit/test_sensitivity_limit_coverage_registry.py` checks a fresh draw. The row does not key
+the level of `Z`, so it also licenses the limits at `Z = 1` of a fit whose arms clear the floor.
+[On this law such draws are rare, and under the
+stronger confounder their limits cover too little](ovb-limit-default-level.md#held-level-one-of-the-cde).
 
 ## Measured values
 

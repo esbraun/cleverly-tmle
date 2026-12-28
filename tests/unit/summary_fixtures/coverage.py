@@ -48,6 +48,43 @@ def warned_every_category() -> Any:
 
 
 @functools.cache
+def one_sided_learned_rule() -> Any:
+    """A learned rule's value that carries both conditions on a one-sided rule."""
+    from cleverly._support import RULE_CONDITIONS, with_rule_condition
+
+    from . import sensitivity
+
+    fit = sensitivity._learned_rule()
+    name = "ey_learned_rule[learned rule]"
+    value = fit.estimates[name]
+    record = value.support
+    for text in RULE_CONDITIONS:
+        record = with_rule_condition(record, text)
+    marked = dataclasses.replace(value, support=record)
+    return dataclasses.replace(fit, estimates={**fit.estimates, name: marked})
+
+
+@functools.cache
+def learned_rule_that_copies() -> Any:
+    """A learned rule that treats every row, beside the known rule that does the same."""
+    from cleverly.interventions import Static
+    from tests.unit import _learned_rule_support as support
+
+    fit = support.fit(
+        support.law_frame(403, 1),
+        interventions=[Static(1.0, name="all")],
+        estimands=("ey_learned_rule", "ey_known_regime", "ate_learned_rule"),
+    )
+    regimes = fit.nuisance.regimes
+    values = regimes.values.copy()
+    values[:, :, 0] = values[:, :, 1]
+    copied = dataclasses.replace(regimes, values=values, pair_rules=None)
+    nuisance = dataclasses.replace(fit.nuisance, regimes=copied)
+    repeat = dataclasses.replace(fit.repeats[0], nuisance=nuisance)
+    return dataclasses.replace(fit, repeats=(repeat,))
+
+
+@functools.cache
 def natural_course_complete() -> Any:
     """The natural-course mean with every outcome recorded: as treated, needing no model."""
     return setup_fixtures.point_study().identify(NaturalCourseMean())
@@ -368,6 +405,20 @@ def bounds_diagnostic() -> Any:
 
 
 @_quiet
+def bounds_flexible_treatment() -> Any:
+    """A bound that no study covers because the treatment model has no column count (X341)."""
+    from cleverly.validation._interpretation import LimitCauses
+
+    bounds = _sensitivity("bounds")
+    reading = dataclasses.replace(
+        bounds.limit_reading,
+        licensed=False,
+        causes=LimitCauses(crowding="flexible_treatment"),
+    )
+    return dataclasses.replace(bounds, limit_reading=reading)
+
+
+@_quiet
 def benchmark_clipped() -> Any:
     """A benchmark of two covariates whose strengths exceed what the weights admit."""
     from . import sensitivity
@@ -377,6 +428,8 @@ def benchmark_clipped() -> Any:
 
 FIXTURES = {
     "warned_every_category": warned_every_category,
+    "one_sided_learned_rule": one_sided_learned_rule,
+    "learned_rule_that_copies": learned_rule_that_copies,
     "natural_course_complete": Case(
         natural_course_complete, names=("Y", "A", "W1", "W2", "W3", "W4"), fidelity=read_question
     ),
@@ -426,6 +479,9 @@ FIXTURES = {
     ),
     "bounds_diagnostic": Case(
         bounds_diagnostic, names=sensitivity_names, fidelity=sensitivity_read.bounds
+    ),
+    "bounds_flexible_treatment": Case(
+        bounds_flexible_treatment, names=sensitivity_names, fidelity=sensitivity_read.bounds
     ),
     "benchmark_clipped": Case(
         benchmark_clipped, names=sensitivity_names, fidelity=sensitivity_read.benchmark

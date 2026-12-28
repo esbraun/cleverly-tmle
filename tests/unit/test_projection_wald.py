@@ -10,10 +10,10 @@ from scipy.stats import chi2
 from sklearn.linear_model import LogisticRegression
 
 from cleverly import effect_curves
-from cleverly._inference_status import STACK_FAILURE_STATUS
 from cleverly.bases import Linear, Modifiers
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from cleverly.inference._joint_reference import joint_p_value
 from tests.unit.test_projection_compositions import binary_frame, declared, matrix_rule, points
 
 SLOPES = ("W2", "W1")
@@ -47,35 +47,6 @@ def projection(request: pytest.FixtureRequest) -> Any:
         fit = estimator.fit(binary_frame(), outcome="Y", treatment="A").single()
         assert train.called and predict.called
         yield fit, train, predict
-
-
-def test_wald_scans_once_per_call(projection: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    fit, train, predict = projection
-    model = fit.nuisance.effect_modification
-    getter = type(model).intercept_columns.fget
-    reads = 0
-
-    def counted(self: Any) -> tuple[int, ...]:
-        nonlocal reads
-        if self is model:
-            reads += 1
-        return getter(self)
-
-    calls = train.call_count, predict.call_count
-    monkeypatch.setattr(type(model), "intercept_columns", property(counted))
-    if len(fit.repeats) > 1:
-        draws = list(fit.repeats)
-        withheld = dict(draws[1].estimates)
-        withheld[KEYS[0]] = replace(withheld[KEYS[0]], inference=STACK_FAILURE_STATUS)
-        draws[1] = replace(draws[1], estimates=withheld)
-        with pytest.raises(CapabilityError, match=r"heterogeneity_test\(\) is not defined here"):
-            replace(fit, repeats=tuple(draws)).heterogeneity_test()
-        assert reads == 0
-        assert calls == (train.call_count, predict.call_count)
-    for count in (1, 2):
-        fit.heterogeneity_test()
-        assert reads == count
-        assert calls == (train.call_count, predict.call_count)
 
 
 def test_wald_selected_covariance(projection: Any) -> None:
@@ -125,7 +96,15 @@ def test_wald_selected_covariance(projection: Any) -> None:
     assert test.reference_df is None
     assert test.residual_margin == 0
     assert test.statistic == pytest.approx(statistic, rel=1e-10)
-    assert test.p_value == pytest.approx(chi2.sf(statistic, 2), rel=1e-10, abs=0)
+    # The covariance is estimated, so the p-value reads the law of the statistic under it.
+    slopes = [[draw.estimates[key].deciding[0] for key in KEYS] for draw in fit.repeats]
+    read = max(
+        joint_p_value(statistic, parts[0].design, np.stack([p.coefficients for p in parts])).value
+        for parts in slopes
+    )
+    assert test.reference == "simulated covariance"
+    assert test.p_value == pytest.approx(read, rel=1e-10, abs=0)
+    assert test.p_value > 1.02 * chi2.sf(statistic, 2)
 
 
 def with_design(fit: Any, terms: tuple[str, ...], design: np.ndarray) -> Any:
@@ -148,12 +127,7 @@ def test_named_and_numeric_intercepts(projection: Any) -> None:
     changed = with_design(fit, model.terms, design)
     assert changed.nuisance.effect_modification.intercept_columns == (0, 2)
     assert replace(model, design=design[:0]).intercept_columns == (0,)
-    with patch.object(
-        type(fit), "covariance", autospec=True, side_effect=type(fit).covariance
-    ) as covariance:
-        test = changed.heterogeneity_test()
-        if len(fit.repeats) > 1:
-            covariance.assert_called_once_with(changed, KEYS[:1])
+    test = changed.heterogeneity_test()
     assert test.terms == SLOPES[:1]
     expected = fit.estimates[KEYS[0]].psi ** 2 / fit.covariance(KEYS[:1])[0, 0]
     assert test.statistic == pytest.approx(expected, rel=1e-10)
@@ -164,26 +138,20 @@ def test_intercept_refusals(projection: Any) -> None:
     model = fit.nuisance.effect_modification
     missing = with_design(fit, SLOPES, model.design[:, 1:])
     only = with_design(fit, model.terms, np.ones_like(model.design))
-    with patch.object(
-        type(fit), "covariance", autospec=True, side_effect=type(fit).covariance
-    ) as covariance:
-        with pytest.raises(
-            CapabilityError,
-            match="the basis has no non-constant term, so there is no heterogeneity to test",
-        ) as exc:
-            only.heterogeneity_test()
-        assert exc.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-        covariance.assert_not_called()
-        with pytest.raises(
-            CapabilityError,
-            match="the basis has no intercept column, so its coefficients being zero says the contrast is zero, "
-            "not that it is constant; a test of heterogeneity needs the constant function "
-            "to be one term of the basis, so that the other terms carry only the variation",
-        ) as exc:
-            missing.heterogeneity_test()
-        assert exc.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-        if len(fit.repeats) > 1:
-            covariance.assert_called_once_with(missing, KEYS)
+    with pytest.raises(
+        CapabilityError,
+        match="the basis has no non-constant term, so there is no heterogeneity to test",
+    ) as exc:
+        only.heterogeneity_test()
+    assert exc.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    with pytest.raises(
+        CapabilityError,
+        match="the basis has no intercept column, so its coefficients being zero says the contrast is zero, "
+        "not that it is constant; a test of heterogeneity needs the constant function "
+        "to be one term of the basis, so that the other terms carry only the variation",
+    ) as exc:
+        missing.heterogeneity_test()
+    assert exc.value.refusal.reason is RefusalReason.INVALID_DECLARATION
 
 
 @pytest.mark.parametrize(

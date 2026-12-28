@@ -1,5 +1,34 @@
 # Learned-rule omitted-variable bound limits
 
+**Recorded before** #1310 (X326), which changed the confidence limits of the bound of a binary mean. The
+committed run read them on the logit scale at the moved end of the bound; the shipped rule moves the
+estimate and the bias term each on its own scale
+([small-sample scale](../inference.md#small-sample-scale)). A refit of 1,000 committed draws of each
+cell with such a limit moves its two-sided coverage by -0.004 to +0.008, and the 99% interval of every
+gated cell stays inside its band, so the result stands. The [paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x326_moved_mean_limits/paired-learned-rule-families.csv)
+give each cell with its gains, losses and gate. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+It also predates X332, which adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
+rule's value. A refit of the first 40 committed draws of each primary and property cell (600 of S5)
+moves no estimate and adds 0% to 6% to the variance of the primary cells. Judging every committed
+row again with a standard error that much longer turns no passing verdict red except one pair. The
+99% upper ends of the SE ratio of `S5_z1_lower` and `S5_z1_upper` reach 1.07 to 1.08, against a
+ceiling of 1.07, which errs toward longer limits. [The default-level
+study](ovb-limit-default-level.md) reads the same two ends at 0.992 on 19,943 draws, which the term
+takes to about 1.02, so the result stands. The [refitted
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
+give each cell.
+
+This page states the labels at the run. Since X332 every fit of the learned rule's own
+value reads `experimental`
+([the label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and a limit cannot read
+better than its estimate. So of the learned-rule rows only that of S7, the value of the optimal rule,
+licenses a limit now. The others keep what this study measured.
+
 The study measures the one-sided confidence limits of the omitted-variable bound of a learned-rule
 value, of its strata, levels and contrasts, and of the value of the optimal rule.
 [The bound of a learned-rule value](../validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
@@ -11,8 +40,8 @@ Each row reads
 one end of one bound as an estimate of its per-draw target, with the standard error of that end's
 own curve, as [omitted-variable bound limit coverage](ovb-limit-coverage.md) does. Its interval is
 the one the package reports: both one-sided limits about the end at that standard error under the
-estimate's interval rule (range logit for a bounded mean, the skew-widened $t$ for S4's
-continuous outcome, identity for the S6 contrasts). A limit read on a scale other than the
+estimate's interval rule (in the recorded run, range logit at the end for a bounded mean, the
+skew-widened $t$ for S4's continuous outcome, identity for the S6 contrasts). A limit read on a scale other than the
 point scale is clamped at its point end $\psi \pm S\,\widehat{\max}$, which only moves a limit
 outward. The harness reads which limits moved from `SensitivityBounds.limit_clamped`, and
 each row publishes its clamp rate. The limit read this way must reproduce the reported one-sided
@@ -33,7 +62,7 @@ model's ATE and ATTE, not a regime value.
 | --- | --- |
 | n | 2,000 in every cell |
 | strengths | calibration: $c_Y = 0.3$, $c_D = 0.2$, $\rho = 1$, so $S = \lvert\rho\rvert\sqrt{c_Y c_D/(1 - c_D)} = 0.274$; necessity: $c_Y = c_D = 0.5$, $\rho = 1$, $S = 0.707$ |
-| level | `omitted_variable_bounds(..., level=0.975)`: each one-sided limit is one end of the two-sided 95% interval a row writes. Every verdict was read at this level; a licence at the default `level=0.95` rests on the same center, standard error and interval rule |
+| level | `omitted_variable_bounds(..., level=0.975)`: each one-sided limit is one end of the two-sided 95% interval a row writes. Every verdict was read at this level. [Another study](ovb-limit-default-level.md) measured the default `level=0.95` |
 | outcome and treatment learners | each reused law module's declared learners: logistic regressions on the pairwise products of the covariates and the treatment, correct models of their laws |
 | truth | per draw: refit every fold rule with the package's `fit_on_rows` on the fit's training rows, require the stored fold rule on every row, and integrate $\theta_n$, $\sigma_0$ and each fold rule's representer norm on the law module's own trapezoid grid |
 | policy | `gated` for S1 to S7; S8 to S10 report |
@@ -104,7 +133,7 @@ computation and stops the run.
 
 | family | rows | rule |
 | --- | --- | --- |
-| `interval_calibration` | each gated end, and its `inflated_se_control` (the SE times 1.5, with the reported interval rule at that SE) | a positive passes when the 99% bootstrap interval of its SE ratio lies in [0.93, 1.07], the 99% Clopper-Pearson interval of its coverage in [0.92, 0.98], and the 99% Student interval of its standardized bias in $\pm 0.25$ empirical SDs; the control passes when its SE-ratio interval lies above the band. Each positive also publishes its clamp rate and the one-sided coverage of its reported limit against the same target |
+| `interval_calibration` | each gated end, and its `inflated_se_control` (the SE times 1.5, with the interval rule of the recorded run at that SE) | a positive passes when the 99% bootstrap interval of its SE ratio lies in [0.93, 1.07], the 99% Clopper-Pearson interval of its coverage in [0.92, 0.98], and the 99% Student interval of its standardized bias in $\pm 0.25$ empirical SDs; the control passes when its SE-ratio interval lies above the band. Each positive also publishes its clamp rate and the one-sided coverage of its reported limit against the same target |
 | `rule_bound_necessity` | the 5 controls below, paired with their positive ends on 15 (end, parameter) pairs, at the necessity strengths | the positive's bias is equivalent, the control's is discriminated, and the least displacement over the 15 pairs is at least 0.25 positive-arm SDs |
 | `reporting_necessity` | `upper_scale` at S9 | diagnostic, its displacement published |
 | `exact_endpoint_coverage` | all 32 ends | diagnostic: the one-sided coverage of the exact endpoint $\theta_n \pm S\sigma_0\nu_n$ (and $\theta_s + S\sigma_0\nu_{\sup}$ on an optimal upper side) at level 0.975 |
@@ -327,17 +356,27 @@ The registry gains one `ovb_limit` row for each feature rule a gated cell reads:
 `learned_rule+split_mean` (S3), `learned_rule+stratum+fold_evaluated_strata` and
 `learned_rule+fold_evaluated_strata` (S4), `intermediate+learned_rule` (S5),
 `learned_rule+rule_contrast` (S6's two contrasts) and `learned_rule+optimal_rule` (S7, with the
-treatment mechanism known). Each row keys what its cells ran: TMLE at $n \ge 2000$ on two arms,
-the cell's estimand names, outcome and treatment learners and fold count, the plug-in rule, the
-intermediate's learner at S5 and none elsewhere, unweighted rows, pooled targeting,
-influence-curve inference and the cell's covariates per row. A binary outcome also needs at
+treatment mechanism known).
+
+Each row keys what its cells ran: TMLE at $n \ge 2000$ on two arms,
+the cell's estimand names and fold count, the plug-in rule, an intermediate at S5 and none
+elsewhere, unweighted rows, pooled targeting and influence-curve inference.
+
+It also caps the
+covariates $p$ and the columns $d$ of a nuisance model at the cells' values: $p^2/n$ at 0.002 (0.0045
+at S4), and $d^2/n$ at 0.0125 (0.0405 at S4 and S5). A binary outcome also needs at
 least 390 outcomes of each kind in each arm, or 420 at S5. The bias multiplier
 $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed the cells' 0.274 (cf_y 0.3, cf_d 0.2, rho 1).
+Each cell read its limits at one-sided 97.5%, and its gate judged the two limits of an end together.
+The package default is a one-sided 95% limit, which no gated cell measured. [Omitted-variable bound
+limits at the default level](ovb-limit-default-level.md) measured both levels one side at a time, and
+the rows cover both.
 
-A weaker confounder is licensed too, but only two strengths carry evidence. The cells measured
-0.274, and at zero strength the limits equal the estimate's own interval at the matching level
+A weaker confounder is licensed too, but only some strengths carry evidence. The cells measured
+0.274, and the study at the default level also measured 0.030. At zero strength the limits equal the
+estimate's own interval at the matching level
 (checked exactly in `tests/unit/test_learned_rule_bound_limits.py`), which the estimate cap
-licenses only when it reads `supported`. Strengths in between rest on the pointwise theory,
+licenses only when it reads `supported`. Other strengths up to 0.274 rest on the pointwise theory,
 whose Theorem 4 holds at every fixed strength, and were not measured. Coverage need not be
 monotone in the strength. The confidence-limit robustness value is read at its own strength,
 $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, so it can print descriptive beside licensed
@@ -345,8 +384,10 @@ limits.
 
 Two axes stay
 unkeyed, as in [omitted-variable bound limit coverage](ovb-limit-coverage.md): the law of the
-data, and $n$ above 2,000, where the covariate cap admits
-more covariates. `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a
+data, and $n$ above 2,000. Above 2,000 rows a row admits more covariates and columns, but only as
+the square root of $n$, so that the bias of a limit does not grow with $n$ for a correct parametric
+model. Its size can still differ from that in the cells ([what the caps leave
+open](../validation-methods.md#covariates-and-columns-against-the-rows)). `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a
 declared fit of its cells, and a control for each keyed axis, fresh fits included, shows that a
 fit outside it prints descriptive.
 
@@ -357,14 +398,51 @@ the 870 $z = 0$ draws whose smallest fold $t$-ratio lies in $(2, 3]$, two-sided 
 0.933 to 0.935 and one-sided 0.954 to 0.956, and no `near_cutoff_suspect` fires. The S5 registry row
 therefore licenses limits where the package reports them, at that refusal rate.
 
+### Draws whose rule sends few rows to one arm
+
+These readings were made after the run, by refitting its 4,000 S5 draws. They state no verdict.
+
+At $z = 1$ the learned rule sometimes treats few rows. In the tenth of draws with the fewest treated
+followers at that level (at most 59), the 95% interval of the value itself covers 0.90, and in the 80
+draws whose smaller arm count is below 20 it covers 0.86 (99% interval 0.74 to 0.94). Over all 4,000
+draws it covers 0.953. The standard error is not short there: its ratio to the empirical SD is 1.02 on
+the 80 draws. The value is overstated, by 0.85 SD on average.
+
+The cause is selection. The sample that makes the rule treat few rows also makes the untreated mean
+look high. On the same 80 draws the value of treating nobody, which reads no treated row, covers 0.83.
+When the same rules are fixed and refitted on fresh samples, the fits with 1 to 20 treated followers
+cover 0.959 (896 fits). A 95% interval holds on average over samples, not within the samples that led
+to one kind of rule. These draws read `supported`, because the study validates that average, and the
+summary prints a warning beside the value.
+
+The larger draws of [the study of the default level](ovb-limit-default-level.md) agree. At $z = 1$ its
+476 draws with a small arm count cover 0.882 (99% interval 0.839 to 0.917), against 0.947 on 1,500
+other draws. Of the 476, 461 report a limit: the one-sided 95% lower limit covers 0.79 and the upper
+one 0.996.
+
+The summary reads the share of rows that the rule gives another treatment than its most common one. Where
+that share is above 0 and at most 5%, it prints the warning `one_sided_rule`: the value covers 0.867
+(99% interval 0.829 to 0.899) on 654 such S5 draws of the two studies at $z = 1$, and all but one of
+the 87 misses are too high. The
+5% is provisional. Between 5% and 10% this study's value covers 0.930 on 171 draws, without a warning.
+In stratum 2 of S4, 38 draws with a small arm count cover 0.895, and their values are too low by 0.8
+standard errors on average, so the direction is a finding of S5 alone.
+
+A rule can also treat no one. The value then covers 0.70 (99% interval 0.51 to 0.86) on 47
+such S5 draws of the two studies, and the summary prints a note. Such a rule is not a sign of trouble in itself: in strata 0
+and 2 of S4, where one treatment is best for nearly everyone, the learned rule gives all rows that
+treatment in 7,987 of 8,000 cases, and the value covers 0.950.
+
 ### Exact endpoints and the fold-norm gap
 
 The exact endpoint of a learned-rule end lies inward of its target, since $\nu_n \le \bar\nu_n$,
 so most `exact_endpoint_coverage` rows read about 0.97 to 0.99. Two rows read below 0.96 at their
-99% lower bound: S7's upper end (0.961) and S10's lower end (0.964). On both the exact endpoint is
-the declared target, and the shortfall below 0.975 is an inward second-order bias plus the
-range-logit interval's narrowing on that side, with no sign of a defect. At S7 the committed
-draws split the bias, and it is mostly the regret $\theta_s - \theta_n$. At S10 it is 0.17 SD,
+99% lower bound: S7's upper end (0.961) and S10's lower end (0.964).
+
+On both the exact endpoint is the declared target, and the shortfall below 0.975 has two parts. The recorded run read the logit
+scale at the moved end, which narrowed the limit on that side: a defect that X326 repaired. The
+rest is an inward second-order bias. At S7 the committed draws split it, and it is mostly the
+regret $\theta_s - \theta_n$. At S10 it is 0.17 SD,
 which matches the in-sample fit's published optimism, and the committed columns do not split it
 into point and scale.
 
@@ -426,8 +504,9 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package computes this bound for a learned-rule value |
-| One law, size, strength and learner per cell | Each row needs the cell's learners, plug-in rule, fold count, unweighted rows and pooled targeting at $n \ge 2000$, and a bias multiplier at most the cells' 0.274. A declared `g_bounds=`, one-step targeting or targeting looser than the default is outside the rows too. A fit outside any of these prints the descriptive sentence and names the covered configuration |
-| The law, and $n$ above 2,000, are not keyed | As for the shipped `ovb_limit` rows, a fit on another law with the cell's settings reads licensed; above $n = 2{,}000$ the covariate cap admits more covariates than the cells had |
+| One law, size, strength and learner per cell | Each row needs models within its cap on columns, and the cell's plug-in rule, fold count, unweighted rows and pooled targeting at $n \ge 2000$, and a bias multiplier at most the cells' 0.274. A declared `g_bounds=`, one-step targeting or targeting looser than the default is outside the rows too. A fit outside any of these prints the descriptive sentence and names the covered configuration |
+| The law, and $n$ above 2,000, are not keyed | As for the shipped `ovb_limit` rows, a fit on another law with the cell's settings reads licensed. Above $n = 2{,}000$ the caps admit more covariates and columns than the cells had, as the square root of $n$: 4 covariates at 8,000 rows and 10 at 50,000, or 6 and 15 on S4's law |
+| Logistic nuisances only | A treatment model with [no column count](../validation-methods.md#learners-with-no-column-count), such as a tree or the default library, reads descriptive, and so does such a model of a held intermediate. For the value of the optimal rule it is the outcome model that needs a count. Another outcome learner is covered elsewhere under the rate condition, which no cell measured |
 | The scope names the measured parameters | Another comparator than `Static(0)` or the natural course, another stratum coding, or the optimal value with an estimated $g$ is outside the rows |
 | The split-mean row covers five splits only | S3 measured `repeats=5`, so a `learned_rule+split_mean` limit at another `repeats` prints the descriptive sentence |
 | The fold-norm scale is not told from the point scale | At these laws the gap $\bar\nu_n/\nu_n - 1$ is at most about 3%, so a limit on the point scale would also pass; the unit witnesses in `tests/unit/test_learned_rule_bound_limits.py` carry the scale choice |

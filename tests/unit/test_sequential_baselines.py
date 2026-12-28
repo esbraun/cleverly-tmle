@@ -499,12 +499,7 @@ def test_w6_holds_where_g_bounds_bind(variant: str) -> None:
 
 def test_w6_holds_where_the_gaussian_clip_binds() -> None:
     """A Gaussian prediction outside [0, 1] is clipped, and the chain drops its row."""
-    frame = _draw_three_arm(300, 7)
-    rng = np.random.default_rng(1)
-    observed = frame["Y"].notna()
-    frame.loc[observed, "Y"] = frame.loc[observed, "L2"] + 0.1 * rng.normal(size=observed.sum())
-    leavers = frame.index[(frame["C1"] == 1) & (frame["C2"] == 0)][:6]
-    frame.loc[leavers, "L2"] = frame["L2"].max() + 2.0 + np.arange(6)
+    frame = _clipped_draw()
     regimens = {"bc": ("b", "c"), "cc": ("c", "c")}
 
     def fit(data: pd.DataFrame) -> Any:
@@ -672,7 +667,7 @@ def _fixed_mechanism_curve(result: Any, name: str) -> Any:
         horizon=result.config.horizons[0],
         cause=None,
         normalization=result.config.normalization,
-        stacked=False,
+        factors=None,
     )
     assert fit.psi_scaled == result.fits["always"].psi_scaled
     return fit.influence_curve_scaled
@@ -1137,17 +1132,235 @@ def test_a_mechanism_factor_term_is_the_projected_score_product() -> None:
         value = getattr(factor, field.name)
         if isinstance(value, np.ndarray):
             assert value.ndim < 2 or value.shape[0] != n, field.name
-    slope = rng.normal(size=factor.information.shape[0])
     score = model.score_contributions(x, label, weights)
     projected = _solve(np.asarray(model.information(x, weights)) / n, score.T).T
-    unit = factor.unit_scores()
+    unit = model.score_contributions(x, label)
+    moving = rng.normal(size=n)
+    slope = -(moving @ unit) / n
     np.testing.assert_allclose(
-        factor.fit_weights * (unit @ _solve(factor.information, slope)),
+        factor.curve_term(moving),
         projected @ slope,
         rtol=1e-10,
         atol=1e-14,
     )
     assert not np.allclose(unit @ _solve(factor.information, slope), projected @ slope)
+
+
+# ------------------------------------------------- the curves against the dense formula
+
+
+def _dense_gcomp_curve(
+    data: Any, plan: Any, nodes: Any, psi: float, *, mutation: str | None = None
+) -> Any:
+    """The stacked g-computation curve from ``(n, p)`` Jacobians and score rows."""
+    from cleverly.learners._fitting import as_target
+    from cleverly.longitudinal.baselines import _node_task, _prediction_designs
+    from cleverly.longitudinal.sequential import outcome_design
+
+    n = data.n
+    weights = np.asarray(data.weights, dtype=float)
+
+    def jacobian(node: Any) -> Any:
+        total = np.zeros((n, node.model.n_parameters))
+        designs = [design for design, _ in _prediction_designs(data, plan, node)]
+        policy = plan.policy_at(node.time) if plan.is_policy_node(node.time) else np.ones((n, 1))
+        for code, design in enumerate(designs):
+            if mutation == "policy_level" and policy.shape[1] > 1 and code == 1:
+                continue
+            keep = np.asarray(node.at_risk, dtype=bool)
+            if node.model.family_ == "gaussian" and mutation != "no_clip":
+                mean = node.model.predict(design)
+                keep = keep & (mean >= 0.0) & (mean <= 1.0)
+            total += (policy[:, code] * keep)[:, None] * node.model.mean_jacobian(design)
+        return total
+
+    first = nodes[0]
+    carried = first.initial if first.initial_marginal is None else first.initial_marginal
+    curve = weights * (carried - psi)
+    chain = (weights[:, None] * jacobian(first)).sum(axis=0) / n
+    for position, node in enumerate(nodes):
+        design = outcome_design(data, plan, node.time)
+        fit_weights = np.where(node.fitted_on, weights, 0.0)
+        target = as_target(node.pseudo_outcome, _node_task(data, node.time, nodes[-1].time))
+        projection = np.linalg.solve(node.model.information(design, fit_weights) / n, chain)
+        scored = weights if mutation == "observation_weights" else fit_weights
+        curve = curve + node.model.score_contributions(design, target, scored) @ projection
+        if position + 1 == len(nodes) or mutation == "chain_stopped":
+            break
+        event_free = 1.0 - data.event_by(node.time) if data.is_survival else np.ones(n)
+        later = (fit_weights * event_free)[:, None] * jacobian(nodes[position + 1])
+        chain = (node.model.design(design).T @ later / n).T @ projection
+    return curve
+
+
+def _clipped_draw() -> pd.DataFrame:
+    """A three-arm draw some of whose Gaussian predictions leave [0, 1]."""
+    frame = _draw_three_arm(300, 7)
+    rng = np.random.default_rng(1)
+    observed = frame["Y"].notna()
+    frame.loc[observed, "Y"] = frame.loc[observed, "L2"] + 0.1 * rng.normal(size=observed.sum())
+    leavers = frame.index[(frame["C1"] == 1) & (frame["C2"] == 0)][:6]
+    frame.loc[leavers, "L2"] = frame["L2"].max() + 2.0 + np.arange(6)
+    return frame
+
+
+def _curve_case(kind: str) -> tuple[Any, Any, dict[str, Any], Any]:
+    """The regimens, frame, columns and outcome learner of a curve case, with unequal weights."""
+    if kind == "clipped":
+        return {"bc": ("b", "c"), "cc": ("c", "c")}, _clipped_draw(), THREE_ARM, GAUSSIAN
+    if kind in ("three_level", "policy"):
+        regimens = _three_arm_regimens("policy" if kind == "policy" else "static")
+        return regimens, _draw_three_arm(300, 5), THREE_ARM, TIGHT
+    frame, columns, _ = _random_case(kind, 300, 6)
+    return {"always": 1, "never": 0}, frame, columns, TIGHT
+
+
+def _gcomp_curves(kind: str, monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, Any]]:
+    """Each stacked curve of a fit, with the arguments that gave it."""
+    from cleverly.longitudinal import baselines
+
+    regimens, frame, columns, outcome = _curve_case(kind)
+    seen: list[tuple[Any, Any]] = []
+    original = baselines.stacked_gcomp_curve
+
+    def spy(data: Any, plan: Any, nodes: Any, psi: float, *, cause: Any) -> Any:
+        curve = original(data, plan, nodes, psi, cause=cause)
+        seen.append(((data, plan, nodes, psi), curve))
+        return curve
+
+    monkeypatch.setattr(baselines, "stacked_gcomp_curve", spy)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        SequentialGComputation(
+            regimens,
+            outcome_learner=outcome,
+            treatment_learner=TIGHT,
+            censoring_learner=TIGHT,
+            simultaneous=False,
+        ).fit(frame, **columns)
+    assert seen
+    return seen
+
+
+@pytest.mark.parametrize(
+    "kind", ["binary", "clipped", "policy", "survival", "competing", "three_level"]
+)
+def test_the_g_computation_curve_is_the_dense_formula(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X137: the row products against the formula written with ``(n, p)`` arrays."""
+    for arguments, curve in _gcomp_curves(kind, monkeypatch):
+        dense = _dense_gcomp_curve(*arguments)
+        np.testing.assert_allclose(curve, dense, rtol=0, atol=1e-9 * np.std(dense))
+
+
+@pytest.mark.parametrize(
+    ("mutation", "kind"),
+    [
+        ("observation_weights", "binary"),
+        ("no_clip", "clipped"),
+        ("chain_stopped", "survival"),
+        ("policy_level", "policy"),
+    ],
+)
+def test_the_dense_curve_sees_each_g_computation_mutation(
+    mutation: str, kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gaps = [
+        np.max(np.abs(curve - _dense_gcomp_curve(*arguments, mutation=mutation))) / np.std(curve)
+        for arguments, curve in _gcomp_curves(kind, monkeypatch)
+    ]
+    assert max(gaps) > 1e-3
+
+
+def test_an_ipw_factor_term_is_the_dense_formula_at_every_node(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X137: the term from score rows, on binomial and three-level factors with unequal weights.
+
+    Leaving out one label's residual column of a multinomial factor must move the term.
+    """
+    from cleverly.longitudinal import baselines
+
+    seen: list[tuple[Any, Any, Any]] = []
+    original = baselines._Factor.curve_term
+
+    def spy(self: Any, moving: Any) -> Any:
+        term = original(self, moving)
+        seen.append((self, moving, term))
+        return term
+
+    monkeypatch.setattr(baselines._Factor, "curve_term", spy)
+    regimens, frame, columns, _ = _curve_case("three_level")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        SequentialIPW(
+            regimens, treatment_learner=TIGHT, censoring_learner=TIGHT, simultaneous=False
+        ).fit(frame, **columns)
+
+    def dense(factor: Any, moving: Any, *, dropped: bool = False) -> Any:
+        design = factor.design()
+        unit = factor.model.score_contributions(design, factor.label)
+        if dropped:
+            unit = unit.copy()
+            unit[:, : factor.model.coef_.shape[1]] = 0.0
+        slope = -(moving @ unit) / len(moving)
+        information = factor.model.information(design, factor.fit_weights) / len(moving)
+        return factor.fit_weights * (unit @ np.linalg.solve(information, slope))
+
+    families = set()
+    for factor, moving, term in seen:
+        families.add(factor.model.family_)
+        scale = np.std(term)
+        np.testing.assert_allclose(term, dense(factor, moving), rtol=0, atol=1e-9 * scale)
+        if factor.model.family_ == "multinomial":
+            assert np.max(np.abs(term - dense(factor, moving, dropped=True))) > 1e-3 * scale
+    assert families == {"binomial", "multinomial"}
+
+
+def test_ipw_builds_its_factors_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """X137: two regimens and two horizons read one list of mechanism factors."""
+    from cleverly.longitudinal import baselines
+
+    built: list[int] = []
+    original = baselines._factor
+
+    def spy(time: int, *args: Any) -> Any:
+        built.append(time)
+        return original(time, *args)
+
+    monkeypatch.setattr(baselines, "_factor", spy)
+    frame, columns, settings = _random_case("survival", 300, 6)
+    result = _random_fit("hajek", frame, columns, settings)
+    assert len(result.fits) == 4
+    # One treatment and one censoring factor at each of the two nodes.
+    assert sorted(built) == [1, 1, 2, 2]
+
+
+@pytest.mark.parametrize("variant", ["gcomp", "hajek"])
+def test_a_fit_holds_few_designs(variant: str) -> None:
+    """X137: a 20,000 by 50 fit stays under 4 designs of its widest history."""
+    import tracemalloc
+
+    rng = np.random.default_rng(0)
+    n, p = 20_000, 50
+    w = rng.normal(size=(n, p))
+    names = [f"W{j}" for j in range(p)]
+    frame = pd.DataFrame(w, columns=names)
+    a1 = rng.binomial(1, _expit(0.4 * w[:, 0]))
+    l2 = 0.4 * w[:, 1] + 0.3 * a1 + rng.normal(size=n)
+    a2 = rng.binomial(1, _expit(0.4 * l2 + 0.3 * a1))
+    frame["A1"], frame["L2"], frame["A2"] = a1, l2, a2
+    frame["Y"] = rng.binomial(1, _expit(0.3 * l2 + 0.4 * a2 + 0.3 * w[:, 2]))
+    columns = {**END_OF_STUDY, "baseline": names}
+    data = LongitudinalData.from_frame(frame, **columns)
+    tracemalloc.start()
+    try:
+        _random_fit(variant, data, {}, {})
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 4 * 8 * n * (p + 3)
 
 
 def test_save_and_load_round_trip(tmp_path: Any) -> None:

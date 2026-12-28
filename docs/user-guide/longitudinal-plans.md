@@ -189,6 +189,29 @@ on the plan received at that node raises `LongitudinalError` before any learner.
 gives the estimator, its conditions, and its evidence. Code cannot inspect a closure, so the fit
 accepts a false `"known"` declaration.
 
+A policy can also ask for a sequence of treatments that nobody in the data had. Suppose people who
+were untreated at the first visit never start later, and your plan starts some of them at the second
+visit. The model must then guess their outcomes, and the usual standard error does not show how wrong
+the guess may be. The fit warns, and it gives no confidence interval when a wrong guess could move the
+estimate by half a standard error or more. Report an earlier time point, or choose a plan that the
+data can follow. `result.diagnostics.support().to_frame()` shows how much of the plan falls in such
+sequences, in the column `unseen_history_share`.
+[Histories that no unit has](../technical-reference/longitudinal-tmle.md#histories-that-no-unit-has)
+gives the rule.
+
+## Choose a policy from the data
+
+Use `FittedPolicy(name, fit=..., target="fold_average")` inside a `DynamicRegimen` when you
+want to choose a policy from the training rows. For example, one training set might lead you
+to leave the treatment unchanged and another to set it to the lowest level. Return a fixed
+policy from `fit` and use only the rows it receives.
+
+Each group of held-out rows (a fold) gets the policy chosen on the other rows. Both `LTMLE`
+and `SDR` give each fold's mean the same weight, even when folds differ in size.
+For a policy that raises a dose at random, each fold uses its own chance of raising the dose.
+[Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
+gives the conditions for an interval.
+
 ## Shift a continuous dose over time
 
 A plan can change each person's dose at each time point instead of fixing it. A dose is an amount
@@ -381,6 +404,38 @@ interval beside it to show how much the rare heavy rows could widen it.
 [The interval under heavy cumulative density ratios](../technical-reference/longitudinal-tmle.md#the-interval-under-heavy-cumulative-density-ratios)
 states which fits it refuses and what it was validated against.
 
+## Count the rows behind each plan
+
+By default each prediction comes from models that never saw that row, and this section
+does not apply. With `n_folds=1` (`cross_fit=False` on a study) the outcome models are scored on
+the rows that fitted them, and a model with many columns for its rows makes the interval too narrow.
+So check two counts for each plan at its last time point:
+
+- **Rows.** Count the people whose treatments match the plan at every time point so far and who are
+  still observed. The outcome model needs at least 50 of them for every column it fits.
+- **Events.** For a yes-or-no outcome, count the events among those people, or the non-events if
+  they are rarer. The model needs at least 12.5 of them for every column.
+
+The rows fall quickly. With 1,000 people and two treatment times that each go one way or the other
+for half of them, about 250 people follow "always treat" to the end, enough for 5 columns. A
+model over time usually has more, because it also adjusts for what was recorded at earlier visits.
+If the model of an earlier time point has more columns than the last one, check it too. A hazard
+model counts everyone still at risk, on any plan.
+
+An estimate past either count reads `experimental`. Its reason names the plan, the time point and
+both numbers:
+
+> At visit 2 the outcome model of plan "always" fits 21 columns to 1,000 effective rows that follow
+> the plan and are still observed (0.021 per row) and is evaluated on the same rows.
+
+Estimates at earlier time points can stay `supported`, because more people still follow the plan
+there. The fix is to cross-fit, with `n_folds` of two or more, or to adjust for fewer covariates that
+you choose before you look at the outcomes. A few people whose outcome is uncertain, among many whose
+outcome is almost settled, can narrow the interval even inside both counts. Cross-fit then too.
+
+[Width of a longitudinal regression](../technical-reference/inference.md#width-of-a-longitudinal-regression)
+gives the counts for weights, clusters, policies and hazard models.
+
 ## Estimate an incremental intervention over time
 
 Pass `IncrementalEffect` to `identify()` and `method="ipsi"` to `estimate()`. Each
@@ -468,7 +523,10 @@ Instead of one mean per plan, you can fit a straight line through the plans' mea
 mean outcome against how many time points a plan treats. You choose the line's form, called a
 working model (`MSM`), and ask for its coefficients with `MSMProjection`. The coefficients estimate the best line through the true plan
 means, with each plan weighted equally, whether or not those means fall on a line. Only when they
-do is the slope the effect of one more treated time point.
+do is the slope the effect of one more treated time point. If the model lets the effect differ by a
+trait that few people have, that coefficient's interval widens to match, and with fewer than 3 such
+people it has none ([the rows behind a
+coefficient](conditional-effects.md#a-modifier-value-that-few-rows-have)).
 
 ```python
 import numpy as np

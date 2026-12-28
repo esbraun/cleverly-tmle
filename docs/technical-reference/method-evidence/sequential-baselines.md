@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 2e-13 relative, so the result stands.
+
 This study validates `SequentialGComputation` (ICE) and `SequentialIPW` (Hajek and Horvitz-Thompson) with `GLM`
 nuisances. The estimators fit a parametric regression or mechanism at each node and
 report an influence-curve interval from the stacked estimating equations. The section

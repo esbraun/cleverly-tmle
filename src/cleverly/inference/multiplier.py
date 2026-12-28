@@ -189,7 +189,7 @@ from __future__ import annotations
 import math
 import sys
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -217,12 +217,19 @@ T_REFERENCE_BAND_REFUSAL = Refusal(
     "simultaneous_bands() has no joint result for an estimate with a Student t reference. "
     f"The estimate reads fewer than {FEW_CLUSTER_THRESHOLD} effective clusters (the count "
     "of clusters with positive weight mass, corrected for how unevenly the mass is spread), "
-    "fewer than that many clusters decide it in a structural nested mean model, "
+    "fewer than that many clusters or rows, or few sampling units of a replicate design, decide "
+    "it, "
     "or it is averaged over cross-fitting folds, and no source read here gives a "
     "simultaneous band calibrated to a t reference.",
-    alternative="Report the pointwise intervals, which use the t reference.",
+    alternative="Report the pointwise intervals, which use the t reference. On a fit with no "
+    "clusters, or with replicate weights, band_reference='t' gives each estimate its own t "
+    "critical value.",
     roadmap="F28",
 )
+
+#: The widening of a coefficient's own t quantile over its replicate design's above which a normal
+#: band is refused.  A term that every sampling unit decides stays below 1%.
+_FEW_UNITS_WIDENING = 0.05
 
 #: Why no band covers an estimate of a fit with ``variance="policy_weighted"``.
 POLICY_VARIANCE_BAND_REFUSAL = Refusal(
@@ -475,6 +482,11 @@ class SimultaneousBands:
     critical_values : dict of str to float, default={}
         Under ``reference="t"``, the critical value :math:`c_j` each estimand's band used.
         Empty under ``"normal"``, where every band uses :attr:`critical_value`.
+    critical_rule : {"multiplier", "sidak"}, default="multiplier"
+        How :attr:`critical_value` was found. ``"sidak"`` when an estimate adds the covariance
+        between folds of a learned rule (:attr:`~cleverly.ParameterEstimate.folds`): the
+        multiplier draws do not hold that part, so the band takes the critical value of as many
+        independent normal estimates, and :attr:`n_replicates` and :attr:`kind` are not read.
     """
 
     critical_value: float
@@ -489,6 +501,7 @@ class SimultaneousBands:
     reference: str = "normal"
     reference_df: dict[str, float] = field(default_factory=dict)
     critical_values: dict[str, float] = field(default_factory=dict)
+    critical_rule: str = "multiplier"
 
     @property
     def pointwise_critical_value(self) -> float:
@@ -971,6 +984,11 @@ def simultaneous_bands(
     max-t statistic is invariant to rescaling one column of the curves together with its
     standard error.
 
+    When an estimate adds the covariance between folds of a learned rule, the draws do not hold
+    that part. The band then takes the critical value of :func:`sidak_critical_value`, which is
+    at least that of any jointly normal family of the same size, and reports
+    ``critical_rule="sidak"``.
+
     Parameters
     ----------
     estimates : mapping or sequence of ParameterEstimate
@@ -1018,7 +1036,9 @@ def simultaneous_bands(
         If any estimate's ``supplies_inference`` is ``False``. A simultaneous band is
         a confidence statement, and the package supplies no inference for such an
         estimate. Also if any estimate carries a Student t reference
-        (:attr:`~cleverly.inference.ParameterEstimate.reference_df`), because no source
+        (:attr:`~cleverly.inference.ParameterEstimate.reference_df`), or under
+        ``band_reference="normal"`` a
+        :attr:`~cleverly.inference.ParameterEstimate.deciding_df`, because no source
         gives a t-calibrated band. Also, with code ``inference_gap``, if any estimate
         declares ``covariance_rule="second_moment"``. The multiplier draws center each
         influence curve, which matches the raw second moment only on a mean-zero curve,
@@ -1042,9 +1062,21 @@ def simultaneous_bands(
     _check_band_scale(band_scale)
     check_band_reference(band_reference)
     items = _checked_items(estimates)
+    _refuse_few_deciding(items, band_reference)
     _refuse_out_of_range(items, band_scale)
     n = items[0][1].n
     ic = np.column_stack([estimate.influence_curve for _, estimate in items])
+    if _carries_folds(items):
+        _check_cluster_codes(items, cluster)
+        return _sidak_bands(
+            items,
+            cluster=cluster,
+            band_scale=band_scale,
+            band_reference=band_reference,
+            alpha=alpha,
+            n_replicates=n_replicates,
+            kind=kind,
+        )
     se = np.array([_critical_std_error(estimate) for _, estimate in items])
     units = _replicate_units(items)
     if units is not None:
@@ -1093,6 +1125,78 @@ def simultaneous_bands(
         alpha=alpha,
         n_replicates=n_replicates,
         kind=kind,
+    )
+
+
+def _carries_folds(items: Sequence[tuple[str, ParameterEstimate]]) -> bool:
+    """Whether an estimate adds the covariance between folds of a learned rule."""
+    from .fold_covariance import shared_folds
+
+    return shared_folds([estimate.folds for _, estimate in items], [name for name, _ in items])
+
+
+def sidak_critical_value(size: int, alpha: float) -> float:
+    r"""The two-sided critical value of ``size`` independent normal estimates.
+
+    :math:`\Phi^{-1}\{(1 + (1 - \alpha)^{1/k}) / 2\}`. For jointly normal estimates of any
+    correlation it is at least the critical value of their largest absolute statistic (Sidak
+    1967).
+
+    Parameters
+    ----------
+    size : int
+        The number of estimates.
+    alpha : float
+        Joint significance level.
+
+    Returns
+    -------
+    float
+        The critical value.
+    """
+    from scipy import stats
+
+    return float(stats.norm.ppf((1.0 + (1.0 - alpha) ** (1.0 / size)) / 2.0))
+
+
+def _sidak_bands(
+    items: Sequence[tuple[str, ParameterEstimate]],
+    *,
+    cluster: IntArray | None,
+    band_scale: str,
+    band_reference: str,
+    alpha: float,
+    n_replicates: int,
+    kind: str,
+    n_draws: int = 0,
+) -> SimultaneousBands:
+    """The bands of a family that holds a covariance between folds, at Sidak's critical value."""
+    critical = sidak_critical_value(len(items), alpha)
+    own = (critical,) * n_draws
+    if band_reference == "t":
+        band = _t_bands(
+            items,
+            critical,
+            np.column_stack([estimate.influence_curve for _, estimate in items]),
+            cluster=cluster,
+            band_scale=band_scale,
+            alpha=alpha,
+            n_replicates=n_replicates,
+            kind=kind,
+            draw_critical_values=own,
+        )
+        return replace(band, critical_rule="sidak")
+    bands, scales = _band_endpoints(items, critical, band_scale)
+    return SimultaneousBands(
+        critical_value=critical,
+        bands=bands,
+        alpha=alpha,
+        n_replicates=n_replicates,
+        kind=kind,
+        draw_critical_values=own,
+        band_scale=band_scale,
+        scales=scales,
+        critical_rule="sidak",
     )
 
 
@@ -1199,7 +1303,7 @@ def _replicate_bands(
 ) -> SimultaneousBands:
     r"""The band of a replicate fit at a normal-reference critical value.
 
-    ``band_reference="t"`` puts each estimate's critical value on its own design df.
+    ``band_reference="t"`` puts each estimate's critical value on its own ``reference_df``.
     """
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
@@ -1213,7 +1317,12 @@ def _replicate_bands(
             scales=scales,
             draw_critical_values=draw_critical_values,
         )
-    nus = [float(estimate.replicate.df) for _, estimate in items if estimate.replicate is not None]
+    # A projection coefficient that few sampling units decide holds their smaller count.
+    nus = [
+        float(estimate.replicate.df if estimate.reference_df is None else estimate.reference_df)
+        for _, estimate in items
+        if estimate.replicate is not None
+    ]
     values = [_t_quantile(critical, nu) for nu in nus]
     bands = {}
     scales = {}
@@ -1329,6 +1438,12 @@ def _t_bands(
     """The ``"t"`` band: the shipped band body once per estimate, at its own :math:`c_j`."""
     centring, cluster_scores = _band_terms(items, cluster)
     nus, values = t_critical_values(critical, ic, cluster, centring, cluster_scores)
+    # An estimate that few rows decide reads that many rows less one, with no floor: the count
+    # of its curve does not see how few of them set the curve (X319).
+    for position, (_, estimate) in enumerate(items):
+        if estimate.deciding_df is not None and estimate.deciding_df < nus[position]:
+            nus[position] = estimate.deciding_df
+            values[position] = _t_quantile(critical, float(estimate.deciding_df))
     bands: dict[str, tuple[float, float]] = {}
     scales: dict[str, str] = {}
     for item, value in zip(items, values, strict=True):
@@ -1633,6 +1748,34 @@ def out_of_range(estimates: Mapping[str, ParameterEstimate], band_scale: str) ->
     return tuple(out)
 
 
+def _few_sampling_units(estimate: ParameterEstimate) -> bool:
+    """Whether few sampling units decide a projection coefficient, for the size of its design.
+
+    A normal band reads no degrees of freedom of a replicate design, so it is refused only where the
+    coefficient's own t quantile is more than :data:`_FEW_UNITS_WIDENING` above the design's.
+    """
+    if estimate.replicate is None or not estimate.deciding or estimate.reference_df is None:
+        return False
+    from scipy import stats
+
+    own, design = stats.t.ppf(0.975, [estimate.reference_df, estimate.replicate.df])
+    return bool(own > (1.0 + _FEW_UNITS_WIDENING) * design)
+
+
+def _refuse_few_deciding(
+    items: Sequence[tuple[str, ParameterEstimate]], band_reference: str
+) -> None:
+    """Refuse a normal-reference band over an estimate that few rows decide.
+
+    A repeated fit reads only the combined estimates here: a draw that few rows decide lowers
+    the df of the combined estimate, which then carries it.
+    """
+    if band_reference == "normal" and any(
+        item.deciding_df is not None or _few_sampling_units(item) for _, item in items
+    ):
+        raise CapabilityError.from_refusal(T_REFERENCE_BAND_REFUSAL)
+
+
 def _refuse_out_of_range(items: Sequence[tuple[str, ParameterEstimate]], band_scale: str) -> None:
     """Refuse a logit band over a bounded estimate that sits on or outside its range."""
     named = dict(items)
@@ -1774,9 +1917,24 @@ def median_bands(
     _check_band_scale(band_scale)
     check_band_reference(band_reference)
     items = _checked_items(combined)
+    _refuse_few_deciding(items, band_reference)
     _refuse_out_of_range(items, band_scale)
     names = [name for name, _ in items]
     stamped = with_precedent_status([{name: draw[name] for name in names} for draw in per_draw])
+    if _carries_folds(items):
+        for draw in stamped:
+            _checked_items(draw)
+        _check_cluster_codes(items, cluster)
+        return _sidak_bands(
+            items,
+            cluster=cluster,
+            band_scale=band_scale,
+            band_reference=band_reference,
+            alpha=alpha,
+            n_replicates=n_replicates,
+            kind=kind,
+            n_draws=len(stamped),
+        )
     if _replicate_units(items) is not None:
         # Each draw's critical value from its own replicate covariance, never the cluster
         # multiplier, and the t reference on each estimate's design df (X2).

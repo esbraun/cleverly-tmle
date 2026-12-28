@@ -1,5 +1,11 @@
 # Covariates after baseline beside a treatment at several nodes on the hazard path
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates longitudinal TMLE with `survival_model="hazard"` and
 `targeting="one_step"` when a binary treatment is decided at each of three nodes and a binary
 covariate $L_k$ is measured before the treatment at every node after the first. Each regimen is

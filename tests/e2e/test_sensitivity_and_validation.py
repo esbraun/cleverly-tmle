@@ -1149,9 +1149,9 @@ class TestMissingnessTilt:
         base = missing_fit.sensitivity.missingness([0.0], estimands=["ate"])
         null = float(base["ci_lower"].iloc[0]) - 0.05
         tipping = missing_fit.sensitivity.tipping_gamma("ate", null_hypothesis=null, use_ci=True)
-        if tipping is not None:
-            row = missing_fit.sensitivity.missingness([tipping], estimands=["ate"])
-            assert float(row["ci_lower"].iloc[0]) == pytest.approx(null, abs=1e-3)
+        assert tipping is not None and tipping != 0.0
+        row = missing_fit.sensitivity.missingness([tipping], estimands=["ate"])
+        assert float(row["ci_lower"].iloc[0]) == pytest.approx(null, abs=1e-3)
 
     def test_a_nonmonotone_direction_finds_the_nearest_interior_crossing(self, missing_fit) -> None:
         """Equal endpoint signs do not hide two crossings inside the bracket."""

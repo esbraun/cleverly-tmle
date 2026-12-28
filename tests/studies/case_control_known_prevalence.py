@@ -1,10 +1,9 @@
 r"""Registered evidence for the case-control TMLE with a known prevalence (X7 study S2).
 
-Registered. The design, the sizing rule and the reading below were fixed before the pilot, and the
-declared run is committed under ``tests/canonical/case_control_known_prevalence``: every primary,
-``interval_calibration`` and ``design_bias`` verdict passes and every control fails as designed,
-so :func:`support_rows` are the rows ``T-case-control`` of ``cleverly._support_rows``
-(``test_the_registered_rows_are_the_declared_rows``).
+The original design and reading below predate the pilot. For the current reporting run,
+including the design-I calibration exceptions accepted under X315, see
+``docs/technical-reference/method-evidence/case-control-known-prevalence.md``.
+The committed record is in ``tests/canonical/case_control_known_prevalence``.
 
 The question is whether the case-control TMLE's interval is calibrated in design I (independent
 case and control samples, known prevalence :math:`q_0`, the variance centred within each outcome
@@ -332,7 +331,7 @@ STUDY = StudyRecord(
     bias_row_families=frozenset({BIAS}),
     # The record has reported since the X151 F5 regeneration left design II's cells over-wide. In
     # the rerun at release 0.2.12 those pass, and three design-I cells (ey0 at J = 1 and 3, rr at
-    # J = 1) read over-wide under X315-calibrated-variance.
+    # J = 1) remain red for excess width, an accepted limit (X315).
     publication_policy="reporting",
 )
 

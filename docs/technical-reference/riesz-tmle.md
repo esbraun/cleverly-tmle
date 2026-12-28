@@ -139,7 +139,7 @@ their common rate. `DirectRiesz(penalty=c1)` fixes $c_1$.
 
 **Tuning.** The default is the configuration CNS Theorems 1 to 3 analyse: one scalar penalty on
 unit-second-moment columns. `tuning="appendix"` adds CNS Appendix A.1.1's data-driven loadings,
-the $+0.2I$ offset, $c_3 = 0.1$ on the cell column and up to ten reweighting passes, with A.1.2's
+the $+0.2I$ offset, $c_3 = 0.1$ on the cell column and at most ten reweighting passes by default, with A.1.2's
 grid $\{5/4, 1, 3/4, 1/2\}$ and the replication code's start (D13, D22). No theorem read covers
 the loadings, so the appendix tuning is experimental.
 
@@ -201,6 +201,26 @@ $A_j$, to which CNS Theorems 1 and 2 apply; the engine forms the products. The r
 product follows from the stage rates by telescoping over a fixed number of bounded factors. A
 cumulative $\omega_t$ learned in one problem is refused (R-D2): its moment needs every dictionary
 element pushed back through the earlier stages, and no rate result for it was read.
+
+### Planned optimizer calls
+
+The `representer` row of `planned_fits` counts calls to coordinate descent, including calls
+that reach the sweep limit. A boundedness check alone contributes no call. The scope lists
+penalty slots per member (or regimen node) and outer fold. Each slot pairs one penalty with
+one training set. Cross-validation uses the inner training sets and the full outer training
+set. A fixed penalty uses only the latter.
+
+With the default tuning, the first unbounded loss stops that path before the optimizer runs
+at that penalty or any smaller one. A successful search needs at least one call per training
+set. Five inner folds and six penalties therefore give 6 to 36 calls. A fixed penalty gives
+exactly one.
+
+With appendix tuning, each penalty starts a new sequence of loading updates. Each pass that
+clears the boundedness check calls the optimizer. For a pass limit of $M$
+(`DirectRiesz.max_iter`, default 10), a successful fit needs at least $\min(2,M)$ calls per
+training set because convergence compares successive passes. The maximum is $M$ times the
+slot count. With five inner folds and four penalties the default limit gives 12 to 240 calls.
+A fixed penalty with a limit of one or two takes exactly that many calls.
 
 ### Memory
 
@@ -380,6 +400,12 @@ so it is not a security boundary: load only files you trust.
 every refusal record (R-G0 to R-G8, R-D1 to R-D4, R-L1, R-O1 to R-O4, R-X1 to R-X6) are in
 [scope and refusals](scope-and-refusals.md#riesz-representer-tmle). A functional no row matches is
 refused by default (R-G0), and each deferred target names roadmap item R2.
+
+For longitudinal fits, both representers target one assignment per visit. A static regimen
+or a fixed rule supplies that assignment. A stochastic policy needs a density-valued
+representer even when it randomizes treatment at only one visit. Calling `RieszLTMLE`
+directly checks the regimen before fitting any learner, as does `fit_regimen_riesz` for
+a resolved plan (`tests/unit/test_riesz_refusals.py`).
 
 Supported means the estimator and this configuration passed a registered study (`riesz-point`,
 `riesz-direct`, `riesz-regimen` or `riesz-weak-overlap`). The interval assumes nuisance fits that

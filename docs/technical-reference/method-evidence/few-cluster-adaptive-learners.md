@@ -156,7 +156,7 @@ stacked L2 at 40, each with a predictive pass probability below 0.50. At 10 clus
 coverage 0.92 for the default library and for the stacked GLM arm on the same draws, a deficit
 the two arms shared. None went red in the run. At 4,000 draws they cover 0.9425, 0.9437 and 0.9430,
 and the stacked GLM arm on the same draws covers 0.9455, 0.9415 and 0.9385. The committed
-exact-propensity GLM of `clustered-few-cluster-tmle` reads 0.935 at L1 and 10 clusters.
+exact-propensity GLM of `clustered-few-cluster-tmle` reads 0.944 at L1 and 10 clusters.
 
 ## Reported readings
 

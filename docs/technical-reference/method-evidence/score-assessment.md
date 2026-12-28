@@ -1,5 +1,15 @@
 # Score assessment by TMLE
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the calibration coefficients (X319) and of the risk rows (X336). A paired probe of the committed draws at both versions
+(3,600 intervals) moves the median standard error of a cell by at most 0.2 percent, moves no point
+estimate and changes whether one interval covers. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is. For the risk rows, 40 paired draws of each design (1,000
+intervals) move the median standard error of a calibration-gated cell by at most 0.2 percent, move no
+point estimate and change whether one interval covers. No verdict moves, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `IdentifiedEffect.assess_score(...)`, which assesses a conditional-effect
 score fitted on other data. For one score it reports the risk difference against the best
 constant and the calibration intercept and slope; with `compare=` it also reports the paired

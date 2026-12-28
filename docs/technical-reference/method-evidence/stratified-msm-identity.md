@@ -9,6 +9,13 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [few-row
+correction](../inference.md#leverage-of-a-projection-coefficient) of the working-model
+coefficients (X319). A paired probe of the committed draws at both versions (1,800 intervals)
+moves the median standard error of a cell by at most 0.9 percent, moves no point estimate and
+changes whether 2 intervals cover. Rescaling the committed standard error ratios by that shift
+leaves every verdict as it is, so the result stands.
+
 This study validates the identity-link marginal structural model (MSM) of ordinary
 point-treatment TMLE with baseline strata, `strata=["V"]`. The fit solves one score block
 $I(V=s) H_s / P_n(V=s)$ for each stratum in one pooled fluctuation. Each stratum's coefficients

@@ -1,0 +1,82 @@
+{
+ "NPH": [
+  {
+   "switch": 0.8,
+   "target_time": 1.146181,
+   "fits": 400,
+   "rejections": 380,
+   "rate": 0.95,
+   "seconds_mean": 0.83
+  }
+ ],
+ "NPHc": [
+  {
+   "switch": 1.2,
+   "target_time": 0.886313,
+   "fits": 400,
+   "rejections": 371,
+   "rate": 0.9275,
+   "seconds_mean": 1.14
+  }
+ ],
+ "CW": [
+  {
+   "switch": 1.1,
+   "target_time": 1.081536,
+   "fits": 400,
+   "rejections": 235,
+   "rate": 0.5875,
+   "seconds_mean": 1.14
+  },
+  {
+   "switch": 1.2,
+   "target_time": 1.060305,
+   "fits": 400,
+   "rejections": 300,
+   "rate": 0.75,
+   "seconds_mean": 1.1
+  },
+  {
+   "switch": 1.3,
+   "target_time": 1.039213,
+   "fits": 400,
+   "rejections": 359,
+   "rate": 0.8975,
+   "seconds_mean": 1.22
+  }
+ ],
+ "CWc": [
+  {
+   "switch": 1.2,
+   "target_time": 0.875467,
+   "fits": 400,
+   "rejections": 205,
+   "rate": 0.5125,
+   "seconds_mean": 1.2
+  },
+  {
+   "switch": 1.3,
+   "target_time": 0.860774,
+   "fits": 400,
+   "rejections": 293,
+   "rate": 0.7325,
+   "seconds_mean": 0.9
+  },
+  {
+   "switch": 1.4,
+   "target_time": 0.846073,
+   "fits": 400,
+   "rejections": 323,
+   "rate": 0.8075,
+   "seconds_mean": 0.99
+  },
+  {
+   "switch": 1.5,
+   "target_time": 0.831448,
+   "fits": 400,
+   "rejections": 354,
+   "rate": 0.885,
+   "seconds_mean": 1.11
+  }
+ ]
+}

@@ -190,12 +190,19 @@ The values in this table are declared before the run.
 
 ## Limitations
 
-The [red-cell ledger](red-cells.md) lists each red cell of a study with the roadmap ask that owns
-it. Every red row of this study is a declared expected red.
+<!-- generated: result -->
+3 of 4 primary checks passed. 8 of 11 scored property checks passed both individually and within their family. 5 of 7 positive checks passed. 3 of 4 control checks passed.
+
+For the binary lasso sequence the coverage rule uses the lower confidence bound.
+Python fails with coverage 0.9250, lower bound 0.8978 and SE ratio 0.9051.
+R passes with coverage 0.9287, lower bound 0.9020 and SE ratio 0.9187.
+<!-- /generated -->
+
+The [red-cell ledger](red-cells.md) records the owner of each failure.
 
 | limitation | what it means for use |
 | --- | --- |
-| The `binary_lasso` coverage row is red | Coverage is 0.92375 and the SE ratio 0.905. Plain TMLE with the same learners and bounds on the same 800 samples covers 0.9225 with an SE ratio of 0.913. The final step reports the penalty 0 on 771 of 800 fits. R `ctmle` on the same samples covers 0.9287 with an SE ratio of 0.9187, and passes the floor. The cause is the plug-in variance under near-positivity, not the selection, and the row does not test $\Delta(P_1)$ of F18 ([`tests/diagnostics/x16_lasso_coverage/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/x16_lasso_coverage)). The package refuses `ci`, `pvalue` and `std_error` on a lasso fit |
+| Lasso uncertainty | The [X16 diagnostic](https://github.com/esbraun/cleverly-tmle/blob/c8aa6e651fd/tests/diagnostics/x16_lasso_coverage/reading.csv) at commit `c8aa6e651fd` measured coverage of 0.92375 for lasso and 0.9225 for plain TMLE with the same learners and bounds on the same samples. It attributes the shortfall to the plug-in variance under near-positivity, not to the selection, so the row does not test $\Delta(P_1)$ of F18. The current registered comparison above measures Python and R. A lasso fit refuses `ci`, `pvalue` and `std_error` |
 | The first run's necessity cell was a design defect | The first run declared `W2`, then `W1`. That order breaks the decreasing treatment loss, and `learners_collaborative` read a bias of 0.575 SD with an RMSE bound of 0.511 against 0.50. The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/ctmle_sequences/README.md#history) records that run. The committed cells use the nested order |
 | R refits on every row inside each fold | R refits the fluctuation on every row, and its evaluation refits the lasso path on every row. `cleverly` refits inside each selection fold. The selected candidate can differ for this reason alone. The paired rows are descriptive for this reason |
 | R penalizes its construction | R adds $\operatorname{var}(D^*)$ to each construction score, whatever `PEN` is. `cleverly` with `penalty=False` does not. The replay gates use `penalty=True` on both sides for this reason |

@@ -603,10 +603,10 @@ def test_the_transfer_counterparts_are_the_committed_cells():
     found = properties.transfer_counterparts(require_stacked=False)
     table = pd.read_csv(source.STUDY.artifact("properties.csv")).set_index("cell")
     assert found[name].cell.ratio == table.loc[committed, "paired_se_ratio"]
-    # The pre-X151 cell the pilot read (PILOT_SOURCE_CELLS); the 0.2.12 rerun reads 0.6324.
+    # The pre-X151 cell the pilot read (PILOT_SOURCE_CELLS); the clustered arm rule's run reads 0.7481.
     pilot_cells = pd.read_csv(PILOT_SOURCE_CELLS).set_index("cell")
     assert pilot_cells.loc[committed, "paired_se_ratio"] == pytest.approx(0.7894, abs=1e-4)
-    assert found[name].cell.ratio == pytest.approx(0.6324, abs=1e-4)
+    assert found[name].cell.ratio == pytest.approx(0.7481, abs=1e-4)
     assert {counterpart.cell.slug for counterpart in found.values()} <= {
         source.STUDY.slug,
         study_j.STUDY.slug,

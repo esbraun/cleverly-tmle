@@ -35,7 +35,6 @@ asymptotic form of "the reported standard error is below the sampling standard d
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import fields
 from typing import Any
 
 import numpy as np
@@ -88,6 +87,9 @@ from tests.unit._msm_declaration_support import (
 )
 from tests.unit._natural_course_support import NeverFit, never_fit_learners
 from tests.unit._simulated_confounding_support import _GRID, _alias, _fit_msm
+
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
 
 #: The two declaration refusals, imported from the module that raises them, so the text
 #: is written once.
@@ -186,19 +188,6 @@ class TestThePositionalOrderIsUnchanged:
 
     ``weights_kind`` follows ``doses``, and ``design_kind`` follows ``weights_kind``.
     """
-
-    def test_the_declaration_is_the_last_field(self) -> None:
-        assert [field.name for field in fields(MSM)] == [
-            "design",
-            "terms",
-            "weights",
-            "link",
-            "from_linear",
-            "doses",
-            "nodes_per_piece",
-            "weights_kind",
-            "design_kind",
-        ]
 
     def test_the_fourth_positional_argument_is_the_link(self) -> None:
         model = MSM(duration_design, ("(intercept)", "duration"), None, "log", design_kind="known")

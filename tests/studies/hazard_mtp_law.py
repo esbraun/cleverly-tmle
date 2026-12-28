@@ -732,6 +732,11 @@ class HazardLogistic(_Logistic):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """``(W1, W2, (F,) A)``."""
+        del columns
+        return 4 if self.kind == "vector" else 3
+
     def __init__(self, kind: str = "levels") -> None:
         self.kind = kind
 
@@ -749,6 +754,10 @@ class NoWLogistic(HazardLogistic):
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The dose, and the arm."""
+        return super().cleverly_design_columns(columns) - 2
 
     def _features(self, X: Any) -> np.ndarray:
         return super()._features(X)[:, 2:]

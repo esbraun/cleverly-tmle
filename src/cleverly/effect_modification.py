@@ -38,7 +38,13 @@ from scipy.special import expit
 from ._typing import FloatArray
 from .bases import INTERCEPT, Modifiers, check_basis, resolve
 from .data.causal_data import CausalData
-from .exceptions import CapabilityError, DataError, Refusal, RefusalReason
+from .exceptions import (
+    CapabilityError,
+    DataError,
+    Refusal,
+    RefusalReason,
+    _UnidentifiedProjectionError,
+)
 from .msm import ProjectionFit, check_projection_rank
 
 __all__ = [
@@ -358,6 +364,11 @@ _NEWTON_TOL = 1e-13
 class EffectModification:
     """The declared projection a TMLE fit targets: a basis, the modifiers, a scale, a pair.
 
+    A coefficient rests on the rows where its term varies.  Its curve carries the leverage of
+    those rows, its interval reads a Student t on their number below 40, and it has no interval
+    when fewer than 3 rows or clusters decide it
+    (:attr:`~cleverly.inference.ParameterEstimate.stamped_df`).
+
     Parameters
     ----------
     basis : Basis
@@ -626,7 +637,9 @@ class EffectModificationSet:
         pair = _resolve_pair(spec, data)
         terms = tuple(basis.terms)
         gram = design.T @ (design * np.asarray(data.weights, dtype=float)[:, None]) / data.n
-        check_projection_rank(gram, terms, axis="rows of the modifiers")
+        check_projection_rank(
+            gram, terms, axis="rows of the modifiers", error=_UnidentifiedProjectionError
+        )
         return cls(terms, design, tuple(float(c) for c in data.arm_codes), pair, spec.scale, spec)
 
     # --------------------------------------------------------------- access

@@ -40,7 +40,7 @@ LEARNERS = continuous_survival_learners(study.estimator(0), study.N)
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
 
 
 def _row(instrument: str) -> VerdictEvidence:
@@ -130,8 +130,8 @@ def test_each_row_names_every_estimand_cell_of_its_rule(instrument: str) -> None
     size = {f"refuter_size/{key}__{instrument}" for key in study.ESTIMANDS}
     defects = ("placebo_stale_rows",) if instrument == "placebo" else study.SUBSET_DEFECTS
     power = {f"refuter_power/{key}__{d}" for key in study.ESTIMANDS for d in defects}
-    assert set(row.study[1:]) == size | power
-    assert all(cell in _cells(instrument) for cell in row.study[1:])
+    assert set(row.cells) == size | power
+    assert all(cell in _cells(instrument) for cell in row.cells)
 
 
 @pytest.mark.parametrize("instrument", ["placebo", "subset"])
@@ -145,7 +145,7 @@ def test_failed_cells_would_withdraw_the_row(instrument: str) -> None:
     row = _row(instrument)
     for kind in ("size", "power"):
         cells = _cells(instrument)
-        for name in row.study[1:]:
+        for name in row.cells:
             if cells[name].kind == kind:
                 cells[name] = replace(cells[name], passed=False)
         assert check_scope_containment(row, cells) == [

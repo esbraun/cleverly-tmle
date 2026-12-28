@@ -1,5 +1,11 @@
 # The clustered interval floor of cross-fitted LTMLE
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
+bit-identical, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study sets the clustered interval floor of cross-fitted `LTMLE`: the smallest positive-mass
 cluster count from which its interval on $t_{J-2}$ carries no experimental label
 ([few clusters](../inference.md#few-clusters)). It measures every count from 4 to 20 clusters,
@@ -13,8 +19,8 @@ one cell at 4 clusters is red, so the family's floor is 5.
 
 Every property cell reads one contrast, `ate_regimen[always vs never]`, on two binary treatment
 nodes with censoring. `CLUSTER_INTERVAL_FLOORS` ships the floor of 5 for that contrast on that
-design alone. Every other estimate, the second contrast included, keeps 20, and so does the
-contrast on any other design. The one red row, the shipped interval at 4 clusters of `unequal40`,
+design alone. Every other estimate, the second contrast included, and the contrast on any other
+design read their own floors in [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md). The one red row, the shipped interval at 4 clusters of `unequal40`,
 lies below the floor and is held in the [red-cell ledger](red-cells.md).
 
 | part | what it is | status |
@@ -395,15 +401,14 @@ summary and checks it against the shipped floor. In the first registered run eve
 of clusters: at 4 clusters of `unequal40`, 377 of 4,000 draws fall below 3 effective clusters and
 withhold their interval, so all-draw coverage drops from 0.944 to 0.879 while the shown draws cover
 0.982. Every count from 5 passes, and the floor is 5. The design test reads this floor again in
-the test that covers both floor studies. That test is an expected failure, because another family's
-intervals are too wide (`X313-few-cluster-width`).
+the test that covers both floor studies.
 
 The floor certifies `ate_regimen[always vs never]`, the one contrast the cells read. The arm means
 were measured only on this study's primary at 10 clusters and on the committed
 `few-cluster-cross-fitted-ltmle` primary at 20. The contrast of the dynamic regimen against never
 was measured on no property cell. So the always and never means read their arm-mean floor of 5
 ([`few-cluster-arm-means-cross-fitted-ltmle`](few-cluster-arm-means-cross-fitted-ltmle.md)), and
-every other estimate reads 40 and takes `unmeasured_estimand_plugin` below it (X54 (l)). The primary passes every estimand at
+every other estimate reads the floor of its panel design and kind from [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md). The primary passes every estimand at
 10 clusters, with the lowest coverage 0.926 for `ey_regimen[always]`. This rule was added after the
 run, as the correction of an omission in the declaration, and it moves no gate, threshold,
 replication count or verdict.
@@ -486,8 +491,9 @@ from the committed results and checked at the precision printed.
 
 ## Limitations
 
-- **One measured contrast.** Every property cell reads always against never. Every other estimate
-  keeps the floor of 20.
+- **One measured contrast.** Every property cell reads always against never. The
+  floors of the other estimates come from
+  [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md).
 - **Parametric learners.** Every node regression is a quasibinomial GLM and the mechanisms are the
   law's own. Wang et al. (2024), Remark 3, caution against flexible learners at about 20 clusters.
   [`few-cluster-adaptive-learners`](few-cluster-adaptive-learners.md) measures the default learner

@@ -98,7 +98,9 @@ class TestThePairedRatio:
         assert paired.ratio == pytest.approx(
             control["std_error"].mean() / positive["std_error"].mean(), rel=1e-12
         )
-        assert paired.interval.low < paired.ratio < paired.interval.high
+        # Each fit's two SEs share one factor, so every resampled ratio is 0.6 up to rounding and the
+        # interval has no width.
+        assert (paired.interval.low, paired.interval.high) == pytest.approx((paired.ratio,) * 2)
 
     def test_the_bootstrap_resamples_the_two_arms_jointly(self) -> None:
         """The fixed-seed check: one shared index draw, and the independent draw is wider."""

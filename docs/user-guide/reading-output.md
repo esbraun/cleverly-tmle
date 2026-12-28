@@ -165,9 +165,11 @@ they got.
 
 `Out-of-fold predictions: no` means both models were fitted and scored on every row
 (`cross_fit=False`). That is sound for simple models like these linear and logistic regressions
-while they stay narrow: at most one column in the outcome model for every 50 rows. A wider model
+while they stay narrow: at most one column in the outcome model for every 50 rows and, for a
+yes-or-no outcome, for every 12.5 events (or non-events, if they are rarer). A wider model
 partly fits the noise in its own rows, so its errors look smaller than they are and the interval
-comes out too narrow. The estimate then reads `experimental`, and the reason gives both counts.
+comes out too narrow. The estimate then reads `experimental`, and the reason gives both counts. A
+treatment decided more than once has [fewer rows to count](longitudinal-plans.md#count-the-rows-behind-each-plan).
 
 With flexible models, such as random forests, boosting or the default library, fitting on
 every row can make the interval too narrow, so the estimate then reads `experimental`. For those, keep the default,
@@ -184,7 +186,9 @@ no patient.
 Numbered notes follow the table, and they appear only when something changes how to read a number,
 with any warning first. The quickstart's first note explains why the interval is experimental.
 The second describes how skew affects its width. A note can also say that a row has no interval
-and why: where the effective number of clusters is the reason, the note gives that number.
+and why: where the effective number of clusters is the reason, the note gives that number. A `df`
+column on an effect curve's coefficients means that few rows or clusters decide one of them
+([how the interval changes](conditional-effects.md#a-modifier-value-that-few-rows-have)).
 `summary(detail="full")` adds the assumptions under which the effect can be read as caused by the
 treatment, one per line, and the settings that change how to read the numbers, such as the limits on
 predicted chances and how many patients reached them.
@@ -231,6 +235,10 @@ On a fit without clusters a note often says that an interval need not be centred
 it was built on the log-odds scale of a proportion, from two proportions' intervals, or widened on
 the side where a skewed outcome or a few heavily weighted rows make misses more likely
 ([confidence intervals](inference.md#confidence-intervals-the-bootstrap-and-bands)).
+For a [learned treatment rule](learned-rules.md#what-the-interval-allows-for), a note gives the
+standard error without its allowance for rules that change with the data, and another says when the
+rule gave every row the same treatment as the plan it is compared with.
+
 Other notes appear only when something changes how to read a number: for example, that a model was
 fitted and scored on the same rows, that a cap on extreme weights (the inverse chances of treatment that the correction step uses) changed
 some people's weights, or that an
@@ -284,8 +292,9 @@ An `experimental` bootstrap can still show an interval beside a `supported` usua
 If the table says `percentile range (diagnostic)`, use the range to describe how much the
 refits vary. It gives no confidence limits for the effect.
 
-A `supported` label does not check your models for the outcome and the treatment. You choose them,
-and the interval assumes their predictions get close to the truth fast enough as the sample grows.
+You choose and [validate the models](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners)
+for the outcome and treatment. A `supported` label does not certify them. The interval assumes
+their predictions get close to the truth fast enough as the sample grows.
 The reason of a `supported` interval from most methods says so and points to `result.assess()`,
 whose checks include how well those models predict rows they were not fitted on. A model that
 predicts poorly can make a `supported` interval wrong. [Choosing and checking
@@ -311,10 +320,10 @@ behind the labels.
 
 | place | what it shows |
 | --- | --- |
-| `repr(estimate)` | `experimental` for an experimental estimate and a short reminder of a condition: `binary only`, `true bounds` or `rare costs` for the outcome, and `see cluster note` for an interval with clusters |
-| `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings. With clusters, a `cluster_population` note gives the number of clusters behind each interval |
+| `repr(estimate)` | `experimental` for an experimental estimate and a short reminder of a condition: `binary only`, `true bounds` or `rare costs` for the outcome, `see cluster note` for an interval with clusters, and `one-sided rule` or `one treatment for all` for the value of the best rule |
+| `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings. With clusters, a `cluster_population` note gives the number of clusters behind each interval. For a learned rule that gives nearly every row the same treatment, a `one_sided_rule` warning says that its value may look too good, and a `one_treatment_rule` note marks a rule that treats all rows alike |
 | `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
-| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with a condition on the outcome or on the clusters also includes `support_reason`. A row with limits adds `support_limits` |
+| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with a condition on the outcome, on the clusters or on a rule the fit learned also includes `support_reason`. A row with limits adds `support_limits` |
 | `estimate.bootstrap.support` and `bootstrap_support` | the label of the percentile interval, which a support entry can cover apart from the usual interval built from the standard error (the Wald interval) |
 | `result.simultaneous.support` | the label of the band that covers several estimates at once. It can read `experimental` where every estimate reads `supported` |
 | `simultaneous_support` in `result.to_frame()`, `band_support` in the dose-response table, `curve()` tables and `TargetingCurve.to_frame()` | the same band label, beside the band's limits. `_reason`, `_evidence` and `_limits` columns follow it |
@@ -350,11 +359,15 @@ close cases.
 - When a fit reports no interval, the label describes the estimate itself, which can still read
   `supported`.
 
-The reason in `estimate.support.reason` lists what the study measured. One method does not
-follow these rules yet: for [structural nested mean models](../technical-reference/structural-dynamic-effects.md),
-the label still describes the setup alone. The [technical
-reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers) gives
-what each study measured.
+For [structural nested mean models](../technical-reference/structural-dynamic-effects.md#support-label),
+the study must have checked each requested plan mean or difference for it to read `supported`.
+For example, with three yes/no decisions, the gain from always treating versus never treating
+can read `supported` while the mean under always treating reads `experimental`. For the
+individual effect coefficients and the reference mean (`ey_reference`, the mean under never
+treating), the label still describes the fit setup alone.
+
+Read `estimate.support.reason` for the alternatives the study checked or look up
+[what each study measured](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers).
 
 The same comparison applies to some fits of a one-time treatment with a yes/no outcome and no
 cross-fitting. These include `TMLE` or `DRTMLE` when both the treatment and the outcome are [missing

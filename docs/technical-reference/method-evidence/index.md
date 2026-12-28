@@ -58,6 +58,8 @@ composite-tmle-targets
 controlled-direct-effect-tmle
 deterministic-point-treatment-regimes
 in-sample-design-width
+in-sample-design-width-clusters
+in-sample-design-width-events
 known-mechanism-sample-weights
 known-score-att
 known-treatment-mechanism
@@ -110,6 +112,8 @@ few-cluster-floor-cross-fitted-ltmle
 few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
+few-cluster-longitudinal-designs
+few-cluster-longitudinal-msm
 few-cluster-point-estimands
 ```
 
@@ -224,6 +228,7 @@ learned-rule-cvtmle
 learned-rule-cvtmle-boundary
 learned-rule-ep
 learned-rule-ep-declared
+learned-rule-fold-covariance
 learned-rule-in-sample
 learned-rule-intermediate
 learned-rule-learners
@@ -235,6 +240,8 @@ learned-rule-strata
 projection-compositions
 projection-evidence
 projection-methods
+projection-thin-cells
+replicate-thin-projections
 score-assessment
 score-assessment-compositions
 targeting-curves
@@ -250,6 +257,7 @@ cross-fitted-end-of-study-longitudinal-tmle
 cross-fitted-longitudinal-msm-projection
 cross-fitted-weighted-end-of-study-longitudinal-tmle
 cumulative-bound-rate
+in-sample-design-width-longitudinal
 known-node-mechanisms-ltmle
 long-horizon-categorical-longitudinal-tmle
 long-horizon-longitudinal-tmle
@@ -265,6 +273,7 @@ replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
 snmm-clustered-thin
+snmm-few-rows
 snmm-near-floor
 structural-nested-mean
 ```
@@ -326,6 +335,7 @@ option-treatment-adjustment
 asymmetric-wald-intervals
 band-t-reference
 band-t-reference-held-out
+band-t-reference-stochastic
 default-simultaneous-bands
 full-refit-bootstrap-and-derived-contrasts
 small-sample-wald-intervals
@@ -336,6 +346,7 @@ variable-importance
 :caption: Sensitivity, refutation and diagnostics
 :maxdepth: 1
 
+calibration-columns
 calibration-slope-warning
 evalue-limit-coverage
 inverse-weight-calibration
@@ -353,6 +364,8 @@ missingness-tilt
 omitted-variable-bound-plugin-standard-error
 omitted-variable-bound-standard-error
 ovb-limit-coverage
+ovb-limit-default-level
+ovb-limit-plain
 refuter-calibration-band
 refuter-calibration-continuous-survival
 refuter-calibration-longitudinal

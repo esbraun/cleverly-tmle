@@ -1,5 +1,11 @@
 # Ratio trimming on the hazard LTMLE
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 3e-11 relative, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the point estimate of `LTMLE(survival_model="hazard", ratio_trim=q)`, which
 caps every per-node factor $e_{r,s}(a) = q_{r,s}(a)/(g_s(a)\,c_s)$ of the hazard clever
 covariate's weight at the regimen's threshold $Q_q$, at every arm. $Q_q$ is the type-7 quantile

@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -49,7 +48,6 @@ from scipy import stats
 from scipy.special import expit, logit
 
 from cleverly.utils.quantiles import beta_quantile
-from tests.studies.evidence import properties as properties_module
 from tests.studies.evidence.manifest import (
     read_row_columns,
     read_rows,
@@ -520,6 +518,11 @@ SCREEN_REASONS: dict[str, str] = {
         "late_confounder_stop/lc3_ordered reads an exclusion share in its covered column, not an "
         "interval; the selector path withholds its interval (the study module states it)"
     ),
+    "projection-thin-cells": (
+        "the flagged cells are the slope of V in an identity-scale working model (msm=), whose "
+        "estimates happen to lie in [0, 1]; a coefficient is not a mean, and it keeps the identity "
+        "interval"
+    ),
     "score-assessment": (
         "the flagged cell is a calibration slope of a CATE score, not a package interval of a mean"
     ),
@@ -550,6 +553,13 @@ NOT_INTERVALS: dict[tuple[str, str], str] = {
         "names_width rows repeat the ATE's estimate and std_error, but covered records whether "
         "the label names the width, not an interval, so the screen skips them"
     ),
+    **{
+        ("in-sample-design-width-longitudinal", family): (
+            f"{family} rows repeat the effect's estimate and std_error, but covered records an "
+            "event of the label, not an interval, so the screen skips them"
+        )
+        for family in ("inside_limit", "label_supported", "names_width", "early_horizon")
+    },
     ("survival-calibration-continuous", "censored_pit"): (
         "censored_pit rows hold a p-value in estimate and a placeholder std_error of 1; covered "
         "and rejected record the test's rejection, not an interval, so the screen skips them"
@@ -561,6 +571,11 @@ NOT_INTERVALS: dict[tuple[str, str], str] = {
     ),
     ("longitudinal-calibration", "path_calibration"): (
         "path_calibration rows hold a p-value in estimate and a placeholder std_error of 1; "
+        "covered and rejected record the test's rejection, not an interval, so the screen skips "
+        "them"
+    ),
+    ("calibration-columns", "calibration_columns"): (
+        "calibration_columns rows hold a p-value in estimate and a placeholder std_error of 1; "
         "covered and rejected record the test's rejection, not an interval, so the screen skips "
         "them"
     ),
@@ -671,34 +686,6 @@ def _crosses(before: tuple[float, float], after: tuple[float, float], margins: A
     return sides(before) != sides(after)
 
 
-@contextmanager
-def _shared_ratio_draws() -> Iterator[None]:
-    """Reuse the bootstrap draws of a spread ratio across calls on the same rows.
-
-    The draws read the estimates, standard errors and truths and never ``covered``, so a
-    summary of the rows before and after the screen's recomputation draws them once.
-    """
-    shipped = properties_module.ratio_draws
-    cache: dict[tuple[Any, ...], dict[str, np.ndarray]] = {}
-
-    def shared(group: pd.DataFrame, **options: Any) -> dict[str, np.ndarray]:
-        rows = group.drop(columns=["covered"], errors="ignore")
-        key = (
-            pd.util.hash_pandas_object(rows, index=True).to_numpy().tobytes(),
-            tuple(rows.columns),
-            tuple(sorted(options.items())),
-        )
-        if key not in cache:
-            cache[key] = shipped(group, **options)
-        return cache[key]
-
-    properties_module.ratio_draws = shared
-    try:
-        yield
-    finally:
-        properties_module.ratio_draws = shipped
-
-
 def _moved_verdicts(
     record: StudyRecord,
     committed: pd.DataFrame,
@@ -717,12 +704,11 @@ def _moved_verdicts(
     columns = ["property", "cell", "passed"]
     within = committed["property"].isin(list(families)).to_numpy()
     whole = bool(within.all())
-    with _shared_ratio_draws():
-        try:
-            before = summarize(_handed(committed if whole else committed.loc[within]))
-            after = summarize(_handed(recomputed if whole else recomputed.loc[within]))
-        except Exception:  # a family whose rule reads another family's rows
-            before, after = summarize(_handed(committed)), summarize(_handed(recomputed))
+    try:
+        before = summarize(_handed(committed if whole else committed.loc[within]))
+        after = summarize(_handed(recomputed if whole else recomputed.loc[within]))
+    except Exception:  # a family whose rule reads another family's rows
+        before, after = summarize(_handed(committed)), summarize(_handed(recomputed))
     before = before.loc[:, columns].set_index(["property", "cell"])
     after = after.loc[:, columns].set_index(["property", "cell"])
     joined = before.join(after, how="outer", lsuffix="_before", rsuffix="_after")

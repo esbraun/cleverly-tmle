@@ -565,10 +565,9 @@ class _KeptFits(Mapping[str, TMLEResult]):
     equals the fit the run made, bit for bit. A read costs one design of ``n`` rows by the
     candidate's covariate count, allocated and filled; a DR-TMLE fit with ``evaluation=``
     also rebuilds its companion rows. The rebuilt fit is the caller's to keep or drop, and
-    writing to its design changes no stored column. ``values()`` and ``items()`` rebuild one
+    its design refuses a write. ``values()`` and ``items()`` rebuild one
     fit at a time. Names, ``len``, ``in`` and ``==`` rebuild nothing. Every rebuilt fit of a
-    candidate shares one assessment cache, so an answer computed on one serves the next,
-    including an answer computed after the caller wrote to that fit's design.
+    candidate shares one assessment cache, so an answer computed on one serves the next.
 
     Parameters
     ----------
@@ -1617,6 +1616,8 @@ def rank_exposures(
             # The stripped data still carries its validation warnings, which the fit records.
             design = store.design(_DESIGN, candidate)
             kept_data = replace(stripped, covariates=design)
+            # The view the data hold it through, which `_without_design` compares with.
+            design = kept_data.covariates
         del stripped
         codes = kept_data.cluster
         if not raw:
@@ -1671,13 +1672,14 @@ def rank_exposures(
         t_rows = [
             label
             for label, estimate in zip(labels, estimates, strict=True)
-            if estimate.reference_df is not None
+            if estimate.stamped_df is not None
         ]
         if t_rows:
             raise CapabilityError(
                 f"adjustment='max_t' rests on a Gaussian limit, and the tests of {t_rows} read "
-                "a Student t reference (a clustered fold-evaluated fit, or fewer than 40 "
-                "clusters with positive weight), which has no Gaussian joint law to draw from.",
+                "a Student t reference (a clustered fold-evaluated fit, fewer than 40 "
+                "clusters with positive weight, or fewer than 40 deciding rows), which has no "
+                "Gaussian joint law to draw from.",
                 reason=RefusalReason.INFERENCE_GAP,
                 alternative=_MAX_T_ALTERNATIVE,
             )
@@ -1783,6 +1785,8 @@ def rank_exposures_plan(
     change no count; the plan raises the refusals the configuration decides before any fit.
     The refusals the step-down max-T can make only after the fits (a row on a t reference,
     a constant curve, singular correlation) are not previewed.
+    Each memory prediction covers one candidate and excludes joint adjustment and
+    accumulated results. The plan gives no peak for the whole ranking.
 
     Parameters
     ----------
@@ -1899,11 +1903,11 @@ def rank_exposures_plan(
     plans: dict[str, PlannedFits] = {}
     for name, adjustment_set, engine in checked_candidates:
         # The data is prepared again, one candidate at a time, so that no candidate's design
-        # outlives its turn; the user saw its warnings in the checks above. ``_planned_fits``
+        # outlives its turn; the user saw its warnings in the checks above. ``_planned_fit_levels``
         # mirrors the run's ``engine.fit(prepared)`` and fits nothing.
         with muted():
             candidate_data = prepare(name, adjustment_set)
-        plans[name] = engine._planned_fits(candidate_data)
+        plans[name] = engine._planned_fit_levels(candidate_data, memory_candidate=name)
         del candidate_data
         builder.absorb(plans[name], functools.partial(_candidate_scope, name))
     first = next(iter(plans.values()))

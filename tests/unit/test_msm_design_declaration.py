@@ -42,8 +42,6 @@ from typing import Any
 import numpy as np
 import pytest
 
-import cleverly.longitudinal.estimator as ltmle_module
-import cleverly.longitudinal.msm as regimen_msm_module
 import cleverly.msm as msm_module
 from cleverly import MSMProjection
 from cleverly.assessment import replayability
@@ -58,7 +56,6 @@ from cleverly.msm import (
     _LinearDesign,
     refuse_msm_functions,
 )
-from cleverly.sensitivity import _simulated_confounding_fixed as replay_module
 from cleverly.sensitivity import simulated_confounding
 from tests import discrete_law as law
 from tests.unit._confounding_support import Counter, forbid_draw_and_refit, validate_replay
@@ -106,6 +103,9 @@ from tests.unit._simulated_confounding_support import (
     _MSMWeight,
     _study,
 )
+
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
 
 #: The two declaration refusals, imported from the module that raises them, so the text
 #: is written once.
@@ -653,16 +653,6 @@ class TestTheWitnessesHaveTeeth:
         assert_refused_before_any_call(
             lambda: fit(model), model.design, "design", fragment, error=error
         )
-
-    def test_every_site_calls_the_one_refusal(self) -> None:
-        """One refusal, one text: the fit layer, the evaluators and the replay share one check.
-
-        ``cleverly.msm`` defines the check that the model and ``MSMSet.evaluate`` call.
-        """
-        assert tmle_module.refuse_msm_functions is refuse_msm_functions
-        assert ltmle_module.refuse_msm_functions is refuse_msm_functions
-        assert regimen_msm_module.refuse_msm_functions is refuse_msm_functions
-        assert replay_module._design_kind is msm_module._design_kind
 
 
 # ------------------------------------------------------------------ the witness

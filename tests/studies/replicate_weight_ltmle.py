@@ -195,6 +195,10 @@ class BinaryCellLogistic(GLM):
     #: The most columns a fractional target is fitted saturated on.
     SATURATED_COLUMNS: Final[int] = 3
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """Saturated on at most three binary columns, and additive on more."""
+        return 2**columns - 1 if columns <= self.SATURATED_COLUMNS else columns
+
     def __init__(self, max_iter: int = 100, tol: float = 1e-10) -> None:
         super().__init__(family="binomial", interactions=1, max_iter=max_iter, tol=tol)
 

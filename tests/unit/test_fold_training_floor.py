@@ -60,17 +60,25 @@ def _fit(*, known: bool, cv_evaluation: bool = True) -> Any:
 
 
 def test_the_shipped_floors_are_the_floors_of_the_committed_run() -> None:
-    """Every cell passes from the shipped count. ``test_few_cluster_fold_variance_design`` reads
-    the outcomes below it, one of which is a diagnosed suspect."""
+    """Every cell passes from the shipped count. The declared route ships that count for the known
+    propensity. For the estimated one it is a defect suspect, on one diagnosed cell alone, and the
+    library departs from it (the study page, "The declared route")."""
     from tests.studies import few_cluster_fold_variance as study
     from tests.studies import few_cluster_fold_variance_properties as properties
 
     summary = pd.read_csv(study.STUDY.artifacts / "properties.csv")
-    read = {
-        study.MECHANISMS[arm]: properties.declared_route(summary, arm).floor
+    routes = {
+        study.MECHANISMS[arm]: properties.declared_route(summary, arm)
         for arm in study.POSITIVE_ARMS
     }
-    assert dict(_inference_status.MINIMUM_FOLD_TRAINING_CLUSTERS) == read
+    floors = {mechanism: route.floor for mechanism, route in routes.items()}
+    assert dict(_inference_status.MINIMUM_FOLD_TRAINING_CLUSTERS) == floors
+    assert routes["known"].outcome == properties.TRAINING_FLOOR
+    assert routes["known"].minimum == floors["known"]
+    short = [cell for cell, owner in routes["estimated"].owners.items() if owner is None]
+    assert routes["estimated"].outcome == properties.DEFECT_SUSPECT
+    assert short == ["cluster_covariate__v2_j4__t_reference"]
+    assert len(routes["estimated"].reasons) == 1
 
 
 def test_the_smallest_training_complement_counts_positive_mass_clusters() -> None:

@@ -6,6 +6,10 @@ interval verdict red, so the result stands. The
 [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands.
+
 This study measures how many columns the outcome regression of an in-sample point TMLE
 (`cross_fit=False`) may hold before its 95% interval is too narrow. It checks the
 limits of the support label: one column per 50 effective rows or clusters, and .20 columns per
@@ -268,6 +272,9 @@ from the committed results and checked at the precision printed.
   the same argument, unmeasured.
 - **Equal clusters of 20 rows.** Unequal clusters, cluster weights, replicate-weight units and a
   continuous dose with clusters are not measured, nor is the count of the smallest group's clusters.
+- **Few effective clusters.** `whole_80` is one design on 80 clusters. The [study of few effective
+  clusters](in-sample-design-width-clusters.md) measures 3 columns on five designs that row `T12`
+  covers, for the arm means and ratios too.
 - **The .20 cap at 100 clusters only.** The clustered designs at a limit fit their mechanism.
   `site_100` keeps only draws on which the test of the treatment shares is silent. Its shares are
   independent of the outcomes, so it says nothing about a hidden site effect that confounds.

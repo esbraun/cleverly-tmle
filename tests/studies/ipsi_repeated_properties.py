@@ -184,7 +184,7 @@ from tests.studies.evidence.simultaneous import (
     joint_property_cells,
 )
 from tests.studies.fractional_glm import QuasiBinomialGLM
-from tests.studies.ltmle_repeated_properties import CellMeansBackoff, booster
+from tests.studies.ltmle_repeated_properties import REPEATED_CELLS, CellMeansBackoff, booster
 
 MARGINS = STUDY.margins
 N = 2_000
@@ -318,7 +318,7 @@ def _learners(configuration: str) -> tuple[Any, Any, Any, Any]:
     elif configuration in BASELINE_CONFIGURATIONS:
         q, pseudo = BaselineAndArm(CellMeans()), BaselineAndArm(CellMeans())
     else:
-        q, pseudo = CellMeansBackoff(), CellMeansBackoff()
+        q, pseudo = CellMeansBackoff(REPEATED_CELLS), CellMeansBackoff(REPEATED_CELLS)
     return q, pseudo, QuasiBinomialGLM(), QuasiBinomialGLM()
 
 
@@ -392,8 +392,8 @@ def history_free_fit(frame: pd.DataFrame, horizon: int = 3) -> Any:
     """
     return IPSI(
         [plan for plan in plans() if plan.delta != REFERENCE_DELTA],
-        outcome_learner=CellMeans(),
-        pseudo_learner=CellMeans(),
+        outcome_learner=CellMeans(REPEATED_CELLS),
+        pseudo_learner=CellMeans(REPEATED_CELLS),
         treatment_learner=CellMeans(),
         censoring_learner=CellMeans(),
         n_folds=1,
@@ -1513,35 +1513,6 @@ def property_n_rule_fires(biases: Mapping[str, float], pilot_replicates: int, fa
         sizing.family_share(len(groups)),
         extra=[group for name, group in groups.items() if name != family],
     )
-
-
-def declared_sizes() -> dict[str, Any]:
-    """Every size and rule verdict that the pilot tables give, for the fast test to compare."""
-    sizes = property_replicates(PROPERTY_PILOT_BIASES, PROPERTY_PILOT_REPLICATES)
-    calibration = calibration_size(
-        CALIBRATION_PILOT_RATIOS,
-        CALIBRATION_PILOT_BIASES,
-        CALIBRATION_PILOT_REPLICATES,
-        CALIBRATION_PILOT_JOINT_COVERAGE,
-    )
-    return {
-        "primary_replicates": primary_replicates(
-            PRIMARY_PILOT_COVERED, PRIMARY_PILOT_BIASES, PRIMARY_PILOT_REPLICATES
-        ),
-        "calibration_replicates": calibration.replicates,
-        "calibration_budget_met": calibration.budget_met,
-        "single_robustness": sizes["single_robustness"],
-        "repeated_outcome_necessity": sizes["repeated_outcome_necessity"],
-        "outcome_history_necessity": sizes["outcome_history_necessity"],
-        "primary_n_rule": primary_n_rule_fires(PRIMARY_PILOT_BIASES, PRIMARY_PILOT_REPLICATES),
-        "c6_n_rule": c6_rule_fires(CALIBRATION_PILOT_BIASES, CALIBRATION_PILOT_REPLICATES),
-        "n1_n_rule": property_n_rule_fires(
-            PROPERTY_PILOT_BIASES, PROPERTY_PILOT_REPLICATES, "repeated_outcome_necessity"
-        ),
-        "n2_n_rule": property_n_rule_fires(
-            PROPERTY_PILOT_BIASES, PROPERTY_PILOT_REPLICATES, "outcome_history_necessity"
-        ),
-    }
 
 
 # ---------------------------------------------------------------------------- pilots

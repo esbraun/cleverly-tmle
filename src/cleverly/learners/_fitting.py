@@ -729,10 +729,11 @@ def readonly_input() -> Iterator[None]:
 def owned(x: Any) -> Any:
     """``x``, or a copy of it when it is a read-only array, for a learner to read.
 
-    A learner may write to its input (centring or scaling ``X`` in place), and a design
-    shared inside a fit (:meth:`~cleverly.longitudinal.data.LongitudinalData.covariate_history`)
-    is read-only, so a learner gets a copy of a read-only array that lasts the call.  The copy
-    keeps the array's memory order (``order="K"``), on which a learner's last bits can depend.
+    A learner may write to its input (centring or scaling ``X`` in place). The arrays of a data
+    container are read-only, and so is a design shared inside a fit
+    (:meth:`~cleverly.longitudinal.data.LongitudinalData.covariate_history`), so a learner
+    gets a copy of a read-only array that lasts the call.  The copy keeps the array's memory
+    order (``order="K"``), on which a learner's last bits can depend.
     A writable array passes through unchanged, and so does a read-only one inside
     :func:`readonly_input`, whose caller answers for a learner that writes to it.
     """

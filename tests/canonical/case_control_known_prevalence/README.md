@@ -3,7 +3,7 @@
 The registered study `case-control-known-prevalence` (X7 study S2) uses the `reporting`
 policy. In the 0.2.12 rerun all 12 primary checks and 49 of 52 gated property cells passed. Eight diagnostics
 have no verdict. In design I the untreated mean at one and three controls per case and
-the log risk ratio at one failed calibration on the high side (`X315-calibrated-variance`).
+the log risk ratio at one failed calibration on the high side (an accepted limit under X315).
 Neither design measured the odds ratio interval.
 
 The [study report](../../../docs/technical-reference/method-evidence/case-control-known-prevalence.md)

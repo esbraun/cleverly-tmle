@@ -22,7 +22,9 @@ defines the band, its scale and the `t` reference. The default band is unchanged
 
 Each cell refits the subject fit of a registered source study with the default band, then reads
 the `t` band and the default band from the same estimates, multiplier draws and $c$. A second
-study, [band-t-reference-held-out](band-t-reference-held-out.md), holds out one further cell.
+study, [band-t-reference-held-out](band-t-reference-held-out.md), holds out one further cell. The
+longitudinal cells fit static plans, and a [third study](band-t-reference-stochastic.md) fits static
+and known stochastic plans together.
 
 **No canonical implementation is compared.** No pinned comparator publishes a multiplier band
 with a per-estimate t reference. The zero-row equivalence artifact records the absence of a
@@ -40,7 +42,7 @@ comparator.
 | constant arm cell | a replication whose band family holds a treatment arm with a single observed outcome in a stratum counts as not covered, whatever band the fit shows |
 | budget | 5,600 replications for each cell: the larger of the arm-pooled predictive rule on coverage alone over the eleven cells (2,400) and over the three red shapes (5,600), sized on an 800-replication pilot on a salted stream |
 | primary scenario | `t_reference_fit`: `TMLE()` with two main-terms logistic learners, `random_state=0` and `band_reference="t"`, every other argument at its default, on the binary law of the [ordinary point-treatment study](canonical-point-treatment-tmle.md). $n = 1000$, 1,000 replications. The `t` band changes no estimate, standard error or pointwise interval |
-| Monte Carlo inference | exact 99% intervals around every coverage rate and paired gain, and 99% intervals around every primary endpoint |
+| Monte Carlo inference | exact 99% intervals around every coverage rate, percentile-bootstrap 99% intervals around every paired gain, and 99% intervals around every primary endpoint |
 
 The table gives each cell, the support rows its verdict licenses, and the gain value declared for
 it before the run. The red group holds the three shapes whose default band is red in
@@ -281,9 +283,9 @@ from the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| Each cell is measured at one law and one or two sizes | A licence covers the whole key of its support row, as a default-band licence does. A law, size or learner the study did not run is not measured |
+| Each cell is measured at one law and one or two sizes | A licence covers every family that the band of its support row covers, as a default-band licence does. The band of `G08.cross_fitted` covers static plans alone. A law, size or learner the study did not run is not measured |
 | Plain fits only | No cell is clustered, weighted or repeated. A `t` band of any of those shapes reads experimental on every row |
-| Joint coverage only | The gate reads the joint coverage of the band. Over-coverage of a sparse coordinate can offset under-coverage elsewhere, and per-coordinate tails are recorded, not gated |
+| Joint coverage only | The gate reads the joint coverage of the band. Each coordinate covers at least as often as the band, but the gate does not show how the misses divide between coordinates. Per-coordinate tails are recorded, not gated |
 | The paired gains are reported, not gated | The study does not show as a gate that the `t` reference widens the band where the default band is red. The deterministic widening check and the reported gains are that evidence |
 | The default band has its own evidence | The registered default-band cells for `categorical_ltmle` and `cde_z0` remain red. The `strata` cell of the [stratified point-treatment study](stratified-point-treatment-tmle.md) passes after regeneration and licenses the default band of `T13` |
 | No comparator | No pinned implementation publishes a band with a per-estimate t reference |

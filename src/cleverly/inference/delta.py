@@ -561,9 +561,12 @@ def implied_correlation(
     if not (minuend_variance > 0.0 and subtrahend_variance > 0.0):
         return float("nan")
     covariance = (minuend_variance + subtrahend_variance - difference_variance) / 2.0
-    # The clip guards a hand-built call. On a shipped estimate it binds at most at round-off:
-    # ``with_components`` records the arms only when the difference's curve is the difference
-    # of theirs, so the three variances come from one covariance matrix and ``|r| <= 1``.
+    # On an estimate whose three variances are the curves' own, the clip binds at round-off at
+    # most: ``with_components`` records the arms only when the difference's curve is the
+    # difference of theirs, so the variances come from one covariance matrix and ``|r| <= 1``.
+    # It can bind for a difference of two learned-rule values. Each variance then adds the
+    # positive part of its own covariance between folds, and the three need not come from one
+    # matrix. The limits stay finite, and the variance of the difference is the reported one.
     return float(np.clip(covariance / np.sqrt(minuend_variance * subtrahend_variance), -1.0, 1.0))
 
 
@@ -866,7 +869,7 @@ def _delta_gradient(
     Raises
     ------
     ValueError
-        If the gradient's length differs from the estimates'.
+        If the gradient's length differs from the estimates', or it is not finite.
     """
     psi = np.asarray(estimates, dtype=float)
     if gradient is not None:
@@ -884,4 +887,6 @@ def _delta_gradient(
             grad[j] = (float(upper) - float(lower)) / (2.0 * h)
     if grad.shape[0] != psi.shape[0]:
         raise ValueError(f"gradient has length {grad.shape[0]}, expected {psi.shape[0]}")
+    if not np.all(np.isfinite(grad)):
+        raise ValueError(f"the gradient {grad.tolist()} must be finite for the delta method")
     return grad

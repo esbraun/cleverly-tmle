@@ -12,6 +12,7 @@ it skip until it is committed.  Nothing here reads a study run.
 from __future__ import annotations
 
 import itertools
+import pickle
 import warnings
 from dataclasses import replace
 from typing import Any
@@ -315,6 +316,11 @@ class TestTheHeldCells:
         frame = law.THREE_ARM.draw(80, 0)
         with pytest.raises(study.HeldCellError) as caught:
             _quiet(study.fit_recorded, "three_arm", frame)
+        # A worker process raises it, so it crosses to the driver by pickle.
+        loaded = pickle.loads(pickle.dumps(caught.value))
+        assert type(loaded) is study.HeldCellError
+        assert loaded.refusal == caught.value.refusal
+        assert vars(loaded) == vars(caught.value)
         assert isinstance(caught.value, DataError)
         assert recordable(caught.value)
 
@@ -963,7 +969,6 @@ def test_the_agreement_reading_carries_no_floor() -> None:
     reading = properties.fits_differ_reading({"one_cause_contrast": 0.03}, 0, 200)
     assert not {key for key in reading if key.endswith("passes")}
     assert reading["share_interval"] == (0.0, pytest.approx(0.0261, abs=1e-4))
-    assert "floor" in reading["text"] and "0.05" not in reading["text"]
 
 
 # ---------------------------------------------------------------------------- support rows
@@ -1007,6 +1012,7 @@ MEASURED = {
 
 
 class TestTheSupportRows:
+    @pytest.mark.usefixtures("without_longitudinal_width")
     @pytest.mark.parametrize("row", study.support_rows(), ids=lambda row: row.id)
     def test_each_row_covers_its_fit_and_licenses_it(
         self, row: Any, monkeypatch: pytest.MonkeyPatch
@@ -1040,7 +1046,8 @@ class TestTheSupportRows:
 
     def test_the_rows_say_what_the_key_cannot(self) -> None:
         """The banded rows license the gated band, and every row limits its covariate law."""
-        from cleverly._support_rows import _LONG_BAND, _LONG_WALD, BAND_CELLS
+        from cleverly._support_families._build import _LONG_BAND, _LONG_WALD
+        from cleverly._support_rows import BAND_CELLS
 
         for row in study.support_rows():
             kinds = _LONG_BAND if row.id in study.G63_BANDED else _LONG_WALD

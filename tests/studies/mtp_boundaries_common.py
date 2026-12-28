@@ -827,6 +827,14 @@ class CorrectOutcome(BaseEstimator):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The columns of :meth:`_design`.
+
+        The library also asks for the width without the two doses, which ``_design`` cannot index.
+        """
+        absent = max(0, 5 - columns)
+        return int(self._design(np.zeros((1, columns + absent))).shape[1]) - absent
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CorrectOutcome:
         self.model_ = QuasiBinomialGLM().fit(self._design(X), y, sample_weight=sample_weight)
         self.classes_ = np.array([0.0, 1.0])
@@ -882,6 +890,10 @@ class RichPseudo(BaseEstimator):
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The columns of :meth:`_design`."""
+        return int(self._design(np.zeros((1, columns))).shape[1])
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> RichPseudo:
         self.model_ = LinearRegression().fit(self._design(X), y, sample_weight=sample_weight)

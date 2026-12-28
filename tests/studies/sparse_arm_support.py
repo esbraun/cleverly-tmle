@@ -1087,9 +1087,14 @@ def variants(probe: Probe) -> dict[str, dict[str, Any]]:
 
 def without_count_floor(probe: Probe) -> dict[str, Any]:
     """The recorded call with the library's count floor lifted: the label that it adds is gone."""
+    from cleverly.estimators import _arm_leverage
     from cleverly.inference import influence
 
-    with constants(influence, ARM_LEVERAGE_COUNT_FLOOR=math.inf):
+    # The factor and the hold read 1 / floor in influence; the label compares a count with the floor.
+    with (
+        constants(influence, ARM_LEVERAGE_COUNT_FLOOR=math.inf),
+        constants(_arm_leverage, ARM_LEVERAGE_COUNT_FLOOR=0.0),
+    ):
         return probe.replay()
 
 
@@ -1889,6 +1894,12 @@ def label_exact(z: dict[str, np.ndarray], label: str = "lab") -> dict[str, int]:
     return {"fits": int(fin.sum()), "mismatches": int((fin & bad).sum())}
 
 
+def label_lost(z: dict[str, np.ndarray], label: str) -> int:
+    """The fits with the shipped sparse label whose ``label`` is read and is not the sparse one."""
+    fin = (z["raw_ic"] == 1) & np.isfinite(z["expected"]) & (z["outranked"] == 0)
+    return int((fin & (z["lab"] == 1) & (z[label] == 0)).sum())
+
+
 def att_pool_judge(bands: Sequence[tuple[int, int]]) -> dict[str, Any]:
     """D7's rule 2' on the ATT pool's ``(n, x)`` per band, lowest band first.
 
@@ -2248,9 +2259,18 @@ def _mutations(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
             for est in ATT4
         ]
         wrong = [r["mismatches"] for r in rows]
+        only = {r["est"]: r["n"] for r in rep["count_floor"] if r["reading"] == "count floor alone"}
+        # The control fires on the labels that the count floor alone adds, and on nothing else.
+        lost = [
+            label_lost(
+                arrays(BY_NAME["ct_equal100"], data["ct_equal100"], est), "no_count_floor_lab"
+            )
+            for est in ATT4
+        ]
+        fires = min(wrong) > 0 and wrong == lost == [only[est] for est in ATT4]
         rep["mutations"].append(
             {"mutation": "no_count_floor", "cell": "ct_equal100"}
-            | {"mismatches": dict(zip(ATT4, wrong, strict=True)), "fires": min(wrong) > 0}
+            | {"mismatches": dict(zip(ATT4, wrong, strict=True)), "fires": fires}
         )
         below = {r["group"]: r["uncorrected"] for r in rep["sides"] if r["side"] == "below"}
         rep["mutations"].append(

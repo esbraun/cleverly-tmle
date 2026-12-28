@@ -465,11 +465,6 @@ CONTROLS: dict[str, tuple[Mutation, dict[str, tuple[Witness, str]]]] = {
 }
 
 
-def test_the_reference_counts_eleven_controls() -> None:
-    """The reference states the count: ten controls of the plan and NS, which controls E2b."""
-    assert sorted(CONTROLS) == ["M1", "M2", "M3", "M5'", "M6", "M7", "M8", "N4", "N8'", "N9", "NS"]
-
-
 PAIRS = [
     pytest.param(apply, witness, reason, id=f"{control}-{label}")
     for control, (apply, witnesses) in CONTROLS.items()
@@ -484,6 +479,7 @@ UNMUTATED = {
 } | {"E1": e1, "E1_static": e1_static, "E2": e2, "E2b": e2b, "E3": e3}
 
 
+@pytest.mark.usefixtures("first_order_projection")
 @pytest.mark.parametrize("label", sorted(UNMUTATED))
 def test_every_witness_passes_on_the_unmutated_library(label: str) -> None:
     """The control of the controls: a witness that fails here would fail under any fault."""

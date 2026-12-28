@@ -287,10 +287,15 @@ def raw(counts: dict[str, Any]) -> float:
     float
         Bytes.
     """
-    from cleverly.estimators._memory import PointCounts, predict
+    from cleverly.estimators._memory import PointCounts, _Projection, predict
 
+    # trace_cell's asdict unpacks the nested record of a conditional contrast.
+    if counts.get("projection") is not None:
+        counts = {**counts, "projection": _Projection(**counts["projection"])}
     p = predict(PointCounts(**counts))
-    return max(p.nuisance, p.mechanism, p.band, p.bootstrap, p.jackknife)
+    return max(
+        p.nuisance, p.mechanism, p.projection, p.validation, p.band, p.bootstrap, p.jackknife
+    )
 
 
 def readings() -> list[tuple[str, float, int, bool]]:

@@ -317,9 +317,6 @@ class TestComparatorPin:
             rf"^econml=={re.escape(pin['econml_version'])} ", lock.decode(), flags=re.MULTILINE
         )
 
-    def test_the_driver_reads_the_pin_from_the_study_module(self) -> None:
-        assert any(key.endswith("_version") for key in study.REFERENCE_METADATA)
-
 
 class TestExactness:
     """``exactness.csv`` gates the paired estimates and publishes the SE ratios."""

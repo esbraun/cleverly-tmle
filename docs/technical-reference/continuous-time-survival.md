@@ -285,8 +285,9 @@ still for that step and tries the step again; the pair moves on the next step. T
 
 Each pass of the walk visits every unit at every time of the walk's grid for each cause, so a
 pass costs about $n G J$, with $G$ the kept times up to the last target time. With the default
-Cox library $G$ is about the number of observed event times before the last target, which grows
-with $n$, so the walk grows about as $n^2$. On one core, with ten covariates and the default
+Cox library $G$ is about the number of observed event times before the last target.
+At fixed $J$, a pass costs about $n^2$ when $G$ grows proportionally to $n$ and about
+$n$ when ties keep $G$ fixed. The number of passes can vary. On one core, with ten covariates and the default
 library, it took about $1.3 \times 10^{-6}$ s per unit, kept time and cause (0.98 to
 $1.78 \times 10^{-6}$ over 2,000 to 12,000 units with one or two causes): 21 s of a 30 s fit at
 4,000 units with two causes and 137 s of a 179 s fit at 12,000. `n_jobs=2` and `n_jobs=4` ran the
@@ -369,10 +370,12 @@ was not tuned on these laws. `variance="influence_curve"` reports the influence-
 alone. Each estimate keeps both variances in `estimate.switched` and names the one it reports in
 `estimate.variance_source`.
 
-`contrast()`, `ratio()`, `rmtl()` and `rmst()` take the switched variance of a derived estimate
-from the stored matrix, with the switch read on that estimate's own influence curve. A generic
-`cleverly.inference.smooth_contrast` or `ratio_contrast` of switched estimates refuses, because it
-holds no matrix; the refusal names `ContinuousSurvivalResult.contrast` and
+Use `ContinuousSurvivalResult.contrast`, `ContinuousSurvivalResult.ratio`,
+`ContinuousSurvivalResult.rmtl` or `ContinuousSurvivalResult.rmst`. Each method uses the stored
+matrix and applies the switch to the derived estimate's own influence curve.
+The lower-level helpers `cleverly.inference.results.smooth_contrast` and
+`cleverly.inference.results.ratio_contrast` refuse switched estimates because they lack that
+matrix. The refusal names `ContinuousSurvivalResult.contrast` and
 `variance="influence_curve"`. The sup-t band takes its critical value from the curves
 standardized by their influence-curve standard errors and its half-widths from the reported ones.
 
@@ -612,10 +615,11 @@ descriptive.
 `ContinuousSurvivalResult` declares a capability row for every assessment operation, so
 `result.assess()` reports each operation as run or refused and does not raise for a refused one.
 The support, score, nuisance and influence diagnostics read the record and the influence curves
-and refit nothing. The result also stores a copy of its estimator, with the seed resolved and the
-outer fold labels recorded, and its data, so `result.estimator.refit(result.data,
-random_state=result.estimator.random_state)` reproduces the fit bit for bit in one process. The
-refutation, the truncation curve and the simulated common cause refit that copy.
+and refit nothing. The result also stores a copy of its estimator and hazard learners, with the
+seed resolved and the outer fold labels recorded, and its data, so
+`result.estimator.refit(result.data, random_state=result.estimator.random_state)` reproduces the
+fit bit for bit in one process. The refutation, the truncation curve and the simulated common cause
+refit that copy.
 
 | operation | status | what it reads, or why it refuses |
 | --- | --- | --- |
@@ -647,7 +651,8 @@ of the nuisances plus one walk per floor. Even for the zero pair alone, a simula
 surface fits its own Cox models, draws latent levels and checks the replay at zero once.
 A successful 3 by 3 grid containing that pair adds eight estimator refits.
 At n = 4,000 with ten covariates a default fit took about 30 s on one
-core with two causes, and the walk's share grows about as $n^2$ ([Run time](#run-time)), and the curve holds one extra copy of the initial hazard
+core with two causes. Each walk depends on the number of distinct times
+([Run time](#run-time)). The curve holds one extra copy of the initial hazard
 jumps and the weight product, about 600 MB, while it runs. `planned_refits()` counts a refute's
 refits before they run, which leave out the fit's own bootstrap, and `refute(result, sample_limit=m)` refits on
 a random sample of `m` units; [refutation operations](validation-methods.md#refutation-operations)
@@ -746,10 +751,25 @@ with `passed=None`.
 The registered study [`survival-calibration-continuous`](method-evidence/survival-calibration-continuous.md)
 licenses the rules `censored_pit/survival` and `censored_pit/censoring`. It is Python property
 evidence only: no maintained package computes a censored PIT Wald test, so it has no comparator.
-Each rule covers ten-fold cross-fitted fits with one or two causes, $n \ge 2000$, at most 0.0015
-covariates per row, and a censoring burden inside its size cells' range: the run's observed
+Each rule covers ten-fold cross-fitted fits with one or two causes, $n \ge 2000$, and a censoring
+burden inside its size cells' range: the run's observed
 occurrences at or before $u_M$ over $n$ lie in 0.1725 to 0.5705 for the survival run and in 0.236
-to 0.6375 for the censoring run. A covered reading prints `passed=False` on a rejection at 5%. Otherwise
+to 0.6375 for the censoring run.
+
+Each rule also caps the covariates and the columns of the run's Cox models, because
+[a correct model with many of them can fail](validation-methods.md#covariates-and-columns-against-the-rows).
+It covers at most 0.004 covariates per row and a squared covariate count over $n$ of at most 0.032,
+which is 8 covariates at 2,000 rows and 16 at 8,000. The columns beside the treatment, squared over
+$n$, may not exceed 0.128: 16 columns at 2,000 rows and 32 at 8,000. A `CoxHazard` has none with
+`"treatment"`, one for each covariate with `"main"` and two with `"interaction"`. The count is that of
+the widest member of the library, whichever member the folds choose. A `StratifiedNelsonAalen`
+by treatment alone has none, and one with strata of a covariate is outside the rules. So is a class of
+your own, unless it declares both `cleverly_learner_family` and
+[`cleverly_design_columns`](../user-guide/methods-learners.md#choosing-and-checking-learners).
+The caps come from the study
+[`calibration-columns`](method-evidence/calibration-columns.md). A rejection past a cap is no verdict.
+
+A covered reading prints `passed=False` on a rejection at 5%. Otherwise
 it prints `passed=None` with the row's sentence in `scope_sentence`, since a non-rejection certifies
 nothing; every other reading prints its p-value with `passed=None`, and `reason` names how the fit
 differs.
@@ -760,6 +780,11 @@ each cell's Wilson upper limit at 0.075. It detected a covariate effect that cha
 in 0.879 to 0.943 of fits. It rejected an event model that omits an interaction between covariates
 in 0.020 to 0.046 of fits. That rate is at about the nominal 5% and far below the power. At
 0.046 it is still about three times the 0.016 of a correctly specified fit of the same law.
+
+With 8 to 16 covariates the [second study](method-evidence/calibration-columns.md) measured 0.011 to
+0.036 on correct models, at up to 8,000 rows. Larger fits rest on the $d^2/n$ scaling. With 8 covariates
+the default library detects a changing censoring effect of the first study's size in 0.614 to 0.627 of
+fits, against 0.879 to 0.881 with three.
 
 A rejection is the only verdict read; a non-rejection never certifies a curve. What
 the reading cannot show is printed with every reading:
@@ -1102,6 +1127,7 @@ rebuilds the first four columns from the code.
 | --- | --- |
 | a treatment with more than two levels, a rule, a stochastic policy | every source has two static arms |
 | a text or category covariate | `DataError` naming the column: the hazard models read numbers, and this container does not encode levels as the discrete-time containers do. Encode the column as 0/1 indicators first |
+| a time or event column of text, categories, dates or durations | `DataError` naming the column and its role: both are read as numbers, and numeric-looking text is not parsed |
 | `TimeToEvent(grid="continuous")` with clusters, weights, replicate weights, a dose, declared mechanisms or eliminated causes | the continuous-time TMLE has no source or study for them ([X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)); declare `grid=` for the binned survival estimators, which take them |
 | a target time before the first event of some cause in some arm | that risk's influence curve is zero and its interval undefined |
 | a target time past one arm's follow-up | the risk there would be an extrapolation of the hazard model |

@@ -1844,6 +1844,10 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Section 3.1 gives the efficient influence curve and the clever covariates of several causes.
   Section 3.3, Definition 1, and Section 3.4 give the one-step walk. Remark 2 fixes the metric
   $\hat\sigma^2 = P_n D^2$ at the initial estimator. Assumption 1 is the positivity condition.
+  Remark 3 allows a full covariance matrix as the metric of the walk. `algorithm="one_step"` on a
+  working model or a conditional contrast uses the walk of Section 3.3 with the information of the
+  initial fit as $\Sigma$, which is `cleverly`'s own choice. Lemma 1 of Section 4.3 covers it: the
+  norm of the score falls to zero along the walk when the likelihood is bounded.
   `targeting="one_step"` on a grid uses its discrete-time special case, and Theorem 1 of Section
   4.2, which assumes a refining grid, is not claimed there. `ContinuousSurvivalTMLE` follows the
   paper in continuous time, on the observed jump times, with the stopping bound
@@ -3074,6 +3078,20 @@ the EP learner, and the next two for the targeting curves of a priority score.
   numbering was not checked. Section 3 evaluates a rule fitted on other data, and Section 4
   the average over folds of fold-specific rules in a completely randomized experiment, which is
   why `targeting_curve` refuses a fold average.
+
+The [leverage correction and the joint test](technical-reference/inference.md#leverage-of-a-projection-coefficient)
+of projection coefficients use two more sources.
+
+- Bell & McCaffrey (2002), *Bias reduction in standard errors for linear regression with
+  multi-stage samples*, *Survey Methodology* 28(2):169–181. Named for the
+  approach: a leverage correction of the clustered variance, and degrees of freedom read from the
+  design. The article itself was not read. The root that the package uses, the closed form of the
+  degrees of freedom, and the check that a symmetric root depends on the coding are its own
+  derivations, tested in `tests/unit/test_projection_leverage.py`.
+- Maurer & Pontil (2009), [*Empirical Bernstein bounds and sample variance
+  penalization*](https://arxiv.org/abs/0907.3740), arXiv:0907.3740. Theorem 4 bounds a mean of
+  bounded variables by their sample mean and sample variance. `heterogeneity_test()` reports that
+  bound when its draws do not resolve a small p-value.
 
 ## Proposed methods on the roadmap
 

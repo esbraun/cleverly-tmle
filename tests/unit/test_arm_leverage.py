@@ -1125,9 +1125,11 @@ def test_a_sparse_arm_refit_keeps_its_value_in_the_jackknife_and_the_replicate_r
     withholds."""
     from cleverly.inference import cluster_jackknife, replicate
 
-    for rule in (cluster_jackknife.refit_withheld, replicate.refit_withheld):
-        assert not rule(SPARSE_ARM_STATUS)
-        assert rule("constant_arm_cell_plugin")
+    estimate = make_estimate("mean[1]", 0.0, np.array([1.0, -1.0, 0.5]), n=3, rule_widened=False)
+    assert replicate.refit_withheld is cluster_jackknife.refit_withheld
+    refit_withheld = cluster_jackknife.refit_withheld
+    assert not refit_withheld(replace(estimate, inference=SPARSE_ARM_STATUS))
+    assert refit_withheld(replace(estimate, inference="constant_arm_cell_plugin"))
 
 
 def test_a_linearized_restamp_of_a_corrected_estimate_takes_the_df_cap_only() -> None:

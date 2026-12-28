@@ -1,8 +1,8 @@
 """The discrete-law oracles must not import the library they are used to check.
 
-``tests/discrete_law*.py`` write the identification formula out longhand and obtain
-the efficient influence function by complex-step differentiation of the contamination
-path.  Their value is that they are an *independent* re-derivation: when
+``tests/discrete_law*.py`` and the tuning laws ``tests/law_[qv]*.py`` write the identification
+formula out longhand, and the first obtain the efficient influence function by complex-step
+differentiation of the contamination path.  Their value is that they are an *independent* re-derivation: when
 ``test_influence_gateaux.py`` agrees with them to 1e-12, that is evidence about the
 library rather than a tautology.
 
@@ -25,13 +25,17 @@ from pathlib import Path
 
 import pytest
 
-ORACLES = sorted((Path(__file__).resolve().parents[1]).glob("discrete_law*.py"))
+TESTS = Path(__file__).resolve().parents[1]
+ORACLES = sorted(
+    path for pattern in ("discrete_law*.py", "law_[qv]*.py") for path in TESTS.glob(pattern)
+)
 
 
 def test_oracle_modules_exist() -> None:
     """Guard against the glob silently matching nothing after a rename."""
     names = {path.name for path in ORACLES}
     assert {"discrete_law.py", "discrete_law_mar.py", "discrete_law_cde.py"} <= names
+    assert {"law_v_joint.py", "law_q_tuned.py"} <= names
 
 
 @pytest.mark.parametrize("path", ORACLES, ids=lambda p: p.name)

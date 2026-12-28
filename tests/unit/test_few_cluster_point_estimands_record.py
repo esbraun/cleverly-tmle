@@ -189,11 +189,13 @@ def test_the_package_tables_are_the_registered_floors() -> None:
 
 def test_the_magnitude_bounds_are_the_pilots() -> None:
     """Test 15, its magnitude half: the follow-share and shift bounds are the pilot's declared
-    ones (kept out of the strict xfail above, so their drift still fails)."""
+    ones on the point families (kept out of the strict xfail above, so their drift still fails)."""
     _, follow = pilot.follow_table_bounds(pd.read_csv(ARTIFACTS / pilot.FOLLOW))
-    assert dict(status.MEASURED_FOLLOW_SHARES) == follow
+    point = {key: v for key, v in status.MEASURED_FOLLOW_SHARES.items() if len(key) == 2}
+    assert point == follow
     data = pd.read_csv(ARTIFACTS / pilot.DATA)
-    assert dict(status.MEASURED_SHIFT_BOUNDS) == pilot.shift_bounds(data)
+    shifts = {key: v for key, v in status.MEASURED_SHIFT_BOUNDS.items() if len(key) == 2}
+    assert shifts == pilot.shift_bounds(data)
     assert _estimand_kinds.MEASURED_SHIFT_BOUNDS is status.MEASURED_SHIFT_BOUNDS
 
 

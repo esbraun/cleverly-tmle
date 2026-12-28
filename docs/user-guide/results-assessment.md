@@ -63,7 +63,8 @@ in `point.support.reason` ([read the support label](reading-output.md#read-the-s
 When you export percentile bootstrap limits, keep `bootstrap_support` and
 `bootstrap_support_reason` with each row. In the same fit, the percentile interval for the
 average treatment effect can be supported while the intervals for the two arm means are
-experimental.
+experimental. The limits are missing when more than half of the resamples could not estimate a model
+of how the effect varies, and `bootstrap_support_reason` then says so.
 
 A fit that withholds its interval, such as a collaborative fit with the default `"greedy"` strategy,
 keeps its point estimate and refuses `std_error`, `ci` and `pvalue` with `CapabilityError`. The
@@ -74,7 +75,9 @@ conditions under which a collaborative `"oat"` fit reports one. The property
 `result.inference_status` gives the status of the fit, and `point.supplies_inference` gives it for
 one estimate. On a fit that withholds its interval, `point.plugin_std_error` and
 `point.plugin_interval` give the standard error and interval that the usual formula would report,
-which no theory or study shows to be valid for this fit. Each is a diagnostic, and neither is a
+which no theory or study shows to be valid for this fit. The same holds for one estimate that
+[fewer than 3 rows decide](conditional-effects.md#a-modifier-value-that-few-rows-have) in a fit
+whose other estimates have intervals. Each is a diagnostic, and neither is a
 confidence statement.
 
 `result.parameter_keys` maps each row name to a `ParameterKey`, which holds the parts of the name as
@@ -84,6 +87,31 @@ fit with baseline strata, `key.stratum == ("high",)` picks the estimate of the `
 
 `result.estimate` is the sole `ParameterEstimate` only when the result holds one estimate, and
 `result.psi()` is its numeric point value. With several, index the row name or pass a name to `psi`.
+
+### What a result keeps
+
+A result holds its own copy of the learners, the settings and the question it was fitted with. If
+you change a learner or edit a list of treatments after the fit, neither the result nor a
+refutation of it changes. To run a refit with other settings on purpose, change the copy that the
+result holds:
+
+```python
+from sklearn.linear_model import LinearRegression
+
+result.estimator.outcome_learner = LinearRegression()
+refit = result.estimator.refit(result.data)
+```
+
+This affects later refits and summaries of `result`, and no other result of the study.
+
+A few objects cannot be copied and stay shared, so do not change them after a fit: a function you
+wrote and the values it reads, an object of a class of your own, such as a policy or a method, a
+`UserDict` or `SimpleNamespace`, a tuple or set class with a constructor of its own, an object
+stored in a cell of a frame or as the key of a dictionary, an attribute that your subclass adds to
+a dict, a list or a hazard learner, a learner that scikit-learn's `clone` refuses, and a prefitted
+model in a `FrozenEstimator` that Python's `copy.deepcopy` refuses, such as one that holds a lock or
+an open file. If you subclass an estimator and store something on `self` during the fit, read it
+from `result.estimator`.
 
 ## Save and load a result
 

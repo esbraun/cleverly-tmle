@@ -14,22 +14,28 @@ time](longitudinal.md) declares the roles.
 the last time point, fitting an outcome regression at each one and correcting it with the treatment
 and censoring models.
 
-With `n_folds > 1`, each outer training fold runs an untargeted backward regression sequence. One
-pooled fluctuation per node then targets the out-of-fold predictions over every follower. The fit
-stores the realized assignment in `result.folds`.
+With `n_folds > 1`, each group of held-out rows (a fold) gets predictions from regressions
+trained on the other rows. At each visit, `LTMLE` usually corrects the predictions across
+folds in one step. With [a policy chosen from the data](longitudinal-plans.md#choose-a-policy-from-the-data)
+and `target="fold_average"`, it corrects each fold separately under that fold's policy.
+The fit stores the fold assignments in `result.folds`.
 [Cross-fitting the recursion](../technical-reference/longitudinal-tmle.md#cross-fitting-the-recursion)
 gives the steps and the published result they follow.
 
-Each node's fluctuation solves its score over every follower, as on a single-fold fit.
+In the pooled case, each node's fluctuation solves its score over every follower.
 `res.diagnostics.score_equations()` reports one `solver` row per node.
 
 The default learners are expensive over time. Every node fits an outcome, a treatment and a
 censoring ensemble on each fold, and the history each model reads grows with the node. At 100,000
 people, 100 covariates and 5 time points, a fit with the default learners on one thread had not
-finished after 5 hours. With CatBoost it took 22 minutes. `planned_fits` prices such a fit before
-you run it, and the fit warns first when it would take more than an hour even on every core.
+finished after 5 hours. With CatBoost it took 22 minutes. These timings describe that run alone.
+
+Use `planned_fits` to count candidate fits. The shipped cost table has no prices for the
+default learners, so `plan.default_core_hours` returns `None`. Check `plan.unpriced_members`
+and budget time on your own machine. Even a long fit can start without a learner-time warning.
 [Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
-says how to read the estimate.
+explains the separate warnings for the cost of collaborative survival selection and the
+number of treatment fits in point-treatment collaborative TMLE.
 
 The [cross-fitted end-of-study study](../technical-reference/method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md)
 measured standard-error ratios from 0.9797 to 1.0130 over 1,600 replications at `n=2000`. Those
@@ -251,12 +257,19 @@ mean model with the declared blip features. Every row of the summary and of `to_
 that label. A blip that depends on an undeclared earlier treatment or covariate makes the
 coefficients answer a different question.
 
-The summary's `support` column reads `supported` when your fit matches a
+The summary's `support` column describes each estimate separately. For the blip coefficients
+and `ey_reference`, `supported` means your fit matches a
 [support row](../technical-reference/structural-dynamic-effects.md#support-label).
-Other fits, including fits in sample, read `experimental`. Check whether people with similar
-histories received different treatments in your data. You also choose and
+For a plan mean or a built-in difference, the study must also have checked that mean or
+difference for those plans. For example, with three binary decisions the gain from always
+treating versus never treating can read `supported` while the mean under always treating reads
+`experimental`. The mean under never treating is `ey_reference` itself, so the two share a label.
+Fits outside the rows, including fits in sample, read `experimental`.
+
+Check whether people with similar histories received different treatments in your data.
+You also choose and
 [validate the learners](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners).
-The label cannot answer either question for you.
+The label certifies neither treatment overlap nor your learners.
 
 A small group can decide an answer. Suppose almost everyone who was treated at the first visit was
 treated at the second, and 7 people were not. The effect of the first treatment then rests on
@@ -277,10 +290,20 @@ on about four to six of them contained the truth 95% of the time. With a strongl
 was 93%. Where one cluster held about half of those people, the standard error was about 9% too
 small.
 
-Without clusters, 95% intervals for such an estimate contained the truth about 95% of the time in a
-[study of small groups](../technical-reference/method-evidence/snmm-near-floor.md), and 94% with
-unequal weights. Both studies used a continuous outcome. With a yes/no outcome, a smaller check
-found about 93%.
+Without clusters, when the fit reported an interval, 95% intervals for such an estimate contained the
+truth about 95% of the time in a
+[study of small groups](../technical-reference/method-evidence/snmm-few-rows.md). With a strongly skewed outcome it
+was 93%, and with a cost that is zero for nine people in ten it was 91%.
+
+With a yes/no outcome, look at the events too. If nobody among those 7 people had the event, the data
+cannot show how uncertain the estimate is, and the fit reports it without an interval. With one or a few events
+the interval is shown, and it tends to be too wide rather than too narrow. An average effect over everyone can
+lose its interval as well, when the event is rare and the model has many subgroups. Fewer subgroups help.
+
+A few cases can still give an interval that is too short. One is a continuous dose that only a few
+people took at a high level, with no event among them, while events are common at low doses. Check for it before you
+report the effect of such a dose
+([the full list](../technical-reference/structural-dynamic-effects.md#rare-events-and-constant-cells)).
 
 The [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
 includes binary treatments, treatments with three levels, doses, known weights and clustered
@@ -294,8 +317,8 @@ missed the truth too often. Pass
 `n_folds=5` or more, `repeats=11` or more, or `n_folds=1` to fit in sample
 ([refusals](../technical-reference/structural-dynamic-effects.md#refusals)).
 
-`repeats=R` draws R independent splits into folds and fits the whole estimator on each, at its own
-seed. Each estimate is the median of the R draws, and its variance adds each draw's distance from
+`repeats=R` requests R splits into folds. The method fits the whole estimator on each split
+with its own seed. Each estimate is the median of the R draws, and its variance adds each draw's distance from
 that median to the draw's own variance, as `LTMLE` does. A regimen contrast and a `contrast()` are
 computed in every draw and then combined, so the reported contrast is the median of the draws'
 contrasts, not the difference of the median levels. `result.repeats[r]` holds draw r's folds, seed
@@ -319,10 +342,13 @@ repeated = StructuralNestedMean(
 print(repeated.repeat_spread())
 ```
 
-For a repeated fit to read `supported`, the fit must draw an odd number of at least 11
-two-fold splits on at least 500 independent, unweighted rows. The rest of the fit must
-also match a [support row](../technical-reference/structural-dynamic-effects.md#support-label).
-For example, a matching fit with 13 splits on 600 rows reads `supported` by theory.
+Two splits give the same partition if they hold out the same groups of rows, even when the
+fold numbers differ. When the fit combines more than one partition, `supported` requires an
+odd number of at least 11 drawn two-fold splits on at least 500 independent, unweighted rows.
+The fit and estimate must also match a
+[support row](../technical-reference/structural-dynamic-effects.md#support-label).
+For example, theory extends support for a measured difference to 13 splits on 600 rows
+when the other conditions hold.
 
 The [repeated two-fold study](../technical-reference/method-evidence/structural-nested-mean-repeated.md)
 used 11 splits and `GLM` models. It tested all five scenarios at 2,000 rows and three of them
@@ -335,22 +361,26 @@ splits at n = 500 and 2,000 on discrete-node laws. There the intervals covered a
 folds with a GLM, and more often with a spline learner, so the spline intervals are conservative
 ([repeated splits](../technical-reference/structural-dynamic-effects.md#repeated-splits)).
 
-Each split counts once. When two drawn splits put the same rows together, whatever the fold
-numbers, the fit draws one of them again, so the 11 splits are 11 different partitions. With
-clustered data a split moves whole clusters, so few clusters allow few partitions: two folds
-need at least seven clusters, and a fit with fewer is refused with a message that gives the
-count.
+At two to four folds each split needs a different partition. The fit redraws duplicates.
+With clustered data a split moves whole clusters, so 11 distinct two-fold splits require
+at least seven clusters. The refusal message gives the cluster count.
 
-A repeated fit with 12 splits, three folds or splits supplied through
-`refit(frozen_folds=...)` reads `experimental`. The reason names what differs from the
-nearest [support row](../technical-reference/structural-dynamic-effects.md#support-label).
+With multiple partitions, 12 splits, three folds or folds supplied through
+`refit(frozen_folds=...)` each make the estimates `experimental`. The reason names what
+differs from the nearest [support row](../technical-reference/structural-dynamic-effects.md#support-label).
+
+At five folds or more, one split can stand alone. If you supply 11 copies of one valid
+five-fold split, the method checks each estimate against the single-split support row.
+A learner that uses randomness can still make different predictions across copies. With
+two binary decisions, always versus never can read `supported` while treating only at the
+second decision versus never reads `experimental`.
 
 When a fold's training rows cannot identify a blip, or a model fitted inside the estimate (such
 as a logistic regression at separation) fails on a fold's training rows, the fit draws that split
 again with a new seed, at most three draws per requested split in all.
 `result.repeats[r].fold_redraws` and `result.repeats[r].learner_redraws` record how many it
-replaced of each kind. A fit with `repeats` above 1 has no single split, so `result.folds` and
-`result.fitted_learners` refuse; read them from `result.repeats[r]`. `check_model()` reads the R
+replaced of each kind. A fit with `repeats` above 1 stores each draw separately, so
+`result.folds` and `result.fitted_learners` refuse. Instead, read them from `result.repeats[r]`. `check_model()` reads the R
 recorded splits and refits no structural estimator.
 
 Check the model against `LTMLE`.
@@ -368,7 +398,7 @@ non-rejection does not confirm the model.
 | the fit | what it reports |
 | --- | --- |
 | `n_folds > 1` | the influence-curve intervals |
-| `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct |
+| `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct and stays [narrow for the rows on each plan](longitudinal-plans.md#count-the-rows-behind-each-plan) |
 | `n_folds=1` and another learner | the point estimate, with a diagnostic standard error |
 
 Suppose you want a separate effect for each of two groups. If everyone in one group received
@@ -463,6 +493,9 @@ needed 16,000 rows for the intervals to reach their nominal coverage.
 An in-sample fit, a competing-risk or repeated outcome, `eliminate=`, clusters and observation
 weights read `experimental`. [Status](../technical-reference/blip-projections.md#status) lists the
 settings.
+A coefficient whose feature few people share gets a wider interval, or none when fewer than 3 people
+or clusters decide it ([the rows behind a
+coefficient](conditional-effects.md#a-modifier-value-that-few-rows-have)).
 [Blip projections](../technical-reference/blip-projections.md) gives the estimand, the curve and
 each refusal.
 

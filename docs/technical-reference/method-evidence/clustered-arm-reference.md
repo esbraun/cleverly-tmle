@@ -1,5 +1,11 @@
 # Clustered arm interval at few effective clusters
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks the 95% interval of a clustered `TMLE` arm mean, difference or ATT where few clusters hold the
 weight of an arm. The interval multiplies each arm's own part of the variance by a factor between 1 and 2 and reads
 a Student $t$ at the smallest of four counts
@@ -192,8 +198,7 @@ shortfall sits at counts under 1.3, where one cluster holds nearly the whole ref
 
 The ATE and the arm means pass on the same fits. Each of these ATT fits is `experimental`, and its
 reason says that one row or cluster holds most of the arm. The status itself is
-`few_cluster_estimand_plugin`, which comes first. [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) owns the cell, which
-the project owner accepted as a named exception on 2026-12-24.
+`few_cluster_estimand_plugin`, which comes first. [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) owns the cell.
 
 `siteu`, with 80 clusters, has the same shortfall. At counts under 1.3 its ATT covers 0.924 (0.917 to
 0.930) on 11,360 fits. Its gate passes, because the gate reads all the counts under 2 together.

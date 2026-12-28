@@ -130,6 +130,7 @@ from ..utils.frames import (
     backend_of,
     column_array,
     frame_from_dict,
+    freeze_arrays,
     is_dataframe,
     matrix_from_columns,
 )
@@ -557,9 +558,9 @@ def _refuse_unnamed_roles(**roles: Any) -> None:
 class LongitudinalData:
     """Validated inputs for a longitudinal estimator.
 
-    Build one with :meth:`from_frame`.  Every array is numpy; missing entries -- a
-    censored unit's later nodes -- are ``nan`` and are never read, because every
-    quantity that reads them is masked by :meth:`at_risk` first.
+    Build one with :meth:`from_frame`.  Every array is numpy, copied from the input and
+    read-only; missing entries -- a censored unit's later nodes -- are ``nan`` and are never
+    read, because every quantity that reads them is masked by :meth:`at_risk` first.
     """
 
     outcome: FloatArray
@@ -700,6 +701,9 @@ class LongitudinalData:
     validation_warnings: tuple[FitWarning, ...] = field(default=(), compare=False, repr=False)
 
     # ------------------------------------------------------------------ build
+
+    def __post_init__(self) -> None:
+        freeze_arrays(self)
 
     @classmethod
     @records_data
@@ -998,21 +1002,14 @@ class LongitudinalData:
         try:
             built = cls._build(
                 outcome=None if survival else column_array(frame, outcome_names[-1]),
-                repeated=(
-                    np.column_stack([column_array(frame, name) for name in repeated_names])
-                    if repeated_names
-                    else None
-                ),
+                repeated=(matrix_from_columns(frame, repeated_names) if repeated_names else None),
                 repeated_names=repeated_names,
                 # ``(n, T, J)``: a node axis and a cause axis, with ``J = 1`` for a single
                 # absorbing event.  One shape rather than two keeps the validating sweep and
                 # every mask below written once.
                 event=(
                     np.stack(
-                        [
-                            np.column_stack([column_array(frame, name) for name in block])
-                            for block in event_blocks
-                        ],
+                        [matrix_from_columns(frame, block) for block in event_blocks],
                         axis=2,
                     )
                     if survival
@@ -1030,17 +1027,13 @@ class LongitudinalData:
                     tuple(name in continuous_names for name in node_block)
                     for node_block in components
                 ),
-                censoring=(
-                    None
-                    if censoring is None
-                    else np.column_stack([column_array(frame, name) for name in censor_names])
-                ),
+                censoring=(None if censoring is None else matrix_from_columns(frame, censor_names)),
                 censoring_names=censor_names,
                 time_varying=[
                     matrix_from_columns(frame, block) if block else None for block in blocks
                 ],
                 time_varying_names=blocks,
-                cluster=None if id is None else frame[id].to_numpy(),
+                cluster=None if id is None else np.array(frame[id].to_numpy()),
                 cluster_name=id,
                 weights=None if weights is None else column_array(frame, weights),
                 weights_type=weights_type,
@@ -1919,7 +1912,7 @@ class LongitudinalData:
             censoring_names=censoring_names if has_censoring else [],
             time_varying=[None] * n_times,
             time_varying_names=[[] for _ in range(n_times)],
-            cluster=None if id is None else frame[id].to_numpy(),
+            cluster=None if id is None else np.array(frame[id].to_numpy()),
             cluster_name=id,
             weights=None if weights is None else column_array(frame, weights),
             weights_type=weights_type,
@@ -2954,7 +2947,7 @@ class LongitudinalData:
                 alternative=NO_ALTERNATIVE,
                 roadmap="X82",
             )
-        values = np.asarray(treatment, dtype=float)
+        values = np.array(treatment, dtype=float)
         if values.shape != self.treatment.shape:
             raise DataError(
                 f"the replacement treatment has shape {values.shape}; the container holds "
@@ -3075,7 +3068,7 @@ class LongitudinalData:
                 f"{list(self.eliminated)}, whose events are recoded as censoring; draw on "
                 "the data built without eliminate="
             )
-        events = np.asarray(event, dtype=bool)
+        events = np.array(event, dtype=bool)
         kept = np.asarray(uncensored, dtype=bool)
         shape = (self.n, self.n_times)
         if events.shape != shape or kept.shape != shape:
@@ -3099,7 +3092,7 @@ class LongitudinalData:
         )
         causes = None
         if self.cause_event is not None:
-            causes = np.asarray(cause_event, dtype=bool)
+            causes = np.array(cause_event, dtype=bool)
             if causes.shape != self.cause_event.shape or np.any(causes.any(axis=2) != events):
                 raise DataError("with_events needs per-cause events that add up to the event")
         names = self.censoring_names or tuple(
@@ -4140,8 +4133,8 @@ class LongitudinalData:
         row chunks, so no ``n``-row mask is held.  Inside a fit (``_fit_cache.fit_cache``) the
         flags are computed once and kept for that fit only, the scope in which the panel's
         arrays are treated as fixed (as :meth:`covariate_history` is shared read-only there);
-        outside a fit every call scans afresh, so a block written in place between calls is
-        filled correctly.  A worker thread or process sees no fit's memo, so a row source
+        outside a fit every call scans afresh, because the arrays of a loaded panel take a
+        write.  A worker thread or process sees no fit's memo, so a row source
         (:class:`HistoryRows`) takes the flags where it is built and hands them on.
 
         Returns
@@ -4238,19 +4231,36 @@ class LongitudinalData:
             block.shape[1] for block in self.time_varying[start - 1 : time]
         )
         last = time if include_current else time - 1
-        for t in range(self.window_arm_start(time), last + 1):
-            if self.is_held_node(t):
-                continue
-            if self.node_kind(t) == "mixed":
-                atoms = self.component_atoms(t)
-                names = self.component_names(t)
-                for index, levels in enumerate(self.component_levels[t - 1]):
-                    width += len(levels) - 1 if levels else 1 + len(atoms.get(names[index], ()))
-            elif self.is_continuous_node(t):
-                width += 1 + len(self.node_atoms(t))
-            else:
-                width += len(self.treatment_levels[t - 1]) - 1
-        return width
+        return width + sum(
+            self.treatment_block_width(t) for t in range(self.window_arm_start(time), last + 1)
+        )
+
+    def treatment_block_width(self, time: int) -> int:
+        """The columns of node ``time``'s treatment block in a nuisance design.
+
+        Parameters
+        ----------
+        time : int
+            The treatment node, counted from one.
+
+        Returns
+        -------
+        int
+            ``K - 1`` for a ``K``-level node, ``1 + a`` for a dose with ``a`` declared atoms, the
+            sum over its components for a mixed node, and zero for a held one.
+        """
+        if self.is_held_node(time):
+            return 0
+        if self.node_kind(time) == "mixed":
+            atoms = self.component_atoms(time)
+            names = self.component_names(time)
+            return sum(
+                len(levels) - 1 if levels else 1 + len(atoms.get(names[index], ()))
+                for index, levels in enumerate(self.component_levels[time - 1])
+            )
+        if self.is_continuous_node(time):
+            return 1 + len(self.node_atoms(time))
+        return len(self.treatment_levels[time - 1]) - 1
 
     def column_shapes(self) -> tuple[Shape, tuple[Shape, ...]]:
         """The ``(binary, coded, mid, dense)`` column counts of the baseline and of each
@@ -5536,8 +5546,8 @@ class CovariateHistoryRows:
 def _fit_flags(data: LongitudinalData) -> tuple[bool, ...] | None:
     """``data``'s finiteness flags inside a fit, where its arrays are fixed; else ``None``.
 
-    Outside a fit a row source reads them afresh on each call, so a block written in place
-    after the source was built is still filled.
+    Outside a fit a row source reads them afresh on each call, because the arrays of a loaded
+    panel take a write.
     """
     return data._finite_covariates() if _fit_cache.scope() is not None else None
 

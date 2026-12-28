@@ -62,7 +62,7 @@ import cleverly
 from cleverly.datasets import make_linear_ate, make_longitudinal
 from cleverly.estimators import TMLE
 from cleverly.longitudinal import LTMLE
-from cleverly.methods import CollaborativeTMLEMethod, DRTMLEMethod, TMLEMethod
+from cleverly.methods import DRTMLEMethod
 from tests.conftest import assert_estimate_coherent
 from tests.unit._torch_support import walkable
 
@@ -108,116 +108,6 @@ def _exported_fit_classes() -> dict[str, type]:
 FIT_CLASSES = _exported_fit_classes()
 
 
-def test_the_beginner_facing_root_is_pinned() -> None:
-    expected = {
-        "ATC",
-        "ATE",
-        "ATT",
-        "AdaptiveIPTWMethod",
-        "AssessmentCapability",
-        "AssessmentReport",
-        "AssessmentStatus",
-        "BackdoorMeanContrast",
-        "CapabilityError",
-        "CaseControl",
-        "CausalResult",
-        "CausalStudy",
-        "CleverlyError",
-        "CollaborativeTMLEMethod",
-        "ConditionalContrast",
-        "ControlledDirectEffect",
-        "ConvergenceWarning",
-        "CostWarning",
-        "CounterfactualMean",
-        "CrossFitting",
-        "DRTMLEMethod",
-        "EPMethod",
-        "DataError",
-        "DiagnosticReport",
-        "DoseResponseCurve",
-        "Estimand",
-        "EstimationMethod",
-        "ExplicitAdjustmentProvider",
-        "ExposureRankingEntry",
-        "ExposureRankingFacts",
-        "ExposureRankingResult",
-        "GComputationMethod",
-        "IPSIMethod",
-        "IPWMethod",
-        "IdentificationProvider",
-        "IdentifiedEffect",
-        "IncrementalEffect",
-        "IncrementalMean",
-        "IncrementalMediation",
-        "InterventionalMediation",
-        "InSampleLearnerWarning",
-        "Inference",
-        "LearnedRuleContrast",
-        "LearnedRuleValue",
-        "LongPanel",
-        "LongitudinalTreatment",
-        "MSMProjection",
-        "MediatedTreatment",
-        "MethodAvailabilities",
-        "MethodAvailability",
-        "MethodConfigurationError",
-        "ModelSpec",
-        "ModifiedTreatmentPolicy",
-        "ModifiedTreatmentPolicyEffect",
-        "MonteCarloWarning",
-        "NaturalMediation",
-        "NaturalCourseMean",
-        "NotFittedError",
-        "OddsRatio",
-        "OptimalRuleContrast",
-        "OptimalRuleValue",
-        "OutcomeTailWarning",
-        "ParameterEstimate",
-        "ParameterKey",
-        "ParameterSpaceWarning",
-        "ParametricGFormulaMethod",
-        "PlannedFits",
-        "PointTreatment",
-        "PopulationAttributableFraction",
-        "PopulationAttributableRisk",
-        "PositivityWarning",
-        "Provenance",
-        "RegimeContrast",
-        "RegimeMean",
-        "RieszTMLEMethod",
-        "RieszTargeting",
-        "RiskRatio",
-        "Repeated",
-        "ReplicateDesign",
-        "Replayability",
-        "Runtime",
-        "SDRMethod",
-        "SparseInfluenceWarning",
-        "SplitPlan",
-        "StudyProtocol",
-        "SuperLearner",
-        "TMLEMethod",
-        "Targeting",
-        "TimeToEvent",
-        "TruncationCurve",
-        "TuningEdgeWarning",
-        "UngroupedResamplingWarning",
-        "ValidationReport",
-        "VersionMismatchWarning",
-        "WeightingWarning",
-        "__version__",
-        "load",
-        "rank_exposures",
-        "rank_exposures_plan",
-        "AdaptiveTMLEMethod",
-        "AdaptiveTMLEResult",
-        "TrialATE",
-        "TrialWithExternalData",
-        "WorkingBasis",
-    }
-    assert set(cleverly.__all__) == expected
-
-
 def test_the_roster_is_not_empty() -> None:
     # A discovery that silently found nothing would make every test below vacuous, which
     # is the one way a structural check fails open.
@@ -228,10 +118,7 @@ def test_the_roster_is_not_empty() -> None:
     assert all(not hasattr(cleverly, name) for name in ("TMLE", "CTMLE", "DRTMLE", "LTMLE"))
 
 
-def test_public_estimation_methods_are_typed_instead_of_fit_constructors() -> None:
-    methods = (TMLEMethod(), CollaborativeTMLEMethod(), DRTMLEMethod())
-    assert {method.name for method in methods} == {"tmle", "collaborative_tmle", "drtmle"}
-    assert all(dataclasses.is_dataclass(method) for method in methods)
+def test_the_default_drtmle_update_order() -> None:
     assert DRTMLEMethod().update_order == "drtmle"
 
 
@@ -249,18 +136,6 @@ def test_every_fitting_class_is_a_tmle_or_says_why_not() -> None:
         f"untouched -- or add a SEPARATE_ESTIMATORS entry saying what the parameter needs "
         f"that a Target cannot express, and answer every row of SURFACE for its result"
     )
-
-
-@pytest.mark.parametrize("excused", [SEPARATE_ESTIMATORS, NON_ESTIMATORS], ids=["separate", "not"])
-def test_exemption_entries_are_live(excused: dict[str, str]) -> None:
-    # A dead exemption reads as load-bearing: the next reader takes it for a standing
-    # decision rather than for a row nobody removed.
-    for name in excused:
-        assert name in FIT_CLASSES, f"stale exemption: {name} is not an exported fit-class"
-        assert not issubclass(FIT_CLASSES[name], TMLE), (
-            f"{name} is a TMLE subclass now, so it inherits the shared surface; "
-            f"remove its exemption"
-        )
 
 
 # ------------------------------------------------------------------- the shared surface

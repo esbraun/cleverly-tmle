@@ -193,6 +193,30 @@ def test_the_heterogeneous_law_separates_psi_and_psi_2_by_three_standard_errors(
     assert gap / (float(table["total"].std()) / np.sqrt(N)) >= 3.0
 
 
+@pytest.mark.parametrize("scenario", ["s6_cv", "s6_pooled"])
+def test_s6_outcome_solver_matches_configuration(scenario: str) -> None:
+    """Identity predictions separate simplex fitting from rescaling after NNLS."""
+    cell = selective.CELLS[scenario]
+    learner = study._learners(cell, laws.LAWS[cell.law])["outcome"]
+    predictions = np.eye(3)
+    y = np.array([0.8, 0.5, 0.2])
+    risk = np.mean((predictions - y[:, None]) ** 2, axis=0)
+
+    def weights() -> np.ndarray:
+        return learner._combine(predictions, y, np.ones(3), risk, learner.task)
+
+    automatic = weights()
+    learner.set_params(meta_learner="cc_ls")
+    simplex = weights()
+    learner.set_params(meta_learner="nnls")
+    rescaled = weights()
+    np.testing.assert_allclose(simplex, y - (y.sum() - 1) / y.size)
+    np.testing.assert_allclose(rescaled, y / y.sum())
+    np.testing.assert_allclose(automatic, simplex)
+    assert not np.allclose(automatic, rescaled)
+    assert "cc_ls" in selective.CONFIGURATION["learners"]
+
+
 def test_every_cell_names_a_law_and_a_gated_target() -> None:
     assert set(study.CELLS) == set(study.SCENARIOS)
     for name, cell in study.CELLS.items():

@@ -310,8 +310,11 @@ def recorded_fold_rules() -> Iterator[dict[int, Any]]:
     def recorder(*args: Any, **kwargs: Any) -> Any:
         rule = original(*args, **kwargs)
         fold = kwargs.get("fold")
-        if fold is None or fold in records:
-            raise base.HarnessMismatch(f"fit_fold_rule called for fold {fold} twice or unnamed")
+        if fold is None:
+            # The rule of a pair of folds (X332), which enters the variance alone.
+            return rule
+        if fold in records:
+            raise base.HarnessMismatch(f"fit_fold_rule called for fold {fold} twice")
         records[int(fold)] = rule
         return rule
 
@@ -499,7 +502,7 @@ def control(frame: pd.DataFrame, fold_seed: int) -> tuple[Any, base.Truth, int]:
 class DeclaredLimitRule(ep_law.FixedLimitRule):
     """Study-only: every row's rule fixed at the ``S`` limit rule of :attr:`LAW`."""
 
-    def _regimes(self, data: Any, estimates: Any, *, seed: int | None = None) -> Any:
+    def _regimes(self, data: Any, estimates: Any, **settings: Any) -> Any:
         assert self.learned_rule is not None
         treat = ep_law.rule_at(limit_scores(self.LAW), np.asarray(data.covariates, dtype=float))
         values = np.zeros((data.n, 2, 1), dtype=float)
