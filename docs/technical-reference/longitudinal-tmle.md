@@ -989,7 +989,8 @@ difference .77 (n = 1,000, 300 samples).
 interval.
 
 `res.diagnostics.support().to_frame()["unseen_history_share"]` reports $U(t)$ per plan and node,
-also where the interval stays. The column is present when some plan draws or tilts.
+also where the interval stays. The column is present when some plan draws or tilts. It is missing for a
+plan that does neither, and where the share cannot be computed.
 
 The rule has limits.
 

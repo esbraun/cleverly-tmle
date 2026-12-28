@@ -288,7 +288,8 @@ class LongitudinalDiagnostics:
     histories, through the node, that no unit following the plan has.  The outcome model
     extrapolates there, and where an error of one outcome standard deviation in those histories
     could move an estimate by half a standard error or more, the fit withholds the interval with
-    the status ``unseen_history_plugin``.  It is ``nan`` on a plan that draws nothing.
+    the status ``unseen_history_plugin``.  It is ``nan`` on a plan that draws nothing, and where a
+    treatment or censoring model gave a probability that is not finite.
 
     ``node_kind`` says what decided the node's arm: ``"label"``, ``"rule"``,
     ``"policy"``, ``"tilt"``, ``"mtp"``, or ``"held"``.  ``"held"`` marks a later node of a
