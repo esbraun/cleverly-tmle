@@ -15,9 +15,20 @@ from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression
 
 import cleverly
+from cleverly import ReplicateDesign
 from cleverly.exceptions import CapabilityError, PositivityWarning
+from cleverly.inference.replicate import linearized_variance
 from cleverly.interventions import Incremental
-from cleverly.longitudinal import IPSI, LTMLE, SDR, DynamicRegimen, SequentialIPW
+from cleverly.longitudinal import (
+    IPSI,
+    LTMLE,
+    SDR,
+    DynamicRegimen,
+    LongitudinalData,
+    SequentialIPW,
+    SurvivalCTMLE,
+    SurvivalDRTMLE,
+)
 from cleverly.msm import MSM
 
 from ._unseen_history_support import (
@@ -486,7 +497,102 @@ def test_a_truncated_level_still_reaches_its_contrast() -> None:
     assert before == "truncated_cumulative_plugin"
 
 
+def test_a_pooled_level_that_is_withheld_stays_out_of_the_band() -> None:
+    """Visit 1 has a share of zero, and is averaged with visit 2, which has not."""
+    frame = group_law()
+    frame["Y2"] = frame["Y1"]
+    result = quiet(
+        lambda: LTMLE(
+            {"q": group_plan(), "always": 1, "never": 0},
+            reference="always",
+            horizons=[1, 2],
+            isotonic=True,
+            **settings(**(ITERATED | {"simultaneous": True, "outcome_learner": Constant(0.02)})),
+        ).fit(frame, **GROUP_COLUMNS)
+    )
+    withheld = {name for name, e in result.estimates.items() if not e.supplies_inference}
+    assert "risk_regimen[q @ t=1]" in withheld
+    assert record(result, "q", 1).share == 0.0
+    assert result.simultaneous is not None
+    assert not withheld & set(result.simultaneous.bands)
+
+
 # ------------------------------------------------------------------------------ T8c
+
+
+def grouped_fit(route: str, late: float = 0.3, groups: int = 20, **options: Any) -> Any:
+    """The late start in ``groups`` groups, with a variance that refits without each of them."""
+    frame = late_start(600)
+    group = np.arange(len(frame)) % groups
+    plans = {"late": late_plan(late), "less": late_plan(0.8 * late, "less")}
+    options = {"horizons": [1, 2, 3], **ITERATED} | options
+    options["censoring_learner"] = logistic()
+    if route == "jackknife":
+        frame["id"] = group
+        options["cluster_variance"] = "jackknife"
+        data = LongitudinalData.from_frame(frame, id="id", **LATE_COLUMNS)
+    else:
+        names = tuple(f"jk{g}" for g in range(groups))
+        for g, name in enumerate(names):
+            frame[name] = np.where(group == g, 0.0, groups / (groups - 1))
+        frame["wt"] = 1.0
+        options["replicate_variance"] = route
+        # A scale that the count of the groups alone would not give.
+        design = ReplicateDesign(
+            columns=names, type="other", scale=0.8, rscales=(1.0,) * groups, degf=groups - 1
+        )
+        data = LongitudinalData.from_frame(frame, replicates=design, weights="wt", **LATE_COLUMNS)
+    return quiet(lambda: LTMLE(plans, **settings(**options)).fit(data))
+
+
+@pytest.mark.parametrize("route", ["jackknife", "refit"])
+def test_a_function_of_a_withheld_mean_reads_the_refits(route: str) -> None:
+    """The withheld mean keeps the record of its refits, so its functions have a variance."""
+    result = grouped_fit(route, restricted_horizons=[3])
+    early, last = level("late", 1), level("late", 3)
+    assert result[early].supplies_inference
+    assert result[last].inference == UNSEEN
+    field = "jackknife" if route == "jackknife" else "replicate"
+    assert getattr(result[last], field).covariance is getattr(result[early], field).covariance
+    for estimate in (
+        result.contrast(lambda p: p[1] - p[0], [early, last]),
+        result.ratio(last, early),
+        next(e for name, e in result.estimates.items() if name.startswith("rmst_regimen[late")),
+    ):
+        assert estimate.inference == UNSEEN
+        assert np.isfinite(estimate.plugin_std_error)
+
+
+@pytest.mark.parametrize("route", ["jackknife", "refit", "linearized"])
+def test_the_rule_reads_the_analytic_variance(route: str, monkeypatch: Any) -> None:
+    """The cutoff is set between the two standard errors, for the mean and for a contrast."""
+    from cleverly.inference import unseen_history
+
+    late, less = level("late", 3), level("less", 3)
+
+    def difference(result: Any) -> Any:
+        return result.contrast(lambda p: p[0] - p[1], [late, less])
+
+    first = grouped_fit(route, late=0.05)
+    reported = [first[late], difference(first)]
+    if route == "linearized":
+        # The other candidate is the curve's variance without the design's scale.
+        analytic = [e.variance for e in reported]
+        other = [e.replicate.influence_variance for e in reported]
+    elif route == "refit":
+        analytic = [linearized_variance(e, e.replicate.design) for e in reported]
+        other = [e.variance for e in reported]
+    else:
+        analytic = [e.jackknife.influence_variance for e in reported]
+        other = [e.variance for e in reported]
+    for position, estimate in enumerate(reported):
+        right, wrong = np.sqrt(analytic[position]), np.sqrt(other[position])
+        assert abs(right / wrong - 1.0) > 1e-3
+        cutoff = 2.0 * estimate.unseen.shift / (right + wrong)
+        monkeypatch.setattr(unseen_history, "UNSEEN_HISTORY_BIAS", cutoff)
+        again = grouped_fit(route, late=0.05)
+        found = again[late] if position == 0 else difference(again)
+        assert (found.inference == UNSEEN) == (right < wrong)
 
 
 def one_cluster_frame() -> pd.DataFrame:
@@ -662,3 +768,14 @@ def test_the_support_report_holds_the_running_share(estimator: Any) -> None:
     assert rows.loc[rows["regimen"] == "never", "unseen_history_share"].isna().all()
     static = late_fit({"never": 0}).diagnostics.support().to_frame()
     assert "unseen_history_share" not in static
+
+
+@pytest.mark.parametrize("estimator", [SurvivalCTMLE, SurvivalDRTMLE])
+def test_a_drift_corrected_or_collaborative_fit_takes_no_known_policy(estimator: Any) -> None:
+    """These fits have no share in unseen histories, because they refuse every policy."""
+    frame = late_start(300)[["W", "A1", "C1", "Y1", "C2", "Y2"]]
+    plan = DynamicRegimen("p", (drawn(lambda h: share_of(0.5, h), "half"),))
+    with pytest.raises(CapabilityError):
+        estimator({"p": plan, "n": 0}, reference="n", n_folds=1).fit(
+            frame, outcome=["Y1", "Y2"], treatment="A1", censoring=["C1", "C2"], baseline=["W"]
+        )

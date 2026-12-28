@@ -681,13 +681,18 @@ def reads_refits(estimate: Any) -> bool:
 
     One that supplies inference does.  So does a coefficient that too few units decide: its own
     interval stays withheld, but a function of it can rest on many units, and its variance then
-    comes from the refits as every other of the fit does.
+    comes from the refits as every other of the fit does.  An estimate that the rule for unseen
+    treatment histories withholds is read by the status it had before: a contrast of it is withheld
+    or shown by its own shift.
 
     Parameters
     ----------
     estimate : ParameterEstimate
         The full-sample estimate.
     """
+    if estimate.inference == UNSEEN_HISTORY_STATUS:
+        before = estimate.design_status or "influence_curve"
+        return reads_refits(replace(estimate, inference=before, design_status=None))
     return bool(estimate.supplies_inference) or (
         estimate.inference == FEW_DECIDING_UNITS_STATUS
         and bool(estimate.deciding)
@@ -696,15 +701,16 @@ def reads_refits(estimate: Any) -> bool:
 
 
 def keep_withheld(estimate: Any, read: Any, **record: Any) -> Any:
-    """A coefficient that too few units decide, with the ``record`` of its refits.
+    """An estimate that stays withheld, with the ``record`` of its refits.
 
     Parameters
     ----------
     estimate : ParameterEstimate
-        The withheld coefficient, whose interval stays withheld.
+        A coefficient that too few units decide, or an estimate whose policy uses unseen treatment
+        histories.  Its interval stays withheld.
     read : ParameterEstimate
-        The same one as it would be if enough units decided it.  A status that withholds it is what
-        a function of the coefficient takes.
+        The same one at the status it had before.  A status that withholds it there is what a
+        function of the estimate takes.
     **record : object
         The field that holds the record of the refits.
     """

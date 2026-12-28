@@ -220,8 +220,8 @@ deterministic node of 2,000 units. The limit alone would miss it.
 Above 5% at any node the fit raises one `PositivityWarning`
 naming the plan, the node and whether the factor was estimated or declared, and `assess()` marks
 the support check for attention. On a repeated fit the share is the largest over the draws. The
-share is unweighted and noisy on a small at-risk set. It is `nan` at a policy, tilt or shift node,
-and on a fit with neither a backward recursion nor a hazard fit, which the check does not cover.
+share is unweighted and noisy on a small at-risk set. It is `nan` at a tilt node, at a continuous or
+mixed node, and on a fit with neither a backward recursion nor a hazard fit, which the check does not cover.
 
 A bound narrower than `(0.01, 1.0)` makes a fit experimental when its cumulative product holds an estimated
 factor that the bound reaches: no longitudinal study ran a narrower bound, and a bound inside the

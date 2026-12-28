@@ -6915,7 +6915,8 @@ def _unseen_sentences(fits: Iterable[RegimenFit]) -> str:
     """The share and the largest unseen history of each regimen and horizon, for the warning."""
     read: dict[tuple[str, int], UnseenHistory] = {}
     for fit in fits:
-        if fit.unseen_history is not None and fit.unseen_history.share > 0.0:
+        # A tilt whose learner stops early leaves a share of rounding size.
+        if fit.unseen_history is not None and fit.unseen_history.share > 1e-7:
             read.setdefault((fit.regimen.label, fit.horizon), fit.unseen_history)
     listed = sorted(read.items(), key=lambda item: -item[1].share)
     sentences = [
@@ -8986,10 +8987,16 @@ class _SequentialEstimator:
             elif moves and unprojected is not None:
                 # The band is built at the unprojected levels, and each curve's limits are
                 # then projected (Westling et al. 2020, Theorem 1 (iv)).  The critical value
-                # reads the influence curves only, so it is the same either way.
+                # reads the influence curves only, so it is the same either way.  An estimate
+                # that the report withholds stays out: a level can be withheld only once it is
+                # averaged with a horizon whose policy uses unseen treatment histories.
                 bands = _project_bands(
                     self._bands(
-                        unprojected,
+                        {
+                            name: item
+                            for name, item in unprojected.items()
+                            if estimates[name].supplies_inference or not item.supplies_inference
+                        },
                         prepared,
                         status,
                         classification=classification,
@@ -11846,7 +11853,7 @@ class _SequentialEstimator:
             details.append(
                 f"plan {label!r} at t={time}{arm}: "
                 + (
-                    f"in {share:.1%} of its draws, a treatment the plan draws there has {source} "
+                    f"{share:.1%} of the treatments it gives by chance there have {source} "
                     "probability"
                     if (label, time, level, part) in drawn
                     else f"{share:.1%} have {source} probability of {what}"
@@ -11854,8 +11861,13 @@ class _SequentialEstimator:
                 + f" below {lower:.3g}{where}"
             )
         _warn(
-            "Of the units still following a plan at a node, many have almost no chance of "
-            "doing what the plan asks there: "
+            (
+                "At some nodes the data hold almost no counterpart to a part of what a plan does "
+                "there: "
+                if drawn & exceeded.keys()
+                else "Of the units still following a plan at a node, many have almost no chance of "
+                "doing what the plan asks there: "
+            )
             + "; ".join(details)
             + ". The data hold almost no followers like them, so the estimate rests on the "
             "outcome model's extrapolation for them, and its interval does not show that. "

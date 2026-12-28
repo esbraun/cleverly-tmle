@@ -6600,8 +6600,14 @@ def _support_warning(report: Any) -> str | None:
                 else f" (most: plan {top[1].regimen!r} at t={top[1].time}, {top[0]:.0%})"
             )
             reasons.append(
-                "more than 5% of the units at risk at one or more nodes have almost no chance "
-                f"of following the plan there{where(uncovered)}{named}"
+                "more than 5% of the units at risk at one or more nodes"
+                + (
+                    ", or of the treatments a policy draws for them, have almost no counterpart in "
+                    "the data"
+                    if any(row.node_kind in ("policy", "mtp") for _, row in graded)
+                    else " have almost no chance of following the plan there"
+                )
+                + f"{where(uncovered)}{named}"
             )
         if breached:
             reasons.append(

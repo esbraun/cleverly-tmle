@@ -899,7 +899,7 @@ def _policy_density(fit: RegimenFit, time: int) -> FloatArray | None:
 def _skips_positivity(fit: RegimenFit, data: LongitudinalData, time: int) -> bool:
     """Whether node ``time`` of ``fit`` is a tilt, or decides a dose.
 
-    A tilt gives no weight to a level that has no probability, and a dose has a density
+    A tilt gives a level with a small probability a small weight, and a dose has a density
     rather than a probability, so no share of :func:`at_risk_positivity` is defined there.  A
     held node repeating such a decision is skipped with it.
     """

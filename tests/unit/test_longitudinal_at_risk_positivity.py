@@ -53,6 +53,8 @@ MAKE_SPEC = {
     "censoring": ["C1", "C2"],
 }
 MESSAGE = "almost no chance of doing what the plan asks"
+#: The same warning where a plan draws its treatment.
+DRAWN_MESSAGE = "almost no counterpart to a part of what a plan does"
 
 
 def _known_frame(*, treat_small: str = "high", n: int = 3000, seed: int = 0) -> pd.DataFrame:
@@ -1137,7 +1139,7 @@ def _rare_fit(
     fit = next(iter(result.fits.values()))
     lower = at_risk_threshold(0.01, result.data.effective_n)
     records = at_risk_positivity(fit, result.mechanism, lower, result.data)
-    return result, [str(w.message) for w in caught if MESSAGE in str(w.message)], records
+    return result, [str(w.message) for w in caught if DRAWN_MESSAGE in str(w.message)], records
 
 
 @pytest.mark.parametrize("engine", ENGINES)
@@ -1148,7 +1150,7 @@ def test_a_policy_node_counts_each_level_by_its_draws(engine: str) -> None:
     assert (first.treatment, first.drawn) == (0.0, True)
     assert (second.treatment, second.drawn) == (pytest.approx(0.15, abs=1e-12), True)
     assert len(messages) == 1
-    assert "in 15.0% of its draws, a treatment the plan draws there has an estimated" in messages[0]
+    assert "15.0% of the treatments it gives by chance there have an estimated" in messages[0]
     frame = result.diagnostics.support().to_frame()
     np.testing.assert_allclose(frame["share_at_risk_below_bound"], [0.0, 0.15], atol=1e-12)
     items = {item.name: item for item in result.assess().diagnostics.items}
@@ -1240,5 +1242,5 @@ def test_a_tilt_node_stays_out_of_the_check() -> None:
             outcome_learner=LogisticRegression(max_iter=1000),
             pseudo_learner=LinearRegression(),
         ).fit(frame, **spec)
-    assert not [w for w in caught if MESSAGE in str(w.message)]
+    assert not [w for w in caught if DRAWN_MESSAGE in str(w.message)]
     assert result.diagnostics.support().to_frame()["share_at_risk_below_bound"].isna().all()
