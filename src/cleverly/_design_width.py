@@ -40,15 +40,17 @@ __all__ = [
     "Role",
     "StudiedDesign",
     "WidthUnit",
-    "arm_model_columns",
     "design_columns",
     "design_width",
     "design_width_passage",
     "design_width_reason",
     "event_units",
     "fitted_columns",
+    "hazard_columns",
     "in_sample_advice",
     "longitudinal_advice",
+    "model_columns",
+    "node_columns",
     "open_regressions",
     "rarest_class",
     "regression_width_reason",
@@ -465,6 +467,9 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
     The columns of the treatment itself are left out, so a main-terms model counts its
     covariates. No penalty is read, and a term of a treatment-by-covariate product counts.
 
+    A dose whose every recorded value is a declared atom counts as a treatment with one arm per
+    atom, because its own column is a combination of the indicators of its atoms.
+
     Parameters
     ----------
     estimator : object
@@ -485,7 +490,15 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
     columns, treatment = _input_columns(
         data, by_arm=bool(getattr(estimator, "outcome_by_arm", False))
     )
-    indicators = bool(data.has_arms)
+    # The models of a seen outcome and of the intermediate read the treatment beside the
+    # covariates; the model of a recorded treatment reads the covariates alone.
+    block = _input_columns(data, by_arm=False)[1]
+    atoms = _atoms_alone(data)
+    if atoms:
+        block = atoms - 1
+        if treatment:
+            columns, treatment = columns - treatment + block, block
+    indicators = bool(data.has_arms) or bool(atoms)
     counts = [
         _countable(
             getattr(estimator, "outcome_learner", None), columns, treatment, indicators=indicators
@@ -497,9 +510,6 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
         # The treatment model alone reads the covariates that the design declares for it.
         chosen = getattr(estimator, "treatment_learner", None)
         counts.append(_countable(chosen, _mechanism_columns(data), 0))
-    # The models of a seen outcome and of the intermediate read the treatment beside the
-    # covariates; the model of a recorded treatment reads the covariates alone.
-    block = _input_columns(data, by_arm=False)[1]
     for name, runs, held in (
         ("missingness_learner", data.has_missing_outcome, block),
         ("missingness_learner", data.has_missing_treatment, 0),
@@ -513,8 +523,24 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
     return max((count for count in counts if count is not None), default=None)
 
 
-def arm_model_columns(estimator: Any, data: Any) -> float | None:
-    """:func:`fitted_columns` of a fit whose treatment has arms, and ``None`` for any other fit.
+def _atoms_alone(data: Any) -> int:
+    """The number of declared atoms where they hold every recorded dose, and 0 otherwise.
+
+    The mechanism of such a dose is one classifier of the atoms given the covariates.
+    """
+    atoms = np.asarray(getattr(data, "dose_atoms", ()), dtype=float).reshape(-1)
+    if not data.is_continuous_treatment or not atoms.size:
+        return 0
+    doses = np.asarray(data.treatment, dtype=float)[np.asarray(data.treatment_recorded, bool)]
+    return int(atoms.size) if bool(np.all(np.isin(doses, atoms))) else 0
+
+
+def model_columns(estimator: Any, data: Any, ratio_route: str | None = None) -> float | None:
+    """:func:`fitted_columns` of a point-treatment fit, as the fit records it.
+
+    The count is defined for a treatment with arms and for a dose whose every recorded value is a
+    declared atom and whose policy ratio comes from the density route. Any other dose is infinite:
+    its density has a continuous part, or a classifier stacks the dose beside the covariates.
 
     Parameters
     ----------
@@ -522,21 +548,113 @@ def arm_model_columns(estimator: Any, data: Any) -> float | None:
         The point-treatment estimator. It is read and never modified.
     data : CausalData
         The prepared data.
+    ratio_route : str or None, default None
+        The route that the fit resolved for the ratio of a policy on a dose, ``"density"`` or
+        ``"classifier"``. It is read on a dose only.
 
     Returns
     -------
     float or None
-        The count, which is defined for arms only. Infinite where it cannot be read.
+        The count, infinite where it cannot be read. ``None`` for a treatment vector, and where
+        :func:`fitted_columns` gives ``None``.
     """
     from .data.known_mechanism import divides_by_declaration
 
-    if not data.has_arms:
+    if data.is_continuous_treatment:
+        if ratio_route != "density" or not _atoms_alone(data):
+            return math.inf
+    elif not data.has_arms:
         return None
     try:
         return fitted_columns(estimator, data, known_mechanism=divides_by_declaration(data))
     except Exception:
         # A learner that cannot be read must not stop the fit, and is past every cap.
         return math.inf
+
+
+def hazard_columns(library: Iterable[Any], covariates: int) -> float:
+    """The most columns beside the treatment's that a member of a hazard library fits.
+
+    A hazard learner reads the treatment first and then the covariates
+    (:mod:`cleverly.survival.cox`). :class:`~cleverly.survival.CoxHazard` fits none of them, each
+    of them, or each of them and its product with the treatment. A
+    :class:`~cleverly.survival.StratifiedNelsonAalen` by treatment alone fits none. Another class
+    counts where it declares its family and its columns, as in :func:`design_columns`. The
+    penalty of a member and the member that a fold selects are not read.
+
+    Parameters
+    ----------
+    library : iterable of object
+        The hazard learners.
+    covariates : int
+        The columns of the design beside the treatment.
+
+    Returns
+    -------
+    float
+        The count of the widest member. Infinite where that of one member cannot be read, as for a
+        subclass with no declaration of its own or strata of a covariate.
+    """
+    try:
+        return max(_hazard_member_columns(member, covariates) for member in library)
+    except Exception:
+        # A learner that cannot be read must not stop the fit, and is past every cap.
+        return math.inf
+
+
+def _hazard_member_columns(member: Any, covariates: int) -> float:
+    from ._support import LEARNER_FAMILY_MARKER
+    from .survival.cox import CoxHazard, StratifiedNelsonAalen
+
+    if type(member) is CoxHazard:
+        products = {"treatment": 0, "main": 1, "interaction": 2}
+        return float(products[member.terms] * covariates)
+    if type(member) is StratifiedNelsonAalen:
+        return 0.0 if set(member.by) == {0} else math.inf
+    if getattr(type(member), LEARNER_FAMILY_MARKER, None) is None:
+        return math.inf
+    design = _declared(member, DesignColumns(covariates + 1, covariates), 1)
+    # A class may drop the treatment's own column and keep its products, which then all count.
+    return math.inf if design.lower_bound else float(max(design.total - 1, design.within_arm))
+
+
+def node_columns(learner: Any, data: Any, *, pooled: bool = False) -> float | None:
+    """The most columns beside the treatment's that ``learner`` fits at a node of a panel.
+
+    It reads the design of a node's hazard and of its censoring model, which holds the covariates
+    through the node and the treatment, and takes the widest node.
+
+    Parameters
+    ----------
+    learner : object
+        The learner of the node hazards or of the censoring nodes.
+    data : LongitudinalData
+        The prepared panel.
+    pooled : bool, default False
+        Whether one fit pools the nodes, with the grid time as one more column.
+
+    Returns
+    -------
+    float or None
+        ``None`` for a learner known to build no such column, such as a tree or the default
+        library. Infinite where the columns cannot be read.
+    """
+    counts = []
+    try:
+        for node in range(1, data.n_times + 1):
+            first = data.window_arm_start(node)
+            blocks = [
+                data.treatment_block_width(time)
+                for time in range(first, node + 1)
+                if not data.is_held_node(time)
+            ]
+            # The product of two indicators is zero within the block of one node only.
+            indicators = len(blocks) == 1 and data.node_kind(first) == "categorical"
+            columns = data.history_width(node, include_current=True) + int(pooled)
+            counts.append(_countable(learner, columns, sum(blocks), indicators=indicators))
+    except Exception:
+        return math.inf
+    return max((count for count in counts if count is not None), default=None)
 
 
 #: The module of the neural networks of scikit-learn.

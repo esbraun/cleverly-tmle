@@ -3,7 +3,7 @@
 The ends of an omitted-variable bound, the value of the optimal rule, a tilted interval and a
 global calibration test each carry a bias of second order in the nuisance errors. In standard
 errors it grows as ``d / sqrt(n)``, with ``d`` the columns of a nuisance model. So each of their
-rows caps ``p**2 / n``, and ``d**2 / n`` where the columns are counted, at what its own cells ran.
+rows caps ``p**2 / n`` and ``d**2 / n`` at what its own cells ran.
 Each test names the rule it holds and has a control that breaks it.
 """
 
@@ -169,12 +169,25 @@ def test_every_row_without_a_cap_has_a_reason() -> None:
     assert _unexplained([*VERDICT_EVIDENCE, bare], UNCAPPED) == ({ROWS[0].instrument}, set())
 
 
-def test_only_the_dose_row_has_no_count_of_its_columns() -> None:
-    """``fitted_columns`` counts the models of a fit with arms, which a dose and a clock lack."""
-    counted = {"ovb_limit", "missingness_tilt_interval"}
-    uncounted = [row for row in ROWS if row.scope.columns_squared_per_row_max is None]
-    assert {row.rule for row in uncounted if row.instrument in counted} == {"shift"}
-    assert all(row in uncounted for row in ROWS if row.instrument not in counted)
+def test_every_row_that_caps_its_covariates_caps_its_columns() -> None:
+    """A row without the second cap would cover any number of products of a few covariates."""
+    assert [_name(row) for row in ROWS if row.scope.columns_squared_per_row_max is None] == []
+
+
+@pytest.mark.parametrize("row", ROWS, ids=_name)
+def test_a_fit_with_many_columns_is_past_that_cap_alone(row: VerdictEvidence) -> None:
+    """The covariates of the row's cells, and models with many products of them (X344)."""
+    scope = row.scope
+    cap = scope.columns_squared_per_row_max
+    assert cap is not None
+    held = math.floor(math.sqrt(cap * scope.n_min) + 1e-9)
+    for columns, licensed in ((None, True), (float(held), True), (held + 1.0, False)):
+        assert scope.covers(_at(scope, scope.n_min, 0, columns)) == licensed
+    for columns in (held + 1.0, math.inf):
+        fit = _at(scope, scope.n_min, 0, columns)
+        assert len(scope.mismatches(fit)) == len(plain_mismatches(scope, fit)) == 1
+        # Control: without the cap the row covers it.
+        assert replace(scope, columns_squared_per_row_max=None).covers(fit)
 
 
 @pytest.mark.parametrize("row", ROWS, ids=_name)
@@ -311,9 +324,6 @@ def test_each_cap_is_the_largest_of_its_cells(row: VerdictEvidence) -> None:
     largest = _measured(fits)
     for axis, value in zip(SQUARES, largest, strict=True):
         cap = getattr(scope, axis)
-        if cap is None:
-            assert value == 0.0 and row.rule == "shift"
-            continue
         assert cap == pytest.approx(value, rel=1e-9), axis
         assert cap * 1.01 != pytest.approx(value, rel=1e-9), "a cap raised by 1% must fail"
     assert scope.covariates_per_row_max == pytest.approx(
@@ -593,6 +603,4 @@ def test_a_width_hides_the_columns_and_not_the_covariates(
 def test_a_capped_row_says_which_models_it_leaves_out() -> None:
     """A sentence that covers another learner names the columns that its cap refuses."""
     for row in ROWS:
-        counted = row.scope.columns_squared_per_row_max is not None
-        assert ("cannot be counted is not" in row.sentence) == counted, _name(row)
-        assert ("are not counted" in row.sentence) == (not counted), _name(row)
+        assert "cannot be counted is not" in row.sentence, _name(row)

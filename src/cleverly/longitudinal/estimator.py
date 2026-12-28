@@ -88,7 +88,7 @@ from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked, fit_threads, in_fit, nested
-from .._design_width import RegressionWidth, longitudinal_advice
+from .._design_width import RegressionWidth, longitudinal_advice, node_columns
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -2060,6 +2060,10 @@ def _known_nodes(data: LongitudinalData) -> tuple[str, ...]:
     return tuple(f"known_{role}@{node}" for role, node, _ in _known_declarations(data))
 
 
+#: A count of :func:`~cleverly._design_width.node_columns`, or ``"unread"``.
+_Columns = float | Literal["unread"] | None
+
+
 @dataclass(frozen=True)
 class LongitudinalConfig:
     """A snapshot of the settings a longitudinal fit actually used."""
@@ -2148,6 +2152,12 @@ class LongitudinalConfig:
     #: The IPW normalization, ``"hajek"`` or ``"horvitz_thompson"``, and ``None`` on every
     #: other estimator.
     normalization: str | None = None
+    #: The most columns beside the treatment's that a node hazard and a censoring node fit
+    #: (:func:`~cleverly._design_width.node_columns`), counted when the fit ran. ``None`` where
+    #: every learner is known to build none, infinite where they cannot be read, and
+    #: ``"unread"`` on a fit without a hazard model.
+    hazard_columns: _Columns = "unread"
+    censoring_columns: _Columns = "unread"
 
     #: Which parameter the outcome declaration made the fit answer: ``"end_of_study"`` (a
     #: mean), ``"survival"`` (a risk curve), ``"competing"`` (an incidence curve per cause)
@@ -7929,6 +7939,31 @@ class _SequentialEstimator:
             if member is not None:
                 raise MethodConfigurationError.from_refusal(unweighted_tilt_refusal(member))
 
+    def _curve_columns(self, data: LongitudinalData) -> tuple[_Columns, _Columns]:
+        """The columns that the node hazards and the censoring nodes of a hazard fit read.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Returns
+        -------
+        tuple
+            :func:`~cleverly._design_width.node_columns` of the learner of each. Infinite for a
+            joint network, whose heads share one fit.
+        """
+        if self.joint_learner is not None:
+            return math.inf, math.inf
+        censoring = (
+            self.treatment_learner if self.censoring_learner is None else self.censoring_learner
+        )
+        pooled = self.hazard_pooling == "pooled"
+        return (
+            node_columns(self.outcome_learner, data, pooled=pooled),
+            node_columns(censoring, data, pooled=pooled),
+        )
+
     def _refuse_prepared(self, data: LongitudinalData) -> None:
         """Refuse a prepared panel this estimator cannot fit, before any regimen is resolved.
 
@@ -8623,6 +8658,11 @@ class _SequentialEstimator:
             bool(prepared.eliminated),
         )
 
+        hazard_width, censoring_width = (
+            self._curve_columns(prepared)
+            if self.survival_model == "hazard"
+            else ("unread", "unread")
+        )
         config = LongitudinalConfig(
             family=prepared.family,
             n_times=prepared.n_times,
@@ -8685,6 +8725,8 @@ class _SequentialEstimator:
             isotonic=self.isotonic,
             node_bounds=declared_bounds,
             variance=self.variance,
+            hazard_columns=hazard_width,
+            censoring_columns=censoring_width,
         )
         rw = prepared.replicates
         if rw is not None and self.replicate_variance == "linearized":

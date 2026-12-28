@@ -37,7 +37,7 @@ import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
 from .._design_width import (
-    arm_model_columns,
+    model_columns,
     states_unread_width,
     states_wide_design,
     wide_arm_events,
@@ -231,11 +231,15 @@ class FitConfiguration:
     covariates_per_row : float
         Adjustment columns divided by ``n``.
     fitted_columns : float or None
-        The most covariate columns that a model of the fit builds, such as the
-        products of a polynomial basis (:func:`cleverly._design_width.fitted_columns`), as counted
-        when the fit ran. Infinite where they cannot be read. ``None`` where every learner is
-        known to build none, such as a tree, and on a fit other than a point treatment with arms.
-        A record of the fit until a row caps it.
+        The most columns beside the treatment's that a model behind the reading builds, such as
+        the products of a polynomial basis, as counted when the fit ran. On a point fit with arms,
+        or with a dose that takes declared values only, that model is any nuisance
+        (:func:`cleverly._design_width.model_columns`). On a calibration reading of a
+        continuous-time fit it is a member of the clock's own hazard library
+        (:func:`~cleverly._design_width.hazard_columns`), and on one of a hazard ``LTMLE`` the
+        clock's model at any node (:func:`~cleverly._design_width.node_columns`). Infinite where
+        the columns cannot be read. ``None`` where every learner is known to build none, such as a
+        tree, and on every other fit. A record of the fit until a row caps it.
     min_event_count : int or None
         The smallest count of events, or of non-events, in any arm. ``None`` for a
         continuous outcome.
@@ -522,14 +526,15 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
     scheme = getattr(estimator, "targeting_scheme", None)
     # The fit's own record. A learner changed since then changes no prediction of the fit.
     recorded = getattr(getattr(result, "config", None), "fitted_columns", "unread")
-    columns = arm_model_columns(estimator, data) if isinstance(recorded, str) else recorded
+    route = _ratio_route(result)
+    columns = model_columns(estimator, data, route) if isinstance(recorded, str) else recorded
     return FitConfiguration(
         method=method_axis(estimator),
         estimand_kind=str(getattr(estimate, "name", estimand)),
         outcome_family=family,
         treatment_kind=str(data.treatment_kind),
         learners=learners,
-        ratio_route=_ratio_route(result),
+        ratio_route=route,
         in_sample_adaptive=in_sample
         and not all(donsker(item) for item in _in_sample_learners(estimator, data)),
         coarsened=not bool(np.all(data.observed))
@@ -1028,7 +1033,21 @@ def censored_pit_configuration(result: Any, curve: str, *, local: bool = False) 
         variance=None,
         coarsened=False,
         observed_share=float(np.mean(occurred & observed_time)),
+        fitted_columns=_clock_columns(record, curve),
     )
+
+
+def _clock_columns(record: Any, clock: str) -> float | None:
+    """The columns of the models behind one clock, as the fit counted them.
+
+    The survival clock reads the hazards of the events and the censoring clock those of the
+    censoring. The visit clock has no global test, so its models are not counted.
+    """
+    names = {"survival": "hazard_columns", "censoring": "censoring_columns"}
+    if clock not in names:
+        return None
+    found = getattr(record, names[clock])
+    return float("inf") if isinstance(found, str) else found
 
 
 def path_method(result: Any) -> str:
@@ -1122,6 +1141,7 @@ def path_calibration_configuration(result: Any, clock: Any, *, step: bool) -> Fi
             weighted=weight is not None and not bool(np.allclose(np.asarray(weight), 1.0)),
             coarsened=True,
             observed_share=share,
+            fitted_columns=_clock_columns(result.record, clock.name),
         )
     # A declared retention leaves the censoring clock's steps unmodelled, which no cell ran. A
     # node with no censoring in the data (``no_censoring_nodes``, which the fit fills itself) is
@@ -1142,6 +1162,7 @@ def path_calibration_configuration(result: Any, clock: Any, *, step: bool) -> Fi
         known_mechanism=axes.known_mechanism or declared,
         min_event_count=None,
         observed_share=share,
+        fitted_columns=_clock_columns(result.config, clock.name),
     )
 
 
@@ -1295,8 +1316,10 @@ class CalibrationScope:
     columns_squared_per_row_max : float or None
         The largest covered square of the columns that a nuisance model builds
         (:attr:`FitConfiguration.fitted_columns`) over ``n``. The same bias follows these
-        columns, so ten covariates with all their products are as wide as 65 covariates. A fit
-        with no such count answers to the covariate caps alone.
+        columns, so ten covariates with all their products are as wide as 65 covariates. The
+        count covers a point fit with arms or atoms of a dose, the Cox libraries of a
+        continuous-time fit and the node models of a hazard ``LTMLE``. A fit whose learners are
+        known to build no column answers to the covariate caps alone.
     min_event_count_min : int or None
         The smallest covered event count, for a binary or event outcome.
     clusters_min : int or None
@@ -2462,18 +2485,38 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
 }
 
 
-def _crowding_of_a_test(covariates: int, rows: int) -> str:
+def _crowding_of_a_test(covariates: int, columns: int, rows: int, measured: str) -> str:
     """The clause of a global calibration test whose false alarms grow with its models' columns.
 
-    The covariates are capped and the columns are not counted, so the clause says what a model with
-    many columns for the rows does to the test.
+    Parameters
+    ----------
+    covariates, columns, rows : int
+        The covariates, the columns beside the treatment and the rows that the caps are read from.
+    measured : str
+        What the test did to correct models with more columns.
     """
     return (
-        f"It covers at most {covariates} covariates at n = {rows:,}, and more only as the square "
-        "root of n: with many covariates for the rows this test rejects a correct model more "
-        "often. The columns that a model builds from them are not counted, and a model with many "
-        "of them, such as product terms, can fail this test while it is correct."
+        f"It covers at most {covariates} covariates and models of at most {columns} columns "
+        f"beside the treatment at n = {rows:,}, and more only as the square root of n: with many "
+        f"columns for the rows this test rejects a correct model more often. {measured} A model "
+        "with more columns than its rows allow, such as one with many product terms, is not "
+        "covered, and one whose columns cannot be counted is not either."
     )
+
+
+#: What each global test did to correct models with 45 columns.
+_WIDE_CENSORED_PIT = (
+    "In simulations at n = 2,000, correct Cox models with 45 columns of 3 covariates failed it in "
+    "15% (survival) and 18% (censoring) of fits."
+)
+_WIDE_PATH_CT = (
+    "In simulations at n = 2,000, correct Cox models with 45 columns failed it in 33% (survival) "
+    "and 45% (censoring) of fits."
+)
+_WIDE_PATH_LD = (
+    "In simulations at n = 2,000, correct logistic models with 45 columns failed it in 97% "
+    "(survival) and more than 99% (censoring) of fits, and with 16 columns in 3% and 6%."
+)
 
 
 def _censored_pit_rows() -> tuple[VerdictEvidence, ...]:
@@ -2508,17 +2551,15 @@ def _censored_pit_rows() -> tuple[VerdictEvidence, ...]:
                     covariates_per_row_max=0.0015,
                     # The size cells ran three covariates at n = 2,000.
                     covariates_squared_per_row_max=3**2 / 2000,
+                    # Main terms of those three, in both libraries.
+                    columns_squared_per_row_max=3**2 / 2000,
                     causes=frozenset({1, 2}),
                     observed_share_range=shares,
                     variances=frozenset({None}),
                     targets=frozenset({None}),
                     weighted=frozenset({False}),
                 ),
-                sentence=(
-                    f"{sentence} {_crowding_of_a_test(3, 2000)} In simulations at n = 2,000, "
-                    "correct Cox models with 45 columns of 3 covariates failed it in 15% "
-                    "(survival) and 18% (censoring) of fits."
-                ),
+                sentence=(f"{sentence} {_crowding_of_a_test(3, 3, 2000, _WIDE_CENSORED_PIT)}"),
                 studies=(
                     StudyCells(_CENSORED_PIT_STUDY, tuple(f"{cell}/{curve}" for cell in cells)),
                 ),
@@ -2842,6 +2883,9 @@ def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
                     covariates_squared_per_row_max=(
                         None if reading == "step" else (3 if continuous else 7) ** 2 / n_min
                     ),
+                    # Main terms: the seven columns of law LD, and the three of the
+                    # continuous-time law with the four that its models read of the visits.
+                    columns_squared_per_row_max=None if reading == "step" else 7**2 / n_min,
                     causes=frozenset({2}) if continuous else None,
                     observed_share_range=shares,
                     targets=frozenset({None}),
@@ -2850,7 +2894,12 @@ def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
                 sentence=(
                     sentence
                     if reading == "step"
-                    else f"{sentence} {_crowding_of_a_test(3 if continuous else 7, n_min)}"
+                    else f"{sentence} "
+                    + (
+                        _crowding_of_a_test(3, 7, n_min, _WIDE_PATH_CT)
+                        if continuous
+                        else _crowding_of_a_test(7, 7, n_min, _WIDE_PATH_LD)
+                    )
                 ),
                 studies=(
                     StudyCells(_PATH_STUDY, (*(f"{cell}/{rule}_{reading}" for cell in cells),)),
@@ -2985,7 +3034,7 @@ def _ovb_coverage(rule: str) -> str:
     )
 
 
-def _crowding(covariates: int, rows: int, *, optimal: bool = False, counted: bool = True) -> str:
+def _crowding(covariates: int, rows: int, *, optimal: bool = False) -> str:
     """The clause of a row whose reading drifts as the covariates grow against the rows.
 
     Parameters
@@ -2994,21 +3043,14 @@ def _crowding(covariates: int, rows: int, *, optimal: bool = False, counted: boo
         The adjustment covariates and the rows of the row's cells.
     optimal : bool, default False
         Whether the row reads the value of the optimal rule, whose learned rule falls short.
-    counted : bool, default True
-        Whether the row caps the columns that a nuisance model builds too.
     """
     return (
         f"It covers at most {covariates} adjustment covariates at n = {rows:,}, and more only as "
         "the square root of n, because the bias that the standard error leaves out grows with "
         "them. "
         + ("So does the loss of the learned rule against the optimal one. " if optimal else "")
-        + (
-            "A model with more columns than its rows allow, such as one with many product terms, "
-            "is not covered, and one whose columns cannot be counted is not either."
-            if counted
-            else "The columns that a model builds from them are not counted, and the bias grows "
-            "with those too."
-        )
+        + "A model with more columns than its rows allow, such as one with many product terms, "
+        "is not covered, and one whose columns cannot be counted is not either."
     )
 
 
@@ -3073,14 +3115,14 @@ _SG_DESIGNS: Final[dict[str, dict[str, Any]]] = {
 
 
 #: The squared column count over n of each cell's models: every pairwise product of two covariates
-#: and the treatment, and of the intermediate too in O2. The count is defined for a treatment with
-#: arms, so the dose row O5 has none and answers to its covariate caps alone.
-_SG_COLUMNS: Final[dict[str, float | None]] = {
+#: and the treatment, and of the intermediate too in O2. The four atoms of the dose in O5 count as
+#: four arms.
+_SG_COLUMNS: Final[dict[str, float]] = {
     "O1": 5**2 / 2000,
     "O2": 9**2 / 2000,
     "O3": 5**2 / 2000,
     "O4": 5**2 / 2000,
-    "O5": None,
+    "O5": 9**2 / 2000,
 }
 
 
@@ -3133,7 +3175,7 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                     "is not covered. Another "
                     "learner in the Donsker classes is covered under the rate "
                     "condition, which no cell measured; another law is not covered. "
-                    + _crowding(2, 2000, counted=_SG_COLUMNS[cell] is not None)
+                    + _crowding(2, 2000)
                 ),
                 studies=(
                     StudyCells(

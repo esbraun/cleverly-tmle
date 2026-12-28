@@ -78,6 +78,7 @@ def _configuration(cell: str, run: str, share: float) -> FitConfiguration:
         known_mechanism=False,
         n=study.N,
         covariates_per_row=len(laws.COVARIATES) / study.N,
+        fitted_columns=float(len(laws.COVARIATES)),  # main terms
         min_event_count=None,
         clusters=None,
         arms=2,
@@ -182,6 +183,8 @@ def test_the_scalar_axes_match_the_size_cells(curve: str) -> None:
     assert scope.covariates_per_row_max == len(laws.COVARIATES) / study.N
     # X328: the global test drifts toward rejection with the covariates over the square root of n.
     assert scope.covariates_squared_per_row_max == len(laws.COVARIATES) ** 2 / study.N
+    # X344: and with the columns of the models, which are main terms of the covariates here.
+    assert scope.columns_squared_per_row_max == len(laws.COVARIATES) ** 2 / study.N
     assert scope.cross_fitting == frozenset({f"folds={study.N_FOLDS}"})
     assert scope.causes == frozenset({1, 2})
     assert not scope.in_sample_adaptive and not scope.coarsened
@@ -200,6 +203,7 @@ def test_the_scalar_axes_match_the_size_cells(curve: str) -> None:
         ("n_min", 1000),
         ("covariates_per_row_max", 0.002),
         ("covariates_squared_per_row_max", 1.01 * 9 / 2000),
+        ("columns_squared_per_row_max", 1.01 * 9 / 2000),
         ("cross_fitting", frozenset({"folds=10", "folds=5"})),
         ("causes", frozenset({1, 2, 3})),
         ("observed_share_range", (0.10, 0.5705)),
@@ -283,6 +287,7 @@ def test_a_declared_key_reads_its_record_and_is_licensed(replayed: tuple[Any, pd
         # The covariate ratio the scope's cells assume is the real fit's.
         assert fit.covariates_per_row == pytest.approx(len(laws.COVARIATES) / study.N)
         assert fit.covariates_per_row == pytest.approx(3 / 2000)
+        assert fit.fitted_columns == _configuration(cell="F2", run=curve, share=0.5).fitted_columns
         assert fit.observed_share == pytest.approx(
             float(recorded[f"record_{curve}_observed_share"]), abs=1e-12
         )

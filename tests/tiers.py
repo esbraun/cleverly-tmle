@@ -455,6 +455,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
         "binary_band_family",
         "fit_record",
+        "model_columns",
         "missingness_tilt_targeted",
         "sensitivity_limit_causes",
         "sensitivity_summaries",

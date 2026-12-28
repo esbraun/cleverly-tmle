@@ -46,6 +46,9 @@ ARTIFACTS = study.STUDY.artifacts
 GATES = pd.read_csv(ARTIFACTS / "gates.csv")
 LD_WIDTH = 7  # W, L1 and L2 to L6
 CT_WIDTH = 3  # W1, W2 and L
+COLUMNS = (
+    7  # main terms: those of LD, or those of CT and the four that its models read of the visits
+)
 
 #: Each licensed row: (instrument, clock, method) to its size cell and its power cell.
 ROWS: dict[tuple[str, str, str], tuple[str, str]] = {
@@ -116,6 +119,12 @@ def _configuration(cell: str, clock: str, instrument: str, share: float) -> FitC
         known_mechanism=False,
         n=spec.n,
         covariates_per_row=(CT_WIDTH if continuous else LD_WIDTH) / spec.n,
+        # The visit clock has no global row, and a learner that hides a column counts none.
+        fitted_columns=None
+        if clock == "visit"
+        else float("inf")
+        if spec.wrong == clock
+        else float(COLUMNS),
         min_event_count=None,
         clusters=None,
         arms=2,
@@ -189,6 +198,7 @@ def test_failed_cells_would_withdraw_the_row(key: tuple[str, str, str]) -> None:
         ("n_min", 1000),
         ("covariates_per_row_max", 0.004),
         ("covariates_squared_per_row_max", 0.025),
+        ("columns_squared_per_row_max", 0.0246),
         ("cross_fitting", frozenset({"folds=10", "folds=5"})),
         ("methods", frozenset({"LTMLE", "ContinuousLongitudinalTMLE", "SurvivalCTMLE"})),
         ("outcome_families", frozenset({"survival", "competing_risks", "competing"})),
@@ -206,24 +216,29 @@ def test_a_wider_row_fails_containment(axis: str, widened: Any) -> None:
 
 
 @pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
-def test_only_the_global_rows_cap_the_squared_covariates(key: tuple[str, str, str]) -> None:
-    """X328: at the smaller of the size and the power cells, which containment requires."""
+def test_only_the_global_rows_cap_the_squares(key: tuple[str, str, str]) -> None:
+    """X328, X344: at the smaller of the size and the power cells, which containment requires."""
     row = _row(key)
-    cap = row.scope.covariates_squared_per_row_max
-    if row.instrument != PATH_PIT_INSTRUMENT:
-        # More nuisance error makes the per-step test on held-out rows reject less.
-        assert cap is None
-        return
-    squares: dict[str, list[float]] = {"size": [], "power": []}
-    for name, cell in _cells(key).items():
-        fit = cell.configuration
-        squares[cell.kind].append(fit.covariates_per_row**2 * fit.n)
-        # CF1 ran at n = 2,000, below the smallest n of these rows, so p / n refuses it too.
-        refused = [text for text in row.scope.mismatches(fit) if "squared" in text]
-        assert bool(refused) == name.startswith("CF1/"), name
-    assert cap == pytest.approx(min(max(values) for values in squares.values()), rel=1e-9)
-    raised = replace(row, scope=replace(row.scope, covariates_squared_per_row_max=1.01 * cap))
-    assert check_scope_containment(raised, _cells(key))
+    axes = {
+        "covariates_squared_per_row_max": lambda fit: fit.covariates_per_row**2 * fit.n,
+        "columns_squared_per_row_max": lambda fit: fit.fitted_columns**2 / fit.n,
+    }
+    for axis, square in axes.items():
+        cap = getattr(row.scope, axis)
+        if row.instrument != PATH_PIT_INSTRUMENT:
+            # More nuisance error makes the per-step test on held-out rows reject less.
+            assert cap is None
+            continue
+        squares: dict[str, list[float]] = {"size": [], "power": []}
+        for name, cell in _cells(key).items():
+            fit = cell.configuration
+            squares[cell.kind].append(square(fit))
+            # CF1 ran at n = 2,000, below the smallest n of these rows, so p / n refuses it too.
+            refused = [text for text in row.scope.mismatches(fit) if "squared" in text]
+            assert len(refused) == (2 if name.startswith("CF1/") else 0), name
+        assert cap == pytest.approx(min(max(values) for values in squares.values()), rel=1e-9)
+        raised = replace(row, scope=replace(row.scope, **{axis: 1.01 * cap}))
+        assert check_scope_containment(raised, _cells(key))
 
 
 @pytest.mark.parametrize(
