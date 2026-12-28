@@ -207,6 +207,7 @@ In CatBoost 1.2.10, `CatBoostClassifier(thread_count=1)` limits training, while
 `predict_proba` with just the data. Pass this adapter as your treatment learner to
 set both limits while keeping `threads_per_fit=1` for the numerical libraries.
 It needs CatBoost installed when you fit. Each fold gets a fresh model.
+`CatBoostRegressor.predict` has the same default, so an outcome regressor needs a similar adapter.
 
 ```python
 from sklearn.base import BaseEstimator, ClassifierMixin
@@ -342,7 +343,7 @@ read it.
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
 | treatments over time with exact event times, set with `ContinuousLongitudinalTMLE(max_memory_bytes=...)` | the check, and how many blocks of rows it keeps between passes | [memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory) |
 | a simple model of the effect over a continuous dose, `MSMProjection(MSM.linear(doses=...))` | the single-treatment check, which adds the arrays the fit holds at every dose where it evaluates the model; the fit grows with the number of rows and with `nodes_per_piece` and `density_bins` | [marginal structural models](estimands.md#marginal-structural-models); [memory](../technical-reference/msm-projections.md#the-algorithm-as-implemented) |
-| the smoothed dose-response curve, `DoseResponseCurve` | the check after the folds are drawn and before the first model, which counts the binned density's table for each fold fit running at once and, after it, the node predictions with the fitted density; fewer bins change the density model. Fewer pairs or fewer `nodes_per_piece` can help only the later pass | [dose-response curves](../technical-reference/dose-response.md) |
+| the smoothed dose-response curve, `DoseResponseCurve` | the check after the folds are drawn and before the first model, which counts the binned density's table for each fold fit running at once and, after it, the node predictions with the fitted density; fewer `density_bins` can lower both counts but change the density model. Fewer pairs or fewer `nodes_per_piece` can help only the later pass | [dose-response curves](../technical-reference/dose-response.md) |
 | a targeting curve, which checks how well a score sorts people by their effect | how many of its random draws it holds in memory at once, set by its own `max_memory_bytes=` keyword | [targeting curves](../technical-reference/conditional-effects.md#targeting-curves) |
 
 Each check counts the arrays the fit itself holds. A learner's own working memory, the default

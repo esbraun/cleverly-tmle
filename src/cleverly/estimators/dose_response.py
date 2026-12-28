@@ -2077,15 +2077,15 @@ class DoseResponseTMLE:
         if budget is None:
             return
         cells = len(self.curve.pairs) * (1 if data.strata is None else int(data.n_strata))
-        nodes = node_memory(
-            n=data.n,
-            n_nodes=n_nodes,
-            rule_nodes=rule_nodes,
-            width=data.covariates.shape[1] + 1,
-            cells=cells,
-            n_jobs=int(self.n_jobs),
-            n_folds=int(self.n_folds) if self.cross_fit else 1,
-        )
+        node_counts = {
+            "n": data.n,
+            "n_nodes": n_nodes,
+            "rule_nodes": rule_nodes,
+            "width": data.covariates.shape[1] + 1,
+            "cells": cells,
+            "n_folds": int(self.n_folds) if self.cross_fit else 1,
+        }
+        nodes = node_memory(**node_counts, n_jobs=int(self.n_jobs))
         mechanism, reading, kept = density_fit_memory(
             treatment_learner,
             np.asarray(data.treatment, dtype=float),
@@ -2105,7 +2105,8 @@ class DoseResponseTMLE:
             return
         source = "the budget max_memory_bytes sets" if explicit else "the memory available now"
         failures = []
-        advice = []
+        # Bins set the density's table and the breaks of the node rule, so they help both phases.
+        advice = ["Fewer density bins can reduce this memory but change the fitted model."]
         if density > budget:
             allocation = (
                 f"hazard tables and vectors, concurrent folds: {parallel}"
@@ -2116,11 +2117,8 @@ class DoseResponseTMLE:
                 f"the treatment density's fit needs about {density / 1024**3:.2f} GiB "
                 f"({allocation}, {n_bins} bins at {data.n} rows)"
             )
-            advice.append(
-                "Fewer density bins can reduce density memory but change the fitted model."
-            )
             if parallel > 1 and tables > reading + 2 * kept:
-                advice.append("Fewer concurrent folds reduce the space for hazard tables.")
+                advice.append("Fewer concurrent folds (n_jobs) reduce the space for hazard tables.")
         if after > budget:
             failures.append(
                 f"the quadrature nodes need about {after / 1024**3:.2f} GiB "
@@ -2130,6 +2128,8 @@ class DoseResponseTMLE:
                 "For the node pass, fewer pairs change which estimates you request. "
                 "Fewer nodes_per_piece can reduce quadrature accuracy."
             )
+            if node_memory(**node_counts, n_jobs=1) < nodes:
+                advice.append("Fewer concurrent folds (n_jobs) reduce the node predictions held.")
         advice.append(
             "Raise max_memory_bytes= (in bytes) only if enough RAM is available."
             if explicit

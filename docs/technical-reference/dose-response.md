@@ -243,8 +243,9 @@ node pass that follows it (the [refusal table](scope-and-refusals.md#doserespons
 gives both counts).
 
 The refusal lists both phases if both exceed the limit. Reducing `density_bins`
-changes the fitted density model. Fewer concurrent folds reduce simultaneous tables,
-but leave the knot reading unchanged. Dropping pairs changes the requested estimates
+changes the fitted density model. It can lower both counts, because the bin edges and centres
+also split the quadrature. Fewer concurrent folds (`n_jobs`) reduce simultaneous tables and the
+node predictions that parallel folds hold, but leave the knot reading unchanged. Dropping pairs changes the requested estimates
 and lowering `nodes_per_piece` can reduce integration accuracy. These last two changes
 only help the node pass.
 

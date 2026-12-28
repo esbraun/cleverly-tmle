@@ -946,9 +946,52 @@ def test_curve_phase_remedies(monkeypatch: pytest.MonkeyPatch, explicit: bool) -
                 call()
             msg = str(error.value)
             assert ("hazard tables" in msg) == density
-            assert ("change the fitted model" in msg) == density
+            assert "Fewer density bins" in msg and "change the fitted model" in msg
             assert ("quadrature nodes" in msg) == nodes
             assert ("nodes_per_piece" in msg) == nodes
             assert ("budget max_memory_bytes sets" in msg) == explicit
             assert "working memory" in msg
             assert not counting.COUNTS
+
+
+def test_each_node_pass_remedy_lowers_the_count_it_names() -> None:
+    from cleverly.estimators.dose_response import node_memory
+
+    def plan(**changes: Any) -> Any:
+        settings: dict[str, Any] = {
+            **_BASE,
+            "outcome_learner": counting.logistic("outcome"),
+            "treatment_learner": counting.logistic("density"),
+            # Above the node pass at four bins and below it at eight.
+            "max_memory_bytes": 30_000_000,
+            **changes,
+        }
+        return DoseResponseTMLE(_curve(), **settings)._planned_fits(_frame(), **COLUMNS)
+
+    with pytest.raises(DataError, match=r"quadrature nodes.*Fewer density bins") as raised:
+        plan()
+    assert "treatment density's fit" not in str(raised.value)
+    # One job already sets this peak, so the refusal does not name n_jobs.
+    assert "n_jobs" not in str(raised.value)
+    assert plan(density_bins=4).total_fits > 0
+    counts = {"n": 20_000, "n_nodes": 720, "rule_nodes": 480, "width": 20, "cells": 1}
+    assert node_memory(**counts, n_jobs=1, n_folds=5) < node_memory(**counts, n_jobs=2, n_folds=5)
+
+
+def test_the_node_refusal_names_n_jobs_where_the_workers_set_the_peak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cleverly.estimators import dose_response as module
+
+    monkeypatch.setattr(module, "node_memory", lambda *, n_jobs, **_: 10_000_000 * n_jobs)
+    learners = {
+        "outcome_learner": counting.logistic("outcome"),
+        "treatment_learner": counting.logistic("density"),
+    }
+    for jobs, named in ((1, False), (2, True)):
+        estimator = DoseResponseTMLE(
+            _curve(), **{**_BASE, **learners, "max_memory_bytes": 5_000_000, "n_jobs": jobs}
+        )
+        with pytest.raises(DataError) as raised:
+            estimator._planned_fits(_frame(), **COLUMNS)
+        assert ("(n_jobs) reduce the node predictions" in str(raised.value)) == named
