@@ -298,6 +298,8 @@ class Rerun:
             "artifacts_sha256": manifest["sha256"],
         }
         old = read_rows(HERE / "replicates.parquet")
+        # The declared run reads every row. A smoke run has fewer replicates.
+        old = old[old["replicate"] < replicates].reset_index(drop=True)
         index = ["scenario", "replicate", "estimand"]
         self.record["primary"] = {}
         for name in SELECTED:
