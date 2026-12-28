@@ -45,6 +45,7 @@ point-msm,gated,screen,a tried fit has a floor under the cap,6,2,0.00036,0.13
 deterministic-regimes,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,3,0.0005,0.05
 learned-rule-cvtmle,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,1,0.0005,0.36
 learned-rule-cvtmle-boundary,reporting,screen,"every tried floor is at the cap, so only the clip after a step can move it",2,1,0.0005,0.27
+learned-rule-fold-covariance,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",140,391,0.0005,16.82
 learned-rule-compositions,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,11,0.0005,0.37
 learned-rule-split-mean,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",4,5,0.0005,1
 learned-rule-learners,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,3,0.0005,2.5
@@ -65,6 +66,7 @@ projection-compositions,gated,screen,"every tried floor is at the cap, so only t
 projection-evidence,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,3,0.0005,2.4
 projection-methods,reporting,named probe,up to .58 SE in the plan's trial fits,6,2,0.00028,8.2
 projection-thin-cells,gated,screen,a tried fit has a floor under the cap,6,9,4.3e-05,0.28
+replicate-thin-projections,gated,screen,a tried fit has a floor under the cap,75,81,2.9e-05,3.99
 ep-cate,gated,screen,a tried fit has a floor under the cap,5,5,6.7e-05,1.2e+02
 ep-crr,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",5,6,0.0005,57
 ep-outcome-types,gated,screen,a tried fit has a floor under the cap,5,4,0.00033,1.3e+02
@@ -158,6 +160,7 @@ few-cluster-arm-means,reporting,screen,"every tried floor is at the cap, so only
 few-cluster-arm-means-cross-fitted-ltmle,reporting,screen,a tried fit has a floor under the cap,6,6,0.00036,0.11
 few-cluster-point-estimands,reporting,screen,"every tried floor is at the cap, so only the clip after a step can move it",1,3,0.0005,0.2
 few-cluster-longitudinal-designs,reporting,screen,a tried fit has a floor under the cap,1,12,0.00019,0.2
+few-cluster-longitudinal-msm,reporting,screen,a tried fit has a floor under the cap,25,12,0.00012,0.17
 few-cluster-adaptive-learners,reporting,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,1,0.0005,58
 point-treatment-survival,reporting,screen,a tried fit has a floor under the cap,6,70,1e-12,0.35
 point-treatment-survival-crossfit,reporting,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,30,0.0005,0.65
@@ -180,6 +183,7 @@ known-treatment-mechanism,reporting,screen,"every tried floor is at the cap, so 
 known-treatment-mechanism-drtmle,reporting,named probe,"repeated DR-TMLE rounds, which the fixed pair clipped after the start",6,7,0.0005,0.52
 known-score-att,reporting,screen,a tried fit has a floor under the cap,6,4,0.00013,0.05
 in-sample-design-width,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,1,0.0005,0.43
+in-sample-design-width-clusters,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",35,1,0.0005,0.13
 in-sample-design-width-events,gated,named probe,few events in an arm,6,1,0.0005,0.28
 in-sample-design-width-longitudinal,gated,named probe,pseudo-outcomes near 0,6,8,1e-12,0.61
 drtmle-one-wrong,reporting,named probe,"repeated DR-TMLE rounds, which the fixed pair clipped after the start",6,51,0.0005,1.8
@@ -193,6 +197,7 @@ sequential-baselines,reporting,not reached,no tried fit runs a logistic targetin
 structural-nested-mean,reporting,screen,a tried fit has a floor under the cap,6,40,0.00025,3.5
 snmm-near-floor,gated,not reached,no tried fit runs a logistic targeting step,6,0,,0.25
 snmm-clustered-thin,gated,not reached,no tried fit runs a logistic targeting step,6,0,,0.21
+snmm-few-rows,gated,not reached,no tried fit runs a logistic targeting step,110,0,,0.48
 clustered-arm-reference,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,2,0.0005,1.2
 blip-projection,gated,named probe,stages under the cap,6,17,2.6e-05,14
 blip-projection-ladder,reporting,screen,a tried fit has a floor under the cap,2,10,9.3e-05,4.9
@@ -226,6 +231,7 @@ longitudinal-calibration,gated,named probe,nested stages with few events,6,748,3
 default-simultaneous-bands,reporting,screen,a tried fit has a floor under the cap,6,18,0.00041,0.5
 band-t-reference,gated,screen,a tried fit has a floor under the cap,6,10,2.9e-05,1.3
 band-t-reference-held-out,reporting,screen,"every tried floor is at the cap, so only the clip after a step can move it",2,3,0.0005,0.27
+band-t-reference-stochastic,gated,screen,a tried fit has a floor under the cap,26,14,4.9e-06,0.53
 full-refit-bootstrap-and-derived-contrasts,reporting,screen,a tried fit has a floor under the cap,6,4020,1.3e-05,17
 variable-importance,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,22,0.0005,4.5
 option-ratio-trim-hazard,reporting,named probe,a hazard walk,6,15,0.0005,1.9
