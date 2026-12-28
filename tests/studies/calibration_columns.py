@@ -405,6 +405,9 @@ def final_outcome(
             if red and found.get(row) == NEW:
                 found[row] = COMMITTED
     faulty = {name.split("__", 1)[0] for name in width_faults(records)}
+    # A cell with no record is no evidence of a width either.
+    present = set(records["group"])
+    faulty |= {c.name for c in _CELLS if c.library != "default" and c.name not in present}
     for row, support in ROWS.items():
         if faulty & {*support.cells, support.control}:
             found[row] = STOP
@@ -923,7 +926,11 @@ def width_faults(records: pd.DataFrame) -> list[str]:
                 "models": expected,
                 f"{cell.library}_models": expected,
             }
-            if any((rows[f"{clock}_{name}"] != value).any() for name, value in fields.items()):
+            # A missing value equals nothing, so it is a fault.
+            if not all(
+                (rows[f"{clock}_{name}"].astype(float) == value).all()
+                for name, value in fields.items()
+            ):
                 found.append(f"{cell.name}__{clock}")
     return found
 

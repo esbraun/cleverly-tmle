@@ -2110,7 +2110,10 @@ these rows below about 112,000 rows.
 
 Every learner whose columns `cleverly` cannot count is outside them too: a linear model behind a
 `ColumnTransformer` or a kernel approximation, a search over a pipeline that ends in one, and a
-class that `cleverly` does not know. A class of your own that declares its family can state its
+class that `cleverly` does not know. So is a product step that leaves out the first degree, such as
+`PolynomialFeatures((2, 2))`, on a model that reads the treatment, and a `QuantileTransformer`, a
+`PowerTransformer` or a spline behind products or a spline. Use `PolynomialFeatures(2)`, which is
+counted. A class of your own that declares its family can state its
 columns with `cleverly_design_columns`.
 
 A tree, a forest, boosting, nearest neighbors, a neural network and the default library have no such

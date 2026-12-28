@@ -141,6 +141,28 @@ def test_a_cell_of_another_width_stops_the_rows_that_cite_it(
     assert set(found.values()) == {study.STOP, study.NEW}
 
 
+@pytest.mark.parametrize("clock", study.CURVES)
+@pytest.mark.parametrize("field", ["columns_min", "columns_max", "models", "interaction_models"])
+@pytest.mark.parametrize("value", [9.0, math.nan, pd.NA], ids=["wrong", "nan", "NA"])
+def test_each_field_of_one_key_is_checked_alone(clock: str, field: str, value: Any) -> None:
+    right = _keys().convert_dtypes()
+    wrong = right.loc[right["group"] == "S5"].copy()
+    wrong[f"{clock}_{field}"] = pd.Series([value], index=wrong.index, dtype="Float64")
+    records = pd.concat([right, wrong], ignore_index=True)
+    assert study.width_faults(right) == []
+    assert study.width_faults(records) == [f"S5__{clock}"]
+
+
+@pytest.mark.parametrize("cell", ["S5", "K2"])
+def test_a_cell_without_records_stops_the_rows_that_cite_it(cell: str) -> None:
+    records = _keys()
+    found = study.final_outcome(
+        _published(), records.loc[records["group"] != cell], primary_passed=True
+    )
+    expected = {row for row, each in study.ROWS.items() if cell in (*each.cells, each.control)}
+    assert {row for row, result in found.items() if result == study.STOP} == expected
+
+
 def test_a_reading_of_another_width_earns_no_verdict() -> None:
     """Planted rows of S5 with main terms alone, whose rejection rate passes the gate."""
     keys = np.arange(3_000)

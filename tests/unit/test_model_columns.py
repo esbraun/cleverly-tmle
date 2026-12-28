@@ -7,6 +7,7 @@ grows with the columns of a model over the square root of ``n``. Their registry 
 
 from __future__ import annotations
 
+import itertools
 import math
 import warnings
 from collections.abc import Callable, Iterator, Sequence
@@ -24,7 +25,13 @@ from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+from sklearn.preprocessing import (
+    PolynomialFeatures,
+    PowerTransformer,
+    QuantileTransformer,
+    SplineTransformer,
+    StandardScaler,
+)
 
 import cleverly
 from cleverly._design_width import _countable, hazard_columns, model_columns, node_columns
@@ -32,6 +39,7 @@ from cleverly.data.causal_data import CausalData
 from cleverly.datasets import make_longitudinal_survival
 from cleverly.estimators import TMLE
 from cleverly.interventions import Shift
+from cleverly.learners import SuperLearner
 from cleverly.longitudinal import LTMLE
 from cleverly.sensitivity.omitted_variable import omitted_variable_bounds
 from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard, StratifiedNelsonAalen
@@ -578,51 +586,84 @@ def test_a_dose_on_atoms_counts_like_arms(atoms: int, outcome: int, count: int) 
     assert fit.config.fitted_columns == count
 
 
-@pytest.mark.parametrize("degree", [(2, 2), (3, 3), (2, 3)])
+def _basis(degree: Any, *, products: bool = True) -> PolynomialFeatures:
+    return PolynomialFeatures(degree, interaction_only=products, include_bias=False)
+
+
+@pytest.mark.parametrize("degree", [(2, 2), (2, 3), (3, 3), (4, 4)])
 @pytest.mark.parametrize("products", [True, False], ids=["products", "squares"])
-def test_a_dose_basis_without_main_terms_still_holds_them(
-    degree: tuple[int, int], products: bool
+@pytest.mark.parametrize(
+    "front", [(), (_basis(1),), (StandardScaler(),), (QuantileTransformer(),)], ids=repr
+)
+def test_products_above_the_first_degree_are_not_counted(
+    degree: tuple[int, int], products: bool, front: tuple[Any, ...]
 ) -> None:
-    """A dose times the indicator of one atom is that indicator, so the lower degrees return."""
-    names, atoms = ["W0", "W1"], tuple(np.linspace(0, 3, 7))
-    rng = np.random.default_rng(344)
-    W, A = rng.normal(size=(3_000, 2)), rng.choice(atoms, size=3_000)
-    frame = pd.DataFrame(W, columns=names).assign(A=A, Y=rng.integers(2, size=3_000))
+    """Which treatment columns they hold depends on the steps in front and on the treatment."""
+    basis = _basis(degree, products=products)
+    learner = make_pipeline(*front, basis, LinearRegression())
+    for indicators, treatment in ((True, 1), (True, 3), (False, 2)):
+        columns = treatment + 3
+        assert _countable(learner, columns, treatment, indicators=indicators) == math.inf
+        mixed = SuperLearner([LinearRegression(), learner])
+        assert _countable(mixed, columns, treatment, indicators=indicators) == math.inf
+    # A model of the covariates alone has no treatment column to subtract.
+    assert _countable(learner, 3, 0) != math.inf
+    # The panel and the dose read the same rule.
+    assert node_columns(learner, _panel_fit({}).data) == math.inf
     data = CausalData.from_frame(
-        frame, outcome="Y", treatment="A", covariates=names, treatment_kind="continuous"
-    ).with_dose_declarations(dose_atoms=atoms)
-    basis = PolynomialFeatures(degree, interaction_only=products, include_bias=False)
-    learner = make_pipeline(basis, LogisticRegression())
-    count = model_columns(
-        TMLE(outcome_learner=learner, treatment_learner=LogisticRegression()), data, "density"
-    )[0]
-    design = basis.fit_transform(np.hstack([data.treatment_block(A), W]))
-    beyond = _rank_beyond(np.hstack([A[:, None] == np.array(atoms), design]), len(atoms))
-    assert count is not None and beyond <= count <= beyond + 2
-    fit = replace(
-        fit_configuration(_dose_fit(4, 2, 2, density_bins=4), "ey_policy[+1]"),
-        n=3_000,
-        covariates_per_row=2 / 3_000,
-        fitted_columns=count,
-        strength=0.2,
-        level=0.95,
+        _dose_frame(4),
+        outcome="Y",
+        treatment="A",
+        covariates=["W0", "W1"],
+        treatment_kind="continuous",
+    ).with_dose_declarations(dose_atoms=(0.0, 1.0, 2.0, 3.0))
+    estimator = TMLE(outcome_learner=learner, treatment_learner=LinearRegression())
+    assert model_columns(estimator, data, "density")[0] == math.inf
+
+
+@pytest.mark.parametrize("bend", [QuantileTransformer(), PowerTransformer()], ids=repr)
+@pytest.mark.parametrize(
+    "expansion", [_basis(2), _basis(2, products=False), SplineTransformer()], ids=repr
+)
+def test_a_bend_after_an_expansion_is_not_counted(expansion: Any, bend: Any) -> None:
+    """It can part the columns that the count leaves out as repeats of others."""
+    for steps in ((expansion, bend), (expansion, StandardScaler(), bend), (bend, expansion, bend)):
+        for treatment in (0, 1, 3):
+            learner = make_pipeline(*steps, LinearRegression())
+            assert _countable(learner, treatment + 3, treatment, indicators=True) == math.inf
+    for steps in ((bend, expansion), (expansion, StandardScaler()), (bend,)):
+        assert _countable(make_pipeline(*steps, LinearRegression()), 4, 1, indicators=True) < 60
+
+
+@pytest.mark.parametrize("steps", [1, 2, 3])
+def test_no_count_is_below_the_rank_of_its_design(steps: int) -> None:
+    """Every order of the steps, for two groups, four groups and a dose on four atoms."""
+    parts = (
+        _basis(1),
+        _basis(2),
+        _basis((2, 2)),
+        StandardScaler(),
+        PowerTransformer(),
+        SplineTransformer(n_knots=3, degree=2),
     )
-    (row,) = [row for row in VERDICT_EVIDENCE if row.rule == "shift"]
-    assert not row.scope.covers(fit)
-
-
-@pytest.mark.parametrize("arms", [2, 4])
-@pytest.mark.parametrize("degree", [(2, 2), (3, 3), (2, 3)])
-def test_products_alone_leave_no_treatment_column_to_subtract(
-    arms: int, degree: tuple[int, int]
-) -> None:
     rng = np.random.default_rng(344)
-    A = np.eye(arms)[rng.integers(arms, size=3_000)][:, 1:]
-    basis = PolynomialFeatures(degree, interaction_only=True, include_bias=False)
-    design = basis.fit_transform(np.hstack([A, rng.normal(size=(3_000, 3))]))
-    learner = make_pipeline(basis, LinearRegression())
-    count = _countable(learner, arms + 2, arms - 1, indicators=True)
-    assert count == _rank_beyond(np.hstack([A, design]), arms)
+    W, held = rng.normal(size=(300, 1)), np.eye(4)[np.arange(300) % 4]
+    dose = np.column_stack([held @ np.arange(4.0), held])
+    counted = 0
+    for treatment, A in ((1, held[:, :2].sum(1)[:, None]), (3, held[:, 1:]), (3, dose)):
+        beside = np.column_stack([np.ones(300), A])
+        for chosen in itertools.product(parts, repeat=steps):
+            learner = make_pipeline(*chosen, LinearRegression())
+            count = _countable(learner, treatment + 1, treatment, indicators=True)
+            if count is None or count > 100:
+                continue
+            design = make_pipeline(*chosen).fit_transform(np.hstack([A, W]))
+            scale = np.maximum(np.linalg.norm(design, axis=0), 1e-12)
+            full = np.column_stack([beside, design / scale])
+            rank = np.linalg.matrix_rank(full, tol=1e-7) - np.linalg.matrix_rank(beside)
+            assert count >= rank, (treatment, chosen)
+            counted += 1
+    assert counted >= 10
 
 
 def test_a_wide_mechanism_of_a_dose_counts_its_covariate_columns() -> None:

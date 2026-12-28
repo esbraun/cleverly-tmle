@@ -467,8 +467,6 @@ class _FittedModel(NamedTuple):
     columns: int
     treatment: int
     indicators: bool
-    #: Whether the design holds a dose beside the indicator of its every atom.
-    atoms: bool = False
 
 
 def _fitted_models(estimator: Any, data: Any, known_mechanism: bool) -> Iterator[_FittedModel]:
@@ -490,7 +488,7 @@ def _fitted_models(estimator: Any, data: Any, known_mechanism: bool) -> Iterator
             columns, treatment = columns - treatment + block, block
     indicators = bool(data.has_arms) or bool(atoms)
     chosen = getattr(estimator, "outcome_learner", None)
-    yield _FittedModel("outcome", chosen, columns, treatment, indicators, bool(atoms))
+    yield _FittedModel("outcome", chosen, columns, treatment, indicators)
     # Only the outcome model reads the intermediate variable.
     covariates = columns - treatment - bool(data.has_intermediate)
     if not known_mechanism:
@@ -507,9 +505,7 @@ def _fitted_models(estimator: Any, data: Any, known_mechanism: bool) -> Iterator
             chosen = getattr(estimator, attribute, None)
             if chosen is None:
                 chosen = getattr(estimator, "treatment_learner", None)
-            yield _FittedModel(
-                name, chosen, covariates + held, held, indicators, bool(atoms and held)
-            )
+            yield _FittedModel(name, chosen, covariates + held, held, indicators)
 
 
 def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) -> float | None:
@@ -545,13 +541,7 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
         or inside a class that ``cleverly`` does not know.
     """
     counts = [
-        _countable(
-            model.learner,
-            model.columns,
-            model.treatment,
-            indicators=model.indicators,
-            atoms=model.atoms,
-        )
+        _countable(model.learner, model.columns, model.treatment, indicators=model.indicators)
         for model in _fitted_models(estimator, data, known_mechanism)
     ]
     return max((count for count in counts if count is not None), default=None)
@@ -738,7 +728,7 @@ _NETWORKS: Final[str] = "sklearn.neural_network."
 
 
 def _countable(
-    learner: Any, columns: int, treatment: int, *, indicators: bool = False, atoms: bool = False
+    learner: Any, columns: int, treatment: int, *, indicators: bool = False
 ) -> float | None:
     """The most columns beside the treatment's that a linear model inside ``learner`` fits.
 
@@ -747,11 +737,11 @@ def _countable(
     model has its count where every step in front of it can be read. Everything else is infinite,
     so a class or a wrapper that this function does not know never passes for a narrow one.
     """
-    return _reading(learner, columns, treatment, indicators=indicators, atoms=atoms)[0]
+    return _reading(learner, columns, treatment, indicators=indicators)[0]
 
 
 def _reading(
-    learner: Any, columns: int, treatment: int, *, indicators: bool = False, atoms: bool = False
+    learner: Any, columns: int, treatment: int, *, indicators: bool = False
 ) -> tuple[float | None, bool]:
     """:func:`_countable` of ``learner``, and whether a part of it is known to have no count."""
     from sklearn.linear_model import LinearRegression
@@ -771,7 +761,6 @@ def _reading(
                 columns,
                 treatment,
                 indicators=indicators,
-                atoms=atoms,
             )
             for item in candidates
         ]
@@ -787,9 +776,7 @@ def _reading(
             return math.inf, False
         # An isotonic calibrator fits a step function whose steps the data choose, behind any model.
         stepped = getattr(last, "method", None) == "isotonic"
-        count = _countable(
-            _piped(steps, inner), columns, treatment, indicators=indicators, atoms=atoms
-        )
+        count = _countable(_piped(steps, inner), columns, treatment, indicators=indicators)
         if count is None:
             stays = _stays_without_columns(last, steps, columns, treatment)
             return (None, True) if stays else (math.inf, stepped)
@@ -802,13 +789,11 @@ def _reading(
             return math.inf, False
         # Another linear model, such as one fitted by stochastic gradients, fits its input columns.
         last = LinearRegression()
-    if atoms:
-        # The indicators of all atoms sum to one, and a dose times one of them is that indicator
-        # again. So a product step holds each lower degree of the covariates too.
-        steps = [_from_degree_one(step) for step in steps]
-    alone = _leaves_out_lower_degrees(steps)
+    if _unread_expansion(steps, treatment):
+        return math.inf, False
+    scaled = [_as_read(step) for step in steps]
     try:
-        design = design_columns(_piped(steps, last), columns, treatment, indicators=indicators)
+        design = design_columns(_piped(scaled, last), columns, treatment, indicators=indicators)
     except Exception:
         # A width that cannot be read is past every cap, as in :func:`design_width`.
         return math.inf, False
@@ -816,34 +801,43 @@ def _reading(
         return math.inf, False
     # An expansion may drop the treatment's own column and keep its products, which then all
     # count. The columns that vary within a group are never fewer than the covariates' own.
-    held = 0 if alone else treatment
-    return float(max(design.total - held, design.within_arm)), False
+    return float(max(design.total - treatment, design.within_arm)), False
 
 
-def _leaves_out_lower_degrees(steps: list[Any]) -> bool:
-    """Whether the first basis of a pipeline holds products and no input column of its own.
+def _unread_expansion(steps: list[Any], treatment: int) -> bool:
+    """Whether a pipeline expands its columns in a way that is not counted.
 
-    A scaler in front centres the inputs, and their products then hold the lower degrees.
+    A count subtracts the treatment's own columns. Products that start above the first degree may
+    leave those out, and which of them come back depends on every step and on the treatment. The
+    same products from the first degree are counted.
+
+    A count also leaves out the columns of an expansion that repeat others, such as the last basis
+    of a spline. A later step that is not linear, such as a ``QuantileTransformer`` or another
+    spline, can make them differ.
     """
-    from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+    from sklearn.preprocessing import (
+        MaxAbsScaler,
+        MinMaxScaler,
+        PolynomialFeatures,
+        PowerTransformer,
+        QuantileTransformer,
+        RobustScaler,
+        StandardScaler,
+    )
 
+    linear = (MaxAbsScaler, MinMaxScaler, RobustScaler, StandardScaler)
+    expanded = False
     for step in steps:
-        if type(step) is PolynomialFeatures:
-            low = step.degree[0] if isinstance(step.degree, tuple) else 1
-            return bool(step.interaction_only and low > 1)
-        if type(step) is StandardScaler:
-            return False
+        products = type(step) is PolynomialFeatures
+        if products and treatment and isinstance(step.degree, tuple) and step.degree[0] > 1:
+            return True
+        if type(step) in linear or _returns_its_input(step):
+            continue
+        if expanded and not products:
+            return True
+        # A first step that bends its columns one by one adds none.
+        expanded = expanded or type(step) not in (PowerTransformer, QuantileTransformer)
     return False
-
-
-def _from_degree_one(step: Any) -> Any:
-    """A product step with every degree up to its highest; any other step as it is."""
-    from sklearn.base import clone
-    from sklearn.preprocessing import PolynomialFeatures
-
-    if type(step) is PolynomialFeatures and isinstance(step.degree, tuple) and step.degree[0] > 1:
-        return clone(step).set_params(degree=(1, step.degree[1]))
-    return step
 
 
 def _stays_without_columns(search: Any, steps: list[Any], columns: int, treatment: int) -> bool:
@@ -872,12 +866,22 @@ def _stays_without_columns(search: Any, steps: list[Any], columns: int, treatmen
 
 
 def _unpiped(learner: Any) -> tuple[list[Any], Any]:
-    """The steps in front of a learner's last model, and that model.
-
-    A step that rescales its columns one by one, such as ``MinMaxScaler``, returns as many columns
-    as it takes, so it is given as the ``StandardScaler`` that :func:`design_columns` reads.
-    """
+    """The steps in front of a learner's last model, and that model."""
     from sklearn.pipeline import Pipeline
+
+    steps: list[Any] = []
+    while type(learner) is Pipeline:
+        *front, (_, learner) = learner.steps
+        steps.extend(step for _, step in front if step is not None and step != "passthrough")
+    return steps, learner
+
+
+def _as_read(step: Any) -> Any:
+    """A step as :func:`design_columns` reads it.
+
+    One that rescales its columns one by one, such as ``MinMaxScaler``, returns as many columns
+    as it takes, so it is given as a ``StandardScaler``.
+    """
     from sklearn.preprocessing import (
         MaxAbsScaler,
         MinMaxScaler,
@@ -888,15 +892,7 @@ def _unpiped(learner: Any) -> tuple[list[Any], Any]:
     )
 
     scalers = (MaxAbsScaler, MinMaxScaler, PowerTransformer, QuantileTransformer, RobustScaler)
-    steps: list[Any] = []
-    while type(learner) is Pipeline:
-        *front, (_, learner) = learner.steps
-        steps.extend(
-            StandardScaler() if type(step) in scalers else step
-            for _, step in front
-            if step is not None and step != "passthrough"
-        )
-    return steps, learner
+    return StandardScaler() if type(step) in scalers else step
 
 
 def _piped(steps: list[Any], last: Any) -> Any:
