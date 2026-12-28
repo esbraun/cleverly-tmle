@@ -620,11 +620,10 @@ def model_columns(
     """
     from .data.known_mechanism import divides_by_declaration
 
-    if data.is_continuous_treatment:
-        if ratio_route != "density" or not _atoms_alone(data):
-            return math.inf, frozenset()
-    elif not data.has_arms:
+    if data.treatment_kind == "vector":
         return None, frozenset()
+    if data.is_continuous_treatment and (ratio_route != "density" or not _atoms_alone(data)):
+        return math.inf, frozenset()
     try:
         known = divides_by_declaration(data)
         return (

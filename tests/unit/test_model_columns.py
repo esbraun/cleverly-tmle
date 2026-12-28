@@ -38,7 +38,7 @@ from cleverly._design_width import _countable, hazard_columns, model_columns, no
 from cleverly.data.causal_data import CausalData
 from cleverly.datasets import make_longitudinal_survival
 from cleverly.estimators import TMLE
-from cleverly.interventions import Shift
+from cleverly.interventions import JointPolicy, Shift
 from cleverly.learners import SuperLearner
 from cleverly.longitudinal import LTMLE
 from cleverly.sensitivity.omitted_variable import omitted_variable_bounds
@@ -676,6 +676,30 @@ def test_a_wide_mechanism_of_a_dose_counts_its_covariate_columns() -> None:
     default = _dose_fit(13, 1, 2)
     assert default.config.ratio_route.route == "classifier"
     assert default.config.fitted_columns == math.inf
+
+
+def test_a_joint_treatment_with_a_dose_fits_and_records_no_count() -> None:
+    frame = _dose_frame(0).assign(B=lambda table: (table["W0"] > 0).astype(float))
+    data = CausalData.from_frame(
+        frame,
+        outcome="Y",
+        treatment=["B", "A"],
+        covariates=["W1"],
+        continuous_treatment=["A"],
+    )
+    policy = JointPolicy("up", components={"A": Shift(0.5, cap=None)}, policy_kind="known")
+    fit = _quiet(
+        lambda: TMLE(
+            outcome_learner=_logistic(),
+            treatment_learner=_logistic(),
+            policies=[policy],
+            ratio="classifier",
+            n_folds=3,
+            random_state=0,
+        ).fit(data)
+    )
+    assert fit.config.fitted_columns is None
+    assert fit.config.uncounted_models == frozenset()
 
 
 def test_a_dose_with_a_continuous_part_reads_infinite() -> None:
