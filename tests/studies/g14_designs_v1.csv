@@ -1,0 +1,3 @@
+row,kind,interval,statistic,directions,target_visit,cause,role,visit,horizon,shared,unit,columns,minimum,witness
+G14.three_arm,wald,wald,difference,2-0|0-2,3,0,outcome,3,3,False,plan_rows,31,348,90
+G14.three_arm,wald,wald,difference,2-0|0-2,3,0,outcome,3,3,False,events,31,164,580
