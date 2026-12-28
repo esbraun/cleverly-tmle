@@ -3560,17 +3560,19 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
             )
         )
     # Fix-5: the option fits of ``mtp-policy-variance`` that license ``wald_policy``.  Its LTMLE
-    # price fits pass the bound of ``lmtp``, which no row covers, so these two cases fit the same
+    # price fits pass the bound of ``lmtp``, which no row covers, so these cases fit the same
     # model at ``"auto"``, as ``outcome-floor-targeting`` does.
-    for row, label, tau in (
-        ("G39.ltmle.tau5", "pricing_ltmle_tau5", 5),
-        ("G39.ltmle.tau2", "pricing_ltmle_tau2", 2),
+    for tau, slug, cell in (
+        (5, "mtp-policy-variance", "pricing_ltmle_tau5__option"),
+        (5, "outcome-floor-targeting", "outcome_floor/pricing_5__ey__auto"),
+        (2, "mtp-policy-variance", "pricing_ltmle_tau2__option"),
+        (2, "outcome-floor-targeting", "outcome_floor/pricing_2__ey__auto"),
     ):
         cases.append(
             _observed(
-                row,
-                "mtp-policy-variance",
-                f"{label}__option",
+                f"G39.ltmle.tau{tau}",
+                slug,
+                cell,
                 "canonical_mtp_policy_variance.py:304",
                 "canonical_mtp_policy_variance",
                 lambda module, tau=tau: _study("mtp_pricing_common").sample(400, 0, tau),

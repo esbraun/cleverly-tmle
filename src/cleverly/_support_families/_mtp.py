@@ -70,12 +70,26 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
 
 
 POLICY_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
+    # mtp-policy-variance fits LTMLE at the number of R lmtp, so its LTMLE rows also cite the
+    # cells of outcome-floor-targeting, which fit the same model at the default.
     **{
-        f"G39.{engine}.tau{tau}": tuple(
-            _policy(f"policy_variance/pricing_{engine}_tau{tau}__{quantity}__option")
+        f"G39.ltmle.tau{tau}": (
+            *(
+                _policy(f"policy_variance/pricing_ltmle_tau{tau}__{quantity}__option")
+                for quantity in ("ey", "ate")
+            ),
+            *(
+                f"outcome-floor-targeting:outcome_floor/pricing_{tau}__{quantity}__auto"
+                for quantity in ("ey", "ate")
+            ),
+        )
+        for tau in (2, 5)
+    },
+    **{
+        f"G39.sdr.tau{tau}": tuple(
+            _policy(f"policy_variance/pricing_sdr_tau{tau}__{quantity}__option")
             for quantity in ("ey", "ate")
         )
-        for engine in ("ltmle", "sdr")
         for tau in (2, 5)
     },
     "G10.continuous": (
@@ -88,11 +102,10 @@ POLICY_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
 
 POLICY_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
     "G39.ltmle.tau5": (
-        "variance='policy_weighted' (mtp-policy-variance, at submodel_alpha=0.99999): "
-        "conservative, SE ratio 1.113 to 1.117 (99% intervals 1.086 to 1.144), "
-        f"coverage 0.980 to 0.981; {_POLICY_CONDITION}. "
-        "With a learned classifier ratio it reads coverage 0.970 to 0.972 and "
-        "SE ratio 1.063 to 1.071 (reported, not gated)",
+        "variance='policy_weighted' (outcome-floor-targeting): conservative, SE ratio 1.118 to "
+        f"1.125, coverage 0.974 to 0.982; {_POLICY_CONDITION}. "
+        "With a learned classifier ratio, at submodel_alpha=0.99999, mtp-policy-variance reads "
+        "coverage 0.970 to 0.972 and SE ratio 1.063 to 1.071 (reported, not gated)",
     ),
     "G39.sdr.tau5": (
         "variance='policy_weighted' (mtp-policy-variance): conservative, SE ratio 1.143 to "
@@ -101,8 +114,8 @@ POLICY_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
         "0.981 and SE ratio 1.092 to 1.098 (reported, not gated)",
     ),
     "G39.ltmle.tau2": (
-        "variance='policy_weighted' (mtp-policy-variance, at submodel_alpha=0.99999): "
-        f"calibrated, SE ratio 1.001 to 1.019, coverage 0.952 to 0.954; {_POLICY_CONDITION}",
+        "variance='policy_weighted' (outcome-floor-targeting): calibrated, SE ratio 1.019 to "
+        f"1.024, coverage 0.958; {_POLICY_CONDITION}",
     ),
     "G39.sdr.tau2": (
         "variance='policy_weighted' (mtp-policy-variance): calibrated, SE ratio 0.992 to "

@@ -964,11 +964,13 @@ probability enters.
 **Why this rate.** A clip at $f$ moves a group's plug-in mean by at most $f$. The first term of the
 minimum is the group mean over $\sqrt{E}$, about the standard error of a rare mean, and the second
 covers an outcome that the covariates nearly fix. Dividing by $\log E$ makes the clip small
-against the standard error as events accumulate. Two cases fall outside this argument. The rule reads rows
+against the standard error as events accumulate. A smaller floor would let a learner that
+memorizes start at a logit that a few contrary rows drag back over a long way.
+
+Two cases fall outside this argument. The rule reads rows
 and not clusters, so with `id=` it does not cover residuals that cancel within the clusters of an arm. And no
 floor is below $10^{-12}$, so a `q_bounds` more than about $10^{10}$ times a mean can still move that mean without a
-convergence warning. A smaller floor would let a learner that
-memorizes start at a logit that a few contrary rows drag back over a long way.
+convergence warning.
 
 **What is clipped.** `"auto"` clips the start of the first update and nothing after it. A later
 update of the same fit (a round of DR-TMLE or of a tilt, a later C-TMLE candidate) starts at a
@@ -977,10 +979,14 @@ targeted fit and keeps its predictions. A number clips the start and every step,
 **A solution must exist.** The update has a finite solution unless some combination of its columns
 separates the outcomes. Without a clip after each step a separated fit would drift to 0 or 1 while
 its score goes to zero, so the solver tests for a solution and not for a small score. A fit without
-one reports `converged=False` and `failure="separation_suspected"`. An estimate whose own column has no
+one reports `converged=False` and `failure="separation_suspected"`.
+
+An estimate whose own column has no
 solution withholds its interval
 ([`constant_arm_cell_plugin` or `separated_score_plugin`](inference.md#inference-status)). With fold-specific steps,
-one fold whose rows leave the column open is enough. An estimate whose column the other rows fix keeps its
+one fold whose rows leave the column open is enough.
+
+An estimate whose column the other rows fix keeps its
 interval. That interval leaves out the variance of the separated rows it averages, such as a stratum without
 events in a mean over the whole sample, so every estimate of the fit reads experimental. The exception is a
 yes/no outcome whose separated rows all lie in arms with one outcome value: no estimate that averages those
@@ -992,8 +998,15 @@ fewer than ten effective residuals. An arm of a yes/no outcome with one outcome 
 its status already withholds. A small score does not lift this label.
 
 The registered [study of the floor](method-evidence/outcome-floor-targeting.md) measures the rule on wide
-bounds, rare events and learners that memorize. One of its intervals is too narrow at about 20 events. The
-label misses it, because its count leaves out the inverse probability weights, which cut the 20 to 13.
+bounds, rare events and learners that memorize. It shows two limits:
+
+- **Above ten events an interval can still be too narrow.** The 95% interval of a risk with about 20
+  events covered 0.928, and 0.951 at four times the rows. The floor is not the cause. The label counts events under the
+  observation weights alone, and unequal inverse probability weights cut these 20 to about 13. So a passing
+  `effective_events` does not clear the interval of a rare risk in an arm with unequal weights.
+- **Two visits with risks near both ends keep a bias.** With risks of 0.0002 and 0.9998, a wrong treatment model and
+  20,000 rows, the difference of the regimens had a bias of 0.38 standard deviations, and its interval covered
+  0.801. Every one of these fits reads experimental.
 
 **A number.** `submodel_alpha=0.9995` gives the fixed pair of R `tmle`, for a comparison with it. The
 registered comparisons with R passed that number and cover it alone. Every number
