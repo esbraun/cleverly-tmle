@@ -29,7 +29,7 @@ study reads (:data:`cleverly._support.OPTIMAL_RULE_REASON`).
 
 Red cells, read as declared before the run. A coverage cell is red when its 99% interval does not
 meet the gate, so a cell whose estimate is above 0.92 and whose lower end is below it is red. When
-several readings apply, the first of this list holds:
+several readings apply, the first of this list holds, and 4 and 5 can both hold:
 
 1. ``allowance_necessity``: the study cannot see the allowance, so it is void.
 2. The coverage leg of the primary, or ``covariates_2`` or ``covariates_20`` red at the floor: the
