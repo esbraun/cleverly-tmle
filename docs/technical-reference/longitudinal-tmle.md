@@ -2409,7 +2409,7 @@ remainder common to two regimens cancels in the difference and stays in each lev
 | interval | the kind the cell measured: Wald, percentile, BCa, or the Wald interval of `variance="policy_weighted"`. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
 | ratio | at the visit and regimens where a ratio cell measured it, whatever the labels of its two levels |
 | simultaneous band | a band needs the row's `band` kind and every member supported, or the exact set of targets that a passing band cell scored, on `G23.cross_fitted`, `G46.tmle.binary_k5` and `G46.tmle.categorical_k5` |
-| width of the in-sample regressions | matched apart from the target. A regression past the limit needs a [studied design](inference.md#width-of-a-longitudinal-regression) of the row for the same kind of interval |
+| width of the in-sample regressions | the 31-column exception is specific to the visit-3 three-arm difference between arms 2 and 0 in either direction. A regression past the limit needs a [studied design](inference.md#width-of-a-longitudinal-regression) of the row for the same kind of interval |
 | `contrast(function, names)` | never supported on a row that states its targets, since the label cannot read a user's function. For a difference of two plans, name one as `reference=` in the fit |
 
 The bracketing of visits is an interpolation: a cell that passes at two visits bounds no remainder

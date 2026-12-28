@@ -88,7 +88,7 @@ from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked, fit_threads, in_fit, nested
-from .._design_width import RegressionWidth, longitudinal_advice
+from .._design_width import G14Scope, RegressionWidth, longitudinal_advice
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -404,7 +404,7 @@ from ._estimand_kinds import (
 )
 from ._fit_cache import in_fit_cache
 from ._node_widths import NodeWidths, WidthLog, logging_widths
-from ._target_descriptors import reported_targets
+from ._target_descriptors import fit_descriptors, reported_targets
 from .baselines import (
     IPW_NORMALIZATIONS,
     fit_gcomp_cell,
@@ -5527,6 +5527,10 @@ class _FitWidths:
         Whether the variance of the fit comes from refits.
     advice : str
         What to do about a wide regression.
+    targets : mapping
+        The target of each estimate, by name.
+    descriptors : mapping
+        The fitted plan through each visit, by plan label.
     """
 
     widths: NodeWidths
@@ -5534,6 +5538,44 @@ class _FitWidths:
     row: str | None
     refits: bool
     advice: str
+    targets: Mapping[str, Target] = field(default_factory=dict)
+    descriptors: Mapping[str, tuple[str | tuple[str, ...], ...]] = field(default_factory=dict)
+
+    def scope(self, name: str) -> G14Scope | None:
+        """Check both arms before filtering out ratios within the ordinary limit."""
+        target = self.targets.get(name)
+        if self.row != "G14.three_arm" or target is None or target.visit != 3:
+            return None
+        fits = self.contributors.get(name, ())
+        labels = tuple(f.regimen.label for f in fits)
+        if len(set(labels)) != 2 or any(len(self.descriptors.get(k, ())) < 3 for k in labels):
+            return None
+        plans = tuple(self.descriptors[k][2] for k in labels)
+        complete = True
+        for fit in fits:
+            label = fit.regimen.label
+            terminal = [
+                node
+                for node in self.widths.read((label,), (fit.cause,), fit.horizon)
+                if node.visit == 3 and node.role == "outcome"
+            ]
+            # The stored mate check pins both nodes to fitted horizon 3 before replay
+            # sees only the contributing horizon on each past-limit ratio.
+            complete &= (
+                fit.horizon == 3
+                and fit.cause is None
+                and sorted(n.ratio.unit for n in terminal) == ["events", "plan_rows"]
+                and len({n.ratio.columns for n in terminal}) == 1
+                and all(
+                    n.plan == label
+                    and n.horizon == 3
+                    and n.cause is None
+                    and not n.lower_bound
+                    and np.isfinite(n.ratio.units)
+                    for n in terminal
+                )
+            )
+        return G14Scope(target, plans, labels, bool(complete))
 
     def ratios(self, name: str) -> tuple[RegressionWidth, ...]:
         """Every ratio past its limit that the estimate ``name`` reads."""
@@ -5587,6 +5629,7 @@ class _FitWidths:
         """
 
         def labelled(estimate: ParameterEstimate) -> ParameterEstimate:
+            scope = self.scope(estimate.name)
             ratios = self.ratios(estimate.name)
             if not ratios:
                 return estimate
@@ -5596,7 +5639,8 @@ class _FitWidths:
                 support = with_width(summary.support, ratios, kind, summary.interval)
                 estimate = replace(estimate, bootstrap=replace(summary, support=support))
             return replace(
-                estimate, support=with_width(estimate.support, ratios, *_shown_kind(estimate))
+                estimate,
+                support=with_width(estimate.support, ratios, *_shown_kind(estimate), scope=scope),
             )
 
         out = {}
@@ -8889,6 +8933,10 @@ class _SequentialEstimator:
             fit_widths = _FitWidths(
                 widths.widths,
                 outcomes[0].reported.contributors,
+                targets=targets,
+                descriptors=fit_descriptors(plans, config.separable, prepared)
+                if row is not None and row.id == "G14.three_arm"
+                else {},
                 row=None if row is None else row.id,
                 refits=(rw is not None and self.replicate_variance == "refit")
                 or (self.cluster_variance == "jackknife" and prepared.cluster is not None),
@@ -15381,7 +15429,7 @@ def _with_support_of(
             kind, interval = _shown_kind(own)
             if source.name in restricted:
                 kind = support.width.kind
-            support = with_width(support, support.width.ratios, kind, interval)
+            support = with_width(support, support.width.ratios, kind, interval, support.width.scope)
         return replace(own, support=support)
 
     components = replayed.components

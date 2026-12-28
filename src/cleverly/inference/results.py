@@ -73,6 +73,7 @@ from .delta import (
     log_odds_ratio_influence,
     log_ratio_influence,
 )
+from .fold_covariance import combine_folds, fold_covariance_matrix, shared_folds
 from .influence import (
     _SECOND_MOMENT_CLUSTER_REFUSAL,
     BootstrapSummary,
@@ -808,11 +809,21 @@ def estimate_covariance(
     An estimate under the arm leverage correction scales its row and column by the square root
     of its multiplier (:func:`leverage_scaled`), so the diagonal stays its stored variance.
 
+    Estimates of a cross-fitted learned rule add the positive part of their joint covariance
+    between folds (:func:`~cleverly.inference.fold_covariance.fold_covariance_matrix`). With one
+    learned value the diagonal stays the stored variance. With several, such as two strata, a
+    diagonal entry can exceed it and depends on the selection: read ``std_error`` for one
+    estimate. Estimates whose rules come from different folds are refused.
+
     Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
     clusters than rows.
     """
     chosen = select_estimates(estimates, names)
-    return leverage_scaled(_rule_covariance(estimates, chosen, cluster=cluster), estimates, chosen)
+    covariance = _rule_covariance(estimates, chosen, cluster=cluster)
+    records = [estimates[name].folds for name in chosen]
+    if shared_folds(records, chosen):
+        covariance = covariance + fold_covariance_matrix(records)
+    return leverage_scaled(covariance, estimates, chosen)
 
 
 def leverage_scaled(
@@ -1181,11 +1192,19 @@ def smooth_contrast(
         reference_df, decided = stamp.reference_df, {"deciding_df": stamp.deciding_df}
         if stamp.withheld is not None:
             decided["design_status"], status = status, stamp.withheld
+    folds = combine_folds(
+        [
+            (outer * float(slope) * _reported_slope(item), item)
+            for slope, item in zip(slopes, inputs, strict=True)
+        ],
+        chosen,
+    )
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
         curve,
         **carried,
+        folds=folds,
         n=n,
         cluster=cluster,
         scale=scale,
@@ -1419,6 +1438,7 @@ def transform_estimate(
         estimate.name,
         estimate.psi,
         slope * estimate.influence_curve,
+        folds=None if estimate.folds is None else estimate.folds.scaled(slope),
         **carried,
         n=estimate.n,
         cluster=cluster,
@@ -2133,11 +2153,16 @@ def ratio_contrast(
     status, reference_df, decided, support, deciding = _decided(
         [top, bottom], slopes, status, support
     )
+    # In each input's curve, which the covariance between folds and the leverage records read.
+    curve_slopes = [
+        slope * _reported_slope(item) for slope, item in zip(slopes, (top, bottom), strict=True)
+    ]
     estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
         curve,
         **carried,
+        folds=combine_folds(list(zip(curve_slopes, (top, bottom), strict=True)), chosen),
         n=n,
         cluster=cluster,
         scale="ratio",
@@ -2160,13 +2185,12 @@ def ratio_contrast(
             estimate,
             **floors,
             **decided,
-            score_offset=slopes[0] * _reported_slope(top) * top.score_offset
-            + slopes[1] * _reported_slope(bottom) * bottom.score_offset,
+            score_offset=curve_slopes[0] * top.score_offset + curve_slopes[1] * bottom.score_offset,
             sampled_clusters=fewest_sampled_clusters([top, bottom]),
         ),
         shared_leverage(
             [top, bottom],
-            [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
+            curve_slopes,
             total_variance=float(estimate.variance),
             cluster=cluster,
         ),
