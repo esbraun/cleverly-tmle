@@ -1262,6 +1262,9 @@ class RegimenFit:
     #: iterated-mean fit.  Such a fit runs no backward recursion, so :attr:`steps` is empty.
     #: A one-step fit shares one record between every reported parameter.
     hazard: HazardFit | None = None
+    _hazard_predictions: tuple[FloatArray, ...] = field(default=(), repr=False, kw_only=True)
+    _hazard_residuals: tuple[FloatArray, ...] = field(default=(), repr=False, kw_only=True)
+    _factor_levels: tuple[int, ...] = field(default=(), repr=False, kw_only=True)
     #: ``(n, horizon)`` the hazard fit's clever weight at each node up to the horizon, at
     #: the observed level: :math:`q_r(A) / (g(A) G_k(A))` on the rows at risk at the node,
     #: and zero elsewhere.  It stands in for each node's clever covariate in

@@ -1,9 +1,5 @@
 # Ordinary weighted end-of-study longitudinal TMLE
 
-**Recorded before** X334 changed the [interval for policy differences](../inference.md#small-sample-scale).
-The new interval contains the ordinary Wald interval, preserving its coverage floor.
-Other gates need separate checks on the recorded draws. The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies this run.
-
 This reporting study evaluates `cleverly`'s ordinary weighted LTMLE on a selected sample from a
 known two-time-point law. The canonical comparison uses R `ltmle` 1.3-0 with
 `observation.weights=`. Each replication contains exactly 2,000 selected rows, and the fixed

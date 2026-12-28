@@ -1,9 +1,5 @@
 # Cross-fitted weighted end-of-study longitudinal TMLE
 
-**Recorded before** X334 changed the [interval for policy differences](../inference.md#small-sample-scale).
-The new interval contains the ordinary Wald interval, preserving its coverage floor.
-Other gates need separate checks on the recorded draws. The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies this run.
-
 This reporting study evaluates `cleverly`'s cross-fitted weighted LTMLE on a selected sample from
 a known two-time-point law. The canonical comparison uses R `lmtp` 1.5.4. Each replication
 contains exactly 2,000 selected rows, and both implementations use the identical rowwise
@@ -35,7 +31,7 @@ classifies that update as a bug. Each paired margin stays as registered.
 | mechanisms | generating treatment and censoring probabilities | the same density ratios |
 | observation weights | fixed inverse-selection probabilities | `weights=` on every task |
 | folds | one exact five-fold assignment | the identical assignment |
-| intervals | `cleverly`'s shipped pointwise 95% intervals: range-logit Wald for the means and MOVER for the recorded contrasts. Shared rows or correlation above 0.3 now give the skew-widened t | pointwise 95% Wald intervals from the Hájek standard error, which the harness computes from `lmtp`'s influence function |
+| intervals | `cleverly`'s shipped pointwise 95% intervals: range-logit Wald for the means and correlated MOVER on them for the contrasts at recording | pointwise 95% Wald intervals from the Hájek standard error, which the harness computes from `lmtp`'s influence function |
 
 The R learner adapter reads an auxiliary observation-weight column and removes it from the
 predictor design. `lmtp` keeps the task weights in targeting, averaging, and covariance.

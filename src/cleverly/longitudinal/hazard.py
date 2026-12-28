@@ -667,6 +667,7 @@ class HazardInputs:
     observed_cells: IntArray | None = None
     weight: FloatArray | None = None
     cut: ScoredRows | None = None
+    _paths: tuple[FloatArray, ...] = field(default=(), repr=False, kw_only=True)
 
     @property
     def n(self) -> int:
@@ -2117,6 +2118,7 @@ def _path_inputs(
         observed=np.asarray(np.argmax(slots.observed_match[:, 0, :], axis=1), dtype=np.int64),
         inverse=inverse,
         q=slots.q,
+        _paths=tuple(p.values for p in slots.plans),
         weights=weights,
         alpha=alpha,
         empty=empty,
@@ -5033,6 +5035,7 @@ def _target(
     """
     causes: tuple[str | None, ...] = data.cause_labels or (None,)
     reports: dict[int, tuple[_Report, HazardFit]] = {}
+    initial = handoff[0].hazards.copy()
     if algorithm == "one_step":
         targets = tuple((label, cause, t) for label in labels for cause in causes for t in horizons)
         state, record = walk_curve(
@@ -5047,8 +5050,12 @@ def _target(
             iterate=iterate,
         )
         levels, curves = influence(state, inputs, horizons)
+        pieces = _node_scores(state, inputs, horizons)
         del state
-        shared = (_Report(levels, curves, {t: h for h, t in enumerate(horizons)}), record)
+        shared = (
+            _Report(levels, curves, {t: h for h, t in enumerate(horizons)}, initial, pieces),
+            record,
+        )
         return dict.fromkeys(horizons, shared)
     start = handoff.pop()
     for t in horizons:
@@ -5067,9 +5074,12 @@ def _target(
             iterate=iterate,
         )
         levels, curves = influence(state, inputs, horizons)
+        pieces = _node_scores(state, inputs, (t,))
         del state
         h = horizons.index(t)
-        own = _Report(levels[:, :, h : h + 1].copy(), curves[:, :, h : h + 1].copy(), {t: 0})
+        own = _Report(
+            levels[:, :, h : h + 1].copy(), curves[:, :, h : h + 1].copy(), {t: 0}, initial, pieces
+        )
         del levels, curves
         reports[t] = (own, record)
     return reports
@@ -5086,6 +5096,42 @@ class _Report(NamedTuple):
     levels: FloatArray
     curves: FloatArray
     column: dict[int, int]
+    initial: FloatArray | None = None
+    residuals: tuple[FloatArray, ...] = ()
+
+
+def _node_scores(
+    state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
+) -> tuple[FloatArray, ...]:
+    """Unweighted brackets in the hazard score, averaged within observed prefixes."""
+    obs = _observed(state, inputs)
+    pieces = []
+    for t in horizons:
+        if inputs.multinode:
+            assert inputs.observed_match is not None
+            tail = _per_survivor(
+                state.incidence[:, t - 1 : t] - state.incidence[:, :t],
+                state.survival[:, :t, :, None],
+            )
+            by_plan = []
+            for r, q in enumerate(inputs.q):
+                w = (
+                    inputs.carried(r)[:, :t]
+                    if inputs.weight is not None
+                    else q[:, None, :] * inputs.observed_match[:, :t] * inputs.inverse[:, :t]
+                )
+                total = w.sum(axis=2)
+                average = np.einsum("nku,nkuj->nkj", w, tail)
+                average /= np.where(total > 0, total, 1.0)[:, :, None]
+                by_plan.append(obs.residual[:, :t] - average * obs.total[:, :t, None])
+            pieces.append(np.stack(by_plan))
+        else:
+            tail = _per_survivor(
+                obs.incidence[:, t - 1 : t] - obs.incidence[:, :t], obs.survival[:, :t, None]
+            )
+            residual = obs.residual[:, :t] - tail * obs.total[:, :t, None]
+            pieces.append(np.broadcast_to(residual, (inputs.n_regimens, *residual.shape)))
+    return tuple(pieces)
 
 
 def target_mtp(
@@ -5195,6 +5241,40 @@ def target_mtp(
     )
 
 
+def _initial_predictions(
+    data: LongitudinalData, inputs: HazardInputs, initial: FloatArray, r: int, t: int, j: int
+) -> list[FloatArray]:
+    """Risk given survival to the decision and the level assigned there.
+
+    At a path node average only over future draws, conditional on the observed
+    prefix before the node and on the group's level at the node itself.
+    """
+    predictions = []
+    risk = np.zeros_like(initial[:, 0, :, j])
+    for k in reversed(range(t)):
+        hazards = initial[:, k]
+        risk = hazards[:, :, j] + (1.0 - hazards.sum(axis=2)) * risk
+        if inputs.observed_match is None:
+            # After a held decision the arm is known. For continuous policies
+            # only the observed slot contributes to the follower cuts.
+            if k == 0 and inputs.cells is None:
+                predictions.append(risk)
+            else:
+                predictions.append(risk[np.arange(data.n), inputs.observed, None])
+            continue
+        weights = inputs.q[r]
+        if k:
+            weights = weights * inputs.observed_match[:, k - 1]
+        levels = np.column_stack([path[:, k] for path in inputs._paths])
+        prediction = np.zeros((data.n, len(data.treatment_levels[k])))
+        for a in range(prediction.shape[1]):
+            selected = weights * (levels == a)
+            mass = selected.sum(axis=1)
+            np.divide((selected * risk).sum(axis=1), mass, out=prediction[:, a], where=mass > 0)
+        predictions.append(prediction)
+    return predictions[::-1]
+
+
 def _cell_fits(
     data: LongitudinalData,
     plans: Sequence[Plan],
@@ -5248,6 +5328,11 @@ def _cell_fits(
                 levels, curves = report.levels, report.curves
                 h = report.column[t]
                 clever = base[:, :t]
+                predictions: list[FloatArray] = []
+                residuals: list[FloatArray] = []
+                if report.initial is not None:
+                    predictions = _initial_predictions(data, inputs, report.initial, r, t, j)
+                    residuals = [report.residuals[h][r, :, k, j] for k in range(t)]
                 out[(plan.label, cause, t)] = RegimenFit(
                     regimen=plan.regimen,
                     psi_scaled=float(levels[r, j, h]),
@@ -5261,6 +5346,8 @@ def _cell_fits(
                     obs_weights=np.asarray(data.weights, dtype=float),
                     policy=plan.policy,
                     hazard=record,
+                    _hazard_predictions=tuple(predictions),
+                    _hazard_residuals=tuple(residuals),
                     hazard_clever=clever,
                     hazard_constant_nodes=inputs.constant_nodes(r, t),
                     hazard_boundary=inputs.boundary_cells(r, t),

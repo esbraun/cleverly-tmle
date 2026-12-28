@@ -862,6 +862,10 @@ class NuisanceEstimates:
     #: (:mod:`cleverly.sensitivity._mechanism_stack`).
     treatment_fits: tuple[MechanismFit, ...] | None = None
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    # Set only on the local copy used to assemble the fitted policy records.
+    _record_inputs: tuple[tuple[float, float], float, float | None, FloatArray | None] | None = (
+        field(default=None, repr=False, kw_only=True)
+    )
     outcome_task: Task = "regression"
     #: Outcome regression evaluated at every requested level of the intermediate
     #: variable, when more than one was asked for.  ``outcome`` is the entry for the

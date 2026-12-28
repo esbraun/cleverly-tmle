@@ -507,7 +507,7 @@ DIAGNOSTIC_BOOTSTRAP_NOTE = (
 
 #: Why the bootstrap of an estimate that adds the boundary-node supplement is a diagnostic.
 BOUNDARY_NODE_BOOTSTRAP_NOTE = (
-    "a diagnostic: row resampling cannot recover the missing outcome variation "
+    "a diagnostic: resampling keeps the flagged node's one value and cannot recover variation "
     "bounded by the boundary-node or policy contrast supplement"
 )
 
@@ -2727,7 +2727,7 @@ class ParameterEstimate:
     def __post_init__(self) -> None:
         object.__setattr__(self, "small_sample_df", self._small_sample_df())
         object.__setattr__(self, "acceleration", self._acceleration())
-        if self.components is None or self.scale != "difference":
+        if self.components is None or self.scale != "difference" or self.bounds != (-1.0, 1.0):
             return
         one, zero = (arm._record for arm in self.components)
         skew = self._difference_arms() is not None and self._mover_arms() is None
@@ -2742,12 +2742,15 @@ class ParameterEstimate:
                 "No row of this sample tells the two policies apart. The interval and its "
                 "p-value give no evidence of no effect."
             )
-        elif skew:
+        elif skew and self.supplies_inference:
             bound = hidden_variance(one, zero, self.alpha)
             existing = 0.0 if self.node is None else self.node.node_variance
             object.__setattr__(self, "_added", max(0.0, bound - existing))
         if reason and reason not in self.support.reason:
-            object.__setattr__(self, "support", experimental_for(self.support, reason))
+            updated = experimental_for(self.support, reason)
+            if self.support.label == "experimental":
+                updated = replace(updated, reason=f"{reason} {self.support.reason}")
+            object.__setattr__(self, "support", updated)
 
     def _carrying_curve(self) -> tuple[FloatArray, BoolArray, bool] | None:
         """The terms the small-sample quantities read, or ``None`` when they do not apply.
@@ -3542,7 +3545,7 @@ class ParameterEstimate:
         """
         if self.folds is None:
             return self._plugin_std_error()
-        return _root(self.folds.influence_variance)
+        return _root(self.folds.influence_variance + self._added)
 
     @property
     def plugin_std_error(self) -> float:

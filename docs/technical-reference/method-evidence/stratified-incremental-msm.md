@@ -8,8 +8,6 @@ ratios by that shift leaves every verdict as it is, so the result stands. Some o
 carry the `sparse_arm_plugin` label. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-This run also predates the [policy difference interval](../inference.md#small-sample-scale)
-(X334). Its containment of Wald preserves Wald coverage floors. Other gates require a separate check.
 
 This study validates three stratified targets of ordinary point-treatment TMLE with baseline strata,
 `strata=["V"]`: incremental propensity-score interventions, marginal structural models (MSMs) with

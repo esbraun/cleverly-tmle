@@ -2725,12 +2725,10 @@ def attach_bootstrap(
             if RATE_CONDITION_SENTENCE in support.reason:
                 reasons.append(RATE_CONDITION_SENTENCE)
             support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
+        unavailable = bool(estimate._added) or not estimate.supplies_inference
         return replace(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
-            diagnostic=diagnostic
-            or estimate.node is not None
-            or bool(estimate._added)
-            or not estimate.supplies_inference,
+            diagnostic=diagnostic or estimate.node is not None or unavailable,
             withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None or bool(estimate._added),
             below_floor=below_floor or unmeasured,

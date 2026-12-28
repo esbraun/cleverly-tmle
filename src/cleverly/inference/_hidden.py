@@ -37,14 +37,24 @@ class PolicyRecord:
     chances: tuple[FloatArray, ...]
     predictions: tuple[FloatArray, ...]
     residuals: tuple[FloatArray, ...]
+    orders: tuple[tuple[FloatArray, FloatArray, bool], ...] = ()
+    splits: tuple[PolicyRecord, ...] = ()
+    factor_levels: tuple[int, ...] = ()
 
     def compatible(self, other: PolicyRecord) -> bool:
+        if self.splits or other.splits:
+            return len(self.splits) == len(other.splits) and all(
+                a.compatible(b) for a, b in zip(self.splits, other.splits, strict=True)
+            )
         a, b = self.population, other.population
         return a is b or (
             a.target == b.target and np.array_equal(a.rows, b.rows) and len(a.nodes) == len(b.nodes)
         )
 
     def shared(self, other: PolicyRecord) -> bool:
+        if self.splits and other.splits:
+            return any(a.shared(b) for a, b in zip(self.splits, other.splits, strict=False))
+
         def followers(record: PolicyRecord) -> list[IntArray]:
             p = record.population
             live = p.weights > 0
@@ -60,8 +70,10 @@ class PolicyRecord:
         )
 
     def identical(self, other: PolicyRecord) -> bool:
-        if not self.compatible(other):
+        if self.factor_levels != other.factor_levels or not self.compatible(other):
             return False
+        if self.splits:
+            return all(a.identical(b) for a, b in zip(self.splits, other.splits, strict=True))
         for k, node in enumerate(self.population.nodes):
             if np.any(_gap(self.chances[k], other.chances[k])[node.active]):
                 return False
@@ -70,6 +82,16 @@ class PolicyRecord:
             ):
                 return False
         return True
+
+
+def split_record(parts: list[PolicyRecord | None]) -> PolicyRecord | None:
+    """Keep each split paired with the same split of the comparator."""
+    from dataclasses import replace
+
+    records = tuple(r for r in parts if r is not None)
+    if not records or len(records) != len(parts):
+        return None
+    return replace(records[0], splits=records)
 
 
 def fold_record(parts: list[PolicyRecord | None]) -> PolicyRecord | None:
@@ -99,11 +121,20 @@ def fold_record(parts: list[PolicyRecord | None]) -> PolicyRecord | None:
         (np.vstack([r.chances[0] for r in records]),),
         (np.vstack([r.predictions[0] for r in records]),),
         (np.concatenate([r.residuals[0] for r in records]),),
+        (
+            (
+                np.vstack([r.orders[0][0] for r in records]),
+                np.vstack([r.orders[0][1] for r in records]),
+                any(r.orders[0][2] for r in records),
+            ),
+        )
+        if all(r.orders for r in records)
+        else (),
     )
 
 
 def _observed(x: FloatArray, node: Node) -> FloatArray:
-    return x[np.arange(len(x)), node.taken]
+    return np.where(node.taken >= 0, x[np.arange(len(x)), node.taken], 0.0)
 
 
 def _gap(a: FloatArray, b: FloatArray) -> FloatArray:
@@ -169,6 +200,11 @@ def _groups(
                     continue
                 c = np.divide(mass, node.bounded[:, level], out=np.zeros_like(mass), where=use)
                 h = np.where(node.taken == level, c, 0.0)
+                bounded, before, omitted = (
+                    policy.orders[k] if policy.orders else (node.bounded, node.raw, False)
+                )
+                if bounded is not node.bounded:
+                    c = np.divide(mass, bounded[:, level], out=np.zeros_like(mass), where=use)
                 e = h * policy.residuals[k]
                 last = _observed(policy.predictions[k], node)
                 for j in range(k + 1, len(p.nodes)):
@@ -184,11 +220,11 @@ def _groups(
                     reach = _cuts(
                         c[use], mass[use], y[use], policy.predictions[k][use, level], alpha
                     )
-                    raw = node.raw[use, level]
-                    if not np.array_equal(raw, node.bounded[use, level]):
+                    raw = before[use, level]
+                    if not np.array_equal(raw, bounded[use, level]):
                         with np.errstate(divide="ignore"):
                             reach = max(reach, _reach(mass[use] / raw, mass[use], y[use], alpha))
-                if node.continuous or k + 1 < len(p.nodes):
+                if omitted or node.continuous or k + 1 < len(p.nodes):
                     reach = max(reach, _cuts(h[f], h[f], y[f], last[f], alpha))
                 groups.append((k, sign, e, float((reach / total / z) ** 2)))
         share = share * np.where(
@@ -199,6 +235,18 @@ def _groups(
 
 def hidden_variance(one: PolicyRecord, zero: PolicyRecord, alpha: float) -> float:
     """Credit all residuals together before summing within and across nodes."""
+    if one.splits or zero.splits:
+        if not one.compatible(zero):
+            return 0.0
+        return float(
+            np.mean(
+                [
+                    np.sqrt(hidden_variance(a, b, alpha))
+                    for a, b in zip(one.splits, zero.splits, strict=True)
+                ]
+            )
+            ** 2
+        )
     groups = _groups(one, zero, alpha)
     p = one.population
     total = p.weights.sum()

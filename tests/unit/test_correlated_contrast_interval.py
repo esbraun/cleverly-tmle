@@ -571,6 +571,10 @@ def test_fold_predictions_are_the_order(replicate):
     pop = e.components[0]._record.population
     if replicate == 1:
         assert e._added > 0
+        from cleverly.sensitivity import omitted_variable_bounds
+
+        end = omitted_variable_bounds(result, e.name, cf_y=0.0, cf_d=0.0, level=0.975)
+        assert (end.ci_lower, end.ci_upper) == pytest.approx(e.ci)
     expected = 0.0
     for level in (0, 1):
         initial = result.nuisance.outcome.arms[float(level)]
@@ -596,3 +600,270 @@ def test_fold_predictions_are_the_order(replicate):
         expected += max(0.0, (r / Z) ** 2 - credit)
     assert e._added == pytest.approx(expected, abs=1e-12)
     assert e.std_error**2 == pytest.approx(e.variance + expected)
+
+
+def _records(item):
+    assert item.components is not None
+    one, zero = (arm._record for arm in item.components)
+    assert one is not None and zero is not None
+    assert "Missing or incompatible policy records" not in item.support.reason
+    print(item.name, item.support.label, item.interval_scale, item._added)
+    return one, zero
+
+
+@pytest.mark.parametrize("route", ["in sample", "stacked CV-TMLE", "fold-evaluated"])
+def test_response_order_and_tilt(route):
+    from tests.unit.test_missingness_tilt_targeted import (
+        CONSTRUCTIONS,
+        _fit,
+        _tilt_targets,
+        targeted_tilt_estimates,
+    )
+
+    result = _fit(**CONSTRUCTIONS[route])
+    if route == "fold-evaluated":
+        assert result["ate"].components is None
+        one = result["ey1"]._record
+        assert one is not None
+    else:
+        one, _ = _records(result["ate"])
+    repeat = result.repeats[0]
+    nuisance = repeat.nuisance
+    rows = one.population.rows
+    raw = nuisance.propensity.values[rows] * nuisance.missingness[rows]
+    assert not np.allclose(nuisance.missingness[:, 0], nuisance.missingness[:, 1])
+    np.testing.assert_allclose(one.orders[0][1], raw)
+    estimates, ok = targeted_tilt_estimates(
+        result,
+        repeat,
+        list(_tilt_targets(result).values()),
+        0.0,
+        dict.fromkeys(result.data.arm_codes, 1.0),
+    )
+    assert ok
+    if route != "fold-evaluated":
+        _records(estimates["ate"])
+
+
+def test_weighted_bound_replay():
+    from tests.unit.test_point_contrast_support import _fit, _frame
+
+    frame = _frame()
+    frame["weights"] = 1.0 + (frame.W > 0)
+    fit = _fit(True, frame=frame, weights="weights")
+    one, _ = _records(fit["ate"])
+    assert np.ptp(one.population.weights) > 0
+    repeat = fit.repeats[0]
+    estimates, _ = fit.estimator.retarget(
+        fit.data, repeat.nuisance, estimands=("ate",), g_bounds=(0.2, 0.8)
+    )
+    after, _ = _records(estimates["ate"])
+    np.testing.assert_allclose(
+        after.population.nodes[0].bounded, repeat.nuisance.propensity.bounded((0.2, 0.8))
+    )
+    assert np.any(one.population.nodes[0].bounded < 0.2)
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "G31.survival",
+        "G31.competing",
+        "G31.weighted",
+        "G63.held.mtp",
+        "G63.multinode.in_sample",
+        "G49.in_sample",
+    ],
+)
+def test_survival_records(row):
+    from tests.unit.test_measured_targets import _fit
+
+    result = _fit(row)
+    contrasts = [e for e in result.estimates.values() if e.components]
+    assert contrasts
+    if row == "G49.in_sample":
+        left, right = (
+            result[f"cif_regimen[{arm}, relapse @ t=2]"]._record for arm in ("sep10", "sep01")
+        )
+        assert left.shared(right) and not left.identical(right)
+    if row == "G63.held.mtp":
+        assert all(e.support.label == "experimental" for e in contrasts)
+    else:
+        assert any(e.support.label == "supported" for e in contrasts)
+    for e in contrasts:
+        a, b = _records(e)
+        for r in (a, b):
+            assert len(r.residuals) == r.population.target[0]
+            assert len(r.predictions) == len(r.chances) == len(r.residuals)
+
+
+def test_retention_by_assigned_level():
+    from tests.unit import _longitudinal_repeats_support as support
+
+    fit, _ = support.fit_recording("ltmle")
+    a, b = _records(fit["ate_regimen[treat_if_l2 vs never]"])
+    mechanism = fit.repeats[0].mechanism
+    for r, label in [(a, "treat_if_l2"), (b, "never")]:
+        for k, (_, raw, omitted) in enumerate(r.orders):
+            assert not omitted
+            np.testing.assert_allclose(
+                raw, mechanism.treatment_observed[k] * mechanism.censoring[k][label][:, None]
+            )
+    assert not np.allclose(a.orders[-1][1], b.orders[-1][1])
+
+
+def test_learned_average_uses_all_splits():
+    from tests.unit.test_learned_rule_fold_covariance_readers import (
+        DIRECT,
+        REPORTS,
+        Static,
+        effect_frame,
+        fit,
+    )
+
+    result = fit(
+        effect_frame(200, 6),
+        repeats=3,
+        interventions=[Static(1.0, name="all")],
+        **REPORTS["stacked"],
+    )
+    e = result[DIRECT]
+    a, b = _records(e)
+    assert len(a.splits) == len(b.splits) == 3
+    pieces = [hidden_variance(x, y, e.alpha) for x, y in zip(a.splits, b.splits, strict=True)]
+    print(pieces)
+    assert np.ptp(pieces) > 0
+    assert e._added == pytest.approx(np.sqrt(pieces).mean() ** 2, abs=1e-14)
+
+
+def test_two_phase_records():
+    from sklearn.linear_model import LinearRegression
+
+    from cleverly import ATE, CausalStudy, PointTreatment
+    from cleverly.datasets import make_binary_outcome
+
+    data, _ = make_binary_outcome(n=1200, seed=3)
+    data["pi"] = np.where(data.Y == 1, 0.8, 0.3)
+    data["C"] = (np.random.default_rng(3).random(len(data)) < data.pi).astype(float)
+    data.loc[data.C == 0, "W3"] = np.nan
+    study = CausalStudy(
+        data,
+        design=PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=("W1", "W2", "W3"),
+            phase_two="C",
+            phase_one=("W1", "W2", "Y", "A"),
+            sampling_probability="pi",
+        ),
+    )
+    glm = LogisticRegression(max_iter=2000)
+    result = study.estimate(
+        ATE(),
+        outcome_learner=glm,
+        treatment_learner=glm,
+        phase_one_learner=LinearRegression(),
+        cross_fit=False,
+        random_state=0,
+    )
+    a, b = _records(result["ate"])
+    assert len(a.population.rows) == len(b.population.rows) == len(data)
+    assert np.count_nonzero(a.population.weights) == data.C.sum()
+
+
+def test_stochastic_last_node_uses_follower_weights():
+    from cleverly.interventions import Stochastic
+    from cleverly.longitudinal import LTMLE, DynamicRegimen
+    from tests.unit import _longitudinal_repeats_support as support
+
+    coin = Stochastic(lambda h: np.tile([0.6, 0.4], (len(h), 1)), "coin", density_kind="known")
+    plans = {"never": (0, 0), "mix": DynamicRegimen("mix", (0, coin), rule_kind="known")}
+    fit = LTMLE(plans, reference="never", **support._settings({})).fit(
+        support.frame(), **support.COLUMNS
+    )
+    a, b = _records(fit["ate_regimen[mix vs never]"])
+    assert a.orders[-1][2] and not b.orders[-1][2]
+    np.testing.assert_allclose(a.orders[-1][1], fit.repeats[0].mechanism.treatment_observed[-1])
+    assert not np.allclose(a.orders[-1][1], a.population.nodes[-1].raw)
+    # An omitted response factor makes the second order essential even at the last node.
+    n = 100
+    x = np.arange(n)
+    y = (x % 4 < 2).astype(float)
+    y[:10] = 0
+    one, zero = (_record(x % 2, y, p, g=np.where(x < 10, 0.01, 0.5)) for p in (0.6, 0.4))
+    constant = np.full((n, 2), 0.5)
+    one = replace(one, orders=((constant, constant, True),))
+    zero = replace(zero, orders=((constant, constant, True),))
+    expected = (5 * 0.2 / 0.01 / n * (1 - 0.025**0.2) / Z) ** 2
+    assert hidden_variance(one, zero, 0.05) == pytest.approx(expected)
+
+
+def test_composite_treatment_contributes_mass_without_following():
+    from tests.unit.test_composite_missing_data import _oracle_fit
+
+    result = _oracle_fit("two", guard=None)
+    a, _ = _records(result["ate"])
+    node = a.population.nodes[0]
+    assert node.active.all() and np.any(node.taken < 0)
+    assert np.all(np.isnan(a.population.outcome[node.taken < 0]))
+    g = result.nuisance
+    np.testing.assert_allclose(
+        node.raw, g.propensity.values * g.treatment_observation[:, None] * g.missingness
+    )
+
+
+def test_point_modified_response_uses_policy_columns():
+    from cleverly.interventions import ModifiedPolicy
+    from tests.unit.test_missingness_tilt_targeted import _fit
+
+    def treat(a, h):
+        return np.ones_like(a)
+
+    result = _fit(
+        policies=[
+            ModifiedPolicy("stay", apply=lambda a, h: a, policy_kind="known"),
+            ModifiedPolicy("treat", apply=treat, policy_kind="known"),
+        ],
+        estimands=None,
+    )
+    e = next(e for e in result.estimates.values() if e.components)
+    a, b = _records(e)
+    g = result.nuisance
+    for record in (a, b):
+        if np.allclose(record.chances[0][:, 1], 1.0):
+            np.testing.assert_allclose(
+                record.orders[0][1][:, 1], g.propensity.values[:, 1] * g.missingness[:, -1]
+            )
+    assert any(np.allclose(r.chances[0][:, 1], 1.0) for r in (a, b))
+
+
+def test_trimmed_hazard_keeps_records_and_curve_only_diagnostics():
+    from tests.unit import _hazard_ratio_trim_support as law
+
+    fit = law.fit_held(law.held_frame())
+    contrasts = [e for e in fit.estimates.values() if e.components]
+    assert len(contrasts) == 3
+    for e in contrasts:
+        a, b = _records(e)
+        assert a.shared(b)
+        assert not e.supplies_inference
+        assert e._added == 0
+        assert e.plugin_std_error**2 == pytest.approx(e.variance)
+
+
+def test_stochastic_hazard_prediction_conditions_on_the_level():
+    from tests.unit.test_longitudinal_ratio_trim_hazard import _captured_target, law
+
+    frame = law.path_frame()
+    with _captured_target() as calls:
+        fit = law.fit_path(frame, ratio_trim=None)
+    ((_, _, initial, inputs, _),) = calls
+    record = fit["risk_regimen[mix @ t=2]"]._record
+    assert record is not None
+    # The two paths are (1, 0) and (1, 1). Only decision one averages over both.
+    first, last = record.predictions
+    active = record.population.nodes[1].active & (frame.A1.to_numpy() == 1)
+    np.testing.assert_allclose(inputs.q[0, 0], [0.3, 0.7])
+    np.testing.assert_allclose(first[:, 1], initial.incidence[:, 1, :, 0] @ [0.3, 0.7])
+    assert not np.allclose(initial.hazards[active, 1, 0, 0], initial.hazards[active, 1, 1, 0])
+    np.testing.assert_allclose(last[active], initial.hazards[active, 1, :, 0])

@@ -8,8 +8,6 @@ asymptotically the Wald interval, and the skew-t interval uses a t quantile and 
 order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-This run also predates the [policy difference interval](../inference.md#small-sample-scale)
-(X334). Its containment of Wald preserves Wald coverage floors. Other gates require a separate check.
 
 The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree

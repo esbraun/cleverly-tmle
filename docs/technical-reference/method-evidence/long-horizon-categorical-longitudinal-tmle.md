@@ -9,8 +9,6 @@ from those level intervals and is asymptotically the Wald interval, and the skew
 t quantile and a skew term of order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-This run also predates the [policy difference interval](../inference.md#small-sample-scale)
-(X334). Its containment of Wald preserves Wald coverage floors. Other gates require a separate check.
 
 This study validates `LTMLE` with three-level treatment nodes at three, four and five decisions, in sample and
 cross-fitted over five folds. The laws come from `tests/discrete_law_longitudinal_horizon.py`, which gives the

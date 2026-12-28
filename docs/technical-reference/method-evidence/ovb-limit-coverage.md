@@ -6,8 +6,6 @@ errors by less than 0.05 percent, and no passing verdict turns red when the comm
 rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-This run also predates the [policy difference interval](../inference.md#small-sample-scale)
-(X334). Its containment of Wald preserves Wald coverage floors. Other gates require a separate check.
 
 The recorded run also predates the [few-row
 correction](../inference.md#leverage-of-a-projection-coefficient) of the modifier-projection

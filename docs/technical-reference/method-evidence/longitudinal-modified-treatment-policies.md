@@ -8,8 +8,6 @@ that shift leaves every verdict as it is, so the result stands. Some of these fi
 `sparse_arm_plugin` label. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-This run also predates the [policy difference interval](../inference.md#small-sample-scale)
-(X334). Its containment of Wald preserves Wald coverage floors. Other gates require a separate check.
 
 The run also predates a count of the rows behind a Student $t$ that skips curve values of
 rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every

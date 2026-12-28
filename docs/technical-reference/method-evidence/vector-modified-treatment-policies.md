@@ -1,9 +1,5 @@
 # Vector modified treatment policies
 
-**Recorded before** X334 changed the [interval for policy differences](../inference.md#small-sample-scale).
-The new interval contains the ordinary Wald interval, preserving its coverage floor.
-Other gates need separate checks on the recorded draws. The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies this run.
-
 This study validates modified treatment policies on a vector treatment. A vector holds a binary
 flag and one or two doses. The point `TMLE` fits it with `policies=`, and `LTMLE` fits it as a
 node. Both read the ratio from the joint density that a `JointPolicy` induces

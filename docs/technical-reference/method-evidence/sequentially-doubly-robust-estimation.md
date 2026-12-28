@@ -7,8 +7,6 @@ estimate and changes the coverage of no interval. Rescaling the committed standa
 that shift leaves every verdict as it is, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-This run also predates the [policy difference interval](../inference.md#small-sample-scale)
-(X334). Its containment of Wald preserves Wald coverage floors. Other gates require a separate check.
 
 This study validates `SDR`, the sequentially doubly robust estimator of Díaz, Williams, Hoffman
 and Schenck (2023), Equation (4) and Section 5.3. The

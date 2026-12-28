@@ -144,6 +144,11 @@ policy probabilities. Weight each absolute gap by the observation weight and
 the common probability of the preceding path divided by its bounded mechanism.
 For each group, order these masses divided by the treatment and observation
 probabilities, once before bounding the treatment mechanism and once after.
+The observation probability is evaluated at the group's treatment level for
+every row. If the fit supplies it only at the observed treatment, omit that
+factor from both orderings and scan followers by full weight even at the last
+decision. The full weights and residuals still use observed retention.
+
 Keep ties together. A prefix with $m$ followers who all show the same outcome
 $v$ has reach $(1-(\alpha/2)^{1/m})\max(v,1-v)$ times its mass divided by
 the total observation weight. With no followers, use the entire mass fraction.
@@ -159,6 +164,11 @@ by $n^2$ from $(R_g/z)^2$ and keep the positive part. Sum within each node,
 then sum the node standard deviations and square. Use the larger of this
 variance and the [boundary-node supplement](longitudinal-tmle.md#a-node-with-no-event).
 The [planned validation](method-evidence/correlated-contrast-interval.md) tests this construction.
+For a learned rule averaged over splits, compute the supplement on each
+split, average the square roots and square the average. A shared row in any
+split counts. The policies are indistinguishable only if they agree in every
+split. A median over splits has no component means and keeps its interval.
+
 The supplement stays fixed at the fitted confidence level. It changes neither
 correlation nor skewness. A difference of differences has no such supplement.
 

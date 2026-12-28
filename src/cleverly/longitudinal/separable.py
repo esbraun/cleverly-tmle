@@ -1472,8 +1472,9 @@ def target_separable(
         for j, cause in ((first, causes[first]), (second, causes[second])):
             role = FACTORS[0] if j == first else FACTORS[1]
             targets.extend(SeparableTarget(label, levels, role, cause, t) for t in kept)
+    initial = SeparableState.from_hazards(hazards, first, inputs.bounds, held)
     state, record = walk_separable(
-        SeparableState.from_hazards(hazards, first, inputs.bounds, held),
+        initial,
         inputs,
         targets,
         step_size=step_size,
@@ -1508,6 +1509,13 @@ def target_separable(
         clever = bases[target.levels][:, : target.horizon]
         spec = by_label[target.label]
         regimen = spec.regimen if isinstance(spec, Plan) else spec
+        role_index = FACTORS.index(target.role)
+        risk = initial.composed(target.levels)[2][:, target.horizon - 1, role_index, None]
+        hd, hy, _ = _covariates(state, inputs, target)
+        rd, ry = _residuals(state, inputs)
+        score = np.where((observed == target.levels[0])[:, None], hd * rd, 0.0) + np.where(
+            (observed == target.levels[1])[:, None], hy * ry, 0.0
+        )
         out[(target.label, target.cause, target.horizon)] = RegimenFit(
             regimen=regimen,
             psi_scaled=float(levels_out[m]),
@@ -1521,6 +1529,11 @@ def target_separable(
             obs_weights=weights,
             policy=(),
             hazard=record,
+            _factor_levels=target.levels,
+            _hazard_predictions=(risk,) * target.horizon,
+            _hazard_residuals=tuple(
+                (score[:, : target.horizon] * observed_cumulative[1][:, : target.horizon]).T
+            ),
             hazard_clever=clever,
             hazard_constant_nodes=_constant_nodes(held, target),
             # The assignment above is the observed arm, so the at-risk positivity check

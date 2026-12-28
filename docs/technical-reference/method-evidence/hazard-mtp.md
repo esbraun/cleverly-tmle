@@ -5,8 +5,6 @@ walk's score scale (X137), which move numbers by rounding. Ten replicates on bot
 within 1e-13 relative, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-This run also predates the [policy difference interval](../inference.md#small-sample-scale)
-(X334). Its containment of Wald preserves Wald coverage floors. Other gates require a separate check.
 
 This study validates longitudinal TMLE with `survival_model="hazard"` and
 `targeting="one_step"` when a regimen is a modified treatment policy at the baseline decision,

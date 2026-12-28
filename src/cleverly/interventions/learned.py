@@ -1929,6 +1929,8 @@ def mean_over_splits(
             )
         curve = np.mean([np.asarray(part.influence_curve, dtype=float) for part in parts], axis=0)
         spread = float(variance(curve))
+        from ..inference._hidden import split_record
+
         folds = mean_folds([part.folds for part in parts])
         if folds is not None:
             folds = folds.at(spread)
@@ -1939,6 +1941,7 @@ def mean_over_splits(
             influence_curve=curve,
             variance=spread,
             folds=folds,
+            _record=split_record([part._record for part in parts]),
             components=None,
         )
         means = [part.components for part in parts if part.components is not None]

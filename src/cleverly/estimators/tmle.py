@@ -9838,6 +9838,7 @@ class TMLE:
         calibration: dict[str, PropensityCalibration] = {}
         # The inference status reads the prepared data, which the composite route replaces.
         prepared = data
+        raw_composite = None
         if missing_data_route(self, data) == "composite":
             # Targeting, the curve and the corrections read the composite indicator, and
             # the composite mechanism is formed here from the fitted factors at this call's
@@ -9851,6 +9852,16 @@ class TMLE:
                 nuisance_bound=self.nuisance_bound if nuisance_bound is None else nuisance_bound,
                 missingness=missingness,
             )
+            if data.family == "binomial" and nuisance.fits_treatment:
+                raw_composite = nuisance.propensity.values
+                for factor in (
+                    nuisance.treatment_observation,
+                    nuisance.missingness if missingness is None else missingness,
+                ):
+                    if factor is not None:
+                        raw_composite = raw_composite * (
+                            factor[:, None] if factor.ndim == 1 else factor
+                        )
             data, nuisance, mean_bounds = state.data, state.nuisance, state.bounds
             conditional_bounds = mean_bounds
             missingness = None
@@ -10067,6 +10078,17 @@ class TMLE:
                         data, nuisance, submodel, targeting_submodel, fluctuation
                     )
                 continue
+            if data.family == "binomial":
+                targeted = replace(
+                    targeted,
+                    missingness=targeted.missingness if missingness is None else missingness,
+                    _record_inputs=(
+                        bounds,
+                        self.nuisance_bound if nuisance_bound is None else nuisance_bound,
+                        intermediate_value,
+                        raw_composite,
+                    ),
+                )
             transfers = self._learned_transfers(
                 data, nuisance, group, bounds, intermediate_value, missingness, nuisance_bound
             )
@@ -11730,7 +11752,14 @@ class TMLE:
                     context,
                     nuisance,
                     index,
-                    resolve_g_bounds(self.g_bounds, self._bounds_n(data), for_att=False),
+                    data.intermediate,
+                    nuisance._record_inputs
+                    or (
+                        resolve_g_bounds(self.g_bounds, self._bounds_n(data), for_att=False),
+                        self.nuisance_bound,
+                        None,
+                        None,
+                    ),
                 )
             out = _with_arm_components(out, context, data.family, records)
         sink = READS_SINK.get()
@@ -12434,15 +12463,20 @@ def _point_records(
     context: TargetContext,
     nuisance: NuisanceEstimates,
     index: IntArray | None,
-    bounds: tuple[float, float],
+    intermediate: FloatArray | None,
+    settings: tuple[tuple[float, float], float, float | None, FloatArray | None],
 ) -> dict[float, Any]:
     """Retain the initial predictions and the residual at the fitted fluctuation."""
     from ..inference._hidden import Node, PolicyRecord, Population
 
+    bounds, lower, level, composite = settings
     n = context.n
     rows = np.arange(n) if index is None else index
-    y = np.where(context.observed, context.scaled, np.nan)
-    residual = np.where(context.observed, context.scaled - context.targeted.observed, 0.0)
+    followed = context.observed
+    if intermediate is not None and level is not None:
+        followed = followed & (intermediate[rows] == level)
+    y = np.where(followed, context.scaled, np.nan)
+    residual = np.where(followed, context.scaled - context.targeted.observed, 0.0)
     maps = None if nuisance.policies is None else nuisance.policies.component_codes
     if context.policies is not None and maps is None:
         design = context.submodel.observed
@@ -12460,10 +12494,16 @@ def _point_records(
             )
             for code in context.arms
         }
-    levels = nuisance.propensity.arms
-    if not levels or not all(a in nuisance.outcome.arms for a in levels):
+    if not nuisance.fits_treatment:
         return {}
-    initial = np.column_stack([nuisance.outcome.arms[a][rows] for a in levels])
+    levels = nuisance.propensity.arms
+    if not levels:
+        return {}
+    initial = np.broadcast_to(nuisance.outcome.observed[rows, None], (n, len(levels))).copy()
+    if maps is None:
+        for j, a in enumerate(levels):
+            if a in nuisance.outcome.arms:
+                initial[:, j] = nuisance.outcome.arms[a][rows]
     raw = nuisance.propensity.values[rows]
     bounded = nuisance.propensity.bounded(bounds)[rows]
     if maps is not None and nuisance.policies is not None:
@@ -12483,27 +12523,56 @@ def _point_records(
         chances = context.regimes
     else:
         chances = np.broadcast_to(np.eye(len(levels)), (n, len(levels), len(levels)))
-    # Recover the actual observation factor from the fitted clever covariates.
-    if context.submodel.group in ("mean", "regime", "ipsi"):
-        for j, a in enumerate(levels):
-            columns = context.submodel.arms[a]
-            if columns.shape == chances[:, j].shape:
-                denominator = columns.sum(axis=1)
-                bounded[:, j] = np.divide(
-                    chances[:, j].sum(axis=1),
-                    denominator,
-                    out=bounded[:, j].copy(),
-                    where=denominator > 0,
-                )
-    before = raw * bounded / nuisance.propensity.bounded(bounds)[rows]
-    taken = nuisance.propensity.columns_for(context.treatment)
-    node = Node(taken, bounded, before, np.ones(n, bool))
+    recorded = np.isfinite(context.treatment)
+    taken = nuisance.propensity.columns_for(np.where(recorded, context.treatment, levels[0]))
+    response = nuisance.bounded_missingness(lower)
+    omitted = composite is None and response is None and not np.all(context.observed)
+    raw_response = nuisance.missingness
+    if level is not None:
+        density = nuisance.intermediate_density(level, lower)
+        unbounded = nuisance.intermediate_density(level, 0.0)
+        if density is not None and unbounded is not None:
+            response = density if response is None else response * density
+            raw_response = unbounded if raw_response is None else raw_response * unbounded
+    if nuisance.treatment_observation is not None:
+        pi = nuisance.treatment_observation[rows]
+        if pi.ndim == 1:
+            pi = pi[:, None]
+        raw = raw * pi
+        bounded = bounded * np.maximum(pi, lower)
+    before = raw if composite is None else composite[rows]
+    after = bounded
+    if response is not None and raw_response is not None:
+        if maps is None:
+            before = raw * raw_response[rows]
+            after = bounded * response[rows]
+        else:
+            before = raw * raw_response[rows, :1]
+            after = bounded * response[rows, :1]
+    # Missing treatments contribute mass but can never follow a level.
+    node = Node(np.where(recorded, taken, -1), after, before, np.ones(n, bool))
     population = Population(rows, context.weights, y, (1, None), (node,))
-    return {
-        code: PolicyRecord(population, (chances[:, :, j],), (initial,), (residual,))
-        for j, code in enumerate(context.arms)
-        if j < chances.shape[2]
-    }
+    result = {}
+    for j, code in enumerate(context.arms):
+        if j >= chances.shape[2]:
+            continue
+        q = initial
+        order, free = after, before
+        if maps is not None and nuisance.policies is not None:
+            q = initial.copy()
+            order, free = bounded.copy(), raw.copy()
+            for component in np.flatnonzero(nuisance.policies.weights[j]):
+                assigned = maps[rows, component, taken]
+                at = (np.arange(n), assigned)
+                if float(component) in nuisance.outcome.arms:
+                    q[at] = nuisance.outcome.arms[float(component)][rows]
+                if response is not None and raw_response is not None:
+                    order[at] = bounded[at] * response[rows, component + 1]
+                    free[at] = raw[at] * raw_response[rows, component + 1]
+        result[code] = PolicyRecord(
+            population, (chances[:, :, j],), (q,), (residual,), ((order, free, omitted),)
+        )
+    return result
 
 
 def _with_arm_components(
