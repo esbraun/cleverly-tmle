@@ -21,8 +21,11 @@ from scipy.stats import binom, norm
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _cumulative_bound_omission_law as law
+from tests.studies import canonical_cumulative_bound_omission as declared
 from tests.studies import cumulative_bound_omission as study
 from tests.studies import cumulative_bound_omission_pilot as pilot
+from tests.studies import cumulative_bound_omission_properties as properties
+from tests.unit.test_study_provenance import _required_from
 
 ONE_OF_EACH = {cell.law: cell for cell in study.CELLS.values() if cell.law in law.LAWS}
 
@@ -417,3 +420,138 @@ def test_the_added_gate_of_the_price_cell_reads_its_own_draws() -> None:
 def test_the_pilot_does_not_declare_a_cell_with_no_added_draw(cell: str) -> None:
     rows = _rows(cell, **{**GOOD[cell], "ratio": 1.0})
     assert pilot.decisions(rows)["decision"].tolist() == ["design review"]
+
+
+def test_the_committed_pilot_gives_every_gate_room() -> None:
+    """At the pilot's own readings the declared draws pass every coverage and share gate."""
+    table = pd.read_csv(Path(pilot.__file__).with_suffix(".csv"))
+    assert set(table["stream"]) == {pilot.STREAM}
+    read = table.set_index(["cell", "part"])
+    assert set(table["cell"]) == set(study.CELLS)
+    probability = 1.0
+    for name, cell in study.CELLS.items():
+        whole = read.loc[(name, "all")]
+        assert whole["draws"] == pilot.draws(cell)
+        shown = 1.0 - whole["withheld"]
+        if cell.role in ("clipped", "kept", "edge"):
+            probability *= _covers(cell.replicates, whole["open_coverage"], cell.floor)
+        if cell.role == "clipped":
+            probability *= _misses(cell.replicates, whole["bounded_coverage"])
+        if cell.role in ("clipped", "auto", "derived"):
+            assert shown == 0.0 or cell.role == "derived"
+        if cell.role in ("kept", "edge"):
+            part = read.loc[(name, "shown")]
+            draws = round(shown * cell.replicates)
+            loss = part["open_coverage"] - part["bounded_coverage"]
+            probability *= _covers(draws, part["bounded_coverage"], cell.floor)
+            probability *= _loses_little(draws, loss, 0.02)
+        if cell.role == "kept":
+            need = math.ceil(study.KEPT_FLOOR * cell.replicates)
+            probability *= float(binom.sf(need - 1, cell.replicates, shown))
+        if cell.role in ("edge", "price"):
+            assert _in_the_band(cell.replicates, shown) > 0.999
+        for part in ("shown", "added") if cell.role == "price" else ():
+            chosen = read.loc[(name, part)]
+            draws = round(chosen["draws"] / whole["draws"] * cell.replicates)
+            probability *= _covers(draws, chosen["bounded_coverage"], study.PRICE_FLOOR)
+    assert probability >= 0.90
+
+
+# ---- the declaration ----------------------------------------------------------------------------
+
+
+def test_the_record_lists_every_module_the_run_imports() -> None:
+    record = declared.STUDY
+    required = _required_from(record.runner_module, record.properties_module)
+    assert required <= set(record.modules), sorted(required - set(record.modules))
+
+
+def test_the_run_fits_every_declared_draw_once_whatever_the_shards() -> None:
+    whole = properties.payloads()
+    assert len(whole) == len(set(whole)) == sum(cell.replicates for cell in study.CELLS.values())
+    for total in (1, 2, 5):
+        parts = [properties.shard_payloads((i, total)) for i in range(1, total + 1)]
+        assert sorted(key for part in parts for key in part) == sorted(whole)
+        assert {key[0] for key in parts[-1]} == set(study.CELLS)
+    with pytest.raises(ValueError, match="shard"):
+        properties.shard_payloads((0, 2))
+
+
+def test_the_run_the_smoke_and_the_pilot_draw_apart() -> None:
+    """The three streams give one key three draws, and a smoke reads no declared stream."""
+    assert {key[3] for key in properties.payloads()} == {declared.STREAM}
+    assert {key[3] for key in properties.payloads(budget=2)} == {declared.SMOKE_STREAM}
+    streams = (declared.STREAM, declared.SMOKE_STREAM, pilot.STREAM)
+    assert len({study._seeds(stream, "k1", 0) for stream in streams}) == 3
+
+
+def test_a_key_writes_both_arms_and_the_gates_read_them_back() -> None:
+    key = next(key for key in properties.payloads(budget=1) if key[0] == "c4")
+    frame = properties._draw(key)
+    rows = properties._fit_key(key, frame)
+    assert [f"{row['property']}/{row['cell']}" for row in rows] == properties._cells_of(key)
+    want = pd.DataFrame(study.key_records(study.CELLS["c4"], 0, declared.SMOKE_STREAM, frame))
+    got = properties.fit_records(pd.DataFrame(rows))
+    assert set(got.columns) == set(want.columns)
+    columns = [column for column in want.columns if column != "seconds"]
+    pd.testing.assert_frame_equal(got[columns], want[columns], check_dtype=False)
+
+
+def _property_rows(records: pd.DataFrame) -> pd.DataFrame:
+    """Rows of the gates as the property phase writes them."""
+    given = {column: 0.0 for column in properties.RECORD_COLUMNS if column not in records}
+    out = records.assign(**given)
+    names = [declared.cell_name(*pair) for pair in zip(out["cell"], out["arm"], strict=True)]
+    out = out.rename(columns={"psi": "estimate", "se": "std_error"})
+    out = out.rename(columns={column: f"record_{column}" for column in properties.RECORD_COLUMNS})
+    out["cell"] = names
+    draws = out["replicate"].nunique()
+    return out.assign(
+        property=declared.FAMILY,
+        role=[properties._role(name) for name in names],
+        n=1_000,
+        requested_replicates=draws,
+        failed_replicates=0,
+        rejected=1 - out["covered"],
+        # The coverage is given, and the summary needs estimates that vary.
+        estimate=np.random.default_rng(0).normal(size=len(out)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("cell", "change", "red"),
+    [
+        ("c1", {}, set()),
+        ("c1", {"open": 0.92}, {"c1__open"}),
+        ("c1", {"covered": 0.90}, {"c1__bounded"}),
+        ("k4", {"covered": 0.90, "open": 0.90}, {"k4__open", "k4__bounded"}),
+        ("b1", {"open": 0.5}, set()),
+        ("b1", {"withheld": 0.95}, {"b1__bounded"}),
+    ],
+)
+def test_a_red_gate_turns_its_own_property_cell_red(
+    cell: str, change: dict[str, float], red: set[str]
+) -> None:
+    summary = properties.summarize_properties(
+        _property_rows(_rows(cell, **{**GOOD[cell], **change}))
+    )
+    assert set(summary["cell"]) == {f"{cell}__bounded", f"{cell}__open"}
+    assert set(summary.loc[~summary["passed"].astype(bool), "cell"]) == red
+
+
+def test_every_gate_belongs_to_a_positive_property_cell() -> None:
+    """A gate on a diagnostic cell would be read by no accounting."""
+    roles = {cell.cell: cell.role for cell in properties.declared_cells()}
+    assert set(roles) == set(declared.PROPERTY_CELLS[declared.FAMILY])
+    for name in study.CELLS:
+        gates = {gate["gate"] for gate in study.cell_gates(study.CELLS[name], _rows(name))}
+        assert (roles[f"{name}__open"] == "positive") == ("reference" in gates)
+        assert (roles[f"{name}__bounded"] == "positive") == bool(gates - {"reference"})
+
+
+def test_the_primary_row_is_the_open_fit_of_a_cell_that_loses_nothing() -> None:
+    frame, truth = declared.draw_scenario(declared.PRIMARY_SCENARIO, 2_000, 0)
+    (row,) = declared.primary_rows(frame, truth, declared.PRIMARY_SCENARIO, 0, 7)
+    assert row["truth"] == study.truth(study.CELLS["k1"]) and row["n"] == 2_000
+    assert abs(row["estimate"] - row["truth"]) < 5.0 * row["std_error"]
+    assert row["ci_lower"] < row["estimate"] < row["ci_upper"]
