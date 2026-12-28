@@ -410,9 +410,15 @@ class TestTheOuterFoldGenerator:
         assert np.array_equal(again.assignment, folds.assignment)
 
     def test_equality_ignores_the_origin(self) -> None:
-        from dataclasses import fields
+        from cleverly.learners import random_partition
 
-        assert {spec.name: spec.compare for spec in fields(Folds)}["origin"] is False
+        drawn = random_partition(20, 4, seed=3)
+        assert drawn.origin is not None
+        assert drawn == Folds(drawn.assignment.copy(), 4)
+        moved = drawn.assignment.copy()
+        moved[[0, 1]] = (moved[[0, 1]] + 1) % 4
+        assert drawn != Folds(moved, 4)
+        assert Folds(np.array([0, 1]), 2) != Folds(np.array([0, 1, 1]), 2)
 
     @pytest.mark.parametrize(
         ("seed", "match"),
