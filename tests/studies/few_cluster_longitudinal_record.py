@@ -1114,6 +1114,7 @@ def record_differences(
       that stands for it;
     - the summary and the timing must give the verdicts, deciding looks and draws of the looks;
     - every verdict must be :data:`SEQUENTIAL_RULE`'s reading of its row;
+    - every cell's kept and lost draws must be the draws its configuration ran, each once;
     - every key must have audit rows of each cell its first draws kept;
     - the unreadable table and the floors must follow from the summary."""
     here = Path(artifacts)
@@ -1159,6 +1160,7 @@ def record_differences(
     lost = lost.assign(estimand=lost["estimand"].fillna(""))
     chosen = everything if replayed is None else list(replayed)
     moments = read_rows(here / MOMENTS)
+    out += _draw_differences(moments, all_looks["cell"], lost, timing)
     split = {
         PROPERTIES: _by_key(
             summary.assign(stem=summary["cell"].str.rsplit("__", n=1).str[0]), "stem"
@@ -1237,6 +1239,45 @@ def _looks_differences(
     if gap := sorted(set(ran.items()) ^ set(spent.items())):
         out.append(f"{len(gap)} configurations ran other draws than their looks, e.g. {gap[0]}")
     return out
+
+
+def _draw_differences(
+    moments: pd.DataFrame, looked: pd.Series, lost: pd.DataFrame, timing: pd.DataFrame
+) -> list[str]:
+    """The cells, of the moments and of those ``looked`` at, whose kept and lost draws are not the
+    draws ``timing`` holds for their configuration: the count, and the sums of the replicate ids and
+    of their squares. A key's replay reads the same of its own cells; this reads the whole record."""
+    ids = ["present", "rid1", "rid2"]
+    kept = moments.groupby("cell")[ids].sum()
+    kept = kept.reindex(kept.index.union(looked.unique()), fill_value=0.0)
+    names = pd.Series(kept.index, index=kept.index)
+    configurations = _cell_configurations(names)
+    # ``<fit>-<design>-<estimand>__<sizes>__j<clusters>``
+    estimands = names.str.rsplit("__", n=2).str[0].str.split("-", n=2).str[2]
+    replicate = lost["replicate"].astype(float)
+    gone = pd.DataFrame(
+        {
+            "configuration": _configurations(lost),
+            "estimand": lost["estimand"],
+            "present": 1.0,
+            "rid1": replicate,
+            "rid2": replicate**2,
+        }
+    )
+    gone = gone.groupby(["configuration", "estimand"])[ids].sum()
+    whole = pd.MultiIndex.from_arrays([configurations, [""] * len(names)])
+    alone = pd.MultiIndex.from_arrays([configurations, estimands])
+    n = configurations.map(timing.set_index(_configurations(timing))["replicates"]).to_numpy(float)
+    want = np.column_stack([n, n * (n - 1) / 2, (n - 1) * n * (2 * n - 1) / 6])
+    have = kept.to_numpy(float)
+    for own in (whole, alone):
+        have = have + gone.reindex(own, fill_value=0.0).to_numpy(float)
+    wrong = names[~(np.round(have) == want).all(axis=1)]
+    if not len(wrong):
+        return []
+    return [
+        f"{len(wrong)} cells hold other draws than their configuration ran, e.g. {wrong.iloc[0]}"
+    ]
 
 
 def _audit_differences(

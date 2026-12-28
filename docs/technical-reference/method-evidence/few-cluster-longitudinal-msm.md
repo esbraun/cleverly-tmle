@@ -21,7 +21,7 @@ the plan means and contrasts. This page says what differs and what was read.
 
 The study counts clusters. A fit compares its rounded effective number of clusters with the floor.
 The reference is $t$ on $\max(K_{df}-2, 1)$ degrees of freedom, which is $J-2$ for equal clusters,
-and normal when both rounded effective counts reach 40. In the second run a coefficient that fewer
+and normal when both rounded effective counts reach 40. In the reruns a coefficient that fewer
 clusters decide takes fewer degrees of freedom ([its
 count](../inference.md#leverage-of-a-projection-coefficient)). With unequal clusters the effective
 number is smaller, so a fit can need more clusters than the floor ([few

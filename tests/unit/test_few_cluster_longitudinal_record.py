@@ -525,7 +525,8 @@ def test_decisions_that_are_not_the_moments_are_refused(few) -> None:
 
 def _rerun(settings: dict, chosen, first: Path, root: Path) -> SimpleNamespace:
     """Another commit's run of the configurations of the ``chosen`` cells (a mask of the study's),
-    whose last estimate covers nothing there, and the record at ``first`` with it."""
+    whose last estimate covers nothing there and which loses two fits, and the record at ``first``
+    with it."""
     spec, table = settings["spec"], settings["table"]
     cells = looks.study_cells(spec, table)
     held = frozenset(cells.loc[chosen(cells), "estimate_cell"])
@@ -534,7 +535,7 @@ def _rerun(settings: dict, chosen, first: Path, root: Path) -> SimpleNamespace:
 
     def script(own: str, sizes: str, clusters: int, estimand: str, position: int) -> dict:
         scale = {"scale": 0.3} if position == 2 else {}
-        return scripted(own, sizes, clusters, estimand, position) | scale
+        return scripted(own, sizes, clusters, estimand, position) | scale | {"whole": 100}
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(looks, "_commit", lambda: "b" * 40)
@@ -592,6 +593,23 @@ def test_a_rerun_replaces_its_configurations_and_no_other(run, rerun) -> None:
     assert named["configurations"] == [
         f"{rerun.fit}-{design}__equal40__j{clusters}" for clusters in (5, 6)
     ]
+
+
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+@pytest.mark.parametrize("damage", ["stale", "dropped"])
+def test_a_reruns_missing_losses_are_caught(run, rerun, tmp_path: Path, damage: str) -> None:
+    """With no key replayed: the first run's losses in place of the rerun's, or none of them."""
+    here = tmp_path / "record"
+    shutil.copytree(rerun.here, here)
+    lost = pd.read_parquet(here / record.LOST)
+    mine = (lost["fit"] == rerun.fit) & (lost["sizes"] == "equal40") & lost["clusters"].isin([5, 6])
+    assert mine.sum() == 4
+    if damage == "stale":
+        shutil.copy(run.here / record.LOST, here / record.LOST)
+    else:
+        lost.loc[~mine].to_parquet(here / record.LOST, index=False)
+    differences = " ".join(record.record_differences(here, replayed=[], **run.settings))
+    assert "hold other draws than their configuration ran" in differences
 
 
 @pytest.mark.parametrize("run", ["s-l2"], indirect=True)
