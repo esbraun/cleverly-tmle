@@ -205,7 +205,6 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
     WeightingWarning,
-    _UnidentifiedProjectionError,
     refuse_after_repeats,
 )
 from ..fluctuation._score import (
@@ -487,6 +486,8 @@ from ._option_support import point_option_conditions
 from ._outcome_floor import constant_arm_rows, floor_source
 from ._projection_rank import (
     ProjectionRows,
+    dependent_columns,
+    folds_without_projection,
     projection_rows,
     refuse_unidentified_projection,
 )
@@ -542,6 +543,7 @@ from .targeting import (
     ProjectionFluctuation,
     ReductionSpec,
     TargetingSpec,
+    _projection_submodel,
     build_submodel,
     needs_projection,
     needs_reduction,
@@ -1694,7 +1696,10 @@ class TMLE:
         outcomes in a validation fold are used to fit the coefficient that fluctuates
         that fold; sample splitting applies to the initial nuisance fits, not to epsilon.
         With ``msm=`` or ``effect_modification=`` the rows of every fold must identify
-        that fold's update, or the fit is refused before any learner.
+        that fold's update, or the fit is refused before any learner. A fold whose update is
+        identified and whose own coefficients are not, such as one without a rare modifier
+        level, keeps the estimate, and the fold-evaluated report omits the coefficients with
+        a warning.
 
         =========================================== ==============================
         setting                                      estimator
@@ -5328,6 +5333,7 @@ class TMLE:
                 g_bounds=config.g_bounds,
                 g_bounds_conditional=config.g_bounds_conditional,
                 classification=classification,
+                repeat=index if len(nuisances) > 1 else None,
             )
             # The record is read before the median, so each draw keeps its own status. A
             # targeting step that refits a nuisance (a reduced regression) files into the draw.
@@ -6852,7 +6858,15 @@ class TMLE:
         first = present[0]
         if len(present) == 1:
             return first
-        fold_evaluated = self._combine_repeats([detail.fold_evaluated for detail in present])
+        # A draw whose folds could not evaluate a name has warned about it by now, with its cause.
+        shared = [
+            name
+            for name in first.fold_evaluated
+            if all(name in detail.fold_evaluated for detail in present)
+        ]
+        fold_evaluated = self._combine_repeats(
+            [{name: detail.fold_evaluated[name] for name in shared} for detail in present]
+        )
         pooled = (
             median_estimates([detail.pooled for detail in present])
             if self.learned_rule is None
@@ -9765,6 +9779,8 @@ class TMLE:
         nuisance_bound: float | None = None,
         alpha_sig: float | None = None,
         classification: Classification | None = None,
+        fold_report: bool = True,
+        repeat: int | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation], CVTargeting | None]:
         """:meth:`retarget`, plus the fold-level report when targeting went fold by fold.
 
@@ -9772,6 +9788,11 @@ class TMLE:
         estimate takes its support from it at the stamp. ``None`` leaves every estimate
         with the default support, which a bootstrap replicate wants because it reports
         point estimates only.
+
+        ``fold_report=False`` leaves out the report of each validation fold and returns ``None``
+        for it, unless ``cv_evaluation=True`` makes that report the headline.  A bootstrap
+        replicate passes it, because it reads the headline alone.  ``repeat`` is the index of the
+        draw among several, which a warning about one of its folds names.
 
         The extra return value is what :meth:`fit` puts on ``result.cv_targeting``.  It
         is kept out of :meth:`retarget` so that the sensitivity analyses, which call
@@ -9806,6 +9827,8 @@ class TMLE:
                 nuisance_bound=nuisance_bound,
                 alpha_sig=alpha_sig,
                 classification=classification,
+                fold_report=fold_report,
+                repeat=repeat,
             )
         self._refuse_undeclared_functions()
         requested = tuple(estimands)
@@ -10200,7 +10223,7 @@ class TMLE:
                 pooled_report.update(stratified)
             group_indices = (
                 [record.index for record in fluctuation.folds]
-                if fluctuation.folds
+                if fluctuation.folds and (fold_report or self.cv_evaluation)
                 else (validation_indices if self.cv_evaluation else [])
             )
             if not group_indices:
@@ -10243,8 +10266,14 @@ class TMLE:
                 fold_estimates.update(per_fold_values)
                 estimates.update(fold_evaluated)
                 continue
+            model = targeted.effect_modification or targeted.msm
+            left_out: dict[int, str] = {}
+            if model is not None:
+                left_out = folds_without_projection(model, data.weights, indices, repeat)
             per_fold = [
-                self._fold_estimates(
+                {}
+                if fold in left_out
+                else self._fold_estimates(
                     data,
                     targeted,
                     group,
@@ -10255,7 +10284,7 @@ class TMLE:
                     index,
                     raw_submodel=None if raw is None else raw[0],
                 )
-                for index in indices
+                for fold, index in enumerate(indices)
             ]  # regimes ride along on `nuisance`, and are sliced per fold below
             fold_evaluated = _carry_cell_status(
                 _average_over_folds(
@@ -10267,6 +10296,7 @@ class TMLE:
                     alpha=level,
                     centring=_fold_centring(self, data, pooled, reference),
                     folds=equal,
+                    left_out=tuple(left_out.values()),
                 ),
                 pooled,
             )
@@ -10966,23 +10996,32 @@ class TMLE:
         )
         if self.targeting_scheme == "fold" and self.cross_fit:
             if not nuisance.folds.is_single:
+                projects = nuisance.msm is not None or nuisance.effect_modification is not None
+
+                def one_fold(test: IntArray) -> tuple[Submodel, Fluctuation]:
+                    along, weights = restrict(submodel, test), data.weights[test]
+                    observed = data.observed[test]
+                    if projects:
+                        root = np.sqrt(weights[observed])[:, None]
+                        dependent = dependent_columns(along.observed[observed] * root)
+                        along = replace(along, singular=dependent)
+                    return along, self._solve_rows(
+                        scaled[test],
+                        _slice_fit(nuisance.outcome, test),
+                        along,
+                        weights,
+                        observed,
+                        floor=floors.at(test),
+                        warn=False,
+                        stop=None if stop is None else stop.restrict(test),
+                    )
+
                 return self._solve_by_fold(
                     data,
                     nuisance,
-                    lambda test: (
-                        restrict(submodel, test),
-                        self._solve_rows(
-                            scaled[test],
-                            _slice_fit(nuisance.outcome, test),
-                            restrict(submodel, test),
-                            data.weights[test],
-                            data.observed[test],
-                            floor=floors.at(test),
-                            warn=False,
-                            stop=None if stop is None else stop.restrict(test),
-                        ),
-                    ),
+                    one_fold,
                     submodel.group,
+                    partial(restrict, submodel),
                 )
             # Only reachable when resolve_n_folds collapsed the split -- too few units
             # in the rarer treatment arm to stratify. The constructor already warned
@@ -11205,7 +11244,24 @@ class TMLE:
                 per_fold.append(record)
                 return fold_submodel, fold_fluctuation
 
-            submodel, fluctuation = self._solve_by_fold(data, nuisance, one_fold, group)
+            def untargeted(test: IntArray) -> Submodel:
+                assert nuisance.effect_modification is not None
+                n_terms = nuisance.effect_modification.n_terms
+                per_fold.append(
+                    ProjectionFluctuation(beta=np.full(n_terms, np.nan), trace=((1, 0.0, 0.0),))
+                )
+                return _projection_submodel(
+                    data,
+                    nuisance,
+                    group,
+                    bounds,
+                    lower,
+                    np.zeros(n_terms),
+                    test,
+                    intermediate_value=intermediate_value,
+                )
+
+            submodel, fluctuation = self._solve_by_fold(data, nuisance, one_fold, group, untargeted)
             # There is no single beta the covariate was built at here -- each fold had its
             # own, which is the point -- but there is a single beta the coefficients are
             # *reported* at: the projection of the stitched targeted fit, which is the
@@ -11269,12 +11325,35 @@ class TMLE:
             return None
         return StopContext(data.cluster, nuisance.scaler.range)
 
+    def _no_update(self, initial: InitialFit, submodel: Submodel) -> Fluctuation:
+        """The record of a fold that holds no row of positive weight, which nothing moves."""
+        zero = np.zeros(submodel.dim)
+        if is_lazy(initial.arms):
+            initial = InitialFit(initial.observed, cast("Any", initial.arms).materialize()[0])
+        ruled = self.stopping != "relative"
+        return Fluctuation(
+            epsilon=zero,
+            targeted=initial,
+            score=zero,
+            converged=True,
+            n_iter=0,
+            trace=(0.0,),
+            method="iterative" if self.targeting == "iterative" else "one_step",
+            names=submodel.names,
+            score_scale=zero,
+            absolute_score_weights=np.zeros_like(submodel.observed),
+            stopping=self.stopping,
+            thresholds=zero if ruled else None,
+            rule_ratio=0.0 if ruled else None,
+        )
+
     def _solve_by_fold(
         self,
         data: CausalData,
         nuisance: NuisanceEstimates,
         per_fold: Callable[[IntArray], tuple[Submodel, Fluctuation]],
         group: TargetGroup,
+        untargeted: Callable[[IntArray], Submodel],
     ) -> tuple[Submodel, Fluctuation]:
         """The optional fold-specific targeting extension.
 
@@ -11304,6 +11383,10 @@ class TMLE:
         index, so the pooled score is taken against the covariate each row was actually
         fluctuated by and stays exactly zero.  Where the covariate is the same on every
         fold, restricting and stitching returns the array that went in, value for value.
+
+        A fold whose rows all have weight 0 has no score to solve.  It keeps its initial fit, its
+        record holds a zero update, and ``untargeted`` returns the covariate of its rows, which
+        enter no weighted mean.
         """
         n = data.n
         observed = np.empty(n)
@@ -11320,7 +11403,13 @@ class TMLE:
         iterations = 0
 
         for _, test in nuisance.folds:
-            fold_submodel, fold_fluctuation = per_fold(test)
+            if np.any(data.weights[test] > 0.0):
+                fold_submodel, fold_fluctuation = per_fold(test)
+            else:
+                fold_submodel = untargeted(test)
+                fold_fluctuation = self._no_update(
+                    _slice_fit(nuisance.outcome, test), fold_submodel
+                )
             pieces.append((test, fold_submodel))
             if fold_fluctuation.absolute_score_weights is None:  # pragma: no cover - invariant
                 raise RuntimeError("a newly solved fold did not retain its absolute score weights")
@@ -11593,15 +11682,7 @@ class TMLE:
             regimes = None if regimes is None else regimes.subset(index)
             policies = None if policies is None else policies.subset(index)
             incremental = None if incremental is None else incremental.subset(index)
-            try:
-                msm = None if msm is None else msm.subset(index)
-            except _UnidentifiedProjectionError as error:
-                # A stratum's own rows have to identify its model, so the replicate lost it.
-                if cell_rows is not None:
-                    raise
-                # The report of one fold, after targeting: the rows of the sample identify the
-                # model, so a bootstrap does not count this replicate as one that lost it.
-                raise DataError.from_refusal(error.refusal) from error
+            msm = None if msm is None else msm.subset(index)
             msm_initial = None if msm_initial is None else msm_initial[index]
             contrast = None if contrast is None else contrast.subset(index)
             corrections = (
@@ -12297,6 +12378,7 @@ class TMLE:
                 nuisance,
                 estimands=estimands,
                 intermediate_value=intermediate_value,
+                fold_report=False,
             )
             per_repeat.append(estimates)
         combined = self._combine_repeats(per_repeat)
@@ -12962,6 +13044,7 @@ def _average_over_folds(
     alpha: float,
     centring: Mapping[str, FloatArray] | None = None,
     folds: Mapping[str, FoldTransfer] | None = None,
+    left_out: Sequence[str] = (),
 ) -> dict[str, ParameterEstimate]:
     """Assemble the original fold-evaluated CV-TMLE from its fold-wise pieces.
 
@@ -12991,6 +13074,8 @@ def _average_over_folds(
     this average: its request refuses first (:func:`fold_evaluated_cluster_refusal`). The
     ``cv_targeting`` diagnostic of a fold-targeted fit with ``cv_evaluation=False`` still
     averages here.
+
+    ``left_out`` says why each fold without a projection of its own has none, for the warning.
     """
     out: dict[str, ParameterEstimate] = {}
     dropped: list[str] = []
@@ -13060,7 +13145,17 @@ def _average_over_folds(
             score_offset=float(np.mean([part.score_offset for part in parts])),
         )
 
-    if dropped:
+    if left_out:
+        stems = ", ".join(repr(stem) for stem in dict.fromkeys(map(parameter_stem, dropped)))
+        where = "that fold gives" if len(left_out) == 1 else "those folds give"
+        _warn(
+            f"{stems} is omitted from the fold-evaluated report: {'; '.join(left_out)}, so "
+            f"{where} no reliable coefficients. The reported estimate reads every row "
+            "and does not use the coefficients of a single fold.",
+            UserWarning,
+            stacklevel=3,
+        )
+    elif dropped:
         _warn(
             f"{', '.join(dropped)} could not be evaluated inside every validation fold "
             "(a fold with no units in the conditioning arm, or a counterfactual mean "

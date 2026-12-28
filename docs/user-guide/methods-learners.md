@@ -1241,13 +1241,17 @@ are refused for a third reason, which the fold and outcome-scale rules give.
 
 By default the correction step runs once over the stacked held-out predictions of every fold
 (`targeting_scheme="pooled"`). `targeting_scheme="fold"` runs it inside each validation fold, so
-no fold's correction reads another fold's rows. Every fold then needs its own rows for each term of a
-model of how the effect varies, so a fit with a rare group can stop before it trains any model; the
-message suggests `"pooled"`. `fold_evaluation=True` (keyword
-`cv_evaluation=True`) reports the fold-evaluated estimate: each fold's estimate on its own rows,
-averaged over the folds, with a variance computed the same way. A learned-rule value can be
-scored this way too, and its variance also counts how the folds move together
-([what the interval allows for](learned-rules.md#what-the-interval-allows-for)). Both are point-treatment settings. Under
+no fold's correction reads another fold's rows. A model of how the effect varies can then meet a fold
+with too few people from a rare group. If the fold holds some of them but only under one treatment,
+the fit can stop before it trains any model, and the message suggests `"pooled"`. If the fold holds
+none of them, you still get the overall estimate, and a warning says that the fold-by-fold report
+leaves the model out.
+
+`fold_evaluation=True` (keyword `cv_evaluation=True`) reports the fold-evaluated estimate: each
+fold's estimate on its own rows, averaged over the folds, with a variance computed the same way. A
+learned-rule value can be scored this way too, and its variance also counts how the folds move
+together ([what the interval allows for](learned-rules.md#what-the-interval-allows-for)). Both are
+point-treatment settings. Under
 `fold_evaluation=True` the risk ratio, odds ratio and MSM coefficients are refused;
 [variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals. With both
 settings together, the validation study measured the average treatment effect alone, so the average

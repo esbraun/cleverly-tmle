@@ -33,7 +33,7 @@ from .._typing import BoolArray, FloatArray, FluctuationKind, IntArray
 from .._warnings import warn as _warn
 from ..exceptions import ConvergenceWarning, MethodConfigurationError
 from ..utils.bounds import OutcomeFloor, bound, combined_floor, expit, logit
-from ._basis import RULE_TOL, FreeBasis, WalkState
+from ._basis import RULE_TOL, FreeBasis, WalkState, Whitening
 from ._score import (
     LINEAR_RULE_REFUSAL,
     NO_ROOT_WARNING,
@@ -757,7 +757,7 @@ def solve_fluctuation(
             step_search=step_search,
             iterate=iterate,
         )
-    if stopping != "relative" or iterate == "best":
+    if stopping != "relative" or iterate == "best" or (submodel.singular and kind == "logistic"):
         return _solve_fluctuation_ruled(
             outcome,
             initial,
@@ -984,7 +984,7 @@ def _solve_fluctuation_ruled(
     start = current
     basis = (
         FreeBasis(y, current, submodel, w, mask, target_weights=target_weights)
-        if submodel.free_basis
+        if submodel.free_basis or submodel.singular
         else None
     )
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
@@ -1797,9 +1797,13 @@ def _solve_linear(
     x = fit_submodel.observed[mask]
     residual = y[mask] - initial.observed[mask]
     w = fit_weights[mask]
-    lhs = x.T @ (x * w[:, None])
-    rhs = x.T @ (w * residual)
-    step = _solve_step(lhs, rhs)
+    if submodel.singular:
+        # Rounding can leave the normal equations of dependent columns just invertible, with a
+        # huge step along the direction the rows do not see.  The whitened columns leave it out.
+        turn = Whitening.of(x, w, y.shape[0]).transform
+        step: FloatArray | None = turn @ ((x @ turn).T @ (w * residual) / y.shape[0])
+    else:
+        step = _solve_step(x.T @ (x * w[:, None]), x.T @ (w * residual))
     epsilon = np.zeros(submodel.dim) if step is None else step
 
     def moved(fit: InitialFit, along: Submodel) -> InitialFit:

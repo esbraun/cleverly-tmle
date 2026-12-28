@@ -65,6 +65,7 @@ from tests.studies.oat_per_arm_laws import (
 )
 from tests.unit._natural_course_support import NeverFit, never_fit_learners
 from tests.unit.test_outcome_adaptive_per_arm import (
+    ALPHA,
     _irls,
     _mean_name,
     _predict,
@@ -352,7 +353,8 @@ LONGHAND_CASES: dict[str, Callable[[], pd.DataFrame]] = {
 
 
 def check_longhand(case: str) -> None:
-    result = per_arm_fit(LONGHAND_CASES[case]())
+    # The longhand clips at a fixed limit, which binds in one case.
+    result = per_arm_fit(LONGHAND_CASES[case](), alpha=ALPHA)
     factors, hand = in_sample_longhand(result)
     assert_factors(result, factors)
     assert_matches(result, hand)

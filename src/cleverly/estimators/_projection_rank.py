@@ -12,6 +12,10 @@ statements about the basis alone decide whether that report depends on how a fea
   choice among the minimizers, which the units of the basis decide.
 
 Both are checked before any learner, from the design and never from the outcome's values.
+
+One validation fold can miss a feature that the whole sample holds.  Its update is still identified
+when its predictions are, but it has no projection of its own: :func:`folds_without_projection`
+finds those folds, whose coefficients the fold-evaluated report leaves out.
 """
 
 from __future__ import annotations
@@ -111,7 +115,37 @@ def unidentified_update(
     return None
 
 
-__all__ = ["ProjectionRows", "projection_rows", "refuse_unidentified_projection"]
+def dependent_columns(fitted: FloatArray) -> bool:
+    """Whether the rows a fluctuation is fitted on leave its columns linearly dependent.
+
+    The cut is that of :func:`unidentified_update`, on the singular values of the columns scaled to
+    unit length.  It is finer than the cut of :func:`unidentified_terms` on a Gram matrix, whose
+    condition number is the square, so a direction that few digits identify still gets its update.
+
+    Parameters
+    ----------
+    fitted : ndarray
+        ``(m, p)`` rows the coefficient is fitted on, each times the root of its weight.
+
+    Returns
+    -------
+    bool
+        ``True`` when some direction of the coefficient is not identified.
+    """
+    if fitted.shape[0] < fitted.shape[1]:
+        return True
+    scale = np.linalg.norm(fitted, axis=0)
+    singular = np.linalg.svd(fitted / np.where(scale > 0.0, scale, 1.0), compute_uv=False)
+    return bool(singular[-1] <= 1e-10 * singular[0])
+
+
+__all__ = [
+    "ProjectionRows",
+    "dependent_columns",
+    "folds_without_projection",
+    "projection_rows",
+    "refuse_unidentified_projection",
+]
 
 
 @dataclass(frozen=True)
@@ -355,6 +389,84 @@ def refuse_unidentified_projection(
                         "level of the modifier into another, or drop the term."
                     ),
                 )
+
+
+def folds_without_projection(
+    model: MSMSet | EffectModificationSet,
+    weights: FloatArray,
+    folds: Sequence[IntArray],
+    repeat: int | None = None,
+) -> dict[int, str]:
+    """The validation folds whose own rows do not identify the projection, and why.
+
+    Parameters
+    ----------
+    model : MSMSet or EffectModificationSet
+        The evaluated basis of the whole sample.
+    weights : ndarray
+        ``(n,)`` observation weights.
+    folds : sequence of ndarray
+        The rows of each validation fold.
+    repeat : int or None
+        The draw the folds belong to, named in each reason when the fit has several.
+
+    Returns
+    -------
+    dict
+        The reason by fold, as a clause that names the fold, and empty when every fold
+        identifies every coefficient.
+    """
+    if isinstance(model, EffectModificationSet):
+        n_levels = 1
+
+        def at(j: int, rows: IntArray) -> tuple[FloatArray, FloatArray]:
+            return model.design[rows], np.ones(rows.size)
+
+    else:
+        n_levels = model.coarse
+
+        def at(j: int, rows: IntArray) -> tuple[FloatArray, FloatArray]:
+            level = slice(j, j + 1)
+            return model.design_tile(rows, level)[:, 0], model.weights_tile(rows, level)[:, 0]
+
+    out: dict[int, str] = {}
+    for index, test in enumerate(folds):
+        fold = f"validation fold {index}" + ("" if repeat is None else f" of repeat {repeat}")
+        rows = test[weights[test] > 0.0]
+        if not rows.size:
+            out[index] = f"{fold} holds no row of positive weight"
+            continue
+        gram = np.zeros((len(model.terms), len(model.terms)))
+        low, high = np.full(len(model.terms), np.inf), np.full(len(model.terms), -np.inf)
+        for j in range(n_levels):
+            design, h = at(j, rows)
+            read = design[h > 0.0]
+            gram += read.T @ (read * (h * weights[rows])[h > 0.0, None])
+            low = np.minimum(low, read.min(axis=0, initial=np.inf))
+            high = np.maximum(high, read.max(axis=0, initial=-np.inf))
+        gap = unidentified_terms(gram)
+        if gap:
+            # A constant column of the model is not what the fold is missing.
+            still = [k for k in gap if low[k] == high[k] and not _constant(model, k)]
+            where = fold if rows.size == test.size else f"the rows of positive weight of {fold}"
+            verb = "does" if len(still) == 1 else "do"
+            out[index] = (
+                f"{_names(model.terms, still)} {verb} not vary in {where}"
+                if still
+                else f"{_names(model.terms, gap)} are collinear, or nearly so, in {where}"
+            )
+            continue
+        try:
+            # The model's own rule reads its columns unscaled, and slicing it raises that refusal.
+            model.subset(test)
+        except _UnidentifiedProjectionError:
+            out[index] = f"the scales of {list(model.terms)} are too far apart in {fold}"
+    return out
+
+
+def _constant(model: MSMSet | EffectModificationSet, term: int) -> bool:
+    column = model.design[..., term]
+    return bool(np.all(column == column.flat[0]))
 
 
 def _mask(rows: IntArray, n: int) -> BoolArray:
