@@ -239,12 +239,12 @@ def test_the_boundary_is_covered_and_one_step_past_it_is_not(axis: str) -> None:
 
 
 def test_the_survival_calibration_page_states_the_boundary() -> None:
-    """The page gives 9 covariates at 20,000 rows, where ``p / n`` alone admits 30."""
+    """The page gives 25 covariates at 20,000 rows, where ``p / n`` alone admits 80."""
     rows = [row for row in ROWS if row.instrument == "censored_pit"]
     assert len(rows) == 2
     for row in rows:
-        assert row.scope.covers(_at(row.scope, 20_000, 9))
-        assert not row.scope.covers(_at(row.scope, 20_000, 10))
+        assert row.scope.covers(_at(row.scope, 20_000, 25))
+        assert not row.scope.covers(_at(row.scope, 20_000, 26))
 
 
 def test_the_cells_of_the_strata_law_need_the_slack(monkeypatch: pytest.MonkeyPatch) -> None:

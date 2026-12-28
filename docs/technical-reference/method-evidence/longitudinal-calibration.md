@@ -236,8 +236,12 @@ size cell and a passing power cell:
 | `ContinuousLongitudinalTMLE` | censoring | global | the same, $n \ge 8000$ (CF5c's $n$), at most 0.000375 covariates per row and a squared count over $n$ of at most 0.001125 |
 
 The squared counts are a precaution for the global readings, whose false alarms can grow with the
-covariates over the square root of $n$. They grow with the columns of a hazard model too, and these
-rows do not count them ([what that does](../validation-methods.md#covariates-and-columns-against-the-rows)).
+covariates over the square root of $n$. They grow with [the columns of a hazard
+model](../validation-methods.md#covariates-and-columns-against-the-rows) too, so each global row also
+caps the square of those columns over $n$. The cap of `LTMLE` is this study's own, 0.0245, or 7 columns
+at 2,000 rows. The caps of `ContinuousLongitudinalTMLE` are 0.049 (death) and 0.0245 (censoring), or 14
+columns at the smallest $n$ of each row. They come from the study of [models with many
+columns](calibration-columns.md), which those two rows also cite.
 The per-step rows have no such cap. A per-step reading asks whether a regression predicts the residuals
 of held-out units, and the estimation noise of a correct model gives it nothing to predict. That is
 measured on the [censored local test](survival-calibration-local.md), whose rejections fell as the
@@ -334,6 +338,7 @@ from the committed results and checked at the precision printed.
 | The kinds of misfit measured | The per-step reading was measured against one omitted covariate per clock, and the global reading against one quadratic term or one change of effect over time. A miss that keeps every step's residual uncorrelated with the history may be harder to see. A non-rejection never certifies a hazard |
 | The continuous-time global readings need a larger $n$ | A change of effect over time is detected at $n = 4000$ (death) and $n = 8000$ (censoring) only. Below those sizes the global readings print no verdict. The global visit reading prints none at any size: its size passed (0.008 on CF1), but no misfit power cell ran |
 | Clustered and weighted fits | LC's cluster sums hold their size on the true hazards, but no power cell is clustered, and no cell used weights, so such fits print no verdict |
+| Few columns in the panel | The `LTMLE` cells fitted 7 columns, and no gated cell ran more. In pilots outside the gates, correct logistic models on law LD at $n = 2000$ failed the global test as follows (survival, censoring; Monte Carlo error in brackets). With 16 columns, 600 fits: 3.0% (0.7) and 5.8% (1.0). With 45 columns, 300 fits: 97.3% (0.9) and 99.7% (0.3). So the rows keep the cap of 7 columns |
 | Visits past the continuous-time visit cap | Law CT stops its visits at three, inside every fold's cap, so no reading past the cap was measured. A continuous-time fit with a unit whose visits pass the cap reads each clock at the cap's window there, and prints no verdict |
 | A treatment decided at more than one node | Every longitudinal cell decided the treatment at baseline and held it. A fit that decides it at several nodes reads a different hazard array and prints no verdict |
 | The power cells' laws have shares of their own | A misfit law moves the share of paths that fire. All of LF4h's events (0.596 to 0.666), LF4c's censorings (0.44 to 0.5105) and CF5c's censorings (0.202 to 0.2311) lie outside the size cells' ranges, which bound the rows, and so do 98% of LF2's fits (0.351 to 0.42), 76% of CF5d's and 59% of CF3's. A fit with such a share prints no verdict, so the power was measured partly outside the covered burden |

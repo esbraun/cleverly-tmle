@@ -84,6 +84,24 @@ def _row(key: tuple[str, str, str]) -> VerdictEvidence:
     )
 
 
+def _alone(key: tuple[str, str, str]) -> VerdictEvidence:
+    """The row with the cap on columns that this study earns without ``calibration-columns``.
+
+    Its cells fitted main terms. ``test_calibration_columns_registry.py`` holds the wider cap of the
+    two global rows in continuous time to the cells of that study.
+    """
+    row = _row(key)
+    capped = row.scope.columns_squared_per_row_max is not None
+    return replace(
+        row,
+        scope=replace(
+            row.scope,
+            columns_squared_per_row_max=COLUMNS**2 / row.scope.n_min if capped else None,
+        ),
+        studies=tuple(part for part in row.studies if part.study == study.STUDY.slug),
+    )
+
+
 @cache
 def _records() -> pd.DataFrame:
     columns = [
@@ -171,17 +189,17 @@ def test_the_study_registers_the_declared_rows() -> None:
 
 @pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
 def test_each_row_names_its_size_and_power_cells(key: tuple[str, str, str]) -> None:
-    assert set(_row(key).cells) == set(_cells(key))
+    assert set(_alone(key).cells) == set(_cells(key))
 
 
 @pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
 def test_each_row_lies_inside_its_passing_cells(key: tuple[str, str, str]) -> None:
-    assert check_scope_containment(_row(key), _cells(key)) == []
+    assert check_scope_containment(_alone(key), _cells(key)) == []
 
 
 @pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
 def test_failed_cells_would_withdraw_the_row(key: tuple[str, str, str]) -> None:
-    row = _row(key)
+    row = _alone(key)
     for kind in ("size", "power"):
         cells = {
             name: replace(cell, passed=False) if cell.kind == kind else cell
@@ -210,7 +228,7 @@ def test_failed_cells_would_withdraw_the_row(key: tuple[str, str, str]) -> None:
 )
 def test_a_wider_row_fails_containment(axis: str, widened: Any) -> None:
     for key in ROWS:
-        row = _row(key)
+        row = _alone(key)
         wider = replace(row, scope=replace(row.scope, **{axis: widened}))
         assert check_scope_containment(wider, _cells(key)), (key, axis)
 
@@ -218,7 +236,7 @@ def test_a_wider_row_fails_containment(axis: str, widened: Any) -> None:
 @pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
 def test_only_the_global_rows_cap_the_squares(key: tuple[str, str, str]) -> None:
     """X328, X344: at the smaller of the size and the power cells, which containment requires."""
-    row = _row(key)
+    row = _alone(key)
     axes = {
         "covariates_squared_per_row_max": lambda fit: fit.covariates_per_row**2 * fit.n,
         "columns_squared_per_row_max": lambda fit: fit.fitted_columns**2 / fit.n,

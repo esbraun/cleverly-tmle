@@ -942,8 +942,9 @@ def continuous_survival_configuration(result: Any, estimand: str) -> FitConfigur
 
 #: The instrument of the censored PIT readings of a continuous-time survival fit's survival
 #: and censoring curves (X131), with one rule per curve: ``"survival"`` and ``"censoring"``.
-#: Its rows in :data:`VERDICT_EVIDENCE` come from the registered study
-#: ``survival-calibration-continuous``; a reading outside their scope is descriptive.
+#: Its rows in :data:`VERDICT_EVIDENCE` come from the registered studies
+#: ``survival-calibration-continuous`` and ``calibration-columns``; a reading outside
+#: their scope is descriptive.
 CENSORED_PIT_INSTRUMENT: Final[str] = "censored_pit"
 #: The estimand kind a censored PIT reading records: it reads a curve, not an estimand.
 CENSORED_PIT_KIND: Final[str] = "continuous:censored_pit"
@@ -2493,6 +2494,49 @@ _CENSORED_PIT_THEORY = (
     "package computes a censored PIT Wald test, so the study has no comparator."
 )
 
+#: The registered study of the global tests under models with many columns (X344).
+_COLUMNS_STUDY = "calibration-columns"
+
+#: Its declared gates, which the four Cox rows of the global tests share.
+_COLUMNS_THEORY = (
+    "The caps on covariates and columns: X344 plan rev 5, section 5. The error of a correct model "
+    "with d columns moves the statistic by a noncentrality of order d squared over n, so the caps "
+    "are those of cells that fitted that many columns on every fold, under the same size and power "
+    "gates. Sizes above n = 8,000 rest on that scaling."
+)
+
+
+def _columns_cells(clock: str, cells: tuple[str, ...]) -> StudyCells:
+    """The readings of one clock in the named cells of :data:`_COLUMNS_STUDY`."""
+    return StudyCells(
+        _COLUMNS_STUDY, tuple(f"calibration_columns/{cell}__{clock}" for cell in cells)
+    )
+
+
+#: Each rule of the censored PIT: the cells of :data:`_COLUMNS_STUDY` behind its caps, with those
+#: of the default library last, and what they measured.
+#: ``tests/unit/test_calibration_columns_registry.py`` recomputes both.
+_CENSORED_PIT_WIDE: Final[dict[str, tuple[tuple[str, ...], str]]] = {
+    "survival": (
+        ("S1", "S2", "S3", "S4", "S5", "P1", "P2", "D1", "D2", "D3"),
+        "A second study fitted 8 to 16 covariates and models of up to 16 columns at n = 2,000, "
+        "and 32 at n = 8,000. It measured a false-alarm rate of 0.013 to 0.036 on the fitted "
+        "curves. It detected the change of sign in 93% to 94% of fits whose models all hold the "
+        "products of the covariates with the treatment, and in 94% to 95% of fits with the "
+        "default library.",
+    ),
+    "censoring": (
+        ("S1", "S2", "S3", "S4", "S5", "P3", "P4", "D1", "D2", "D3"),
+        "A second study fitted 8 to 16 covariates and models of up to 16 columns at n = 2,000, "
+        "and 32 at n = 8,000. It measured a false-alarm rate of 0.011 to 0.031 on the fitted "
+        "curves. With 8 covariates the test detects less: at the change of sign of the first "
+        "study, fits with the default library failed it in only 61% to 63% of samples. At a "
+        "larger change it detected the error in 90% to 91% of fits whose models all hold the "
+        "products of the covariates with the treatment, and in 89% to 90% of fits with the "
+        "default library.",
+    ),
+}
+
 #: Each rule: its passing size and power cells, the observed-share range of the size cells'
 #: fits (each run's occurrences at or before the grid's end over ``n``, rounded outward to
 #: :data:`EVENT_SHARE_STEP`), and the sentence. The cells and ranges are those of the
@@ -2555,14 +2599,15 @@ def _crowding_of_a_test(
     )
 
 
-#: What each global test did to correct models with 45 columns.
+#: What each global test did to correct models with 45 columns. The two Cox sentences are the
+#: controls K1 and K2 of :data:`_COLUMNS_STUDY`; the panel sentence comes from pilot fits.
 _WIDE_CENSORED_PIT = (
-    "In simulations at n = 2,000, correct Cox models with 45 columns of 3 covariates failed it in "
-    "15% (survival) and 18% (censoring) of fits."
+    "At n = 2,000, correct Cox models with 45 columns failed it in 14% (survival) and 19% "
+    "(censoring) of fits."
 )
 _WIDE_PATH_CT = (
-    "In simulations at n = 2,000, correct Cox models with 45 columns failed it in 33% (survival) "
-    "and 45% (censoring) of fits."
+    "At n = 2,000, correct Cox models with 45 columns failed it in 27% (survival) and 35% "
+    "(censoring) of fits."
 )
 _WIDE_PATH_LD = (
     "In simulations at n = 2,000, correct logistic models with 45 columns failed it in 97% "
@@ -2571,20 +2616,21 @@ _WIDE_PATH_LD = (
 
 
 def _censored_pit_rows() -> tuple[VerdictEvidence, ...]:
-    """The rows that the X131 study's passing size and power cells license.
+    """The rows that the X131 and X344 studies' passing size and power cells license.
 
-    Each rule covers ten-fold cross-fitted fits at ``n >= 2000`` with the study's covariate
-    count per row and observed share. An in-sample fit is outside the scope, and its reading
+    Each rule covers ten-fold cross-fitted fits at ``n >= 2000`` with the studies' covariates and
+    columns per row and observed share. An in-sample fit is outside the scope, and its reading
     withholds the test before the registry is asked (:mod:`cleverly.survival.diagnostics`).
     """
     rows: list[VerdictEvidence] = []
     for curve, (cells, shares, sentence) in _CENSORED_PIT_READINGS.items():
+        wide_cells, wide = _CENSORED_PIT_WIDE[curve]
         rows.append(
             VerdictEvidence(
                 instrument=CENSORED_PIT_INSTRUMENT,
                 rule=curve,
                 rung="L2",
-                theory=_CENSORED_PIT_THEORY,
+                theory=f"{_CENSORED_PIT_THEORY} {_COLUMNS_THEORY}",
                 scope=CalibrationScope(
                     methods=frozenset({"ContinuousSurvivalTMLE"}),
                     estimand_kinds=frozenset({CENSORED_PIT_KIND}),
@@ -2599,20 +2645,23 @@ def _censored_pit_rows() -> tuple[VerdictEvidence, ...]:
                     replicates=frozenset({None}),
                     nodes=frozenset({None}),
                     n_min=2000,
-                    covariates_per_row_max=0.0015,
-                    # The size cells ran three covariates at n = 2,000.
-                    covariates_squared_per_row_max=3**2 / 2000,
-                    # Main terms of those three, in both libraries.
-                    columns_squared_per_row_max=3**2 / 2000,
+                    # The power cells P1 to P4 fitted eight covariates at n = 2,000, and sixteen
+                    # columns on every fold: each covariate and its product with the treatment.
+                    covariates_per_row_max=8 / 2000,
+                    covariates_squared_per_row_max=8**2 / 2000,
+                    columns_squared_per_row_max=16**2 / 2000,
                     causes=frozenset({1, 2}),
                     observed_share_range=shares,
                     variances=frozenset({None}),
                     targets=frozenset({None}),
                     weighted=frozenset({False}),
                 ),
-                sentence=(f"{sentence} {_crowding_of_a_test(3, 3, 2000, _WIDE_CENSORED_PIT)}"),
+                sentence=(
+                    f"{sentence} {wide} {_crowding_of_a_test(8, 16, 2000, _WIDE_CENSORED_PIT)}"
+                ),
                 studies=(
                     StudyCells(_CENSORED_PIT_STUDY, tuple(f"{cell}/{curve}" for cell in cells)),
+                    _columns_cells(curve, wide_cells),
                 ),
             )
         )
@@ -2879,6 +2928,22 @@ _PATH_READINGS: Final[
 )
 
 
+#: Each global rule in continuous time: its cells of :data:`_COLUMNS_STUDY`, with that of the
+#: default library last, and what they measured.
+#: ``tests/unit/test_calibration_columns_registry.py`` recomputes both.
+_PATH_WIDE: Final[dict[str, tuple[tuple[str, ...], str]]] = {
+    "survival": (
+        ("T1", "T2", "T4"),
+        "With models of up to 14 columns a second study measured a false-alarm rate of 0.006 to "
+        "0.011 at n = 2,000, and detected the same change in 95.7% of fits at n = 4,000.",
+    ),
+    "censoring": (
+        ("T1", "T3", "T4"),
+        "With models of up to 14 columns a second study measured a false-alarm rate of 0.002 to "
+        "0.005 at n = 2,000, and detected the same change in 94.9% of fits at n = 8,000.",
+    ),
+}
+
 #: The node axis of each family's rows: none in continuous time, law LD's six nodes otherwise.
 _PATH_NODES_CT: Final[frozenset[int | None]] = frozenset({None})
 _PATH_NODES_LD: Final[frozenset[int | None]] = frozenset({6})
@@ -2898,12 +2963,13 @@ def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
     for instrument, rule, method, cells, shares, n_min, sentence in _PATH_READINGS:
         reading = "step" if instrument == PATH_STEP_INSTRUMENT else "global"
         continuous = method == "ContinuousLongitudinalTMLE"
+        wide_cells, wide = _PATH_WIDE[rule] if continuous and reading == "global" else ((), "")
         rows.append(
             VerdictEvidence(
                 instrument=instrument,
                 rule=rule,
                 rung="L2",
-                theory=_PATH_THEORY,
+                theory=f"{_PATH_THEORY} {_COLUMNS_THEORY}" if wide else _PATH_THEORY,
                 scope=CalibrationScope(
                     methods=frozenset({method}),
                     estimand_kinds=frozenset(
@@ -2934,9 +3000,12 @@ def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
                     covariates_squared_per_row_max=(
                         None if reading == "step" else (3 if continuous else 7) ** 2 / n_min
                     ),
-                    # Main terms: the seven columns of law LD, and the three of the
-                    # continuous-time law with the four that its models read of the visits.
-                    columns_squared_per_row_max=None if reading == "step" else 7**2 / n_min,
+                    # Law LD: main terms of its seven columns. Continuous time: the three
+                    # covariates and the four columns that a model reads of the visits, each
+                    # with its product with the treatment, as T1 to T3 fitted on every fold.
+                    columns_squared_per_row_max=(
+                        None if reading == "step" else (14 if continuous else 7) ** 2 / n_min
+                    ),
                     causes=frozenset({2}) if continuous else None,
                     observed_share_range=shares,
                     targets=frozenset({None}),
@@ -2947,13 +3016,14 @@ def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
                     if reading == "step"
                     else f"{sentence} "
                     + (
-                        _crowding_of_a_test(3, 7, n_min, _WIDE_PATH_CT)
+                        f"{wide} {_crowding_of_a_test(3, 14, n_min, _WIDE_PATH_CT)}"
                         if continuous
                         else _crowding_of_a_test(7, 7, n_min, _WIDE_PATH_LD, trees=True)
                     )
                 ),
                 studies=(
                     StudyCells(_PATH_STUDY, (*(f"{cell}/{rule}_{reading}" for cell in cells),)),
+                    *((_columns_cells(rule, wide_cells),) if wide else ()),
                 ),
             )
         )

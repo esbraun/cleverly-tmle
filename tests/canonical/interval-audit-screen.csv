@@ -12,6 +12,7 @@ band-t-reference-stochastic,neutral,7,0,0.0,,,1,
 blip-projection,neutral,11,11,0.011136,,,0,
 blip-projection-ladder,neutral,0,0,0.0,,,0,
 boundary-node-ltmle,neutral,18,2,0.0055,,boundary_node/clustered_j40__never__supplemented,0,
+calibration-columns,neutral,0,0,0.0,,,0,"calibration_columns rows hold a p-value in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them"
 calibration-slope-warning,neutral,1,1,0.0001,,,0,
 canonical-categorical-ltmle,neutral,7,7,0.00625,,,0,
 canonical-categorical-ltmle-crossfit,neutral,7,7,0.015,,power/dynamic__alternative,0,

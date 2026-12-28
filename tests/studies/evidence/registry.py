@@ -626,6 +626,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.blip_projection import STUDY as BLIP_PROJECTION
     from tests.studies.blip_projection_ladder import STUDY as BLIP_PROJECTION_LADDER
     from tests.studies.boundary_node_ltmle import STUDY as BOUNDARY_NODE_LTMLE
+    from tests.studies.calibration_columns import STUDY as CALIBRATION_COLUMNS
     from tests.studies.calibration_slope_warning import STUDY as CALIBRATION_SLOPE_WARNING
     from tests.studies.canonical_adaptive_iptw import STUDY as ADAPTIVE_IPTW
     from tests.studies.canonical_adaptive_iptw_pairing import STUDY as ADAPTIVE_IPTW_PAIRING
@@ -1191,6 +1192,7 @@ def registered() -> tuple[StudyRecord, ...]:
         SURVIVAL_CALIBRATION_CONTINUOUS,
         SURVIVAL_CALIBRATION_LOCAL,
         LONGITUDINAL_CALIBRATION,
+        CALIBRATION_COLUMNS,
         DEFAULT_SIMULTANEOUS_BANDS,
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,

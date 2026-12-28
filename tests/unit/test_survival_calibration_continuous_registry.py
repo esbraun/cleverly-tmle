@@ -52,6 +52,25 @@ def _row(curve: str) -> VerdictEvidence:
     return next(row for row in _rows() if row.rule == curve)
 
 
+def _alone(curve: str) -> VerdictEvidence:
+    """The row with the caps that this study earns without ``calibration-columns``.
+
+    Its cells fitted three covariates and main terms. ``test_calibration_columns_registry.py`` holds
+    the wider caps of the row to the cells of that study.
+    """
+    row, width = _row(curve), len(laws.COVARIATES)
+    return replace(
+        row,
+        scope=replace(
+            row.scope,
+            covariates_per_row_max=width / study.N,
+            covariates_squared_per_row_max=width**2 / study.N,
+            columns_squared_per_row_max=width**2 / study.N,
+        ),
+        studies=tuple(part for part in row.studies if part.study == study.STUDY.slug),
+    )
+
+
 @cache
 def _records() -> pd.DataFrame:
     columns = [
@@ -125,7 +144,7 @@ def test_the_study_registers_one_row_per_curve() -> None:
 
 @pytest.mark.parametrize("curve", RUNS)
 def test_each_row_names_its_size_and_power_cells(curve: str) -> None:
-    row = _row(curve)
+    row = _alone(curve)
     expected = {f"{cell}/{curve}" for cell in (*SIZE_CELLS, *POWER_CELLS[curve])}
     assert set(row.cells) == expected
     assert set(row.cells) == set(_cells(curve))
@@ -140,7 +159,7 @@ def test_each_row_names_its_size_and_power_cells(curve: str) -> None:
 def test_the_blind_spot_and_oracle_cells_stay_out_of_the_rows(curve: str) -> None:
     # D2 and D5 (the omitted interaction) are ungated readings, the O cells fit nothing and
     # M1 reads a broken test: none of them is a row's evidence.
-    named = {name.split("/")[0] for name in _row(curve).cells}
+    named = {name.split("/")[0] for name in _alone(curve).cells}
     assert not named & {"D2", "D5", "O1", "O2", "O3", "M1"}
     for cell in ("D2", "D5"):
         assert study.CELLS[cell].role(curve) == study.READING
@@ -148,13 +167,13 @@ def test_the_blind_spot_and_oracle_cells_stay_out_of_the_rows(curve: str) -> Non
 
 @pytest.mark.parametrize("curve", RUNS)
 def test_each_row_lies_inside_its_passing_cells(curve: str) -> None:
-    assert check_scope_containment(_row(curve), _cells(curve)) == []
+    assert check_scope_containment(_alone(curve), _cells(curve)) == []
 
 
 @pytest.mark.parametrize("curve", RUNS)
 def test_failed_cells_would_withdraw_the_row(curve: str) -> None:
     # Deliberate-mutation control: every size cell, then every power cell, turned red.
-    row = _row(curve)
+    row = _alone(curve)
     for kind in ("size", "power"):
         cells = {
             name: replace(cell, passed=False) if cell.kind == kind else cell
@@ -180,11 +199,6 @@ def test_the_scalar_axes_match_the_size_cells(curve: str) -> None:
     size = [cell for cell in _cells(curve).values() if cell.kind == "size"]
     assert scope.n_min == study.N
     assert scope.n_max is None
-    assert scope.covariates_per_row_max == len(laws.COVARIATES) / study.N
-    # X328: the global test drifts toward rejection with the covariates over the square root of n.
-    assert scope.covariates_squared_per_row_max == len(laws.COVARIATES) ** 2 / study.N
-    # X344: and with the columns of the models, which are main terms of the covariates here.
-    assert scope.columns_squared_per_row_max == len(laws.COVARIATES) ** 2 / study.N
     assert scope.cross_fitting == frozenset({f"folds={study.N_FOLDS}"})
     assert scope.causes == frozenset({1, 2})
     assert not scope.in_sample_adaptive and not scope.coarsened
@@ -215,7 +229,7 @@ def test_the_scalar_axes_match_the_size_cells(curve: str) -> None:
 )
 def test_a_wider_row_fails_containment(axis: str, widened: Any) -> None:
     for curve in RUNS:
-        row = _row(curve)
+        row = _alone(curve)
         wider = replace(row, scope=replace(row.scope, **{axis: widened}))
         assert check_scope_containment(wider, _cells(curve)), (curve, axis)
 
@@ -229,9 +243,9 @@ def test_a_size_cells_configuration_is_licensed_and_its_neighbours_are_not(curve
         "in sample": replace(fit, cross_fitting="off"),
         "five folds": replace(fit, cross_fitting="folds=5"),
         "fewer rows": replace(fit, n=study.N - 1),
-        "more covariates": replace(fit, covariates_per_row=4 / study.N),
+        "more covariates": replace(fit, covariates_per_row=9 / study.N),
         "more covariates for the square root of n": replace(
-            fit, n=4 * study.N, covariates_per_row=7 / (4 * study.N)
+            fit, n=4 * study.N, covariates_per_row=17 / (4 * study.N)
         ),
         "three causes": replace(fit, causes=3),
         "lighter burden": replace(fit, observed_share=low - 0.01),
@@ -305,20 +319,20 @@ def test_a_declared_key_reads_its_record_and_is_licensed(replayed: tuple[Any, pd
 def test_the_nuisance_report_reads_the_cap_on_squared_covariates(
     replayed: tuple[Any, pd.Series], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Six covariates at n = 4,000 keep p / n and pass the cap on its square, on both readers."""
+    """Sixteen covariates at n = 4,000 keep p / n and pass the cap on its square, on both readers."""
     result, _ = replayed
     original = interpretation.censored_pit_configuration
 
     def crowded(result: Any, curve: str, *, local: bool = False) -> FitConfiguration:
         found = original(result, curve, local=local)
-        return found if local else replace(found, n=4000, covariates_per_row=6 / 4000)
+        return found if local else replace(found, n=4000, covariates_per_row=16 / 4000)
 
     monkeypatch.setattr(interpretation, "censored_pit_configuration", crowded)
     direct = censored_pit(result)
     report = nuisance_report(result).calibration
     for curve, reading in direct.items():
         assert reading.passed is None and reading.scope_sentence is None
-        assert reading.reason is not None and "squared covariates per row 0.009" in reading.reason
+        assert reading.reason is not None and "squared covariates per row 0.064" in reading.reason
         assert report[curve] == reading
     # Control: without the cap the same configuration is licensed.
     fit = crowded(result, "survival")

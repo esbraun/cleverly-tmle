@@ -2289,12 +2289,33 @@ when the fit runs, so a learner that you change later does not move them. The ca
 simulation up to 100,000 rows, with main terms and with all pairwise products in the outcome model.
 There the bias was about that of the cells or smaller.
 
-Two kinds of row cap $p^2/n$ and count no columns, because the count covers only the models of a
-point-treatment fit with arms. They are the bound of a dose shift and the global calibration tests. There a model with many
-columns for its rows can still bring the bias back. In simulations with 3 covariates at
-$n = 2{,}000$, correct Cox models with 45 columns failed the global test in 15% (survival) and 18%
-(censoring) of 387 fits, against a nominal 5%. So a failed global test beside a wide hazard model does
-not show that the model is wrong.
+The count $d$ is of the widest model behind the reading, without the treatment's own columns:
+
+| row | models counted | $p^2/n$ at most | $d^2/n$ at most |
+| --- | --- | --- | --- |
+| a bound, a tilted interval or the optimal rule, on treatment arms | the outcome model and the mechanisms | the row's own table | the row's own table |
+| `ovb_limit`, the bound of a dose shift | the outcome model and the dose density. The dose's declared atoms count as arms. A dose with a continuous part, or a classifier ratio, has no count | 0.002 | 0.0405 (9 at 2,000 rows) |
+| `censored_pit`, survival and censoring | the Cox models of that curve, over every member of the library | 0.032 (8 at 2,000 rows) | 0.128 (16 at 2,000 rows, 32 at 8,000) |
+| `path_pit` in continuous time, survival | the Cox models of the deaths, which also read four columns of the visits | 0.00225 (3 at 4,000 rows) | 0.049 (14 at 4,000 rows) |
+| `path_pit` in continuous time, censoring | the Cox model of the censoring, likewise | 0.001125 (3 at 8,000 rows) | 0.0245 (14 at 8,000 rows) |
+| `path_pit` of an `LTMLE` hazard fit | the models of that clock, over every node | 0.0245 (7 at 2,000 rows) | 0.0245 (7 at 2,000 rows) |
+
+Each curve of a global calibration test reads its own library, so a wide censoring model withdraws the
+censoring verdict alone. The [local tests](continuous-time-survival.md#local-calibration-of-the-fitted-curves)
+have neither cap: estimation noise on held-out rows gives them nothing to predict.
+
+A global calibration test reads the fitted curve as known, so the error of a correct model with $d$
+columns moves its statistic by a noncentrality of order $d^2/n$. The
+[study of models with many columns](method-evidence/calibration-columns.md) measured the consequence.
+At $n = 2{,}000$, correct Cox models with 45 columns failed the test in 14% (survival) and 19%
+(censoring) of point fits, and in 27% and 35% of longitudinal ones, against a nominal 5%. So a failed
+global test past the cap does not show that the model is wrong, and it prints no verdict.
+
+The cap of the panel is the tightest because each of its six nodes fits its own $d$ coefficients on a
+risk set that shrinks, and the errors add over the nodes. In
+[pilot fits](method-evidence/longitudinal-calibration.md#limitations) with 16 columns at
+$n = 2{,}000$ its censoring test already failed correct models in 6% of fits. A model of a panel with
+no count, such as a tree or the default library, answers to the cap on covariates alone.
 
 ### Learners with no column count
 

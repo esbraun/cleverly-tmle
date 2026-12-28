@@ -568,6 +568,13 @@ the treatment, or one for each group beyond the first, also when your class fits
 treatment and leaves the treatment itself out. `cleverly` also asks it about the inputs without the
 treatment columns, so it must answer for smaller numbers too.
 
+The same method serves a class of your own that models the event or dropout rate in
+[a fit with exact event times](survival-exact-times.md). There the
+[test of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)
+gives a pass or fail only when it can count the columns of your model. Your class must also declare
+its family with `cleverly_learner_family`, a class attribute. Without both, the test still prints
+its p-value.
+
 Before you report, check your learners on your data with these tools:
 
 - `result.diagnostics.learners()` runs the learner checks: calibration, the overfit gap,

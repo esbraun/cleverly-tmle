@@ -1335,6 +1335,7 @@ row. A move to `gated` is a separate registry decision.
 | [point-treatment refutation verdict rules](refuter-calibration-point.md) | 29 | 0 |
 | [band-rank placebo verdict rule](refuter-calibration-band.md) | 5 | 0 |
 | [sampled refutation verdict rules](refuter-sampled.md) | 40 | 0 |
+| [global calibration tests with many columns](calibration-columns.md) | 49 | 0 |
 | [held-out cell of the per-estimate t reference band](band-t-reference-held-out.md) | 10 | 0 |
 | [Ratio trimming on the hazard LTMLE](option-ratio-trim-hazard.md) | 17 | 0 |
 | [The augmented two-phase TMLE at n = 1,000](two-phase-tmle-small.md) | 8 | 0 |

@@ -18394,6 +18394,104 @@ def _lcal_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 STUDY_CELLS.update(_lcal_cells())
 
+#: ``calibration-columns`` (X344): the two global calibration tests of continuous-time hazards under
+#: models with many columns. The laws, cells and gates are those of
+#: ``tests/studies/calibration_columns.py``, which this module does not import.
+_CCOL_SLUG = "calibration-columns"
+IMPLEMENTATIONS["cleverly-calibration-columns"] = (
+    "`cleverly` `ContinuousSurvivalTMLE`, ten-fold cross-fitted with the default Cox library and "
+    "eight covariates, the primary phase of the study of models with many columns: a sanity row on "
+    "the law that no verdict reads"
+)
+STUDY_SCENARIOS[(_CCOL_SLUG, "C")] = (
+    "law C with five added covariates that enter no hazard: Weibull-type event and censoring "
+    "hazards with log hazards linear in L1, L2, L3 and the treatment, n = 2,000"
+)
+STUDY_ESTIMANDS[(_CCOL_SLUG, "ate_regimen[1 vs 0 @ t=1.29545]")] = STUDY_ESTIMANDS[
+    (_SCC_SLUG, "ate_regimen[1 vs 0 @ t=1.29545]")
+]
+PROPERTIES["calibration_columns"] = (
+    "the global calibration tests of continuous-time survival, censoring and visit models hold "
+    "their size when correct models have as many columns as the registry's caps allow, detect an "
+    "effect that changes over time at that width, and reject correct models with far more columns"
+)
+_CCOL_PRODUCTS = "every Cox model with the products of the treatment"
+_CCOL_LAWS = {
+    "S1": f"law C, 8 covariates, {_CCOL_PRODUCTS} (16 columns)",
+    "S2": f"law Cc (two causes), 8 covariates, {_CCOL_PRODUCTS} (16 columns)",
+    "S3": f"law Ch (heavy censoring), 8 covariates, {_CCOL_PRODUCTS} (16 columns)",
+    "S4": "law C, 3 covariates and 13 bounded functions of them, main-terms Cox models "
+    "(16 columns)",
+    "S5": f"law C at n = 8,000, 16 covariates, {_CCOL_PRODUCTS} (32 columns)",
+    "D1": "law C, 8 covariates, the default library",
+    "D2": "law Cc (two causes), 8 covariates, the default library",
+    "D3": "law Ch (heavy censoring), 8 covariates, the default library",
+    "P1": "law NPH (the event effect of L1 changes sign, size 0.8), 8 covariates, "
+    f"{_CCOL_PRODUCTS} (16 columns)",
+    "P2": f"law NPHc (NPH with a competing cause, size 1.2), 8 covariates, {_CCOL_PRODUCTS} "
+    "(16 columns)",
+    "P3": "law CW (the censoring effect of L2 changes sign) at the raised size 1.3, 8 covariates, "
+    f"{_CCOL_PRODUCTS} (16 columns)",
+    "P4": "law CWc (CW with a competing cause) at the raised size 1.5, 8 covariates, "
+    f"{_CCOL_PRODUCTS} (16 columns)",
+    "R1": "law NPH at its registered size 0.8, 8 covariates, the default library",
+    "R2": "law NPHc at its registered size 1.2, 8 covariates, the default library",
+    "R3": "law CW at its registered size 1.1, 8 covariates, the default library",
+    "R4": "law CWc at its registered size 1.2, 8 covariates, the default library",
+    "R5": "law NPH at P1's size 0.8, 8 covariates, the default library",
+    "R6": "law NPHc at P2's size 1.2, 8 covariates, the default library",
+    "R7": "law CW at P3's size 1.3, 8 covariates, the default library",
+    "R8": "law CWc at P4's size 1.5, 8 covariates, the default library",
+    "K1": "law C, 3 covariates and 42 bounded functions of them, main-terms Cox models "
+    "(45 columns)",
+    "T1": f"law CT, 3 covariates, {_CCOL_PRODUCTS} (14 columns)",
+    "T2": "law CTn-d (the death effect of L moves by 0.7 at day 10) at n = 4,000, 3 covariates, "
+    f"{_CCOL_PRODUCTS} (14 columns)",
+    "T3": "law CTn-c (the censoring effect of L moves by 1.5 at day 10) at n = 8,000, 3 covariates, "
+    f"{_CCOL_PRODUCTS} (14 columns)",
+    "T4": "law CT, 3 covariates, the default library",
+    "K2": "law CT, 41 covariates, main-terms Cox models (45 columns)",
+}
+#: The gated runs of each cell; every other run is reported with no verdict.
+_CCOL_GATED: dict[str, dict[str, str]] = {
+    **{
+        cell: dict.fromkeys(("survival", "censoring"), "size")
+        for cell in ("S1", "S2", "S3", "S4", "S5", "D1", "D2", "D3", "T1", "T4")
+    },
+    **{cell: {"survival": "power"} for cell in ("P1", "P2", "T2")},
+    **{cell: {"censoring": "power"} for cell in ("P3", "P4", "T3")},
+    **{cell: dict.fromkeys(("survival", "censoring"), "control") for cell in ("K1", "K2")},
+}
+#: The ungated runs of a model that is wrong by design, and the visit run beside a control. Every
+#: other ungated run reads a correct model, so it is a defect suspect when it rejects too often.
+_CCOL_UNREAD = {
+    *((f"R{index}", "survival") for index in (1, 2, 5, 6)),
+    *((f"R{index}", "censoring") for index in (3, 4, 7, 8)),
+    ("K2", "visit"),
+}
+_CCOL_RULES = {
+    **_SCC_RULES,
+    "control": "control: 95% Wilson lower limit of the rejection rate above 0.075",
+    "suspect": "no gate: a defect suspect when the 95% Wilson lower limit is above 0.075",
+}
+
+
+def _ccol_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    cells: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for cell, law in _CCOL_LAWS.items():
+        paths = cell[0] == "T" or cell == "K2"
+        for run in ("survival", "censoring", *(("visit",) if paths else ())):
+            ungated = "reading" if (cell, run) in _CCOL_UNREAD else "suspect"
+            role = _CCOL_GATED.get(cell, {}).get(run, ungated)
+            cells[(_CCOL_SLUG, "calibration_columns", f"{cell}__{run}")] = (
+                f"{law}: the rejection rate at 5% of the global test of the {run} models",
+                _CCOL_RULES[role],
+            )
+    return cells
+
+
+STUDY_CELLS.update(_ccol_cells())
+
 #: ``learner-assessment-reassignment`` (X130 A3): the fail-only readings of the ``reassignment``
 #: refutation, read on pipelines of known status. Its property rows map the committed rows of the
 #: declared run at ``59462249``. The arms, rules and entries are those of
