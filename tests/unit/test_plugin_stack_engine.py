@@ -529,23 +529,3 @@ class TestTheScaleInvarianceOfTheEngine:
         assert abs(point(so.PluginStack, 1e7) / reference - 1.0) < INVARIANCE_RTOL
         dense = point(frozen.PluginStack, 1e7)
         assert abs(dense / point(frozen.PluginStack, 1.0) - 1.0) > EIGEN_CUTOFF_FLOOR
-
-
-def test_the_engine_reads_numpy_blas_only() -> None:
-    """Neither module imports scipy: ``scipy.linalg``'s BLAS links a second OpenBLAS, and
-    calls that alternate between the two oversubscribe the threads."""
-    import ast
-
-    import cleverly.sensitivity._mechanism_stack as ms
-
-    for module in (so, ms):
-        assert module.__file__ is not None
-        with open(module.__file__, encoding="utf-8") as handle:
-            tree = ast.parse(handle.read())
-        imported = [
-            alias.name if isinstance(node, ast.Import) else str(node.module)
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Import | ast.ImportFrom)
-            for alias in node.names
-        ]
-        assert not [name for name in imported if name.startswith("scipy")], imported

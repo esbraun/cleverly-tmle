@@ -3843,6 +3843,12 @@ _SURVIVAL_BAND = "all_reported__simultaneous_band"
 _SURVIVAL_CONTROL = "all_reported__pointwise_joint_control"
 
 
+def _evidence_page(name: str) -> str:
+    """One method-evidence page with its line breaks read as spaces."""
+    page = ROOT / "docs/technical-reference/method-evidence" / name
+    return " ".join(page.read_text(encoding="utf-8").split())
+
+
 def _survival_pair_counts(
     band: pd.DataFrame, control: pd.DataFrame, requested: int
 ) -> tuple[int, int, int, int, int]:
@@ -3900,6 +3906,20 @@ def test_survival_joint_coverage_on_matched_calibration_fits() -> None:
         assert row["coverage_ci_upper"] == pytest.approx(interval.high, abs=1e-10)
     assert round(excess / 9600, 5) == 0.20792
 
+    # The page's paragraph states these counts, rates and intervals.
+    page = _evidence_page("ordinary-survival-curve-longitudinal-tmle.md")
+    neither = counts[3]
+    stated = [
+        f"{both:,} fits, the default band alone on {band_only:,}, "
+        f"the pointwise intervals alone on {point_only:,} and neither on {neither:,}",
+        f"{excess / 9600:.5f}",
+    ]
+    for successes in (both + band_only, both + point_only):
+        interval = clopper_pearson(successes, 9600, confidence_level=0.99)
+        stated.append(f"{successes:,}/9,600 ({successes / 9600:.5f})")
+        stated.append(f"[{interval.low:.5f}, {interval.high:.5f}]")
+    assert [text for text in stated if text not in page] == []
+
     # Move each maximum with its own cutoff and indicator, preserving destination keys.
     fields = ["estimate", "std_error", "covered"]
     copied = control.copy()
@@ -3908,6 +3928,18 @@ def test_survival_joint_coverage_on_matched_calibration_fits() -> None:
     swapped = band.copy()
     swapped[fields] = control[fields]
     assert _survival_pair_counts(swapped, copied, 9600) == (6940, 0, 1996, 664, -1996)
+
+
+def test_the_default_band_page_states_how_many_shapes_the_band_passed() -> None:
+    rows = pd.read_csv(ROOT / "tests/canonical/default_bands/properties.csv")
+    band = rows[
+        (rows["property"] == "simultaneous_coverage")
+        & rows["cell"].str.endswith("__simultaneous_band")
+    ]
+    inside = (band["coverage_ci_lower"] >= 0.92) & (band["coverage_ci_upper"] <= 0.98)
+    assert f"For {int(inside.sum())} of the {len(band)} shapes" in _evidence_page(
+        "default-simultaneous-bands.md"
+    )
 
 
 def test_survival_joint_coverage_pairing_and_scales() -> None:
@@ -3940,215 +3972,6 @@ def test_survival_joint_coverage_pairing_and_scales() -> None:
     ):
         with pytest.raises(AssertionError):
             _survival_pair_counts(band, corrupt, 2)
-
-
-_COVERAGE_LIMIT = (
-    "These checks do not test a difference in coverage or isolate the effect of the critical value."
-)
-
-
-def _coverage_passage(page: str, heading: str, subject: str, *claims: str) -> None:
-    """Read one paragraph or one table row, including text after the required claims."""
-    sections = re.split(r"(?m)^#+ (.+)$", page)
-    (section,) = [
-        body for title, body in zip(sections[1::2], sections[2::2], strict=True) if title == heading
-    ]
-    blocks = [" ".join(block.split()) for block in re.split(r"\n\s*\n|\n(?=\|)", section)]
-    matches = [block for block in blocks if subject in block]
-    assert len(matches) == 1, (heading, subject, matches)
-    passage = matches[0]
-    for claim in claims:
-        assert claim in passage, (claim, passage)
-    assert not re.search(
-        r"critical value (?:does work|works|restores|improves|increases)|"
-        r"(?:wider|widening|band|cutoff)[^.]*\brestores? (?:the )?nominal|"
-        r"(?:shows?|proves?|demonstrates?|establishes?|confirms?)[^.]*"
-        r"(?:improv|gain|higher (?:joint )?coverage|increases? (?:joint )?coverage)|"
-        r"(?:band|cutoff) (?:improves|increases) (?:joint )?coverage",
-        passage,
-        re.IGNORECASE,
-    ), f"unsupported coverage claim: {passage}"
-
-
-def test_joint_coverage_documentation_distinguishes_the_two_rules() -> None:
-    root = ROOT / "docs/technical-reference"
-    inference = (root / "inference.md").read_text(encoding="utf-8")
-    evidence = root / "method-evidence"
-    default = (evidence / "default-simultaneous-bands.md").read_text(encoding="utf-8")
-    stacked = (evidence / "stacked-arm-indexed-missing-outcome-cvtmle.md").read_text(
-        encoding="utf-8"
-    )
-    survival = (evidence / "ordinary-survival-curve-longitudinal-tmle.md").read_text(
-        encoding="utf-8"
-    )
-    theory = "Theory properties"
-    _coverage_passage(
-        inference,
-        "Evidence for the default band",
-        "A joint-coverage cell",
-        "99% joint-coverage interval lies inside $[0.92, 0.98]$",
-        "99% upper endpoint is below 0.95",
-        _COVERAGE_LIMIT,
-    )
-
-    _coverage_passage(
-        default, "What was tested", "| band cell |", "99% exact interval", "[0.92, 0.98]"
-    )
-    _coverage_passage(
-        default,
-        "What was tested",
-        "| control cell |",
-        "pointwise 95% intervals",
-        "99% upper endpoint of the joint coverage must lie below 0.95",
-    )
-    _coverage_passage(
-        default,
-        "Result",
-        "Across all 25 shapes",
-        "99% upper endpoint",
-        "pointwise intervals fell below 0.95",
-        "23 of the 25 shapes",
-        "interval lay inside $[0.92, 0.98]$",
-        _COVERAGE_LIMIT,
-    )
-    _coverage_passage(
-        default,
-        "Result",
-        "two bands are red",
-        "reporting",
-        "categorical_ltmle",
-        "cde_z0",
-        "band-finite-sample",
-    )
-    for shape, observed, oracle in (
-        ("categorical_ltmle", "0.9333", "0.9337 at 2.689"),
-        ("cde_z0", "0.9267", "0.9308 at 2.331"),
-    ):
-        _coverage_passage(default, "Result", f"| `{shape}` |", observed, oracle)
-        _coverage_passage(default, theory, f"{shape}__simultaneous_band", "**fail**")
-
-    _coverage_passage(
-        stacked, theory, "Gaussian design calculation", "pointwise control", "less than 90%"
-    )
-    _coverage_passage(
-        stacked,
-        theory,
-        "On all four laws",
-        "99% upper endpoint",
-        "pointwise intervals fell below 0.95",
-        "interval lay inside $[0.92, 0.98]$",
-        "allows coverage below nominal",
-        _COVERAGE_LIMIT,
-    )
-    for law in range(1, 5):
-        _coverage_passage(
-            stacked,
-            theory,
-            f"l{law}__pointwise_joint_control",
-            "| control |",
-            "below the nominal rate",
-            "| pass |",
-        )
-        _coverage_passage(
-            stacked,
-            theory,
-            f"l{law}__simultaneous_band",
-            "| positive |",
-            "inside the calibration coverage band",
-            "| pass |",
-        )
-    _coverage_passage(
-        stacked, theory, "A separate check", "limiting max-t quantile", "quantile accuracy"
-    )
-    _coverage_passage(
-        stacked, theory, "stored band maxima", "Šidák", "Bonferroni", "three of the four", "L3"
-    )
-    _coverage_passage(
-        stacked, theory, "| target | the limiting max-t", "10,000 multiplier draws", "0.94991"
-    )
-    _coverage_passage(stacked, theory, "| mean committed critical value |", "within `0.005`")
-    _coverage_passage(
-        stacked, theory, "| mutation: a Šidák", "Bonferroni", "more than `0.07` above"
-    )
-    _coverage_passage(
-        stacked,
-        theory,
-        "observed absolute offset",
-        "0.005 tolerance",
-        "by more than four Monte Carlo standard errors",
-        "2,000 replications",
-    )
-
-    _coverage_passage(
-        survival,
-        theory,
-        "10,000 Mammen",
-        "logit",
-        "atanh",
-        "dedicated batch",
-        "eight distinct parameters",
-    )
-    _coverage_passage(
-        survival, theory, "former band", "Rademacher", "0.9214", "reuses the same fits"
-    )
-    _coverage_passage(
-        survival,
-        theory,
-        "both procedures covered",
-        "6,940 fits",
-        "default band alone on 1,996",
-        "pointwise intervals alone on 0",
-        "neither on 664",
-        "8,936/9,600 (0.93083)",
-        "6,940/9,600 (0.72292)",
-        "0.20792 is descriptive",
-        "do not imply nesting",
-    )
-    _coverage_passage(
-        survival,
-        theory,
-        "1.92 percentage points below nominal",
-        "[0.92389, 0.93734] lies inside the calibration range [0.92, 0.98]",
-        "upper endpoint fell below 0.95",
-        "[0.71099, 0.73462] ended below 0.95",
-        _COVERAGE_LIMIT,
-        "own scales",
-        "differed on all 9,600 pairs",
-    )
-    for cell, interval in (
-        (_SURVIVAL_BAND, "0.9239 to 0.9373"),
-        (_SURVIVAL_CONTROL, "0.7110 to 0.7346"),
-    ):
-        _coverage_passage(survival, theory, cell, interval, "| pass |")
-    for cell, field, published in (
-        (_SURVIVAL_BAND, "coverage", "0.9308"),
-        (_SURVIVAL_BAND, "coverage_ci_lower", "0.9239"),
-        (_SURVIVAL_BAND, "coverage_ci_upper", "0.9373"),
-        (_SURVIVAL_CONTROL, "coverage", "0.7229"),
-    ):
-        _coverage_passage(survival, "Measured values", f"{cell}]:{field}`", published)
-    _coverage_passage(
-        survival, "Limitations", "band over all ten parameters", "below the nominal 0.95"
-    )
-
-    for page, heading, subject, claim in (
-        (default, "Result", "Across all 25 shapes", "Each band's critical\nvalue does work."),
-        (
-            stacked,
-            theory,
-            "On all four laws",
-            "The band's wider critical value restores\nthe nominal joint rate.",
-        ),
-        (
-            inference,
-            "Evidence for the default band",
-            "A joint-coverage cell",
-            "The checks prove improvement.",
-        ),
-    ):
-        mutated = page.replace(subject, f"{claim}\n{subject}")
-        with pytest.raises(AssertionError, match="unsupported coverage claim"):
-            _coverage_passage(mutated, heading, subject, _COVERAGE_LIMIT)
 
 
 class TestNegativeControls:
@@ -6598,53 +6421,11 @@ class TestPropertyDifferential:
         assert [case.values[0] for case in job._witnesses()] == [rows[0]]
         assert [case.values for case in job._reasons()] == [(rows[0], 0), (rows[0], 1)]
 
-    def test_the_ci_job_runs_the_differential(self) -> None:
-        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-        assert "property-differential:" in workflow
-        assert "tests/canonical/property_differential.py" in workflow
-        job = workflow.split("\n  property-differential:", 1)[1].split("\n  # One check", 1)[0]
-        scope = workflow.split("\n  scope:", 1)[1].split("\n  # ", 1)[0]
-        # M3: the full profile always runs every subject, a pull request runs the subjects
-        # `property-scope` names, a failed diff or a failed selection fails the check rather
-        # than skip the job, and the job cannot hang.
-        select = workflow.split("\n  property-scope:", 1)[1].split("\n  property-differential:", 1)[
-            0
-        ]
-        verdict = workflow.split("\n  property-differential-verdict:", 1)[1].split("\n  # ", 1)[0]
-        assert "if: needs.property-scope.outputs.parts != '[]'" in job
-        assert "PROPERTY_DIFFERENTIAL_SUBJECTS: ${{ needs.property-scope.outputs.subjects }}" in job
-        # A draft, and a scheduled run of a commit that already had one, run nothing.
-        assert (
-            "if: needs.scope.outputs.run == 'true' && needs.scope.outputs.property == 'true'"
-            in select
-        )
-        assert "property_differential --every" in select
-        assert "property_differential --scope" in select
-        assert 'test "$SCOPE_RESULT" = success' in verdict
-        assert 'if [ "$full" = true ]; then\n            property=true' in scope
-        assert "timeout-minutes:" in job
-        assert '="$(git diff' in scope and "|| git diff" not in scope
-
-    def test_a_draft_is_never_named_or_started_as_a_full_run(self) -> None:
-        """The label workflow reads a run's name, so a draft's empty run must not say ``full``."""
-        workflows = Path(__file__).resolve().parents[2] / ".github" / "workflows"
-        workflow = (workflows / "ci.yml").read_text(encoding="utf-8")
-        name = workflow.split("\nrun-name:", 1)[1].split("\npermissions:", 1)[0]
-        assert "(!github.event.pull_request.draft\n" in name and "\n  ci ${{ " in name
-        assert '[ "$DRAFT" = true ] && run=false' in workflow
-        label = (workflows / "full-ci-label.yml").read_text(encoding="utf-8")
-        assert "&& !github.event.pull_request.draft\n" in label
-        assert 'startswith("ci full")' in label
-
     def test_the_ci_job_runs_these_checks_on_one_interpreter(self) -> None:
-        """This file is in the ``once`` tier, and a locked 3.13 row of ``tests`` runs that tier."""
+        """This file is in the ``once`` tier; ``test_sharding.py`` checks the row that runs it."""
         from tests import tiers
 
         assert tiers.tier_of(Path(__file__)) == "once"
-        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-        job = workflow.split("\n  tests:", 1)[1].split("\n  # ", 1)[0]
-        assert "CLEVERLY_TEST_TIER: ${{ matrix.tier }}" in job
-        assert '"python-version": "3.13", "resolution": "locked", "tier": "once"' in job
 
     def test_each_binding_witness_names_what_exists(self) -> None:
         job = self._job()

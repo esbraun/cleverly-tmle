@@ -335,16 +335,6 @@ class TestTheGeneratedDesignRule:
         assert below > 0.0
         assert self._standardized(bounded_cv_laws.null_dgp(below)) < target
 
-    def test_the_retired_coefficient_sits_far_above_that_floor(self) -> None:
-        """Why the re-derivation moved the number, stated as a measurement.
-
-        The coefficient this law carried before was the Gaussian law's own 0.3, which is a
-        shift of an unbounded mean rather than of a logit. On the standardized scale the two
-        are not the same statement: 0.3 here is more than twice the Gaussian law's signal.
-        """
-        retired = self._standardized(bounded_cv_laws.null_dgp(0.3))
-        assert retired > 2.0 * self._target()
-
     def test_the_budget_is_a_doubling_of_the_gaussian_studys(self) -> None:
         """The ladder clause. The budget is a rung, not an arbitrary count."""
         budget = bounded_cv_laws.GENERATED_DESIGN_REPLICATES

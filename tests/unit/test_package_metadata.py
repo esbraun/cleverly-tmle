@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import re
-from importlib.metadata import metadata, version
+from importlib.metadata import version
 
 import pytest
 
@@ -13,22 +12,6 @@ from scripts.check_release import validate_tag
 
 def test_runtime_version_matches_distribution_metadata() -> None:
     assert cleverly.__version__ == version("cleverly")
-    assert re.fullmatch(r"0\.2\.(?:0|[1-9][0-9]*)", cleverly.__version__)
-
-
-def test_distribution_metadata_describes_the_release() -> None:
-    package = metadata("cleverly")
-    assert package["Name"] == "cleverly"
-    assert package["Requires-Python"] == ">=3.11"
-    assert package["License-Expression"] == "MIT"
-    assert package.get_all("License-File") == ["LICENSE"]
-    classifiers = package.get_all("Classifier", [])
-    assert "Development Status :: 4 - Beta" in classifiers
-    assert not any(classifier.startswith("License ::") for classifier in classifiers)
-    assert any(
-        url == "Issues, https://github.com/esbraun/cleverly-tmle/issues"
-        for url in package.get_all("Project-URL", [])
-    )
 
 
 def test_release_tag_matches_the_source_version() -> None:

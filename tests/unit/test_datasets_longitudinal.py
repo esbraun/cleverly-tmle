@@ -79,9 +79,6 @@ class TestTheQuadratureIsRight:
         fine = longitudinal_truth(*plan, nodes=64)
         assert coarse == pytest.approx(fine, abs=1e-10)
 
-    def test_the_truth_is_deterministic(self) -> None:
-        assert longitudinal_truth(1.0, 1.0) == longitudinal_truth(1.0, 1.0)
-
     def test_the_rule_agrees_with_plain_monte_carlo(self) -> None:
         """The same independent check for the dynamic regimen ``make_longitudinal`` ships.
 

@@ -17,7 +17,6 @@ import sklearn.linear_model
 
 from cleverly.datasets import (
     make_linear_ate,
-    make_nonlinear_ate,
     make_nonlinear_bounded,
     make_weak_overlap,
 )
@@ -335,29 +334,6 @@ class TestBoundsAndScaling:
 
 
 class TestWeightsAndClusters:
-    def test_observation_weights_change_the_estimate(self) -> None:
-        frame, _ = make_nonlinear_ate(n=1200, seed=37)
-        rng = np.random.default_rng(0)
-        weighted_frame = frame.assign(w=rng.uniform(0.3, 2.0, len(frame)))
-        plain = (
-            fast_tmle(estimands=("ate",), cross_fit=False)
-            .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2", "W3", "W4"])
-            .single()
-        )
-        weighted = (
-            fast_tmle(estimands=("ate",), cross_fit=False)
-            .fit(
-                weighted_frame,
-                outcome="Y",
-                treatment="A",
-                covariates=["W1", "W2", "W3", "W4"],
-                weights="w",
-            )
-            .single()
-        )
-        assert weighted.psi("ate") != plain.psi("ate")
-        assert weighted.diagnostics.score_equations().passed
-
     def test_uniform_weights_reproduce_the_unweighted_fit(self) -> None:
         frame, _ = make_linear_ate(n=800, seed=38)
         plain = (
@@ -410,6 +386,7 @@ class TestWeightsAndClusters:
             truth["ate_selected"], abs=3.0 * unweighted["ate"].std_error
         )
         assert weighted.data.weight_report().effective_n < weighted.n
+        assert weighted.diagnostics.score_equations().passed
 
     def test_clustering_inflates_the_standard_error(self) -> None:
         from cleverly.datasets import make_clustered

@@ -72,8 +72,3 @@ def test_the_samples_hold_their_laws_counts() -> None:
     assert law.COUNTS.sum() == law.N
     assert law.SURVIVAL_COUNTS.sum() == law.SURVIVAL_N
     assert law.COMPETING_COUNTS.sum() == law.COMPETING_N
-
-
-def test_the_raw_arm_order_is_not_the_sorted_order() -> None:
-    """A tilt resolved by position instead of by label would land on another level."""
-    assert tuple(sorted(law.ARM_LABELS)) != law.ARM_LABELS

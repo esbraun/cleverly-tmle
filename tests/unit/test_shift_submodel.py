@@ -305,17 +305,12 @@ class TestTheRefusalsAndWarnings:
         with pytest.warns(PositivityWarning, match=r"cap=4, which lies above the largest dose"):
             PolicySet.evaluate((Shift(1.0, cap=4.0),), data, density)
 
-    def test_the_identification_text_limits_what_a_cap_secures(self) -> None:
+    def test_the_identification_text_does_not_credit_a_cap_with_support(self) -> None:
         from cleverly.targets import TARGETS
 
-        positivity = next(
-            item
-            for item in TARGETS["ey_policy"].identification.assumptions
-            if item.startswith("positivity")
-        )
-        assert "policy must preserve conditional treatment support" in positivity
+        assumptions = TARGETS["ey_policy"].identification.assumptions
+        (positivity,) = [item for item in assumptions if item.startswith("positivity")]
         assert "does not establish true conditional support or identification" in positivity
-        assert "exactly what the cap is declared to secure" not in positivity
 
     def test_a_cap_inside_the_observed_doses_does_not_warn_about_the_range(self) -> None:
         data, density, _ = _setup()

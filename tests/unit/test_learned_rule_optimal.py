@@ -61,7 +61,6 @@ from cleverly.interventions.learned import (
     frozen_rule_replay,
     optimal_rule_requested,
 )
-from cleverly.sensitivity import _simulated_confounding_request as request_module
 from cleverly.sensitivity import evalue
 from cleverly.sensitivity.omitted_variable import (
     benchmark_refusal,
@@ -771,9 +770,24 @@ class TestTheAssessments:
     def test_the_replay_admits_the_optimal_value_and_its_splits(self, result: Any) -> None:
         # The relearning replay holds no rule per row, so repeats above 1 pass; the frozen
         # learned-rule replay keeps its splits refusal.
-        learned, repeated = _pairs("repeats")
-        assert request_module._refuse_learned_rule_splits(repeated) is None
-        assert request_module._refuse_learned_rule_splits(learned) is not None
+        study = CausalStudy(
+            support.law_frame(203, 1),
+            design=PointTreatment(outcome="Y", treatment="A", adjustment=support.COVARIATES),
+        )
+        available = {}
+        for name, estimand in ((LEARNED, LearnedRuleValue()), (OPTIMAL, OptimalRuleValue())):
+            repeated = study.identify(estimand).estimate(
+                outcome_learner=support.outcome_learner(),
+                treatment_learner=support.treatment_learner(),
+                n_folds=5,
+                cv_evaluation=True,
+                simultaneous=False,
+                random_state=0,
+                repeats=2,
+            )
+            assert list(repeated.estimates) == [name]
+            available[name] = repeated.sensitivity.capability("simulated_confounding").available
+        assert available == {LEARNED: False, OPTIMAL: True}
 
     def test_the_remedy_runs(self, result: Any) -> None:
         learned = support.fit()
