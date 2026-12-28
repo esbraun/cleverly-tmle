@@ -8,6 +8,12 @@ that shift leaves every verdict as it is, so the result stands. The [recorded-be
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
+cell at both versions moves each estimate by less than 0.0001 standard errors and a cell's average
+standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
+stands.
+
 This study validates `SDR`, the sequentially doubly robust estimator of Díaz, Williams, Hoffman
 and Schenck (2023), Equation (4) and Section 5.3. The
 [sequentially doubly robust estimator](../longitudinal-tmle.md#the-sequentially-doubly-robust-estimator)

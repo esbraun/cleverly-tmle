@@ -1,5 +1,13 @@
 # Full-refit bootstrap and derived contrasts
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
+versions moves each estimate by less than 0.0001 standard errors and a cell's average standard error
+by at most 0.06 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures four post-fit outputs against known truth. The outputs are the log-scale ratio
 of two regimen levels (`LongitudinalResult.ratio`), the RMST and its contrast
 (`LongitudinalResult.rmst`), the percentile interval of the `LTMLE` full-refit bootstrap, and the

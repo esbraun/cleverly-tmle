@@ -1,5 +1,13 @@
 # The clustered interval floor of the cross-fitted LTMLE regimen means
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
+versions moves an estimate by at most 0.0013 standard errors and a cell's average standard error by
+at most 0.02 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study sets the clustered interval floor of the two static regimen means of cross-fitted
 `LTMLE`, `ey_regimen[always]` and `ey_regimen[never]`: the smallest positive-mass cluster count
 from which their intervals on $t_{J-2}$ carry no experimental label

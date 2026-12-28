@@ -6,6 +6,12 @@ bit-identical, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
+cell at both versions moves an estimate by at most 0.0008 standard errors and a cell's average
+standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
+stands.
+
 This study sets the clustered interval floor of stacked cross-fitted `TMLE`: the smallest
 positive-mass cluster count from which its ATE interval on $t_{J-2}$ carries no experimental
 label ([few clusters](../inference.md#few-clusters)). It re-measures the family that

@@ -7,6 +7,11 @@ adaptive estimate reads them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first six draws of each cell
+at both versions moves no estimate and a cell's average standard error by less than 0.01 percent,
+and changes the coverage of no interval, so the result stands.
+
 This study measures `AdaptiveTMLEMethod` on a randomized trial pooled with external rows
 (`TrialWithExternalData`, `TrialATE`). [Adaptive TMLE](../adaptive-tmle.md) gives the estimand, the
 estimator and its conditions. The interval of a fit covers the working-model projection
