@@ -757,7 +757,18 @@ def test_an_interval_that_is_not_finite_passes_no_gate() -> None:
         assert not study.verdict(gate, nan, (-0.15, 0.15))
 
 
-def test_the_gate_table_names_every_declared_gate_once(few_bootstraps: None) -> None:
+def test_the_differential_reads_every_gate(few_bootstraps: None) -> None:
+    kept = study.gate_table(property_differential.synthetic_rows(properties))
+    declared = pd.read_csv(study.STUDY.artifact("gates.csv"))
+    assert set(kept["gate"]) == set(declared["gate"])
+    assert len(set(kept["gate"])) == 19
+
+
+def test_the_gate_table_names_every_declared_gate_once(
+    few_bootstraps: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    every = tuple(f"{study.FAMILY}/{cell}" for cell in study.PROPERTY_CELLS[study.FAMILY])
+    monkeypatch.setattr(properties, "differential_cells", lambda: every)
     rows = property_differential.synthetic_rows(properties)
     table = study.gate_table(rows)
     assert not table.duplicated(["gate", "cell"]).any()

@@ -89,6 +89,11 @@ def _record(policy: str) -> Any:
             None,
         ),
         ({RUNNER: REPORTING, "uv.lock": ""}, "reporting", "uv.lock changed"),
+        (
+            {RUNNER: REPORTING, "tests/diagnostics/rm18_shared.py": ""},
+            "reporting",
+            "tests/diagnostics/rm18_shared.py changed",
+        ),
         ({RUNNER: REPORTING, LAW: ""}, "reporting", "_law.py changed"),
         (
             {RUNNER: REPORTING, "tests/canonical/regenerate.py": ""},

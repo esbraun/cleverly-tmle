@@ -1,20 +1,26 @@
 """Why ``hazard_fitted__ey0_t1__auto`` of ``outcome-floor-targeting`` is red.
 
 The interval of the untreated risk at the first visit is too short: an SE ratio of .949 and a coverage of
-.9275 in 6,400 declared samples. Two readings on fresh seeds separate the floor, the fit and the events.
+.9275 in 6,400 declared samples. Three readings separate the floor, the fit, the targeting and the events.
 
 ``oracle``
     The mean of the efficient influence curve at the true hazard and the true propensity, with the
     standard deviation of the curve as its standard error. Nothing is fitted and nothing is clipped, so a
     short interval here is a property of the law and the size. It also counts the first-visit events
     of an arm, raw and effective (the squared sum of their weights over the sum of squares).
+``paired``
+    The same oracle on the 6,400 declared samples, beside the published fits and beside the untargeted
+    one-step estimate at the two fitted models. The paired gaps say how much of the loss of coverage each
+    part explains. It also counts the samples below ten events, by the count of the label and by the
+    count that the inverse-probability weights leave. The label reads the first.
 ``fits``
-    The declared fit at 20,000 rows under three floors on the same samples, and at 80,000 rows. The
+    The declared fit, on fresh seeds, at 20,000 rows under three floors on the same samples, and at 80,000 rows. The
     pair at 1e-9 clips nothing, so a difference from it is the work of the floor.
 
 ``python -m tests.diagnostics.x337_outcome_floor.red_cell --output DIR --part PART`` writes
-``red-cell-oracle.csv`` in about two minutes on four cores, or ``red-cell-fits.csv`` and
-``red-cell-floors.csv`` in about 35. The committed copies stand beside this module.
+``red-cell-oracle.csv`` in about two minutes on four cores, ``red-cell-paired.csv`` and
+``red-cell-events.csv`` in about ten, or ``red-cell-fits.csv`` and
+``red-cell-floors.csv`` in about an hour. The committed copies stand beside this module.
 """
 
 from __future__ import annotations
@@ -30,8 +36,15 @@ from joblib import Parallel, delayed
 
 from tests.studies import outcome_floor_targeting as study
 from tests.studies.evidence.inference import clopper_pearson
+from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.properties import ratio_intervals
-from tests.studies.outcome_floor_targeting_law import Survival, _covariate, expit
+from tests.studies.outcome_floor_targeting_law import (
+    GLM,
+    FirstVisitLogistic,
+    Survival,
+    _covariate,
+    expit,
+)
 
 ORACLE_SEED: Final[int] = 777
 FITS_SEED: Final[int] = 888
@@ -92,6 +105,83 @@ def fitted_sample(n: int, index: int, floors: tuple[str, ...]) -> list[dict[str,
         }
         for (target, floor), row in study.fit_sample(CELL, frame, floors).items()
     ]
+
+
+def paired_sample(index: int) -> dict[str, float]:
+    """The untreated first-visit risk of one declared sample, untargeted, with its event counts."""
+    warnings.filterwarnings("ignore")
+    law = CELL.law
+    assert isinstance(law, Survival)
+    frame = law.draw(CELL.n, study.sample_rng(CELL.name, index))
+    w, a = frame["w"].to_numpy(float), frame["a"].to_numpy(float)
+    y = frame["y1"].to_numpy(float)
+    row: dict[str, float] = {"replicate": index}
+
+    def reading(name: str, share: np.ndarray, risk: np.ndarray) -> np.ndarray:
+        weight = (a == 0) / (1.0 - share)
+        curve = weight * (y - risk) + risk
+        row[f"estimate_{name}"] = curve.mean()
+        row[f"std_error_{name}"] = curve.std() / len(w) ** 0.5
+        return weight[(a == 0) & (y == 1)]
+
+    weights = reading("oracle", expit(w), law.hazard(1, 0, w))
+    row["events"] = len(weights)
+    row["effective"] = weights.sum() ** 2 / (weights**2).sum()
+    share = GLM("binomial").fit(w[:, None], a).predict_proba(w[:, None])[:, 1]
+    visits, outcomes, alive = [], [], np.ones(len(w), dtype=bool)
+    for visit in range(1, law.visits + 1):
+        now = frame[f"y{visit}"].to_numpy(float)
+        visits.append(np.column_stack([w, a, np.full(len(w), float(visit))])[alive])
+        outcomes.append(now[alive])
+        alive = alive & (now == 0)
+    model = FirstVisitLogistic().fit(np.vstack(visits), np.concatenate(outcomes))
+    first = np.column_stack([w, np.zeros(len(w)), np.ones(len(w))])
+    reading("one_step", share, model.predict_proba(first)[:, 1])
+    return row
+
+
+def paired_tables(drawn: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The three readings of the red cell on the declared samples, and the samples by event count."""
+    target = "ey0_t1"
+    rows = read_rows(study.STUDY.artifact("property-replicates.parquet"))
+    own = rows.loc[rows["cell"] == study.property_cell(CELL.name, target)]
+    held = drawn.merge(own, on="replicate", validate="one_to_one")
+    assert len(held) == len(own)
+    published = held["covered"].to_numpy(float)
+    out = []
+    for name in ("oracle", "one_step", "published"):
+        end = "" if name == "published" else f"_{name}"
+        shown = held[[f"estimate{end}", f"std_error{end}"]].set_axis(
+            ["estimate", "std_error"], axis=1
+        )
+        hits = covers(target, shown["estimate"].to_numpy(), shown["std_error"].to_numpy())
+        ratio = ratio_intervals(shown, replicates=2_000, confidence_level=0.99, seed=ORACLE_SEED)
+        limits = clopper_pearson(int(hits.sum()), len(hits), confidence_level=0.99)
+        gap = hits - published
+        out.append(
+            {
+                "reading": name,
+                "samples": len(hits),
+                "se_ratio": shown["std_error"].mean() / shown["estimate"].std(ddof=1),
+                "se_ratio_low": ratio["se_ratio"].low,
+                "se_ratio_high": ratio["se_ratio"].high,
+                "coverage": hits.mean(),
+                "coverage_low": limits.low,
+                "coverage_high": limits.high,
+                "coverage_gap": gap.mean(),
+                "coverage_gap_std_error": gap.std(ddof=1) / len(gap) ** 0.5,
+            }
+        )
+    events = [
+        {
+            "count": name,
+            "mean": held[name].mean(),
+            "share_below_ten": (held[name] < 10).mean(),
+            "share_labelled": held["few_events"].mean(),
+        }
+        for name in ("events", "effective")
+    ]
+    return pd.DataFrame(out), pd.DataFrame(events)
 
 
 def covers(target: str, estimate: np.ndarray, error: np.ndarray) -> np.ndarray:
@@ -158,9 +248,15 @@ def main() -> None:
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--part", choices=("oracle", "fits"), required=True)
+    parser.add_argument("--part", choices=("oracle", "paired", "fits"), required=True)
     known = parser.parse_args()
     known.output.mkdir(parents=True, exist_ok=True)
+    if known.part == "paired":
+        drawn = Parallel(known.jobs)(delayed(paired_sample)(i) for i in range(CELL.kept))
+        readings, events = paired_tables(pd.DataFrame(drawn))
+        readings.to_csv(known.output / "red-cell-paired.csv", index=False)
+        events.to_csv(known.output / "red-cell-events.csv", index=False)
+        return
     tasks: list[Any]
     if known.part == "oracle":
         tasks = [delayed(oracle_sample)(n, i) for n, count in ORACLE for i in range(count)]

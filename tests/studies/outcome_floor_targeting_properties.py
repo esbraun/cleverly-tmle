@@ -270,9 +270,25 @@ def declared_cells() -> tuple[DeclaredCell, ...]:
 DIFFERENTIAL_BUDGET = 50
 
 
+#: The cells the differential reads, whole, because a verdict of a paired cell reads each of its
+#: rows. One clause judges every cell, so these five reach each of the 19 gates and the rest add
+#: only time.
+DIFFERENTIAL_STUDY_CELLS: Final[tuple[str, ...]] = (
+    "cost",
+    "cost_fitted",
+    "tree_1000",
+    "near_4000",
+    "pricing_5",
+)
+
+
 def differential_cells() -> tuple[str, ...]:
-    """Every declared cell: a verdict of a paired cell reads each of its rows."""
-    return tuple(f"{study.FAMILY}/{cell}" for cell in study.PROPERTY_CELLS[study.FAMILY])
+    """Every row of :data:`DIFFERENTIAL_STUDY_CELLS`."""
+    return tuple(
+        f"{study.FAMILY}/{study.property_cell(name, *pair)}"
+        for name in DIFFERENTIAL_STUDY_CELLS
+        for pair in study.readings_of(study.CELLS[name])
+    )
 
 
 def synthetic_columns(spec: DeclaredCell, rng: Any) -> dict[str, Any]:

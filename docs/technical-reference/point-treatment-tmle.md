@@ -992,8 +992,8 @@ fewer than ten effective residuals. An arm of a yes/no outcome with one outcome 
 its status already withholds. A small score does not lift this label.
 
 The registered [study of the floor](method-evidence/outcome-floor-targeting.md) measures the rule on wide
-bounds, rare events and learners that memorize. One of its intervals is too narrow at about 13 effective
-events, above the limit of the label.
+bounds, rare events and learners that memorize. One of its intervals is too narrow at about 20 events. The
+label misses it, because its count leaves out the inverse probability weights, which cut the 20 to 13.
 
 **A number.** `submodel_alpha=0.9995` gives the fixed pair of R `tmle`, for a comparison with it. The
 registered comparisons with R passed that number and cover it alone. Every number

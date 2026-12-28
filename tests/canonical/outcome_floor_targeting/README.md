@@ -15,6 +15,10 @@ each floor. Two cells read `variance="policy_weighted"` on that default.
 `gates.csv` holds the 108 gates and `readings.csv` every reading. One estimate is red, the untreated
 risk by visit 1 in `hazard_fitted`; `tests/diagnostics/x337_outcome_floor` holds its diagnosis.
 
+The three shards ran at commit `12fe60a9`, where the study was `gated`. The merge ran at `df7b4bcf`,
+where the policy is `reporting`, the route of a red cell without a defect. No row was fitted again.
+A later edit of `_spread` only returns 0 for an empty cell, and `gates.csv` recomputes unchanged.
+
 No canonical implementation is compared. `equivalence.csv` is empty and schema-valid.
 
 The run takes three shards and a merge, from the repository root:

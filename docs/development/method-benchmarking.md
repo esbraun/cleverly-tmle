@@ -619,6 +619,11 @@ Diagnose every red cell before you route it. The table gives the route for each 
 | a genuine problem: an algorithm defect, an inconsistent estimator, or a test or design bug that makes the cell measure the wrong thing | fix the code or the test. Then re-run under a fresh declaration commit that states what changed and why. This is allowed after a verdict |
 | no defect, such as a finite-sample limit | publish the cell red under `reporting`, with an owner row. Declare the route before the repeat run |
 
+A run in shards needs no repeat for that route. Commit the change of policy after the shards end, and
+merge them there. `tests/canonical/primary_shards.py` accepts the later commit only if the policy moves
+from `gated` to `reporting` and no file that a fit reads changed between the two commits. The study page
+then says that the shards ran under `gated`.
+
 Never game a test. A change whose effect is to make a test less meaningful or easier to pass is
 refused, before or after a verdict. Examples are moving a margin, adding replications to cross a
 bound, weakening the law, dropping or relabelling a cell, and substituting an oracle.

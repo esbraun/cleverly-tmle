@@ -121,6 +121,8 @@ def _unread(record: StudyRecord, name: str) -> bool:
     own = record.artifacts.relative_to(ROOT).as_posix()
     if name in record.modules or name.startswith(f"{own}/"):
         return False
+    if name == "tests/diagnostics/rm18_shared.py":  # this driver's own guards
+        return False
     if name == "tests/tiers.py":
         return True
     if name.startswith("tests/canonical/"):
