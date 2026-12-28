@@ -272,9 +272,9 @@ def settles_once(loop: F) -> F:
     @functools.wraps(loop)
     def wrapper(result: Any, *args: Any, **kwargs: Any) -> Any:
         memo: Memo = {}
-        estimator = getattr(result, "estimator", None)
-        if estimator is not None:
-            settled(estimator, memo)
+        # The estimator itself is not copied: a user's wrapper around one may not allow it.
+        for item in getattr(getattr(result, "estimator", None), "__dict__", {}).values():
+            own_copy(item, memo)
         with already_settled(memo):
             return loop(result, *args, **kwargs)
 

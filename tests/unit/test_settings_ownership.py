@@ -69,6 +69,7 @@ from tests.unit._settings_ownership_support import (
     share_as_before,
     walk,
 )
+from tests.unit._simulated_confounding_support import _fit_attributable
 
 # --------------------------------------------------------------------------- the sweep
 
@@ -97,6 +98,7 @@ def _shared(kind: str, *, mutate: bool = False) -> tuple[Any, dict[str, str]]:
         if mutate:
             share_as_before(patch)
         given.watch(patch)
+        _fit_attributable.cache_clear()  # a fit cached by another test hands nothing in
         result = KINDS[kind].fit()
     assert given.objects  # the witness: the fit was handed something it could share
     return result, given.reached_from(result)
