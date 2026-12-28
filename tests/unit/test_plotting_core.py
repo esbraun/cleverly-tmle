@@ -1711,7 +1711,7 @@ def test_forest_method_prefixes_follow_the_estimates(binary_fit: Any) -> None:
     assert "TMLE: ate" in ticks and any(t.startswith("IPW:") for t in ticks)
     other = SimpleNamespace(fitted_method="other", estimates={"ate": binary_fit["ate"]})
     assert forest(other, binary_fit).axes[0].get_yticklabels()[0].get_text() == "other"
-    # A result that records no method, as the continuous-time survival fits, is a TMLE.
+    # A result that records no method is a TMLE.
     silent = SimpleNamespace(estimates={"ate": binary_fit["ate"]})
     assert forest(silent, binary_fit).axes[0].get_yticklabels()[0].get_text() == "TMLE"
 
@@ -1755,6 +1755,15 @@ def test_custom_forest_quantity_after_load(binary_fit: Any) -> None:
         assert forest(logged, difference).axes[0].get_xlabel() == "Contrast"
         assert forest(logged, outcome_label="Risk ratio").axes[0].get_xlabel() == "Risk ratio"
         assert forest(logged, xlabel="Risk ratio").axes[0].get_xlabel() == "Risk ratio"
+        # Beside a known difference the caller's words alone would read as the mean.
+        mixed = forest(fit["ate"], unknown, outcome_label="score").axes[0].get_xlabel()
+        assert mixed == "Contrast in score"
+        # 0 is no effect for a difference, and says nothing of a quotient.
+        for estimate, line in [(unknown, "Zero"), (difference, "No effect")]:
+            drawn = _lines(forest(estimate, include_null=True).axes[0], "cleverly-reference")
+            assert [item.get_label() for item in drawn] == [line]
+        off_axis = notes(forest(unknown, include_null=False))[-1]
+        assert off_axis.startswith("Zero lies off the axis to the left")
         assert unknown.to_dict() == explicit.to_dict()
         # Estimates contain NumPy arrays whose equality is elementwise. Check the
         # dataclass comparison and hash inputs without comparing arrays as booleans.
@@ -1791,4 +1800,30 @@ def test_forest_keeps_the_custom_label_across_transformed_repeats() -> None:
     )
     custom = fit.contrast(lambda p: p[0] / p[1], ["ey1", "ey0"], transform=Transform.log())
     assert custom.psi == pytest.approx(fit.ratio("ey1", "ey0").psi)
+    assert forest(custom).axes[0].get_xlabel() == "Contrast"
+
+
+@pytest.mark.parametrize(
+    ("fit_name", "method"),
+    [
+        ("fit_snmm", "SNMM"),
+        ("fit_blip_projection", "TMLE"),
+        ("fit_mediation_interventional", "TMLE"),
+        ("fit_ltmle", "LTMLE"),
+        ("fit_continuous_survival", "TMLE"),
+        ("fit_continuous_longitudinal", "TMLE"),
+        ("fit_atmle", "adaptive TMLE"),
+    ],
+)
+def test_each_result_class_names_its_method_and_leaves_a_custom_function_unnamed(
+    binary_fit: Any, fit_name: str, method: str
+) -> None:
+    from tests.unit import _capability_sweep_support
+
+    fit = getattr(_capability_sweep_support, fit_name)()
+    ticks = [t.get_text() for ax in forest(fit, binary_fit).axes for t in ax.get_yticklabels()]
+    assert sum(t == method or t.startswith(f"{method}: ") for t in ticks) >= len(fit.estimates)
+    levels = [key for key, e in fit.estimates.items() if e.scale == "level"]
+    names = (levels or list(fit.estimates))[:1]
+    custom = fit.contrast(lambda p: p[0] ** 2, names)
     assert forest(custom).axes[0].get_xlabel() == "Contrast"

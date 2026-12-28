@@ -18,7 +18,9 @@ plt.close(fig)  # in a script or loop, close each figure once it is saved
 ```
 
 When you pass a custom function to `contrast()` and omit `scale`, the forest labels the
-axis `Contrast` unless the estimate records the two means it subtracts. A log transform
+axis `Contrast` unless the estimate records the two means it subtracts. A line at 0 then
+reads `Zero`, because 0 means no effect only for a difference. If your function is a
+difference, pass `scale="difference"`. A log transform
 sets how the interval is computed. For a ratio of two means, use `result.ratio(a, b)`
 to get a ratio axis with a reference at 1 when the line is shown.
 
