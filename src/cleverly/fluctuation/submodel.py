@@ -281,6 +281,11 @@ class Submodel:
         :class:`FittingForm` its fluctuation is fitted and moved along, with ``observed``
         and ``arms`` kept as the scoring covariate.  Only the continuous-dose working model
         sets one (:func:`~cleverly.estimators.targeting.build_submodel`).
+    singular:
+        Whether the rows the fluctuation is fitted on are known to leave the covariate columns
+        linearly dependent, as in a validation fold that holds no row of a rare feature.  Every
+        solver then steps in a basis built from those rows, which leaves out the direction they
+        do not see (:class:`~cleverly.fluctuation._basis.Whitening`).
     free_basis:
         Whether the columns are a basis the user codes, as the terms of a working model or of a
         conditional contrast are.  A solver then takes its steps, norms and stopping tests in a
@@ -295,6 +300,7 @@ class Submodel:
     arm_columns: dict[float, int] = field(default_factory=dict)
     contrast_columns: dict[float, int] = field(default_factory=dict)
     fitting: FittingForm | None = None
+    singular: bool = False
     free_basis: bool = False
 
     def __post_init__(self) -> None:
@@ -1813,7 +1819,7 @@ def stitch(pieces: Sequence[tuple[IntArray, Submodel]], n: int) -> Submodel:
             ),
             scale,
         )
-    return replace(first, observed=observed, arms=arms, fitting=fitting)
+    return replace(first, observed=observed, arms=arms, fitting=fitting, singular=False)
 
 
 def derivative_columns(

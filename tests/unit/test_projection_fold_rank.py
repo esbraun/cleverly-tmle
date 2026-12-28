@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
-from sklearn.dummy import DummyClassifier
+from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import effect_curves
@@ -89,7 +89,7 @@ def fit(data: pd.DataFrame, estimator: Any = TMLE, columns: Any = None, **settin
         "simultaneous": False,
         "q_bounds": (0.0, 20.0),
     }
-    covariates = [name for name in ("V", "W", "S") if name in data]
+    covariates = [name for name in ("V", "W", "S", "U") if name in data]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return estimator(**(options | settings)).fit(
@@ -654,11 +654,479 @@ def test_a_part_just_past_the_line_names_its_terms() -> None:
     assert found == (0, (0, 1))
 
 
-def test_a_fold_without_the_feature_is_not_a_lost_working_model() -> None:
-    """The update of an additive model is identified there, and only the fold's report fails."""
-    data = frame([test[0] for test in FOLDS])
-    settings = {"targeting_scheme": "fold", "n_bootstrap": 40, **msm(additive=True)}
-    result = fit(data, **settings).single()
-    assert result.bootstrap.n_failed > 20
-    assert result.bootstrap.n_unidentified == 0
-    assert np.isfinite(result.estimates["msm[one]"].bootstrap.ci).all()
+# ---- R1: a fold without the feature has no projection of its own --------------------------------
+
+
+def missing_fold() -> pd.DataFrame:
+    """Fold 0 holds no row of the feature, and every other fold holds it in both arms."""
+    rare = np.concatenate([test[:4] for test in FOLDS[1:]])
+    return frame(rare, treated=np.tile([0.0, 1.0], 8))
+
+
+def coefficients(result: Any, coding: tuple[float, float]) -> tuple[float, float]:
+    """The last coefficient and its standard error, per unit of the feature."""
+    last = list(result.estimates.values())[-1]
+    return slope(result, coding), last.plugin_std_error * abs(coding[1] - coding[0])
+
+
+def leaves_out_a_fold(data: pd.DataFrame, reason: str, **settings: Any) -> Any:
+    """The fit reports the same estimate at every coding and leaves the projection out by fold."""
+    reported = []
+    for coding in CODINGS:
+        result = fit(coded(data, coding), **({"targeting_scheme": "fold"} | settings)).single()
+        assert result.estimates and not result.cv_targeting.fold_evaluated
+        assert not result.cv_targeting.fold_estimates and not result.cv_targeting.variance
+        reported.append(coefficients(result, coding))
+    assert np.array(reported) == pytest.approx(np.tile(reported[0], (3, 1)), rel=1e-6)
+    assert np.isfinite(reported).all()
+    with pytest.warns(UserWarning, match=f"omitted from the fold-evaluated report: .*{reason}"):
+        # ``fit`` silences warnings, so the report is built again on the stored nuisances.
+        result.estimator.retarget(
+            result.data, result.nuisance, estimands=tuple(result.config.estimands)
+        )
+    return result
+
+
+AXES = {
+    "difference": contrast(),
+    "log_ratio": contrast("log_ratio"),
+    "identity": msm(),
+    "log": msm("log"),
+}
+MISSING = r"\['V'\] does not vary in validation fold 0, so"
+
+
+@pytest.mark.parametrize("axis", AXES.values(), ids=AXES)
+def test_a_fold_without_the_feature_leaves_the_estimate(axis: Any) -> None:
+    result = leaves_out_a_fold(missing_fold(), MISSING, **axis)
+    projection = next(iter(result.fluctuations.values())).projection
+    if projection is not None:
+        # The fold's covariate reads a fitted value, and its coefficients are not unique.
+        assert [np.isnan(fold.beta).all() for fold in projection.folds] == [True] + [False] * 4
+        assert np.isfinite(projection.beta).all()
+
+
+@pytest.mark.parametrize("axis", AXES.values(), ids=AXES)
+@pytest.mark.parametrize("stopping", ["relative", "scaled_var", "sample_size"])
+def test_a_fold_of_weight_zero_keeps_its_initial_fit(axis: Any, stopping: str) -> None:
+    data = missing_fold().assign(wt=1.0)
+    data.loc[FOLDS[1], "wt"] = 0.0
+    result = leaves_out_a_fold(
+        data,
+        r"fold 0; validation fold 1 holds no row of positive weight, so",
+        columns={"weights": "wt"},
+        stopping=stopping,
+        **axis,
+    )
+    fluctuation = next(iter(result.fluctuations.values()))
+    empty = fluctuation.folds[1]
+    assert not empty.epsilon.any() and empty.converged and len(empty.trace) == 1
+    assert fluctuation.converged
+    initial = result.nuisance.outcome
+    for arm, values in initial.arms.items():
+        assert np.array_equal(fluctuation.targeted.arms[arm][FOLDS[1]], values[FOLDS[1]])
+    if fluctuation.projection is not None:
+        assert len(fluctuation.projection.folds) == len(FOLDS)
+
+
+SOLVES: dict[str, dict[str, Any]] = {
+    "logistic": {},
+    "linear": {"fluctuation": "linear"},
+    "scaled_var": {"stopping": "scaled_var"},
+    "sample_size": {"stopping": "sample_size"},
+}
+
+
+def _two_modifiers(arm: Any, data: Any) -> np.ndarray:
+    one, a, v, av = _interaction(arm, data).T
+    u = np.asarray(data["U"], dtype=float)
+    return np.column_stack([one, a, v, av, u, a * u])
+
+
+def _beside_a_continuous_modifier(axis: str) -> dict[str, Any]:
+    if axis in ("difference", "log_ratio"):
+        both = ["V", "U"]
+        return {"effect_modification": EffectModification(Linear(both), Modifiers(both), axis)}
+    terms = (*TERMS, "U", "a:U")
+    return {"msm": MSM(design=_two_modifiers, terms=terms, link=axis, design_kind="known")}
+
+
+@pytest.mark.parametrize("axis", AXES)
+@pytest.mark.parametrize("settings", SOLVES.values(), ids=SOLVES)
+def test_a_continuous_modifier_beside_the_feature_keeps_its_slope(
+    axis: str, settings: dict[str, Any]
+) -> None:
+    """The dependent columns of the fold's update leave its predictions unique in floats too."""
+    for seed in (4, 7):
+        u = np.random.default_rng(100 + seed).normal(size=N)
+        rare = np.concatenate([test[:4] for test in FOLDS[1:]])
+        data = frame(rare, treated=np.tile([0.0, 1.0], 8), seed=seed).assign(U=u)
+        data["Y"] += u * data["A"]
+        slopes = []
+        for coding in ((0.0, 1.0), (5.0, 6.0), (37.2, 41.9), (60.0, 61.0)):
+            result = fit(
+                coded(data, coding),
+                targeting_scheme="fold",
+                **settings,
+                **_beside_a_continuous_modifier(axis),
+            ).single()
+            assert all(f.converged for f in next(iter(result.fluctuations.values())).folds)
+            last = list(result.estimates.values())[-1]
+            slopes.append(last.psi / last.plugin_std_error)
+        assert slopes == pytest.approx([slopes[0]] * 4, abs=1e-6)
+
+
+@pytest.mark.parametrize("axis", AXES)
+def test_a_fold_that_barely_identifies_its_update_solves_it(axis: str) -> None:
+    """Two modifiers that nearly coincide in one fold leave a real direction, which is solved."""
+    rng = np.random.default_rng(0)
+    data = frame([0]).assign(V=rng.normal(size=N), U=rng.normal(size=N))
+    data.loc[FOLDS[0], "U"] = data["V"][FOLDS[0]] + 1e-5 * rng.normal(size=FOLDS[0].size)
+    result = fit(data, targeting_scheme="fold", **_beside_a_continuous_modifier(axis)).single()
+    assert not result.cv_targeting.fold_evaluated
+    assert all(fold.converged for fold in next(iter(result.fluctuations.values())).folds)
+
+
+@pytest.mark.parametrize("axis", AXES)
+@pytest.mark.parametrize("settings", SOLVES.values(), ids=SOLVES)
+def test_a_real_direction_beside_a_missing_feature_is_solved(
+    axis: str, settings: dict[str, Any]
+) -> None:
+    """``U`` spreads so little in one fold that a shift nearly hides it, there with no ``V``."""
+    test, z = FOLDS[0], np.random.default_rng(3).normal(size=N)
+    data = frame(np.concatenate([rows[:30] for rows in FOLDS[1:]]))
+    data.loc[test, "Y"] += 2.0 * z[test] * data["A"][test]
+    # At the smallest spread the linear solve meets the digits that the shift costs ``U``.
+    for spread in (1e-5, 1e-6, *([] if settings else [1e-9])):
+        slopes = []
+        for shift in (0.0, 1.0):
+            narrow = data.assign(U=z + shift)
+            narrow.loc[test, "U"] = shift + spread * z[test]
+            result = fit(
+                narrow,
+                targeting_scheme="fold",
+                **(settings | {"outcome_learner": DummyRegressor()}),
+                **_beside_a_continuous_modifier(axis),
+            ).single()
+            fluctuation = next(iter(result.fluctuations.values()))
+            assert fluctuation.folds[0].converged
+            if axis != "log_ratio":
+                # The contrast's covariate is ``(2a - 1) phi / g``, and an interaction holds it.
+                a = data["A"].to_numpy()[test]
+                g = result.nuisance.propensity.arm(1.0)[test]
+                score = z[test] * (2.0 * a - 1.0) / np.where(a == 1.0, g, 1.0 - g)
+                residual = data["Y"].to_numpy()[test] / 20.0 - fluctuation.targeted.observed[test]
+                assert abs(np.mean(score * residual)) < 1e-7
+            last = list(result.estimates.values())[-1]
+            slopes.append(last.psi / last.plugin_std_error)
+        assert slopes[1] == pytest.approx(slopes[0], abs=1e-6)
+
+
+@pytest.mark.parametrize("settings", SOLVES.values(), ids=SOLVES)
+def test_a_log_ratio_reads_every_direction_of_a_fold_with_the_feature(
+    settings: dict[str, Any],
+) -> None:
+    """Every fold holds ``V``, and the coefficients of one are too close to call, not absent."""
+    test, z = FOLDS[0], np.random.default_rng(3).normal(size=N)
+    data = frame(np.concatenate([rows[:30] for rows in FOLDS]))
+    data.loc[test, "Y"] += 2.0 * z[test] * data["A"][test]
+    slopes = []
+    for shift in (0.0, 1.0):
+        narrow = data.assign(U=z + shift)
+        narrow.loc[test, "U"] = shift + 1e-5 * z[test]
+        result = fit(
+            narrow,
+            targeting_scheme="fold",
+            **(settings | {"outcome_learner": DummyRegressor()}),
+            **_beside_a_continuous_modifier("log_ratio"),
+        ).single()
+        assert bool(result.cv_targeting.fold_evaluated) == (shift == 0.0)
+        last = list(result.estimates.values())[-1]
+        slopes.append(last.psi / last.plugin_std_error)
+    assert slopes[1] == pytest.approx(slopes[0], abs=1e-6)
+
+
+def test_a_log_ratio_updates_every_direction_that_its_projection_reads() -> None:
+    """The fold fails the rule of the coefficients and passes that of the design, by a little."""
+    test, z = FOLDS[0], np.random.default_rng(3).normal(size=N)
+    data = frame(np.concatenate([rows[:30] for rows in FOLDS]))
+    a, v = data["A"].to_numpy()[test], data["V"].to_numpy()[test]
+    plain = np.column_stack([np.ones(len(test)), a, v, a * v])
+    left = z[test] - plain @ np.linalg.lstsq(plain, z[test], rcond=None)[0]
+    data.loc[test, "Y"] = data["Y"].drop(test).mean() + 0.03 * left * (2.0 * a - 1.0)
+    moved = []
+    for shift in (0.0, 1.0):
+        # Both codings hold the same rounded deviations.
+        narrow = data.assign(U=z + shift)
+        narrow.loc[test, "U"] = shift + ((1.0 + 1e-9 * z[test]) - 1.0)
+        result = fit(
+            narrow,
+            targeting_scheme="fold",
+            outcome_learner=DummyRegressor(),
+            **_beside_a_continuous_modifier("log_ratio"),
+        ).single()
+        targeted = next(iter(result.fluctuations.values())).targeted
+        moved.append(targeted.arms[1.0][test] - targeted.arms[0.0][test])
+    # The raw solve leaves the direction out, and the difference of the arms is then constant.
+    assert np.ptp(moved[0]) > 1e-3
+    np.testing.assert_allclose(moved[1], moved[0], atol=1e-6)
+
+
+def test_a_logit_model_reports_past_a_fold_of_weight_zero() -> None:
+    rng = np.random.default_rng(0)
+    data = missing_fold().assign(Y=rng.binomial(1, 0.5, N).astype(float), wt=1.0)
+    data.loc[FOLDS[1], "wt"] = 0.0
+    values = [
+        slope(
+            fit(
+                coded(data, coding),
+                targeting_scheme="fold",
+                q_bounds=None,
+                columns={"weights": "wt"},
+                outcome_learner=DummyClassifier(),
+                **msm("logit"),
+            ).single(),
+            coding,
+        )
+        for coding in CODINGS
+    ]
+    assert values == pytest.approx([values[0]] * 3, rel=1e-5)
+
+
+def test_the_unscaled_rule_of_the_model_leaves_a_fold_out() -> None:
+    """A feature in large units, whose spread is small in one fold, fails the shipped rule there."""
+    rng = np.random.default_rng(0)
+    v = 5e3 * rng.normal(size=N)
+    v[FOLDS[0]] *= 10.0
+    data = frame([0]).assign(V=v)
+    result = fit(data, targeting_scheme="fold", **msm(additive=True)).single()
+    assert not result.cv_targeting.fold_evaluated
+    said = "are too far apart in validation fold 0, so that fold gives no reliable coefficients"
+    with pytest.warns(UserWarning, match=said):
+        result.estimator.retarget(
+            result.data, result.nuisance, estimands=tuple(result.config.estimands)
+        )
+
+
+def test_collinear_terms_are_named_together() -> None:
+    """Two features that coincide in one fold both vary there."""
+    from cleverly.estimators._projection_rank import folds_without_projection
+    from cleverly.msm import MSMSet
+
+    rng = np.random.default_rng(0)
+    design = np.column_stack([np.ones(N), rng.normal(size=(N, 2))])
+    design[FOLDS[2], 2] = 2.0 * design[FOLDS[2], 1]
+    model = MSMSet(
+        terms=("one", "u", "v"), design=design[:, None, :], weights=np.ones((N, 1)), arms=(0.0,)
+    )
+    found = folds_without_projection(model, np.ones(N), FOLDS, repeat=1)
+    assert found == {2: "['u', 'v'] are collinear, or nearly so, in validation fold 2 of repeat 1"}
+
+
+def test_a_feature_that_varies_only_at_weight_zero_is_named_so() -> None:
+    from cleverly.estimators._projection_rank import folds_without_projection
+    from cleverly.msm import MSMSet
+
+    design = np.column_stack([np.ones(N), np.arange(N) % 2])
+    model = MSMSet(
+        terms=("one", "u"), design=design[:, None, :], weights=np.ones((N, 1)), arms=(0.0,)
+    )
+    weights = np.ones(N)
+    weights[FOLDS[1][design[FOLDS[1], 1] == 1.0]] = 0.0
+    found = folds_without_projection(model, weights, FOLDS)
+    assert found == {1: "['u'] does not vary in the rows of positive weight of validation fold 1"}
+
+
+def test_one_draw_with_such_a_fold_leaves_the_combined_report_out() -> None:
+    data = frame(np.arange(8))
+    causes = []
+    for seed in range(6):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = (
+                TMLE(
+                    outcome_learner=LinearRegression(),
+                    treatment_learner=DummyClassifier(),
+                    targeting_scheme="fold",
+                    n_folds=5,
+                    repeats=2,
+                    q_bounds=(0.0, 20.0),
+                    random_state=seed,
+                    simultaneous=False,
+                    **contrast(),
+                )
+                .fit(data, outcome="Y", treatment="A", covariates=["V", "W"])
+                .single()
+            )
+        messages = [str(item.message) for item in caught]
+        omitted = [text for text in messages if "fold-evaluated report" in text]
+        causes.append(len(omitted))
+        assert bool(omitted) != bool(result.cv_targeting.fold_evaluated)
+        assert not any("in some cross-fitting repeats" in text for text in messages)
+        assert result.estimates
+    # One of the two draws alone has such a fold for some seed.
+    assert 1 in causes
+
+
+def test_the_warning_names_the_repeat() -> None:
+    settings: dict[str, Any] = {"targeting_scheme": "fold", "repeats": 2}
+    data = frame([0, 1, 2, 3], treated=[0.0, 1.0, 0.0, 1.0])
+    estimator = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=DummyClassifier(),
+        q_bounds=(0.0, 20.0),
+        random_state=0,
+        simultaneous=False,
+        **settings,
+        **contrast(),
+    )
+    with pytest.warns(UserWarning, match="does not vary in validation fold . of repeat 1"):
+        estimator.fit(data, outcome="Y", treatment="A", covariates=["V", "W"])
+    slopes = [slope(fit(coded(data, c), **settings, **contrast()).single(), c) for c in CODINGS]
+    assert slopes == pytest.approx([slopes[0]] * 3, rel=1e-6)
+
+
+@pytest.mark.parametrize("scale", ["difference", "log_ratio"])
+def test_the_one_step_estimate_does_not_read_the_fold_report(
+    scale: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = {"targeting_scheme": "fold", "targeting": "one_step", **contrast(scale)}
+    left_out = fit(missing_fold(), **settings).single()
+    assert not left_out.cv_targeting.fold_evaluated
+    if scale == "difference":
+        # The report of the fold is what ended this fit.
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                "cleverly.estimators._projection_rank.unidentified_terms", lambda gram: ()
+            )
+            with pytest.raises(np.linalg.LinAlgError):
+                fit(missing_fold(), **settings)
+    monkeypatch.setattr(TMLE, "_fold_estimates", lambda *args, **kwargs: {})
+    unread = fit(missing_fold(), **settings).single()
+    assert [e.psi for e in unread.estimates.values()] == [
+        e.psi for e in left_out.estimates.values()
+    ]
+
+
+@pytest.mark.parametrize("scale", ["difference", "log_ratio"])
+def test_clusters_that_hold_the_feature_can_miss_a_fold(scale: str) -> None:
+    # Four clusters of three rows hold the feature, so one of the five folds holds none.
+    data = frame(np.arange(12), treated=np.tile([0.0, 1.0], 6)).assign(id=np.arange(N) // 3)
+    leaves_out_a_fold(
+        data,
+        r"\['V'\] does not vary in validation fold",
+        columns={"id": "id"},
+        **contrast(scale),
+    )
+
+
+@pytest.mark.parametrize("scale", ["difference", "log_ratio"])
+def test_a_controlled_direct_effect_leaves_the_fold_out(scale: str) -> None:
+    from cleverly.data import CausalData
+
+    data = missing_fold().assign(Z=np.arange(N) % 2)
+    # Each other fold holds the feature at both levels of Z.
+    data.loc[np.concatenate([test[:4] for test in FOLDS[1:]]), "Z"] = np.tile([0, 0, 1, 1], 4)
+    reported = []
+    for coding in CODINGS:
+        estimator = TMLE(
+            outcome_learner=LinearRegression(),
+            treatment_learner=DummyClassifier(),
+            intermediate_learner=DummyClassifier(),
+            targeting_scheme="fold",
+            n_folds=5,
+            q_bounds=(0.0, 20.0),
+            random_state=0,
+            simultaneous=False,
+            **contrast(scale),
+        )
+        held = CausalData.from_frame(
+            coded(data, coding),
+            outcome="Y",
+            treatment="A",
+            covariates=["V", "W"],
+            intermediate="Z",
+        )
+        with pytest.warns(UserWarning, match=MISSING):
+            result = estimator.refit(held, intermediate_value=1.0)
+        assert not result.cv_targeting.fold_evaluated
+        reported.append(coefficients(result, coding))
+    assert np.array(reported) == pytest.approx(np.tile(reported[0], (3, 1)), rel=1e-6)
+
+
+def test_a_dose_model_leaves_the_fold_out() -> None:
+    rng = np.random.default_rng(0)
+    data = missing_fold().assign(wt=1.0)
+    # Every row of the feature received a dose inside the range the model reads.
+    data["A"] = rng.uniform(-1.0, 1.0, N) * np.where(data["V"] == 1.0, 0.4, 1.0)
+    data["Y"] = 5.0 + data["A"] * (1.0 + data["V"]) + rng.normal(size=N)
+    data.loc[FOLDS[1], "wt"] = 0.0
+    result = fit(
+        data,
+        targeting_scheme="fold",
+        columns={"treatment_kind": "continuous", "weights": "wt"},
+        **msm(doses=(-0.5, 0.5), additive=True),
+    ).single()
+    assert not result.cv_targeting.fold_evaluated
+    assert not next(iter(result.fluctuations.values())).folds[1].epsilon.any()
+    assert np.isfinite([e.psi for e in result.estimates.values()]).all()
+
+
+# ---- R4: a bootstrap replicate builds no fold report --------------------------------------------
+
+
+@pytest.mark.parametrize("scale", ["difference", "log_ratio"])
+def test_a_replicate_with_a_singular_fold_is_kept(scale: str) -> None:
+    data = frame([test[0] for test in FOLDS], treated=[0.0, 1.0, 0.0, 1.0, 0.0])
+    draws = []
+    for coding in CODINGS[:2]:
+        settings = {"targeting_scheme": "fold", "n_bootstrap": 40, **contrast(scale)}
+        result = fit(coded(data, coding), **settings).single()
+        lost = result.bootstrap.n_failed
+        assert lost == result.bootstrap.n_unidentified < 5
+        draws.append(list(result.bootstrap.draws.values())[-1] * (coding[1] - coding[0]))
+    assert draws[1] == pytest.approx(draws[0], rel=1e-6)
+
+
+def test_a_replicate_builds_no_fold_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    build = TMLE._fold_estimates
+
+    def counted(self: Any, *args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return build(self, *args, **kwargs)
+
+    monkeypatch.setattr(TMLE, "_fold_estimates", counted)
+    rare = np.concatenate([test[:4] for test in FOLDS])
+    data = frame(rare, treated=np.tile([0.0, 1.0], 10))
+    result = fit(data, targeting_scheme="fold", n_bootstrap=4, **contrast()).single()
+    assert result.bootstrap.n_failed == 0
+    assert len(calls) == len(FOLDS)
+    assert result.cv_targeting.fold_evaluated
+
+
+@pytest.mark.parametrize("scheme", ["pooled", "fold"])
+def test_a_replicate_of_a_fold_evaluated_fit_reports_the_fold_average(
+    scheme: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There the fold report is the estimate, so a replicate cannot leave it out."""
+    data = frame(np.arange(0, N, 2)).assign(wt=np.linspace(0.2, 2.0, N))
+    settings: dict[str, Any] = {
+        "estimands": ("ate",),
+        "targeting_scheme": scheme,
+        "cv_evaluation": True,
+        "n_bootstrap": 4,
+    }
+
+    def draws() -> np.ndarray:
+        result = fit(data, columns={"weights": "wt"}, **settings).single()
+        return np.asarray(result.bootstrap.draws["ate"])
+
+    skipped = draws()
+    retarget = TMLE._retarget_detailed
+
+    def reported(self: Any, *args: Any, **kwargs: Any) -> Any:
+        return retarget(self, *args, **(kwargs | {"fold_report": True}))
+
+    monkeypatch.setattr(TMLE, "_retarget_detailed", reported)
+    assert np.array_equal(draws(), skipped)
