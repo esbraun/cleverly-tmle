@@ -30,7 +30,8 @@ whole study with probability .006, though by one cell with .77, so a marked cell
 its study that moved at all. Then comes a probe of up to :data:`PROBE_DRAWS` draws
 in the cells that ``cells.csv`` marks, then ``project``. A cell that moved by less than
 :data:`MATERIAL_SHIFT` of its standard error in every draw is not marked: such a shift can change a
-verdict only at its very edge. ``studies.csv`` beside this file lists every registered study once with its class:
+verdict only at its very edge. ``studies.csv`` beside this file lists every study
+that ran before the change once with its class:
 
 ``named probe``
     A route on which the change is expected to act. Any shift marks its cells.
