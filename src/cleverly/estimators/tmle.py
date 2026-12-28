@@ -6246,12 +6246,17 @@ class TMLE:
         assert spec is not None
         clusters = largest = components = roots = 0
         smallest = 1
+        cluster_bootstrap = data.cluster is not None and self.bootstrap_resampling != "iid"
+        resampled = int(data.n)
         codes = None
         if data.cluster is not None:
             _, codes, counts = np.unique(data.cluster, return_inverse=True, return_counts=True)
             codes = codes.reshape(-1).astype(np.int64, copy=False)
             clusters, largest = len(counts), int(counts.max())
             smallest = int(counts.min())
+            if cluster_bootstrap and self.n_bootstrap:
+                # Each level runs a bootstrap. Repeats reuse the same sample.
+                resampled = point_memory._resampled_rows(counts, levels * int(self.n_bootstrap))
             if leverage:
                 # The working-model piece solves over whole clusters. A
                 # fold never splits a cluster, but a stratum can. For the
@@ -6281,8 +6286,9 @@ class TMLE:
             multiplier=self.multiplier_kind,
             root_matrices=roots,
             log_ratio=spec.scale == "log_ratio",
-            cluster_bootstrap=data.cluster is not None and self.bootstrap_resampling != "iid",
+            cluster_bootstrap=cluster_bootstrap,
             smallest_cluster=smallest,
+            resampled_rows=resampled,
             weighted=data.is_weighted,
             components=components,
             modifier_copies=sum(

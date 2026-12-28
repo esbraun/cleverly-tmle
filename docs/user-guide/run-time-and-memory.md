@@ -270,9 +270,9 @@ band when the fit could report one. Repeated fits keep each draw's results but b
 one band at a time. Linearized replicate weights rule out the band.
 
 Each baseline stratum adds arrays as long as the full data during targeting.
-For a cluster bootstrap, each worker could draw the largest cluster every time.
-The check allows for that many rows without drawing any samples. With unequal
-cluster sizes the estimate can exceed twice the memory a fit uses.
+When clusters differ in size, a bootstrap sample can have more rows than your data.
+The check uses the cluster sizes to set a row count for each worker. The chance that
+any sample in the fit exceeds that count is at most one in a million.
 
 A single-treatment fit refuses the keyword where it runs no check: collaborative TMLE, DR-TMLE,
 adaptive IPTW, the EP learner, a treatment of several columns, a

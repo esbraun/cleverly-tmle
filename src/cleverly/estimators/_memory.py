@@ -69,6 +69,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from decimal import Context, Decimal, localcontext
 
 import numpy as np
 from numpy.typing import NDArray
@@ -171,6 +172,40 @@ def _root_matrices(cluster: NDArray[np.int64], group: NDArray[np.int64] | None, 
     return peak
 
 
+def _resampled_rows(sizes: NDArray[np.int64], replicates: int) -> int:
+    """Allow at most one chance in a million of any sample exceeding this row count.
+
+    Each sample draws as many clusters as the data contain, with replacement.
+    Apply the Chernoff bound to one sample and sum the risks over all samples.
+    """
+    count, largest = sizes.size, int(sizes.max())
+    limit = count * largest
+    if sizes.min() == largest:
+        return limit
+
+    size, times = np.unique(sizes, return_counts=True)
+    odds = replicates * 1_000_000
+    log_odds = math.log(odds)
+    # Subtract the largest size. Every exponent lies in [-100, 0] and
+    # at least one term is 1. The omitted offset is the same at every scale.
+    offsets = size / largest - 1.0
+
+    def threshold(scale: float) -> float:
+        mean = float(times @ np.exp(scale * offsets)) / count
+        return (log_odds + count * math.log(mean)) / scale
+
+    index = min(range(61), key=lambda k: threshold(10 ** (k / 12 - 3)))
+    # Round only the winning threshold. Floats can lose whole rows when
+    # the product of the largest size and the cluster count is large.
+    with localcontext(Context(prec=50)):
+        a = Decimal(10) ** (Decimal(index) / 12 - 3) / largest
+        total = Decimal(0)
+        for rows, freq in zip(size, times, strict=True):
+            total += int(freq) * (a * int(rows)).exp()
+        bound = (Decimal(odds).ln() + count * (total / count).ln()) / a
+        return min(limit, max(int(sizes.sum()), math.ceil(bound)))
+
+
 @dataclass(frozen=True)
 class _Projection:
     """One design per draw, shared by intermediate levels and strata.
@@ -192,6 +227,7 @@ class _Projection:
     log_ratio: bool
     cluster_bootstrap: bool
     smallest_cluster: int
+    resampled_rows: int
     weighted: bool
     components: int
     modifier_copies: int
@@ -233,6 +269,10 @@ class _Projection:
             if self.log_ratio:
                 targeting += stacked + n * p
             covariates += stacked
+        elif self.log_ratio:
+            # The covariate depends on the coefficients. Each round builds the
+            # next submodel while the previous one is still referenced.
+            targeting += covariates
         # The first-order output is already charged. The LU and temporary
         # contribution, product and solve blocks are shared across columns.
         solve = p * p + 3 * min(n, _INFLUENCE_BLOCK) * p
@@ -674,7 +714,7 @@ def _projection_prediction(c: PointCounts, spec: _Projection) -> PointPrediction
     active = min(jobs, c.bootstrap)
     bootstrap = 0.0
     if active:
-        m = spec.clusters * spec.largest_cluster if spec.cluster_bootstrap else n
+        m = spec.resampled_rows if spec.cluster_bootstrap else n
         sample = replace(c, n=m)
         worker = spec
         if spec.clusters:

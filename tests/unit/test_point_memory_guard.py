@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -559,7 +560,7 @@ def _projection_design(
     frame["A"] = rng.integers(arms, size=n)
     frame["Y"] = rng.binomial(1, 0.4 + 0.1 * (frame.A == 1) + 0.1 * frame.x0)
     options: dict[str, Any] = {}
-    if kind == "JK1":
+    if kind.startswith("JK1"):
         frame["w"] = 1.0
         names = tuple(f"jk{i}" for i in range(80))
         frame[list(names)] = (np.arange(n)[:, None] % 80 != np.arange(80)) * 80 / 79
@@ -578,7 +579,7 @@ def _projection_design(
     spec = EffectModification(
         Linear(modifiers),
         Modifiers(modifiers, domains=dict.fromkeys(modifiers, (-1.0, 1.0))),
-        "log_ratio" if kind == "ratio" else "difference",
+        "log_ratio" if kind.endswith("ratio") else "difference",
         treatment=1,
         reference=0,
     )
@@ -601,6 +602,7 @@ def _projection_design(
     [
         ("JK1", 1000, 3, 0, 2, 1),
         ("JK1", 1000, 3, 0, 2, 2),
+        ("JK1 ratio", 20_000, 26, 0, 2, 1),
         ("six", 6000, 18, 6, 2, 1),
         ("singleton", 1000, 12, 1, 2, 1),
         ("singleton", 1600, 20, 1, 2, 1),
@@ -638,24 +640,61 @@ def test_projection_design_peak(
         results = []
         peak = generate.traced(lambda: results.append(engine.fit(data).single()))
     assert recorded[-1].predicted == preview.predicted
-    # The bootstrap allows all 50 draws to pick the 20-row cluster.
-    assert peak <= preview.predicted <= (2.5 if boot else 2) * peak
+    assert peak <= preview.predicted <= 2 * peak
     if kind == "JK1":
         assert preview.band == 0 and results[0].simultaneous is None
     if kind == "six":
         assert results[0].simultaneous is not None
 
 
-def test_projection_bootstrap_allows_every_cluster_to_be_the_largest(recorded: list[Any]) -> None:
+def test_a_cluster_bootstrap_counts_the_rows_its_samples_can_hold(recorded: list[Any]) -> None:
+    """The bound covers the draws here and stays far below the worst case."""
+    sizes = np.array([510] + [10] * 49)
+    bound = _memory._resampled_rows(sizes, 1000)
+    rng = np.random.default_rng(0)
+    drawn = max(int(sizes[rng.integers(50, size=50)].sum()) for _ in range(1000))
+    assert drawn <= bound < 50 * 510 / 3
+    # The minimum over the 61 scales, rounded up.
+    assert bound == 6639
+    # Equal clusters always give n rows, and two clusters can both be the larger one.
+    assert _memory._resampled_rows(np.array([13]), 500) == 13
+    assert _memory._resampled_rows(np.full(50, 10), 1000) == 500
+    assert _memory._resampled_rows(np.array([5, 50]), 1000) == 100
+    # Two hundred sites with lognormal sizes: the row bound is well below the worst case.
+    sites = np.ceil(1000 * rng.lognormal(size=200)).astype(np.int64)
+    assert _memory._resampled_rows(sites, 500) < 2.5 * sites.sum()
+
     engine, data = _projection_design("bootstrap", 1000, 3, 510, width=400, bootstrap=1000)
     engine._planned_fits(data)
-    # The sample can hold 50 * 510 rows. In two folds the larger
-    # training gather holds at least half of them beside the sample.
-    matrix = 8 * 50 * 510 * 400
-    assert recorded[-1].bootstrap >= matrix + matrix // 2
+    # In two folds the larger training gather holds at least half the rows beside the sample.
+    matrix = 8 * bound * 400
+    assert matrix + matrix // 2 <= recorded[-1].bootstrap < 3 * matrix
     engine.bootstrap_resampling = "iid"
     engine._planned_fits(data)
     assert recorded[-1].bootstrap < recorded[-2].bootstrap
+
+
+@pytest.mark.parametrize("levels", [1, 2])
+def test_cluster_samples_count_levels_but_share_repeats_and_strata(
+    recorded: list[Any], levels: int
+) -> None:
+    engine, data = _projection_case(levels=levels == 2, repeats=3, n_bootstrap=500)
+    sizes = np.array([510] + [10] * 49)
+    data = dataclasses.replace(data, cluster=np.repeat(np.arange(50), sizes))
+    if levels == 1:
+        data = dataclasses.replace(data, strata=np.arange(1000) % 2, strata_levels=((0,), (1,)))
+    engine._planned_fits(data)
+    counts = recorded[-1].counts
+    assert counts.jobs == 1 and counts.projection.levels == levels
+    assert counts.projection.resampled_rows == _memory._resampled_rows(sizes, 500 * levels)
+
+
+def test_cluster_row_bound_rounds_before_the_integer_cap() -> None:
+    # Synthetic sizes beyond the range where floats distinguish adjacent rows.
+    with np.errstate(all="raise"):
+        assert _memory._resampled_rows(np.array([1, 2**53 + 3]), 500) == 2 * (2**53 + 3)
+        sizes = np.array([1] * 199 + [2**52])
+        assert _memory._resampled_rows(sizes, 1000) == 56_840_983_438_475_592
 
 
 def test_projection_records_and_concurrent_work(recorded: list[Any]) -> None:
@@ -676,6 +715,105 @@ def test_projection_records_and_concurrent_work(recorded: list[Any]) -> None:
     one, two, three = (_memory.predict(dataclasses.replace(base, bootstrap=b)) for b in (1, 2, 3))
     assert two.bootstrap - one.bootstrap > 2 * 8 * 1000 * 5**2
     assert three.bootstrap - two.bootstrap == 2 * 8 * 5
+
+
+_STRATA = tuple((500, 0) for _ in range(8))
+
+#: Conditional contrasts in which different storage terms are the largest: changes to the counts,
+#: changes to the projection record, and the golden validation, targeting and bootstrap phases.
+PROJECTION_GOLDEN: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[int, int, int]]] = {
+    "repeats and levels": ({"repeats": 3}, {"levels": 2}, (3_297_152, 30_828_608, 62_397_056)),
+    "no correction": ({}, {"leverage": False}, (1_697_152, 4_001_152, 10_726_144)),
+    "ratio, no correction": (
+        {},
+        {"leverage": False, "log_ratio": True},
+        (1_697_152, 4_384_000, 11_491_840),
+    ),
+    "strata, no correction": (
+        {},
+        {"leverage": False, "strata": _STRATA},
+        (1_697_152, 30_112_000, 67_650_560),
+    ),
+    "strata": ({}, {"strata": _STRATA}, (1_697_152, 37_296_064, 87_021_056)),
+    "strata, ratio": (
+        {},
+        {"leverage": False, "strata": _STRATA, "log_ratio": True},
+        (1_697_152, 39_712_000, 86_850_560),
+    ),
+    "folds": ({}, {"folds": 10}, (1_697_152, 21_179_584, 46_236_160)),
+    "one large cluster": (
+        {"clustered": True},
+        {"clusters": 101, "largest_cluster": 3_000, "root_matrices": 40},
+        (1_697_152, 30_371_632, 82_027_280),
+    ),
+    "many clusters": (
+        {"clustered": True},
+        {"clusters": 1_000, "largest_cluster": 4, "root_matrices": 20_000},
+        (1_697_152, 31_033_984, 83_710_208),
+    ),
+    "interactions": (
+        {},
+        {"components": 40, "modifier_copies": 2},
+        (3_040_000, 21_158_848, 46_194_688),
+    ),
+}
+
+
+def _projection_prediction(
+    counts: dict[str, Any], record: dict[str, Any]
+) -> _memory.PointPrediction:
+    """The validation, targeting and bootstrap phases of a design with 12 terms."""
+    spec: dict[str, Any] = {
+        "levels": 1,
+        "arms": 2,
+        "clusters": 0,
+        "largest_cluster": 0,
+        "strata": (),
+        "folds": 1,
+        "leverage": True,
+        "multiplier": "mammen",
+        "root_matrices": 0,
+        "log_ratio": False,
+        "cluster_bootstrap": False,
+        "smallest_cluster": 1,
+        "resampled_rows": 4_000,
+        "weighted": False,
+        "components": 0,
+        "modifier_copies": 0,
+        **record,
+    }
+    fields: dict[str, Any] = {
+        "n": 4_000,
+        "width": 13,
+        "folds": 2,
+        "keys": 5,
+        "estimates": 1,
+        "terms": 12,
+        "bootstrap": 20,
+        "jobs": 2,
+        "processes": False,
+        **counts,
+    }
+    return _memory.predict(PointCounts(projection=_memory._Projection(**spec), **fields))
+
+
+@pytest.mark.parametrize("name", PROJECTION_GOLDEN)
+def test_the_golden_projection_phases(name: str) -> None:
+    """Each storage term moves a phase, so a dropped term changes a pinned value.
+
+    The traced designs of :func:`test_projection_design_peak` show that the phases cover real
+    fits. The margin and the largest-phase rule hide a missing term there.
+    """
+    counts, record, expected = PROJECTION_GOLDEN[name]
+    out = _projection_prediction(counts, record)
+    assert (out.validation, out.projection, out.bootstrap) == expected
+
+
+def test_basis_validation_sets_the_peak() -> None:
+    """A large component matrix makes validation the most expensive phase."""
+    out = _projection_prediction({"bootstrap": 0}, {"leverage": False, "components": 100})
+    assert out.validation > max(out.nuisance, out.projection, out.bootstrap, out.band)
+    assert out.predicted == math.ceil(_memory.MARGIN * out.validation)
 
 
 def test_a_working_model_counts_its_curves_and_its_record() -> None:

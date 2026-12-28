@@ -3813,18 +3813,29 @@ draws and levels while the next one runs.
 For each baseline stratum, targeting builds one observed matrix and one matrix per
 treatment arm, each with $n$ rows and $p$ columns. The original matrices, their scaled
 copies and the combined matrices coexist with the marginal model. A log ratio can also
-keep the previous combined matrices and the designs on each stratum's rows.
+keep the previous combined matrices and the designs on each stratum's rows. Without strata,
+a log ratio keeps the previous observed and treatment-arm matrices while it builds
+the next set.
 
 The correction packs whole clusters into blocks. The row arrays depend on the number
 of rows in a block. The variance and pull sums need one matrix per cluster in that
 block, split by targeting group. The matrix roots use one group at a time and can
 overlap the previous group's roots and maps.
 
-A cluster bootstrap draws as many clusters as the sample contains, with replacement.
-The check multiplies that count by the largest cluster size to bound each active
-worker's rows, including the resampled data, training arrays and projection.
-It reads no random draws. With unequal cluster sizes the forecast can exceed twice
-the traced peak. Row resampling keeps $n$ rows.
+A cluster bootstrap draws $J$ clusters with replacement from the $J$ observed clusters.
+Let $m_j$ be their sizes, $M$ the largest size and $S$ the row count of one sample.
+For any $a>0$, the Chernoff bound gives
+$P(S \ge t) \le e^{-at} (J^{-1} \sum_j e^{a m_j})^J$.
+
+Let $B$ count the requested replicates across all intermediate levels.
+Repeats and baseline strata share each sample. For $a=10^{k/12-3}/M$ with
+$k=0,\ldots,60$, the check takes the smallest value of
+$(\log(10^6 B) + J \log(J^{-1} \sum_j e^{a m_j}))/a$.
+It rounds up to whole rows and caps the count at $JM$.
+The chance that any sample exceeds this count is at most $10^{-6}$.
+
+Each active worker uses this row count for the sample, training arrays and projection.
+The check draws no samples. Row resampling keeps $n$ rows.
 
 A band spans the coefficients and strata of one level. Repeated fits build bands in
 sequence. Normal multipliers use the covariance and
