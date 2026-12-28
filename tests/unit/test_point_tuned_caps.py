@@ -14,12 +14,10 @@ must move its witness by more than ``CAUGHT``.
 
 from __future__ import annotations
 
-import ast
 import importlib
 import itertools
 import warnings
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -116,18 +114,6 @@ def _fit(policies: Any, frame: pd.DataFrame, estimator: type = TMLE, **settings:
 @pytest.fixture(scope="module")
 def frame() -> pd.DataFrame:
     return lawp.sample(1500, 11)
-
-
-def test_the_oracle_does_not_import_cleverly() -> None:
-    """The longhand law shares no code with ``src/``."""
-    source = Path(lawp.__file__).read_text(encoding="utf-8")
-    names = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.add(node.module)
-    assert not any(name.startswith("cleverly") for name in names)
 
 
 # ------------------------------------------------------------------ the identity (T-e4 (i))

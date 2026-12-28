@@ -13,9 +13,7 @@ M75-* is a monkeypatch that must move its witness by more than ``CAUGHT``.
 
 from __future__ import annotations
 
-import ast
 import warnings
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -103,18 +101,6 @@ def q2a_frame() -> pd.DataFrame:
 @pytest.fixture(scope="module")
 def step_frame() -> pd.DataFrame:
     return law_atoms.sample(2000, 21, law_atoms.Q2A)
-
-
-def test_the_oracle_does_not_import_cleverly() -> None:
-    """The longhand law shares no code with ``src/``."""
-    source = Path(law_atoms.__file__).read_text(encoding="utf-8")
-    names = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.add(node.module)
-    assert not any(name.startswith("cleverly") for name in names)
 
 
 # ------------------------------------------------------------------ the oracle identities

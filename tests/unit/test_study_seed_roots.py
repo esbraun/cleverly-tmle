@@ -663,6 +663,10 @@ def test_no_two_owners_share_a_root_unless_listed(roots: dict[int, frozenset[Hol
     )
 
 
+def test_no_study_resamples_from_its_own_draw_root() -> None:
+    assert [r.slug for r in registered() if r.seed == r.resampling_seed] == []
+
+
 def test_every_listed_root_is_still_shared(roots: dict[int, frozenset[Holder]]) -> None:
     stale = {
         value: sorted(entry.holders - roots.get(value, frozenset()))
