@@ -1171,6 +1171,7 @@ is built, and any other cell raises `implementation_gap` naming
 | a longitudinal fit without cross-fitting (R-L1) | `implementation_gap`, R2 | keep cross-fitting on |
 | the full-refit bootstrap (R-O1), fold-evaluated or fold-targeted fits (R-O2), independent nuisance folds (R-O3) | `implementation_gap` or `inference_gap`, R2 | keep the default |
 | `submodel="weighted"` on a policy that loads a row in several score equations (R-O4) | `invalid_declaration` | use `submodel="covariate"` |
+| constructing `RieszTMLEMethod` with a `targeting` value that is not an instance of `RieszTargeting` | `invalid_declaration` | pass [`RieszTargeting`](../user-guide/settings.md#riesz-tmle) |
 | a provided representer without `alpha_star` at every stage (R-P1); a provided representer at fit, which is not built | `invalid_declaration`; `implementation_gap`, R2 | use `AnalyticRepresenter()` or `DirectRiesz()` |
 
 The assessment of a fit reads its own records. On a direct fit, which has no propensity, the

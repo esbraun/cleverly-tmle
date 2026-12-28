@@ -42,6 +42,12 @@ because its alternating updates can stop before their limit of 50 rounds. Adapti
 bootstrap replicates, and folds where a regression target turns out constant give upper bounds for
 the same kind of reason. The `why` column of `plan.to_frame()` names the reason for each row.
 
+When Riesz TMLE learns the correction weights directly, the `representer` row counts calls
+to the optimizer. Each penalty the fit could try on one training set occupies a slot.
+The default search can skip penalties, while [appendix tuning](../technical-reference/riesz-tmle.md#planned-optimizer-calls)
+can call the optimizer several times per slot. A call counts even if it stops before convergence.
+With a fixed penalty and the default tuning, the count is exact.
+
 Some work trains no learner and so is not a fit. Collaborative TMLE of a risk curve searches
 pairs of treatment and censoring models, serially, and the search can dwarf the learner fits:
 days per horizon at 100,000 rows and 100 covariates. Its plan adds a table, "Search work outside
@@ -260,6 +266,22 @@ the limit yourself, higher or lower; where the system does not report free memor
 only a limit you set is checked. Some systems report less free memory than they could release, so
 a fit can be refused that would have run; a limit you set overrides the reading. The limit changes
 how a fit runs, never the number it returns.
+
+For a single-treatment effect curve, check the number of projection terms in
+`planned_fits`. Adding interactions can turn a few columns into hundreds of coefficients.
+The [memory estimate](../technical-reference/point-treatment-tmle.md#memory) includes the
+arrays for those coefficients and their uncertainty. It also allows for a simultaneous
+band when the fit could report one. Repeated fits keep each draw's results but build
+one band at a time.
+
+With replicate weights, the fit skips the automatic band.
+It still keeps the matrices that show which sampling units determine each coefficient.
+More replicate columns can also increase the memory needed during the fit.
+
+Each baseline stratum adds arrays as long as the full data during targeting.
+When clusters differ in size, a bootstrap sample can have more rows than your data.
+The check uses the cluster sizes to set a row count for each worker. The chance that
+any sample in the fit exceeds that count is at most one in a million.
 
 A single-treatment fit refuses the keyword where it runs no check: collaborative TMLE, DR-TMLE,
 adaptive IPTW, the EP learner, a treatment of several columns, a
