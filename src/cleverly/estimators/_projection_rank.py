@@ -279,20 +279,23 @@ def refuse_unidentified_projection(
     positive = weights > 0.0
     if data.has_strata:
         assert data.strata is not None
-        blocks = [
-            (f" inside baseline stratum {data.stratum_label(code)}", data.strata == code)
-            for code in range(data.n_strata)
+        blocks: list[tuple[int | None, BoolArray]] = [
+            (code, data.strata == code) for code in range(data.n_strata)
         ]
     else:
-        blocks = [("", np.ones(data.n, dtype=bool))]
+        blocks = [(None, np.ones(data.n, dtype=bool))]
+
+    def inside(code: int | None) -> str:
+        return "" if code is None else f" inside baseline stratum {data.stratum_label(code)}"
+
     if rows.checks_projection:
-        for where, block in blocks:
+        for code, block in blocks:
             gap = unidentified_terms(rows.gram(weights, block))
             if gap:
                 raise _UnidentifiedProjectionError(
                     f"the rows of positive weight do not identify the terms "
-                    f"{_names(rows.terms, gap)}{where}, so the projection they define is not a "
-                    "single coefficient vector.",
+                    f"{_names(rows.terms, gap)}{inside(code)}, so the projection they define is "
+                    "not a single coefficient vector.",
                     alternative="Drop the term, or give weight to rows where it varies.",
                 )
 
@@ -317,12 +320,12 @@ def refuse_unidentified_projection(
             assert data.intermediate is not None
             usable = fitted & (np.asarray(data.intermediate, dtype=float) == float(level))
             held = f" and {data.intermediate_name or 'Z'} at {data.intermediate_label(level)}"
-        for where, block in blocks:
+        for code, block in blocks:
             found = gap_in(block, usable)
             if found is not None:
                 raise _UnidentifiedProjectionError(
-                    f"the outcome regression cannot be updated {found[0]}{where}: the rows with "
-                    f"an observed outcome{held} and positive weight do not identify the terms "
+                    f"the outcome regression cannot be updated {found[0]}{inside(code)}: the rows "
+                    f"with an observed outcome{held} and positive weight do not identify the terms "
                     f"{found[1]} there, so the estimate would depend on how they are coded.",
                     alternative=(
                         "Merge the rare level of the modifier into another, or drop the term."
