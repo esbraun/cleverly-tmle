@@ -475,7 +475,10 @@ def test_support_round_trip_and_mutation(declared: bool) -> None:
         original.dictionaries[0], knots=tuple(np.sort(altered[rows, c]) for c in range(2))
     )
     assert not np.array_equal(columns(eager), baseline)
-    original.history.observed[minimum, 0] = 99
+    # An ordinary write is refused, so this one forces its way through the base array.
+    with pytest.raises(ValueError, match="read-only"):
+        original.history.observed[minimum, 0] = 99
+    original.history.observed.base[minimum, 0] = 99
     for rep in (original, copied(), restored()):
         refused(rep)
 

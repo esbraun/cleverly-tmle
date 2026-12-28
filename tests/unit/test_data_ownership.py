@@ -29,6 +29,7 @@ from cleverly.longitudinal import LTMLE, LongitudinalData
 from cleverly.survival import ContinuousSurvivalTMLE
 from cleverly.survival._longitudinal_data import ContinuousLongitudinalData
 from cleverly.survival.data import ContinuousSurvivalData
+from cleverly.utils.frames import as_frame, own_frame
 from tests.unit._container_arrays_support import arrays_of
 
 N = 120
@@ -70,6 +71,7 @@ def _columns(seed: int = 0) -> dict[str, np.ndarray]:
         "r1": np.full(N, 0.9),
         "time": rng.choice([0.5, 1.0, 2.0], size=N),
         "event": np.r_[1.0, coin()[1:]],
+        "code": rng.choice([0.0, 1.0, 2.0], size=N),
         # Long layouts: two rows per unit.
         "unit": np.repeat(np.arange(N / 2), 2),
         "node": np.tile([1.0, 2.0], N // 2),
@@ -179,6 +181,15 @@ CONTAINERS: dict[str, Callable[[Any], Any]] = {
     ),
     "time-to-event": lambda frame: LongitudinalData.from_time_to_event(
         frame, time="time", event="event", treatment="A", baseline=["W1"], grid=[0.5, 1.0]
+    ),
+    "time-to-event-causes": lambda frame: LongitudinalData.from_time_to_event(
+        frame,
+        time="time",
+        event="code",
+        treatment="A",
+        baseline=["W1"],
+        grid=[0.5, 1.0],
+        causes={1: "relapse", 2: "death"},
     ),
     "exact-times": lambda frame: ContinuousSurvivalData.from_frame(
         frame, time="time", event="event", treatment="A", baseline=["W1"]
@@ -294,6 +305,7 @@ FROM_ARRAYS: dict[str, Callable[[dict[str, np.ndarray]], Any]] = {
     ),
     "with_outcome": lambda c: _build("point-plain").with_outcome(c["Y"]),
     "with_treatment": lambda c: _build("point-plain").with_treatment(c["A"]),
+    "with_treatment-vector": lambda c: _build("point-vector").with_treatment(c["AD"]),
     "with_weights": lambda c: _build("point-plain").with_weights(c["wt"], estimated=False),
     "with_covariates": lambda c: _build("point-plain").with_covariates(c["WW"]),
     "with_extra_covariate": lambda c: _build("point-plain").with_extra_covariate(c["M"], "extra"),
@@ -307,6 +319,9 @@ FROM_ARRAYS: dict[str, Callable[[dict[str, np.ndarray]], Any]] = {
         c["WW"], ["extra1", "extra2"]
     ),
     "panel-with_events": lambda c: _build("time-to-event").with_events(c["events"], c["kept"]),
+    "panel-with_events-causes": lambda c: _build("time-to-event-causes").with_events(
+        c["events"], c["kept"], c["causes"]
+    ),
     "panel-known-mapping": lambda c: _undeclared().with_known_mechanisms(
         treatment_probabilities={"A1": {1: c["g1"], 0: c["g0"]}},
         censoring_probabilities={"C1": c["r1"]},
@@ -325,8 +340,11 @@ def test_an_edit_of_an_array_does_not_reach_a_container(name: str) -> None:
     columns["GG"] = np.column_stack([columns["g0"], columns["g1"]])
     columns["GGG"] = np.stack([columns["GG"], columns["GG"]], axis=1)
     columns["RR"] = np.column_stack([columns["r1"], columns["r1"]])
+    columns["AD"] = np.column_stack([columns["A"], columns["dose"]])
     present = ~np.isnan(_build("time-to-event").treatment)
+    present &= ~np.isnan(_build("time-to-event-causes").treatment)
     columns["events"] = np.zeros(present.shape, dtype=bool)
+    columns["causes"] = np.zeros((*present.shape, 2), dtype=bool)
     # Everyone still present at the last node stays; the others leave at their last node.
     columns["kept"] = np.column_stack([present[:, 1:], np.ones((N, 1), dtype=bool)]) & present
     container = FROM_ARRAYS[name](columns)
@@ -395,6 +413,13 @@ def test_the_columns_kept_for_a_score_are_copied(layout: str) -> None:
     study = _study(frame)
     edit(frame, columns)
     np.testing.assert_array_equal(np.asarray(study._source["M"].to_numpy(), dtype=float), score)
+
+
+def test_the_copy_of_an_arrow_slice_holds_only_its_rows() -> None:
+    table = pa.table({"x": np.arange(100_000.0)}).slice(10, 100)
+    copy = own_frame(as_frame(table))
+    assert copy.equals(table)
+    assert copy.get_total_buffer_size() < 10_000
 
 
 def test_a_polars_object_column_beside_the_roles_is_kept() -> None:

@@ -4133,8 +4133,8 @@ class LongitudinalData:
         row chunks, so no ``n``-row mask is held.  Inside a fit (``_fit_cache.fit_cache``) the
         flags are computed once and kept for that fit only, the scope in which the panel's
         arrays are treated as fixed (as :meth:`covariate_history` is shared read-only there);
-        outside a fit every call scans afresh, so a block written in place between calls is
-        filled correctly.  A worker thread or process sees no fit's memo, so a row source
+        outside a fit every call scans afresh, because the arrays of a loaded panel take a
+        write.  A worker thread or process sees no fit's memo, so a row source
         (:class:`HistoryRows`) takes the flags where it is built and hands them on.
 
         Returns
@@ -5546,8 +5546,8 @@ class CovariateHistoryRows:
 def _fit_flags(data: LongitudinalData) -> tuple[bool, ...] | None:
     """``data``'s finiteness flags inside a fit, where its arrays are fixed; else ``None``.
 
-    Outside a fit a row source reads them afresh on each call, so a block written in place
-    after the source was built is still filled.
+    Outside a fit a row source reads them afresh on each call, because the arrays of a loaded
+    panel take a write.
     """
     return data._finite_covariates() if _fit_cache.scope() is not None else None
 

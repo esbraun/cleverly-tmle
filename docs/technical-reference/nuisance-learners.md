@@ -49,10 +49,11 @@ union, ensemble, search or Super Learner library. So is a non-empty CatBoost `ca
 name or by index, since the matrix holds no categorical column
 (`tests/unit/test_learner_input_refusals.py`).
 
-A learner may write to the matrix it receives, for example to centre it in place. Inside a
-longitudinal fit the history design is built once and shared, read-only, by every node that reads
-it, so `fit_learner`, `predict_mean` and `predict_probabilities` hand a learner its own copy of a
-read-only matrix for the call, in the same memory order (`owned` in
+A learner may write to the matrix it receives, for example to centre it in place. The
+covariates of a study are read-only. Inside a longitudinal fit the history design is also built
+once and shared, read-only, by every node that reads it. So `fit_learner`, `predict_mean` and
+`predict_probabilities` hand a learner its own copy of a read-only matrix for the call, in the
+same memory order (`owned` in
 `src/cleverly/learners/_fitting.py`; `test_a_learner_may_write_to_the_shared_history` in
 `tests/unit/test_survival_memory.py`).
 

@@ -1253,7 +1253,7 @@ def _node_matrix(
     ``levels``, ``columns`` and ``second_arm_only`` name the invalid arms, as
     :func:`_invalid_arms` reads them.
     """
-    matrix = np.array(values, dtype=float)
+    matrix = np.asarray(values, dtype=float)
     given = np.isfinite(matrix)
     rows = np.all(given, axis=1)
     partial = np.any(given, axis=1) & ~rows

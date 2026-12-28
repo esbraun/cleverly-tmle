@@ -187,8 +187,9 @@ move a later estimate, a refit or a refutation, and nothing would warn of it. Tw
 this. Every read of a caller's column or array copies it, `column_array` included, and does not
 test `owndata` first, because a nullable pandas column hands over the array it stores. Each
 container and each record inside one passes its arrays through `utils.frames.freeze_arrays`, so an
-ordinary write to them raises. A new container, record or `with_*` method follows both. The
-witnesses are `tests/unit/test_data_ownership.py` and the writable-array assertion of
+ordinary write to them raises. A new container, record or `with_*` method follows both.
+
+The witnesses are `tests/unit/test_data_ownership.py` and the writable-array assertion of
 `tests/unit/test_capability_row_sweep.py`, which reads every kind of fit. A loaded result can hold
 writable arrays, which belong to that result alone.
 

@@ -231,8 +231,10 @@ def own_frame(frame: nw.DataFrame[Any]) -> Any:
 
     A polars or Arrow column, and an Arrow-backed pandas one, can be a view of a NumPy array
     that the caller still holds. None of them copies its buffers on request (``copy`` and
-    ``clone`` are shallow), and a pickle round trip does. A polars object column cannot be
-    pickled and holds references to Python objects, not a view of numbers, so it is kept.
+    ``clone`` are shallow), so each is written out and read back: an Arrow table through an IPC
+    stream, which also cuts a slice to its own rows, and the others through pickle. A polars
+    object column cannot be pickled and holds references to Python objects, not a view of
+    numbers, so it is kept.
 
     Parameters
     ----------
@@ -259,6 +261,13 @@ def own_frame(frame: nw.DataFrame[Any]) -> Any:
                 if dtype != nw.Object
             ]
         )
+    if nw.dependencies.is_pyarrow_table(native):
+        import pyarrow as pa
+
+        sink = pa.BufferOutputStream()
+        with pa.ipc.new_stream(sink, native.schema) as writer:
+            writer.write_table(native)
+        return pa.ipc.open_stream(sink.getvalue()).read_all()
     return _through_pickle(native)
 
 
