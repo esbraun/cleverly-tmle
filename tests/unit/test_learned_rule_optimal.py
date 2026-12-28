@@ -616,22 +616,20 @@ class TestTheRefusals:
 class TestTheSupportKey:
     """The optimal value keys family ``P12``, which only ``T46`` declares; learned-rule keys stay."""
 
-    #: Learned-rule configurations with a registered row, and that row.
-    ROWS: ClassVar[dict[str, tuple[dict[str, Any], str]]] = {
-        "fold_evaluated": ({}, "T24"),
-        "stacked": ({"cv_evaluation": False}, "T42.rows"),
+    #: The learned-rule configurations compared.
+    ROWS: ClassVar[dict[str, dict[str, Any]]] = {
+        "fold_evaluated": {},
+        "stacked": {"cv_evaluation": False},
     }
 
     @pytest.mark.parametrize("name", list(ROWS))
     def test_only_the_family_differs(self, name: str) -> None:
-        overrides, row = self.ROWS[name]
-        learned, optimal = _pair(**overrides)
+        learned, optimal = _pair(**self.ROWS[name])
         key_a, key_b = learned.config.support_key, optimal.config.support_key
         assert key_a.family == frozenset({"P11"})
         assert key_b.family == frozenset({"P12"})
         assert replace(key_b, family=key_a.family) == key_a
-        assert learned.estimates[LEARNED].support.label == "supported"
-        assert learned.estimates[LEARNED].support.row == row
+        support.assert_reads_experimental(learned.estimates)
         support_b = optimal.estimates[OPTIMAL].support
         assert support_b.label == "experimental"
         assert support_b.reason.startswith("No registered study covers this configuration.")

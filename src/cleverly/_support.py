@@ -86,6 +86,7 @@ __all__ = [
     "IN_SAMPLE_ADAPTIVE_REASON",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
+    "NO_FOLD_COVARIANCE",
     "NUISANCE_FLOOR_ALTERNATIVE",
     "NUISANCE_FLOOR_OPENING",
     "POLICY_BREAKPOINT_REASON",
@@ -179,6 +180,7 @@ __all__ = [
     "regimen_tilt_measures",
     "registered_rows",
     "replay_support",
+    "resolved_fold_covariance",
     "resolved_policy_maps",
     "riesz_options",
     "riesz_policy_form",
@@ -2027,6 +2029,11 @@ def learner_family(learner: Any) -> Literal["parametric", "adaptive"]:
 #: changes a label only through :func:`adaptive_nuisance_shortfall`.
 ADAPTIVE_NUISANCE: Final[str] = "adaptive_nuisance"
 
+#: The qualifier of a cross-fitted learned-rule fit whose variance leaves out the covariance
+#: between folds (X332): ``fold_covariance=False``, fewer than three folds, a pair of folds without
+#: which no rule can be fitted, or frozen rules replayed on other folds. No row declares it.
+NO_FOLD_COVARIANCE: Final[str] = "no_fold_covariance"
+
 #: The qualifier of an in-sample fit whose nuisance learners include one outside the Donsker
 #: classes (:func:`donsker`), on any dependence tier (X129, B2). A row that does not declare it
 #: still covers the fit (:data:`SOFT_QUALIFIERS`), so the qualifier changes a label only
@@ -2432,6 +2439,9 @@ _ARM_FAMILIES: Final[Mapping[str, str]] = {
     "paf": "P4",
 }
 
+#: The target family of the value of the rule that the fit learned.
+LEARNED_RULE_FAMILY: Final = "P11"
+
 #: The target family of each other parameter axis. The regime axis is ``P5`` unless a
 #: regime declares a known stochastic density, which makes it ``P6``.
 _AXIS_FAMILIES: Final[Mapping[str, str]] = {
@@ -2440,7 +2450,7 @@ _AXIS_FAMILIES: Final[Mapping[str, str]] = {
     "rr_tilt": "P8",
     "ipsi": "P9",
     "msm": "P10",
-    "learned_rule": "P11",
+    "learned_rule": LEARNED_RULE_FAMILY,
     "effect_modification": "P13",
 }
 
@@ -2448,6 +2458,34 @@ _AXIS_FAMILIES: Final[Mapping[str, str]] = {
 #: The target family of the value of the optimal rule (X11 (f)).  It shares the learned-rule
 #: axis and arithmetic, and it is another target, so no ``P11`` row covers it.
 OPTIMAL_RULE_FAMILY: Final = "P12"
+
+#: Why every fit of the learned rule's own value is experimental (X332).  The interval of a
+#: cross-fitted fit adds the covariance between folds, and at small effects it covers a little
+#: less than its level for a model with treatment-by-covariate terms and clearly less for one
+#: without them.  A label that read the learner, or the size of the effects, would be read from
+#: the sample whose interval it judges, and would select the samples whose interval misses.
+LEARNED_RULE_REASON: Final = (
+    "This fit targets the value of a rule that it learned from the data. Where effects are small "
+    "its interval can miss that value more often than its level allows, and no number of the fit "
+    "shows whether it does."
+)
+
+#: What :data:`LEARNED_RULE_REASON` adds on a cross-fitted fit that carries
+#: :data:`NO_FOLD_COVARIANCE`.
+NO_FOLD_COVARIANCE_REASON: Final = (
+    "Its standard error also leaves out the covariance between the folds that learned the rule."
+)
+
+#: The names of the values beside a learned rule in one fit, whose rules are fixed, so
+#: :data:`LEARNED_RULE_REASON` is not theirs.  The label is ``experimental`` all the same, because
+#: no registered row covers a fit of the family.
+_FIXED_RULE_VALUES: Final = ("ey_known_regime", "ey_natural_course")
+
+#: Why a value of :data:`_FIXED_RULE_VALUES` is experimental.
+FIXED_BESIDE_LEARNED_REASON: Final = (
+    "This fit also learns a treatment rule from the data, and no registered row covers a fit with "
+    "a learned rule. Request this value in a fit of its own to read its label there."
+)
 
 
 def stochastic_comparators(regimes: Sequence[Any]) -> bool:
@@ -2487,13 +2525,18 @@ def _point_families(estimator: Any, estimands: Sequence[str]) -> frozenset[str]:
     """The target families of a point fit: its parameter axis and, on the arm axis, its names.
 
     On the learned-rule axis, a fit of the value of the optimal rule is :data:`OPTIMAL_RULE_FAMILY`.
+    The estimator's own declaration decides it, so a retarget that names only the contrast or a
+    known regime keeps the family of its fit.
     On the effect-modification axis, a log-CRR projection is :data:`LOG_CRR_PROJECTION_FAMILY`.
     """
     axis = str(estimator._axis)
     if axis == "arm":
         return frozenset(_ARM_FAMILIES.get(str(name), f"?{name}") for name in estimands)
-    if axis == "learned_rule" and "ey_optimal_rule" in estimands:
-        return frozenset({OPTIMAL_RULE_FAMILY})
+    if axis == "learned_rule":
+        from .interventions.learned import optimal_rule_requested
+
+        if optimal_rule_requested(estimator) or "ey_optimal_rule" in estimands:
+            return frozenset({OPTIMAL_RULE_FAMILY})
     if axis == "effect_modification" and "log_crr_projection" in estimands:
         return frozenset({LOG_CRR_PROJECTION_FAMILY})
     if axis == "regime" and any(
@@ -2755,9 +2798,7 @@ def point_key(
         qualifiers.add("unbalanced_psu_folds")
     if getattr(estimator, "learned_rule", None) is not None and _unequal_clusters(data):
         # Unequal sizes that depend on the outcome put a ratio bias in the fold-evaluated point,
-        # so a learned-rule row never covers unequal sizes unless it declares them. Only the
-        # stacked row T42.clustered does: its study's declared cluster cell, whose sizes rise
-        # with the outcome effect, passed the pre-declared rule (X11 (e)).
+        # so a learned-rule row never covers unequal sizes unless it declares them.
         qualifiers.add("unequal_clusters")
     known_regimes = tuple(getattr(estimator, "interventions", None) or ())
     natural_course = getattr(estimator, "natural_course", None)
@@ -2768,10 +2809,9 @@ def point_key(
         # learned-rule row measured, so a row covers such a fit only if it declares them.
         qualifiers.add("known_regimes")
         if stochastic_comparators(known_regimes):
-            # T44 measured static comparators, and a known Rule reduces bit for bit to a
-            # measured one-hot column. A density that is not one-hot changes the column's
-            # clever covariate and its covariance with the learned column, so only a row that
-            # declares it covers it.
+            # A known Rule reduces bit for bit to a one-hot column, as a static comparator is. A
+            # density that is not one-hot changes the column's clever covariate and its
+            # covariance with the learned column, so only a row that declares it covers it.
             qualifiers.add("known_stochastic_regimes")
         if natural_course is not None:
             qualifiers.add("natural_course")
@@ -2786,9 +2826,11 @@ def point_key(
     loss = getattr(getattr(estimator, "learned_rule", None), "loss", "plug_in")
     if loss != "plug_in":
         # A learned-rule row of the plug-in rule never covers a fit whose rule a blip, a
-        # classification learner or the EP curve sets (X11 (g), P1 (c)): each loss has its own
-        # rows, T39.<loss> and T51.
+        # classification learner or the EP curve sets (X11 (g), P1 (c)).
         qualifiers.add(f"rule_learner_{loss}")
+
+    if _declines_fold_covariance(estimator, scheme):
+        qualifiers.add(NO_FOLD_COVARIANCE)
 
     options: dict[str, Any] = {
         "fluctuation": estimator.fluctuation,
@@ -4497,7 +4539,14 @@ def _configuration_support(
     row = classification.row
     reasons: list[str] = []
     evidence: list[str] = []
-    if row is None:
+    if row is None and LEARNED_RULE_FAMILY in classification.key.family:
+        if (estimand or "").startswith(_FIXED_RULE_VALUES):
+            reasons.append(FIXED_BESIDE_LEARNED_REASON)
+        else:
+            reasons.append(LEARNED_RULE_REASON)
+            if NO_FOLD_COVARIANCE in classification.key.qualifiers:
+                reasons.append(NO_FOLD_COVARIANCE_REASON)
+    elif row is None:
         text = "No registered study covers this configuration."
         if classification.nearest is not None:
             nearest_id, axes = classification.nearest
@@ -5822,6 +5871,53 @@ def _shift_support(
                         eligible.add(parameter_name("ate_policy", arm=arm.name, versus=ref.name))
         targets = frozenset(eligible)
     return replace(classification, density_gaps=tuple(gaps), t21_targets=targets)
+
+
+def _declines_fold_covariance(estimator: Any, scheme: str) -> bool:
+    """Whether the declaration alone leaves out the covariance between folds of a learned rule.
+
+    :func:`resolved_fold_covariance` reads what only the fitted nuisances can tell.
+    """
+    rule = getattr(estimator, "learned_rule", None)
+    if rule is None or scheme == "in_sample":
+        return False
+    return not rule.fold_covariance or (estimator.split_plan is None and estimator.n_folds < 3)
+
+
+def resolved_fold_covariance(
+    classification: Classification | None, nuisances: Iterable[Any]
+) -> Classification | None:
+    """``classification`` with :data:`NO_FOLD_COVARIANCE` when the fit holds no pair rules.
+
+    A learned-rule fit classifies before its rules are fitted, and calls this once the nuisances
+    exist.
+
+    Parameters
+    ----------
+    classification : Classification or None
+        The fit's classification.
+    nuisances : iterable of NuisanceEstimates
+        The fit's nuisances, one per draw.
+
+    Returns
+    -------
+    Classification or None
+        The classification, or ``None``.
+    """
+    if (
+        classification is None
+        or not classification.key.family & {LEARNED_RULE_FAMILY, OPTIMAL_RULE_FAMILY}
+        or "in_sample" in classification.key.splitting
+        or NO_FOLD_COVARIANCE in classification.key.qualifiers
+        or all(getattr(nuisance.regimes, "pair_rules", None) is not None for nuisance in nuisances)
+    ):
+        return classification
+    key = replace(
+        classification.key,
+        qualifiers=classification.key.qualifiers | {NO_FOLD_COVARIANCE},
+    )
+    matched = classify_key(key, classification.learners, classification.conditions)
+    return replace(classification, key=key, row=matched.row, nearest=matched.nearest)
 
 
 def resolved_policy_maps(

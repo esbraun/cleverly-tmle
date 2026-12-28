@@ -361,7 +361,7 @@ class FixedLimitRule(TMLE):
     LAW = "non_exceptional"
     SCORES = "limit"
 
-    def _regimes(self, data: Any, estimates: Any, *, seed: int | None = None) -> RegimeSet | None:
+    def _regimes(self, data: Any, estimates: Any, **settings: Any) -> RegimeSet | None:
         assert self.learned_rule is not None
         scores = PAIRED_SCORES[self.SCORES](self.LAW)
         treat = rule_at(scores, np.asarray(data.covariates, dtype=float))

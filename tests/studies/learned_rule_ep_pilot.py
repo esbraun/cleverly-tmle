@@ -82,7 +82,8 @@ def captured_rules() -> Iterator[list[Any]]:
 
     def recording(*args: Any, **kwargs: Any) -> Any:
         fitted = fit_fold_rule(*args, **kwargs)
-        rules.append(fitted)
+        if kwargs.get("fold") is not None:  # not the rule of a pair of folds (X332)
+            rules.append(fitted)
         return fitted
 
     def replay(result: Any, learner: Any, fold: int, *, source: Any = "training") -> Any:

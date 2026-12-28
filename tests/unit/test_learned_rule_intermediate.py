@@ -70,6 +70,7 @@ from cleverly.validation._level_placebo import level_reference, level_reference_
 from cleverly.validation.refute import _placebo_null, refute_refusal
 from tests import discrete_law_cde as exact
 from tests.conftest import OracleDirectOutcome, OracleIntermediate, OracleTreatment
+from tests.unit import _learned_rule_support as support
 
 #: The reported name of the learned-rule value at each level.
 NAME = "ey_learned_rule[learned rule]"
@@ -437,7 +438,8 @@ class TestWj3Mutation:
         _, _, curve = _scores(result, z)
         tests = [np.asarray(test) for _, test in result.nuisance.folds]
         variance = np.sum([np.sum(curve[t] ** 2) / t.size**2 for t in tests]) / len(tests) ** 2
-        assert result.estimates[NAME].variance == pytest.approx(float(variance), rel=1e-12)
+        curve = support.curve_variance(result.estimates[NAME])
+        assert curve == pytest.approx(float(variance), rel=1e-12)
 
     def test_the_estimate_is_the_mean_of_the_fold_values(self) -> None:
         """The target V^-1 sum_v Psi_{d^z_v}: the record's fold values average to the estimate."""
@@ -1241,18 +1243,15 @@ class TestThePlaceboWithAnIntermediate:
 
 
 class TestTheLabel:
-    def test_every_level_reads_supported_from_t47(self) -> None:
-        """The fold-evaluated fit on rows matches the row the ``learned-rule-intermediate``
-        study registered, at each level."""
+    def test_every_level_reads_experimental(self) -> None:
+        """The fold-evaluated fit on rows has no support row at either level (X332)."""
         for z in LEVELS:
             result = _planted()[z]
             key = result.config.support_key
             assert key.missing == ("intermediate",)
             assert key.family == frozenset({"P11"})
             assert key.splitting == ("fold_evaluated",)
-            support = result.estimates[NAME].support
-            assert support.label == "supported"
-            assert support.row == "T47"
+            support.assert_reads_experimental(result.estimates)
 
     def test_the_known_rule_reads_supported_from_t48(self) -> None:
         """The known rule through the same fold-evaluated controlled-direct-effect path matches
