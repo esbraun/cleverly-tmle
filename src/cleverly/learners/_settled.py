@@ -11,8 +11,9 @@ an object of a class outside the package that derives from no dataclass of it (a
 method class of the user's own, a ``UserDict``, a ``SimpleNamespace``), the attributes that a
 user's subclass adds to a dict, a list or a hazard learner, the keys of a dict, the objects in a
 column of a frame or a series, a tuple or a set that its own class cannot rebuild from its items,
-and a learner that cannot be cloned. A data container is shared too, because it owns its arrays
-and they refuse writes.
+a learner that cannot be cloned, and a learner that clones to itself and cannot be deep-copied,
+such as a ``FrozenEstimator`` whose model holds a lock. A data container is shared too, because it
+owns its arrays and they refuse writes.
 """
 
 from __future__ import annotations
@@ -187,14 +188,18 @@ def _thawed(part: Any, memo: Memo, seen: set[int]) -> Any:
 
     A ``FrozenEstimator``, or a learner with a ``__sklearn_clone__`` of its own, can answer
     ``clone`` with itself, and its caller can fit the wrapped model again. The copy keeps the
-    fitted state.
+    fitted state. One that cannot be deep-copied stays as it is, and the rest of ``part`` is
+    still the clone's own.
     """
     if type(part) in _PLAIN or id(part) in seen:
         return part
     hook = getattr(type(part), "__sklearn_clone__", None)
     if hook is not None and hook is not BaseEstimator.__sklearn_clone__:
         if id(part) not in memo:
-            out = copy.deepcopy(part)
+            try:
+                out = copy.deepcopy(part)
+            except Exception:  # its fitted state holds a lock or a handle: only it stays shared
+                out = part
             memo[id(part)] = (part, out)
             memo[id(out)] = (out, out)
         return memo[id(part)][1]

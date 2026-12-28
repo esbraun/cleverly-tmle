@@ -518,15 +518,16 @@ def test_refute_reports_the_same_with_one_copy_as_with_one_per_refit(
     clone = cox_module._clone
     monkeypatch.setattr(cox_module, "_clone", lambda value: copies.append(value) or clone(value))
 
-    def report() -> tuple[str, int]:
+    def report() -> tuple[Any, int]:
         copies.clear()
         answer = refute(result, estimand="ate", n_replicates=3, random_state=2)
-        return str(answer), len(copies)
+        return answer.tests, len(copies)
 
     shared, once = report()
     monkeypatch.setattr(settled_module, "already_settled", lambda memo: nullcontext())
     each, many = report()
-    assert shared == each
+    assert [len(test.values) for test in shared] == [3, 3, 3]
+    assert shared == each  # every field: the draws, their errors, seeds and failures
     assert once == 2  # the outcome and the treatment learner
     assert many > once
 
@@ -615,6 +616,20 @@ def test_a_prefitted_model_fitted_again_moves_no_refit(wrap: Any) -> None:
     _, result = _point_fit(outcome_learner=wrap(model))
     model.fit(design[:60], 2 * FRAME["Y"][:60])
     assert _refitted(result) == _numbers(result)
+
+
+def test_a_prefitted_model_that_cannot_be_copied_is_the_only_part_shared() -> None:
+    design = np.column_stack([FRAME["A"], FRAME[list(W)]])
+    model = LinearRegression().fit(design, FRAME["Y"])
+    model.lock_ = Lock()
+    ridge = Ridge()
+    learner = ByName({"prior": FrozenEstimator(model), "ridge": ridge})
+    _, result = _point_fit(outcome_learner=learner)
+    ridge.set_params(alpha=1e5)
+    assert _refitted(result) == _numbers(result)
+    kept = result.estimator.outcome_learner.members
+    assert kept["ridge"] is not ridge
+    assert kept["prior"] is learner.members["prior"]
 
 
 def _learners_in(value: Any) -> list[Any]:

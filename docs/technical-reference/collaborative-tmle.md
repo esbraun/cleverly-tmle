@@ -432,7 +432,8 @@ Under `lasso`, `treatment_learner` remains the fallback for a missingness mechan
 candidates do not use it. A scikit-learn `FrozenEstimator` passes as a learner entry and is not
 refitted, because `clone` returns it unchanged. The fit reads a deep copy of it, or of any
 learner with a `__sklearn_clone__` of its own, so a later `fit` of the wrapped model does not
-reach the result. This holds for every learner argument.
+reach the result. This holds for every learner argument. A model that `copy.deepcopy` refuses, such
+as one that holds a lock, stays shared, so do not fit it again.
 
 **Evidence.** `tests/unit/test_ctmle_candidate_sequences.py` holds the scripted construction rule,
 the solver residual, the path ends, the row-identity audits, the refusals, and forced selection.
