@@ -970,8 +970,9 @@ def _copied_comparator_notes(result: TMLEResult) -> list[Note]:
     The densities the fit stored are compared row by row in every split, on the rows the
     contrast reads. An estimate near 0 is no evidence that the two treatments agree. The natural
     course gets no note: it is the mean of the observed outcomes, so a rule that repeats the
-    observed treatment in every row still leaves a difference. A contrast of the optimal rule's value
-    whose allowance and standard error are both 0 gets the longer ``regret_copied`` note instead.
+    observed treatment in every row still leaves a difference. A contrast of the optimal rule's
+    value whose allowance and standard error are both 0 gets the longer ``regret_copied`` note
+    instead.
     """
     from ..sensitivity._rule_bound import NATURAL_COURSE_CODE
     from ..sensitivity.omitted_variable import axis_parameters
