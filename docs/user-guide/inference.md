@@ -275,13 +275,14 @@ treatment over time.
 [Few clusters](../technical-reference/inference.md#few-clusters) gives each floor and the
 estimators it covers.
 
-A `StructuralNestedMean` fit also counts the clusters behind each estimate. If only 6 of 250 clinics
+A `StructuralNestedMean` fit also counts the clusters behind each estimate, or the rows where the data have
+no clusters. If only 6 of 250 clinics
 have patients who stopped treatment, the effect of stopping rests on those 6, and its interval uses
 a t distribution sized for them. The count gives less credit when one clinic holds most of those
 patients, so three uneven clinics can count as fewer than 3. The coefficients of an effect curve or a
 working model use the same count, of rows where the data have no clusters. Below 3, that estimate reports no
-interval, and the other estimates of the fit keep theirs ([how the clusters are
-counted](../technical-reference/structural-dynamic-effects.md#clusters)).
+interval, and the other estimates of the fit keep theirs ([how the units are
+counted](../technical-reference/structural-dynamic-effects.md#deciding-rows-and-clusters)).
 
 For TMLE and `DRTMLE` (a TMLE variant whose interval aims to stay valid when one of the two models
 is wrong), these rules also apply to each reported subgroup (stratum). Below the floor, the fit's
@@ -335,6 +336,9 @@ A coefficient of an effect curve or of a marginal structural model has
 [a widening of its own](conditional-effects.md#a-modifier-value-that-few-rows-have), for the rows
 that share its modifier values. A fit with no count of those rows, such as one that estimates the
 weights directly (`DirectRiesz`), takes the label too, and its note says that the count is missing.
+
+The standard error of a learned rule's value also allows for the rule itself changing with the data
+([what the interval allows for](learned-rules.md#what-the-interval-allows-for)).
 
 TMLE also corrects for a treatment model that overstates a small chance of treatment. In a large
 part of the sample where few people were treated, a penalized model tends to do that, and the

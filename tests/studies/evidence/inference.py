@@ -13,9 +13,11 @@ the study red for the one reason that is not a defect.
 
 from __future__ import annotations
 
+import hashlib
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from scipy.stats import norm, t
@@ -152,25 +154,85 @@ def se_ratio_for_coverage(coverage: float, *, alpha: float) -> float:
     return float(norm.ppf(0.5 + coverage / 2.0) / norm.ppf(1.0 - alpha / 2.0))
 
 
+#: Elements one bootstrap block gathers at once, about 1 MB of floats: over every column in
+#: ``bootstrap_draw_blocks``, and in each column in :func:`bootstrap`. A block
+#: that stays in a core's own cache is drawn 1.5 to 2 times faster than one of 32 MB, and it does not
+#: compete for memory bandwidth with the other workers of a CI runner. The block size moves no
+#: number: ``rng.integers`` fills its output in C order, so blocks of any size read one stream.
+BOOTSTRAP_BLOCK_ELEMENTS = 1 << 17
+
+#: The results of :func:`once_per_input`, by the function, its settings and its input bytes.
+_REMEMBERED: dict[tuple[Any, ...], Any] = {}
+
+
+def once_per_input(
+    name: str,
+    arrays: Sequence[np.ndarray],
+    settings: tuple[Hashable, ...],
+    compute: Callable[[], Any],
+) -> Any:
+    """A seeded bootstrap result, computed once per process for the same input bytes.
+
+    The verdict checks summarize one study several times: as committed, with one family's
+    standard errors corrupted, and with a recomputed ``covered`` column. Most cells reach the
+    bootstrap with the same values and the same seed each time, and the result is a function of
+    those alone. A changed value, seed or setting changes the key, so a corrupted cell is
+    always drawn again.
+
+    Parameters
+    ----------
+    name : str
+        The statistic.
+    arrays : sequence of numpy.ndarray
+        Every array the result reads.
+    settings : tuple
+        Every other input: the seed, the replicate count, the level.
+    compute : Callable
+        Computes the result, which must be immutable and small, since it is kept.
+
+    Returns
+    -------
+    Any
+        What ``compute()`` returns.
+
+    Raises
+    ------
+    TypeError
+        When an array holds Python objects, whose bytes are pointers and not values.
+    """
+    if any(array.dtype.hasobject for array in arrays):
+        raise TypeError(f"{name}: an object array has no bytes to key a result by")
+    read = tuple(
+        (array.dtype.str, array.shape, hashlib.sha256(np.ascontiguousarray(array).data).digest())
+        for array in arrays
+    )
+    key = (name, settings, read)
+    if key not in _REMEMBERED:
+        _REMEMBERED[key] = compute()
+    return _REMEMBERED[key]
+
+
 def bootstrap(
     arrays: Mapping[str, np.ndarray],
     statistics: Mapping[str, Callable[[dict[str, np.ndarray]], np.ndarray]],
     *,
     replicates: int,
     seed: int,
-    batch_size: int = 1_000,
+    batch_size: int | None = None,
 ) -> dict[str, np.ndarray]:
     """Deterministic paired percentile bootstrap over jointly resampled columns.
 
     One index draw per batch feeds every array, so statistics computed here compare the same
     replications -- the pairing that makes a cross-implementation comparison a comparison
     rather than two independent studies.  Deterministic given ``seed`` because the published
-    artefacts have to be recomputable from the committed rows.
+    artefacts have to be recomputable from the committed rows.  ``batch_size`` moves no
+    number; the default keeps a batch within :data:`BOOTSTRAP_BLOCK_ELEMENTS`.
     """
     lengths = {len(array) for array in arrays.values()}
     if len(lengths) != 1:
         raise ValueError(f"bootstrap columns have different lengths: {sorted(lengths)}")
     count = lengths.pop()
+    batch_size = batch_size or max(1, BOOTSTRAP_BLOCK_ELEMENTS // max(1, count))
     rng = np.random.default_rng(seed)
     out = {name: np.empty(replicates, dtype=float) for name in statistics}
     for start in range(0, replicates, batch_size):
@@ -188,7 +250,7 @@ def bootstrap_each(
     *,
     replicates: int,
     seed: int,
-    batch_size: int = 1_000,
+    batch_size: int | None = None,
 ) -> list[np.ndarray]:
     """:func:`bootstrap` of one statistic over several candidate columns of one length and seed.
 
@@ -204,6 +266,7 @@ def bootstrap_each(
     if not lengths:
         return []
     count = lengths.pop()
+    batch_size = batch_size or max(1, BOOTSTRAP_BLOCK_ELEMENTS // max(1, count))
     rng = np.random.default_rng(seed)
     out = [np.empty(replicates, dtype=float) for _ in candidates]
     seen: set[int] = set()

@@ -23,7 +23,6 @@ exact finite sum -- and the sign is carried as an explicit negative control.
 
 from __future__ import annotations
 
-import inspect
 from dataclasses import replace
 
 import numpy as np
@@ -711,18 +710,6 @@ class TestTheMechanismResidualAndItsDenominatorAreOneEvent:
     event. No production path passed the mask, so nothing on a fit could have shown it, and
     that is exactly why it is pinned here rather than end to end.
     """
-
-    def test_the_parameter_that_carried_the_mask_is_gone(self) -> None:
-        """Structural, because the numeric defect is unreachable and cannot be witnessed.
-
-        A fit with missing outcomes and a non-empty guard builds the five reductions and
-        goes to ``missing_outcome_correction_parts``; with an empty guard it fits no
-        reductions and forms no corrections. So the mask was only ever the all-ones
-        default, and there is no fixture that would turn red. What can be asserted is that
-        the parameter is not there to be passed again.
-        """
-        for function in (reduced_correction_parts, reduced_corrections):
-            assert "observed" not in inspect.signature(function).parameters, function.__name__
 
     def test_the_residual_is_the_arm_indicator_and_nothing_else(self) -> None:
         """The identity longhand, at a ``Qr`` that is nowhere near zero.

@@ -18,6 +18,30 @@ every published verdict and negative control from committed study artifacts. In 
 run the suite. The fast tests do not refit committed study replications. The CI job
 `slow-tests` runs the slow tests on every pull request.
 
+Before every push, run the `static` tier. It takes about two minutes, and it works in a lean
+checkout except for two tests of the red-cell ledger that read one study's rows:
+
+```bash
+CLEVERLY_TEST_TIER=static pytest -q -n auto --dist loadgroup tests/unit
+```
+
+It checks links, lists and ledgers, and scans the source for rules that every call site must
+follow. One such rule is that every beta quantile, in study and test code too, comes from
+`cleverly.utils.quantiles.beta_quantile`. CI runs this tier first, in the job `preflight`, and
+starts no long test job when it fails.
+
+For a new or changed study, bring its committed rows into the lean checkout, then run its
+property differential. For example, for the study with slug `canonical-tmle`:
+
+```bash
+# The shared mutation control also reads mtp_density_tails.
+git sparse-checkout add 'tests/canonical/tmle3/**' 'tests/canonical/mtp_density_tails/**'
+PROPERTY_DIFFERENTIAL_SUBJECTS=canonical-tmle pytest -q tests/canonical/property_differential.py
+```
+
+This checks that each clause has a witness and each witness decides its clause. A comma-separated
+list selects several studies. Without a selection the job needs every study's rows.
+
 Run a registered study only when a change gives a reason to rerun it: the change is meant to fix
 the study, or there is strong reason to believe its passing result is false.
 [When a study reruns](method-benchmarking.md#when-a-study-reruns) gives the rule. A change that can
@@ -129,30 +153,64 @@ behavior. This includes these checks:
 Use `tests.conftest.FAST_KWARGS` and explicit parametric learners for estimator tests. Use a
 flexible learner only when flexible learning is the subject.
 
+### Tests that do not belong
+
+A test earns its place when it fails because a user would get a wrong or missing result, or
+because an algorithm no longer does what its theory says. Test through a seam that a user meets:
+a public call, the estimate, interval or refusal it returns, a rendered summary, or a saved
+artifact. Do not add these:
+
+- a test that a removed name, parameter, comment or phrase stays removed. Git keeps the history,
+  and nothing fails for a user when such a test does;
+- a test of wording: a docstring's sentences, a paragraph's length, or the order of rows. The
+  reviewer reads those. A test may check a stated number or status against its source;
+- a number counted by hand in prose and a test that counts again. Generate the number, or leave it
+  out;
+- a second list of the same call sites. One scan owns a rule, and its message says what to do;
+- a check that a function is exported or that a constant equals itself. A test that uses the
+  function shows both;
+- a bound on wall time or process memory that a slower or busier runner can break. Measure CPU
+  time or count the calls.
+
+A scan of the source is justified only for a rule whose breach no fitted result shows, such as a
+seed drawn outside a named stream or a cache that would be saved in an artifact. Put it in a module
+whose name ends in `_sites`, so it runs in the `static` tier, and not among tests that fit models.
+
 Do not add another expensive pytest marker. The `verification` marker selects fast-tier tests
 for the every-cell run, and it is not a tier of its own. A claim that needs repeated sampling, large samples,
 many flexible fits, or an external implementation belongs in a registered validation study.
 
 ## CI tiers and the time budget
 
-CI runs the fast tests in two tiers. Each test module belongs to one, and `tests/tiers.py` lists
-the modules of the `once` tier.
+CI runs the fast tests in three tiers. Each test module belongs to one, and `tests/tiers.py` lists
+the modules of the `static` and `once` tiers.
 
 | tier | what it checks | where it runs |
 | --- | --- | --- |
+| `static` | links, lists, ledgers and scans of the source: tests that read files and fit nothing | 3.13, in the job `preflight`, before every other test job |
 | `every` | the library's behavior, which can differ between Python versions | 3.11 in every profile; the `full` profile adds 3.12, and 3.13 with the newest releases |
-| `once` | committed study artifacts and their recomputed verdicts, study declarations, documents | 3.13, the default interpreter, with the locked versions |
+| `once` | committed study artifacts and their recomputed verdicts, study declarations, notebooks | 3.13, the default interpreter, with the locked versions |
 
 A new module that imports study code (`tests.studies` or `tests.canonical`) must join a list in
 `tests/tiers.py`: `ONCE` when its subject is a committed artifact, a declaration, or a document,
-and `EVERY_WITH_STUDY_IMPORTS` when it checks the library and borrows a study's law or helpers.
-`tests/unit/test_test_tiers.py` fails until it does. Any other module runs on every interpreter.
+`STATIC` when it also fits nothing and takes seconds, and `EVERY_WITH_STUDY_IMPORTS` when it checks
+the library and borrows a study's law or helpers. `tests/unit/test_test_tiers.py` fails until it
+does. A module whose name ends in `_sites` is `static`. Any other module runs on every interpreter.
+Keep a source scan out of a module that fits models, so that a missed list fails in the first
+minutes. A shard does not import the other tiers' modules, so a test's cases must not depend on which other
+test modules are loaded.
+
+The time cap below and the [memory limit](#memory-in-the-fast-suite) cover the `every` and `once`
+tiers. The `preflight` job's timeout bounds the `static` tier.
 
 A shard keeps each `xdist_group` whole, so the slowest group sets the floor of its shard's time.
 `tests/ci-budget.json` caps the seconds one group or ungrouped test may take on CI, and the `tests`
-check fails when a unit passes the cap. Make the unit faster or split its group. The budget lists a
-unit allowed past the cap only with an owner, and that unit fails when it passes 1.5 times its
-recorded seconds. Remove the entry once the unit is under the cap.
+check fails when a unit passes the cap. Make the unit faster or split its group. Most of a slow
+group's time is bootstrap intervals. Draw them in the blocks of `bootstrap_draw_blocks`, reduce
+each block along its rows (`axis=1`), and pass an interval that several checks recompute through
+`once_per_input` (`tests/studies/evidence/inference.py`), with every input in its key. The budget
+lists a unit allowed past the cap only with an owner, and that unit fails when it passes 1.5 times
+its recorded seconds. Remove the entry once the unit is under the cap.
 
 Each shard uploads the seconds of its units as a `timings-*` artifact. To rebalance the shards,
 download the artifacts of a `full` run on `main` and merge them into the committed table:
@@ -220,7 +278,7 @@ A release needs a green `full` run and a green `verification` run on the commit 
 The pool is shared, so a run costs every other open pull request time. Keep CI for the merge
 signal:
 
-- Run the targeted tests locally before you push, and push fixes together rather than one at a
+- Run the `static` tier and the targeted tests locally before you push, and push fixes together rather than one at a
   time. Each push to a pull request starts a new run and cancels the old one.
 - Open a pull request when the change is ready to merge. Mark one as a draft while you still
   expect to push to it: a draft runs no tests, and marking it ready starts its run.
@@ -230,8 +288,8 @@ signal:
 
 ## Memory in the fast suite
 
-A CI shard runs four workers on a 16 GB runner, and every worker imports every test module while
-it collects. When the workers fill the runner, the longitudinal memory guard refuses the next
+A CI shard runs four workers on a 16 GB runner, and every worker imports every test module of its
+tier while it collects. When the workers fill the runner, the longitudinal memory guard refuses the next
 guarded fit, or the runner dies with no log. `tests/memory_budget.py` keeps the suite inside it:
 
 - Load nothing large at import. Read a committed pilot through `tests.pilot_rows.Pilot`, and
@@ -243,6 +301,9 @@ guarded fit, or the runner dies with no log. `tests/memory_budget.py` keeps the 
   beside a `HEAVY` test goes in `GUARDED` and takes the same turns.
 - A module whose module-scoped fixture holds more than a few hundred MB is one `xdist_group`, so
   one worker builds it once.
+- A worker keeps one study's frames between that study's evidence checks and frees them after the
+  last one (`tests/conftest.py`). The turns above cover what a test uses while it runs, not what a
+  worker keeps afterwards, so do not cache a study's rows in another module.
 
 To read a run's figures locally, set `CLEVERLY_MEMORY_REPORT` to a directory, run the tests, and
 run `python -m tests.memory_budget <directory>`.

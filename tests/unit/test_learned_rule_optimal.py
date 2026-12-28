@@ -45,7 +45,7 @@ from cleverly import (
     TMLEMethod,
 )
 from cleverly import _support as support_module
-from cleverly._support import OPTIMAL_RULE_REASON
+from cleverly._support import FIXED_BESIDE_LEARNED_REASON, OPTIMAL_RULE_REASON
 from cleverly._support_rows import point_row
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
@@ -613,22 +613,20 @@ class TestTheRefusals:
 class TestTheSupportKey:
     """The optimal value keys family ``P12``, which no row declares; learned-rule keys stay."""
 
-    #: Learned-rule configurations with a registered row, and that row.
-    ROWS: ClassVar[dict[str, tuple[dict[str, Any], str]]] = {
-        "fold_evaluated": ({}, "T24"),
-        "stacked": ({"cv_evaluation": False}, "T42.rows"),
+    #: The learned-rule configurations compared.
+    ROWS: ClassVar[dict[str, dict[str, Any]]] = {
+        "fold_evaluated": {},
+        "stacked": {"cv_evaluation": False},
     }
 
     @pytest.mark.parametrize("name", list(ROWS))
     def test_only_the_family_differs(self, name: str) -> None:
-        overrides, row = self.ROWS[name]
-        learned, optimal = _pair(**overrides)
+        learned, optimal = _pair(**self.ROWS[name])
         key_a, key_b = learned.config.support_key, optimal.config.support_key
         assert key_a.family == frozenset({"P11"})
         assert key_b.family == frozenset({"P12"})
         assert replace(key_b, family=key_a.family) == key_a
-        assert learned.estimates[LEARNED].support.label == "supported"
-        assert learned.estimates[LEARNED].support.row == row
+        support.assert_reads_experimental(learned.estimates)
         support_b = optimal.estimates[OPTIMAL].support
         assert support_b.label == "experimental"
         assert support_b.reason == OPTIMAL_RULE_REASON
@@ -655,7 +653,7 @@ class TestTheSupportKey:
             optimal = name.startswith(("ey_optimal_rule", "ate_optimal_rule"))
             assert estimate.support.reason.startswith(OPTIMAL_RULE_REASON) == optimal, name
         fixed = [e for name, e in result.estimates.items() if "optimal_rule" not in name]
-        assert len(fixed) == 1 and fixed[0].support.reason.startswith("No registered study")
+        assert len(fixed) == 1 and fixed[0].support.reason == FIXED_BESIDE_LEARNED_REASON
 
     def test_a_row_for_the_family_would_change_the_label(
         self, monkeypatch: pytest.MonkeyPatch

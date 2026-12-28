@@ -536,7 +536,7 @@ def test_each_study_registers_the_rule_its_cells_and_its_modules(
 ) -> None:
     from tests.unit.test_study_provenance import study_specific_imports
 
-    built = study.STUDY if study is designs else study._study()
+    built = study.STUDY
     assert pf.undeclared_verdict_writers(properties) == []
     assert pf.rule_for(record.FAMILY, properties) is record.SEQUENTIAL_RULE
     assert built.property_cells == {record.FAMILY: record.published_cells(spec)}

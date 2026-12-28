@@ -1,6 +1,18 @@
 # Learned-rule value, EP rule with a declared sieve or learner
 
-**Recorded before** X331, which added an
+**Recorded before** X332, which adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
+rule's value. A refit of the first 16 committed draws of each primary cell and 8 of the property
+cells of the sieve moves no estimate and adds 14% to 21% to the variance of the primary cells, and
+2% at 16,000 rows. Judging every committed row again with a standard error that much longer
+turns no passing verdict red, so the result stands. The property cells of the learner, whose fits
+take about 15 minutes each, take the sieve's increase there. The [refitted
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
+give each cell. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+It also predates X331, which added an
 [allowance for the regret](../point-treatment-tmle.md#learned-rules) to the interval of the optimal
 value. On 100 new draws of each optimal cell at n = 2,000 the allowance averages 0.31 to 0.32
 standard errors ([paired
@@ -8,9 +20,12 @@ readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x
 The recorded cells are at n = 16,000, where no run measured the interval with the allowance. It
 never lowers a coverage. By the normal approximation an allowance of that size would add less than
 0.02 to the recorded coverage of 0.947, which is short of the ceiling of 0.98, so the result
-stands. The [recorded-before
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+stands.
+
+The study licensed two support rows when it ran, and both were withdrawn. Every fit of the learned
+rule's own value ([its label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and of
+the value of the optimal rule ([its label](../point-treatment-tmle.md#the-value-of-the-optimal-rule))
+now reads `experimental`, whatever this page measured.
 
 This study validates the interval of `LearnedRuleValue` when the EP curve that sets each fold's
 rule comes from a declared sieve or a declared final learner. The
@@ -179,9 +194,9 @@ W-c3 in `tests/unit/test_learned_rule_ep.py`.
 
 The readings do not show the items in this list.
 
-- A declared final learner for the value of the optimal rule.
-- Another sieve family or size, or another final learner, beyond the two measured. The key holds
-  neither, so such a fit reads supported and rests on condition C3, which the user judges.
+- A declared final learner for the value of the optimal rule. It reads experimental.
+- Another sieve family or size, or another final learner, beyond the two measured. Such a fit
+  rests on condition C3, which the user judges.
 - Weights, clusters, fold targeting, or `repeats` above 1 with the EP rule.
 - A calibration below n = 16,000.
 
@@ -292,13 +307,13 @@ from the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of the value of an EP rule. The rows rest on accuracy against the replication truth and on the theory properties |
-| The interval is calibrated at n = 16,000 only | At n = 2,000 all four primary cells pass the screens, but three SE-ratio intervals lie wholly below 1, and with the declared sieve at `non_exceptional` the SE is about 7% small. The support key holds no sample size, so a smaller fit also reads supported |
-| One declared sieve and one declared learner | The study fits a fixed-size B-spline sieve and a shallow gradient-boosting final learner. The key holds neither, so another sieve or learner reads supported and rests on condition C3, that the fold rules converge to a fixed rule, which the package cannot check. A more variable learner may need a larger n |
-| The optimal value with a declared learner is not claimed | No limit is claimed for a final learner, so `optimal__L` states no verdict |
+| There is no cross-implementation evidence | No maintained package fits a cross-validated TMLE of the value of an EP rule. The result rests on accuracy against the replication truth and on the theory properties |
+| The interval is calibrated at n = 16,000 only | At n = 2,000 all four primary cells pass the screens, but three SE-ratio intervals lie wholly below 1, and with the declared sieve at `non_exceptional` the SE is about 7% small. |
+| One declared sieve and one declared learner | The study fits a fixed-size B-spline sieve and a shallow gradient-boosting final learner. Another sieve or learner rests on condition C3, that the fold rules converge to a fixed rule, which the package cannot check. A more variable learner may need a larger n |
+| The optimal value with a declared learner is not claimed | No limit is claimed for a final learner, so `optimal__L` states no verdict and such a fit reads experimental |
 | Two laws and two modifiers | The study fits RM30 `non_exceptional` and `misspecified_limit` with both adjustment columns as modifiers. The exceptional law is not refitted here; the EP rule-learner study reads it under-covering with the default sieve |
 | The fold-locality control resolves a gross violation only | The subtle leaks rest on the unit witnesses EP2, W-c2 and W-c3 |
-| Rows only, pooled targeting, one split | A fit with weights, fold targeting, clusters or `repeats` above 1 reads experimental |
+| Rows only, pooled targeting, one split | Weights, fold targeting, clusters and `repeats` above 1 were not measured |
 | The calibration size is a point reading | X32a's rule gave no budget, so the declaration read each cell at its pooled pilot ratio, a stated plan deviation |
 
 ## Reproduction

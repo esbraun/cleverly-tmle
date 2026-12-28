@@ -161,8 +161,13 @@ SPARSE_ARM_OWN_VARIANCE: Final = (
 )
 SPARSE_ROWS: Final = (
     "Few rows decide this coefficient. cleverly widens its interval "
-    "for the leverage of those rows and marks it experimental: no validation study supports the "
-    "widened interval there."
+    "for the leverage of those rows and marks it experimental: validation studies checked the "
+    "widened interval in a few settings at most."
+)
+CONSTANT_OUTCOME: Final = (
+    "A small part of the variance of this estimate, 1% to 10%, comes from groups of rows whose "
+    "outcome never varies, such as groups with no event. The data cannot show the variance there, "
+    "so the interval can be slightly too short, and cleverly marks it experimental."
 )
 SPARSE_ARM_PROJECTION: Final = (
     "The inverse-propensity weights behind this coefficient sit on few effective rows of one "
@@ -463,6 +468,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "mover": "note",
         "regret_allowance": "note",
         "regret_copied": "note",
+        "copied_comparator": "note",
+        "fold_covariance": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
         "dose_few_rows": "note",
@@ -566,6 +573,9 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "unbalanced_psu_folds": (
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
+        "no_fold_covariance": (
+            "a standard error without the covariance between the folds that learned the rule"
+        ),
         "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
         "raw_propensity_variance": (
             "a standard error read at the fitted treatment probabilities, not the calibrated ones"
@@ -643,6 +653,16 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
             "The method's published theory does not cover a sieve size chosen by "
             "cross-validation or a final learner you supply, so cleverly marks {names} "
             "experimental whatever a study shows."
+        ),
+        "learned_rule": (
+            "When treatment effects are small, an interval for the value of a learned rule can "
+            "miss it more often than its level says, and nothing in the fit shows when, so "
+            "cleverly marks {names} experimental."
+        ),
+        "beside_learned_rule": (
+            "cleverly gives no validated label to a fixed plan or current practice in a fit that "
+            "also learns a rule, so it marks {names} experimental. A fit of that plan alone "
+            "shows the plan's own label."
         ),
     }
 )
@@ -869,16 +889,28 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "repeated_splits_mean": (
             "Each row is the mean over {repeats} random splits into folds. Each split learns "
             "its own treatment rules, so each split has its own target, and the row estimates "
-            "the mean of those targets. Its {spread} is computed from each observation's "
+            "the mean of those targets. Its {spread} starts from each observation's "
             "contribution to the estimate, averaged over the splits."
+        ),
+        "fold_covariance": (
+            "The {spread} of {names} allows for treatment rules that change with the rows they "
+            "are learned from. Without that part it would be {curves}."
+        ),
+        "copied_comparator": (
+            "{names}: The learned rule gave the same treatment as the comparator on every row "
+            "of this fit, so their difference is zero in this fit."
+        ),
+        "copied_comparator_stratum": (
+            "{names}: The learned rule gave the same treatment as the comparator on every row "
+            "of the stratum, so their difference is zero in this fit."
         ),
         "repeated_splits_mean_known": (
             "Each row is the mean over {repeats} random splits into folds. Each split learns "
             "its own treatment rules, so the learned rule's value and each difference with it "
             "have their own target in each split, and the row estimates the mean of those "
             "targets. A fixed rule's value has the same target in every split. Its {spread} "
-            "is computed from each observation's contribution to the estimate, averaged over "
-            "the splits."
+            "starts from each observation's contribution to the estimate, averaged over the "
+            "splits."
         ),
         "dose_few_rows": (
             "A few rows carry most of the uncertainty of the interval of {names}, because of a "
@@ -4640,10 +4672,12 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "limits_descriptive_gamma": "warning",
         "limits_descriptive_level": "warning",
         "limits_descriptive_width": "warning",
+        "limits_descriptive_crowding": "warning",
         "limits_descriptive_strength": "warning",
         "tilt_descriptive_gamma": "warning",
         "tilt_descriptive_between": "warning",
         "tilt_descriptive_width": "warning",
+        "tilt_descriptive_crowding": "warning",
         "rv_limit": "note",
         "alignment_stated": "note",
         "joint_strength": "note",
@@ -5039,6 +5073,10 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive_width": (
             "No validation study licenses the {what}: {cause}, so read it as descriptive."
         ),
+        "limits_descriptive_crowding": (
+            "No validation study licenses the {what}: {cause}. This can make these limits too "
+            "short, so read them as descriptive."
+        ),
         "limits_descriptive_strength": (
             "No validation study licenses the {what}: the study of this kind of fit measured "
             "no bias multiplier, which combines rho, cf_y and cf_d, above {measured}, so read "
@@ -5063,6 +5101,11 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "tilt_descriptive_width": (
             "No validation study licenses the interval off a gamma of zero for {names}: {cause}, "
             "so read those rows as descriptive."
+        ),
+        "tilt_descriptive_crowding": (
+            "No validation study licenses the interval off a gamma of zero for {names}: {cause}. "
+            "This can add a bias that a tilted interval leaves out, so read those rows as "
+            "descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "

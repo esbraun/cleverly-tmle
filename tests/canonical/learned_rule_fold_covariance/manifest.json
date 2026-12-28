@@ -1,0 +1,240 @@
+{
+  "schema_version": 2,
+  "study": "Covariance between folds of a learned rule",
+  "slug": "learned-rule-fold-covariance",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-learned-rule-fold-covariance",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "98b6dd882d8f035b68dde04232805d2d0658c1a8",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/6",
+        "commit": "98b6dd882d8f035b68dde04232805d2d0658c1a8",
+        "seconds": 13800.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/6",
+        "commit": "98b6dd882d8f035b68dde04232805d2d0658c1a8",
+        "seconds": 12215.1,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "3/6",
+        "commit": "98b6dd882d8f035b68dde04232805d2d0658c1a8",
+        "seconds": 13284.5,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "4/6",
+        "commit": "98b6dd882d8f035b68dde04232805d2d0658c1a8",
+        "seconds": 15292.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "5/6",
+        "commit": "98b6dd882d8f035b68dde04232805d2d0658c1a8",
+        "seconds": 14264.3,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "6/6",
+        "commit": "98b6dd882d8f035b68dde04232805d2d0658c1a8",
+        "seconds": 3659.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 2000,
+    "seed": 20332081,
+    "resampling_seed": 20332082,
+    "publication_policy": "gated",
+    "truth_varies_by_replicate": true,
+    "failure_bound": {
+      "cleverly-learned-rule-fold-covariance": 0.01
+    },
+    "scenarios": {
+      "exceptional": [
+        "ey_learned_rule[learned rule]"
+      ]
+    },
+    "fit": "TMLE(learned_rule=<rule>, interventions=[Static(1), Static(0)] where the setting reads contrasts, n_folds=<folds>, cv_evaluation=True, targeting_scheme='pooled', g_bounds='auto', random_state=<fold seed>), every other setting the constructor's default; treatment_probabilities=<the law's> except in estimated_mechanism",
+    "settings": {
+      "settled": "Cell(law='non_exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "settled_20_covariates": "Cell(law='non_exceptional', n=2000, folds=10, covariates=20, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "no_effect": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "weak_effect": "Cell(law='weak_blip', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "constant_effect": "Cell(law='constant_05', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "no_effect_5_folds": "Cell(law='exceptional', n=2000, folds=5, covariates=2, learner='all_products', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "no_effect_500_rows": "Cell(law='exceptional', n=500, folds=10, covariates=2, learner='all_products', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "blip_learner": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='blip', composition=None, clusters=0, regimes=False)",
+      "classification_learner": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='weighted_classification', composition=None, clusters=0, regimes=False)",
+      "ep_learner": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='ep', composition=None, clusters=0, regimes=False)",
+      "weights": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition='weights', clusters=0, regimes=True)",
+      "strata": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition='strata', clusters=0, regimes=True)",
+      "levels": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition='levels', clusters=0, regimes=True)",
+      "clusters_200": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition='clusters', clusters=200, regimes=True)",
+      "fold_targeting": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition='fold_targeting', clusters=0, regimes=True)",
+      "stacked": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition='stacked', clusters=0, regimes=True)",
+      "estimated_mechanism": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition='estimated_mechanism', clusters=0, regimes=True)",
+      "five_splits": "Cell(law='exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='plug_in', composition='splits', clusters=0, regimes=True)",
+      "clusters_30": "Cell(law='exceptional', n=1020, folds=10, covariates=2, learner='all_products', rule='plug_in', composition='clusters', clusters=30, regimes=False)",
+      "bic_10_folds": "Cell(law='constant_20', n=2000, folds=10, covariates=2, learner='bic', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "bic_5_folds": "Cell(law='constant_20', n=2000, folds=5, covariates=2, learner='bic', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "boosting": "Cell(law='exceptional', n=1000, folds=5, covariates=4, learner='boosting', rule='plug_in', composition=None, clusters=0, regimes=False)",
+      "main_terms_05_10_folds": "Cell(law='constant_05', n=2000, folds=10, covariates=2, learner='main_terms', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "main_terms_10_10_folds": "Cell(law='constant_10', n=2000, folds=10, covariates=2, learner='main_terms', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "main_terms_05_5_folds": "Cell(law='constant_05', n=2000, folds=5, covariates=2, learner='main_terms', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "main_terms_10_5_folds": "Cell(law='constant_10', n=2000, folds=5, covariates=2, learner='main_terms', rule='plug_in', composition=None, clusters=0, regimes=True)",
+      "no_effect_for_most": "Cell(law='partially_exceptional', n=2000, folds=10, covariates=2, learner='hinge', rule='plug_in', composition=None, clusters=0, regimes=True)"
+    },
+    "cell_replicates": {
+      "settled": 8000,
+      "settled_20_covariates": 16000,
+      "no_effect": 30000,
+      "weak_effect": 20000,
+      "constant_effect": 100000,
+      "no_effect_5_folds": 8000,
+      "no_effect_500_rows": 30000,
+      "blip_learner": 12000,
+      "classification_learner": 12000,
+      "ep_learner": 16000,
+      "weights": 40000,
+      "strata": 12000,
+      "levels": 8000,
+      "clusters_200": 8000,
+      "fold_targeting": 40000,
+      "stacked": 8000,
+      "estimated_mechanism": 8000,
+      "five_splits": 8000,
+      "clusters_30": 8000,
+      "bic_10_folds": 2000,
+      "bic_5_folds": 2000,
+      "boosting": 2000,
+      "main_terms_05_10_folds": 8000,
+      "main_terms_10_10_folds": 8000,
+      "main_terms_05_5_folds": 8000,
+      "main_terms_10_5_folds": 8000,
+      "no_effect_for_most": 2000
+    },
+    "truth": "per replication: refit each fold's rule through the package, require the stored fold rule on every row, integrate its value by the trapezoid rule on 4001 points of W1 for each W2, and average with the record's fold weights; a contrast subtracts the known regime's value",
+    "coverage": "a copied contrast has the interval [0, 0], read to 1e-9; its row records the standard error 1e-12",
+    "term_necessity": "no_effect's draws: the curve's standard error alone, whose coverage interval must lie below 0.92; and the curve's variance plus the sum of the squared transfers, whose SE-ratio interval must lie above 1.07",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/learned_rule_fold_covariance.py": "c6bd04d2ddbcdfde9cebf9be2a12290ab17e34bfc6181b024111b7bd6e647fca",
+    "tests/studies/learned_rule_fold_covariance_properties.py": "3eb96bc55d6563702fad93a854e5ac016b6eccbc5b0079b2aaac6353e9bbc8ca",
+    "tests/studies/_learned_rule_fold_covariance_law.py": "5a7a92cdf46268aefa48b0a8f63049fc467ac9a426cd81b0731abba7e8970a97",
+    "tests/studies/_learned_rule_law.py": "6b80c9d430eee835e06358e594a2d3942526888d72346a9910dc1a0fcb46b7ac",
+    "tests/studies/_learned_rule_compositions_law.py": "e902d710039f83906540a22363e07de32a10ecaaaeac7d20063c9bc49bb681d3",
+    "tests/studies/_learned_rule_ep_law.py": "c1d59ac68d2a2922e8b48b6962563f59cefebb40fbdc5c39916f71a0c99c84e7",
+    "tests/studies/_learned_rule_intermediate_law.py": "bf2ed96ddedb22a4683571068c700cabf95f933fe5a44646c3faecbe7d524dc7",
+    "tests/studies/_learned_rule_learners_law.py": "b5849f4e556f6b6516a9c4d85d51f5546598c0167ce74ed6a76ced86c0199189",
+    "tests/studies/_learned_rule_optimal_law.py": "c3f19cd0f97834cf3a04ae69c5f3b7aa1e5679b98d6fc5759fefc82fcf2cb711",
+    "tests/studies/_learned_rule_split_mean_law.py": "8ddaa94db417b41839028693f1e173e2b09771b6b49634fd22fa73aea72e0e74",
+    "src/cleverly/estimators/tmle.py": "87c93fb481f2580cbce4d5008da96dba00f338c32e935295a15f53ff6b03d881",
+    "src/cleverly/estimators/_nuisance.py": "4c9b6cf276a126c00c0f628ddf564a6c7ee74e6e43e9511ebecde376c81aef2d",
+    "src/cleverly/inference/fold_covariance.py": "66ae189bc5f7186abe0b35ef822450b5ad0709ccde2d78bba3b232609d793615",
+    "src/cleverly/inference/results.py": "0158413d61e5d5c35e0c77de5b14e523906f384371a048eb289a4482ae25acad",
+    "src/cleverly/interventions/learned.py": "c0db76a3d4ee47ab225d38510758006c02fe2913b811484d56c3ed54b846ac93",
+    "src/cleverly/interventions/_rule_learners.py": "e4ff876133d5edfd9fa5672abd66454932e819bd2d0ef1c78c1c16c35355ae44",
+    "src/cleverly/targets/builtin.py": "e06a8552d6354131d8f9665cad4b670cf7e0ae03b34a05a3b74d11c69f0b275b",
+    "src/cleverly/learners/crossfit.py": "edd8967459f880ec73033ced26ff9fdd52ae894ef1e5ba18237abfa32c03679b",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
+    "tests/studies/evidence/property_verdicts.py": "2843fd1f094bd010f89757c4f6e441c5aa0b009ea035aa031296b4bab388e4ee",
+    "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "496fdf7fb54725b9bb7dc8d15bb4cc8900f68ddf628dd9c229e405c5f1de28ca",
+    "summary.csv": "4f6ba5783a5dbc312f30abf3433a8a99b4758fdc6379b6e6c19891d0103f7c0c",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "88d63ace44c85918b78cd175a4e310d9ba5fd78bd48c2a75194a7b180f30e3ae",
+    "property-replicates.parquet": "2de7e1191fc436c5be22547db1c29b3af766f1d291a112464bdb969ff37c7612",
+    "properties.csv": "ede7f2bb7632237bdb60eaea976b5793cf0791444e66e4ea746fc6a37c6b6678",
+    "harness.csv.gz": "0c299f99ea50d6e05a5d4cda2b75be7960a1857c4c49cb7965bf65a65d820df2"
+  }
+}

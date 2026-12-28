@@ -230,18 +230,22 @@ def _edit_rows(monkeypatch: pytest.MonkeyPatch, instrument: str, **axes: Any) ->
 
 @pytest.mark.parametrize("level", [0.95, 1.0 - 0.05, OVB_LEVEL, 0.975, 1.0 - 0.025])
 def test_the_bound_is_licensed_at_the_measured_levels(level: float) -> None:
-    for fit in (_ovb_fit(), _rule_fit()):
-        bounds = _bounds(fit, level)
-        assert bounds.limit_reading.licensed and bounds.limit_reading.causes is None
-        assert _codes(bounds) <= {"limits_descriptive_strength"}  # the robustness value's own
+    bounds = _bounds(_ovb_fit(), level)
+    assert bounds.limit_reading.licensed and bounds.limit_reading.causes is None
+    assert _codes(bounds) <= {"limits_descriptive_strength"}  # the robustness value's own
+    # The learned rule's study measured these levels too, but its estimate reads experimental.
+    rule = _bounds(_rule_fit(), level)
+    assert not rule.limit_reading.licensed
+    assert rule.limit_reading.causes == LimitCauses(estimate=True)
 
 
 @pytest.mark.parametrize("level", [0.8, 0.9, 0.96, 0.99])
 def test_the_bound_is_descriptive_at_another_level(level: float) -> None:
-    for fit in (_ovb_fit(), _rule_fit()):
+    for fit, experimental in ((_ovb_fit(), False), (_rule_fit(), True)):
         bounds = _bounds(fit, level)
         assert bounds.limit_descriptive and bounds.to_dict()["limit_licensed"] is False
-        assert bounds.limit_reading.causes == LimitCauses(levels=(0.95, 0.975))
+        causes = LimitCauses(levels=(0.95, 0.975), estimate=experimental)
+        assert bounds.limit_reading.causes == causes
         shown = f"{100 * level:g}%"
         clause = f"measured one-sided 95% and 97.5% limits and not {shown}"
         assert all(clause in text for text in _sentence_everywhere(bounds))
@@ -633,7 +637,9 @@ def test_an_experimental_estimate_is_a_cause_of_its_own() -> None:
 def test_a_fit_no_study_covers_keeps_the_nearest_one_and_names_its_width() -> None:
     fit = _width_fit("response", "wide")
     configuration = replace(interpretation.fit_configuration(fit, "ate"), n=50, strength=0.1)
-    plain = read_limits("ovb_limit", "response", configuration, 0.975)
+    # The width stands in for the columns, which the row caps too (X328).
+    narrow = interpretation.without_columns(configuration, "wide")
+    plain = read_limits("ovb_limit", "response", narrow, 0.975)
     wide = read_limits("ovb_limit", "response", configuration, 0.975, width="wide")
     assert plain.causes == LimitCauses(configuration=True)
     assert wide.causes == LimitCauses(configuration=True, width="wide")

@@ -238,6 +238,10 @@ On a fit without clusters a note often says that an interval need not be centred
 it was built on the log-odds scale of a proportion, from two proportions' intervals, or widened on
 the side where a skewed outcome or a few heavily weighted rows make misses more likely
 ([confidence intervals](inference.md#confidence-intervals-the-bootstrap-and-bands)).
+For a [learned treatment rule](learned-rules.md#what-the-interval-allows-for), a note gives the
+standard error without its allowance for rules that change with the data, and another says when the
+rule gave every row the same treatment as the plan it is compared with.
+
 Other notes appear only when something changes how to read a number: for example, that a model was
 fitted and scored on the same rows, that a cap on extreme weights (the inverse chances of treatment that the correction step uses) changed
 some people's weights, or that an
@@ -319,10 +323,10 @@ behind the labels.
 
 | place | what it shows |
 | --- | --- |
-| `repr(estimate)` | `experimental` for an experimental estimate and a short reminder of a condition: `binary only`, `true bounds` or `rare costs` for the outcome, `see cluster note` for an interval with clusters, and `one-sided rule` or `one treatment for all` for a learned rule |
+| `repr(estimate)` | `experimental` for an experimental estimate and a short reminder of a condition: `binary only`, `true bounds` or `rare costs` for the outcome, `see cluster note` for an interval with clusters, and `one-sided rule` or `one treatment for all` for the value of the best rule |
 | `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings. With clusters, a `cluster_population` note gives the number of clusters behind each interval. For a learned rule that gives nearly every row the same treatment, a `one_sided_rule` warning says that its value may look too good, and a `one_treatment_rule` note marks a rule that treats all rows alike |
 | `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
-| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with a condition on the outcome, on the clusters or on a learned rule also includes `support_reason`. A row with limits adds `support_limits` |
+| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with a condition on the outcome, on the clusters or on a rule the fit learned also includes `support_reason`. A row with limits adds `support_limits` |
 | `estimate.bootstrap.support` and `bootstrap_support` | the label of the percentile interval, which a support entry can cover apart from the usual interval built from the standard error (the Wald interval) |
 | `result.simultaneous.support` | the label of the band that covers several estimates at once. It can read `experimental` where every estimate reads `supported` |
 | `simultaneous_support` in `result.to_frame()`, `band_support` in the dose-response table, `curve()` tables and `TargetingCurve.to_frame()` | the same band label, beside the band's limits. `_reason`, `_evidence` and `_limits` columns follow it |

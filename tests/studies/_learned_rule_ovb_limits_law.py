@@ -180,9 +180,6 @@ STRATA_SETTING = "unweighted"
 #: Scenario names, gated first.
 GATED = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
 REPORTING = ("S8", "S9", "S10")
-#: The cells whose estimates read ``supported``. S7 bounds the value of the optimal rule, which
-#: read ``supported`` when the study ran and reads ``experimental`` since X331.
-SUPPORTED = tuple(cell for cell in GATED if cell != "S7")
 SCENARIOS = (*GATED, *REPORTING)
 
 #: The variance rule of each scenario's estimate (plan section 2.3), declared here rather than
@@ -1034,7 +1031,9 @@ def end_reading(
     center = float(estimate.psi) + signed * scale
     point_end = float(estimate.psi) + signed * point_scale
     curve = np.asarray(estimate.influence_curve, dtype=float) + signed * np.asarray(bias_curve)
-    std_error = float(np.sqrt(end_variance(scenario, result, curve)))
+    # The covariance between folds of the rule (X332) belongs to the estimate, not to the bias.
+    added = 0.0 if estimate.folds is None else float(estimate.folds.added)
+    std_error = float(np.sqrt(end_variance(scenario, result, curve) + added))
 
     def half_widths(factor: float) -> tuple[float, float]:
         """The distances from the end to its two limits, at ``factor`` times its error."""
@@ -1043,7 +1042,7 @@ def end_reading(
         ):
             own = np.asarray(estimate.influence_curve, dtype=float)
             errors = {
-                "std_error": float(np.sqrt(end_variance(scenario, result, own))),
+                "std_error": float(np.sqrt(end_variance(scenario, result, own) + added)),
                 "bias_std_error": float(
                     np.sqrt(end_variance(scenario, result, signed * np.asarray(bias_curve)))
                 ),

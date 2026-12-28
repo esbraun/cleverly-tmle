@@ -12,6 +12,7 @@ it skip until it is committed.  Nothing here reads a study run.
 from __future__ import annotations
 
 import itertools
+import pickle
 import warnings
 from dataclasses import replace
 from typing import Any
@@ -315,6 +316,11 @@ class TestTheHeldCells:
         frame = law.THREE_ARM.draw(80, 0)
         with pytest.raises(study.HeldCellError) as caught:
             _quiet(study.fit_recorded, "three_arm", frame)
+        # A worker process raises it, so it crosses to the driver by pickle.
+        loaded = pickle.loads(pickle.dumps(caught.value))
+        assert type(loaded) is study.HeldCellError
+        assert loaded.refusal == caught.value.refusal
+        assert vars(loaded) == vars(caught.value)
         assert isinstance(caught.value, DataError)
         assert recordable(caught.value)
 

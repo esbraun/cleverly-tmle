@@ -85,11 +85,29 @@ def assert_only_the_allowance_differs(learned: Any, optimal: Any, *, estimated: 
     )
 
 
+def assert_reads_experimental(estimates: Any) -> None:
+    """Every estimate of a learned-rule fit is experimental (X332), for the reason that fits it.
+
+    The learned rule's value and its contrasts carry ``LEARNED_RULE_REASON``.  A fixed rule or the
+    natural course beside it carries ``FIXED_BESIDE_LEARNED_REASON``.
+    """
+    from cleverly._support import FIXED_BESIDE_LEARNED_REASON, LEARNED_RULE_REASON
+
+    assert estimates
+    for name, estimate in estimates.items():
+        support = estimate.support
+        assert (support.label, support.row) == ("experimental", None), name
+        learned = name.startswith(("ey_learned_rule", "ate_learned_rule"))
+        assert learned or name.startswith(("ey_known_regime", "ey_natural_course")), name
+        start = LEARNED_RULE_REASON if learned else FIXED_BESIDE_LEARNED_REASON
+        assert support.reason.startswith(start), (name, support.reason)
+
+
 def outcome_learner() -> Pipeline:
     """The outcome learner on the design ``(A, W1, W2)``, with every pairwise interaction.
 
     A fixed basis and an unpenalized logistic model: it reads ``donsker``
-    (:func:`cleverly._support.nuisance_class`), so the in-sample row T43 covers it.
+    (:func:`cleverly._support.nuisance_class`), so an in-sample fit does not warn.
     """
     return Pipeline(
         [
@@ -165,6 +183,17 @@ def planted() -> Any:
     cached, and every caller only reads it.
     """
     return fit(law_frame(203, 1), outcome_learner=misspecified_learner())
+
+
+def curve_variance(estimate: Any) -> float:
+    """The variance of an estimate's curve, without the covariance between folds.
+
+    ``test_learned_rule_fold_covariance.py`` checks what a learned-rule estimate adds to it.
+    """
+    if estimate.folds is None:
+        return float(estimate.variance)
+    assert estimate.variance == estimate.folds.influence_variance + estimate.folds.added
+    return float(estimate.folds.influence_variance)
 
 
 def blip(model: Any, covariates: np.ndarray) -> np.ndarray:

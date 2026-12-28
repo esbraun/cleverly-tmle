@@ -144,8 +144,9 @@ def test_each_stored_limit_is_the_packages_at_its_level(cell: str) -> None:
     frame = study.draw(cell, study.PRIMARY_N, sample)
     fitted = rules.fit(cell, frame, fold) if cell in study.RULE_CELLS else regimes.fit(cell, frame)
     for label, reading in _readings(cell).items():
-        # S7's estimate has read experimental since X331, and that alone withholds its license.
-        fault = "" if cell not in study.RULE_CELLS or cell in rules.SUPPORTED else "estimate"
+        # The estimates of the learned-rule cells have read experimental since X331 and X332, and
+        # that alone withholds their license.
+        fault = "estimate" if cell in study.RULE_CELLS else ""
         assert reading.refusal is None and reading.scope_fault == fault
         if cell in study.RULE_CELLS:
             parameter = rules.parameter(cell, label)

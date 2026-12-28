@@ -10,6 +10,10 @@ standard error. ``coverage_without`` and ``coverage`` are the two-sided 95% cove
 truth without and with it. An allowance only lengthens an interval, so no covered draw is lost.
 The in-sample fit reports no allowance, and its row reads 0.
 
+``reading.csv`` was taken before the standard error gained the covariance between folds (X332). That
+term moves neither an estimate nor an allowance, and it lengthens the standard error, so on the
+present version an allowance is a little smaller in standard errors and moves a coverage less.
+
 ``ovb_limit`` cells of the value (S7 of ``learned-rule-ovb-limits`` and of
 ``ovb-limit-default-level``) use the fit of the ``non_exceptional`` cell, and their upper limits
 move out by the allowance of that row.

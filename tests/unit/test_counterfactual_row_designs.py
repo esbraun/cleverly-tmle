@@ -1095,21 +1095,31 @@ def test_no_rule_design_reaches_the_cross_fit_whole(
     above passes either way, so the route is checked here.
     """
     fit, count = RULE_FITS[name]
-    seen: list[dict[str, Any]] = []
+    seen: list[dict[str, dict[str, Any]]] = []
     original = _nuisance.cross_fit_companion
 
     def spy(*args: Any, **kwargs: Any) -> Any:
-        rules = {k: v for k, v in kwargs["companion_designs"].items() if k.startswith("rule@")}
-        if rules:
+        routes = ("companion_designs", "predict_designs")
+        rules = {
+            route: {k: v for k, v in kwargs[route].items() if k.startswith("rule@")}
+            for route in routes
+        }
+        if rules["companion_designs"]:
             seen.append(rules)
         return original(*args, **kwargs)
 
     monkeypatch.setattr(_nuisance, "cross_fit_companion", spy)
     fit()
-    assert len(seen) == 1
-    (rules,) = seen
-    assert len(rules) == count
-    assert all(isinstance(design, RowDesign) for design in rules.values())
+    whole, *pairs = seen
+    assert len(whole["companion_designs"]) == count
+    assert all(isinstance(design, RowDesign) for design in whole["companion_designs"].values())
+    # The rules learned without a pair of the 3 folds: one call for each fold but the last. The
+    # designs of every row are ``RowDesign``, and the companion holds the rows of one fold.
+    assert len(pairs) == 2
+    for pair in pairs:
+        assert len(pair["predict_designs"]) == len(pair["companion_designs"]) == count
+        assert all(isinstance(design, RowDesign) for design in pair["predict_designs"].values())
+        assert all(design.shape[0] == 200 for design in pair["companion_designs"].values())
 
 
 @pytest.mark.parametrize("name", list(RULE_FITS))

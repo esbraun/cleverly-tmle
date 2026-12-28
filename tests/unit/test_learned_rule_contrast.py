@@ -25,10 +25,8 @@ The witnesses are the plan's (``X11-wave2-plan.md`` rev 2.1, section 4):
 - W-c5 (scores): each column's fold-average score is solved by the joint fluctuation.  The
   mutation that targets the learned column alone leaves the known regime's score unsolved.
 
-The label: a qualifier ``known_regimes`` keeps every learned-rule row without it from covering a
-contrast fit.  The ``learned-rule-contrast`` study registers ``T44.fold_evaluated`` and
-``T44.stacked`` for a fit on rows under each report; fold targeting, weights, clusters and strata
-beside known regimes match no row and read experimental.
+The label: a contrast fit keys the qualifier ``known_regimes`` and reads experimental, as every fit
+of a learned rule's value does.
 """
 
 from __future__ import annotations
@@ -468,24 +466,23 @@ class TestTheLabel:
         [{}, {"cv_evaluation": False}],
         ids=["fold_evaluated", "stacked"],
     )
-    def test_a_contrast_fit_keys_known_regimes_and_reads_its_own_row(
+    def test_a_contrast_fit_keys_known_regimes_and_reads_experimental(
         self, settings: dict[str, Any]
     ) -> None:
-        """The learned-rule-contrast study registers one row per report (X11 PR G)."""
+        """The comparators change the key alone: no learned-rule fit has a support row (X332)."""
         alone = support.fit(**settings)
         contrast = support.fit(interventions=[Static(1)], **settings)
-        assert alone.estimates[LEARNED].support.label == "supported"
+        support.assert_reads_experimental(alone.estimates)
         key = contrast.config.support_key
         assert "known_regimes" in key.qualifiers
         assert "known_regimes" not in alone.config.support_key.qualifiers
         assert key.family == alone.config.support_key.family
-        report = "stacked" if settings else "fold_evaluated"
-        # The fit alone keeps the plug-in row of its report, and the contrast fit moves to T44.
-        alone_rows = {"fold_evaluated": "T24", "stacked": "T42.rows"}
-        assert alone.estimates[LEARNED].support.row == alone_rows[report]
-        for estimate in contrast.estimates.values():
-            assert estimate.support.label == "supported"
-            assert estimate.support.row == f"T44.{report}"
+        assert {name.split("[")[0] for name in contrast.estimates} == {
+            "ey_learned_rule",
+            "ey_known_regime",
+            "ate_learned_rule",
+        }
+        support.assert_reads_experimental(contrast.estimates)
 
     @pytest.mark.filterwarnings("ignore::cleverly.exceptions.InSampleLearnerWarning")
     def test_the_in_sample_contrast_keeps_the_learner_families(self) -> None:
@@ -562,7 +559,7 @@ def _assert_the_difference(estimates: Any, label: str, *, cv_evaluation: bool) -
     expected = (
         float(np.sum(curve**2)) / curve.size**2 if cv_evaluation else influence_variance(curve)
     )
-    assert contrast.variance == pytest.approx(expected, rel=1e-12)
+    assert support.curve_variance(contrast) == pytest.approx(expected, rel=1e-12)
 
 
 # ------------------------------------------------------------------------------- refusals
@@ -787,22 +784,16 @@ class TestTheSummary:
         """Each value can be bounded, so the pointer names the one-row call."""
         assert _flat(vocabulary.SENSITIVITY_POINTER_ONE_ROW) in _flat(full)
 
-    def test_the_experimental_reason_names_the_fixed_rules(self) -> None:
-        """A weighted contrast fit matches no row, and its nearest row lacks the fixed rules.
-
-        Its nearest row is a learned-rule row with weights and no ``known_regimes``, so the
-        reason names the qualifier in words.  A fit on rows reads ``T44`` and has no reason.
-        """
-        frame = support.law_frame(400, 0)
-        frame["w"] = np.random.default_rng(1).uniform(0.5, 2.0, len(frame))
-        result = (
-            support.learned_tmle(interventions=[Static(1)]).fit(frame, weights="w", **FIT).single()
+    def test_the_summary_says_why_a_fixed_rule_beside_a_learned_one_is_experimental(self) -> None:
+        """The fixed rule's note is its own, and not the note of a fit that no study covers."""
+        result = support.learned_tmle(interventions=[Static(1)]).fit(
+            support.law_frame(400, 0), **FIT
         )
-        text = _flat(result.summary(detail="full"))
-        assert vocabulary.SUPPORT_QUALIFIERS["known_regimes"] in text
-        assert vocabulary.SUPPORT_AXES["qualifiers"] not in text
-        reason = result.estimates[LEARNED].support.reason
-        assert "differing on qualifiers (known_regimes)" in reason
+        result = result.single()
+        support.assert_reads_experimental(result.estimates)
+        text = _flat(result.summary())
+        assert "a fixed plan or current practice in a fit that also learns a rule" in text
+        assert "No validation study covers this kind of fit" not in text
 
     def test_the_repeats_note_says_a_fixed_rule_s_target_is_fixed(self) -> None:
         text = _flat(_repeated()[0].summary())

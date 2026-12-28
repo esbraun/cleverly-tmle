@@ -237,10 +237,12 @@ class TestTheStoredRules:
     ) -> None:
         """Column ``v`` is fold ``v``'s fitted rule at every row, off its own fold too.
 
-        The spy records each fold's :class:`FoldRule` as the fit returns it.  A matrix that
+        The spy records each fold's :class:`FoldRule` as the fit returns it, and the fit learns
+        no rule of a fold pair.  A matrix that
         evaluates each fold's rule on that fold's own rows only fails here.
         """
         recorded = _spy_fold_rules(monkeypatch)
+        rule = replace(rule, fold_covariance=False)
         result = support.fit(support.law_frame(400, 1), learned_rule=rule)
         rules = _rules(result)
         assert rules.shape == (400, 5) and rules.dtype == np.int8
@@ -256,7 +258,8 @@ class TestTheStoredRules:
         """The tie witness of a rule learner: a fitted blip of exactly zero treats no one."""
         recorded = _spy_fold_rules(monkeypatch)
         frame = support.law_frame(400, 1)
-        result = support.fit(frame, learned_rule=LearnedRule(loss="blip", learner=TieBlip()))
+        rule = LearnedRule(loss="blip", learner=TieBlip(), fold_covariance=False)
+        result = support.fit(frame, learned_rule=rule)
         rules = _rules(result)
         tied = frame["W2"].to_numpy() == 1.0
         assert not np.any(rules[tied])

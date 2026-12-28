@@ -616,6 +616,8 @@ def test_t7_structural_df_on_uncalibrated_designs() -> None:
     assert estimate_df(boot) == pytest.approx(1.0 / (1.0 / 4 + 1.0 / 49), rel=1e-15)
     domain = np.isin(stratum, (1, 2)).astype(float)
     assert estimate_df(_resolve(_brr(psu, stratum, 4), "BRR"), domain) == 2
+    # Rounding noise off the domain adds no stratum.
+    assert estimate_df(_resolve(_brr(psu, stratum, 4), "BRR"), domain + 1e-17) == 2
     assert replicate_df(_resolve(_brr(psu, stratum, 4), "BRR", degf=3)) == 3
 
 
@@ -1307,7 +1309,8 @@ def test_t11b_the_score_assessment_and_the_tilt_read_the_replicate_variance(
         assert estimate.variance == pytest.approx(
             replicate_variance(curve, brr_point.data.replicates), rel=1e-12
         )
-        assert estimate.reference_df == 16
+        # The units that decide a row can hold fewer degrees of freedom than the design (X336).
+        assert estimate.design_df == 16 and 10 < estimate.reference_df <= 16
     from cleverly.sensitivity import _tilt_targeting
     from tests.unit._capability_sweep_support import fit_replicate_jkn_missing
 
@@ -1708,10 +1711,15 @@ def test_t11_the_effect_curve_band_reads_the_replicate_covariance_and_t() -> Non
     assert np.allclose(np.sqrt(np.sum(units**2, axis=0)), se, rtol=1e-10)
     draws = np.random.default_rng(1).standard_normal((20_000, units.shape[0])) @ units
     gaussian = float(np.quantile((np.abs(draws) / se).max(axis=1), 0.95))
-    expected = _t_quantile(gaussian, 16.0)
+    # The slope rests more on some PSUs than the design's 16 degrees of freedom say (X336).
+    smallest = float(np.min(model.references(grid).df))
+    assert 10.0 < smallest < 16.0
+    expected = _t_quantile(gaussian, smallest)
     assert curve.band.critical_value == pytest.approx(expected, abs=0.04)
     assert curve.band.critical_value > gaussian > stats.norm.ppf(0.975)
-    mutated = replace(model, replicate=False).band(grid, n_replicates=20_000, random_state=0)
+    mutated = replace(model, replicate=False, deciding=()).band(
+        grid, n_replicates=20_000, random_state=0
+    )
     assert abs(mutated.critical_value - expected) > 0.08
 
 
@@ -1779,7 +1787,8 @@ def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> Non
     bands = median_bands(per_draw, combined, random_state=0, band_reference="t")
     assert bands.kind == "normal" and bands.reference == "t"
     assert bands.support == UNCLASSIFIED
-    assert set(bands.reference_df.values()) == {16.0}
+    assert bands.reference_df == {name: result.estimates[name].reference_df for name in names}
+    assert max(bands.reference_df.values()) < 16.0
     expected = [
         replicate_critical_value(
             _replicate_units([(name, draw[name]) for name in names]),

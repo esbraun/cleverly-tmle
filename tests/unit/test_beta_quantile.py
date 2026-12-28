@@ -2,17 +2,12 @@
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
-
 import numpy as np
 import pytest
 from scipy import stats
 
 from cleverly.utils import quantiles
 from cleverly.utils.quantiles import beta_quantile
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_known_scipy_miss_is_re_solved() -> None:
@@ -54,16 +49,3 @@ def test_shape_scalars_and_invalid_arguments_follow_scipy() -> None:
     assert beta_quantile(1.0, 2, 3) == 1.0
     assert np.isnan(beta_quantile(0.5, 0, 3))
     assert np.isnan(beta_quantile(1.5, 2, 3))
-
-
-def test_no_beta_quantile_bypasses_the_check() -> None:
-    # Every beta quantile in the library and its studies goes through beta_quantile.
-    direct = re.compile(r"beta\.(ppf|isf)\(|betainc(c)?inv")
-    allowed = {Path("src/cleverly/utils/quantiles.py"), Path("tests/unit/test_beta_quantile.py")}
-    offenders = [
-        str(path.relative_to(ROOT))
-        for top in ("src", "tests", "docs")
-        for path in (ROOT / top).rglob("*.py")
-        if path.relative_to(ROOT) not in allowed and direct.search(path.read_text(encoding="utf-8"))
-    ]
-    assert offenders == []

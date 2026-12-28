@@ -16,6 +16,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "is too narrow. That ratio narrows the label of rows that other studies license, and the "
         "limits of T11.in_sample and T12 name its cells, so it licenses no estimate of its own."
     ),
+    "in-sample-design-width-clusters": (
+        "It measures an in-sample clustered fit of 3 columns on the fewest clusters that row T12 "
+        "covers. It sets the pair of T12 in STUDIED_DESIGNS and the limits of the row name its "
+        "cells. clustered-in-sample-tmle licenses the row, so it licenses no estimate of its own."
+    ),
     "in-sample-design-width-events": (
         "The label reads its limit of one column per 12.5 effective events, not its cells. Other "
         "studies license the settings it fits, so it licenses no estimate of its own."
@@ -80,6 +85,14 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures the boundary-node supplement of LTMLE under the reporting policy, with "
         "two primary SE-ratio legs red by design under the owner X54-supplement-width. No "
         "support row was declared before the run, so the study licenses none and moves no label."
+    ),
+    "replicate-thin-projections": (
+        "It gates linearized replicate-weight intervals of projection and working-model "
+        "coefficients and of a score assessment where six to nine of 80 sampling units hold the "
+        "feature. Its fits use GLM learners that hold every term of the law, one sample shape and "
+        "a declared treatment mechanism. No row covers a projection under replicate weights, so "
+        "these fits read experimental. A row would need the design types and sample shapes that it "
+        "leaves out."
     ),
     "few-cluster-fold-variance": (
         "It measures the centred fold cluster variance of cross-fitted TMLE to set "
@@ -151,6 +164,13 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cannot show the cluster effect. No support row was declared before the run, so the study "
         "licenses none. An estimate that a t-tier row covers reads that row's label from the "
         "larger of its own entry and the fewest clusters the row's studies measured."
+    ),
+    "few-cluster-longitudinal-msm": (
+        "It measures the clustered interval of the working-model coefficients of in-sample and "
+        "cross-fitted LTMLE on 30 panel designs and three links, to set their entries in "
+        "LONGITUDINAL_ESTIMAND_FLOORS. Its red rows, held by X54-estimand-floor, are cells below "
+        "their key's floor and IID controls on a law that cannot show the cluster effect. No "
+        "support row was declared before the run, so the study licenses none."
     ),
     "few-cluster-arm-means-cross-fitted-ltmle": (
         "It measures the clustered intervals of the always-treat and never-treat means of "
@@ -229,6 +249,59 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "effects, and no fit of the optimal value has a row, for the reason given at "
         "learned-rule-optimal-value."
     ),
+    "learned-rule-ep": (
+        "It measured the value of the rule of an EP curve and the value of the optimal rule, and "
+        "no fit of either value has a row, for the reasons given at learned-rule-cvtmle and "
+        "learned-rule-optimal-value."
+    ),
+    "learned-rule-ep-declared": (
+        "It measured the values of learned-rule-ep with a declared sieve or final learner, and no "
+        "fit of either value has a row, for the reasons given at learned-rule-cvtmle and "
+        "learned-rule-optimal-value."
+    ),
+    "learned-rule-cvtmle": (
+        "It measured the interval of the value of a learned rule, before the interval counted the "
+        "covariance between folds. Where effects are small the interval can miss more often than "
+        "its level allows, and no number of a fit shows it, so no fit of that value has a row."
+    ),
+    "learned-rule-compositions": (
+        "It measured the value of a learned rule with fold-specific targeting, with weights and "
+        "with clusters, and no fit of that value has a row, for the reason given at "
+        "learned-rule-cvtmle."
+    ),
+    "learned-rule-split-mean": (
+        "It measured the value of a learned rule averaged over repeated splits, and no fit of "
+        "that value has a row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-fold-covariance": (
+        "It measured the value of a learned rule with the covariance between its folds, at laws "
+        "where the fold rules settle and where they do not, and no fit of that value has a row, "
+        "for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-learners": (
+        "It measured the value of a rule learned by a blip or a classification learner, and no "
+        "fit of that value has a row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-strata": (
+        "It measured the value of a learned rule within strata, and no fit of that value has a "
+        "row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-stacked": (
+        "It measured the value of a learned rule under stacked evaluation, and no fit of that "
+        "value has a row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-in-sample": (
+        "It measured the value of a rule learned and evaluated on the same rows, and no fit of "
+        "that value has a row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-contrast": (
+        "It measured the contrast of a learned rule with treating everyone or no one, and no fit "
+        "of that value has a row, for the reason given at learned-rule-cvtmle."
+    ),
+    "learned-rule-contrast-comparators": (
+        "It measured the contrast of a learned rule with random plans and with current practice, "
+        "and no fit of that value has a row, for the reason given at learned-rule-cvtmle."
+    ),
     "learned-rule-arms": (
         "It registered the plug-in rule over three arms, whose row needed both "
         "conservative_coverage verdicts to pass. Under the shipped logit interval of a bounded "
@@ -246,6 +319,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "snmm-near-floor": (
         "It measures intervals of the G42 fits where few rows decide an estimate. It licenses no "
         "setting of its own, and the limits of those rows carry its numbers."
+    ),
+    "snmm-few-rows": (
+        "It measures intervals of structural nested mean fits that few rows or few events decide, "
+        "and the rule that withholds them. Its binary outcomes are thin cells or rare events "
+        "alone, so it licenses no setting of its own, and the limits of the G42 rows carry its "
+        "numbers."
     ),
     "asymmetric-wald": (
         "It measures the interval constructions the shipped default reads for a bounded "
@@ -448,7 +527,7 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cases under the reporting policy, has no property cell, and licenses no configuration. "
         "The original case-control-known-prevalence study at 2,000 cases established the "
         "T-case-control rows. Its current reporting record retains both rows with the "
-        "design I calibration limitation under X315-calibrated-variance."
+        "accepted design I calibration limit (X315)."
     ),
     "variable-importance": (
         "It measures the step-down max-T adjustment of rank_exposures, a joint claim over "

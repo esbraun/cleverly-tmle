@@ -146,7 +146,7 @@ OWNED_EXCEPTION_KEY = RedKey(
     "cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]",
 )
 #: The owned exceptions: over-wide rows of the two gated studies re-run at 4940e26b, each with the
-#: owner that closes it (Eric, 2026-12-22).
+#: roadmap ID that keeps it visible (Eric, 2026-12-22).
 OWNED_EXCEPTIONS = {
     **{
         RedKey(
@@ -206,6 +206,17 @@ def test_the_selective_row_is_unowned_and_the_green_stratified_row_is_released()
     assert OWNED_EXCEPTION_KEY not in OWNERS
     assert {key: OWNERS.get(key) for key in OWNED_EXCEPTIONS} == OWNED_EXCEPTIONS
     assert {key: OWNERS.get(key) for key in SHORT_EXCEPTIONS} == SHORT_EXCEPTIONS
+
+
+def test_x315_keeps_twelve_red_rows_and_only_seven_named_exceptions() -> None:
+    keys = {key for key, owner in OWNERS.items() if owner == "X315-calibrated-variance"}
+    gated = {key for key in keys if POLICIES[key.slug] == "gated"}
+    assert len(keys) == 12
+    assert len(gated) == 7
+    assert keys.intersection(ACCEPTED_BY_EXCEPTION) == gated
+    for key in gated:
+        reason = ACCEPTED_BY_EXCEPTION[key].reason
+        assert "2026-12-24" in reason and "known limit" in reason
 
 
 def test_the_owned_exceptions_admit_only_over_wide_rows(rows: list[RedRow]) -> None:

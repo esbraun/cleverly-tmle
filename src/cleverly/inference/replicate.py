@@ -51,18 +51,18 @@ import numpy as np
 from .._inference_status import (
     DEFAULT_POINT_INTERVAL_CLUSTERS,
     ESTIMAND_FLOOR_STATUSES,
-    OUT_OF_RANGE_STATUS,
+    FEW_DECIDING_UNITS_STATUS,
     PARAMETER_STATUSES,
     REPLICATE_DF_FLOOR,
     REPLICATE_REFIT_FLOOR_STATUS,
     REPLICATE_REFIT_STATUS,
-    SPARSE_ARM_STATUS,
     precedent_status,
     supplies_inference,
 )
 from .._refusal import Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray
 from ..data.replicates import ReplicateWeights, replicate_df
+from .cluster_jackknife import keep_withheld, reads_refits, refit_withheld
 
 __all__ = [
     "BOOTSTRAP_REFUSAL",
@@ -415,7 +415,9 @@ def estimate_df(rw: ReplicateWeights, curve: FloatArray | None = None) -> float:
     float
         The df; an integer value for every type but the bootstrap.
     """
-    rows = None if curve is None else np.asarray(curve, dtype=float).reshape(-1) != 0.0
+    from .cluster import carrying_rows
+
+    rows = None if curve is None else carrying_rows(curve)
     df = replicate_df(rw, rows)
     if rw.type == "bootstrap" and df > 0:
         return float(1.0 / (1.0 / df + 1.0 / (rw.n_replicates - 1)))
@@ -565,8 +567,9 @@ def replicate_centring_warning(result: Any) -> str | None:
         else:
             continue
         # The group's own estimates, and every other estimate its curves span.
+        # What the leverage correction adds to a curve's mean is no score that the fit left.
         curves = {
-            name: estimate.influence_curve
+            name: np.asarray(estimate.influence_curve) - estimate.score_offset
             for name, estimate in result.estimates.items()
             if name in gradients or _column_weights(result, name) is None
         }
@@ -773,17 +776,30 @@ def concentrated_psus(
     bool
         Whether the estimate takes ``"concentrated_psu_plugin"``.
     """
-    from .cluster import effective_clusters, unequal_positive_cluster_mass
+    from .cluster import carrying_rows, effective_clusters, unequal_positive_cluster_mass
 
     values = np.asarray(curve, dtype=float).reshape(-1)
     groups = np.asarray(rw.groups).reshape(-1)
     w = np.ones(values.size) if weights is None else np.asarray(weights, dtype=float).reshape(-1)
-    rows = (values != 0.0) & (w > 0.0)
+    rows = carrying_rows(values) & (w > 0.0)
     if not rows.any():
         return False
     if unequal_positive_cluster_mass(groups[rows], w[rows], w[rows]) is None:
         return False
     return effective_clusters(groups, weights=w, rows=rows).rounded < floor
+
+
+def _linearized(estimate: Any, rw: ReplicateWeights) -> float:
+    """The linearized variance of an estimate, on the corrected curve of a projection coefficient.
+
+    A refit fit's coefficients keep the first-order curve, and their record holds the covariance of
+    the corrected ones.
+    """
+    records = [(part.coefficients, part.design.linearized) for part in estimate.deciding]
+    if len(records) == 1 and records[0][1] is not None:
+        combination, covariance = records[0]
+        return float(combination @ covariance @ combination)
+    return replicate_variance(estimate.influence_curve, rw)
 
 
 def with_linearized(
@@ -824,19 +840,24 @@ def with_linearized(
         :func:`~cleverly.inference.influence.apply_leverage`) takes it again on the linearized
         variance: its degrees-of-freedom cap, without the multiplier.
     """
-    from .influence import apply_leverage
+    from .influence import apply_leverage, replicate_reference
 
     curve = np.asarray(estimate.influence_curve, dtype=float)
+    if estimate.deciding and estimate.inference == FEW_DECIDING_UNITS_STATUS:
+        # Read again below, against the status the estimate had before it.
+        estimate = replace(estimate, inference=estimate.design_status or "influence_curve")
     # A curve with no non-zero row (a contrast of two arms that coincide by construction,
     # such as a separable arm and its parent before the first event) has variance zero under
     # every design. It reads no group, so its df is the design's, not a fit status.
-    df = estimate_df(rw, curve) if np.any(curve != 0.0) else estimate_df(rw)
+    # So is a projection coefficient's: the units that decide it are counted through the form.
+    of_curve = estimate_df(rw, curve if np.any(curve != 0.0) else None)
+    df = estimate_df(rw) if estimate.deciding else of_curve
     status = _own_status(estimate)
     if supplies_inference(status) and df < 1.0:
         status = _NO_DF_STATUS
     elif supplies_inference(status) and concentrated_psus(curve, rw, weights, psu_floor):
         status = precedent_status((status, CONCENTRATED_PSU_STATUS))
-    variance = replicate_variance(curve, rw)
+    variance = _linearized(estimate, rw)
     if estimate.node is not None:
         variance += estimate.node.node_variance
     record = ReplicateVariance(
@@ -846,6 +867,22 @@ def with_linearized(
         df=df,
     )
     reference = _reference(df) if supplies_inference(status) else None
+    # The support reads the count of the sampling units in the curve.  The degrees of freedom of the
+    # units that decide a coefficient differ from one split to the next, and the splits of a
+    # repeated fit must share one support record.
+    support = estimate.support
+    if support_of is not None:
+        read = None if reference is None else _reference(of_curve)
+        support = support_of(estimate.name, status, read)
+    decided: dict[str, Any] = {}
+    if estimate.deciding:
+        decided = {"design_df": reference, "design_status": None, "deciding_df": None}
+        if reference is not None:
+            withheld, reference = replicate_reference(estimate.deciding, df)
+            if withheld is not None:
+                decided["design_status"], status = status, withheld
+                if support_of is not None:
+                    support = support_of(estimate.name, status, None)
     linearized = replace(
         estimate,
         replicate=record,
@@ -859,10 +896,9 @@ def with_linearized(
         estimand_floor=None,
         floor_reason=None,
         sampled_clusters=None,
-        support=estimate.support
-        if support_of is None
-        else support_of(estimate.name, status, reference),
+        support=support,
         leverage=None,
+        **decided,
     )
     if estimate.leverage is None:
         return linearized
@@ -939,34 +975,6 @@ def replicate_estimates(
     return out
 
 
-def refit_withheld(status: str) -> bool:
-    """Whether a refit's estimate under ``status`` leaves the refit variance undefined.
-
-    The jackknife's rule (:func:`~cleverly.inference.cluster_jackknife.refit_withheld`): a
-    parameter status other than ``"out_of_range_plugin"`` and the estimand-floor statuses
-    ``"few_cluster_estimand_plugin"`` and ``"unmeasured_estimand_plugin"``, which a refit on
-    the PSU groups takes from their count and which only label a shown interval, and
-    ``"sparse_arm_plugin"``, which a refit on fewer rows takes from its arm counts and which
-    also only labels a shown interval.
-
-    Parameters
-    ----------
-    status : str
-        The refit estimate's status.
-
-    Returns
-    -------
-    bool
-        ``True`` when the refit's value does not count.
-    """
-    return (
-        status in PARAMETER_STATUSES
-        and status != OUT_OF_RANGE_STATUS
-        and status not in ESTIMAND_FLOOR_STATUSES
-        and status != SPARSE_ARM_STATUS
-    )
-
-
 def refit_estimates(
     estimates: Mapping[str, Any],
     refits: Sequence[tuple[int, Mapping[str, Any] | None, str]],
@@ -1005,13 +1013,15 @@ def refit_estimates(
         reads only finite refits stores its refitted variance and takes its design df. One
         whose refit failed takes ``"replicate_refit_plugin"``, and one below ``floor`` takes
         ``"replicate_refit_floor_plugin"``; both keep the curve's replicate variance as the
-        plug-in diagnostic.
+        plug-in diagnostic. A coefficient that too few units decide stays withheld and carries
+        the record, which its contrasts read
+        (:func:`~cleverly.inference.cluster_jackknife.reads_refits`).
     """
     linear = {
         name: with_linearized(item, rw, weights=weights, psu_floor=psu_floor)
         for name, item in estimates.items()
     }
-    names = tuple(name for name, item in linear.items() if item.supplies_inference)
+    names = tuple(name for name, item in linear.items() if reads_refits(item))
     values = np.full((len(refits), len(names)), np.nan)
     full = np.array([float(linear[name].inference_value) for name in names])
     failed: dict[str, list[int]] = {name: [] for name in names}
@@ -1025,12 +1035,7 @@ def refit_estimates(
         for column, name in enumerate(names):
             item = refit.get(name)
             value = None if item is None else float(item.inference_value)
-            if (
-                item is None
-                or refit_withheld(item.inference)
-                or value is None
-                or not np.isfinite(value)
-            ):
+            if item is None or refit_withheld(item) or value is None or not np.isfinite(value):
                 failed[name].append(int(code))
                 continue
             values[row, column] = value
@@ -1056,7 +1061,11 @@ def refit_estimates(
             gradient=gradient,
             failed_replicates=tuple(failed[name]),
         )
-        out[name] = with_refit(item, record, support_of=support_of, floor=floor)
+        if item.supplies_inference:
+            out[name] = with_refit(item, record, support_of=support_of, floor=floor)
+            continue
+        before = replace(item, inference=item.design_status or "influence_curve")
+        out[name] = keep_withheld(item, with_refit(before, record, floor=floor), replicate=record)
     return out
 
 
@@ -1156,6 +1165,17 @@ def _design_facts(records: Sequence[ReplicateVariance]) -> tuple[str, str]:
     return kind, df_text
 
 
+def _few_units(estimates: Mapping[str, Any]) -> bool:
+    """Whether an estimate reads fewer degrees of freedom than its design has."""
+    return any(
+        item.replicate is not None
+        and item.deciding
+        and item.reference_df is not None
+        and item.reference_df < item.replicate.df
+        for item in estimates.values()
+    )
+
+
 def replicate_reference_note(estimates: Mapping[str, Any]) -> str | None:
     """The t-reference note of a replicate fit's estimate table, or ``None``.
 
@@ -1176,11 +1196,17 @@ def replicate_reference_note(estimates: Mapping[str, Any]) -> str | None:
     if not records:
         return None
     kind, df_text = _design_facts(records)
+    few = (
+        "A coefficient that few sampling units decide has the smaller degrees of freedom of "
+        "those units. "
+        if _few_units(estimates)
+        else ""
+    )
     return (
         f"Each row's variance reads the replicate weights of {kind}, and its interval and "
         "p-value come from a t distribution with the design degrees of freedom in the df "
         f"column ({df_text}), which widens them; the cluster count does not set this "
-        "reference. The full summary gives the rule and its sources."
+        f"reference. {few}The full summary gives the rule and its sources."
     )
 
 
@@ -1218,6 +1244,8 @@ def replicate_summary_line(estimates: Mapping[str, Any]) -> str | None:
         f"Variance: replicate weights, {kind} with {rw.n_replicates} replicates ({centre}), "
         f"design df {df_text}; {how}; intervals use t at the design df."
     )
+    if _few_units(estimates):
+        line += " A coefficient that few sampling units decide reads the smaller df of those units."
     failed = sorted({code for record in records for code in record.failed_replicates})
     if failed:
         line += (
