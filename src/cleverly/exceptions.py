@@ -168,6 +168,14 @@ class DataError(CleverlyError, ValueError):  # numpydoc ignore=PR01
     """The supplied data violates an assumption the estimator relies on."""
 
 
+class _UnidentifiedProjectionError(DataError):  # numpydoc ignore=PR01
+    """The rows do not identify a working model's projection or one of its targeting updates.
+
+    A bootstrap counts the replicates that raise it apart from its other failures
+    (:attr:`~cleverly.inference.BootstrapResult.n_unidentified`).
+    """
+
+
 class MethodConfigurationError(CleverlyError, ValueError):  # numpydoc ignore=PR01
     """An estimation-method declaration is invalid or cannot take effect."""
 

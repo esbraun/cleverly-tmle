@@ -509,7 +509,7 @@ def check_stratified_msm_design(
             evaluated.subset(rows)
         except DataError as error:
             inner = error.refusal
-            raise DataError.from_refusal(
+            raise type(error).from_refusal(
                 replace(
                     inner,
                     condition=f"inside baseline stratum {data.stratum_label(code)}: "
@@ -563,7 +563,7 @@ def check_stratified_projection_rank(contrast: Any, data: CausalData) -> None:
             check_projection_rank(gram, contrast.terms, axis="rows of the modifiers")
         except DataError as error:
             inner = error.refusal
-            raise DataError.from_refusal(
+            raise type(error).from_refusal(
                 replace(
                     inner,
                     condition=f"inside baseline stratum {data.stratum_label(code)}: "

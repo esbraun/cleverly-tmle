@@ -695,7 +695,8 @@ class CrossFitting:
         unused declaration. No shipped result covers a partition read off the data the
         fit then conditions on.
     targeting_scheme : {"pooled", "fold"}, default="pooled"
-        Pooled or fold-specific targeting scheme.
+        Pooled or fold-specific targeting scheme. Under ``"fold"`` a working model's rows
+        must identify the update in every validation fold.
     fold_evaluation : bool, default=False
         Whether to retain fold-evaluated CV-TMLE estimates.
     split_plan : SplitPlan, optional
