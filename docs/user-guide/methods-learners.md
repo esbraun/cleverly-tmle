@@ -1,9 +1,12 @@
 # Methods, learners, and cross-fitting
 
-Every method estimates the question you asked; none changes the quantity. `"tmle"` is the
-default for every design, and the other methods trade it for a different strength, such as a
-search over treatment models or extra protection when one model is wrong. Find your data's shape
-among the three headings below; the first two match the headings of the
+The default method is `"tmle"` except for [a trial with outside records](#a-trial-with-outside-records).
+For that design, [adaptive TMLE](trial-with-external-data.md) (`"atmle"`) is the default
+and the only available method.
+
+Where you have a choice, the methods estimate the same quantity. Some search over treatment
+models or give extra protection when one model is wrong. Find your data's shape among the
+three headings below. The first two match the headings of the
 [examples](../examples/index.md). Each lists the methods that fit it and links to where each one
 is explained. The sections after them, from
 [immutable configuration](#immutable-configuration) on, apply to every method.
