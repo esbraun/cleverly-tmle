@@ -80,11 +80,14 @@ the part above added. It depends on the
 outcome model. In the study above, with 2,000 rows, two covariates and small effects, a 95% interval
 covered:
 
-| outcome model | rule's value | rule compared with treating no one |
-| --- | --- | --- |
-| logistic, with treatment-by-covariate products | about 94% | 93% to 94% |
-| logistic, without such products | 89% to 93% | 86% to 90% |
-| picks its own terms by BIC, a score for choosing among models | 90% to 94% | 91% to 96% |
+| outcome model | rule's value | compared with treating no one | compared with treating everyone |
+| --- | --- | --- | --- |
+| logistic, with treatment-by-covariate products | about 94% | 93% to 94% | 93% to 94% |
+| logistic, without such products | 89% to 93% | 86% to 90% | 92% to 97% |
+| picks its own terms by BIC, a score for choosing among models | 90% to 94% | 91% to 96% | 88% to 90% |
+
+The highest numbers are not good news: there the rule often equals the plan it is compared with, and the
+difference is exactly 0.
 
 It can cover less when few comparable people got one of the options. The package's simulations of that case,
 with no effect, read 89% and 88%.
@@ -143,7 +146,9 @@ default shapes on two simulated datasets. With 16,000 rows its 95% interval cove
 where the outcome model was wrong, it covered 92% of the time, because the reported standard
 error was about 9% too small. When the treatment has no effect for anyone, the curve has no
 fixed sign, so the folds disagree on whom to treat, and the interval covered only 90% of the
-time. cleverly cannot detect that case.
+time before the part above was added. With it the interval covers 95% in the
+[study of that part](../technical-reference/method-evidence/learned-rule-fold-covariance.md). cleverly
+cannot detect that case.
 
 You can also pass your own shapes or final model (`sieve=` or `learner=`): a
 [second study](../technical-reference/method-evidence/learned-rule-ep-declared.md) measured a
@@ -169,7 +174,7 @@ Use `CrossFitting(n_folds=5, fold_evaluation=True)`, as above. It scores each fo
 fold alone and gives every fold equal weight, and the studies above measure that setting. The
 default `CrossFitting()` also runs: it scores all held-out rows together and weights each fold by
 its share of the rows (of the total weight, when you pass `weights=`). A
-[third study](../technical-reference/method-evidence/learned-rule-stacked.md) measures it with
+[further study](../technical-reference/method-evidence/learned-rule-stacked.md) measures it with
 ten folds at n = 2,000, on rows, with known weights and with clusters. Over 8,800 samples of each setting its 95% interval
 covered the target 0.943 to 0.949 of the time. Prefer it when you pass `id=` and cluster sizes
 vary with the outcome: there the fold-evaluated estimate carries a small bias, about 0.11

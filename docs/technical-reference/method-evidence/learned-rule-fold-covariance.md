@@ -16,7 +16,7 @@ equivalence artifact records the absence.
 
 | setting | declaration |
 | --- | --- |
-| law | $W_1 \sim U(-1, 1)$, $W_2 \sim \operatorname{Bernoulli}(0.5)$, $\operatorname{logit} g_0(1 \mid W) = 0.3 W_1 - 0.2 W_2$, and $\operatorname{logit} \bar Q_0(a, W) = 0.2 + 0.5 W_1 - 0.3 W_2 + a\, b(W)$ with a binary outcome. The *blip* $b$ sets the treatment effect of each unit |
+| law | $W_1 \sim U(-1, 1)$, $W_2 \sim \operatorname{Bernoulli}(0.5)$, $\operatorname{logit} g_0(1 \mid W) = 0.3 W_1 - 0.2 W_2$, and $\operatorname{logit} \bar Q_0(a, W) = 0.2 + 0.5 W_1 - 0.3 W_2 + a\, b(W)$ with a binary outcome. The *blip* $b$ sets the treatment effect of each unit. The intermediate, cluster and weight cells add a main effect of the intermediate, a normal cluster effect and a weight of 2.5 where $W_1 > 0$ (`tests/studies/_learned_rule_fold_covariance_law.py`) |
 | fit | `TMLE(learned_rule=LearnedRule(), n_folds=10, cv_evaluation=True, targeting_scheme="pooled", g_bounds="auto")` on 2,000 rows, with treating no one and everyone beside the rule, and the treatment probabilities known, except where a cell says otherwise |
 | outcome learner | a logistic model with the products of its columns, correct for the law, except where a cell says otherwise |
 | truth | the value of the fit's own fold rules. Each draw refits every fold's rule, requires it to equal the fit's rule on every row, and integrates its value by the trapezoid rule on 4,001 points of $W_1$ for each $W_2$ |
@@ -31,7 +31,8 @@ meant were fixed before the run, in `tests/studies/learned_rule_fold_covariance.
 
 ## Accuracy against known truth
 
-The primary is the learned value where the treatment has no effect.
+The primary is the learned value where the treatment has no effect. Its gate is a 99% lower coverage end of at least
+0.90, a bias inside 0.25 error SDs and an SE ratio inside 0.80 to 1.20.
 
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
@@ -151,10 +152,11 @@ The primary is the learned value where the treatment has no effect.
 
 The primary and all 47 cells with a verdict pass, the 4 controls included. With no effect at 2,000 rows, coverage rises from
 0.886 to 0.938 for the value and from 0.846 and 0.848 to 0.933 and 0.935 for the contrasts. It does not reach 0.95. Over
-the cells where the rules do not settle, coverage is 0.930 to 0.947.
+the gated cells where the rules do not settle, coverage is 0.930 to 0.947.
 
 Each entry gives the coverage of the reported interval, and in parentheses that of the same fits
-without the term.
+without the term, read as estimate plus or minus 1.96 standard errors. For 30 clusters it uses the $t$ quantile of
+the reported interval.
 
 | setting | the value | against treating no one | against treating everyone |
 | --- | --- | --- | --- |
@@ -193,7 +195,8 @@ classification learner and 0.9455 under the EP learner.
 No contrast has its coverage interval wholly below 0.92, the reading that would have named its
 composition as a miss. The simultaneous band of the strata covers all its targets in 0.935 of the draws, and
 that of the two levels in 0.936. The SE ratio of the contrasts inside a stratum is 0.91 to 0.93. In about 7% of
-those draws the rule gives the whole stratum the comparator's arm, and the reported SE is 0.
+those draws the rule gives the whole stratum the comparator's arm, and the reported SE is 0. Without those draws the
+ratios are 0.945 to 0.962.
 
 ### Where the interval still misses
 
@@ -210,13 +213,17 @@ sample.
 | the same, 5 folds | 0.9360 (0.9275) | 0.9600 (0.9480) | 0.9020 (0.8795) |
 | a correct model, no effect for 60% of units | 0.9470 (0.9080) | 0.9510 (0.9155) | 0.9385 (0.8670) |
 | boosted trees on 4 covariates, no effect, 1,000 rows, 5 folds | 0.9565 (0.9185) | not read | not read |
-| 30 clusters of 34 rows, no effect | 0.9409 (0.9123) | not read | not read |
+| 30 clusters of 34 rows, no effect | 0.9409 (0.9283) | not read | not read |
 
 A model with main terms alone gives everyone the same option in each fold, and that option flips
 as a whole when the effect is small. Its interval covers as little as 0.862, and BIC as little as
-0.885. The term is above 0 in 7% to 42% of those draws, against 86% to 89% for the learner with products at the same
+0.885. The term is above 0 in 7% to 42% of those draws, against 86% to 89% for the learner with products at effects of 0 to 0.15, the same
 size and 10 folds. High coverage of a contrast in these rows is partly the share of draws whose rule equals the comparator: the difference
 and its interval are then exactly 0, which is also the truth of that draw.
+
+The rule equals the comparator in 45% to 71% of the main-terms draws against treating everyone, and in 56% to 57%
+of the BIC draws against treating no one. Among the other draws those contrasts cover 0.845 to 0.906 and 0.802 to 0.907.
+An SE ratio is low where many reported SEs are 0: it falls to 0.39 for main terms and 0.65 for BIC.
 
 ## Fitting failures
 
@@ -352,7 +359,7 @@ the committed results and checked at the precision printed.
 | limit | what it means for use |
 | --- | --- |
 | the label does not change | the study gates an outcome model that lets the effect vary and fits the law. No number of a fit shows whether that holds, so every fit of the value reads `experimental` |
-| coverage stays below 0.95 | where the rules do not settle, the gates ask for 0.92 and the cells read 0.930 to 0.947 |
+| coverage stays below 0.95 | where the rules do not settle, the gates ask for 0.92 and the gated cells read 0.930 to 0.947 |
 | learners whose rules jump | a main-terms model and a model that picks its terms by BIC cover 0.86 to 0.94 for the value and the contrast with treating no one, apart from one contrast at 0.96. They are reported, not gated |
 | one mechanism with good overlap | the treatment probabilities lie between 0.38 and 0.57. Poor overlap is not measured |
 | known treatment probabilities | every cell but `estimated_mechanism` declares them, and that cell fits a correct model |
@@ -368,5 +375,5 @@ the committed results and checked at the precision printed.
 command merges. The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/learned_rule_fold_covariance/manifest.json) records the commit, the seeds and the artifact hashes, and the
 [run log](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/learned_rule_fold_covariance/run.log) the environment. The
 [property results](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/learned_rule_fold_covariance/properties.csv) hold every cell's row, with the
-coverage without the term in `curve_coverage`. The
+coverage without the term in `curve_coverage`, at the normal quantile throughout. The
 [harness columns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/learned_rule_fold_covariance/harness.csv.gz) hold the standard error of each primary draw without the term.

@@ -2095,18 +2095,19 @@ covariance between the folds.
 
 The gated [study of that covariance](method-evidence/learned-rule-fold-covariance.md) shows how much.
 The table gives the coverage of the 95% interval at 2,000 rows, with known treatment probabilities,
-2 covariates and 10 folds, or 5 to 10 for the last two rows. Only the first two rows are gated, at a
-floor of 0.92.
+2 covariates and 10 folds, or 5 to 10 for the last two rows. Only the first two rows are gated,
+with the 99% lower end at or above 0.92.
 
-| outcome model and effect on the logit scale | the value | the contrast with treating no one |
-| --- | --- | --- |
-| logistic, with treatment-by-covariate terms, a clear effect that varies by unit | 0.949 | 0.947 |
-| the same, effects of 0 to 0.15 | 0.938 to 0.943 | 0.930 to 0.937 |
-| the same, no effect for 60% of units | 0.947 | 0.951 |
-| logistic, main terms only, effects of 0.05 and 0.10 | 0.893 to 0.927 | 0.862 to 0.896 |
-| terms chosen by BIC, an effect of 0.20 | 0.896 to 0.936 | 0.912 to 0.960 |
+| outcome model and effect on the logit scale | the value | the contrast with treating no one | the contrast with treating everyone |
+| --- | --- | --- | --- |
+| logistic, with treatment-by-covariate terms, a clear effect that varies by unit | 0.949 | 0.947 | 0.955 |
+| the same, effects of 0 to 0.15 | 0.938 to 0.943 | 0.930 to 0.937 | 0.933 to 0.940 |
+| the same, no effect for 60% of units | 0.947 | 0.951 | 0.939 |
+| logistic, main terms only, effects of 0.05 and 0.10 | 0.893 to 0.927 | 0.862 to 0.896 | 0.923 to 0.969 |
+| terms chosen by BIC, an effect of 0.20 | 0.896 to 0.936 | 0.912 to 0.960 | 0.885 to 0.902 |
 
-Without the term the second row covers 0.886 to 0.900 and 0.848 to 0.868. The study also gates three rule
+The high numbers of the last two rows come from draws whose rule equals the known regime, where the
+difference and its interval are 0. Without the term the second row covers 0.886 to 0.900, 0.848 to 0.868 and 0.832 to 0.862. The study also gates three rule
 learners and eight compositions where no unit has an effect, and their values cover 0.931 to 0.946. It does not measure poor
 overlap. In the package's simulations with poor overlap and no effect, on a numpy copy of the fit, the
 value covers 0.89 and the contrast 0.88. The interval of a known regime alone covers 0.86 there, so most of
