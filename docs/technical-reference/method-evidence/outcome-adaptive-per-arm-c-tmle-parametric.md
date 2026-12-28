@@ -16,16 +16,9 @@ point estimate agrees with the pipelines of the registered study
 the empty equivalence artifact records the absence of a comparator. The evidence is the exact
 truth of each law, the declared calibration bands, and two negative controls that must read red.
 
-The study publishes under the `gated` policy. Every gated row passes except
-`interval_calibration/kappa_cubic__ey0__corrected`, which reads over-wide: coverage 0.961, inside
-its band, and SE ratio 1.071, whose 99% interval of 1.057 to 1.086 crosses the band's 1.07, with
-the bias equivalent. Most of its fits are not affected. In the others the variance of
-arm 0 sits on so few rows that the package holds the sparse-arm leverage factor at 3 and labels the
-estimate. The [red-cell ledger](red-cells.md) lists the cell under `X313-held-factor`, and a
-named exception admits this cell and no other. Both negative controls read red as declared.
-
-The study was rerun at release 0.2.12, which replaced the sparse-arm leverage factor. The ATE of
-the same law, red in the earlier run at an SE ratio of 1.068, now passes at 1.043.
+The [results](#result) include the calibration check for the untreated mean on `kappa_cubic`.
+When very few rows determine the arm variance, the fit holds the leverage factor at 3.
+The [red-cell ledger](red-cells.md) records the named exception `X313-held-factor`.
 
 ## What was tested
 
@@ -222,12 +215,15 @@ reason.
 
 ## Result
 
-Every one of the `property_cells_total` cells passes, and so does each of the
-`independent_tests_total` primary tests. The lowest primary coverage is `min_coverage`, with a lower
-endpoint of `min_coverage_ci_lower`. The primary SE-ratio endpoints run from `min_se_ratio_ci_lower`
-to `max_se_ratio_ci_upper`. The largest standardized bias is `max_standardized_bias`.
+<!-- generated: result -->
+5 of 5 primary checks passed. 40 of 41 scored property checks passed both individually and within their family. 36 of 37 positive checks passed. 4 of 4 control checks passed.
 
-The stacked curve calibrates on every law the study fits. The sample sizes run from 500 to 8,000.
+On `kappa_cubic` the untreated mean fails calibration. Its SE ratio is 1.0715
+with upper bound 1.0862 (0.0162 above 1.0700).
+This check concerns interval width. The named exception for the sparse arm applies only to this cell.
+<!-- /generated -->
+
+The sample sizes run from 500 to 8,000.
 The mechanism misses the projection on `u_shaped`, a `g_bounds` limit binds on `steep`, the default
 `"auto"` bound resolves on `binary_active`, and a bounded outcome fits on its own scale. The
 shipped curve fails the same band on `binary_active`, so the correction is what the study measures.

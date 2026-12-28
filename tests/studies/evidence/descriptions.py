@@ -4267,6 +4267,12 @@ CELLS: dict[tuple[str, str], tuple[str, str]] = {
 }
 
 
+ONE_WRONG_EXAMPLES = {
+    "q_wrong_g_known__ate__valid": "Known",
+    "q_wrong_g_glm__ate__conservative": "In-sample GLM",
+    "q_wrong_g_glm_cf__ate__conservative": "Cross-fitted GLM",
+}
+
 #: The settings of the DR-TMLE one-wrong witness study, by the stem its cells start with.
 #: Mirrored from ``tests.studies.drtmle_one_wrong.SETTINGS``, which this module cannot import;
 #: ``tests/unit/test_drtmle_one_wrong_design.py`` checks every published cell is described.

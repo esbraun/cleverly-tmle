@@ -189,6 +189,19 @@ on the plan received at that node raises `LongitudinalError` before any learner.
 gives the estimator, its conditions, and its evidence. Code cannot inspect a closure, so the fit
 accepts a false `"known"` declaration.
 
+## Choose a policy from the data
+
+Use `FittedPolicy(name, fit=..., target="fold_average")` inside a `DynamicRegimen` when you
+want to choose a policy from the training rows. For example, one training set might lead you
+to leave the treatment unchanged and another to set it to the lowest level. Return a fixed
+policy from `fit` and use only the rows it receives.
+
+Each group of held-out rows (a fold) gets the policy chosen on the other rows. Both `LTMLE`
+and `SDR` give each fold's mean the same weight, even when folds differ in size.
+For a policy that raises a dose at random, each fold uses its own chance of raising the dose.
+[Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
+gives the conditions for an interval.
+
 ## Shift a continuous dose over time
 
 A plan can change each person's dose at each time point instead of fixing it. A dose is an amount
