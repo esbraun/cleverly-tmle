@@ -186,9 +186,11 @@ class TestReconciliation:
         validate_replicates(rows, record=record)
         with pytest.raises(ValueError, match="disagrees"):
             validate_replicates(rows.assign(covered=1), record=record)
-        rows.loc[first, "ci_lower"] = 0.0
-        with pytest.raises(ValueError, match="inverted"):
-            validate_replicates(rows, record=record)
+        for change in ({"ci_lower": 0.0}, {"implementation": REFERENCE}):
+            broken = rows.copy()
+            broken.loc[first, list(change)] = list(change.values())
+            with pytest.raises(ValueError, match="inverted"):
+                validate_replicates(broken, record=record)
 
     def test_a_subject_failure_covers_the_subjects_missing_rows(self) -> None:
         record = _record()

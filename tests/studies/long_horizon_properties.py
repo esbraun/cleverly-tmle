@@ -78,7 +78,7 @@ from tests.studies.evidence.property_verdicts import (
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.evidence.simultaneous import FAMILY as JOINT
-from tests.studies.evidence.simultaneous import joint_cells, joint_coverage_rows
+from tests.studies.evidence.simultaneous import REFUSED_MARGIN, joint_cells, joint_coverage_rows
 
 #: The cell suffix of the reporting band: the IC-curve multiplier band (plan rev 4.3).
 IC_BAND = "ic_band"
@@ -769,6 +769,19 @@ def band_names(result: Any) -> list[str]:
     return sorted(name for name, value in result.estimates.items() if value.supplies_inference)
 
 
+def missed_joint_rows(result: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The joint rows of one fit, each a miss when the unseen-history rule withholds a member.
+
+    The fit leaves that member out of its band, so the band alone cannot show the loss.
+    """
+    if all(value.inference != "unseen_history_plugin" for value in result.estimates.values()):
+        return rows
+    return [
+        {**row, "estimate": row["std_error"] + REFUSED_MARGIN, "covered": 0, "rejected": 1}
+        for row in rows
+    ]
+
+
 def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
     """Every row one key writes, fitted on its drawn sample."""
     tag, name, *_ = key
@@ -779,7 +792,7 @@ def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
         if arm.joint and not arm.bootstrapped:
             result = _call(arm, sample, arm.plans, simultaneous=True, reference=None)
             names = band_names(result)
-            rows += joint_coverage_rows(
+            joint = joint_coverage_rows(
                 result,
                 _band_truths(config.K, config.m, config.law, names),
                 names,
@@ -789,13 +802,14 @@ def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
                 requested=key[3],
                 pointwise_critical=CRITICAL,
             )
+            rows += missed_joint_rows(result, joint)
             continue
         if arm.joint:
             result = _call(
                 arm, sample, arm.plans, simultaneous=True, reference=None, n_bootstrap=D.B_GATE
             )
             names = band_names(result)
-            rows += band_rows(
+            joint = band_rows(
                 result,
                 config,
                 names,
@@ -804,6 +818,7 @@ def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
                 n=key[4],
                 requested=key[3],
             )
+            rows += missed_joint_rows(result, joint)
             continue
         truth = config.truth
         if arm.read == "plugin":

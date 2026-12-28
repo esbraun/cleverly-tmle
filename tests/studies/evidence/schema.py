@@ -156,8 +156,9 @@ def validate_replicates(
         raise ValueError(f"{record.slug}: non-finite estimates or standard errors")
     if not (rows["std_error"] > 0.0).all():
         raise ValueError(f"{record.slug}: non-positive standard errors")
-    # A withheld interval has no limits, and the recomputation below counts it as a miss.
-    withheld = rows["ci_lower"].isna() & rows["ci_upper"].isna()
+    # An interval that cleverly withholds has no limits. The recomputation below makes it a miss.
+    withheld = rows[["ci_lower", "ci_upper"]].isna().all(axis=1)
+    withheld &= rows["implementation"] == record.implementation
     if not (withheld | (rows["ci_lower"] <= rows["ci_upper"])).all():
         raise ValueError(f"{record.slug}: inverted confidence intervals")
 
