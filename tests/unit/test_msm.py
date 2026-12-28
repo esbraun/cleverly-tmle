@@ -58,16 +58,6 @@ class TestDeclaration:
         with pytest.raises(DataError, match="at least one term"):
             MSM(design=lambda a, w: np.ones((len(w), 0)), terms=(), design_kind="known")
 
-    @pytest.mark.parametrize("link", ["identity", "log", "logit"])
-    def test_a_registered_link_is_accepted(self, link: str) -> None:
-        model = MSM(
-            design=lambda a, w: np.ones((len(w), 1)),
-            terms=("(intercept)",),
-            link=link,  # type: ignore[arg-type]
-            design_kind="known",
-        )
-        assert model.link == link
-
     def test_an_unknown_link_is_refused_with_the_ones_that_exist(self) -> None:
         """A malformed value is a ``ValueError``, as each other unknown-name check is."""
         with pytest.raises(ValueError, match="registered ones are") as raised:
@@ -316,18 +306,6 @@ class TestTheGramMatrix:
         )
         assert np.allclose(MSMSet.evaluate(saturated, data).gram, np.eye(3))
 
-    def test_the_weighted_design_is_the_product_the_covariate_needs(self) -> None:
-        data = make_data(levels=(0, 1, 2))
-        model = MSM.linear(
-            modifiers=("W1",),
-            weights=lambda a, w: 1.0 + float(a) * np.ones(len(w)),
-            weights_kind="known",
-        )
-        evaluated = MSMSet.evaluate(model, data)
-        assert np.allclose(
-            evaluated.weighted_design, evaluated.design * evaluated.weights[:, :, None]
-        )
-
 
 class TestTheLinkAlgebra:
     """``dm/deta`` and the cumulant against numerical derivatives of ``m`` and ``B``.
@@ -481,18 +459,23 @@ class TestTheLinkAndTheOutcomeMustAgree:
         with pytest.raises(DataError, match="non-negative outcome"):
             MSMSet.evaluate(MSM.linear(link="log"), data)
 
-    def test_a_binary_outcome_satisfies_both(self) -> None:
-        data = make_data()
-        for link in ("identity", "log", "logit"):
-            assert MSMSet.evaluate(MSM.linear(link=link), data).link == link  # type: ignore[arg-type]
-
 
 class TestTheCovariateNumerator:
     @pytest.mark.parametrize("link", ["identity", "log", "logit"])
     def test_every_link_uses_h_times_phi(self, link: str) -> None:
-        """The quasi-likelihood estimating equation weights the residual by ``h phi``."""
-        data = make_data(levels=(0, 1, 2))
-        evaluated = MSMSet.evaluate(MSM.linear(link=link), data)  # type: ignore[arg-type]
+        """The quasi-likelihood estimating equation weights the residual by ``h phi``.
+
+        The weight differs by arm, so a design that dropped ``h`` fails.
+        """
+        model = MSM.linear(
+            modifiers=("W1",),
+            link=link,  # type: ignore[arg-type]
+            weights=lambda a, w: 1.0 + float(a) * np.ones(len(w)),
+            weights_kind="known",
+        )
+        evaluated = MSMSet.evaluate(model, make_data(levels=(0, 1, 2)))
+        assert evaluated.link == link
+        assert np.ptp(evaluated.weights) > 0
         np.testing.assert_array_equal(
             evaluated.weighted_design, evaluated.design * evaluated.weights[:, :, None]
         )

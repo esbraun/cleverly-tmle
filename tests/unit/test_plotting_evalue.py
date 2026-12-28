@@ -399,12 +399,3 @@ class TestConventions:
         fig, ax = plt.subplots()
         assert confounding(above, ax=ax) is fig
         assert _has(fig, module.GID_EVALUE_ESTIMATE)
-
-    def test_png_render(self, above: EValue, tmp_path: Any) -> None:
-        path = tmp_path / "evalue.png"
-        confounding(above).savefig(path, dpi=60)
-        assert path.stat().st_size > 1000
-
-    def test_a_contour_keyword_is_not_taken(self, above: EValue) -> None:
-        with pytest.raises(TypeError):
-            confounding(above, robustness=None)

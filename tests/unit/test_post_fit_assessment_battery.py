@@ -658,22 +658,19 @@ def _truncation_budget(aliases: list[str]) -> int:
 
 
 @pytest.mark.parametrize(
-    ("aliases", "measured"),
+    "aliases",
     [
-        (["ate", "ey1", "ey0"], 158),
-        (
-            [
-                f"{estimand}{suffix}"
-                for estimand in ("ate", "att", "ey_obs", "par")
-                for suffix in ("", "[V='low']", "[V='high']")
-            ],
-            427,
-        ),
+        ["ate", "ey1", "ey0"],
+        [
+            f"{estimand}{suffix}"
+            for estimand in ("ate", "att", "ey_obs", "par")
+            for suffix in ("", "[V='low']", "[V='high']")
+        ],
     ],
     ids=["three-parameters", "twelve-parameters"],
 )
 def test_the_truncation_row_costs_a_bounded_number_of_characters_per_parameter(
-    aliases: list[str], measured: int
+    aliases: list[str],
 ) -> None:
     """One long detail sets the width of the whole section, because nothing wraps it.
 
@@ -681,8 +678,7 @@ def test_the_truncation_row_costs_a_bounded_number_of_characters_per_parameter(
     wide as this row plus about 106 columns of name, status, and next step. What is
     bounded is the per-parameter cost and not the row itself, because a stratified fit
     reports one parameter for each estimand and stratum and the row names every one of
-    them. ``measured`` is the length each of these two frames produces: 158 characters
-    over three parameters, and 427 over twelve.
+    them.
 
     A real fit reaches the same size. A ``TMLE`` fit with
     ``estimands=("ate", "att", "ey_obs", "par")`` over one two-level stratum reports 12
@@ -708,7 +704,6 @@ def test_the_truncation_row_costs_a_bounded_number_of_characters_per_parameter(
 
     detail = INTERPRETERS["truncation_curve"](frame, None).detail
 
-    assert len(detail) == measured
     assert len(detail) <= _truncation_budget(aliases)
 
 

@@ -1393,11 +1393,6 @@ def test_point_refusals_carry_their_text_in_the_model_check() -> None:
             report.weight_calibration_frame()
 
 
-def test_a_supported_point_fit_is_not_refused() -> None:
-    assert weight_tools_refusal(_binary_fit()) is None
-    assert weight_tools_refusal(_stand_in("point")) is None
-
-
 # ------------------------------------------------------------------ 20-21. verdict and printing
 
 

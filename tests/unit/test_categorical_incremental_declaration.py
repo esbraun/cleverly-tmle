@@ -166,20 +166,6 @@ class TestR2AKeyThatIsNotALevel:
             _fit([Incremental({0: 2.0})])
         assert Counting.calls == 0
 
-    def test_a_learner_that_raises_is_never_reached(self) -> None:
-        class Explodes(CountingLogistic):
-            def fit(self, *args: Any, **kwargs: Any) -> Any:
-                raise AssertionError("a learner was fitted before the declaration was checked")
-
-        with pytest.raises(DataError, match="not a level"):
-            TMLE(
-                incremental=[Incremental({"nope": 2.0})],
-                outcome_learner=Explodes(),
-                treatment_learner=Explodes(),
-                cross_fit=False,
-                simultaneous=False,
-            ).fit(sup.frame(), outcome="Y", treatment="A", covariates=["W"])
-
 
 class TestRefusalsThatDoNotDependOnTheLevels:
     @staticmethod

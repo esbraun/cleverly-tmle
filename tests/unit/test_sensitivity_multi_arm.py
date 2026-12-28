@@ -841,8 +841,11 @@ class TestTheTiltAtThreeArms:
 
     def test_the_tipping_point_reads_a_multi_arm_name(self, missing_fit: Any) -> None:
         name = "ate[mid vs low]"
-        tipping = tipping_gamma(missing_fit, name)
-        assert tipping is None or isinstance(tipping, float)
+        null = _curve(missing_fit, [0.5])[(0.5, name)]
+        assert abs(null - missing_fit.psi(name)) > 1e-3
+        tipping = tipping_gamma(missing_fit, name, null_hypothesis=null)
+        assert tipping is not None and tipping != 0.0
+        assert _curve(missing_fit, [tipping])[(tipping, name)] == pytest.approx(null, abs=1e-4)
 
 
 class TestTheDirectionOfTheTilt:

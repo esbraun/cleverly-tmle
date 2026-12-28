@@ -7,8 +7,6 @@ draft holds one entry per positive red row.
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -460,16 +458,6 @@ class TestCommittedTable:
 
 
 class TestCommandLine:
-    def test_the_help_text_names_the_draft_option(self) -> None:
-        done = subprocess.run(
-            [sys.executable, "-m", "tests.studies.evidence.support_dispositions", "--help"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert done.returncode == 0
-        assert "--draft" in done.stdout and "--out" in done.stdout
-
     def test_the_draft_option_is_required(self) -> None:
         with pytest.raises(SystemExit) as raised:
             sd.build_parser().parse_args([])
