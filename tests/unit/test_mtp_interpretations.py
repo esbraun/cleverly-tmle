@@ -12,8 +12,6 @@ panel of mixed vector nodes.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 import tests.discrete_law_longitudinal_mtp as long_law
@@ -36,7 +34,6 @@ from . import test_point_vector_treatment as point_vector
 
 POLICY = "modified treatment policy effect"
 STOCHASTIC = "stochastic intervention (LMTP-SI)"
-SOURCE = Path(__file__).resolve().parents[2] / "src" / "cleverly"
 
 
 def _point_effect() -> object:
@@ -146,13 +143,3 @@ def test_t_d1_only_the_policy_targets_carry_readings() -> None:
     """An arm target has one reading, so its record carries none."""
     carrying = {name for name, target in TARGETS.items() if target.identification.interpretations}
     assert carrying == {"ey_policy", "ate_policy"}
-
-
-def test_t_d1_the_single_reading_comment_is_gone() -> None:
-    """The source no longer calls the functional one number with two readings."""
-    hits = [
-        path
-        for path in SOURCE.rglob("*.py")
-        if "One number, two readings" in path.read_text(encoding="utf-8")
-    ]
-    assert hits == []

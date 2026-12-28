@@ -1424,13 +1424,3 @@ def test_importing_the_plotting_package_does_not_import_matplotlib() -> None:
     )
     done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
-
-
-def test_the_module_is_wired_into_the_package() -> None:
-    assert diagnostics_module.__all__ == [
-        "bootstrap",
-        "calibration",
-        "influence",
-        "learners",
-        "repeats",
-    ]

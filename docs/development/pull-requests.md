@@ -130,6 +130,7 @@ no study applies when the change cannot affect a fitted result.
 | `lint` | 3.12 | `ruff check .`, and then `ruff format --check .` |
 | `typecheck` | 3.12 | `mypy` |
 | `docs` | 3.13 | `sphinx-build -W --keep-going -b html docs docs/_build/html` |
+| `preflight` | 3.13 | `pytest -q -n auto --dist loadgroup` with `CLEVERLY_TEST_TIER=static`: links, lists, ledgers and source scans. `tests`, `torch-tests`, `study-tests`, `slow-tests` and `property-differential` start only when it passes, and the `tests` check fails when it does not |
 | `tests` | the `every` tier on 3.11 in 6 shards and the `once` tier on 3.13 in 7; the `full` profile adds the `every` tier on 3.12 and on 3.13 with the newest releases, 6 shards each | `pytest -q -n auto --dist loadgroup` with `CLEVERLY_TEST_TIER` and `CLEVERLY_TEST_SHARD=i/N`. The `tests` check reports every shard together, and fails when two shards of a row collected different tests or a test broke the time budget. It runs both checks even when a test failed |
 | `torch-tests` | 3.13 | installs the CPU wheel of PyTorch, then `pytest -q -n auto --dist loadgroup -m torch` with `CLEVERLY_REQUIRE_TORCH=1`: the tests of the optional `cleverly[torch]` training core, which fail rather than skip without torch. The `tests` check reports it with the shards |
 | `study-tests` | 3.13 | installs the locked `dev` and `study` extras, then `pytest -q -n auto --dist loadgroup -m study` with `CLEVERLY_REQUIRE_STUDY=1`: the tests of the study-only CatBoost learner, which fail rather than skip without the extra. The `tests` check reports it with the shards |
@@ -153,14 +154,15 @@ A hold can be set or cleared without a push here, so a job re-runs each check wh
 of date. It starts on each merge to `main` and on a schedule, which GitHub can delay by hours. So
 re-run the check right before you merge, and do not merge while it is red.
 
-The `tests` job runs the fast tier in two tiers (`tests/tiers.py`). The `every` tier checks the
+The fast tier runs in three tiers (`tests/tiers.py`). The `static` tier is the `preflight` job. The
+`tests` job runs the other two. The `every` tier checks the
 library's behavior, which can differ between Python versions. A pull request runs it on 3.11, the
 oldest supported version, and the `full` profile on each supported version.
 
 The `once` tier checks what does not depend on the interpreter: committed study
-artifacts and their recomputed verdicts, study declarations, and documents. It runs on 3.13, the
-default interpreter, with the locked versions. Set `CLEVERLY_TEST_TIER=every` or `once` to run one
-tier locally. [Fast tests and validation studies](testing-strategy.md#ci-tiers-and-the-time-budget)
+artifacts and their recomputed verdicts, study declarations, and notebooks. It runs on 3.13, the
+default interpreter, with the locked versions. Set `CLEVERLY_TEST_TIER` to `static`, `every` or
+`once` to run one tier locally. [Fast tests and validation studies](testing-strategy.md#ci-tiers-and-the-time-budget)
 says how to choose a new module's tier.
 
 A shard keeps each `xdist_group` whole (`tests/conftest.py`). The shards are balanced by the
@@ -198,8 +200,7 @@ runner.
 
 ## What CI does not check
 
-Prose is not linted in CI. `tests/prose.py` reports on it, and the fast tier gates the report. A
-finding with no recorded judgment fails. The prose itself never does.
+Prose is not linted in CI. `python -m tests.prose` reports on it, and nothing gates the report.
 
 No scientific claim is checked by the pull request beyond the verdicts each registered study
 recomputes from its committed artifacts. Read

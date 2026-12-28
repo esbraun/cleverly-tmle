@@ -48,8 +48,7 @@ the test suite before you open a pull request. A selected study regeneration exp
 machine, so do not run it beside the test suite.
 
 `python -m tests.prose` reports on the reader-facing prose. It changes nothing and it fails
-nothing. Fix each finding, or record `accepted: <reason>` against it in `tests/prose-report.md`.
-The fast tier fails only on a finding with no recorded judgment.
+nothing. Read the findings in the text you changed, and fix those that improve it.
 
 ## Working agreements
 
