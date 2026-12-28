@@ -216,7 +216,8 @@ def test_every_direct_fit_files_its_learner_or_is_allowed_with_a_reason() -> Non
     unfiled = sorted({(m, f, line) for m, f, line in found if (m, f) not in ALLOWED})
     assert not unfiled, (
         "a direct learner fit files nothing under keep_learners=True; call file_fit, "
-        f"or allow it in ALLOWED with its reason: {unfiled}"
+        "or allow it in ALLOWED with its reason. An assessment the cache may drop must not reach "
+        f"it either (docs/architecture-invariants.md, the assessment cache): {unfiled}"
     )
     stale = sorted(set(ALLOWED) - {(m, f) for m, f, _ in found})
     assert not stale, f"ALLOWED names sites that no longer fit directly: {stale}"

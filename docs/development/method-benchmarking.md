@@ -817,10 +817,9 @@ artifacts, or provenance conventions for each comparison.
    `test_the_matrix_links_every_registered_study` fails while a registered page has no link.
 8. **Place it in its family.** Add the page to one captioned toctree of
    `docs/technical-reference/method-evidence/index.md`, and give its grid row that caption as its
-   `family` cell. Keep toctree entries alphabetical by file name, and grid rows alphabetical by
-   the case-folded method name inside their family, so two branches that each add a study insert
-   at different lines. `TestTheStudyPagesArePlacedByFamily` checks the placement and the order,
-   not the choice of family. Choose it by the first rule that applies:
+   `family` cell. Insert each in alphabetical order, so two branches that each add a study insert
+   at different lines. `TestTheStudyPagesArePlacedByFamily` checks the placement, not the order
+   or the choice of family. Choose it by the first rule that applies:
    1. A study whose subject is a cross-cutting option goes to that option's family: clustered
       data, cross-fitting and CV-TMLE, targeting and fitting options, intervals, bands and the
       bootstrap, or sensitivity, refutation and diagnostics.
