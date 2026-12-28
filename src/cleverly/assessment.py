@@ -5057,7 +5057,7 @@ def _augmented_trial_item(operation: str, report: Any) -> AssessmentItem:
             f"{len(report.folds)} working-model selection(s); at most {effect} effect and "
             f"{bias} bias term(s); {learners}"
         )
-        return AssessmentItem(operation, AssessmentStatus.PASSED, detail)
+        return AssessmentItem(operation, AssessmentStatus.COMPLETED, detail)
     detail = (
         f"{report.passes} trial-membership pass(es); last epsilon "
         f"{report.epsilon[-1]:.3g}; stopping rule "

@@ -23,7 +23,7 @@ a separate pairing record. It never blocks this study.
 | setting | declaration |
 | --- | --- |
 | law | the paper's law (b) with selective enrollment, $S \sim \mathrm{Bernoulli}(\mathrm{expit}(-0.9 + 0.8 W_1 + 0.5 W_2))$, and an external bias of four residual standard deviations that the dictionary does not span. 1.4% of the covariate mass has an enrollment probability outside [0.05, 0.95] |
-| fit | `study.identify(TrialATE(population)).estimate(method=AdaptiveTMLEMethod(...))` with a Super Learner of a spline GLM, shallow regularized gradient boosting and a lasso for each nuisance. Probabilities use `nnloglik` with clip (0.01, 0.99) and the outcome uses NNLS |
+| fit | `study.identify(TrialATE(population)).estimate(method=AdaptiveTMLEMethod(...))` with a Super Learner of a spline GLM, shallow regularized gradient boosting and a lasso for each nuisance. Probabilities use `nnloglik` with clip (0.01, 0.99) and the Gaussian outcome uses `auto`, which selected `cc_ls` in both forms at the rerun |
 | forms | `s6_cv`, the cross-validated form, and `s6_pooled`, the pooled form with no cross-fitting of the working model |
 | size | n = 3,200 pooled rows |
 | primary budget | 2,400 replications of each scenario, the sizing rule's floor at a 1,200-replicate pilot |
@@ -33,7 +33,11 @@ a separate pairing record. It never blocks this study.
 | seeds | `seed=20290321` and `resampling_seed=20290322` |
 | policy | `gated`, with one named exception for the bias leg of `s6_cv` |
 
-Both scenarios gate $\Psi$. The laws, scenarios, budgets and seeds were fixed before any run, in
+Both scenarios gate $\Psi$, the trial effect averaged over the pooled covariate distribution.
+External rows can receive either treatment. These results do not directly measure the effect
+averaged over trial rows with external controls alone. The method remains `experimental`.
+
+The laws, scenarios, budgets and seeds were fixed before any run, in
 `tests/studies/adaptive_tmle_selective.py`, and
 `tests/unit/test_adaptive_tmle_trial_design.py` recomputes the truths and the sizing without a run.
 
@@ -54,8 +58,8 @@ variance sums (X148-F11); the artifacts are committed as written. The run (2,400
 `s6_pooled` a bias of 0.0129 (0.10 error SDs, 99% interval 0.0063 to 0.0195), a coverage of 0.9433
 and an SE ratio of 0.957. Every leg is inside its margin.
 
-`s6_cv` gives a coverage of 0.9437 and an SE ratio of 0.952, both inside their gates, and a bias of
-0.0291 (0.20 error SDs). Its 99% interval, 0.0216 to 0.0366, ends above the margin of 0.0356, so
+`s6_cv` gives a coverage of 0.94375 and an SE ratio of 0.952, both inside their gates, and a bias of
+0.0291 (0.20 error SDs). Its 99% interval, 0.02160 to 0.03657, ends above the margin of 0.03557, so
 the bias leg did not clear its declared margin. The diagnosis found no defect. The cross-validated
 form's targeting step fits about 37 selected bias columns on 640 validation rows, and that ratio
 leaves a finite-sample term of order $K/n_v$. The cross-validated form carries 0.0162 more bias than
@@ -67,11 +71,16 @@ The one change that removed the term, a targeting direction fitted on the valida
 destabilized the trial study's separating law `e1` (its SE ratio fell from 0.97 to 0.86). It is
 not adopted.
 
-The study is not repeated, and it is accepted with this reading by a named exception. The exception is `ACCEPTED_BY_EXCEPTION` in
-`tests/studies/evidence/red_cells.py`. It names this study, the `s6_cv/psi` truth row and the
-replication file of this run, and it admits no other row. It stops applying when the cell reads
-green or the study is rerun. The X148-F11 rerun left the bias leg's reading as it was, so the
-exception now names that run's replication file. No margin, replication count, law, seed, learner or label moved.
+The named exception in `tests/studies/evidence/red_cells.py` (`ACCEPTED_BY_EXCEPTION`)
+accepts only the `s6_cv/psi` truth row of this study. The X148-F11 rerun still missed the
+bias criterion, so the exception now pins that run's replication file. It expires if the
+cell passes or the study runs again. The margins, replication counts, law, study seeds and
+label stayed fixed.
+
+The automatic outcome solver changed between declaration and rerun. At declaration, NNLS
+rescaled nonnegative weights after fitting. At the rerun, `cc_ls` constrained the weights
+to sum to one during fitting. The [manifest correction](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/provenance-revisions.md#descriptive-manifest-text)
+records the discrepancy. The study does not isolate the effect of that change.
 
 ## Controls
 
