@@ -11281,6 +11281,9 @@ class TMLE:
             try:
                 msm = None if msm is None else msm.subset(index)
             except _UnidentifiedProjectionError as error:
+                # A stratum's own rows have to identify its model, so the replicate lost it.
+                if cell_rows is not None:
+                    raise
                 # The report of one fold, after targeting: the rows of the sample identify the
                 # model, so a bootstrap does not count this replicate as one that lost it.
                 raise DataError.from_refusal(error.refusal) from error

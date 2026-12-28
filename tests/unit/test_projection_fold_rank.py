@@ -443,6 +443,19 @@ def test_a_stratum_that_loses_the_feature_counts(scale: str) -> None:
         assert np.isnan(estimate.bootstrap.ci).all()
 
 
+def test_a_stratum_that_only_the_model_itself_refuses_counts() -> None:
+    """One rare row a stratum passes the scaled rank check and fails the model's own check."""
+    stratum = np.arange(N) % 2
+    data = frame([0, 1, 2, 3]).assign(S=stratum)
+    data["V"] = 100 + 20 * stratum + (1 + 0.4 * stratum) * data["V"]
+    settings = {"columns": {"strata": "S"}, "cross_fit": False, "n_bootstrap": 60}
+    result = fit(data, **settings, **msm(additive=True)).single()
+    assert result.bootstrap.n_unidentified == result.bootstrap.n_failed > 30
+    name = next(iter(result.estimates))
+    assert np.isnan(result.estimates[name].bootstrap.ci).all()
+    assert np.isnan(result.contrast(lambda x: x[0], [name]).bootstrap.ci).all()
+
+
 @pytest.mark.parametrize("axis", [msm("log"), contrast("log_ratio")], ids=["msm", "contrast"])
 def test_the_coefficient_table_holds_a_withheld_interval(axis: Any) -> None:
     result = fit(one_row_an_arm(), cross_fit=False, **axis).single()
