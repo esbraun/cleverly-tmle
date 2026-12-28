@@ -287,6 +287,15 @@ def test_the_unit_rule_is_monotone_and_reads_every_clause(
         assert properties.unit_pass(name, 2_000, ("bias",)) < 0.01, name
 
 
+def test_sizing_evidence_links_the_foldwise_pilot() -> None:
+    page = _study().document_path.read_text(encoding="utf-8")
+    pilot = page.split("<!-- generated: pilot -->")[1].split("<!-- /generated -->")[0]
+    assert "tests/studies/drtmle_foldwise_properties.py)" in pilot
+    for key in ("marginal_ate", "v1_ate"):
+        assert f"{properties.STRATIFIED_TC_PILOT[key][0]:+.2f}" in pilot
+    assert f"{properties.STRATIFIED_N:,}" in pilot
+
+
 def test_stratified_treatment_correct_is_not_gated_by_the_pilot() -> None:
     gate = properties.STRATIFIED_TC_GATE
     assert gate == 0.12

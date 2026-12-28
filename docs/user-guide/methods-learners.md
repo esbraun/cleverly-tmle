@@ -1,9 +1,12 @@
 # Methods, learners, and cross-fitting
 
-Every method estimates the question you asked; none changes the quantity. `"tmle"` is the
-default for every design, and the other methods trade it for a different strength, such as a
-search over treatment models or extra protection when one model is wrong. Find your data's shape
-among the three headings below; the first two match the headings of the
+The default method is `"tmle"` except for [a trial with outside records](#a-trial-with-outside-records).
+For that design, [adaptive TMLE](trial-with-external-data.md) (`"atmle"`) is the default
+and the only available method.
+
+Where you have a choice, the methods estimate the same quantity. Some search over treatment
+models or give extra protection when one model is wrong. Find your data's shape among the
+three headings below. The first two match the headings of the
 [examples](../examples/index.md). Each lists the methods that fit it and links to where each one
 is explained. The sections after them, from
 [immutable configuration](#immutable-configuration) on, apply to every method.
@@ -460,7 +463,11 @@ outcome_model = SuperLearner(
 ```
 
 The estimator clones each candidate before fitting. The objects supplied by the caller therefore
-remain unfitted and can be reused in another method configuration. A randomized candidate built without
+remain unfitted and can be reused in another method configuration. A result keeps
+[its own copy of the learners](results-assessment.md#what-a-result-keeps), so a later change to
+yours does not reach it. In a learner class of your own, let the constructor only store its
+arguments, as scikit-learn requires: one that draws a random number gets another number in each
+copy. A randomized candidate built without
 a seed of its own, such as a forest with no `random_state`, takes the ensemble's `random_state` on
 that clone, so a seeded ensemble fits the same way on every run.
 
@@ -1234,13 +1241,17 @@ are refused for a third reason, which the fold and outcome-scale rules give.
 
 By default the correction step runs once over the stacked held-out predictions of every fold
 (`targeting_scheme="pooled"`). `targeting_scheme="fold"` runs it inside each validation fold, so
-no fold's correction reads another fold's rows. Every fold then needs its own rows for each term of a
-model of how the effect varies, so a fit with a rare group can stop before it trains any model; the
-message suggests `"pooled"`. `fold_evaluation=True` (keyword
-`cv_evaluation=True`) reports the fold-evaluated estimate: each fold's estimate on its own rows,
-averaged over the folds, with a variance computed the same way. A learned-rule value can be
-scored this way too, and its variance also counts how the folds move together
-([what the interval allows for](learned-rules.md#what-the-interval-allows-for)). Both are point-treatment settings. Under
+no fold's correction reads another fold's rows. A model of how the effect varies can then meet a fold
+with too few people from a rare group. If the fold holds some of them but only under one treatment,
+the fit can stop before it trains any model, and the message suggests `"pooled"`. If the fold holds
+none of them, you still get the overall estimate, and a warning says that the fold-by-fold report
+leaves the model out.
+
+`fold_evaluation=True` (keyword `cv_evaluation=True`) reports the fold-evaluated estimate: each
+fold's estimate on its own rows, averaged over the folds, with a variance computed the same way. A
+learned-rule value can be scored this way too, and its variance also counts how the folds move
+together ([what the interval allows for](learned-rules.md#what-the-interval-allows-for)). Both are
+point-treatment settings. Under
 `fold_evaluation=True` the risk ratio, odds ratio and MSM coefficients are refused;
 [variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals. With both
 settings together, the validation study measured the average treatment effect alone, so the average

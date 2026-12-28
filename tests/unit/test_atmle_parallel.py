@@ -89,6 +89,72 @@ def test_selections_in_workers_are_the_serial_fit_bit_for_bit(missing: bool) -> 
     assert serial_warnings == parallel_warnings
 
 
+def _measured_selection(*args: Any) -> Any:
+    # Install the recorder in the worker, and restore it before the next job.
+    grids = []
+    original = atmle._RLoss.path
+
+    def observed(problem: Any, grid: np.ndarray) -> Any:
+        grids.append(grid.copy())
+        return original(problem, grid)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(atmle._RLoss, "path", observed)
+        result = atmle._selection_task(*args)
+    return result, grids
+
+
+@pytest.mark.parametrize("form", ["cv", "pooled"])
+def test_parallel_penalty_paths_match_preview(monkeypatch: pytest.MonkeyPatch, form: str) -> None:
+    from tests.unit.test_atmle_streamed import _planned_trial
+
+    effect, method, _ = _planned_trial()
+    method = replace(method, form=form)
+    serial = effect.estimate(method=method).fit
+    if form == "pooled":
+        monkeypatch.setattr(atmle, "_PARALLEL_PATH_WIDTH", 1)
+    method = method.with_overrides(n_jobs=2, threads_per_fit=1, max_memory_bytes=8 * GIB)
+    note = " ".join(effect.planned_fits(method=method).notes)
+    grids: list[np.ndarray] = []
+    shipped = atmle._in_order
+    original = atmle._RLoss.path
+
+    def observed(problem: Any, grid: np.ndarray) -> Any:
+        grids.append(grid.copy())
+        return original(problem, grid)
+
+    def measured(func: Any, payloads: Any, jobs: int) -> Any:
+        if func is atmle._selection_task:
+            results = shipped(_measured_selection, payloads, jobs)
+            for _, paths in results:
+                grids.extend(paths)
+            return [value for value, _ in results]
+        if func is atmle._fold_path:
+            grids.extend(grid.copy() for _, grid in payloads)
+            # A last batch of one can run locally. Count its grid only at dispatch.
+            with monkeypatch.context() as patch:
+                patch.setattr(atmle._RLoss, "path", original)
+                return shipped(func, payloads, jobs)
+        return shipped(func, payloads, jobs)
+
+    monkeypatch.setattr(atmle, "_in_order", measured)
+    monkeypatch.setattr(atmle._RLoss, "path", observed)
+    fit = effect.estimate(method=method).fit
+    assert fit.parallel == ("selections" if form == "cv" else "fold paths", 2)
+    _assert_same(serial, fit)
+    paths = iter(grids)
+    for model in fit.working_models:
+        for selected in (model.effect, model.bias):
+            for _ in range(3):
+                np.testing.assert_array_equal(next(paths), selected.grid)
+            np.testing.assert_array_equal(
+                next(paths), selected.grid[: np.argmin(selected.risk) + 1]
+            )
+    assert next(paths, None) is None
+    assert f"at most {len(grids)} penalty paths" in note
+    assert f"up to {max(map(len, grids))} penalties" in note
+
+
 def test_kept_learners_do_not_depend_on_n_jobs() -> None:
     data = _draw(5, 300)
     serial, _ = _fit(data, 1, keep_learners=True)

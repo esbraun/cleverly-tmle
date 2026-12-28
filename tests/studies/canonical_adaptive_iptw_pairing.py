@@ -961,8 +961,9 @@ def fit_scenario(
     if draw.folds != "none":
         owner = SEED_OWNERS.get(scenario, scenario)
         assignment, position = fold_plan(SCENARIOS[owner].draw, frame, replicate)
-    result, estimator = FITS[spec.fit](frame, n, assignment)
-    return result, estimator, position
+    result, _ = FITS[spec.fit](frame, n, assignment)
+    # The fit ran on the result's own copy of the estimator, which holds what it captured.
+    return result, result.estimator, position
 
 
 def cleverly_rows(

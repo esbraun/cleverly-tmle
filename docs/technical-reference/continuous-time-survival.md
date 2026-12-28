@@ -370,10 +370,12 @@ was not tuned on these laws. `variance="influence_curve"` reports the influence-
 alone. Each estimate keeps both variances in `estimate.switched` and names the one it reports in
 `estimate.variance_source`.
 
-`contrast()`, `ratio()`, `rmtl()` and `rmst()` take the switched variance of a derived estimate
-from the stored matrix, with the switch read on that estimate's own influence curve. A generic
-`cleverly.inference.smooth_contrast` or `ratio_contrast` of switched estimates refuses, because it
-holds no matrix; the refusal names `ContinuousSurvivalResult.contrast` and
+Use `ContinuousSurvivalResult.contrast`, `ContinuousSurvivalResult.ratio`,
+`ContinuousSurvivalResult.rmtl` or `ContinuousSurvivalResult.rmst`. Each method uses the stored
+matrix and applies the switch to the derived estimate's own influence curve.
+The lower-level helpers `cleverly.inference.results.smooth_contrast` and
+`cleverly.inference.results.ratio_contrast` refuse switched estimates because they lack that
+matrix. The refusal names `ContinuousSurvivalResult.contrast` and
 `variance="influence_curve"`. The sup-t band takes its critical value from the curves
 standardized by their influence-curve standard errors and its half-widths from the reported ones.
 
@@ -613,10 +615,11 @@ descriptive.
 `ContinuousSurvivalResult` declares a capability row for every assessment operation, so
 `result.assess()` reports each operation as run or refused and does not raise for a refused one.
 The support, score, nuisance and influence diagnostics read the record and the influence curves
-and refit nothing. The result also stores a copy of its estimator, with the seed resolved and the
-outer fold labels recorded, and its data, so `result.estimator.refit(result.data,
-random_state=result.estimator.random_state)` reproduces the fit bit for bit in one process. The
-refutation, the truncation curve and the simulated common cause refit that copy.
+and refit nothing. The result also stores a copy of its estimator and hazard learners, with the
+seed resolved and the outer fold labels recorded, and its data, so
+`result.estimator.refit(result.data, random_state=result.estimator.random_state)` reproduces the
+fit bit for bit in one process. The refutation, the truncation curve and the simulated common cause
+refit that copy.
 
 | operation | status | what it reads, or why it refuses |
 | --- | --- | --- |

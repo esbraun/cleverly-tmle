@@ -709,8 +709,8 @@ class Plan:
         elsewhere.  Empty without one.
     mtp_assignments : tuple
         Per node, each branch of a categorical policy node as ``(probability, codes)``,
-        with ``codes`` the ``(n, K)`` level map of the discrete formula, and ``None``
-        elsewhere.  Empty without one.
+        with a scalar or per-row probability and an ``(n, K)`` level map. Other nodes
+        hold ``None``. Empty without a categorical policy node.
     mtp_numerators : tuple
         Per node, the ratio numerator of a policy node once the mechanism is fitted, and
         ``None`` elsewhere.  Empty until :func:`attach_policy_numerators` sets it.
@@ -738,9 +738,10 @@ class Plan:
     #: ``None`` elsewhere.  Empty without a continuous policy node.
     policy_targets: tuple[tuple[FloatArray, ...] | None, ...] = ()
     #: Per node, each branch of a categorical node's policy as ``(probability, codes)``
-    #: with ``codes`` the ``(n, K)`` level map of the discrete formula, and ``None``
+    #: with scalar probability or one probability per row on a fold average,
+    #: and ``codes`` the ``(n, K)`` level map of the discrete formula, and ``None``
     #: elsewhere.  Empty without a categorical policy node.
-    mtp_assignments: tuple[tuple[tuple[float, IntArray], ...] | None, ...] = ()
+    mtp_assignments: tuple[tuple[tuple[float | FloatArray, IntArray], ...] | None, ...] = ()
     #: Per node, the ``(n,)`` ratio numerator of a policy node once the mechanism is fitted:
     #: :math:`g^d_t(A_t \mid H_t)` at a categorical node and :math:`r_t = g^d_t / g_t` at a
     #: continuous one.  Empty until :func:`attach_policy_numerators` sets it.
@@ -751,8 +752,8 @@ class Plan:
     #: The tuned nodes of a plan whose caps a fit read from the treatment law (X40 part
     #: (e)), in time order.  Empty on every other plan.
     tuning: tuple[NodeTuning, ...] = ()
-    #: Per outer fold, the plan at the tuners fitted on that fold's training rows.  Empty
-    #: in sample and on a plan with no tuned node.
+    #: Per outer fold, the plan resolved on that fold's training rows. Empty
+    #: in sample and on a plan with no tuned or fitted node.
     fold_plans: tuple[Plan, ...] = ()
     #: The outer split the fold plans belong to, or ``None``.
     folds: Folds | None = None
@@ -1433,7 +1434,7 @@ def resolve_tuned_plans(
     gets the plan at its training rows' fit, :math:`\\theta^{(-k)}`, which that fold's
     untargeted recursion and its classifier read (``test_t_e7_each_fold_trains_at_its_own_tuner``).
     ``target="fold_average"`` resolves one plan per outer fold, at its training rows' fit,
-    and the returned plan holds, at row ``i``, the doses of the fold that holds ``i`` out.
+    and the returned plan holds, at row ``i``, the policy of the fold that holds ``i`` out.
     Each fold plan runs the declared-support and atom checks over every row, since a fold's
     training rows take its map in their pseudo-outcomes.
 
@@ -1823,17 +1824,80 @@ def _guarded(
     return fitted
 
 
+def _stitched_maps(
+    plans: tuple[Plan, ...], owner: IntArray, index: int
+) -> tuple[tuple[float | FloatArray, IntArray], ...]:
+    """Align categorical branches by position, giving absent branches zero mass."""
+    maps = [p.mtp_assignments[index] for p in plans]
+    result: list[tuple[float | FloatArray, IntArray]] = []
+    for j in range(max(len(branches) for branches in maps if branches is not None)):
+        probability = np.zeros(len(owner))
+        codes = np.zeros_like(plans[0].policy_at(index + 1), dtype=np.int64)
+        for k, branches in enumerate(maps):
+            assert branches is not None
+            if j < len(branches):
+                mass, levels = branches[j]
+                rows = owner == k
+                probability[rows] = mass
+                codes[rows] = levels[rows]
+        # Preserve scalar branch probabilities for a shared law.
+        mass = float(probability[0]) if np.all(probability == probability[0]) else probability
+        result.append((mass, codes))
+    return tuple(result)
+
+
 def _stitched_plan(
     regimen: DynamicRegimen,
     fold_plans: tuple[Plan, ...],
     folds: Folds,
     tunings: tuple[NodeTuning, ...],
 ) -> Plan:
-    """The fold-average plan: at row ``i``, the doses of the fold that holds ``i`` out."""
-    from dataclasses import replace
+    """Give each held-out row its fold's carry, level maps and doses.
 
+    A fitted node always resolves to an MTP, even a map to a single level.
+    Thus mtp_nodes and node_factors are common, and mtp_numerators are
+    still empty. The declaration, tunings and outer split belong to the
+    whole fit. Each fold retains its full plan for training.
+    Values hold observed arms at drawn nodes and fixed assignments elsewhere.
+    Only Stochastic nodes can collapse to rules. Keep a rule when all folds
+    collapse it, otherwise use observed arms and expand the rule to one-hot.
+    """
     first = fold_plans[0]
     owner = np.asarray(folds.assignment)
+    policy = list(first.policy or (None,) * first.values.shape[1])
+    assignments = list(first.mtp_assignments)
+    values = first.values
+    collapsed: list[int] = []
+    for t, node in enumerate(regimen.plan):
+        time = t + 1
+        if any(time in p.point_mass_nodes for p in fold_plans):
+            if values is first.values:
+                values = values.copy()
+            drawn = next((p for p in fold_plans if p.is_policy_node(time)), None)
+            if drawn is None:
+                collapsed.append(time)
+                for k, plan in enumerate(fold_plans):
+                    rows = owner == k
+                    values[rows, t] = plan.arm(time)[rows]
+                continue
+            values[:, t] = drawn.arm(time)
+            width = drawn.policy_at(time).shape[1]
+        elif isinstance(node, FittedPolicy):
+            width = max(p.policy_at(time).shape[1] for p in fold_plans)
+            if assignments and assignments[t] is not None:
+                assignments[t] = _stitched_maps(fold_plans, owner, t)
+        else:
+            continue
+        density = np.zeros((len(owner), width))
+        for k, plan in enumerate(fold_plans):
+            rows = owner == k
+            if plan.is_policy_node(time):
+                own_policy = plan.policy_at(time)
+                density[rows, : own_policy.shape[1]] = own_policy[rows]
+            else:
+                density[rows, plan.arm(time)[rows].astype(int)] = 1.0
+        policy[t] = density
+
     targets: list[tuple[FloatArray, ...] | None] = []
     for time in range(1, int(first.values.shape[1]) + 1):
         branches = first.carry_targets(time)
@@ -1841,17 +1905,24 @@ def _stitched_plan(
             targets.append(None)
             continue
         stitched = []
-        for index in range(len(branches)):
-            column = np.array(branches[index], dtype=float, copy=True)
+        # Repeat a valid target in missing dose or mixed branches. Its carry weight is zero.
+        weights = policy[time - 1]
+        assert weights is not None
+        for index in range(weights.shape[1]):
+            column = np.empty_like(branches[0])
             for k, plan in enumerate(fold_plans):
                 own = plan.carry_targets(time)
                 assert own is not None
-                column[owner == k] = np.asarray(own[index])[owner == k]
+                column[owner == k] = own[index if index < len(own) else 0][owner == k]
             stitched.append(column)
         targets.append(tuple(stitched))
     return replace(
         first,
         regimen=regimen,
+        values=values,
+        point_mass_nodes=tuple(collapsed),
+        policy=tuple(policy) if any(q is not None for q in policy) else (),
+        mtp_assignments=tuple(assignments),
         policy_targets=tuple(targets),
         tuning=tunings,
         fold_plans=fold_plans,

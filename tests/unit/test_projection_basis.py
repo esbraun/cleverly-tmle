@@ -1119,11 +1119,9 @@ def test_a_mixed_basis_spans_the_same_model() -> None:
         assert (np.abs(mixing @ beta[1] - beta[0]) <= 1e-6 * error).all()
 
 
-def test_a_fold_without_the_feature_walks_as_newton_does() -> None:
-    """One fold holds no row of the feature, so its metric is singular.
-
-    The codings are two at which the fold's own report completes.
-    """
+@pytest.mark.parametrize("scale", ["difference", "log_ratio", "identity"])
+def test_a_fold_without_the_feature_walks_as_newton_does(scale: str) -> None:
+    """One fold holds no row of the feature, so its metric is singular."""
     data = frame("feature")
     data["V"] = 0.0
     held = next(test for _, test in random_partition(len(data), 5, seed=0))
@@ -1131,10 +1129,10 @@ def test_a_fold_without_the_feature_walks_as_newton_does() -> None:
     data.loc[others, "V"] = 1.0
     data.loc[others, "A"] = np.tile([0.0, 1.0], 12)
     slopes = []
-    for low, high in ((37.2, 41.9), (-1.1, 2.3)):
+    for low, high in ((0.0, 1.0), (1.0, 0.0), (37.2, 41.9), (-1.1, 2.3)):
         recoded = data.assign(V=low + (high - low) * data["V"])
-        for targeting_step in ("iterative", "one_step"):
-            settings = {**SCHEMES["fold"], **axis("difference"), "targeting": targeting_step}
+        for option in ({}, OPTIONS["walk"], OPTIONS["searched"], OPTIONS["newton-scaled"]):
+            settings = {**SCHEMES["fold"], **axis(scale), **option}
             slopes.append(list(fit(recoded, **settings).estimates.values())[-1].psi * (high - low))
     np.testing.assert_allclose(slopes, slopes[0], rtol=0.0, atol=1e-7)
 

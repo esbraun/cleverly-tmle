@@ -83,6 +83,7 @@ from ..inference.influence import (
 )
 from ..inference.multiplier import SimultaneousBands, band_columns
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     RatioKind,
     RepeatSpread,
     as_reported,
@@ -360,8 +361,8 @@ class TMLEConfig:
     #: instead of preflighting again on data that may have changed.
     support_conditions: tuple[Refusal, ...] = ()
     #: The most covariate columns that a nuisance model of the fit built
-    #: (:func:`~cleverly._design_width.fitted_columns`), read when the fit ran. The result keeps the
-    #: caller's own learners, which can change later, and the predictions do not change with them.
+    #: (:func:`~cleverly._design_width.fitted_columns`), read when the fit ran. A user may
+    #: change the result's own learners to refit it, and the predictions do not change with them.
     #: ``"unread"`` on a config that no point fit completed.
     fitted_columns: float | Literal["unread"] | None = "unread"
     #: The nuisance models of the fit that hold a part with no column count, such as a tree
@@ -514,7 +515,8 @@ class CVTargeting:
     fold_estimates:
         Per-estimand tuple of fold-specific plug-in estimates, from the first draw.
         Estimands that some fold could not evaluate (no units in the conditioning arm, a
-        boundary counterfactual mean) are absent, and their omission was warned about at
+        boundary counterfactual mean, a fold whose rows do not identify the coefficients of
+        ``msm=`` or ``effect_modification=``) are absent, and their omission was warned about at
         fit time.
     epsilon:
         Per-targeting-group common fluctuation coefficient.  For the fold-specific
@@ -1257,7 +1259,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Scale = "difference",
+        scale: Scale = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
@@ -1304,6 +1306,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         scale : str
             Reported scale of the derived estimate. With ``transform=`` it must be
             ``"level"`` or ``"difference"``.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             Analytic gradient. ``None`` uses central differences.
         transform : Transform or None

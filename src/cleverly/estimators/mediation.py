@@ -68,6 +68,7 @@ from ..exceptions import DataError, MethodConfigurationError, PositivityWarning,
 from ..inference import ParameterEstimate
 from ..inference.influence import make_estimate
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     estimate_covariance,
     estimate_curves,
     ratio_contrast,
@@ -76,6 +77,7 @@ from ..inference.results import (
 )
 from ..interventions import Incremental
 from ..learners._fitting import refuse_classifier_outcome
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds
 from ..learners.super_learner import resolve_learner
@@ -542,7 +544,7 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Any = "difference",
+        scale: Any = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
     ) -> ParameterEstimate:
         """A smooth function of several estimates, by the delta method on their joint curve.
@@ -557,6 +559,8 @@ class MediationResult(Mapping[str, ParameterEstimate]):
             The derived estimate's name.
         scale : str
             Its reported scale.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             The analytic gradient; ``None`` takes central differences.
 
@@ -1163,6 +1167,7 @@ class MediationTMLE:
 
     # ------------------------------------------------------------------ fit
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()

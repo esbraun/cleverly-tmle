@@ -46,6 +46,7 @@ __all__ = [
     "matrix_from_columns",
     "numeric_column",
     "own_frame",
+    "own_series",
     "refuse_non_numeric",
     "resolve_backend",
 ]
@@ -270,6 +271,34 @@ def own_frame(frame: nw.DataFrame[Any]) -> Any:
             writer.write_table(native)
         return pa.ipc.open_stream(sink.getvalue()).read_all()
     return _through_pickle(native)
+
+
+def own_series(native: Any) -> Any:
+    """A copy of one native column that shares no array memory with it.
+
+    Parameters
+    ----------
+    native : Series
+        A pandas or polars series, or a pyarrow chunked array.
+
+    Returns
+    -------
+    Series
+        The copy, by the rules of :func:`own_frame`.
+    """
+    if nw.dependencies.is_pandas_series(native):
+        # From its array: a copy of the series would copy its ``attrs``, which can refuse it.
+        held = native.array
+        arrow = hasattr(native.dtype, "pyarrow_dtype")
+        values = _through_pickle(held) if arrow else held.copy()
+        return type(native)(values, index=native.index, name=native.name)
+    if nw.dependencies.is_polars_series(native):
+        return own_frame(nw.from_native(native.to_frame("value"), eager_only=True))["value"].rename(
+            native.name
+        )
+    import pyarrow as pa
+
+    return own_frame(nw.from_native(pa.table({"value": native}), eager_only=True))["value"]
 
 
 def _through_pickle(value: Any) -> Any:
