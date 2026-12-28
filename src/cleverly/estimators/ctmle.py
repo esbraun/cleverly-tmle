@@ -2111,15 +2111,34 @@ def _oat_pool_refusal(data: CausalData) -> Refusal | None:
     )
 
 
+_NO_RECORDED_NONRESPONDENT = (
+    "no recorded row has a missing outcome, so the missingness model "
+    "P(Delta = 1 | A, W) that the missingness tilt reads cannot be fitted."
+)
+
+
+def _recorded_nonrespondents(recorded: BoolArray, observed: BoolArray) -> BoolArray:
+    return recorded & ~observed
+
+
 def _cluster_alternative(
     data: CausalData, estimands: Sequence[str] | str | None, projection: Any
 ) -> str:
-    from ..effect_modification import _log_ratio_support_refusal
+    from ..effect_modification import EffectModification, _log_ratio_support_refusal
+    from .tmle import _reads_natural_course
 
     ordinary = (
         "Keep the clusters. Use ordinary TMLE (method='tmle') with settings that fit this design."
     )
+    # Advice precedes target validation. Only inspect plain declarations here.
+    if estimands is None or not (
+        type(estimands) is str
+        or (type(estimands) in (tuple, list) and all(type(name) is str for name in estimands))
+    ):
+        return ordinary
     if projection is not None:
+        if not isinstance(projection, EffectModification):
+            return ordinary
         support = _log_ratio_support_refusal(data, projection.scale)
         return support.condition if support else ordinary
     try:
@@ -2127,13 +2146,15 @@ def _cluster_alternative(
     except CapabilityError as exc:
         return exc.refusal.condition
     except ValueError:
-        return "Check the requested estimands for this outcome and treatment."
+        return ordinary
     if (
         data.has_missing_treatment
         or data.known_treatment is not None
         or _stratified_derivative(data, "derivative")
         or data.has_intermediate
+        or not data.has_arms
         or not set(names).issubset(MEAN_GROUP_ESTIMANDS)
+        or (estimands != "all" and _reads_natural_course(data, names))
     ):
         return ordinary
     return ordinary + (
@@ -3306,12 +3327,9 @@ default="greedy"
         )
         complements = [np.arange(data.n)] if folds.is_single else [train for train, _ in folds]
         if data.has_missing_outcome:
-            nonrespondent = recorded & ~observed
+            nonrespondent = _recorded_nonrespondents(recorded, observed)
             if any(not np.any(nonrespondent[train]) for train in complements):
-                message = (
-                    "no recorded row has a missing outcome, so the missingness model "
-                    "P(Delta = 1 | A, W) that the missingness tilt reads cannot be fitted."
-                )
+                message = _NO_RECORDED_NONRESPONDENT
                 if folds.is_single:
                     raise ValueError(f"inside the sample: {message}")
                 raise ValueError(

@@ -7127,6 +7127,11 @@ def _msm_estimates(
 _SEPARABLE_TARGETING = "one_step"
 
 
+def _needs_outcome_bounds(data: LongitudinalData, bounds: object) -> bool:
+    """Whether a recursion requiring a fixed scale lacks that scale."""
+    return data.family != "binomial" and bounds is None
+
+
 def _needs_hazard(method: str, model: object) -> bool:
     """Refuse separable interventions outside the TMLE hazard engine."""
     return method != "tmle" or model != "hazard"
@@ -12140,7 +12145,7 @@ class _SequentialEstimator:
             If some plan holds a modified treatment policy, the outcome is not binary and
             ``q_bounds`` is ``None``.
         """
-        if data.family == "binomial" or self.q_bounds is not None:
+        if not _needs_outcome_bounds(data, self.q_bounds):
             return
         if any(plan.has_mtp for plan in plans):
             raise LongitudinalError(policy_scale_refusal(str(data.outcome_name)))
@@ -12158,7 +12163,7 @@ class _SequentialEstimator:
         """
         if self.n_folds <= 1:
             return
-        if data.family != "binomial" and self.q_bounds is None:
+        if _needs_outcome_bounds(data, self.q_bounds):
             raise LongitudinalError(
                 f"a cross-fitted longitudinal fit of a continuous outcome "
                 f"(family={data.family!r}) needs a declared q_bounds. With q_bounds=None "
@@ -13967,7 +13972,7 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
             When the outcome is continuous, ``q_bounds`` is ``None`` and a read GLM is not
             Gaussian.
         """
-        if data.family == "binomial" or self.q_bounds is not None:
+        if not _needs_outcome_bounds(data, self.q_bounds):
             return
         pseudo = self.outcome_learner if self.pseudo_learner is None else self.pseudo_learner
         if any(

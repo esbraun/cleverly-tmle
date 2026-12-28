@@ -5953,6 +5953,9 @@ MODIFIER_ADJUSTMENT_REFUSAL = Refusal(
 )
 
 
+_BOUNDS_HINT = "q_bounds=(lower, upper)"
+_IN_SAMPLE_HINT = "cross_fit=False (this turns off cross-fitting)"
+
 #: The longitudinal baselines, which a point-treatment conditional contrast refuses with the
 #: record that names their longitudinal fit.
 _BASELINE_METHODS = {
@@ -7969,8 +7972,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         depend on a fitted model can only be detected during fitting.
 
         ``available`` is per method name. A configuration of an available method can still
-        refuse before any learner. For :class:`LearnedRuleValue`, the default
-        ``TMLEMethod()`` fits the stacked report when the outcome scale is fixed.
+        refuse before any learner. On a design that admits :class:`LearnedRuleValue`
+        and the method, the default ``TMLEMethod()`` fits the stacked report when the
+        outcome scale is fixed.
         Declare bounds for a continuous outcome. With the same scale,
         ``TMLEMethod(cross_fitting=CrossFitting(fold_evaluation=True))`` fits the
         fold-evaluated report; ``CrossFitting(enabled=False)`` fits the value of the one rule
@@ -7987,7 +7991,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         from .estimators import ctmle, drtmle
         from .estimators.tmle import _adaptive_replicate_refusal, _incremental_pool_refusal
         from .estimators.two_phase import _sampling_design_refusal
-        from .longitudinal.estimator import _baseline_replicate_refusal
+        from .longitudinal.estimator import _baseline_replicate_refusal, _needs_outcome_bounds
 
         data = getattr(self._study, "data", None)
         family_refusal = None
@@ -8025,6 +8029,14 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 # Malformed declarations belong to the planner.
                 pass
 
+        # Neither a training fold nor a pair of folds can supply a response
+        # class absent from the entire treatment-recorded sample.
+        no_nonrespondent = (
+            isinstance(data, CausalData)
+            and data.has_missing_treatment
+            and data.has_missing_outcome
+            and not np.any(ctmle._recorded_nonrespondents(data.treatment_recorded, data.observed))
+        )
         result = []
         for row in records:
             refusal = None
@@ -8059,6 +8071,11 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                             )
                         if refusal is None and oat_only:
                             refusal = ctmle._oat_pool_refusal(data)
+                            if refusal is None and no_nonrespondent:
+                                refusal = Refusal(
+                                    RefusalReason.INVALID_DECLARATION,
+                                    "inside the sample: " + ctmle._NO_RECORDED_NONRESPONDENT,
+                                )
                     if refusal is None and data.has_intermediate:
                         if row.name == "drtmle":
                             refusal = drtmle._INTERMEDIATE_REFUSAL
@@ -8079,7 +8096,20 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 row = MethodAvailability(row.name, False, refusal)
             elif row.available:
                 if isinstance(data, CausalData):
-                    row = replace(row, only=self._point_settings(data, row.name) or row.only)
+                    hint = (
+                        _IN_SAMPLE_HINT
+                        if row.name == "adaptive_iptw" and no_nonrespondent
+                        else self._point_settings(data, row.name)
+                    )
+                    row = replace(row, only=hint or row.only)
+                elif isinstance(data, LongitudinalData) and _needs_outcome_bounds(data, None):
+                    if row.name in {"gcomp", "riesz_tmle"}:
+                        row = replace(row, only=_BOUNDS_HINT)
+                    elif row.name in {"tmle", "sdr", "ipsi"}:
+                        hint = _BOUNDS_HINT
+                        if not declares_mtp(self.functional.interventions):
+                            hint += " or " + _IN_SAMPLE_HINT
+                        row = replace(row, only=hint)
                 elif (
                     row.name == "tmle"
                     and isinstance(data, LongitudinalData)
@@ -8112,8 +8142,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         if name not in {"tmle", "drtmle", "collaborative_tmle", "riesz_tmle", "ep"}:
             return None
         scale = _needs_scale(data, True, None)
-        bounds = "q_bounds=(lower, upper)"
-        full = "cross_fit=False (this turns off cross-fitting)"
+        bounds = _BOUNDS_HINT
+        full = _IN_SAMPLE_HINT
         composite = _composite_needs_in_sample(data, name)
         if self.functional.axis == "effect_modification":
             from .effect_modification import log_ratio_scale_refusal
