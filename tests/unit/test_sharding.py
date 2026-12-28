@@ -121,6 +121,24 @@ def test_the_ci_job_shards_each_tier_and_keeps_the_old_check_name() -> None:
     assert "ci_timings.py check" in verdict
 
 
+def test_every_long_test_job_waits_for_the_static_tier() -> None:
+    from tests.conftest import ROOT
+
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+
+    def job(name: str) -> str:
+        return re.split(r"\n  (?=[\w-]+:\n|# )", workflow.split(f"\n  {name}:\n", 1)[1])[0]
+
+    assert "CLEVERLY_TEST_TIER: static" in job("preflight")
+    for name in ("tests", "torch-tests", "study-tests", "slow-tests", "property-scope"):
+        assert "    needs: [scope, preflight]\n" in job(name), name
+    # A failed preflight skips the shards, and a skipped shard must not read as green.
+    verdict = job("tests-verdict")
+    assert "    needs: [scope, preflight, tests, torch-tests, study-tests]\n" in verdict
+    first = verdict.split("\n    steps:\n", 1)[1].split("\n      - ")[0]
+    assert 'run: test "${{ needs.preflight.result }}" = success' in first
+
+
 def test_the_balance_partitions_the_units_and_evens_the_measured_work() -> None:
     from tests import ci_timings
 

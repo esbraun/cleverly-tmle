@@ -263,7 +263,10 @@ the simultaneous bands. With `id=` the variance sums the curve within clusters.
 A blip coefficient rests on the rows where its feature varies among those at risk at the node. Its
 curve carries the [leverage correction](inference.md#leverage-of-a-projection-coefficient) of those rows,
 with one piece for each later node and one for the projection. The interval reads a Student $t$ on
-their number when it is below 40, and fewer than 3 withhold it. A contrast of two nodes'
+their number when it is below 40, and fewer than 3 withhold it. Under replicate weights the sampling
+units are counted.
+
+A contrast of two nodes'
 coefficients reads the smaller count of the two, because no joint record links the nodes. A feature
 value without a row of one treatment level at one node withholds what reads it there, and the other
 nodes keep their intervals. With

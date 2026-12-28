@@ -51,6 +51,7 @@ from .._support import (
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
+from ._projection_leverage import DecidingCombination
 from .bootstrap import BootstrapInterval, BootstrapResult, bca_acceleration
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
@@ -605,8 +606,10 @@ def shared_replicates(estimates: Mapping[str, ParameterEstimate], names: Sequenc
     first = present[0]
     for record in present[1:]:
         same = record.design is first.design and record.route == first.route
-        if same and first.covariance is not None:
-            same = record.covariance is not None and first.covariance.same_as(record.covariance)
+        if first.covariance is None or record.covariance is None:
+            same = same and first.covariance is record.covariance
+        elif same:
+            same = first.covariance.same_as(record.covariance)
         if not same:
             raise CapabilityError(
                 f"the selected estimates {list(names)} read the replicate variances of "
@@ -926,8 +929,8 @@ def _decided(
     slopes: Sequence[float],
     status: InferenceStatus,
     support: Support,
-) -> tuple[InferenceStatus, float | None, dict[str, Any], Support]:
-    """The status, ``reference_df``, deciding fields and support of a function of ``inputs``.
+) -> tuple[InferenceStatus, float | None, dict[str, Any], Support, tuple[DecidingCombination, ...]]:
+    """The status, ``reference_df``, deciding fields, support and records of a function.
 
     Projection coefficients give the function the units that decide *it*
     (:func:`~cleverly.inference.influence.derived_deciding`).  Any other inputs give it the
@@ -937,13 +940,13 @@ def _decided(
     fields: dict[str, Any] = {"deciding_df": min(lowered)} if lowered else {}
     own = derived_deciding(inputs, slopes) if supplies_inference(status) else None
     if own is None:
-        return status, minimum_reference_df(inputs), fields, support
+        return status, minimum_reference_df(inputs), fields, support, ()
     if own.withheld is not None:
-        return own.withheld, None, {**own.fields, "design_status": status}, support
+        return own.withheld, None, {**own.fields, "design_status": status}, support, own.parts
     if own.note is not None:
         status = precedent_status((status, SPARSE_ARM_STATUS))
         support = experimental_for(support, own.note)
-    return status, own.reference_df, own.fields, support
+    return status, own.reference_df, own.fields, support, own.parts
 
 
 def _status_before_deciding(
@@ -1104,7 +1107,7 @@ def smooth_contrast(
         estimates, chosen, own_target, _shown_interval(status, rule), kind=support_kind
     )
     support = point_contrast_gap(support, parents, custom=True)
-    status, reference_df, decided, support = _decided(
+    status, reference_df, decided, support, deciding = _decided(
         inputs, [float(slope) for slope in slopes], status, support
     )
     # What a curve's mean holds by construction maps as the curve does, so the derived score is
@@ -1146,6 +1149,7 @@ def smooth_contrast(
         and transform is None
         and all(estimates[key].skew_interval for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
+        deciding=deciding,
     )
     estimate = with_leverage(
         replace(
@@ -1428,6 +1432,7 @@ def transform_estimate(
         # The ratio does not move with the scale of the curve.
         omitted_curve=None if estimate.omitted_curve is None else slope * estimate.omitted_curve,
         bound_ratio=estimate.bound_ratio,
+        deciding=estimate.deciding,
         # The delta method carries the predictable variation by the same slope as the curve.
         predictable_variance=None
         if estimate.switched is None
@@ -2113,7 +2118,9 @@ def ratio_contrast(
         quantity="risk ratio" if kind == "rr" and not complement else None,
         arm_ratio=arm_ratio if arm_ratio == kind and not complement else None,
     )
-    status, reference_df, decided, support = _decided([top, bottom], slopes, status, support)
+    status, reference_df, decided, support, deciding = _decided(
+        [top, bottom], slopes, status, support
+    )
     estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
@@ -2135,6 +2142,7 @@ def ratio_contrast(
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
+        deciding=deciding,
     )
     return with_leverage(
         replace(

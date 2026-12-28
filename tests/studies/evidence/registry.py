@@ -175,9 +175,8 @@ class StudyRecord:
     #: which is the strongest statement a study can make about an implementation it did not
     #: write.
     #:
-    #: Setting this string keeps the comparator and records the reason, in the spirit of the
-    #: ``accepted:`` lines in ``tests/prose-report.md``: the exception is allowed and the
-    #: recorded reason is the point.  It relaxes nothing about the subject.  ``passed`` still
+    #: Setting this string keeps the comparator and records the reason: the exception is
+    #: allowed and the recorded reason is the point.  It relaxes nothing about the subject.  ``passed`` still
     #: gates on similarity and non-inferiority, and ``subject_valid`` is still required.
     accepted_reference_failure: str = ""
     #: The declared comparator whose runs are pending, or ``None``.
@@ -930,6 +929,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.refuter_calibration_point import STUDY as REFUTER_CALIBRATION_POINT
     from tests.studies.refuter_sampled import STUDY as REFUTER_SAMPLED
     from tests.studies.repeated_crossfit import STUDY as REPEATED_CROSSFIT_TMLE
+    from tests.studies.replicate_thin_projections import STUDY as REPLICATE_THIN_PROJECTIONS
     from tests.studies.replicate_weight_ltmle import STUDY as REPLICATE_WEIGHT_LTMLE
     from tests.studies.replicate_weight_tmle import STUDY as REPLICATE_WEIGHT_TMLE
     from tests.studies.riesz_direct import STUDY as RIESZ_DIRECT
@@ -1027,6 +1027,7 @@ def registered() -> tuple[StudyRecord, ...]:
         PROJECTION_EVIDENCE,
         PROJECTION_METHODS,
         PROJECTION_THIN_CELLS,
+        REPLICATE_THIN_PROJECTIONS,
         EP_CATE,
         EP_CRR,
         EP_OUTCOME_TYPES,

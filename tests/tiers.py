@@ -1,4 +1,4 @@
-"""Which tests run on every supported interpreter, and which run once.
+"""Which tests run first, which run on every supported interpreter, and which run once.
 
 A test belongs on every interpreter when what it checks can differ between Python versions:
 the library's own behavior. A test whose subject is a committed artifact or a declaration (a
@@ -7,14 +7,17 @@ gives the same answer on any interpreter, so it runs once, on the default interp
 (Eric, 2026-11-29: study artifacts are not tested for each Python version; the newest version is
 the default). CI selects a tier with ``CLEVERLY_TEST_TIER`` (``tests/conftest.py``):
 
+- ``static``: the tests that read files and fit nothing. The ``preflight`` job runs them on the
+  default interpreter in a few minutes, and the other test jobs wait for it, so a missed list or
+  a broken link costs one short job and not a whole run.
 - ``every``: the tests to run on each supported interpreter.
 - ``once``: the tests to run on the default interpreter only.
-- unset: both, which is what a local ``pytest`` runs.
+- unset: all of them, which is what a local ``pytest`` runs.
 
-A module's tier is :data:`ONCE` membership: listed, it runs once; not listed, on every
-interpreter. A module that imports study code (``tests.studies`` or ``tests.canonical``) must be
-listed in :data:`ONCE` or in :data:`EVERY_WITH_STUDY_IMPORTS`, so a new study test cannot land on
-every interpreter by default (``tests/unit/test_test_tiers.py`` holds both lists to that).
+A module's tier is its list: :data:`STATIC` or a stem ending in ``_sites``, then :data:`ONCE`, else
+every interpreter. A module that imports study code (``tests.studies`` or ``tests.canonical``)
+must be in one of those lists or in :data:`EVERY_WITH_STUDY_IMPORTS`, so a new study test cannot land on
+every interpreter by default (``tests/unit/test_test_tiers.py`` holds the lists to that).
 Choose :data:`EVERY_WITH_STUDY_IMPORTS` when the module checks library behavior and borrows a
 study's law or helpers as a fixture, or when it refits the library against an external
 comparator's committed fixture: those then also run on the newest releases (the 3.13 ``every``
@@ -29,12 +32,46 @@ from __future__ import annotations
 
 from pathlib import Path
 
-__all__ = ["EVERY_WITH_STUDY_IMPORTS", "ONCE", "TIERS", "TIER_ENV", "tier_of"]
+__all__ = ["EVERY_WITH_STUDY_IMPORTS", "ONCE", "STATIC", "TIERS", "TIER_ENV", "tier_of"]
 
-#: Selects a tier: ``every`` or ``once``. Unset, a run holds both.
+#: Selects a tier of :data:`TIERS`. Unset, a run holds them all.
 TIER_ENV = "CLEVERLY_TEST_TIER"
 
-TIERS = ("every", "once")
+TIERS = ("static", "every", "once")
+
+#: Modules under ``tests/unit`` (stems without ``test_``) whose tests read files, and fit nothing:
+#: the CI ``preflight`` job runs them before any other test job starts. A module whose stem ends in
+#: ``_sites`` joins by its name. It reads the source of ``src/`` for a rule that every call site
+#: must follow.
+STATIC: frozenset[str] = frozenset(
+    {
+        "canonical_line_endings",
+        "canonical_runner_parity",
+        "docs_impact",
+        "docs_map",
+        "documentation_capability_map",
+        "documentation_examples",
+        "documentation_links",
+        "documentation_prose",
+        "documentation_settings",
+        "examples_navigation",
+        "harness_drift",
+        "harness_failures",
+        "lean_checkout",
+        "method_evidence_pages",
+        "oracle_independence",
+        "recorded_before",
+        "red_cell_ledger",
+        "refusal_test_names",
+        "reruns_pending",
+        "roadmap_layout",
+        "sharding",
+        "study_seed_roots",
+        "support_registry_layout",
+        "test_tiers",
+        "user_guide_navigation",
+    }
+)
 
 #: Modules under ``tests/unit`` (stems without ``test_``) that run once, on the default
 #: interpreter: their subject is a committed artifact, a study declaration or a document.
@@ -62,10 +99,8 @@ ONCE: frozenset[str] = frozenset(
         "blip_projection_design",
         "blip_projection_run",
         "boundary_node_study_design",
-        "canonical_line_endings",
         "canonical_regenerate",
         "canonical_resume",
-        "canonical_runner_parity",
         "case_control_known_prevalence_design",
         "categorical_incremental_design",
         "categorical_ltmle_method_study",
@@ -110,15 +145,8 @@ ONCE: frozenset[str] = frozenset(
         "deep_ltmle_stack_screen",
         "descriptive_paired_role",
         "docker_hygiene",
-        "docs_impact",
-        "docs_map",
         "documentation_api",
-        "documentation_capability_map",
-        "documentation_examples",
-        "documentation_links",
-        "documentation_prose",
         "documentation_runtime",
-        "documentation_settings",
         "dose_response_design",
         "dose_response_near_floor_design",
         "dose_response_npcausal_design",
@@ -170,8 +198,6 @@ ONCE: frozenset[str] = frozenset(
         "fold_evaluated_strata_harness",
         "fold_targeted_cvtmle_study",
         "full_refit_bootstrap_cell_design",
-        "harness_drift",
-        "harness_failures",
         "harness_fixture",
         "hazard_msm_study_design",
         "hazard_mtp_study_design",
@@ -196,7 +222,6 @@ ONCE: frozenset[str] = frozenset(
         "known_mechanism_study_design",
         "known_sample_weights_design",
         "known_score_att_design",
-        "lean_checkout",
         "learned_regimen_ltmle_design",
         "learned_regimen_ltmle_harness",
         "learned_regimen_three_node_adaptive_design",
@@ -323,7 +348,6 @@ ONCE: frozenset[str] = frozenset(
         "property_loops",
         "python_phase_failures",
         "reassignment_pilot",
-        "red_cell_ledger",
         "refuter_calibration_band_design",
         "refuter_calibration_band_registry",
         "refuter_calibration_continuous_survival_design",
@@ -337,11 +361,10 @@ ONCE: frozenset[str] = frozenset(
         "refuter_sanity_sizing",
         "regenerated_study_routes",
         "repeated_crossfit_properties",
+        "replicate_thin_projections_design",
         "replicate_weight_design",
         "replicate_weight_ltmle_design",
         "replicate_weight_shards",
-        "recorded_before",
-        "reruns_pending",
         "repeated_sizing",
         "replay_committed",
         "replication",
@@ -358,7 +381,6 @@ ONCE: frozenset[str] = frozenset(
         "rm18_rung_cost_diagnostic",
         "rm18_runtime_diagnostics",
         "rm18_slopes_reading",
-        "roadmap_layout",
         "sample_spill",
         "scenario_sizes",
         "score_assessment_compositions_design",
@@ -389,7 +411,6 @@ ONCE: frozenset[str] = frozenset(
         "structural_nested_mean_repeated_design",
         "study_drivers",
         "study_provenance",
-        "study_seed_roots",
         "support_dispositions",
         "support_measurement",
         "support_row_citations",
@@ -587,9 +608,11 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
 
 
 def tier_of(path: Path) -> str:
-    """The tier of a test module: ``once`` for a :data:`ONCE` module, else ``every``."""
+    """The tier of a test module: ``static``, ``once``, or ``every`` when no list names it."""
     if path.parent.name == "unit" and path.parent.parent.name == "tests":
         stem = path.stem.removeprefix("test_")
+        if stem in STATIC or stem.endswith("_sites"):
+            return "static"
         if stem in ONCE:
             return "once"
     return "every"

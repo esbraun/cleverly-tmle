@@ -344,7 +344,9 @@ same record, which also holds what withholds an estimate of a rare outcome. A de
 record at its own gradient, never the statuses of its inputs.
 
 A coefficient of a projection or a
-working model carries the record itself (`ParameterEstimate.deciding`), on an unclustered fit too,
+working model carries the record itself (`ParameterEstimate.deciding`) under every variance: on
+unclustered fits, clusters, replicate weights, the jackknife and refits. The variance decides only
+whether the curve is corrected too,
 and every combination of coefficients reads the units of the combination, never the smallest
 count of its inputs, unless the inputs have different records
 ([leverage of a projection coefficient](technical-reference/inference.md#leverage-of-a-projection-coefficient)).
@@ -598,8 +600,9 @@ inside a combined report pins itself and not the report. `max_bytes` is not a me
 means no budget, and it is outside any facade-level `max_memory_bytes` override.
 `tests/unit/test_assessment_cache_budget.py` holds the witnesses and their mutation controls.
 *Reconsider when* a new site draws entropy, fits a learner outside `fit_learner` from a row the rule
-allows, or starts a pool outside `map_parallel`: that test's site tables then fail until it is
-classified.
+allows, or starts a pool outside `map_parallel`: `tests/unit/test_assessment_cache_sites.py` and
+`tests/unit/test_keep_learners_sites.py` then fail until it is classified. Neither sees a second
+direct fit in a function that `ALLOWED` already lists.
 
 Both assessment facades route through one base. Lookup, refusal, and the combined report are
 written once. A refusal therefore always carries the reason its own capability row declares, and a
@@ -1160,15 +1163,15 @@ request. A docstring must therefore validate on every supported interpreter and 
 left `PR01` and `PR02` firing on a 3.11 build of the same tree. *Reconsider when* the build stops
 paying for its runtime on a request.
 
-**Prose is reported, never gated.** `tests/prose.py` reports on reader-facing writing and
-`tests/unit/test_documentation_prose.py` fails on a finding carrying no recorded judgment, not on
-the writing. Recording `accepted: <reason>` in `tests/prose-report.md` is a passing outcome, so
-the decision stays with the writer. *Reconsider when* a rule is found that is exact enough to
-have no defensible exception. This is a standing decision rather than a preference, and the reason
-is measured. A Vale rule that failed the build on an em dash produced a sweep that stripped dashes
-mechanically, leaving six sentences without a predicate, two enumerations broken mid-list, five
-altered technical claims and four deleted evidence clauses. The rule was correct and the
-enforcement mode did the damage.
+**Prose is reported, never gated.** `tests/prose.py` reports on reader-facing writing, and no test
+reads its findings. *Reconsider when* a rule is found that is exact enough to have no defensible
+exception. This is a standing decision rather than a preference, and the reason is measured twice.
+A Vale rule that failed the build on an em dash produced a sweep that stripped dashes mechanically,
+leaving six sentences without a predicate, two enumerations broken mid-list, five altered technical
+claims and four deleted evidence clauses. A committed ledger of accepted findings replaced it, and
+the fast tier failed on a finding without a row and on a row without a finding. It failed pull
+requests over paragraph lengths and rows that another branch had made stale, and those failures
+found no wrong statement, so the ledger is gone too.
 
 **Docs impact is routed and waivable, and it reads no prose.** `.github/workflows/docs-impact.yml`
 runs `tests/docs_impact.py` on every pull request, which fails when the change touches code that
@@ -1179,7 +1182,7 @@ check that reads the pull request's diff and body, so it cannot run in the fast 
 coverage, which needs neither, is checked in the fast tier by `tests/unit/test_docs_map.py`. It
 is not the dispatch ruled out above: it reads paths, names and waiver reasons, never sentences, so
 it cannot push a writer into the mechanical sweep that the prose gate produced; a waiver is a
-passing outcome, as `accepted: <reason>` is in the prose ledger, and the review reads it. It exists
+passing outcome, and the review reads it. It exists
 because the review of 2026-11-25 found 579 places where pages had drifted from code that no
 fact-specific test reads. *Reconsider when* waivers read as boilerplate in review, or when the map
 routes most changes to pages that need nothing.

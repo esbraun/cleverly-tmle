@@ -37,7 +37,6 @@ M1-M8  mutations, each failing the claim named in its docstring
 from __future__ import annotations
 
 import dataclasses
-from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
@@ -77,8 +76,6 @@ from tests.unit.test_pooled_longitudinal_targeting import (
 )
 from tests.unit.test_sequential_design import COLUMNS as CATEGORICAL_COLUMNS
 from tests.unit.test_sequential_design import multivalue_panel
-
-ROOT = Path(__file__).resolve().parents[2]
 
 SHARED: dict[str, Any] = {
     "treatment": ("A1", "A2"),
@@ -986,18 +983,6 @@ def test_the_ratio_view_of_a_log_link_exponentiates_the_coefficients() -> None:
 # --------------------------------------------------------------------------------------
 # T13: what is still refused, and what no longer is.
 # --------------------------------------------------------------------------------------
-
-
-def test_the_removed_refusal_appears_nowhere() -> None:
-    message = "msm= with n_folds" + " > 1 is not supported"
-    hits = []
-    for folder in ("src", "docs", "tests"):
-        for path in (ROOT / folder).rglob("*"):
-            if "_build" in path.parts or path.suffix not in {".py", ".md", ".rst", ".ipynb"}:
-                continue
-            if message in path.read_text(encoding="utf-8", errors="replace"):
-                hits.append(path)
-    assert hits == []
 
 
 def test_a_cross_fitted_continuous_outcome_still_needs_q_bounds() -> None:

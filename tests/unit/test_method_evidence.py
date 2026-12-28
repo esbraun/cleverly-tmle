@@ -34,7 +34,6 @@ from tests.studies.evidence import (
     ci_scope,
     descriptions,
     failures,
-    navigation,
     property_failures,
     property_verdicts,
     replication,
@@ -1230,6 +1229,28 @@ class TestPublishedVerdicts:
         )
 
     @pytest.mark.verification
+    def test_a_budgeted_gate_table_is_recomputed_whole(self, study: StudyRecord) -> None:
+        """Every value, limit and verdict of ``gates.csv``, where the fast tier reads a subset.
+
+        ``GATE_READS`` names the columns the study's gates read, so that the rows are never held
+        whole.
+        """
+        columns = getattr(study.runner(), "GATE_READS", None)
+        if verification.budget_of(study) is not None or columns is None:
+            pytest.skip("only the every-cell run reads the whole gate table")
+        committed = pd.read_csv(study.artifact(study.runner().GATES_FILE))
+        table = study.runner().gate_table(_property_columns(study, columns))
+
+        def compare(published: pd.DataFrame) -> None:
+            pd.testing.assert_frame_equal(table, published, check_dtype=False, rtol=1e-6)
+
+        compare(committed)
+        moved = committed.copy()
+        moved.loc[moved.index[-1], "value"] += 1e-3
+        with pytest.raises(AssertionError):
+            compare(moved)
+
+    @pytest.mark.verification
     def test_paper_property_verdicts_are_recomputed_from_the_replication_rows(
         self, study: StudyRecord
     ) -> None:
@@ -1952,12 +1973,19 @@ class TestPublishedVerdicts:
             reported = published.loc[clustered_arm & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
 
-        # ``projection-thin-cells`` (X319): the same rule on its own family.
-        thin_projection = published["property"] == "thin_projection_calibration"
+        # ``projection-thin-cells`` (X319) and ``replicate-thin-projections`` (X336): the same rule,
+        # each on its own family.
+        owners = {
+            "thin_projection_calibration": "projection-thin-cells",
+            "replicate_projection_calibration": "replicate-thin-projections",
+        }
+        thin_projection = published["property"].isin(owners)
         if thin_projection.any():
-            assert study.slug == "projection-thin-cells", (
-                f"{study.slug} reuses the thin_projection_calibration family name, which only X319's "
-                f"rule below checks; give it its own per-row rule"
+            assert {owners[name] for name in published.loc[thin_projection, "property"]} == {
+                study.slug
+            }, (
+                f"{study.slug} reuses a family name of X319 or X336, which only the rule below checks; "
+                f"give it its own per-row rule"
             )
             declared = study.runner()
             # The columns the gates read, on the cells the budget verifies: the standard-error gates
@@ -3353,6 +3381,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "clustered_arm_calibration",
         # ``projection-thin-cells`` (X319): the same rule on its own family. Checked above.
         "thin_projection_calibration",
+        # ``replicate-thin-projections`` (X336): the same rule on its own family. Checked above.
+        "replicate_projection_calibration",
         # ``dose-response-near-floor`` (X290): a gated pair against its coverage floor and a
         # narrowed control against its ceiling.  Checked row by row above.
         "near_floor_binary",
@@ -4402,6 +4432,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "integral; tests/unit/test_clustered_arm_reference_design.py::"
         "test_every_committed_truth_is_the_laws_own binds every committed row"
     ),
+    "replicate-thin-projections": (
+        "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
+        "law; tests/unit/test_replicate_thin_projections_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
     "projection-thin-cells": (
         "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
         "law; tests/unit/test_projection_thin_cells_design.py::"
@@ -4664,6 +4699,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     # The named test also holds the cell codes distinct; ``SeedSequence`` spawn keys do the rest.
     "clustered-arm-reference": (
         "tests/unit/test_clustered_arm_reference_design.py::test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "replicate-thin-projections": (
+        "tests/unit/test_replicate_thin_projections_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
     ),
     "projection-thin-cells": (
         "tests/unit/test_projection_thin_cells_design.py::"
@@ -4966,7 +5005,7 @@ GRID = ROOT / "docs" / "technical-reference" / "method-evidence" / "validation-g
 #: paper.  Every column name says whose implementation its cell is about, because the grid's
 #: subject is ``cleverly`` and a reader has to be able to see that without opening a study.
 #: The ``family`` column is the exception: it repeats the index caption that holds the study's
-#: page, which :class:`TestTheStudyPagesArePlacedByFamily` checks.
+#: page, which ``TestTheStudyPagesArePlacedByFamily`` in ``test_method_evidence_pages.py`` checks.
 GRID_COLUMNS = (
     "family",
     "method in `cleverly`",
@@ -4993,72 +5032,11 @@ HEADLINE = {
     "lowest coverage": "min_coverage",
 }
 
-#: Number words the limitations cell may count with, and what each one counts to.  The cell is
-#: prose, so it spells its count rather than writing a numeral.
-LIMIT_WORDS = {
-    "one": 1,
-    "two": 2,
-    "three": 3,
-    "four": 4,
-    "five": 5,
-    "six": 6,
-    "seven": 7,
-    "eight": 8,
-    "nine": 9,
-    "ten": 10,
-    "eleven": 11,
-    "twelve": 12,
-    "thirteen": 13,
-    "fourteen": 14,
-    "fifteen": 15,
-    "sixteen": 16,
-    "seventeen": 17,
-    "eighteen": 18,
-    "nineteen": 19,
-    "twenty": 20,
-}
-
-DECLARED_LIMITS = re.compile(r"(\w+) declared limit")
-
-LIMIT_HEADING = re.compile(r"^##\s+Limit")
 
 MEASURED_COLUMNS = ("quantity", "value", "source")
 
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 COUNT = re.compile(r"(\d+)/(\d+)")
-
-
-def _declared_limits(path: Path) -> int:
-    """How many limits a study's page declares, counting only what a reader can count.
-
-    A section written as a list declares one limit per top-level bullet, and one written as a
-    table declares one per data row.  A section written as paragraphs declares a number nobody
-    can count the same way twice, and this returns zero for it.
-    """
-    lines = path.read_text(encoding="utf-8").splitlines()
-    start = next((index for index, line in enumerate(lines) if LIMIT_HEADING.match(line)), None)
-    if start is None:
-        return 0
-    body: list[str] = []
-    for line in lines[start + 1 :]:
-        if line.startswith("## "):
-            break
-        body.append(line)
-    bullets = sum(1 for line in body if line.startswith("- "))
-    if bullets:
-        return bullets
-    rows, inside = 0, False
-    for line in body:
-        if not line.startswith("|"):
-            inside = False
-            continue
-        cells = line.strip().strip("|").split("|")
-        if all(cell.strip() and set(cell.strip()) <= set("-: ") for cell in cells):
-            inside = True
-            continue
-        if inside:
-            rows += 1
-    return rows
 
 
 #: Efficiency language, but not the "efficien" inside "coefficient", which an MSM row names.
@@ -5158,60 +5136,6 @@ class TestTheMethodEvidenceGrid:
             f"{column!r} claims {passed} passed; {passed_name} is "
             f"{int(value(study, passed_name, data))}"
         )
-
-    def test_the_limitations_cell_counts_what_the_page_declares(self, study: StudyRecord) -> None:
-        """The limitations column is the one the grid exists for, so its count is gated.
-
-        Five rows carried a count that no longer matched the page: a sibling was corrected by
-        hand at commit ``38a5998`` and the rest drifted on.  The rule is conditional, because
-        five pages state their limits as paragraphs rather than as a list.  A page a reader can
-        count must carry the count, and a page nobody can count the same way twice must not.
-        """
-        cell = _grid()[study.name]["limitations"]
-        declared = _declared_limits(study.document_path)
-        found = DECLARED_LIMITS.search(cell)
-        if not declared:
-            assert found is None, (
-                f"{study.slug}'s row claims {found.group(0)!r} while its page states its "
-                f"limits as prose, so the claim counts nothing a reader can check"
-            )
-            return
-        assert found is not None, (
-            f"{study.slug}'s page declares {declared} countable limits and its row states no "
-            f"count. Write '{declared} declared limits' into the cell"
-        )
-        claimed = LIMIT_WORDS.get(found.group(1).casefold())
-        assert claimed is not None, (
-            f"{study.slug}'s row counts its limits with {found.group(1)!r}, which is not a "
-            f"number word this gate reads"
-        )
-        assert claimed == declared, (
-            f"{study.slug}'s row claims {claimed} declared limits; its page declares {declared}"
-        )
-
-    def test_the_limit_counter_reads_a_list_a_table_and_a_paragraph(self, tmp_path: Path) -> None:
-        """The counter itself, on the three shapes a page uses.
-
-        Without this the conditional rule above passes on a counter that returned zero for
-        everything: every row would then be required to carry no count, and the five corrected
-        counts would be deleted rather than kept right.
-        """
-        listed = tmp_path / "listed.md"
-        listed.write_text(
-            "## Limits\n\n- first\n- second\n  - not a top-level limit\n- third\n",
-            encoding="utf-8",
-        )
-        tabled = tmp_path / "tabled.md"
-        tabled.write_text(
-            "## Limitations\n\n| limitation | what it means |\n| --- | --- |\n"
-            "| a | b |\n| c | d |\n\nA closing paragraph.\n",
-            encoding="utf-8",
-        )
-        prose = tmp_path / "prose.md"
-        prose.write_text("## Limitations\n\nOne paragraph, then another.\n", encoding="utf-8")
-        assert _declared_limits(listed) == 3
-        assert _declared_limits(tabled) == 2
-        assert _declared_limits(prose) == 0
 
     def test_confidence_level_is_described_as_a_bound_not_a_pass_rate(
         self, study: StudyRecord
@@ -5913,487 +5837,6 @@ def test_no_margin_resolver_outlives_the_studies_that_reach_it() -> None:
     )
 
 
-MATRIX = ROOT / "docs" / "technical-reference" / "index.md"
-MATRIX_COLUMNS = (
-    "implementation family",
-    "theory and citation",
-    "`cleverly` implementation",
-    "external provenance",
-    "correctness evidence",
-)
-
-#: A publication-policy word in the evidence column of the implementation matrix.
-_POLICY_WORD = re.compile(r"\b(?P<label>gated|reporting(?:-policy)?)\b", re.IGNORECASE)
-_MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\((?P<target>[^)\s]+)\)")
-_EVIDENCE_PAGE = re.compile(r"^method-evidence/(?P<page>[^)#]+\.md)")
-
-
-def _registered_policies() -> dict[str, set[str]]:
-    policies: dict[str, set[str]] = {}
-    for study in STUDIES:
-        policies.setdefault(Path(study.document).name, set()).add(study.publication_policy)
-    return policies
-
-
-def _matrix_policy_findings(
-    matrix: Path, policies: dict[str, set[str]]
-) -> tuple[list[tuple[str, str, list[str]]], list[str], int]:
-    """Read the policy label of every evidence-page link in the matrix's evidence column.
-
-    A link's label is the last policy word before it in the same clause, where a clause ends
-    at a semicolon.  Link text is not searched, so a page title cannot label itself.  So
-    ``gated ordinary and cross-fitted [a](...) and [b](...)`` labels both pages gated, and
-    ``a gated [a](...) and a reporting [b](...)`` labels them apart.
-
-    Returns the links whose label disagrees with the registry, the registered pages linked
-    with no label, and the count of labelled links.
-    """
-    wrong: list[tuple[str, str, list[str]]] = []
-    unlabelled: list[str] = []
-    labelled = 0
-    for page, label in _matrix_evidence_links(matrix):
-        if page not in policies:
-            continue
-        registered_policy = policies[page]
-        if label is None:
-            unlabelled.append(page)
-            continue
-        labelled += 1
-        if registered_policy != {"gated" if label == "gated" else "reporting"}:
-            wrong.append((page, label, sorted(registered_policy)))
-    return wrong, unlabelled, labelled
-
-
-def _matrix_evidence_links(matrix: Path) -> list[tuple[str, str | None]]:
-    """Each method-evidence page the matrix's evidence column links, with its policy label.
-
-    The label is read by the rule :func:`_matrix_policy_findings` documents; ``None`` means no
-    policy word precedes the link in its clause.
-    """
-    found: list[tuple[str, str | None]] = []
-    for row in pipe_table(matrix, MATRIX_COLUMNS):
-        for clause in row["correctness evidence"].split(";"):
-            label: str | None = None
-            cursor = 0
-            for link in _MARKDOWN_LINK.finditer(clause):
-                words = _POLICY_WORD.findall(clause[cursor : link.start()])
-                if words:
-                    label = words[-1].casefold()
-                cursor = link.end()
-                page = _EVIDENCE_PAGE.match(link["target"])
-                if page is not None:
-                    found.append((page["page"], label))
-    return found
-
-
-def test_the_implementation_matrix_names_each_study_s_publication_policy() -> None:
-    """Every registered page the matrix links carries the label of its registered policy.
-
-    Both directions of the label were wrong at once: the selector, outcome-adaptive and
-    continuous-policy studies declared ``reporting`` while the matrix still called them gated.
-    A later audit found links no label reached, including a ``reporting`` study the matrix
-    called only "registered".  The policy is a registry fact, so the label is checked against
-    it rather than re-read, and every linked registered page must carry one.
-    """
-    wrong, unlabelled, labelled = _matrix_policy_findings(MATRIX, _registered_policies())
-    assert labelled, "the implementation matrix labels no evidence page with a policy"
-    assert wrong == [], (
-        f"these matrix labels disagree with the registered publication policy: {wrong}"
-    )
-    assert unlabelled == [], (
-        f"the matrix links these registered evidence pages with no policy label: {unlabelled}"
-    )
-
-
-@pytest.mark.parametrize(
-    ("original", "mutated", "finding"),
-    [
-        pytest.param(
-            "gated [stochastic-regime study]",
-            "reporting [stochastic-regime study]",
-            "wrong",
-            id="gated-page-called-reporting",
-        ),
-        pytest.param(
-            "reporting-policy [complete-outcome]",
-            "GATED [complete-outcome]",
-            "wrong",
-            id="reporting-page-called-gated-in-capitals",
-        ),
-        pytest.param(
-            "a reporting ordinary [survival]",
-            "an ordinary [survival]",
-            "unlabelled",
-            id="label-removed-before-an-adjective",
-        ),
-        pytest.param(
-            "and binary-outcome [clustered CV-TMLE]",
-            "; binary-outcome [clustered CV-TMLE]",
-            "unlabelled",
-            id="clause-break-ends-a-label",
-        ),
-    ],
-)
-def test_the_matrix_policy_check_fails_on_a_mutated_label(
-    tmp_path: Path, original: str, mutated: str, finding: str
-) -> None:
-    """A deliberate mutation of the matrix's labels, on a copy, is reported.
-
-    The live matrix passes, so without this witness a reader that labelled nothing, or that
-    ignored case or clause breaks, would pass too.
-    """
-    text = MATRIX.read_text(encoding="utf-8")
-    assert text.count(original) == 1, f"the mutation target {original!r} moved"
-    copy = tmp_path / "index.md"
-    copy.write_text(text.replace(original, mutated), encoding="utf-8")
-    wrong, unlabelled, _ = _matrix_policy_findings(copy, _registered_policies())
-    assert wrong if finding == "wrong" else unlabelled, f"the mutation {mutated!r} went unreported"
-
-
-def _unlinked_from_the_matrix(matrix: Path) -> list[str]:
-    """The registered study pages that the matrix's evidence column does not link."""
-    linked = {page for page, _ in _matrix_evidence_links(matrix)}
-    return sorted({Path(study.document).name for study in STUDIES} - linked)
-
-
-def test_the_matrix_links_every_registered_study() -> None:
-    """Every registered study page is reachable from the matrix.
-
-    Thirty study pages, among them the ordinary point-treatment TMLE study, were linked
-    from no row, so a reader who started from the matrix never met them.
-    """
-    assert _unlinked_from_the_matrix(MATRIX) == [], (
-        "the implementation matrix links no evidence for these registered study pages; add "
-        "each to its family's row with its policy label"
-    )
-
-
-def test_the_matrix_link_check_fails_when_a_link_is_removed(tmp_path: Path) -> None:
-    """A copy of the matrix with one study link turned into plain text reports that page."""
-    text = MATRIX.read_text(encoding="utf-8")
-    # Joined from parts so the link sweep does not read the mutation target as a link here.
-    original = "".join(("[multi-arm]", "(", "method-evidence/ordinary-multi-arm-tmle.md", ")"))
-    assert text.count(original) == 1, f"the mutation target {original!r} moved"
-    copy = tmp_path / "index.md"
-    copy.write_text(text.replace(original, "multi-arm"), encoding="utf-8")
-    assert _unlinked_from_the_matrix(copy) == ["ordinary-multi-arm-tmle.md"]
-
-
-def _off_grid_findings(page: Path) -> list[str]:
-    """How the index's off-grid block disagrees with the registry, read from ``page``.
-
-    The block must be what :func:`navigation.rendered` returns, and the pages it links must be
-    exactly the registered studies that :func:`_on_the_grid` leaves off the grid.  The second
-    check reads this module's own definition, so a wrong rule in the renderer is caught too.
-    """
-    block = navigation.published("off-grid-studies", page)
-    findings = []
-    if block != navigation.rendered()["off-grid-studies"]:
-        findings.append("the block is not what navigation.rendered() returns")
-    linked = {link["target"] for line in block for link in _MARKDOWN_LINK.finditer(line)}
-    expected = {Path(study.document).name for study in STUDIES if not _on_the_grid(study)}
-    if linked != expected:
-        findings.append(
-            f"links {sorted(linked - expected)} that are on the grid and misses "
-            f"{sorted(expected - linked)}"
-        )
-    return findings
-
-
-def test_the_off_grid_list_is_fresh() -> None:
-    """The index names every off-grid study and no other.
-
-    Its hand-typed sentence named four studies when five were off the grid.  Run
-    ``python -m tests.studies.evidence.navigation`` rather than editing the block.
-    """
-    assert _off_grid_findings(navigation.PAGES["off-grid-studies"]) == []
-
-
-@pytest.mark.parametrize("mutation", ["drop-a-line", "add-an-on-grid-study"])
-def test_the_off_grid_check_fails_on_a_mutated_list(tmp_path: Path, mutation: str) -> None:
-    """A copy of the index with one off-grid line removed, or one on-grid study added, fails."""
-    page = navigation.PAGES["off-grid-studies"]
-    lines = page.read_text(encoding="utf-8").splitlines()
-    head = lines.index(_OPEN.format(name="off-grid-studies"))
-    if mutation == "drop-a-line":
-        assert lines[head + 1].startswith("- ["), "the block has no line to remove"
-        del lines[head + 1]
-    else:
-        on_grid = VALIDATION_STUDIES[0]
-        lines.insert(head + 1, f"- [{on_grid.name}]({Path(on_grid.document).name}): on the grid.")
-    copy = tmp_path / "index.md"
-    copy.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    assert len(_off_grid_findings(copy)) == 2, f"the mutation {mutation} went unreported"
-
-
-def _pending_findings(page: Path) -> list[str]:
-    """How the reading guide's pending-comparator block disagrees with the registry."""
-    block = navigation.published("pending-comparators", page)
-    findings = []
-    if block != navigation.rendered()["pending-comparators"]:
-        findings.append("the block is not what navigation.rendered() returns")
-    rows = [line for line in block[2:] if line.startswith("|")]
-    linked = {link["target"] for row in rows for link in _MARKDOWN_LINK.finditer(row.split("|")[1])}
-    expected = {Path(study.document).name for study in STUDIES if study.pending_reference}
-    if linked != expected:
-        findings.append(f"rows {sorted(linked)} differ from the pending records {sorted(expected)}")
-    return findings
-
-
-def test_the_pending_comparator_block_is_fresh() -> None:
-    """The reading guide has one row for each record with a ``pending_reference``.
-
-    No page listed the declared comparators that have not run, so a reader could not tell
-    which grid label meant a comparison was still owed.  Run
-    ``python -m tests.studies.evidence.navigation`` rather than editing the block.
-    """
-    assert _pending_findings(navigation.PAGES["pending-comparators"]) == []
-
-
-def test_the_pending_comparator_check_fails_when_a_row_is_removed(tmp_path: Path) -> None:
-    """A copy of the reading guide with one generated row removed fails both checks."""
-    page = navigation.PAGES["pending-comparators"]
-    lines = page.read_text(encoding="utf-8").splitlines()
-    head = lines.index(_OPEN.format(name="pending-comparators"))
-    assert lines[head + 3].startswith("| ["), "the block has no data row to remove"
-    del lines[head + 3]
-    copy = tmp_path / "how-to-read.md"
-    copy.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    assert len(_pending_findings(copy)) == 2
-
-
-def test_each_comparator_paired_elsewhere_ran_there() -> None:
-    """A :data:`navigation.PAIRED_ELSEWHERE` entry is pending, and its target compares the same.
-
-    The block tells the reader that the comparison ran in the target study, so the target must
-    be registered with the pending comparator as its ``reference``.
-    """
-    for slug, target in navigation.PAIRED_ELSEWHERE.items():
-        study, pairing = STUDY_BY_SLUG.get(slug), STUDY_BY_SLUG.get(target)
-        assert study is not None and pairing is not None, (slug, target)
-        assert study.pending_reference is not None, f"{slug} has no pending comparator"
-        assert pairing.reference == study.pending_reference, (
-            f"{target} does not register {study.pending_reference} as its reference"
-        )
-
-
-def _title_findings(pages: dict[str, Path]) -> list[str]:
-    """Each study whose page's first level-one heading is not its record name, case-folded."""
-    findings = []
-    for study in STUDIES:
-        lines = pages[study.slug].read_text(encoding="utf-8").splitlines()
-        title = next((line[2:].strip() for line in lines if line.startswith("# ")), "")
-        if title.casefold() != study.name.casefold():
-            findings.append(f"{study.slug}: {title!r} is not {study.name!r}")
-    return findings
-
-
-def test_each_study_page_is_titled_by_its_record_name() -> None:
-    """A study page's title is its record's name, so the grid, the ledger and the page agree.
-
-    Forty-six titles differed: some called the study's subject "Canonical", some abbreviated
-    the record ("MTP pricing", "Adaptive IPTW"), and one carried an internal label.
-    """
-    assert _title_findings({study.slug: study.document_path for study in STUDIES}) == []
-
-
-def test_the_title_check_fails_on_a_retitled_copy(tmp_path: Path) -> None:
-    """A copy of one study page with its title changed is reported, and only that page."""
-    study = STUDY_BY_SLUG["canonical-tmle"]
-    text = study.document_path.read_text(encoding="utf-8")
-    copy = tmp_path / "page.md"
-    copy.write_text(text.replace("# Ordinary point-treatment TMLE", "# Canonical TMLE", 1), "utf-8")
-    pages = {other.slug: other.document_path for other in STUDIES} | {study.slug: copy}
-    assert [finding.split(":")[0] for finding in _title_findings(pages)] == [study.slug]
-
-
-#: The method-evidence index, whose captioned toctrees are the only record of a study's family.
-EVIDENCE_INDEX = GRID.parent / "index.md"
-#: The reading pages, which the index lists first in a toctree with no caption.
-READING_PAGES = ("validation-grid", "how-to-read", "red-cells")
-
-
-def _toctrees(index: Path) -> list[tuple[str | None, list[str]]]:
-    """Each toctree of ``index`` in order, as its caption (``None`` if it has none) and entries."""
-    trees: list[tuple[str | None, list[str]]] = []
-    lines = iter(index.read_text(encoding="utf-8").splitlines())
-    for line in lines:
-        if line.strip() != "```{toctree}":
-            continue
-        caption: str | None = None
-        entries: list[str] = []
-        for body in lines:
-            body = body.strip()
-            if body.startswith("```"):
-                break
-            if body.startswith(":caption:"):
-                caption = body.removeprefix(":caption:").strip() or None
-            elif body and not body.startswith(":"):
-                entries.append(body)
-        trees.append((caption, entries))
-    return trees
-
-
-def _placement_findings(index: Path, grid: Path) -> list[str]:
-    """How the index's family toctrees and the grid's family column disagree with the register.
-
-    The family has no field on the record: the captioned toctree that holds a page is the
-    family, and the grid's ``family`` cell must repeat it.  Each finding starts with the number
-    of the rule it breaks, as listed on :class:`TestTheStudyPagesArePlacedByFamily`.
-    """
-    findings: list[str] = []
-    fenced = [
-        line for line in index.read_text(encoding="utf-8").splitlines() if "{toctree}" in line
-    ]
-    if any(line.strip() != "```{toctree}" for line in fenced):
-        findings.append("0: a toctree is not backtick-fenced, so this reader cannot see it")
-    trees = _toctrees(index)
-    if not trees or trees[0] != (None, list(READING_PAGES)):
-        findings.append(f"1: the first toctree is {trees[:1]}, not the uncaptioned reading pages")
-    families = trees[1:]
-    captions = [caption for caption, _ in families]
-    if None in captions or len(set(captions)) != len(captions):
-        findings.append(f"2: a family toctree has no caption or a repeated one: {captions}")
-    placed: dict[str, list[str]] = {}
-    for caption, entries in families:
-        for entry in entries:
-            placed.setdefault(entry, []).append(str(caption))
-        if entries != sorted(entries):
-            findings.append(f"6: the entries of {caption!r} are not alphabetical")
-    pages = {Path(study.document).stem: study for study in STUDIES}
-    for page in sorted(pages.keys() | placed.keys()):
-        if len(placed.get(page, [])) != 1 or page not in pages:
-            findings.append(f"3: {page} is placed under {placed.get(page, [])}")
-    order = [caption for caption in captions if caption is not None]
-    family_of = {page: homes[0] for page, homes in placed.items() if len(homes) == 1}
-    seen: list[str] = []
-    previous: tuple[str, str] | None = None
-    by_name = {study.name: Path(study.document).stem for study in STUDIES}
-    for row in pipe_table(grid, GRID_COLUMNS):
-        family, method = row["family"], row["method in `cleverly`"]
-        expected = family_of.get(by_name.get(method, ""))
-        if family != expected:
-            findings.append(f"4: {method!r} says {family!r}; its page is under {expected!r}")
-        if family in order and (not seen or seen[-1] != family):
-            if family in seen or (seen and order.index(family) < order.index(seen[-1])):
-                findings.append(f"5: the {family!r} rows are out of caption order or split")
-            seen.append(family)
-        if previous is not None and previous[0] != family:
-            previous = None
-        if previous is not None and method.casefold() < previous[1]:
-            findings.append(f"6: {method!r} is out of order inside {family!r}")
-        previous = (family, method.casefold())
-    return findings
-
-
-GRID_SCRIPT = ROOT / "docs" / "_static" / "custom.js"
-
-
-def _script_finds(column: str, script: str) -> bool:
-    """Whether the grid script looks a column up by its rendered header, backticks dropped."""
-    return f'headers.indexOf("{column.replace("`", "")}")' in script
-
-
-def test_the_grid_script_finds_the_method_cell_by_the_grid_s_header() -> None:
-    """``custom.js`` labels rows by the header text of the method column, so the two must agree.
-
-    The rendered header drops the backticks.  If the column were renamed, the script would find
-    no method cell and label nothing; this ties its lookup string to :data:`GRID_COLUMNS`.
-    """
-    script = GRID_SCRIPT.read_text(encoding="utf-8")
-    assert _script_finds(GRID_COLUMNS[1], script), (
-        f"custom.js does not look up the method column by its rendered header {GRID_COLUMNS[1]!r}"
-    )
-    # The control: a renamed column is a header the script does not look up.
-    assert not _script_finds("method name in `cleverly`", script)
-
-
-class TestTheStudyPagesArePlacedByFamily:
-    """The index groups the study pages by family, and the grid's first column says which.
-
-    The index held one flat toctree of 178 pages and the grid had no family column, so a reader
-    could find a study only by name.  The rules, numbered as the findings are:
-
-    0. every toctree is backtick-fenced, the one form this reader parses;
-    1. the first toctree holds exactly the reading pages, with no caption;
-    2. every other toctree has a non-empty, unique caption;
-    3. each registered study's page is in exactly one captioned toctree, and every captioned
-       entry is a registered study page;
-    4. each grid row's ``family`` cell equals the caption of the toctree holding its page;
-    5. families appear in caption order, each in one contiguous block of rows;
-    6. entries inside a toctree are alphabetical, and rows inside a family are alphabetical by
-       the case-folded method name.
-
-    The test fixes the placement, not the choice of family, which
-    ``method-benchmarking.md`` ("Adding a method row") states as a rule.
-    """
-
-    def test_every_page_is_placed_once_and_the_grid_agrees(self) -> None:
-        assert _placement_findings(EVIDENCE_INDEX, GRID) == []
-
-    @pytest.mark.parametrize(
-        ("mutation", "rule"),
-        [
-            ("page-listed-twice", "3"),
-            ("page-left-out", "3"),
-            ("toctree-without-caption", "2"),
-            ("caption-repeated", "2"),
-            ("colon-fenced-toctree", "0"),
-            ("reading-page-moved", "1"),
-            ("row-with-another-family", "4"),
-            ("family-split-in-two", "5"),
-            ("family-blocks-swapped", "5"),
-            ("entries-out-of-order", "6"),
-            ("rows-out-of-order", "6"),
-        ],
-    )
-    def test_a_mutated_copy_is_reported(self, tmp_path: Path, mutation: str, rule: str) -> None:
-        """Each mutation of a copy of the index or the grid breaks the rule it targets."""
-        index_lines = EVIDENCE_INDEX.read_text(encoding="utf-8").splitlines()
-        grid_lines = GRID.read_text(encoding="utf-8").splitlines()
-        first = index_lines.index(":caption: Point-treatment TMLE")
-        entry = first + 3  # after the caption, the depth option and the blank line
-        assert index_lines[entry] == "canonical-point-treatment-tmle", "the target moved"
-        rows = [number for number, line in enumerate(grid_lines) if line.startswith("| ")][1:]
-        point = [n for n in rows if grid_lines[n].startswith("| Point-treatment TMLE |")]
-        if mutation == "page-listed-twice":
-            twin = index_lines.index("ordinary-multi-arm-tmle")
-            index_lines.insert(twin, "ordinary-multi-arm-tmle")  # sorted still, so only rule 3
-        elif mutation == "page-left-out":
-            del index_lines[entry]
-        elif mutation == "toctree-without-caption":
-            del index_lines[first]
-        elif mutation == "caption-repeated":
-            second = index_lines.index(":caption: Cross-fitting and CV-TMLE")
-            index_lines[second] = index_lines[first]
-        elif mutation == "colon-fenced-toctree":
-            index_lines += ["", ":::{toctree}", ":caption: Extra", "", "how-to-read", ":::"]
-        elif mutation == "reading-page-moved":
-            index_lines.remove("red-cells")
-            index_lines.insert(entry + 1, "red-cells")
-        elif mutation == "row-with-another-family":
-            grid_lines[point[0]] = grid_lines[point[0]].replace(
-                "| Point-treatment TMLE |", "| DR-TMLE |", 1
-            )
-        elif mutation == "family-blocks-swapped":
-            cross = [n for n in rows if grid_lines[n].startswith("| Cross-fitting and CV-TMLE |")]
-            block = [grid_lines[n] for n in point + cross]
-            moved = block[len(point) :] + block[: len(point)]
-            for number, line in zip(point + cross, moved, strict=True):
-                grid_lines[number] = line
-        elif mutation == "family-split-in-two":
-            grid_lines.insert(rows[-1], grid_lines.pop(point[0]))  # now the last row
-        elif mutation == "entries-out-of-order":
-            index_lines[entry], index_lines[entry + 1] = index_lines[entry + 1], index_lines[entry]
-        else:
-            grid_lines[point[0]], grid_lines[point[1]] = grid_lines[point[1]], grid_lines[point[0]]
-        index, grid = tmp_path / "index.md", tmp_path / "validation-grid.md"
-        index.write_text("\n".join(index_lines) + "\n", encoding="utf-8")
-        grid.write_text("\n".join(grid_lines) + "\n", encoding="utf-8")
-        found = {finding.split(":", 1)[0] for finding in _placement_findings(index, grid)}
-        assert rule in found, f"the mutation {mutation} broke rule {rule} unreported: {found}"
-
-
 class TestTheQuantityVocabulary:
     """The name-to-artefact map, which one gate reads and nothing else checks."""
 
@@ -6878,6 +6321,11 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ),
         # projection-thin-cells (X319): the same, with the two curves of one fit.
         ("thin_projection_calibration", "the declared gates of projection-thin-cells on the cell"),
+        # replicate-thin-projections (X336): the same, with up to three curves of one fit.
+        (
+            "replicate_projection_calibration",
+            "the declared gates of replicate-thin-projections on the cell",
+        ),
     }
 )
 

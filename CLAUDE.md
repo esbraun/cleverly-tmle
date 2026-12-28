@@ -73,10 +73,17 @@ gives the commands.
   study's numbers is no reason: the result stands, with a row in
   `tests/canonical/recorded-before.md`.
   [When a study reruns](docs/development/method-benchmarking.md#when-a-study-reruns) gives the rule.
-- CI runs each test module in one tier (`tests/tiers.py`): on every interpreter when it checks the
-  library, once on 3.13 when its subject is a committed artifact, a declaration or a document. A new
-  module that imports study code joins a tier list, and every test group stays within
-  `tests/ci-budget.json`.
+- Before every push, run the `static` tier, also in a lean checkout:
+  `CLEVERLY_TEST_TIER=static pytest -q -n auto --dist loadgroup tests/unit`. It takes about two
+  minutes, and CI starts no long test job until it passes.
+- Test what a user meets or what an algorithm must do. Do not add a test that guards wording, a
+  retired name, a hand-kept count or a second copy of a list.
+  [Tests that do not belong](docs/development/testing-strategy.md#tests-that-do-not-belong) lists
+  the cases.
+- CI runs each test module in one tier (`tests/tiers.py`): first and once when it only reads files
+  (`static`), on every interpreter when it checks the library, once on 3.13 when its subject is a
+  committed artifact or a declaration. A new module that imports study code joins a tier list,
+  and every test group of the last two tiers stays within `tests/ci-budget.json`.
   [CI tiers and the time budget](docs/development/testing-strategy.md#ci-tiers-and-the-time-budget)
   gives the rules.
 - CI runs on a shared pool of about 20 runners. A pull request runs the cut-down `pr` profile:
@@ -97,8 +104,8 @@ gives the commands.
   recorded hash, which would leave the manifest describing bytes that never ran.
   `docs/development/method-benchmarking.md` says how to tell the two kinds of change apart.
 - Use `cleverly.utils.quantiles.beta_quantile` for every beta quantile, including study designs
-  and tests. Before a PR, run `pytest -q tests/unit/test_beta_quantile.py`. For new studies also
-  run the [selected property checks](docs/development/testing-strategy.md#fast-tests-and-validation-studies)
+  and tests; the `static` tier finds a direct call. For new studies also run the
+  [selected property checks](docs/development/testing-strategy.md#fast-tests-and-validation-studies)
   with their committed rows present.
 - Libraries are not pinned aggressively; versions float. A test must tolerate rounding changes
   from library versions and fail only on a real change. Pin a version only when a release breaks

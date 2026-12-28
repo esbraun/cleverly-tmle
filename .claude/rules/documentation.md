@@ -45,11 +45,9 @@ The points agents miss most:
 When you rewrite a whole data-scientist page, or write a new one, run the reader review in the
 guide before you hand off. For any doc change, follow the
 [documentation procedure](../../docs/development/contributing.md#write-documentation): run
-`python -m tests.prose`, judge every finding, refresh the ledger with
-`python -m tests.prose --update`, and record `accepted: <reason>` for each retained finding in
-`tests/prose-report.md`, keeping existing reasons if they still apply. The fast tier rejects
-unjudged findings and stale ledger rows. No tool here certifies plain language or verifies a
-scientific claim.
+`python -m tests.prose --path <file>` on each page you changed, read every finding in the text you
+wrote, and change a sentence only where that improves it. The report is advice: nothing gates it
+and nothing records it. No tool here certifies plain language or verifies a scientific claim.
 
 Scope is `README.md` and every reader-facing Markdown, RST, or notebook source under `docs/`.
 Generated API pages and `docs/_build/` are not source. Rewrite the text a change touches. Do not
