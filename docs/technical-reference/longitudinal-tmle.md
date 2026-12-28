@@ -230,7 +230,10 @@ The reach has no definition on some fits, and the ratio then decides alone (`omi
 **What a shown interval promises.** With a ratio of at least 0.95 it covers about as the fit without
 a bound does. With a lower ratio and a small reach it can cover about 0.90. In simulations with a
 wrong outcome model it covered 0.80 to 0.87 where a dozen or fewer followers, or clusters, carry the
-clipped weight.
+clipped weight. The gated study of
+[intervals that a cumulative bound makes too narrow](method-evidence/cumulative-bound-omission.md)
+checks both parts of the rule on simulated laws. On its law with a wrong outcome model the intervals
+that a small reach keeps cover 0.917, and the unclipped fit covers 0.958 on the same draws.
 
 The number of clipped rows does not decide. A cell of 0.1% of the followers with a probability far
 below the bound can hold most of the variance, and a bound just above the probabilities of half the

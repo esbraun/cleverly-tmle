@@ -625,7 +625,9 @@ population it affects. The interval is withheld when the first is below 0.95 and
 0.65, even if the bound moved few rows. A smaller lower bound can bring the interval back.
 
 An interval shown with a `bound_ratio` below 0.95 can cover about 90% in place of 95%, and less when
-a dozen or fewer people or clusters carry the affected weight.
+a dozen or fewer people or clusters carry the affected weight. A
+[simulation study](../technical-reference/method-evidence/cumulative-bound-omission.md) checks the
+rule and lists its limits.
 
 A `bound_ratio` of 0 means that a learner gave a probability of 0 to what some unit did. A smaller
 bound changes nothing then, and a smoother learner helps.

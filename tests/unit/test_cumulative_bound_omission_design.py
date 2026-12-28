@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from tests.studies import cumulative_bound_omission as study
 from tests.studies import cumulative_bound_omission_pilot as pilot
 from tests.studies import cumulative_bound_omission_properties as properties
 from tests.studies.evidence.manifest import read_row_columns
+from tests.studies.evidence.registry import ROOT
 from tests.unit.test_study_provenance import _required_from
 
 ONE_OF_EACH = {cell.law: cell for cell in study.CELLS.values() if cell.law in law.LAWS}
@@ -628,3 +630,30 @@ def test_every_committed_truth_is_its_law_s_own() -> None:
         assert row["size"] == cell.replicates
         assert row["min"] == pytest.approx(study.truth(cell), rel=1e-12, abs=0.0)
         assert row["max"] == pytest.approx(study.truth(cell), rel=1e-12, abs=0.0)
+
+
+def test_the_page_states_the_committed_coverage_of_the_shown_intervals() -> None:
+    """The table of shown intervals is typed, and no other test reads the draws it is about."""
+    page = (ROOT / declared.STUDY.document).read_text(encoding="utf-8")
+    found = re.findall(
+        r"^\| `(\w+)`(, small reach only)? \| ([\d,]+) \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \| "
+        r"([\d.]+) \| ([\d.]+) \|$",
+        page,
+        re.MULTILINE,
+    )
+    want = [(name, "shown") for name in ("k1", "k2", "k3", "e1", "e2", "k4", "b1")]
+    want += [("k4", "added"), ("b1", "added")]
+    assert sorted((row[0], "added" if row[1] else "shown") for row in found) == sorted(want)
+    read = pd.read_csv(declared.STUDY.artifact(declared.READINGS_ARTIFACT))
+    read = read.set_index(["cell", "part"])
+    for name, small, draws, share, covered, low, line, opened in found:
+        row, cell = read.loc[(name, "added" if small else "shown")], study.CELLS[name]
+        assert int(draws.replace(",", "")) == row["draws"]
+        assert share == f"{row['draws'] / cell.replicates:.3f}"
+        assert (covered, opened) == (
+            f"{row['bounded_coverage']:.4f}",
+            f"{row['open_coverage']:.4f}",
+        )
+        hits = round(row["bounded_coverage"] * row["draws"])
+        assert low == f"{study.exact_interval(hits, int(row['draws']))[0]:.4f}"
+        assert float(line) == (study.PRICE_FLOOR if cell.role == "price" else cell.floor)
