@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from itertools import chain
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar, cast
 
 import numpy as np
 
@@ -1037,6 +1037,13 @@ def _status_before_deciding(
     return precedent_status(item.design_status or item.inference for item in inputs)
 
 
+class _DefaultDifference(str):
+    """Distinguish omission from an explicit scale while displaying 'difference'."""
+
+
+_DEFAULT_DIFFERENCE = cast(Scale, _DefaultDifference("difference"))
+
+
 def smooth_contrast(
     estimates: Mapping[str, ParameterEstimate],
     function: Callable[[FloatArray], float],
@@ -1046,7 +1053,7 @@ def smooth_contrast(
     cluster: Any = None,
     alpha: float = 0.05,
     name: str | None = None,
-    scale: Scale = "difference",
+    scale: Scale = _DEFAULT_DIFFERENCE,
     gradient: Callable[[FloatArray], FloatArray] | None = None,
     transform: Transform | None = None,
     support_kind: Kind = "derived",
@@ -1079,6 +1086,7 @@ def smooth_contrast(
     interval that its inputs do not have. Its Student t reference takes the smallest
     degrees of freedom of its inputs (:func:`~cleverly.inference.influence.minimum_reference_df`).
 
+    Omitting ``scale`` uses difference inference and leaves the plot quantity unspecified.
     With ``scale="ratio"`` the value must be positive. The estimate stores
     ``log_psi = log(value)`` and the curve divided by the value, which is the chain rule
     for the log. With ``transform=`` the curve is multiplied by the transform's slope at
@@ -1087,8 +1095,11 @@ def smooth_contrast(
 
     Two mechanisms carry one idea here: ``scale="ratio"`` with ``log_psi`` and
     ``transform=Transform.log()``. Both stay, because every registered ``rr`` and ``or``
-    estimate stores ``log_psi``, and saved frames name it. A test pins that the two give
-    the same standard error, interval and p-value.
+    estimate stores ``log_psi``, and saved frames name it. For the same positive quotient
+    ``x / y`` and gradient ``(1 / y, -x / y**2)``, both apply the log slope
+    ``1 / (x / y)`` and give the same standard error and interval. Compare p-values
+    with ``wald_test(null=1)`` on both, or use the same positive null on both.
+    The ratio defaults to 1. The transformed contrast defaults to 0, outside the log domain.
 
     ``support_kind`` is the kind every input's support row must license
     (:func:`~cleverly._support.combine_support`): ``"derived"`` for a ratio or a contrast,
@@ -1109,6 +1120,9 @@ def smooth_contrast(
     Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
     clusters than rows.
     """
+    implicit = scale is _DEFAULT_DIFFERENCE
+    if implicit:
+        scale = "difference"
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
     rule = covariance_rule(estimates, chosen, cluster=cluster)
@@ -1230,6 +1244,7 @@ def smooth_contrast(
             estimate,
             **floors,
             **decided,
+            _unspecified_contrast=implicit,
             sampled_clusters=fewest_sampled_clusters(inputs),
             score_offset=offset,
         ),
@@ -1466,6 +1481,7 @@ def transform_estimate(
     return replace(
         with_leverage(mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))),
         transform=transform,
+        _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,
         # The slope is one constant, so the variance ratio is the source estimate's.
         propensity_calibration=estimate.propensity_calibration,

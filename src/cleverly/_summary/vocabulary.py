@@ -153,6 +153,17 @@ SPARSE_RULE_UNCORRECTED: Final = (
     "follow the treatment rule, so cleverly marks its interval experimental: no validation study "
     "supports it there. Its standard error carries no correction for the leverage of those rows."
 )
+#: Opens the support reason of a contrast of an adaptive TMLE estimate. The summary, which reads
+#: ``support.reason``, recognizes the case by this text.
+WORKING_MODEL_CONTRAST_REASON: Final = (
+    "The interval targets the supplied function of the working-model projection."
+)
+WORKING_MODEL_CONTRAST: Final = (
+    "The interval is valid for the supplied function of the effect within the model the fit "
+    "selected. It is valid for that function of the trial effect itself only if that model is "
+    "rich enough to describe how the external data differ from the trial, which the data cannot "
+    "confirm."
+)
 SPARSE_ARM_OWN_VARIANCE: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
@@ -4238,6 +4249,15 @@ DERIVATIVE_SOURCES: Final[Mapping[str, str]] = MappingProxyType(
 #: The two forms of an Adaptive IPTW estimate, keyed by ``form``.
 IPTW_FORMS: Final[Mapping[str, str]] = MappingProxyType(
     {"targeted": "targeted", "one_step": "one-step"}
+)
+#: Which treatment probabilities enter the reported estimate.
+IPTW_ESTIMATE: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "targeted": "The estimate is the weighted mean using the treatment model "
+        "after the last round.",
+        "one_step": "The one-step estimate corrects the initial weighted mean using "
+        "the initial treatment model and the initial reduced outcome regression.",
+    }
 )
 #: Why the Adaptive IPTW weight adjustment stopped, keyed by ``stop``.
 IPTW_STOPS: Final[Mapping[str, str]] = MappingProxyType(

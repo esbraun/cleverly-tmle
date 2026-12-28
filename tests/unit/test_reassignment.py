@@ -984,7 +984,8 @@ class TestVerdicts:
         from cleverly.validation import refute as refute_function
 
         # learners() runs refute at its default bands; give them the ten-draw minimum.
-        monkeypatch.setitem(refute_function.__kwdefaults__, "outcome_bands", verdicts)
+        defaults = refute_function.__wrapped__.__kwdefaults__  # type: ignore[attr-defined]
+        monkeypatch.setitem(defaults, "outcome_bands", verdicts)
         monkeypatch.setattr(test_module, "band_readings", _inside)
 
         def check() -> Any:

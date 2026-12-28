@@ -105,10 +105,11 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
     assert report.population == "trial" and report.adequate
     assert not report.controls_only and report.n_external_treated == 1203
     assert report.external_source_min > 0.01
-    # "All four fit checks ran and passed ... The learner checks are deferred ... The other
-    # twelve ... do not run".
+    # "All four fit checks ran, and three passed ... The fourth lists the prediction models ...
+    # The learner checks are deferred ... The other twelve ... do not run".
     checks, ran, deferred = namespace["checks"], namespace["ran"], namespace["deferred"]
-    assert len(ran) == 4 and (ran["status"] == "passed").all()
+    assert len(ran) == 4 and (ran["status"] == "passed").sum() == 3
+    assert list(ran.loc[ran["status"] == "completed", "check"]) == ["nuisance_models"]
     assert list(deferred["check"]) == ["learners"]
     assert len(checks) - len(ran) - len(deferred) == 12
     score, updates = namespace["score"], namespace["updates"]

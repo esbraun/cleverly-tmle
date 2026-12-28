@@ -4126,7 +4126,11 @@ and not a confidence interval. The reported influence curve is the missing-at-ra
 the tilted parameter has its own. At $\gamma = 0$ each row publishes the fit's own spread. A
 frame that sweeps both kinds of row carries both sets of columns, with NaN where a row has no
 value. `missingness_tilt()` returns a `MissingnessTilt`, whose `to_frame()` gives that frame and
-whose `summary()` prints one table per estimand.
+whose `summary()` prints one table per estimand. The final `interval_status` column marks
+the fit's interval at zero as `original` and any diagnostic spread as `diagnostic`, even
+at zero. For each nonzero shift with a targeted interval, the evidence for that estimand
+and shift determines whether it reads `targeted` (covered) or `targeted_descriptive`
+(outside the evidence). The object's `descriptive` lists the latter pairs.
 
 The `ey_obs` row reads the natural-course fluctuation at the received arm, and the mechanism at
 that arm. It replaces the observed $\Delta Y$ by its regression $\pi \bar{Q}$. That form and
@@ -5378,7 +5382,9 @@ the follow-up study SI, so every study-backed reading prints descriptively until
 
 #### Longitudinal refutation
 
-A longitudinal result stores an unfitted copy of its estimator in `result.estimator`. The copy
+A longitudinal result stores an unfitted copy of its estimator in
+`result.estimator`, and the learners in it are copies too. A learner that the caller changes after
+the fit therefore changes no refit (`tests/unit/test_settings_ownership.py`). The stored copy
 fits no bootstrap and no simultaneous band. `refute()` refits it with the original fold labels and
 repeat seeds. The `refute` row reads the `rerun_configuration` slot of `replayability()`. That slot needs
 the stored copy and the regimen and MSM declarations, and it does not need seeded learners. The
@@ -5462,8 +5468,8 @@ leave the band that the refit reads, and the regression moves by more than 0.1.
 
 #### Continuous-time survival refutation
 
-A `ContinuousSurvivalResult` stores a copy of its estimator, with its seed resolved and the outer
-fold label of each row recorded, and its data as a `ContinuousSurvivalData`.
+A `ContinuousSurvivalResult` stores a copy of its estimator and hazard learners, with its seed
+resolved and the outer fold label of each row recorded, and its data as a `ContinuousSurvivalData`.
 `result.estimator.refit(result.data, random_state=result.estimator.random_state)` reproduces the fit
 bit for bit in one process. Every learner reads that seed: the folds, the lasso members, an unseeded
 user treatment learner or sklearn hazard member (through `seed_unset`), the off-grid draws and the

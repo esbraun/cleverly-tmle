@@ -1034,7 +1034,7 @@ def calls_widths(calls: list[tuple[str, int]]) -> list[tuple[int, int]]:
     return [(int(found[1].replace(",", "")), int(found[2].replace(",", "")))]
 
 
-def test_planned_fits_reports_the_guards_prediction(monkeypatch: pytest.MonkeyPatch) -> None:
+def _planned_trial() -> tuple[Any, Any, np.ndarray]:
     import pandas as pd
 
     from cleverly import (
@@ -1060,6 +1060,37 @@ def test_planned_fits_reports_the_guards_prediction(monkeypatch: pytest.MonkeyPa
         source_learner=LogisticRegression(),
         cross_fitting=CrossFitting(n_folds=3, learner_folds=3),
     ).with_overrides(random_state=0)
+    return effect, method, data["covariates"]
+
+
+def test_penalty_path_bounds(monkeypatch: pytest.MonkeyPatch) -> None:
+    effect, method, _ = _planned_trial()
+    note = " ".join(effect.planned_fits(method=method).notes)
+    grids = []
+    original = atmle._RLoss.path
+
+    def observed(problem: Any, grid: np.ndarray) -> Any:
+        grids.append(grid.copy())
+        return original(problem, grid)
+
+    monkeypatch.setattr(atmle._RLoss, "path", observed)
+    x = np.arange(30)
+    for response, final in ((np.sin(x), 1), (x, atmle._N_LAMBDA), (np.zeros_like(x), 1)):
+        grids.clear()
+        chosen = atmle.select_working_model(x[:, None], np.ones(x.size), response, 0, x % 3)
+        assert len(grids) == (1 if chosen.grid.size == 1 else 4)
+        for grid in grids[:-1]:
+            np.testing.assert_array_equal(grid, chosen.grid)
+        assert final == np.argmin(chosen.risk) + 1
+        np.testing.assert_array_equal(grids[-1], chosen.grid[:final])
+        assert grids[-1][-1] == chosen.penalty
+    assert "at most 24 penalty paths" in note
+    assert f"up to {atmle._N_LAMBDA} penalties" in note
+    assert "first penalty with minimum risk" in note and "one final penalty" in note
+
+
+def test_planned_fits_reports_the_guards_prediction(monkeypatch: pytest.MonkeyPatch) -> None:
+    effect, method, w = _planned_trial()
     plan = effect.planned_fits(method=method)
     calls = _spy_checks(monkeypatch)
     effect.estimate(method=method)
@@ -1072,7 +1103,6 @@ def test_planned_fits_reports_the_guards_prediction(monkeypatch: pytest.MonkeyPa
     plan = effect.planned_fits(method=parallel)
     fit = effect.estimate(method=parallel).fit
     assert fit.parallel == ("selections", 2)
-    w = data["covariates"]
     budget = atmle.selection_budget(w, fit.folds, "cv", None, 0, False, 3, missing=False)
     assert plan.peak_bytes == atmle._route_peak(budget, fit.parallel, w, 3)
 

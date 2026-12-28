@@ -2549,6 +2549,9 @@ class ParameterEstimate:
         How far an error of the outcome model in treatment histories that no unit has can move the
         estimate (:mod:`cleverly.inference.unseen_history`). ``None`` when no policy of the fit
         uses such a history, and on the median of a repeated fit, whose draws carry it.
+    _unspecified_contrast : bool
+        A hint for forest labels when a custom function has no declared scale. A saved
+        estimate records it only when it is set. It has no effect on inference.
 
     Attributes
     ----------
@@ -2679,6 +2682,14 @@ class ParameterEstimate:
     unseen: UnseenShift | None = field(default=None, compare=False, repr=False)
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
+    _unspecified_contrast: bool = field(default=False, kw_only=True, compare=False, repr=False)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Record the plot hint only when it is set, so a fit's own estimates save as before."""
+        state = vars(self).copy()
+        if not self._unspecified_contrast:
+            state.pop("_unspecified_contrast", None)
+        return state
 
     @property
     def variance_source(self) -> VarianceSource:
@@ -3423,7 +3434,7 @@ class ParameterEstimate:
         return {
             field_.name: getattr(self, field_.name)
             for field_ in fields(self)
-            if field_.name != "deciding"
+            if field_.name not in {"deciding", "_unspecified_contrast"}
         }
 
     @property
@@ -5660,6 +5671,9 @@ def median_estimates(
             centring=centring,
             cluster_terms=terms,
             propensity_calibration=_median_calibration(parts),
+            _unspecified_contrast=any(
+                part._unspecified_contrast and part.components is None for part in parts
+            ),
             sampled_clusters=parts[0].sampled_clusters,
         )
     return out

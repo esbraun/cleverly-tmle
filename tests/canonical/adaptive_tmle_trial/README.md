@@ -1,4 +1,4 @@
-# adaptive-tmle-trial (X90 T3, declared, not yet run)
+# adaptive-tmle-trial (X90 T3, rerun at `65a9ed7f`)
 
 The gated study of adaptive TMLE for a randomized trial pooled with external data
 (`TrialWithExternalData`, `TrialATE`, `AdaptiveTMLEMethod`). The module docstring of

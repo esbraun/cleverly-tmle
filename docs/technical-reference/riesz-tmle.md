@@ -401,6 +401,12 @@ every refusal record (R-G0 to R-G8, R-D1 to R-D4, R-L1, R-O1 to R-O4, R-X1 to R-
 [scope and refusals](scope-and-refusals.md#riesz-representer-tmle). A functional no row matches is
 refused by default (R-G0), and each deferred target names roadmap item R2.
 
+For longitudinal fits, both representers target one assignment per visit. A static regimen
+or a fixed rule supplies that assignment. A stochastic policy needs a density-valued
+representer even when it randomizes treatment at only one visit. Calling `RieszLTMLE`
+directly checks the regimen before fitting any learner, as does `fit_regimen_riesz` for
+a resolved plan (`tests/unit/test_riesz_refusals.py`).
+
 Supported means the estimator and this configuration passed a registered study (`riesz-point`,
 `riesz-direct`, `riesz-regimen` or `riesz-weak-overlap`). The interval assumes nuisance fits that
 meet the rate and product condition above, which you check for your learner with

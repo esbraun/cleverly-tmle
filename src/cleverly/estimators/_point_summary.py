@@ -1479,7 +1479,7 @@ def point_repr(result: TMLEResult) -> str:
     Returns
     -------
     str
-        For example ``TMLEResult(ate=1.513, 95% CI [1.422, 1.603], n=2000, method=TMLE)``.
+        For example ``TMLEResult(ate=1.513, 95% CI [1.422, 1.604], n=2000, method=TMLE)``.
     """
     from .._summary import short_repr
     from .._summary._render import decimals_for

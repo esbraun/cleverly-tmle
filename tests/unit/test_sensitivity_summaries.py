@@ -729,6 +729,7 @@ def test_the_tilt_stays_a_tilt_through_the_cache_and_the_report() -> None:
     assert isinstance(first, MissingnessTilt) and isinstance(second, MissingnessTilt)
     assert first == second
     assert isinstance(report, MissingnessTilt)
+    assert report.column("interval_status") == first.column("interval_status")
 
 
 def test_two_benchmarks_with_one_repr_key_apart() -> None:
