@@ -167,7 +167,8 @@ The test fails on four states.
 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 12 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The augmented two-phase TMLE, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
 | [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) | 63 | the clustered interval floors of the other point estimates |
-| total | 897 | 52 studies |
+| [`X337-few-events`](../../roadmap.md#red-cell-owners) | 1 | the targeting floor of the outcome scale |
+| total | 898 | 53 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -227,6 +228,7 @@ same text as the "measured" column of its study page.
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000748 to 0.000535, coverage 0.8938, SE ratio 0.8211 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/weak_blip/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000514 to 0.000732, coverage 0.8948, SE ratio 0.8314 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | [Learned treatment rules over three arms](learned-rule-arms.md) | property | `conservative_coverage/missing_quadratic__declared` | positive | its own rule | bias -0.0019 to 0.000403, margin 0.0039, coverage 0.9173 to 0.9541, SE ratio 0.9960 | [`learned-rule-arms-coverage-draws`](../../roadmap.md#red-cell-owners) |
+| [the targeting floor of the outcome scale](outcome-floor-targeting.md) | property | `outcome_floor/hazard_fitted__ey0_t1__auto` | positive | its own rule | coverage 0.9187 to 0.9356, mean-SE ratio 0.9487 | [`X337-few-events`](../../roadmap.md#red-cell-owners) |
 | [Targeting curves (TOC, cumulative gain, AUTOC, Qini)](targeting-curves.md) | property | `interval_calibration/H_S_minus_S_B_toc_0.1__correctly_specified` | positive | its own rule | coverage 0.9559 to 0.9687, SE ratio 1.0350 to 1.0857 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) |
 | [Small-sample Wald intervals](small-sample-wald-intervals.md) | property | `heldout_coverage/ho_hurdle_ey1` | positive | its own rule | lower leg 0.9184 to 0.9475, shown 0.9194 to 0.9483, failures 2 of 2000 (complete case fails) | [`F3-normal-reference`](../../roadmap.md#red-cell-owners) |
 | [Small-sample Wald intervals](small-sample-wald-intervals.md) | property | `heldout_coverage/ho_logit_msm_a` | positive | its own rule | lower leg 0.9195 to 0.9484, shown 0.9195 to 0.9484 | [`X8-logit-small-stratum`](../../roadmap.md#red-cell-owners) |

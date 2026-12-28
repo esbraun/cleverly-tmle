@@ -321,6 +321,7 @@ option-ratio-trim-hazard
 option-stopping-ltmle
 option-stopping-point
 option-treatment-adjustment
+outcome-floor-targeting
 ```
 
 ```{toctree}

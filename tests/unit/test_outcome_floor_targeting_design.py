@@ -28,6 +28,7 @@ from tests.studies import outcome_floor_targeting_pilot as pilot
 from tests.studies import outcome_floor_targeting_properties as properties
 from tests.studies.evidence import replication
 from tests.studies.evidence.inference import Interval
+from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.unit.test_study_provenance import _required_from
 
@@ -790,3 +791,40 @@ def test_the_primary_rows_have_the_schema_and_the_declared_estimands() -> None:
     assert study.CELLS[study.PRIMARY_CELL].n == study.PRIMARY_N
     with pytest.raises(ValueError, match="declared at n"):
         study.draw_from_seed(study.PRIMARY_CELL, 500, 5)
+
+
+# ---- the committed run ---------------------------------------------------------------------------
+
+
+def _committed() -> pd.DataFrame:
+    return read_rows(study.STUDY.artifact("property-replicates.parquet"))
+
+
+def test_every_committed_truth_is_the_laws_own() -> None:
+    published = _committed().groupby("cell")["truth"].agg(["min", "max"])
+    assert set(published.index) == set(study.PROPERTY_CELLS[study.FAMILY])
+    for name, row in published.iterrows():
+        cell, target, _ = study.split_name(str(name))
+        assert row["min"] == row["max"], name
+        assert row["min"] == pytest.approx(cell.truths[target], rel=1e-12, abs=1e-15), name
+
+
+def test_the_committed_run_kept_the_declared_samples_and_its_readings_recompute() -> None:
+    rows = _committed()
+    counts = rows.groupby("cell")["replicate"].agg(["size", "nunique"])
+    for name, row in counts.iterrows():
+        cell, _, reading = study.split_name(str(name))
+        assert row["size"] == row["nunique"] == cell.samples(reading), name
+    committed = pd.read_csv(study.STUDY.artifact(study.READINGS_FILE))
+    pd.testing.assert_frame_equal(
+        study.reading_table(rows), committed, check_dtype=False, rtol=1e-9
+    )
+
+
+def test_the_one_red_cell_is_the_one_the_page_names() -> None:
+    gates = pd.read_csv(study.STUDY.artifact(study.GATES_FILE))
+    red = gates.loc[~gates["passed"]]
+    assert set(red["cell"]) == {"hazard_fitted__ey0_t1__auto"}
+    assert set(red["gate"]) == {"se_ratio", "coverage"}
+    # A red cell without a defect is published under ``reporting``.
+    assert study.STUDY.publication_policy == "reporting"

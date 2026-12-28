@@ -30,6 +30,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "2,000 under the reporting policy, beside N-sl at n = 4,000. It gates no verdict, so it "
         "licenses no estimate; G66 rests on blip-projection."
     ),
+    "outcome-floor-targeting": (
+        "It measures the default floor of the targeting step on rare events, wide outcome bounds "
+        "and learners that memorize, most of it with true nuisance functions or a wrong treatment "
+        "model. Other studies license the configurations it fits, so it licenses no row."
+    ),
     "learner-assessment-dose": (
         "It validates the readings of a user's own learners on a continuous dose, the coverage "
         "test of the dose density, the ratio balance check, the subsample ladder and the "

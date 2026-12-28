@@ -609,8 +609,11 @@ def _standardized(errors: np.ndarray, spread: float, level: float) -> tuple[floa
 
 
 def _spread(values: np.ndarray) -> float:
-    # np.std of a constant array can return a last-bit residue in place of zero.
-    return 0.0 if np.ptp(values) == 0.0 else float(np.std(values, ddof=1))
+    # np.std of a constant array can return a last-bit residue in place of zero. A cell whose every
+    # interval is withheld has no value, and no spread either.
+    if len(values) == 0 or np.ptp(values) == 0.0:
+        return 0.0
+    return float(np.std(values, ddof=1))
 
 
 class _Rows:

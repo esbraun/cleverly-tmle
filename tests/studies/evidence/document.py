@@ -1511,6 +1511,20 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"mean-SE ratio {render(float(row.se_ratio))}"
         )
+    if family == "outcome_floor":
+        # X337: the gated statistics of every cell are in ``gates.csv``. This row prints what its kind
+        # of cell reads, and the bias alone where a gate pairs two readings of a sample.
+        if str(row.cell).split("__")[0] in {
+            "cost_fitted", "hazard_fitted", "pricing_2", "pricing_5", "visits_fixed",
+        }:  # fmt: skip
+            return (
+                f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+                f"mean-SE ratio {render(float(row.se_ratio))}"
+            )
+        spread = float(row.empirical_se)
+        return (
+            f"standardized bias {_interval(row.bias_ci_lower / spread, row.bias_ci_upper / spread)}"
+        )
     if family == "slow_g_coverage":
         # X5 (IPSI): a slow-g rung, gated on its coverage's lower end or read; its bias is
         # published beside it against the rung's limit.

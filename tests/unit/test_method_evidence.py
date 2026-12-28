@@ -1965,6 +1965,26 @@ class TestPublishedVerdicts:
             reported = published.loc[thin_projection & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
 
+        # ``outcome-floor-targeting`` (X337): the same rule on its own family.
+        outcome_floor = published["property"] == "outcome_floor"
+        if outcome_floor.any():
+            assert study.slug == "outcome-floor-targeting", (
+                f"{study.slug} reuses the outcome_floor family name, which only X337's rule below "
+                f"checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            table = declared.gate_table(read_rows(study.artifact("property-replicates.parquet")))
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            # Values, interval ends and limits as well as verdicts: the bootstrap is seeded.
+            pd.testing.assert_frame_equal(table, committed, check_dtype=False, rtol=1e-6)
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[outcome_floor & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[outcome_floor & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -3321,6 +3341,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "clustered_arm_calibration",
         # ``projection-thin-cells`` (X319): the same rule on its own family. Checked above.
         "thin_projection_calibration",
+        # ``outcome-floor-targeting`` (X337): the same rule on its own family. Checked above.
+        "outcome_floor",
         # ``dose-response-near-floor`` (X290): a gated pair against its coverage floor and a
         # narrowed control against its ceiling.  Checked row by row above.
         "near_floor_binary",
@@ -4368,6 +4390,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "integral; tests/unit/test_clustered_arm_reference_design.py::"
         "test_every_committed_truth_is_the_laws_own binds every committed row"
     ),
+    "outcome-floor-targeting": (
+        "a declared cell names a law, a target and a reading, and its truth is exact for the law; "
+        "tests/unit/test_outcome_floor_targeting_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
     "projection-thin-cells": (
         "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
         "law; tests/unit/test_projection_thin_cells_design.py::"
@@ -4625,6 +4652,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     # The named test also holds the cell codes distinct; ``SeedSequence`` spawn keys do the rest.
     "clustered-arm-reference": (
         "tests/unit/test_clustered_arm_reference_design.py::test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "outcome-floor-targeting": (
+        "tests/unit/test_outcome_floor_targeting_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
     ),
     "projection-thin-cells": (
         "tests/unit/test_projection_thin_cells_design.py::"
@@ -6832,6 +6863,8 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ),
         # projection-thin-cells (X319): the same, with the two curves of one fit.
         ("thin_projection_calibration", "the declared gates of projection-thin-cells on the cell"),
+        # outcome-floor-targeting (X337): the same, with the floors of one sample.
+        ("outcome_floor", "the declared gates of outcome-floor-targeting on the cell"),
     }
 )
 

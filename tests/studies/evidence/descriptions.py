@@ -20273,3 +20273,199 @@ STUDY_ESTIMANDS.update(
         }.items()
     }
 )
+
+# --------------------------------------------- the targeting floor of the outcome scale
+#: ``outcome-floor-targeting``: one sample of each law, fitted once for every targeting floor. Mirrored
+#: from ``tests.studies.outcome_floor_targeting``, which this module cannot import.
+_OFT_SLUG = "outcome-floor-targeting"
+_OFT = "outcome_floor"
+IMPLEMENTATIONS["cleverly-outcome-floor-targeting"] = "`cleverly`, default targeting floor"
+PROPERTIES[_OFT] = (
+    "the default targeting floor removes the bias of a fixed floor, keeps the interval calibrated and "
+    "does not let a learner that memorizes run away"
+)
+_OFT_ARMS = {
+    "ey1": "the treated mean",
+    "ey0": "the untreated mean",
+    "ate": "the difference",
+}
+_OFT_BIAS = "the 99% interval of the standardized bias inside ±0.15"
+_OFT_BIAS_CONTROL = "the 99% interval of the standardized bias wholly outside ±0.15"
+_OFT_CALIBRATION = "SE ratio and coverage intervals both inside their calibration bands"
+_OFT_SPREAD = {
+    "near_4000": "1.10",
+    "near_20000": "1.25",
+}
+_OFT_MEAN = (
+    "the 99% interval of the mean difference from the fixed floor, over the SD there, inside ±0.35"
+)
+_OFT_FIT = (
+    "the upper limits of the rate of runaways at most 1% and of converged runaways at most 0.5%, and "
+    "a share of converged fits no more than 5 points below that at the fixed floor"
+)
+_OFT_POLICY = (
+    "standardized bias inside ±0.25, coverage lower bound at least 0.90 and the 99% SE-ratio lower "
+    "bound between 0.93 and 1.25"
+)
+_OFT_COST = "a cost up to 1,000,000 with a mean near 1,000 to 2,000"
+_OFT_TREES = "six visits and unpruned tree hazards"
+_OFT_CELLS = {
+    "cost": f"{_OFT_COST}, true outcome function and wrong propensity, n = 5,000",
+    "cost_fitted": f"{_OFT_COST}, two fitted models, n = 20,000",
+    "rare": "a binary outcome with risks 0.0001 and 0.02, true risks and wrong propensity, n = 20,000",
+    "hazard": "survival over six visits, true rare hazards and wrong propensity, n = 20,000",
+    "hazard_fitted": "survival over six visits, two fitted models of rare hazards, n = 20,000",
+    "tree_1000": f"{_OFT_TREES}, few events, n = 1,000",
+    "tree_2000": f"{_OFT_TREES}, few events, n = 2,000",
+    "tree_4000": f"{_OFT_TREES}, hazards lower by a factor of 7.4, n = 4,000",
+    "tree_early": "four visits, unpruned tree hazards, a first hazard of 0.001 and later ones of 0.05, "
+    "n = 12,000",
+    "tree_onestep": "four visits, unpruned tree hazards, a first hazard of 0.0015, one walk for every "
+    "risk, n = 8,000",
+    "tree_causes": "two causes over three visits, unpruned tree hazards and the separable walk, "
+    "n = 6,000",
+    "cost_visits": f"two treatment visits and no effect, {_OFT_COST}, true regressions, n = 5,000",
+    "msm_arm": "a working model of two arms with risks near 0.002 and 0.3, n = 50,000",
+    "near_4000": "1-nearest-neighbour risks near 0.05 and 0.005, n = 4,000",
+    "near_20000": "1-nearest-neighbour risks near 0.05 and 0.001, n = 20,000",
+    "near_fixed": "risks of 0.0002 and 0.9998, true risks and wrong propensity, n = 100,000",
+    "pricing_2": "2-node law P of mtp-pricing, LTMLE with variance='policy_weighted', n = 5,000",
+    "pricing_5": "5-node law P of mtp-pricing, LTMLE with variance='policy_weighted', n = 5,000",
+    "visits_tree": "two treatment visits, unpruned tree regressions, n = 4,000",
+    "visits_near": "two treatment visits, 1-nearest-neighbour regressions, n = 4,000",
+    "visits_fixed": "two treatment visits, risks of 0.0002 and 0.9998, true regressions, n = 20,000",
+}
+_OFT_READINGS = {
+    "auto": "the default floor",
+    "fixed": "the floor pair 0.0005 and 0.9995, clipped after each step",
+    "tiny": "the floor pair 1e-9",
+    "no_residual": "the default floor without its residual term",
+    "start": "the untargeted plug-in",
+    "wald": "the default floor with the default Wald interval",
+    "narrow": "the policy-weighted standard error times 0.60",
+    "wide": "the policy-weighted standard error times 1.40",
+}
+_OFT_SURVIVAL = tuple(f"{arm}_t{t}" for t in (1, 6) for arm in _OFT_ARMS)
+_OFT_CAUSES = tuple(
+    f"{plan}_{cause}_t{t}"
+    for t in (1, 3)
+    for plan in ("sep", "a0")
+    for cause in ("death", "relapse")
+)
+#: Each cell: its targets, those the gates read at the default floor, its controls by reading, and its
+#: other readings.
+_OFT_TARGETS: dict[
+    str, tuple[tuple[str, ...], tuple[str, ...], dict[str, tuple[str, ...]], tuple[str, ...]]
+] = {
+    "cost": (tuple(_OFT_ARMS), tuple(_OFT_ARMS), {"fixed": ("ey0", "ate")}, ()),
+    "cost_fitted": (tuple(_OFT_ARMS), tuple(_OFT_ARMS), {}, ()),
+    "rare": (tuple(_OFT_ARMS), tuple(_OFT_ARMS), {"fixed": ("ey1", "ate")}, ()),
+    "hazard": (_OFT_SURVIVAL, _OFT_SURVIVAL, {"fixed": ("ey0_t6",)}, ()),
+    "hazard_fitted": (_OFT_SURVIVAL, _OFT_SURVIVAL, {}, ()),
+    **{
+        name: (
+            ("ey1_t6", "ey0_t6", "ate_t6", "fit"),
+            ("fit", "ey1_t6", "ey0_t6"),
+            {"start": ("ey0_t6",)},
+            ("fixed",),
+        )
+        for name in ("tree_1000", "tree_2000", "tree_4000")
+    },
+    **{
+        name: (
+            (*(f"{arm}_t{t}" for t in (1, 4) for arm in _OFT_ARMS), "fit"),
+            ("fit", "ey1_t4", "ey0_t4"),
+            {"start": ("ey0_t4",)},
+            ("fixed",),
+        )
+        for name in ("tree_early", "tree_onestep")
+    },
+    "tree_causes": (
+        (*_OFT_CAUSES, "fit"),
+        ("fit", *_OFT_CAUSES[4:]),
+        {"start": ("a0_relapse_t3",)},
+        ("fixed",),
+    ),
+    "cost_visits": (tuple(_OFT_ARMS), tuple(_OFT_ARMS), {"fixed": ("ey0",)}, ()),
+    "msm_arm": (("intercept", "slope"), ("intercept",), {}, ()),
+    "near_4000": (tuple(_OFT_ARMS), ("ey0",), {"tiny": ("ey0",)}, ("fixed",)),
+    "near_20000": (tuple(_OFT_ARMS), ("ey0",), {"tiny": ("ey0",)}, ("fixed",)),
+    "near_fixed": (tuple(_OFT_ARMS), ("ate",), {"no_residual": ("ate",)}, ()),
+    "pricing_2": (("ey", "ate"), ("ey", "ate"), {"narrow": ("ey", "ate")}, ("wald", "wide")),
+    "pricing_5": (
+        ("ey", "ate"),
+        ("ey", "ate"),
+        dict.fromkeys(("wald", "narrow", "wide"), ("ey", "ate")),
+        (),
+    ),
+    "visits_tree": (tuple(_OFT_ARMS), (), {}, ("fixed", "tiny")),
+    "visits_near": (tuple(_OFT_ARMS), (), {}, ("fixed", "tiny")),
+    "visits_fixed": (tuple(_OFT_ARMS), (), {}, ("no_residual",)),
+}
+_OFT_POLICY_CONTROLS = {
+    "narrow": "the 99% coverage upper bound must fall below 0.90",
+    "wald": "the 99% coverage upper bound must fall below 0.95",
+    "wide": "the 99% SE-ratio lower bound must lie above 1.25",
+}
+
+
+def _oft_target(name: str) -> str:
+    """What a target of the study is, in words."""
+    plain = {
+        **_OFT_ARMS,
+        "fit": "the largest risk of the fit",
+        "intercept": "the intercept, which is the untreated risk",
+        "slope": "the slope, which is the difference",
+        "ey": "the mean under price_down",
+    }
+    if name in plain:
+        return plain[name]
+    head, visit = name.rsplit("_t", 1)
+    arm = {"ey1": "the treated risk", "ey0": "the untreated risk", "ate": "the risk difference"}
+    if head in arm:
+        return f"{arm[head]} by visit {visit}"
+    plan, cause = head.split("_")
+    who = {"sep": "under the separable plan", "a0": "untreated"}[plan]
+    return f"the risk of {cause} by visit {visit}, {who}"
+
+
+def _oft_required(cell: str, target: str, reading: str) -> str:
+    """The declared rule of a property cell of the study."""
+    _, gated, controls, _ = _OFT_TARGETS[cell]
+    if reading != "auto" and target not in controls.get(reading, ()):
+        return _DIAGNOSTIC_REQUIRED
+    if reading == "auto" and target not in gated:
+        return _DIAGNOSTIC_REQUIRED
+    if cell.startswith("pricing"):
+        nominal = ", and the 99% coverage upper bound reaches 0.95" if cell == "pricing_5" else ""
+        return _OFT_POLICY_CONTROLS.get(reading, _OFT_POLICY + nominal)
+    if cell.startswith("tree"):
+        if target == "fit":
+            return _OFT_FIT
+        return _OFT_MEAN if reading == "auto" else _OFT_MEAN.replace("inside", "wholly outside")
+    if cell in _OFT_SPREAD:
+        limit = _OFT_SPREAD[cell]
+        if reading == "tiny":
+            return f"the lower end of the SD ratio to the fixed floor above {limit}"
+        return (
+            f"the upper end of the SD ratio to the fixed floor at most {limit}, and the mean "
+            "difference from it inside ±0.25 SD"
+        )
+    if cell in ("cost_fitted", "hazard_fitted"):
+        return _OFT_CALIBRATION
+    return _OFT_BIAS if reading == "auto" else _OFT_BIAS_CONTROL
+
+
+STUDY_SCENARIOS[(_OFT_SLUG, "cost_fitted")] = _OFT_CELLS["cost_fitted"]
+STUDY_ESTIMANDS.update({(_OFT_SLUG, name): words for name, words in _OFT_ARMS.items()})
+STUDY_CELLS.update(
+    {
+        (_OFT_SLUG, _OFT, f"{cell}__{target}__{reading}"): (
+            f"{_OFT_CELLS[cell]}; {_oft_target(target)}: {_OFT_READINGS[reading]}",
+            _oft_required(cell, target, reading),
+        )
+        for cell, (targets, _, controls, others) in _OFT_TARGETS.items()
+        for reading in dict.fromkeys(("auto", *controls, *others))
+        for target in targets
+    }
+)

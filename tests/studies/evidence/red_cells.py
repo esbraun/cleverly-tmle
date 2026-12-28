@@ -1255,6 +1255,14 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             ),
         ),
     ),
+    # The declaration's own reading of this pattern is the number of events, not the floor
+    # (``tests/studies/outcome_floor_targeting.py``, "Red reading"), and the diagnosis in
+    # ``tests/diagnostics/x337_outcome_floor`` agrees.
+    "X337-few-events": _keys(
+        "outcome-floor-targeting",
+        "property",
+        "outcome_floor/hazard_fitted__ey0_t1__auto",
+    ),
 }
 
 

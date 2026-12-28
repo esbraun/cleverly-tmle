@@ -1,0 +1,23 @@
+=== outcome-floor-targeting declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/x337-merge/tests/canonical/outcome_floor_targeting/regenerate.py --output /tmp/declared/merged --jobs 4
+commit: df7b4bcf8b9477af9d5d65d9612e4387abdf741e; upstream df7b4bcf8b9477af9d5d65d9612e4387abdf741e
+clean tree: True
+cleverly 0.2.12 from /home/user/x337-merge/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 133, sha256 d347fba1e0580fe7d4e466fa9bb3afaffa75bf8655b06b6c17f7d77f50fa7e9b
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-28T01:29:46+00:00
+finished: 2026-12-28T01:30:50+00:00
+wall seconds: 63.6
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 gates.csv: 6ece0fa0b99d8bc65dad9421d95b0693585bb92e7e11437a7c30bc0ed58ecef0
+sha256 manifest.json: 92bf8c4101eac2c324586d6354f81082c23b2136b455228435e1560e32e6d2f5
+sha256 performance-tests.csv: ec5cbc55cd05bae09d25efa455f513a1e63e35314e8dfa600f2a53eb4f212ee7
+sha256 properties.csv: d046ea73a80e24d395b13d2670995c7363dab11a306081c8f94e46171e468b19
+sha256 property-replicates.parquet: 4bf4ad6b08ec5a82b3a2f0963cf2a5f637f217e02280ca9cf4e605f20bf05692
+sha256 readings.csv: c5ce5cc9b815c85d326432c4ac45b385aa39973ad745a0ce9a9a64341da6bee9
+sha256 replicates.parquet: 09bf7a3900030623438374d8d725eeaea94ef50ebeda338d977a76b229038941
+sha256 summary.csv: d7d53722b1d565de4be9a07ceb728725ebbeab94773c56691286d6ff15bc297f
+
