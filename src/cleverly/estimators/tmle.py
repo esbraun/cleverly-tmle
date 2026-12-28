@@ -12575,10 +12575,24 @@ def _point_records(
     y = np.where(followed, context.scaled, np.nan)
     residual = np.where(followed, context.scaled - context.targeted.observed, 0.0)
     maps = None if nuisance.policies is None else nuisance.policies.component_codes
+    mask = context.policy_rows
+    shares = None
+    if mask is not None:
+        w = context.weights
+        # policy_means centres each component over its own held-out rows.
+        # The weights here already refer to the estimate's stratum.
+        masses = np.array([w[held].sum() for held in mask.T])
+        shares = w.sum() / masses
+    scales: dict[int, FloatArray] = {}
     if context.policies is not None and maps is None:
         design = context.submodel.observed
         if context.policy_mixing is not None:
-            design = design @ context.policy_mixing.T
+            if mask is None or shares is None:
+                design = design @ context.policy_mixing.T
+            else:
+                mixing = context.policy_mixing * shares
+                design = (design * mask) @ mixing.T
+                scales = {j: mask @ row for j, row in enumerate(mixing)}
         unit = np.ones((n, 1))
         node = Node(np.zeros(n, dtype=np.int64), unit, unit, np.ones(n, bool), True)
         population = Population(rows, context.weights, y, (1, None), (node,))
@@ -12588,6 +12602,7 @@ def _point_records(
                 (design[:, [int(code)]],),
                 (nuisance.outcome.observed[rows, None],),
                 (residual,),
+                fold_scale=scales.get(int(code)),
             )
             for code in context.arms
         }
@@ -12606,13 +12621,16 @@ def _point_records(
     if maps is not None and nuisance.policies is not None:
         from ..interventions.policy import induced_probabilities
 
-        chances = (
-            np.stack(
-                [induced_probabilities(maps[rows, j], bounded) for j in range(maps.shape[1])],
-                axis=2,
-            )
-            @ nuisance.policies.weights.T
+        mixing = nuisance.policies.weights
+        induced = np.stack(
+            [induced_probabilities(maps[rows, j], bounded) for j in range(maps.shape[1])],
+            axis=2,
         )
+        if mask is not None and shares is not None:
+            mixing = mixing * shares
+            induced *= mask[:, None, :]
+            scales = {j: mask @ row for j, row in enumerate(mixing)}
+        chances = induced @ mixing.T
     elif context.incremental is not None:
         chances = context.incremental.values
         bounded = context.incremental.propensity.copy()
@@ -12660,14 +12678,21 @@ def _point_records(
             order, free = bounded.copy(), raw.copy()
             for component in np.flatnonzero(nuisance.policies.weights[j]):
                 assigned = maps[rows, component, taken]
-                at = (np.arange(n), assigned)
+                active = np.arange(n) if mask is None else np.flatnonzero(mask[:, component])
+                source = rows[active]
+                at = (active, assigned[active])
                 if float(component) in nuisance.outcome.arms:
-                    q[at] = nuisance.outcome.arms[float(component)][rows]
+                    q[at] = nuisance.outcome.arms[float(component)][source]
                 if response is not None and raw_response is not None:
-                    order[at] = bounded[at] * response[rows, component + 1]
-                    free[at] = raw[at] * raw_response[rows, component + 1]
+                    order[at] = bounded[at] * response[source, component + 1]
+                    free[at] = raw[at] * raw_response[source, component + 1]
         result[code] = PolicyRecord(
-            population, (chances[:, :, j],), (q,), (residual,), ((order, free, omitted),)
+            population,
+            (chances[:, :, j],),
+            (q,),
+            (residual,),
+            ((order, free, omitted),),
+            fold_scale=scales.get(j),
         )
     return result
 

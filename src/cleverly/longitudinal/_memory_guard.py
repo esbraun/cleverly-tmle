@@ -2835,6 +2835,14 @@ def _record_bytes(
             # Plan-specific order before and after bounding. At an identity
             # node its unbounded column is the fitted plan retention itself.
             total += 8 * n * plans * (width + (width if discrete else 0))
+        if time == 1 and resolved is not None:
+            for plan in resolved:
+                if plan.fold_average:
+                    # The fold scale and the scaled first chance. A discrete
+                    # MTP already owns its matrix in the count below.
+                    total += 8 * n
+                    if not discrete or (plan.is_policy_node(time) and not plan.is_mtp_node(time)):
+                        total += 8 * n * width
         if not discrete:
             total += 8 * (1 + int(held))
             continue
@@ -2848,6 +2856,7 @@ def _record_bytes(
                     continue
                 variable = (
                     plan.is_mtp_node(time)
+                    or (time == 1 and plan.fold_average)
                     or (time > 1 and (data.is_survival or observed))
                     or (isinstance(plan.regimen, DynamicRegimen) and plan.regimen.is_rule(time))
                 )

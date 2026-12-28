@@ -169,6 +169,16 @@ split, average the square roots and square the average. A shared row in any
 split counts. The policies are indistinguishable only if they agree in every
 split. A median over splits has no component means and keeps its interval.
 
+For a policy averaged over $V$ folds, each person follows only the map
+fitted outside their fold. Let $W$ be the total observation weight for
+the estimate and $W_k$ the weight in fold $k$, both within the stratum
+for a stratum estimate. To give each fold equal weight, multiply the
+first decision's policy probabilities or dose ratio by $W/(V W_k)$
+before computing the residual contributions and cuts. Later decisions
+inherit this factor through the preceding weights. Use the original
+probabilities or ratios to decide whether the policies share a row or
+differ on it.
+
 For a separable effect, a trial is one person's hazard of one cause at one
 visit. Treat a static comparator at level $a$ as the pair $(a,a)$. Group
 trials by cause, level and sign of the difference between the two signed

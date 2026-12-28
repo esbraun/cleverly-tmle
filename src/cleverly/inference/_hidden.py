@@ -46,6 +46,14 @@ class PolicyRecord:
     splits: tuple[PolicyRecord, ...] = ()
     factor_levels: tuple[int, ...] = ()
     factors: _FactorRecord | None = None
+    fold_scale: FloatArray | None = None
+
+    def _policy(self, k: int) -> FloatArray:
+        """Read the policy without the fold's share of the estimate."""
+        chance = self.chances[k]
+        if k == 0 and self.fold_scale is not None:
+            return chance / self.fold_scale[:, None]
+        return chance
 
     def _factor_pair(self, other: PolicyRecord) -> bool:
         return (
@@ -79,7 +87,8 @@ class PolicyRecord:
             p = record.population
             live = p.weights > 0
             rows = []
-            for node, chance in zip(p.nodes, record.chances, strict=True):
+            for k, node in enumerate(p.nodes):
+                chance = record._policy(k)
                 live = live & node.active & (_observed(chance, node) > 0)
                 rows.append(p.rows[live])
             return rows
@@ -97,7 +106,7 @@ class PolicyRecord:
         if self.splits:
             return all(a.identical(b) for a, b in zip(self.splits, other.splits, strict=True))
         for k, node in enumerate(self.population.nodes):
-            if np.any(_gap(self.chances[k], other.chances[k])[node.active]):
+            if np.any(_gap(self._policy(k), other._policy(k))[node.active]):
                 return False
             if node.continuous and np.any(
                 _gap(self.predictions[k], other.predictions[k])[node.active]

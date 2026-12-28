@@ -6072,6 +6072,7 @@ class _RecordCache:
     nodes: list[Any] = field(default_factory=list)
     identities: dict[int, FloatArray] = field(default_factory=dict)
     designs: dict[tuple[str, int], Any] = field(default_factory=dict)
+    fold_scales: dict[str, FloatArray] = field(default_factory=dict)
     targets: dict[tuple[int, str | None], Any] = field(default_factory=dict)
 
 
@@ -6234,6 +6235,14 @@ def _regimen_record(
             if np.array_equal(order, limited):
                 limited = order
         order_pair = (limited, order, omitted)
+        if k == 0 and plan is not None and plan.fold_average:
+            assert plan.folds is not None
+            owner = np.asarray(plan.folds.assignment)
+            w = fit.obs_weights
+            masses = np.array([w[owner == j].sum() for j in range(plan.folds.n_folds)])
+            scale = w.sum() / (plan.folds.n_folds * masses[owner])
+            populations.fold_scales[plan.label] = scale
+            chance = chance * scale[:, None]
         populations.designs[key] = chance, order_pair
         chances.append(chance)
         orders.append(order_pair)
@@ -6276,6 +6285,7 @@ def _regimen_record(
         tuple(orders),
         factor_levels=fit._factor_levels,
         factors=fit._factors,
+        fold_scale=populations.fold_scales.get(fit.regimen.label),
     )
 
 
