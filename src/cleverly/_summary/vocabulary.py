@@ -153,6 +153,17 @@ SPARSE_RULE_UNCORRECTED: Final = (
     "follow the treatment rule, so cleverly marks its interval experimental: no validation study "
     "supports it there. Its standard error carries no correction for the leverage of those rows."
 )
+#: Opens the support reason of a contrast of an adaptive TMLE estimate. The summary, which reads
+#: ``support.reason``, recognizes the case by this text.
+WORKING_MODEL_CONTRAST_REASON: Final = (
+    "The interval targets the supplied function of the working-model projection."
+)
+WORKING_MODEL_CONTRAST: Final = (
+    "The interval is valid for the supplied function of the effect within the model the fit "
+    "selected. It is valid for that function of the trial effect itself only if that model is "
+    "rich enough to describe how the external data differ from the trial, which the data cannot "
+    "confirm."
+)
 SPARSE_ARM_OWN_VARIANCE: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
@@ -2517,6 +2528,11 @@ STAGE_READING_NONE: Final = "This fit reports no time point with weights."
 STAGE_AT_RISK: Final = (
     "For {node}, {share} of the units still following the plan have almost no chance of doing "
     "what it asks there."
+)
+#: The same where the plan draws its treatment: the share counts draws, or units about to be lost.
+STAGE_AT_RISK_DRAWN: Final = (
+    "For {node}, {share} of the treatments the plan gives, or of the units still following it, "
+    "have almost no counterpart in the data."
 )
 #: The full-detail lines of an SDR or IPSI fit's overlap over time, one per row.
 SDR_LINE: Final = (

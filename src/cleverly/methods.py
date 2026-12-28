@@ -696,7 +696,8 @@ class CrossFitting:
         fit then conditions on.
     targeting_scheme : {"pooled", "fold"}, default="pooled"
         Pooled or fold-specific targeting scheme. Under ``"fold"`` a working model's rows
-        must identify the update in every validation fold.
+        must identify the update in every validation fold. A fold without its own
+        coefficients leaves the estimate and drops them from the fold-evaluated report.
     fold_evaluation : bool, default=False
         Whether to retain fold-evaluated CV-TMLE estimates.
     split_plan : SplitPlan, optional

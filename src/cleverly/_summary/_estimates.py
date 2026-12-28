@@ -191,7 +191,8 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     estimate says which case it is: its variance carries the leverage correction, it keeps a
     jackknife or replicate-weight variance, few rows decide the coefficient, a
     part of its variance comes from cells whose outcome never varies, its estimand has no derived
-    correction, or its fit has no count of the arm's rows. A projection or working-model
+    correction, or its fit has no count of the arm's rows. A contrast of a trial with external
+    data names the function its interval targets. A projection or working-model
     coefficient below its cluster floor takes the floor's status, which outranks that one, so its
     sentences name the few rows or the sparse arm first.
 
@@ -229,6 +230,8 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
             return vocabulary.SPARSE_RULE_UNCORRECTED
         if estimate.support != UNCLASSIFIED:
             return vocabulary.SPARSE_ARM_UNCORRECTED
+    if vocabulary.WORKING_MODEL_CONTRAST_REASON in estimate.support.reason:
+        return vocabulary.WORKING_MODEL_CONTRAST
     plain = status_record(estimate.inference).plain_reason
     if estimate.inference in ESTIMAND_FLOOR_STATUSES and estimate.deciding:
         return " ".join([*_sparse_coefficient(estimate), plain])

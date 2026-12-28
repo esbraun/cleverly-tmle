@@ -314,6 +314,11 @@ check, the nuisance-model report, the weight-cap curve and the learner checks ar
 `not_applicable` there. The marginal sensitivity bounds are `unavailable`, because they bound an
 arm mean and this fit reports none.
 
+For a [trial with outside records](trial-with-external-data.md), the prediction model
+report lists the learners and the terms selected in each fold. Its status is `completed`
+(“done” in the summary). The list tells you what the fit used. It gives no verdict on how
+well those models predict.
+
 A check that reads one estimate needs to know which. On a fit with several estimates and no average
 treatment effect named `ate`, such as a fit with three treatment groups, it defers and asks for
 `estimand`, the name of the estimate as `result.estimates` lists it, which you pass through
@@ -783,6 +788,10 @@ under the default, even where the default limit itself is smaller) or, when larg
 single-decision fit would use. Above 5%
 the fit warns with `PositivityWarning` and the `overlap` row asks for attention, because the
 estimate then leans on the outcome model for units the data hardly cover.
+For a plan that draws treatments at random, the share counts the draws that go to such a treatment.
+The table of such a plan also has `unseen_history_share`, the part of the plan that falls in treatment
+sequences that nobody who follows it had. When it is large enough to matter, the estimate reports
+[no interval](longitudinal-plans.md#declare-a-stochastic-policy).
 
 The nuisance report separates four roles. Each fitted treatment and censoring model appears once
 per node. Outcome and pseudo-outcome models appear per fitted regimen, cause, horizon, and node.

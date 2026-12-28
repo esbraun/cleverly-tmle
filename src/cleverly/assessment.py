@@ -5057,7 +5057,7 @@ def _augmented_trial_item(operation: str, report: Any) -> AssessmentItem:
             f"{len(report.folds)} working-model selection(s); at most {effect} effect and "
             f"{bias} bias term(s); {learners}"
         )
-        return AssessmentItem(operation, AssessmentStatus.PASSED, detail)
+        return AssessmentItem(operation, AssessmentStatus.COMPLETED, detail)
     detail = (
         f"{report.passes} trial-membership pass(es); last epsilon "
         f"{report.epsilon[-1]:.3g}; stopping rule "
@@ -6600,8 +6600,16 @@ def _support_warning(report: Any) -> str | None:
                 else f" (most: plan {top[1].regimen!r} at t={top[1].time}, {top[0]:.0%})"
             )
             reasons.append(
-                "more than 5% of the units at risk at one or more nodes have almost no chance "
-                f"of following the plan there{where(uncovered)}{named}"
+                "more than 5% of the units at risk at one or more nodes"
+                + (
+                    ", or of the treatments a policy gives them, have almost no counterpart in the "
+                    "data"
+                    if any(
+                        share > 0.05 and row.node_kind in ("policy", "mtp") for share, row in graded
+                    )
+                    else " have almost no chance of following the plan there"
+                )
+                + f"{where(uncovered)}{named}"
             )
         if breached:
             reasons.append(

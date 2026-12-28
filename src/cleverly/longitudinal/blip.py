@@ -136,6 +136,7 @@ from ..inference.results import (
     smooth_contrast,
     sole_estimate,
 )
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
 from ..learners.library import _validate_learner
@@ -1218,6 +1219,7 @@ class BlipProjection:
 
     # ------------------------------------------------------------------ fit
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()
