@@ -56,6 +56,7 @@ from .._inference_status import (
     REPLICATE_DF_FLOOR,
     REPLICATE_REFIT_FLOOR_STATUS,
     REPLICATE_REFIT_STATUS,
+    UNSEEN_HISTORY_STATUS,
     precedent_status,
     supplies_inference,
 )
@@ -789,11 +790,23 @@ def concentrated_psus(
     return effective_clusters(groups, weights=w, rows=rows).rounded < floor
 
 
-def _linearized(estimate: Any, rw: ReplicateWeights) -> float:
+def linearized_variance(estimate: Any, rw: ReplicateWeights) -> float:
     """The linearized variance of an estimate, on the corrected curve of a projection coefficient.
 
     A refit fit's coefficients keep the first-order curve, and their record holds the covariance of
     the corrected ones.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        An estimate of a fit with replicate weights.
+    rw : ReplicateWeights
+        The design.
+
+    Returns
+    -------
+    float
+        The variance, without the boundary-node supplement.
     """
     records = [(part.coefficients, part.design.linearized) for part in estimate.deciding]
     if len(records) == 1 and records[0][1] is not None:
@@ -857,7 +870,7 @@ def with_linearized(
         status = _NO_DF_STATUS
     elif supplies_inference(status) and concentrated_psus(curve, rw, weights, psu_floor):
         status = precedent_status((status, CONCENTRATED_PSU_STATUS))
-    variance = _linearized(estimate, rw)
+    variance = linearized_variance(estimate, rw)
     if estimate.node is not None:
         variance += estimate.node.node_variance
     record = ReplicateVariance(
@@ -876,7 +889,9 @@ def with_linearized(
         support = support_of(estimate.name, status, read)
     decided: dict[str, Any] = {}
     if estimate.deciding:
-        decided = {"design_df": reference, "design_status": None, "deciding_df": None}
+        decided = {"design_df": reference, "deciding_df": None}
+        if status != UNSEEN_HISTORY_STATUS:
+            decided["design_status"] = None
         if reference is not None:
             withheld, reference = replicate_reference(estimate.deciding, df)
             if withheld is not None:

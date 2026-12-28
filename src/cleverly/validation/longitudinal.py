@@ -164,9 +164,14 @@ class LongitudinalStageRow:
     #: The share of the units at risk at the node whose probability of the plan's
     #: treatment, or of staying uncensored, is below the threshold of
     #: :func:`~cleverly.longitudinal.sequential.at_risk_threshold`, the larger of the
-    #: two.  ``None`` where the check does not apply: a policy, tilt or shift node, a hazard
-    #: fit and a fit with no backward recursion.
+    #: two.  At a policy node a unit counts by the probability that the plan gives to such
+    #: treatments.  ``None`` where the check does not apply: a tilt node, a dose node with a
+    #: shift, and a fit with neither a backward recursion nor a hazard fit.
     share_at_risk_below_bound: float | None = None
+    #: The share of a policy's population in treatment histories through the node that no
+    #: unit following the plan has (:mod:`cleverly.longitudinal.unseen_history`).  ``None`` on
+    #: a plan that draws no treatment.
+    unseen_history_share: float | None = None
 
 
 @dataclass(frozen=True)
@@ -274,8 +279,16 @@ class LongitudinalDiagnostics:
     panel's rows at risk under the plan; on a separable run, the rows at risk under each
     level's static arm, the larger share of the levels; and on a collaborative survival fit,
     the full-set candidate mechanism, since positivity concerns the declared adjustment set
-    and not the selected weights.  It is ``nan`` at a policy, tilt or shift node and on a
-    fit with neither a backward recursion nor a hazard fit.
+    and not the selected weights.  At a policy node a unit counts by the probability that the
+    plan gives to the treatments below the threshold.  The column is ``nan`` at a tilt node, at
+    a dose node with a shift, and on a fit with neither a backward recursion nor a hazard fit.
+
+    ``unseen_history_share`` is present when some plan draws its treatment from a policy, a
+    modified treatment policy or a tilt.  It is the share of that plan's population in treatment
+    histories, through the node, that no unit following the plan has.  The outcome model
+    extrapolates there, and where an error of one outcome standard deviation in those histories
+    could move an estimate by half a standard error or more, the fit withholds the interval with
+    the status ``unseen_history_plugin``.  It is ``nan`` on a plan that draws nothing.
 
     ``node_kind`` says what decided the node's arm: ``"label"``, ``"rule"``,
     ``"policy"``, ``"tilt"``, ``"mtp"``, or ``"held"``.  ``"held"`` marks a later node of a
@@ -404,6 +417,18 @@ class LongitudinalDiagnostics:
             **(
                 {"share_trimmed": [row.share_trimmed for row in self.rows]}
                 if any(row.share_trimmed is not None for row in self.rows)
+                else {}
+            ),
+            **(
+                {
+                    "unseen_history_share": [
+                        float("nan")
+                        if row.unseen_history_share is None
+                        else row.unseen_history_share
+                        for row in self.rows
+                    ]
+                }
+                if any(row.unseen_history_share is not None for row in self.rows)
                 else {}
             ),
         }
@@ -1023,6 +1048,11 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
                     ipsi=None if step is None else _ipsi_node_row(result, fit, step),
                     share_trimmed=_share_trimmed(fit, node),
                     share_at_risk_below_bound=positivity.get(node.time),
+                    unseen_history_share=(
+                        None
+                        if fit.unseen_history is None
+                        else fit.unseen_history.nodes[node.time - 1].share
+                    ),
                 )
             )
     draws = [repeat.fits for repeat in repeats] or [result.fits]

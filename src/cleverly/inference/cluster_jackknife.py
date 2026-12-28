@@ -58,6 +58,7 @@ from .._inference_status import (
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
     SPARSE_ARM_STATUS,
+    UNSEEN_HISTORY_STATUS,
     supplies_inference,
 )
 from .._refusal import Refusal, RefusalReason
@@ -643,6 +644,10 @@ def refit_withheld(estimate: Any) -> bool:
     status it had before (:attr:`~cleverly.inference.ParameterEstimate.design_status`) does not
     count.
 
+    ``"unseen_history_plugin"`` says that the refit's interval leaves out an error of the outcome
+    model, and nothing against its point value.  Such an estimate counts when the status it had
+    before does.
+
     Parameters
     ----------
     estimate : ParameterEstimate
@@ -653,13 +658,16 @@ def refit_withheld(estimate: Any) -> bool:
     bool
         ``True`` for a parameter status other than ``"out_of_range_plugin"``,
         ``"few_cluster_estimand_plugin"``, ``"unmeasured_estimand_plugin"`` and
-        ``"sparse_arm_plugin"``, and for a ``"few_deciding_units_plugin"`` as above.
+        ``"sparse_arm_plugin"``, and for a ``"few_deciding_units_plugin"`` and an
+        ``"unseen_history_plugin"`` as above.
     """
-    status = str(estimate.inference)
+    status, before = str(estimate.inference), str(estimate.design_status or "influence_curve")
+    if status == UNSEEN_HISTORY_STATUS:
+        status, before = before, "influence_curve"
     if status == FEW_DECIDING_UNITS_STATUS and estimate.deciding:
         if any(part.extrapolates for part in estimate.deciding):
             return True
-        status = str(estimate.design_status or "influence_curve")
+        status = before
     return (
         status in PARAMETER_STATUSES
         and status != OUT_OF_RANGE_STATUS
