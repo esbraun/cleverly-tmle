@@ -976,7 +976,8 @@ over causes. These keep the plain sum:
 | a tilt of a fitted treatment model | two terms per unit, because the influence function also reads the received level: $W q_a + W^b r(1\{A = a\} - q_a)$ and $W^b[q_a + r(1\{A = a\} - q_a)]$, with $r = \delta_A / \sum_b \delta_b \hat\pi_b$ and $W^b$ the bounded weight. They are averaged within a node, history and level, the larger absolute mean counts, and the absolute means are added |
 | the hazard fit [at several nodes](#a-treatment-at-several-nodes-on-the-hazard-path) | the policy's probability of the paths that lose their last holder at $k$, times the unit's own probability of no event before $k$ on that path under the initial hazards |
 | `msm=` | each coefficient multiplies the unit's terms by its own loading before the mean. Units with positive and with negative loadings have one error each |
-| `repeats=`, fitted policies | each draw's own weights and plan. One draw with the status gives it to the combined estimate |
+| `repeats=` | each draw's own weights and plan. One draw with the status gives it to the combined estimate |
+| a policy with the fold-average target | each unit has the policy of its own fold, and each fold counts the same in the mean |
 | `isotonic=True`, truncation replay | the shifts averaged over the pooled horizons, and the shares again from the replay's weights |
 
 With a normal estimate and a right standard error, a bias of half a standard error leaves a 95%
@@ -1203,6 +1204,20 @@ $L_2(P_0)$. The second condition fails when a discrete choice has a tied best va
 check can see. `fit` must return a fixed known policy (R75-6). The population target is refused
 (R75-1), because a callable declares no pathwise derivative of its fitting rule, and a fitted
 policy meets every refusal of the fold-average target (R75-5).
+
+At a categorical visit, both the regression and the treatment ratio use the held-out
+row's fold policy. If branch $b$ of fold $v$ maps level $a$ to $d_{vb}(a,H)$ with probability
+$p_{vb}$, the regression averages its predictions at $d_{vb}(A,H)$ with weights $p_{vb}$.
+The numerator at the observed level $A$ is
+$\sum_b p_{vb}\sum_a g(a\mid H) 1\{d_{vb}(a,H)=A\}$. The number of branches can vary by
+fold.
+
+At a dose or mixed visit, the regression averages the predictions at the doses or component
+vectors assigned by that fold, with its branch probabilities. The density route sums the
+same fold's branch contributions to the ratio. The classifier trains on observed and mapped
+treatments under the policy learned on its training rows, weighting each mapped block by
+its branch probability. The finite-law checks in `tests/unit/test_fitted_policy.py` cover
+both routes.
 
 The [Riesz estimator](riesz-tmle.md#catalog-refusals-and-evidence) refuses a fitted policy
 before calling its fitting function (R-G6).

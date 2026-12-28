@@ -817,7 +817,11 @@ def _merge(
             )
         }
         clever = np.zeros(data.n)
-        by_arm = None if template.by_arm is None else blank(template.by_arm.shape[1])
+        by_arm = None
+        if template.by_arm is not None:
+            # A fitted mixed policy can have a different branch count in each fold.
+            blocks = (part[index][0].by_arm for part in parts)
+            by_arm = blank(max(block.shape[1] for block in blocks if block is not None))
         probes = None if template.probes is None else blank(template.probes.shape[1])
         diagnostics: list[SuperLearnerDiagnostics] = []
         constant_folds: list[int] = []
@@ -830,7 +834,10 @@ def _merge(
             clever[rows] = node.clever
             if by_arm is not None:
                 assert node.by_arm is not None
-                by_arm[rows] = node.by_arm
+                width = node.by_arm.shape[1]
+                by_arm[rows, :width] = node.by_arm
+                if width < by_arm.shape[1]:
+                    by_arm[rows, width:] = node.by_arm[:, :1]
             if probes is not None:
                 assert node.probes is not None
                 probes[rows] = node.probes

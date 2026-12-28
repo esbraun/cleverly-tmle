@@ -173,7 +173,8 @@ class _Visit(NamedTuple):
     node: UnseenHistoryNode
     unit: FloatArray | None
     signed: tuple[tuple[IntArray, FloatArray], ...] = ()
-    #: ``(n, K)`` the terms of ``unit`` by level, where a contrast can read them.
+    #: ``(n, K)`` the terms of ``unit`` by level, with the observation weights, where a contrast
+    #: can read them.
     levels: FloatArray | None = None
 
     def reach(self, weights: FloatArray, loading: FloatArray | None = None) -> float:
@@ -196,6 +197,21 @@ class _Visit(NamedTuple):
                 for side in sides
             )
         )
+
+
+def _mean_weights(data: LongitudinalData, plan: Plan) -> FloatArray:
+    """``(n,)`` the weights whose mean over the units forms the regimen's estimate.
+
+    A fold-average estimate is the equal average of the folds' own means, so a unit of a small
+    fold counts for more.
+    """
+    weights = np.asarray(data.weights, dtype=float)
+    if not plan.fold_average:
+        return weights / weights.mean()
+    assert plan.folds is not None
+    owner = np.asarray(plan.folds.assignment)
+    mass = np.bincount(owner, weights=weights, minlength=plan.folds.n_folds)
+    return data.n * weights / (plan.folds.n_folds * mass[owner])
 
 
 def _times(weights: FloatArray, mass: FloatArray) -> FloatArray:
@@ -329,7 +345,7 @@ def _last_visit(
         return None
     step = fit.steps[fit.horizon - 1]
     n_levels = visit.levels.shape[1]
-    mass = (np.asarray(fit.obs_weights, dtype=float)[:, None] * visit.levels).reshape(-1) / data.n
+    mass = visit.levels.reshape(-1) / data.n
     index = np.flatnonzero(mass)
     if not index.size:
         return None
@@ -446,7 +462,7 @@ def _weight_visits(
         # An odds tilt's density is attached inside the fit, and a fitted policy is stitched there.
         plan = replace(plan, policy=fit.policy)
     masks = plan.masks(data)
-    weights = np.asarray(fit.obs_weights, dtype=float)
+    weights = _mean_weights(data, plan)
     positive = weights > 0.0
     raw = _raw_weights(data, plan, fit, mechanism)
     history = np.zeros(data.n, dtype=np.int64)
@@ -507,7 +523,9 @@ def _weight_visits(
                 node,
                 None if fitted_tilt else ends[0].sum(axis=1),
                 tuple((history, ends[:, :, level]) for level in levels) if fitted_tilt else (),
-                ends[0] if time in kept and decides and levels and not fitted_tilt else None,
+                _times(weights[:, None], ends[0])
+                if time in kept and decides and levels and not fitted_tilt
+                else None,
             )
         )
         if decides:
@@ -593,8 +611,7 @@ def _path_visits(
 ) -> list[_Visit]:
     """Each node's mass from the policy's own treatment paths, over the whole panel."""
     masks = plan.masks(data)
-    weights = np.asarray(data.weights, dtype=float)
-    weights = weights / weights.mean()
+    weights = _mean_weights(data, plan)
     own = np.flatnonzero(slots.owner == index)
     mass = np.asarray(slots.q[index][:, own], dtype=float)
     held: BoolArray = np.ones(mass.shape, dtype=bool)

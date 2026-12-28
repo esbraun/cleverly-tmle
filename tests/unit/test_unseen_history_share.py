@@ -16,7 +16,16 @@ from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression
 
 from cleverly.exceptions import PositivityWarning
-from cleverly.interventions import Incremental, JointPolicy, ModifiedPolicy, Shift, Stochastic
+from cleverly.interventions import (
+    FittedPolicy,
+    Incremental,
+    JointPolicy,
+    ModifiedPolicy,
+    Randomizer,
+    Shift,
+    Stochastic,
+)
+from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import (
     IPSI,
     LTMLE,
@@ -654,6 +663,66 @@ def test_a_modified_policy_can_leave_the_data() -> None:
     )
     # The 300 of 1,000 units at (0, 1) go to (0, 2).
     assert record(result, "q").share == pytest.approx(0.3, rel=1e-10)
+
+
+@pytest.mark.parametrize("route", [LTMLE, SDR])
+def test_a_fitted_policy_reads_each_units_own_fold(
+    route: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each fold starts another share late, and the estimate averages the folds with equal weight.
+
+    So a unit of a fold with 300 units counts twice as much as one of the fold with 600.
+    """
+    frame = table({(0, 0): 600, (1, 0): 300, (1, 1): 300}, seed=3).sample(frac=1, random_state=0)
+    frame = frame.reset_index(drop=True)
+    owner = np.repeat([0, 1, 2], [600, 300, 300])
+    folds = Folds(assignment=owner, n_folds=3)
+    monkeypatch.setattr(
+        "cleverly.longitudinal.estimator._SequentialEstimator._folds",
+        lambda self, data, seed=None: folds,
+    )
+    natural = ModifiedPolicy("as is", apply=lambda a, h: np.asarray(a), policy_kind="known")
+
+    def start(late: float) -> ModifiedPolicy:
+        return ModifiedPolicy(
+            f"start {late}",
+            apply=lambda a, h, e: np.maximum(np.asarray(a), e),
+            randomizer=Randomizer((0, 1), (1 - late, late)),
+            policy_kind="known",
+        )
+
+    late = (0.1, 0.3, 0.6)
+
+    def fit(eps: float) -> Any:
+        chosen = iter(late)
+        fitted = FittedPolicy("chosen", fit=lambda h: start(next(chosen)), target="fold_average")
+        regimens = {
+            "q": DynamicRegimen("q", (natural, fitted)),
+            "same": DynamicRegimen("same", (natural, start(0.3))),
+        }
+        options = {
+            "n_folds": 3,
+            "treatment_learner": DummyClassifier(),
+            "pseudo_learner": Saturated(),
+            "outcome_learner": Moved(at(0, 1), eps),
+        }
+        return quiet(
+            lambda: route(regimens, **settings(**options)).fit(
+                frame, outcome="Y", treatment=["A1", "A2"], baseline=["W"]
+            )
+        )
+
+    result, moved = fit(0.0), fit(0.01)
+    untreated = [np.mean(frame["A1"][owner == k] == 0) for k in range(3)]
+    share = np.mean(np.multiply(late, untreated))
+    name = next(name for name in result.estimates if name.startswith("ey_regimen[q"))
+    held = next(f for f in result.fits.values() if f.regimen.label.startswith("q")).unseen_history
+    assert held.share == pytest.approx(share, rel=1e-10)
+    assert held.last.mass.sum() == pytest.approx(share, rel=1e-10)
+    assert result[name].inference == UNSEEN
+    if route is SDR:  # the LTMLE fluctuation passes on a little less
+        move = (moved[name].psi - result[name].psi) / 0.01
+        assert held.share == pytest.approx(move, rel=1e-6)
 
 
 def tilt(*odds: float) -> Incremental:
