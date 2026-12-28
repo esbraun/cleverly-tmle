@@ -198,6 +198,7 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
     WeightingWarning,
+    _UnidentifiedProjectionError,
     refuse_after_repeats,
 )
 from ..fluctuation._score import (
@@ -11277,7 +11278,12 @@ class TMLE:
             regimes = None if regimes is None else regimes.subset(index)
             policies = None if policies is None else policies.subset(index)
             incremental = None if incremental is None else incremental.subset(index)
-            msm = None if msm is None else msm.subset(index)
+            try:
+                msm = None if msm is None else msm.subset(index)
+            except _UnidentifiedProjectionError as error:
+                # The report of one fold, after targeting: the rows of the sample identify the
+                # model, so a bootstrap does not count this replicate as one that lost it.
+                raise DataError.from_refusal(error.refusal) from error
             msm_initial = None if msm_initial is None else msm_initial[index]
             contrast = None if contrast is None else contrast.subset(index)
             corrections = (

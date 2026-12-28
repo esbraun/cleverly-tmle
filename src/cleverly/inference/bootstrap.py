@@ -108,8 +108,12 @@ REFIT_CONTRACT = (
     "error is the replicate fit's own influence-curve standard error"
 )
 
-#: What :func:`_run_draws` records for a replicate whose rows did not identify the terms.
-_UNIDENTIFIED = "unidentified"
+
+class _Unidentified:
+    """What :func:`_run_draws` records for a replicate whose rows did not identify the terms.
+
+    A type of its own, because a worker process returns a copy and a refit can return text.
+    """
 
 
 @dataclass(frozen=True)
@@ -933,13 +937,13 @@ def _run_draws(
 ) -> BootstrapResult:
     """Run one refit per draw, drop the replicates that raise, and collect the rest."""
 
-    def replicate(draw: _BootstrapDraw) -> Mapping[str, Any] | str | None:
+    def replicate(draw: _BootstrapDraw) -> Mapping[str, Any] | _Unidentified | None:
         try:
             return call(draw)
         except KeepingError:
             raise  # a defect in cleverly, never a failed replicate
         except _UnidentifiedProjectionError:
-            return _UNIDENTIFIED
+            return _Unidentified()
         except Exception:
             return None
 
@@ -954,10 +958,10 @@ def _run_draws(
     successes = [
         {name: _pair(value) for name, value in row.items()}
         for row in outcomes
-        if row is not None and not isinstance(row, str)
+        if row is not None and not isinstance(row, _Unidentified)
     ]
     n_failed = len(outcomes) - len(successes)
-    n_unidentified = sum(isinstance(row, str) for row in outcomes)
+    n_unidentified = sum(isinstance(row, _Unidentified) for row in outcomes)
     if not successes:
         if n_unidentified == n_failed:
             raise RuntimeError(

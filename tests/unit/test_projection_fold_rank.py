@@ -624,3 +624,28 @@ def test_the_stop_does_not_read_rows_of_weight_zero(strata: bool) -> None:
     assert len(near) == (2 if strata else 1)
     for one, other in zip(near, far_off, strict=True):
         assert other == pytest.approx(one, rel=1e-3, abs=1e-12)
+
+
+def test_a_refit_that_returns_text_breaks_the_contract() -> None:
+    from cleverly.data import CausalData
+
+    data = CausalData.from_frame(frame([]), outcome="Y", treatment="A", covariates=["W"])
+    returned = iter(["oops", {"m": (1.0, 1.0)}, {"m": (2.0, 1.0)}])
+    with pytest.raises(AttributeError):
+        run_bootstrap(data, lambda _: next(returned), n_replicates=3, random_state=0)  # type: ignore[arg-type,return-value]
+
+
+def test_a_part_just_past_the_line_names_its_terms() -> None:
+    fitted = np.ones((30, 2))
+    found = unidentified_update(fitted, lambda: iter([np.array([[1.0, 1.0000023]])]))
+    assert found == (0, (0, 1))
+
+
+def test_a_fold_without_the_feature_is_not_a_lost_working_model() -> None:
+    """The update of an additive model is identified there, and only the fold's report fails."""
+    data = frame([test[0] for test in FOLDS])
+    settings = {"targeting_scheme": "fold", "n_bootstrap": 40, **msm(additive=True)}
+    result = fit(data, **settings).single()
+    assert result.bootstrap.n_failed > 20
+    assert result.bootstrap.n_unidentified == 0
+    assert np.isfinite(result.estimates["msm[one]"].bootstrap.ci).all()

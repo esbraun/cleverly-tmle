@@ -102,9 +102,11 @@ def unidentified_update(
         length = np.linalg.norm(rows, axis=1)
         rows = rows[length > 0.0] / length[length > 0.0, None]
         outside = rows - (rows @ basis.T) @ basis
-        failed = np.linalg.norm(outside, axis=1) > 1e-6
+        size = np.linalg.norm(outside, axis=1)
+        failed = size > 1e-6
         if np.any(failed):
-            loads = np.max(np.abs(outside[failed]), axis=0) > 1e-6
+            # Read on the direction, so that a part just past the line still names its terms.
+            loads = np.max(np.abs(outside[failed] / size[failed, None]), axis=0) > 1e-6
             return index, tuple(int(j) for j in np.flatnonzero(loads))
     return None
 
