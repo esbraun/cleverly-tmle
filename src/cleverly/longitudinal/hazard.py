@@ -104,7 +104,7 @@ tolerance, and ``tests/unit/test_survival_monotone.py`` pins it.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any, Literal, NamedTuple
@@ -4575,9 +4575,10 @@ def walk_curve(
     over every target, is at most one.  With ``combination`` the largest is over every
     combination of the coefficients, and the metric's ridge follows the basis
     (:class:`_TermRule`), so the walk does not depend on how the basis is coded.  Under
-    ``iterate="best"`` it reports the step ``k >= 1`` with the smallest :math:`\\Sigma`-norm, the last of tied steps, which is the
-    last accepted step (finding M5 of the bounded-hazard design).  ``converged``, ``failure``
-    and the rule ratio are judged at the reported step.
+    ``iterate="best"`` it reports the step ``k >= 1`` with the smallest
+    :math:`\\Sigma`-norm, the last of tied steps, which is the last accepted step (finding M5 of
+    the bounded-hazard design).  ``converged``, ``failure`` and the rule ratio are judged at the
+    reported step.
 
     Parameters
     ----------
