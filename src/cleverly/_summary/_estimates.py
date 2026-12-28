@@ -637,6 +637,15 @@ def estimates_table(
             vocabulary.P_VALUE,
             *([vocabulary.DF] if df_column else []),
         ]
+        # A mixed reference table needs room for both "normal" and the
+        # support label. Keep every decimal of both interval endpoints.
+        compact = (
+            df_column
+            and experimental
+            and any(
+                inferential[name] and df_cell(estimate).value is None for name, estimate in items
+            )
+        )
         extra = dict(without_split_spread or {})
         if extra:
             columns.insert(3, vocabulary.SPREAD_LABELS["se_without_displacement"])
@@ -656,6 +665,9 @@ def estimates_table(
                 )
                 continue
             low, high = estimate.ci
+            interval = f"[{number_text(low, decimals)}, {number_text(high, decimals)}]"
+            if compact:
+                interval = re.sub(r"\b0\.", ".", interval.replace(", ", ","))
             rows.append(
                 (
                     Cell(name, name),
@@ -666,10 +678,7 @@ def estimates_table(
                         if extra
                         else []
                     ),
-                    Cell(
-                        (float(low), float(high)),
-                        f"[{number_text(low, decimals)}, {number_text(high, decimals)}]",
-                    ),
+                    Cell((float(low), float(high)), interval),
                     # A transformed estimate whose default null has no value on its
                     # scale has no default test, and prints none.
                     Cell(float(pvalue := estimate._reported_pvalue()), pvalue_text(pvalue)),

@@ -3284,10 +3284,10 @@ no study measures a band over the subset.
 
 Some inference rules belong to one method each, and each method entry states its own.
 `ParameterEstimate.variance_source` names the variance an estimate reports, and `to_frame()`
-carries it as a column when a rule other than the influence curve applies. Its seven values are
+carries it as a column when a rule other than the influence curve applies. Its eight values are
 `"influence_curve"`, the curve's variance on this page; `"jackknife"`, the
 [cluster jackknife](#cluster-jackknife) above; `"replicate"`, the
-[replicate-weight variance](#replicate-weights) above; and the four method rules in the table.
+[replicate-weight variance](#replicate-weights) above; and the five rules in the table.
 
 | rule | where it is stated |
 | --- | --- |
@@ -3295,6 +3295,7 @@ carries it as a column when a rule other than the influence curve applies. Its s
 | the plug-in influence-curve variance for `LTMLE`, and what it does not absorb | [Longitudinal TMLE](longitudinal-tmle.md#validation-issues-special-to-this-method) |
 | `"policy_weighted"`: the larger of the curve's variance and a policy-weighted one, under `variance="policy_weighted"` on `LTMLE` and `SDR` | [the interval under heavy cumulative density ratios](longitudinal-tmle.md#the-interval-under-heavy-cumulative-density-ratios) |
 | `"fold_covariance"`: the curve's variance plus the covariance between the folds that learned a treatment rule | [learned rules](point-treatment-tmle.md#learned-rules) |
+| `"hidden_variance"` when the contrast adds variance for outcomes that the observed policy followers may have missed | [small-sample scale](#small-sample-scale) |
 | `"boundary_node"`: the curve's variance plus the node-variance supplement, at a node whose regression reads a constant, inside the supplement's reach | [a node with no event](longitudinal-tmle.md#a-node-with-no-event) |
 | `"predictable_variation"`: the larger of the curve's variance and the predictable variation of its martingale part, when the curve is sparse, under the default `variance="switched"` of `ContinuousSurvivalTMLE` | [the switched variance](continuous-time-survival.md#the-switched-variance) |
 

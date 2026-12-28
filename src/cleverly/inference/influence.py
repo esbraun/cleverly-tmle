@@ -2730,6 +2730,8 @@ class ParameterEstimate:
         ``"fold_covariance"`` when it carries the covariance between folds of a learned rule
         (:attr:`folds`), also where that adds 0.
         ``"replicate"`` when it carries a replicate record (:attr:`replicate`), first of all.
+        ``"hidden_variance"`` takes precedence when a contrast adds variance for outcomes
+        that its observed policy followers may have missed.
         ``"influence_curve"`` otherwise.
         """
         if self._added:

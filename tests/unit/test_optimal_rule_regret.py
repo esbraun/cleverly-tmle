@@ -43,6 +43,7 @@ from cleverly.estimators.serialize import dumps, loads
 from cleverly.inference import (
     RegretAllowance,
     Transform,
+    implied_correlation,
     interval_reference,
     make_estimate,
     simultaneous_bands,
@@ -419,7 +420,16 @@ def _mean(psi: float, regret: RegretAllowance | None = UP, **options: Any) -> An
     return replace(level, bounds=BOUNDS)
 
 
-def _mover(regret: RegretAllowance | None = UP) -> Any:
+@cache
+def _mover() -> Any:
+    # The learned rule assigns one throughout this draw, opposite to static zero.
+    frame = support.law_frame(400, 1)
+    frame = frame.assign(Y=np.maximum(frame["Y"], (frame["A"] * (frame.index % 2)).to_numpy()))
+    result = _fit(frame, interventions=[Static(0)])
+    return result.contrast(lambda p: p[0] - p[1], [VALUE, "ey_known_regime[always 0]"])
+
+
+def _shared_contrast() -> Any:
     return _of("contrast").contrast(lambda p: p[0] - p[1], [VALUE, ALWAYS])
 
 
@@ -446,6 +456,7 @@ def _scales() -> dict[str, Any]:
         "real_contrast": real[CONTRAST],
         "real_reversed": _of("reversed")[REVERSED],
         "mover": _mover(),
+        "shared_contrast": _shared_contrast(),
         "ratio": real.ratio(VALUE, ALWAYS),
         "ratio_below": real.ratio(ALWAYS, VALUE),
         "odds_ratio": real.ratio(VALUE, ALWAYS, kind="or"),
@@ -462,6 +473,7 @@ SCALES = [
     "real_contrast",
     "real_reversed",
     "mover",
+    "shared_contrast",
     "ratio",
     "ratio_below",
     "odds_ratio",
@@ -492,7 +504,18 @@ class TestTheIntervalContainsTodays:
         assert scales["range_logit"].interval_scale == "range_logit"
         assert scales["identity"].interval_scale == "identity"
         assert scales["skew_t"].interval_scale == "skew_t"
+        assert scales["shared_contrast"].interval_scale == "skew_t"
         assert scales["mover"].interval_scale == "mover"
+        for key, shared in (("shared_contrast", True), ("mover", False)):
+            estimate = scales[key]
+            one, zero = estimate.components
+            assert one._record.shared(zero._record) == shared
+            r = implied_correlation(
+                estimate._default_variance(),
+                estimate._arm_variance(one),
+                estimate._arm_variance(zero),
+            )
+            assert r > 0.3 if shared else r <= 0.3
         assert scales["ratio"].scale == scales["odds_ratio"].scale == "ratio"
         assert scales["transform"].transform is not None
 
@@ -865,12 +888,14 @@ class TestTheBandAndTheLimits:
         band = simultaneous_bands({VALUE: level}, n_replicates=200, random_state=0)
         assert band.bands[VALUE][1] == 1.0
 
-    def test_a_moved_mover_contrast_keeps_the_allowance(self) -> None:
-        """An end moved off a MOVER contrast adds the amount once, whatever its standard error."""
-        ours, bare = _mover(), replace(_mover(), regret=None)
+    @pytest.mark.parametrize("scale", ["mover", "skew_t"])
+    def test_a_moved_mover_contrast_keeps_the_allowance(self, scale: str) -> None:
+        """A moved end adds the amount once on either scale, whatever its standard error."""
+        ours = _mover() if scale == "mover" else _shared_contrast()
+        bare = replace(ours, regret=None)
         moved = {"level": 0.9, "sided": "one", "psi": 0.02, "std_error": 2.0 * ours.std_error}
         with_it, without = (interval_reference(item, **moved) for item in (ours, bare))
-        assert ours.interval_scale == "mover" and ours.regret.above > 0.0
+        assert ours.interval_scale == scale and ours.regret.above > 0.0
         assert with_it.lower_half_width == pytest.approx(without.lower_half_width)
         assert with_it.upper_half_width - without.upper_half_width == pytest.approx(
             ours.regret.above

@@ -736,6 +736,40 @@ def test_learned_average_uses_all_splits():
     assert e._added == pytest.approx(np.sqrt(pieces).mean() ** 2, abs=1e-14)
 
 
+def test_only_one_split_distinguishes_the_policies():
+    from cleverly.inference.influence import influence_variance
+    from cleverly.interventions import Static
+    from cleverly.interventions.learned import mean_over_splits
+    from tests.unit import _learned_rule_support as law
+
+    fit = law.fit(
+        law.law_frame(700, 1),
+        outcome_learner=law.misspecified_learner(),
+        interventions=[Static(1)],
+        reference="learned rule",
+        repeats=2,
+        cv_evaluation=False,
+    )
+    name = "ate_learned_rule[always 1 vs learned rule]"
+    distinct, same = [draw.estimates[name] for draw in fit.repeats]
+    assert distinct.support != same.support
+    assert distinct._added > 0 and same._added == 0
+
+    def combine(a, b):
+        return mean_over_splits([{name: a}, {name: b}], variance=influence_variance)[name]
+
+    for estimate in (fit[name], combine(same, distinct)):
+        one, zero = _records(estimate)
+        assert sum(a.identical(b) for a, b in zip(one.splits, zero.splits, strict=True)) == 1
+        assert not one.identical(zero)
+        assert estimate.support == distinct.support
+        assert estimate.interval_scale == "skew_t"
+        assert estimate._added == pytest.approx(distinct._added / 4)
+    assert combine(same, same).support == same.support
+    with pytest.raises(RuntimeError, match="support records"):
+        combine(distinct, replace(same, support=replace(same.support, evidence=("unrelated",))))
+
+
 def test_two_phase_records():
     from sklearn.linear_model import LinearRegression
 

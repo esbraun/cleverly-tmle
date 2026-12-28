@@ -57,6 +57,7 @@ from ._rule_learners import InnerFit, inner_seed, rule_learner_pairs, rule_learn
 from .base import RegimeSet
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .._support import Support
     from ..data.causal_data import CausalData
     from ..estimators._nuisance import NuisanceEstimates, PairFitError
     from ..inference.influence import ParameterEstimate
@@ -1876,6 +1877,33 @@ class LearnedRuleRecord:
         )
 
 
+def _split_support(parts: Sequence[ParameterEstimate]) -> Support | None:
+    """Allow only the warning that a split cannot tell the policies apart to vary."""
+    if all(part.support == parts[0].support for part in parts):
+        return parts[0].support
+
+    # Start from a split that distinguishes the policies. Reapplying the other
+    # splits' own component checks must reproduce their records exactly.
+    distinct = []
+    for part in parts:
+        if part.components is None:
+            return None
+        one, zero = (arm._record for arm in part.components)
+        if one is None or zero is None or not one.compatible(zero):
+            return None
+        if not one.identical(zero):
+            distinct.append(part.support)
+    if not distinct or any(support != distinct[0] for support in distinct):
+        return None
+    base = distinct[0]
+    if any(
+        part.support != base and replace(part, support=base).support != part.support
+        for part in parts
+    ):
+        return None
+    return base
+
+
 def mean_over_splits(
     per_repeat: Sequence[Mapping[str, ParameterEstimate]],
     *,
@@ -1904,7 +1932,10 @@ def mean_over_splits(
 
     A parameter status of one split passes to the mean, as it passes to the median
     (:func:`~cleverly.inference.influence.restamp_parameter_statuses`), with the support
-    record of a split that holds it.  Every other field is fixed before the first learner:
+    record of a split that holds it. A contrast carries the warning that no row distinguishes
+    its policies only if every split finds them indistinguishable. Otherwise the support
+    record must agree across splits. The declaration fixes the remaining conditions before
+    the first learner runs. In particular,
     the learned-rule target declares no case in which a fold cannot evaluate it, so every
     split reports it, and the fit status, the support record of that status and the level
     scale follow from the declaration and the data, which every split shares.  The guard
@@ -1922,12 +1953,12 @@ def mean_over_splits(
     dict
         The mean estimate of each name, with the averaged curve, its variance, the averaged two
         means of a bounded difference and the average of the splits' allowances for regret. Every
-        other field is the first split's.
+        other field follows the first split except for the contrast warning described above.
 
     Raises
     ------
     RuntimeError
-        When the splits report different names, fit statuses or support records, an
+        When the splits report different names, fit statuses or incompatible support records, an
         estimate on a ratio or transformed scale, or an estimate that carries a validation
         partition (a clustered split).  No declaration or data reaches it.
     """
@@ -1950,9 +1981,10 @@ def mean_over_splits(
     for name in names:
         parts = [report[name] for report in per_repeat]
         first = parts[0]
+        support = _split_support(parts)
         if (
             len({part.inference for part in parts}) != 1
-            or len({part.support for part in parts}) != 1
+            or support is None
             or first.transform is not None
             or first.scale == "ratio"
         ):
@@ -1983,6 +2015,7 @@ def mean_over_splits(
             influence_curve=curve,
             variance=spread,
             folds=folds,
+            support=support,
             _record=split_record([part._record for part in parts]),
             components=None,
             # The gap of the mean is the mean gap of the splits.
