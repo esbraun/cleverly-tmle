@@ -69,7 +69,7 @@ def _method(form: str = "cv", **models: Any) -> AdaptiveTMLEMethod:
     return AdaptiveTMLEMethod(
         form=form,  # type: ignore[arg-type]
         models=ModelSpec(
-            outcome_learner=LinearRegression(),
+            outcome_learner=models.pop("outcome_learner", LinearRegression()),
             treatment_learner=LogisticRegression(),
             **models,
         ),
@@ -334,6 +334,52 @@ def test_the_assessment_reads_the_fit_and_refuses_every_bound(result: AdaptiveTM
         assert row.reason is not None and "adaptive working-model fit" in row.reason
     replay = result.replayability
     assert replay.rerun_configuration and not replay.retarget_cached_nuisances
+
+
+def test_trial_inventory_has_no_prediction_verdict() -> None:
+    from sklearn.dummy import DummyRegressor
+
+    from cleverly._summary import vocabulary
+
+    frame = _frame(600)
+    linear = _fit(frame)
+    constant = _fit(frame, outcome_learner=DummyRegressor())
+    errors = []
+    for fit in (linear, constant):
+        held = fit.fit.out_of_fold
+        assert held is not None
+        errors.append(np.mean((held.qt - frame["Y"].to_numpy()) ** 2))
+    assert errors[0] < errors[1]
+
+    missing = _fit(_frame(missing=True), missingness="R", missingness_learner=LogisticRegression())
+    with pytest.warns(PositivityWarning):
+        uncovered = _fit(_uncovered_frame(), "pooled", form="pooled")
+    assert "support" in {item.name for item in uncovered.assess().attention}
+    for result in (linear, constant, missing, uncovered):
+        report = result.assess()
+        inventory = result.diagnostics.nuisance_models()
+        assert len(inventory.learners) == (4 if result is missing else 3)
+        for surface in (report.validation, report.diagnostics):
+            item = surface["nuisance_models"]
+            assert item.status is AssessmentStatus.COMPLETED
+            assert item.report == inventory
+            assert all(name in item.detail for _, name in inventory.learners)
+            assert str(len(inventory.folds)) in item.detail
+            assert any(
+                row[0].value == item.name and row[1].value == "completed"
+                for table in surface.summary().tables
+                for row in table.rows
+            )
+        for surface in (report.validation, report.diagnostics, report):
+            rows = surface.to_frame()
+            assert set(rows.loc[rows["check"] == "nuisance_models", "status"]) == {"completed"}
+        assert [
+            table.title
+            for table in report.summary().tables
+            for row in table.rows
+            if row[0].value == "nuisance_models"
+        ] == [vocabulary.BATTERY_RESULTS]
+        assert result.estimate.support.label == "experimental"
 
 
 def test_the_battery_names_the_adaptive_models_and_updates(result: AdaptiveTMLEResult) -> None:
@@ -630,6 +676,62 @@ def test_the_working_model_columns_carry_the_adjustment_column_names() -> None:
         c for model in fitted.working_models for c in model.effect_columns + model.bias_columns
     }
     assert not any(c.startswith("x0") or c.startswith("x1") for c in columns)
+
+
+@pytest.mark.parametrize("form", ["cv", "pooled"])
+def test_trial_contrast_interval_target(form: str) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from cleverly import plotting
+    from cleverly.inference.results import smooth_contrast
+
+    result = _fit(_frame(600), form=form)
+    base = result.estimate
+    for slope in (1.0, 2.0, -1.0):
+
+        def function(x: np.ndarray, factor: float = slope) -> float:
+            return float(factor * x[0])
+
+        def gradient(x: np.ndarray, factor: float = slope) -> np.ndarray:
+            return np.array([factor])
+
+        reference = smooth_contrast(
+            result.estimates,
+            function,
+            ["ate"],
+            n=result.n,
+            cluster=None,
+            alpha=result.method.inference.alpha,
+            scale="difference",
+            gradient=gradient,
+        )
+        for alias in (None, "reported effect"):
+            derived = result.contrast(function, ["ate"], gradient=gradient, name=alias)
+            assert derived.psi == pytest.approx(slope * base.psi)
+            np.testing.assert_allclose(derived.influence_curve, slope * base.influence_curve)
+            assert derived.variance == pytest.approx(slope**2 * base.variance)
+            assert derived.std_error == pytest.approx(abs(slope) * base.std_error)
+            assert derived.ci == pytest.approx(sorted(slope * np.asarray(base.ci)))
+            assert derived.pvalue == reference.pvalue
+            assert derived.inference == "working_model_projection"
+            assert derived.support.label == "experimental"
+            assert derived.support.evidence == base.support.evidence
+            row = derived.to_frame().iloc[0]
+            figure = plotting.forest(derived)
+            try:
+                notes = plotting.notes(figure)
+            finally:
+                plt.close(figure)
+            assert row.estimand == (alias or derived.name)
+            note = next(text for text in notes if text.startswith(f"{row.estimand}:"))
+            for reason in (derived.support.reason, row.support_reason, note):
+                assert "function of the working-model projection" in reason
+                assert "same function of the trial effect" in reason
+                assert "oracle-approximation" in reason
+    assert result.estimate.support.reason == base.support.reason
 
 
 def test_the_cv_form_reads_its_folds_centred(result: AdaptiveTMLEResult) -> None:
