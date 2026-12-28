@@ -93,7 +93,7 @@ PILOT = {
     "survival_late": (5000, 6465, 6138, 4673, 0, 4938, 4542),
     "survival_early": (2250, 522, 398, 2126, 0, 2199, 2103),
     "hazard_dose": (5000, 3122, 3082, 4960, 0, 4965, 4447),
-    "hazard_causes": (2250, 2581, 2507, 2176, 0, 2179, 2161),
+    "hazard_causes": (2250, 2589, 2521, 2182, 0, 2179, 2161),
     "blip_group": (5000, 2001, 2001, 5000, 0, 4981, 4603),
     "point_group": (5000, 2000, 2000, 5000, 0, 4987, 4114),
     "point_dose": (5000, 1371, 1371, 5000, 0, 4980, 4024),
@@ -110,7 +110,7 @@ PILOT_LOSSES = {
     ("loss_confounded", "d"): 0,
     ("loss_confounded", "V"): 0,
     ("loss_terms", "d"): 103,
-    ("loss_terms", "B1"): 145,
+    ("loss_terms", "B1"): 162,
     ("loss_nodes", "d"): 1,
     ("loss_nodes", "V"): 89,
 }
@@ -121,13 +121,13 @@ PILOT_LOSSES = {
 PILOT_THIN = {
     ("hazard_140", "V"): (18995, 1.0047, 0.0052),
     ("hazard_140", "a_V"): (19064, 1.0042, 0.0051),
-    ("competing_200", "V_1"): (7855, 1.0022, 0.0079),
-    ("competing_200", "a_V_1"): (7835, 0.9855, 0.0079),
-    ("competing_200", "V_2"): (7854, 1.0001, 0.0081),
-    ("competing_200", "a_V_2"): (7831, 0.9957, 0.0080),
+    ("competing_200", "V_1"): (9529, 1.0056, 0.0071),
+    ("competing_200", "a_V_1"): (9497, 0.9895, 0.0072),
+    ("competing_200", "V_2"): (9532, 1.0060, 0.0075),
+    ("competing_200", "a_V_2"): (9519, 1.0026, 0.0074),
 }
 #: Their kept fits there, and the attempts that the library withheld beside them.
-PILOT_THIN_FITS = {"hazard_140": (20_000, 12), "competing_200": (8_250, 6)}
+PILOT_THIN_FITS = {"hazard_140": (20_000, 12), "competing_200": (10_000, 6)}
 
 
 @functools.cache
@@ -190,7 +190,7 @@ def test_the_pilot_predicts_that_both_larger_hazard_cells_pass() -> None:
     gated = {(name, target) for name, cell in study.THIN_CELLS.items() for target in cell.gated}
     assert set(PILOT_THIN) == gated
     assert set(study.THIN_KEPT.values()) == {60_000}
-    assert sum(_thin_misses(name) for name in study.THIN_CELLS) < 0.02
+    assert sum(_thin_misses(name) for name in study.THIN_CELLS) < 0.01
 
 
 def test_the_run_fills_each_decision_sample() -> None:
