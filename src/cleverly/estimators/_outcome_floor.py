@@ -32,7 +32,7 @@ __all__ = ["FloorSource", "constant_arm_rows", "design_levels", "floor_source", 
 
 #: The most distinct values a working model's column may take and still split an arm into
 #: groups.  A column with more is continuous: no level has a reported mean of its own.  Also the
-#: most cells of the discrete columns together that are groups.
+#: most cells of the discrete columns together that are groups, unless the columns fit each cell.
 _MOST_LEVELS = 20
 
 
@@ -232,7 +232,10 @@ def design_levels(design: FloatArray) -> list[BoolArray]:
     """The rows at each level of the discrete columns of a working model's design.
 
     The levels of one column miss the level that a set of indicators leaves out, whose mean is
-    the intercept.  So the rows that agree in every discrete column are groups as well.
+    the intercept.  So the rows that agree in every discrete column, a **cell**, are groups as
+    well.  Many cells hold few rows each, and a model without all products reports no mean of one
+    cell.  Past :data:`_MOST_LEVELS` cells they are therefore groups only when the columns fit
+    each cell its own mean.
 
     Parameters
     ----------
@@ -268,7 +271,15 @@ def design_levels(design: FloatArray) -> list[BoolArray]:
             add(column == value)
     if len(discrete) > 1:
         cells, of_row = np.unique(flat[:, discrete], axis=0, return_inverse=True)
-        if len(cells) <= _MOST_LEVELS:
+        if len(cells) <= _MOST_LEVELS or _saturated(cells):
             for cell in range(len(cells)):
                 add(of_row.reshape(-1) == cell)
     return levels
+
+
+def _saturated(cells: FloatArray) -> bool:
+    """Whether the columns and an intercept fit every cell, one per row, its own mean."""
+    if len(cells) > cells.shape[1] + 1:
+        return False
+    design = np.column_stack([np.ones(len(cells)), cells / np.max(np.abs(cells), axis=0)])
+    return int(np.linalg.matrix_rank(design)) == len(cells)

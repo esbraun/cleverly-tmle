@@ -32,7 +32,7 @@ from cleverly.estimators import CTMLE, DRTMLE, TMLE, targeting
 from cleverly.exceptions import ConvergenceWarning
 from cleverly.fluctuation import _basis, _score, iterative, one_step, submodel
 from cleverly.fluctuation._basis import FreeBasis, Whitening
-from cleverly.fluctuation._score import StopContext, joint_rule_ratio
+from cleverly.fluctuation._score import NO_ROOT_WARNING, StopContext, joint_rule_ratio
 from cleverly.fluctuation.iterative import InitialFit, solve_fluctuation
 from cleverly.fluctuation.one_step import solve_one_step
 from cleverly.fluctuation.submodel import Submodel, restrict, stitch, stratify
@@ -179,16 +179,28 @@ def separated_law() -> Law:
     return Law(y, q, np.column_stack([np.ones(n), feature]), np.full(n, 0.5), a, weights)
 
 
+RULE = {"stopping": "sample_size", "stop": StopContext(np.arange(600), 1.0)}
+
 NO_ROOT: dict[str, tuple[Callable[..., Any], dict[str, Any]]] = {
     "one_step": (walk, {}),
     "bounded": (bounded, {}),
-    "ruled": (newton, {"stopping": "sample_size", "stop": StopContext(np.arange(600), 1.0)}),
+    "ruled": (newton, RULE),
     "newton": (newton, {}),
+    # The walks of a submodel whose columns are not a basis that the user codes.
+    "plain_one_step": (walk, {"free": False, "tol": 1e-5}),
+    "plain_ruled_one_step": (walk, {"free": False, **RULE}),
 }
 
 
-@pytest.mark.parametrize("shift", [0.0, 10.0, 1000.0])
-@pytest.mark.parametrize("solver", NO_ROOT)
+@pytest.mark.parametrize(
+    ("solver", "shift"),
+    [
+        (solver, shift)
+        for solver, (_, options) in NO_ROOT.items()
+        # A plain submodel's columns are not coded by a user, so nothing shifts them.
+        for shift in ((0.0, 10.0, 1000.0) if options.get("free", True) else (0.0,))
+    ],
+)
 def test_a_shifted_feature_does_not_hide_a_missing_solution(solver: str, shift: float) -> None:
     """The shift makes the separated direction small beside the others, and a solve can drop it."""
     solve, options = NO_ROOT[solver]
@@ -199,8 +211,9 @@ def test_a_shifted_feature_does_not_hide_a_missing_solution(solver: str, shift: 
     assert not fit.converged
     assert fit.failure == "separation_suspected"
     assert fit.separation.rows.sum() == 24
-    # The score meets the tolerance, so the warning may not say that it missed it.
-    assert not any("relative score" in str(w.message) for w in caught)
+    # The score meets the tolerance, so the warning names the cause and not a missed tolerance.
+    expected = NO_ROOT_WARNING.format(rows=24)
+    assert [str(w.message).startswith(expected) for w in caught] == [True]
 
 
 # ---- The metric, against a reference in numpy ---------------------------------------------------

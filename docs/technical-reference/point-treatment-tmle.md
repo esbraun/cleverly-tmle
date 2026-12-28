@@ -950,8 +950,9 @@ initial prediction before any clip. A *group* is a set of scored rows that carri
 mean: an arm, the followers of a rule or a policy (weighted by its probability of the received
 arm), and each of these within a baseline stratum. In a working model a group is also an arm within
 each level of a design column that takes at most 20 values, and within each combination of the values
-of all such columns when there are at most 20 combinations. The combinations include the level that a
-set of indicators leaves out, whose mean is the intercept. Per group, with
+of all such columns. The combinations include the level that a set of indicators leaves out, whose
+mean is the intercept. More than 20 combinations are groups only when the columns fit each one its own
+mean, as one factor or two factors with every product do. Per group, with
 $E(y) = (\sum w y)^2 / \sum w^2 y^2$ the effective number of events,
 
 $$
@@ -1451,7 +1452,7 @@ what that tolerance allows.
 | a singular $A$, such as a fold that holds no row of a feature | the walk moves on the span of the scored rows |
 | a direction that rests on one row whose weight is far below the mean | rounding can leave the score unsolved, and the fit warns. Whether it does can then depend on the coding, while the predictions of the other rows agree. In a test with 500 rows this began at a weight of $10^{-5}$ of the mean, for a coding that also shifts the lone feature |
 | predictions that meet an explicit `submodel_alpha` | the walks can end at another fit than Newton does, the same at every coding |
-| `submodel_alpha="auto"` with a column of at most 20 distinct values | [the limit](#the-outcome-floor) reads the levels of such columns and the combinations of their values. Another reference level or a shift keeps the combinations. Two cases can still change the limit, and with it the few-events label. A coding can mix such a column into a continuous one, as $V + W$ in place of $V$. And with more than 20 combinations only the levels of single columns count, so the level that a set of indicators leaves out is no group. Both move a fit only where an initial prediction lies beyond the limit. Where the mean of a level is hundreds of times below the others, the shift can then exceed a standard error |
+| `submodel_alpha="auto"` with a column of at most 20 distinct values | [the limit](#the-outcome-floor) reads the levels of such columns and the combinations of their values. Another reference level or a shift keeps the combinations. Three cases can still change the limit, and with it the few-events label. A coding can mix such a column into a continuous one, as $V + W$ in place of $V$. An indicator also makes a group of the rows where it is zero, which pools the other levels, so the reference level can change the limit by a small factor. And with more than 20 combinations that the columns do not fit one by one, only the levels of single columns count. The three move a fit only where an initial prediction lies beyond the limit. Where the mean of a level is hundreds of times below the others, the first can then shift an estimate by more than a standard error. The other two moved none by more than 0.01 standard errors in the cases tried |
 | `method="drtmle"` | the walk and its rules read the columns as they are coded. The reduced regressions of a projection are fitted one basis column at a time, so the construction reads the coding under any solver |
 
 The log-ratio scale alternates the fluctuation with the projection, and that exit reads `tol`. Under

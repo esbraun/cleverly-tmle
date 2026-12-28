@@ -149,11 +149,39 @@ def test_the_level_that_the_indicators_leave_out_is_a_group(left_out: int) -> No
     assert {(level == k).tobytes() for k in range(3)} <= found
 
 
-def test_the_left_out_level_does_not_move_a_fit() -> None:
+def crossed(k: int, m: int) -> tuple[np.ndarray, np.ndarray]:
+    """Every pair of a level of one factor and a level of another, four rows each."""
+    first, second = np.divmod(np.repeat(np.arange(k * m), 4), m)
+    return first, second
+
+
+def indicators(level: np.ndarray, left_out: int) -> np.ndarray:
+    kept = [k for k in range(level.max() + 1) if k != left_out]
+    return np.column_stack([level == k for k in kept]).astype(float)
+
+
+@pytest.mark.parametrize("left_out", [0, 3])
+@pytest.mark.parametrize("model", ["one factor", "additive", "every product"])
+def test_many_cells_are_groups_where_the_model_fits_each(model: str, left_out: int) -> None:
+    """Past 20 cells, a cell is a group only where the columns fit its mean by itself."""
+    first, second = crossed(*{"one factor": (24, 1), "additive": (12, 3)}.get(model, (6, 4)))
+    columns = [np.ones((first.size, 1)), indicators(first, left_out)]
+    if model != "one factor":
+        columns.append(indicators(second, 0))
+    if model == "every product":
+        columns.append(np.column_stack([a * b for a in columns[1].T for b in columns[2].T]))
+    design = np.column_stack(columns)
+    found = {mask.tobytes() for mask in _outcome_floor.design_levels(design)}
+    cells = {((first == a) & (second == b)).tobytes() for a in set(first) for b in set(second)}
+    assert cells.isdisjoint(found) if model == "additive" else cells <= found
+
+
+@pytest.mark.parametrize("count", [3, 21])
+def test_the_left_out_level_does_not_move_a_fit(count: int) -> None:
     """The mean of a low level is the intercept or a sum, and must not be the worse for it."""
     rng = np.random.default_rng(6)
-    n = 2000
-    s, w = rng.integers(0, 3, n).astype(float), rng.normal(size=n)
+    n = 700 * count
+    s, w = rng.integers(0, count, n).astype(float), rng.normal(size=n)
     a = rng.binomial(1, expit(0.9 * w)).astype(float)
 
     def mean(x: np.ndarray) -> np.ndarray:
@@ -162,7 +190,8 @@ def test_the_left_out_level_does_not_move_a_fit() -> None:
     y = mean(np.column_stack([a, s, w])) * rng.gamma(4.0, 0.25, n)
     frame = pd.DataFrame({"y": y, "a": a, "s": s, "w": w})
     low, error = [], 0.0
-    for levels in ((0.0, 1.0, 2.0), (1.0, 0.0, 2.0)):
+    rest = tuple(float(k) for k in range(2, count))
+    for levels in ((0.0, 1.0, *rest), (1.0, 0.0, *rest)):
 
         def design(arm: Any, rows: Any, order: Any = levels) -> np.ndarray:
             code = np.asarray(rows["s"], dtype=float)
@@ -176,7 +205,11 @@ def test_the_left_out_level_does_not_move_a_fit() -> None:
                 q_bounds=(0.0, 5000.0),
                 cross_fit=False,
                 random_state=0,
-                msm=MSM(design=design, terms=("1", "p", "q", "a", "ap", "aq"), design_kind="known"),
+                msm=MSM(
+                    design=design,
+                    terms=tuple(f"b{k}" for k in range(2 * count)),
+                    design_kind="known",
+                ),
             )
             .fit(frame, outcome="y", treatment="a", covariates=["s", "w"])
             .single()
@@ -184,7 +217,7 @@ def test_the_left_out_level_does_not_move_a_fit() -> None:
         psi = [e.psi for e in result.estimates.values()]
         low.append(psi[0] if levels[0] == 0 else psi[0] + psi[1])
         # The intercept is the mean of the low level only where that level is left out.
-        error = error or result["msm[a]"].plugin_std_error
+        error = error or result["msm[b0]"].plugin_std_error
     assert abs(low[0] - low[1]) < 1e-3 * error
 
 

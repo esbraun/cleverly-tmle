@@ -214,10 +214,16 @@ def solve_one_step(
     rooted = separation is None
     converged = bool(relative <= tol) and rooted
     if not converged and warn:
-        _warn(
+        message = (
             f"one-step targeting stopped after {steps} step(s) with a relative score of "
             f"{relative:.3g} > {tol:g}. Try a smaller step_size, or check "
-            "res.diagnostics.support() for a positivity violation.",
+            "res.diagnostics.support() for a positivity violation."
+            if separation is None
+            else NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+            + ". Inspect res.diagnostics.support()."
+        )
+        _warn(
+            message,
             ConvergenceWarning,
             stacklevel=2,
         )
