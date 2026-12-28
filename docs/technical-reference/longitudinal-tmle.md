@@ -158,13 +158,104 @@ below the bound does not by itself prove a node-level positivity failure, and cl
 every scored row and make the clever covariate constant.
 `res.diagnostics.support().to_frame()["share_truncated"]` reports the effect per regimen and node.
 
-An `LTMLE` or `SDR` estimate takes the withheld status `"truncated_cumulative_plugin"` when the
-resolved bound clips more than 5% of a scored node's rows of a regimen it reads, under any bound,
-or when, under `"auto"`, the regimen admits a cumulative probability below 0.01 and a few rows
-carry the influence curve (relative SD of the variance above 0.125). The estimate then reports no
-interval, p-value or standard error, and the plug-in standard error stays as a diagnostic. A
-contrast takes the status when either regimen does. [Inference status](inference.md) holds the
-record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
+An `LTMLE` or `SDR` estimate takes the withheld status `"truncated_cumulative_plugin"` in two
+cases. In the first, under any bound, its bound ratio is below 0.95 and its omission reach is at
+least 0.65. In the second, under `"auto"`, a regimen it reads admits a cumulative probability below
+0.01 and a few rows carry the influence curve (relative SD of the variance above 0.125). The
+estimate then reports no interval, p-value or standard error, and the plug-in standard error stays
+as a diagnostic. A contrast has a ratio and a reach of its own and also takes the status when either
+regimen does.
+
+**The bound ratio.** Let $g_t$ be the fitted cumulative probability at node $t$,
+$g_{b,t}$ its bounded value and $e_t = Q^*_{t+1} - Q^*_t$ the residual. The bound removes from the
+influence curve $D_b$ the *omitted curve*
+
+$$O = \sum_t I_t\, e_t \left(\frac{1}{g_t} - \frac{1}{g_{b,t}}\right),$$
+
+which is 0 off the clipped rows. $D_b + O$ is the curve at the unclipped weights with the same
+residuals. When the mechanism is right, the mean $\bar O$ estimates minus the bias
+$(1 - g/g_b)(Q^* - Q_0)$ that the clipping leaves, and $D_b + O$ has the variance that it hides. The
+bound ratio compares the reported standard error with the error at the unclipped weights:
+
+$$R = \frac{\widehat{SE}(D_b)}{\sqrt{\widehat{SE}(D_b + O)^2 + \bar O^2}}.$$
+
+The standard errors read cluster sums when the fit has clusters. `estimate.bound_ratio` holds $R$,
+1 where no scored row is clipped, and `estimate.omitted_curve` holds $O$. A derived contrast or
+ratio combines the omitted curves of its inputs by its gradient and gets its own $R$. The cut follows
+from the absolute coverage line of 0.935 in the study above: whether the shortfall is all variance or
+all bias, an interval at $R = 0.95$ covers 0.937 under a normal limit, and 0.94 would give 0.9346.
+
+**The omission reach.** The ratio is noisy where few followers are clipped: two rows with large raw
+weights can put it at 0.5 although the bound hides nearly nothing. So a low ratio withholds an
+interval only when the clipped part of the population is also large enough to hide an error that
+matters. For a static or rule plan the bound leaves the error $\sum_t E[v_t (Q^*_t - Q_{0,t})]$ with
+
+$$0 \le v_t \le \frac{I_{t-1}}{g_{b,t-1}}\left(1 - \frac{g_t}{g_{b,t}}\right).$$
+
+The mean of the right-hand side over the rows at risk is the clipped mass $m_t$. It reads the
+probability of the plan's arm whether or not the row took it, so it needs no follower. At a
+stochastic policy node it is a mean over the arms by the policy's density, with the retention
+predicted at each arm. The error $Q^*_t - Q_{0,t}$ adds up over node $t$ and the later nodes. Nobody
+sees it, and the size $s_t$ of the residuals stands in for it. The reach is
+
+$$C = \frac{1}{\widehat{SE}(D_b)} \sum_t m_t \sum_{k \ge t} s_k.$$
+
+$s_t$ is the largest of four root mean squares of $e_t$:
+
+- over the followers, by their bounded weight
+- over the clipped followers with a positive raw probability, by the weight that the bound takes
+  from them
+- over the followers with a raw probability of 0
+- over all clipped followers.
+
+On a hazard fit $\sum_{k \ge t} s_k$ is 1, the largest error of a risk.
+
+`estimate.omission_reach` holds $C$, and `estimate.omission_error` the sum before the division, on
+the scale of the estimate. A derived contrast adds the errors of its inputs with the absolute slopes
+and divides by its own standard error. A repeated fit reports the ratio and the
+reach of one draw: of the draws that the rule withholds, the one with the smallest ratio.
+
+An error of $x$ standard errors with a right standard error covers 0.90 at $x = 0.652$, which sets
+the cut of 0.65. A mean squared residual holds the outcome's own variance too. So an error no larger
+than the outcome's standard deviation is at most 0.46 standard errors at the cut, which covers 0.925.
+
+The reach has no definition on some fits, and the ratio then decides alone (`omission_reach` is
+`inf`):
+
+- a separable effect
+- a continuous dose, a modified treatment policy, an odds tilt or `ratio_trim=`
+- a stochastic policy with a censoring model that is pooled over time or declared by the user
+- a fit whose upper bound clips a row at risk.
+
+**What a shown interval promises.** With a ratio of at least 0.95 it covers about as the fit without
+a bound does. With a lower ratio and a small reach it can cover about 0.90. In simulations with a
+wrong outcome model it covered 0.80 to 0.87 where a dozen or fewer followers, or clusters, carry the
+clipped weight. The gated study of
+[intervals that a cumulative bound makes too narrow](method-evidence/cumulative-bound-omission.md)
+checks both parts of the rule on simulated laws. On its law built against the reach the intervals
+that a small reach keeps cover 0.917, and the unclipped fit covers 0.958 on the same draws.
+
+The number of clipped rows does not decide. A cell of 0.1% of the followers with a probability far
+below the bound can hold most of the variance, and a bound just above the probabilities of half the
+followers leaves almost nothing out.
+
+A learner that saw no unit take an arm in some cell of its training rows can predict exactly 0
+there, and a held-out unit of the cell can still take the arm. Its unclipped weight does not exist,
+so nothing measures what the bound left out, and $R$ is 0 for each estimate that reads the unit. The
+reach then decides.
+Cell means, trees and nearest neighbours predict 0 in this way. An unpenalized logistic regression
+with a term for each cell predicts a tiny number in its place, which also gives an $R$ near 0.
+
+A lower bound does not help here. Fewer strata, larger leaves or a smoother learner for the treatment
+and the censoring do.
+
+The rule has three limits. The ratio reads followers, so a clipped cell that holds almost none is
+invisible to it, and the unclipped fit misses there as well. The rule needs a consistent mechanism. With
+a parametric outcome model that borrows from other rows, $D_b + O$ is wider than the true error, so
+the rule can withhold an interval that would cover. On a cap tuned to the population, the
+derivative term of the curve stays at the bounded mechanism.
+
+[Inference status](inference.md) holds the record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
 bound-selection rule that carries interval theory. An MSM fit, `SurvivalCTMLE` and
 `SurvivalDRTMLE` with its drift correction do not read this status. `SurvivalDRTMLE(guard=())`
 runs hazard `LTMLE` and reads it.

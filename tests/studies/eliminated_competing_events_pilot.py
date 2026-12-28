@@ -75,7 +75,7 @@ def _one(job: tuple[str, int]) -> list[dict[str, Any]]:
             rows = []
             for name in ROWS_OF.get(label, study.ESTIMANDS[scenario]):
                 estimate = result[name]
-                low, high = estimate.ci
+                low, high = estimate.plugin_interval
                 truth = study.TRUTH[scenario][name]
                 rows.append(
                     {
@@ -85,7 +85,7 @@ def _one(job: tuple[str, int]) -> list[dict[str, Any]]:
                         "estimand": name,
                         "truth": truth,
                         "estimate": float(estimate.psi),
-                        "std_error": float(estimate.std_error),
+                        "std_error": float(estimate.plugin_std_error),
                         "covered": int(low <= truth <= high),
                         "refusal": "",
                     }

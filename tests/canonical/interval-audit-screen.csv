@@ -65,6 +65,7 @@ ctmle-oat-per-arm-parametric,neutral,27,25,0.008478,,,0,
 ctmle-oat-per-arm-parametric-crossfit,neutral,16,16,0.0087,,,0,
 ctmle-oat-per-arm-parametric-extensions,neutral,25,22,0.009837,,,2,
 ctmle-oat-per-arm-strata-missing,declared,39,16,0.02125,root_n_and_efficiency/n_2000;root_n_and_efficiency/n_4000,robustness_contract/ate__strata_missing;robustness_contract/ate__weighted_strata_missing;robustness_contract/paf__strata_missing;robustness_contract/paf_s0__strata_missing;robustness_contract/par__strata_missing;robustness_contract/par_s0__strata_missing;root_n_and_efficiency/n_2000;root_n_and_efficiency/n_4000,0,"root_n_and_efficiency/n_2000 and n_4000 read the marginal ate, a difference, which this screen does not model; asymmetric_audit reads it under MOVER"
+cumulative-bound-omission,neutral,31,4,0.0075,,,0,
 cumulative-bound-rate,neutral,67,24,0.023667,,cumulative_bound_rate/c4_cf__ltmle__ate5__old;cumulative_bound_rate/c4_cf__sdr__ate5__old;cumulative_bound_rate/c4_is__ltmle__ate5__auto;cumulative_bound_rate/c4_is__ltmle__ate5__old;cumulative_bound_rate/c4_is__ltmle__ate5__ref;cumulative_bound_rate/c4_is__sdr__ate5__auto;cumulative_bound_rate/c4_is__sdr__ate5__old,0,
 deep-ltmle-stack,neutral,20,0,0.0,,,0,
 default-simultaneous-bands,neutral,2,2,0.001,,,25,

@@ -19968,6 +19968,175 @@ STUDY_CELLS.update(
     }
 )
 
+#: ``cumulative-bound-omission`` (X340): the bound ratio and the omission reach of ``LTMLE`` and
+#: ``SDR``.  The cells and gates are those of ``tests/studies/cumulative_bound_omission.py``, restated
+#: here; ``tests/unit/test_method_evidence.py`` checks that every published cell has a description.
+_CBO_SLUG = "cumulative-bound-omission"
+PROPERTIES["cumulative_bound_omission"] = (
+    "`LTMLE` and `SDR` withhold an interval that is too narrow because the cumulative bound clips "
+    "rows, and keep one that covers: the same draws with and without clipping, on laws where the "
+    "clipping does harm, does none, or does some"
+)
+IMPLEMENTATIONS["cleverly-cumulative-bound-omission"] = (
+    "`cleverly` `LTMLE` in sample with cell-mean learners and `g_bounds=(1e-6, 1)`, a sanity row that "
+    "no verdict of the cumulative-bound-omission study reads"
+)
+_CBO_THIN = (
+    "two visits, a binary stratum of a share {p} of the rows treated with probability {g} at each "
+    "visit and the rest with 0.6"
+)
+_CBO_GRID = "two visits, a covariate on -1, 0 and 1, and a small stratum with a larger outcome"
+_CBO_SQUARE = (
+    "two visits, normal covariates and `GLM` learners that leave out a squared term of the outcome"
+)
+_CBO_NEAR = "the near-violation law of cumulative-bound-rate with five visits and dropout"
+_CBO_THIN_K = _CBO_THIN.format(p="0.2", g="0.7")
+_CBO_THIN_C = _CBO_THIN.format(p="0.2", g="0.1")
+_CBO_THIN_R = _CBO_THIN.format(p="0.05", g="0.1")
+STUDY_SCENARIOS[(_CBO_SLUG, "k1_open")] = f"{_CBO_THIN_K}, n = 12,000, with no row clipped"
+#: Each cell's role, configuration and estimate.
+_CBO_CELLS = {
+    "c1": ("clipped", f"`LTMLE` in sample, {_CBO_THIN_C}, n = 96,000, bound 0.05, the always mean"),
+    "c2": (
+        "clipped",
+        f"`LTMLE` with five folds, {_CBO_THIN_C}, n = 96,000, bound 0.05, the always mean",
+    ),
+    "c3": ("clipped", f"`SDR` in sample, {_CBO_THIN_C}, n = 96,000, bound 0.05, the always mean"),
+    "c4": ("clipped", f"`LTMLE` in sample, {_CBO_GRID}, n = 4,000, bound 0.25, the contrast"),
+    "c5": ("clipped", f"`LTMLE` in sample, {_CBO_SQUARE}, n = 16,000, bound 0.04, the never mean"),
+    "c6": (
+        "clipped",
+        f"`LTMLE` with a hazard model, {_CBO_THIN_C}, n = 96,000, bound 0.05, the always risk at the "
+        "second visit",
+    ),
+    "k1": ("kept", f"`LTMLE` in sample, {_CBO_THIN_K}, n = 12,000, bound 0.37, the always mean"),
+    "k2": ("kept", f"`LTMLE` in sample, {_CBO_GRID}, n = 4,000, bound 0.08, the contrast"),
+    "k3": (
+        "kept",
+        f"`LTMLE` with a hazard model, {_CBO_THIN_K}, n = 12,000, bound 0.37, the always risk at the "
+        "second visit",
+    ),
+    "e1": ("edge", f"`LTMLE` in sample, {_CBO_GRID}, n = 4,000, bound 0.12, the never mean"),
+    "e2": ("edge", f"`LTMLE` in sample, {_CBO_SQUARE}, n = 8,000, bound 0.10, the always mean"),
+    "k4": (
+        "few",
+        "`LTMLE` with five folds, a design of few-cluster-longitudinal-designs with 30 clusters of 40 "
+        'rows, two visits and dropout, `g_bounds="auto"`, the contrast',
+    ),
+    "s1": (
+        "clipped",
+        "`LTMLE` in sample with a constant outcome model, two visits, a stratum of 3.5% that starts "
+        "treatment with probability 0.01 and then stays on it, n = 32,000, bound 0.2, the always mean",
+    ),
+    "p1": (
+        "clipped",
+        "`LTMLE` in sample, one visit, 2% of the rows treated and a fifth of those not lost, n = "
+        "40,000, bound 0.018, the mean under a plan that treats with probability 0.2",
+    ),
+    "b1": (
+        "price",
+        "`LTMLE` in sample with a constant outcome model, one visit, two small groups with a treatment "
+        "probability under the bound, n = 5,000, bound 0.4, the always mean",
+    ),
+    **{
+        f"a1_{size}k_{tag}": (
+            "auto",
+            f'`LTMLE` in sample, {_CBO_NEAR}, n = {size},000, `g_bounds="auto"`, {words}',
+        )
+        for size in (8, 32)
+        for tag, words in (("never", "the never mean"), ("contrast", "the contrast"))
+    },
+    "z1": (
+        "clipped",
+        "`LTMLE` with five folds and a deep treatment tree that predicts exactly 0 for some followers, "
+        "one visit, 15% of the rows treated with probability 0.02, n = 4,000, bound 0.05, the always mean",
+    ),
+    "d1": (
+        "derived",
+        "`result.contrast` of the two means of one `LTMLE` fit, two visits, a covariate that drives "
+        "both means, n = 16,000, bound 0.04",
+    ),
+    "r1": ("reported", f"`LTMLE` in sample, {_CBO_GRID}, n = 4,000, bound 0.15, the never mean"),
+    "r2": (
+        "reported",
+        f"`LTMLE` in sample, {_CBO_THIN_R}, n = 16,000, bound 0.05, the always mean",
+    ),
+    "r4": (
+        "reported",
+        f"`LTMLE` with five folds, {_CBO_THIN_R}, n = 2,000, bound 0.01, the always mean",
+    ),
+    "r3": (
+        "reported",
+        "`LTMLE` in sample, two visits, normal covariates and `GLM` learners that hold the model, n = "
+        "16,000, bound 0.04, the never mean",
+    ),
+}
+_CBO_DECISION = (
+    "every draw past both cuts of the rule is withheld, and under a fixed bound no other is, unless a "
+    "contrast takes the status of a level"
+)
+_CBO_CONTROL = (
+    "control: coverage under 0.90 (upper 99% limit) and at least 0.03 below the unclipped fit on the "
+    "same draws; at least 0.99 of the intervals are withheld"
+)
+_CBO_SHOWN = (
+    "the shown intervals cover at least 0.925 (lower 99% limit) and at most 0.015 less than the "
+    "unclipped fit on the same draws"
+)
+_CBO_PRICE = (
+    "the shown intervals, and those whose ratio is below 0.95 and whose reach is below 0.65 alone, "
+    "cover at least 0.90 (lower 99% limit)"
+)
+_CBO_BAND = "between 0.15 and 0.85 of the intervals are shown"
+_CBO_BOUNDED: dict[str, tuple[str, ...]] = {
+    "clipped": (_CBO_CONTROL,),
+    "kept": ("at least 0.95 of the intervals are shown", _CBO_SHOWN),
+    "few": (
+        "at least 0.95 of the intervals are shown",
+        _CBO_PRICE,
+        "the shown intervals cover at most 0.015 less than the unclipped fit on the same draws",
+    ),
+    "edge": (_CBO_BAND, _CBO_SHOWN),
+    "price": (_CBO_BAND, _CBO_PRICE),
+    "auto": ("at least 0.90 of the intervals are withheld, and as many ratios are below 0.95",),
+    "derived": (
+        "on the draws where both means have a ratio of 0.95 or more: coverage under 0.90 (upper 99% "
+        "limit) and at least 0.03 below the unclipped fit, and at least 0.99 of the intervals are "
+        "withheld",
+    ),
+}
+_CBO_OLD_LINE = {
+    **dict.fromkeys(
+        ("c1", "c2", "c3", "c5", "s1", "p1", "z1"),
+        "the former rule, more than 5% of the rows clipped, shows at least 0.99 of these intervals",
+    ),
+    "k1": "the former rule, more than 5% of the rows clipped, withholds at least 0.90 of these intervals",
+}
+_CBO_OPEN = {
+    **dict.fromkeys(("clipped", "kept", "edge"), "coverage at least 0.925 (lower 99% limit)"),
+    "few": "coverage at least 0.90 (lower 99% limit)",
+}
+
+
+def _cbo_required(cell: str, role: str) -> str:
+    if role == "reported":
+        return _DIAGNOSTIC_REQUIRED
+    old = (_CBO_OLD_LINE[cell],) if cell in _CBO_OLD_LINE else ()
+    return "; ".join((*_CBO_BOUNDED[role], *old, _CBO_DECISION))
+
+
+for _cbo_cell, (_cbo_role, _cbo_words) in _CBO_CELLS.items():
+    STUDY_CELLS[(_CBO_SLUG, "cumulative_bound_omission", f"{_cbo_cell}__bounded")] = (
+        f"{_cbo_words}: the fit at that bound",
+        _cbo_required(_cbo_cell, _cbo_role),
+    )
+    STUDY_CELLS[(_CBO_SLUG, "cumulative_bound_omission", f"{_cbo_cell}__open")] = (
+        f"{_cbo_words}: the same draws at the bound 1e-6, which clips no row"
+        + (", in sample with a tree of two leaves" if _cbo_cell == "z1" else "")
+        + (", in sample" if _cbo_cell == "r4" else ""),
+        _CBO_OPEN.get(_cbo_role, _DIAGNOSTIC_REQUIRED),
+    )
+
 #: ``cumulative-bound-rate`` (X164-F5): the rate-based cumulative bound ``g_bounds="auto"`` of
 #: ``LTMLE`` and ``SDR`` against the former default ``(0.01, 1)`` and an unbounded reference
 #: ``(1e-8, 1)`` on the same draws. The laws, groups, arms and gates are those of

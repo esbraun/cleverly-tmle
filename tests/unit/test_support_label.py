@@ -477,7 +477,7 @@ class TestTheLabelAtEverySurface:
         )
         assert set(probe.incidence_total()["support"]) == {"experimental"}
         monkeypatch.setattr(
-            longitudinal_estimator, "combine_support", lambda supports, **_: supports[0]
+            results_module, "combine_support", lambda supports, **_: next(iter(supports))
         )
         assert set(probe.incidence_total()["support"]) == {"supported"}
 
