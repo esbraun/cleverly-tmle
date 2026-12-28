@@ -53,9 +53,12 @@ regressions and the treatment with logistic regression, picks among a few of eac
 cross-validation, and fits each person's predictions on the other rows. It then nudges the
 predicted rates, in small steps, until the risks satisfy the equations that make their intervals
 valid, the method of Rytgaard and van der Laan (2024). It needs no learners, and a fit takes
-a few seconds at 1,000 people. Its time grows about as the square of the number of people, since
-the number of distinct event times grows with them: about half a minute at 4,000 people and three
-minutes at 12,000 on one core. Before fitting anything it warns when it expects to pass an hour
+a few seconds at 1,000 people. On one core a fit took about half a minute at 4,000
+people and three minutes at 12,000. Each correction pass visits every person at each
+grid time for each cause. With the same causes, doubling the people doubles that work
+if ties keep the grid fixed, and quadruples it if the grid doubles too. The number of
+passes can vary. Rounding follow-up changes the recorded times. Choosing a binned
+analysis instead explicitly targets risk on the chosen grid. Before fitting anything it warns when it expects to pass an hour
 and names cheaper settings
 ([run time](../technical-reference/continuous-time-survival.md#run-time)).
 
