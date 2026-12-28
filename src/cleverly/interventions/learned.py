@@ -1206,7 +1206,7 @@ def learned_rule_pairs(
     fit_inner: InnerFit,
     g_bounds: tuple[float, float],
     seed: int,
-    alpha: float | None = None,
+    alpha: float | str | None = None,
 ) -> tuple[np.ndarray | None, str | None]:
     """Return the rule learned without each pair of folds, at the rows of the two folds.
 
@@ -1229,7 +1229,7 @@ def learned_rule_pairs(
         The fit's truncation bounds of the treatment mechanism.
     seed : int
         The split's seed.
-    alpha : float or None
+    alpha : float, "auto" or None
         The fit's outcome shrinkage, which ``loss="ep"`` reads.
 
     Returns

@@ -792,7 +792,7 @@ def rule_learner_pairs(
     seed: int,
     modifiers: Modifiers | None = None,
     sieve: Sieve | None = None,
-    alpha: float | None = None,
+    alpha: float | str | None = None,
 ) -> np.ndarray:
     """Return the rule learned without each pair of outer folds, at the rows of the two folds.
 
@@ -821,7 +821,7 @@ def rule_learner_pairs(
         For ``loss="ep"``, the declared modifiers.
     sieve : Sieve or None
         For ``loss="ep"``, the declared sieve, or ``None`` for the default.
-    alpha : float or None
+    alpha : float, "auto" or None
         For ``loss="ep"``, the fit's outcome shrinkage.
 
     Returns

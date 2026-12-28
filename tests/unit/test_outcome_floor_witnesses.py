@@ -275,6 +275,40 @@ def test_a_working_model_withholds_the_coefficient_of_a_cell_that_costs_nothing(
     assert sum(c.condition.startswith(SEPARATION_OPENING) for c in updated.conditions) == 1
 
 
+@pytest.mark.parametrize("continuous", [False, True])
+def test_a_clustered_coefficient_without_a_solution_shows_no_plug_in_interval(
+    continuous: bool,
+) -> None:
+    """Fitted values that run to zero leave few clusters to decide the coefficient.
+
+    The status for few deciding units shows a plug-in interval, and this one's standard error
+    leaves out the rows that ran to zero, so that status may not replace the first.
+    """
+    rng = np.random.default_rng(0)
+    n = 900
+    v = rng.binomial(1, 0.5, n).astype(float)
+    a = rng.binomial(1, 0.5, n).astype(float)
+    y = np.where((a == 1) & (v == 1), 0.0, rng.binomial(1, 0.3, n)).astype(float)
+    if continuous:
+        v = v * rng.uniform(1.0, 2.0, n)
+    frame = pd.DataFrame({"W": rng.normal(size=n), "V": v, "A": a, "Y": y})
+    frame["id"] = np.repeat(np.arange(n // 5), 5)
+
+    def design(arm: Any, rows: Any) -> np.ndarray:
+        level, modifier = np.full(len(rows), float(arm)), np.asarray(rows["V"], dtype=float)
+        return np.column_stack([np.ones(len(rows)), level, modifier, level * modifier])
+
+    result = TMLE(
+        cross_fit=False,
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        msm=MSM(design=design, terms=("1", "a", "v", "av"), design_kind="known"),
+    ).fit(frame, outcome="Y", treatment="A", covariates=["W", "V"], id="id")
+    estimate = result.single()["msm[av]"]
+    assert estimate.inference in {SEPARATED, "constant_arm_cell_plugin"}
+    assert np.all(np.isnan(estimate.plugin_interval))
+
+
 def test_a_fold_of_a_regimen_that_costs_nothing_withholds_the_regimen() -> None:
     """Each fold solves its own score, and one without a solution is enough."""
     frame = kinds.lawq.sample(400, 3)
