@@ -66,8 +66,11 @@ validates the estimators and their own parts.
 A learner read in the support code is allowed only in three forms. It may be a condition of the
 estimator's theorem: a Donsker class for an in-sample fit, read from the learner's class or a
 declared marker, with its dimension, read from the class, its fixed basis or a declared width, and
-compared with the rows and events of each regression that an estimate reads, or
-a parametric score that a stacked variance needs. It may mark a regime that no
+compared with the rows and events of each regression that an estimate reads, a
+parametric score that a stacked variance needs, or a [column
+count](technical-reference/validation-methods.md#learners-with-no-column-count) for a model whose
+squared error a sensitivity limit or a tilted interval carries, because the check of that error caps
+the columns. That condition treats every learner without a count alike. It may mark a regime that no
 theorem covers, as the few-cluster tier does. Or it may read a part of the estimator itself, such
 as the binned density and its bins, the classifier ratio or a joint learner path, or an estimator
 that takes only fixed nuisances.
