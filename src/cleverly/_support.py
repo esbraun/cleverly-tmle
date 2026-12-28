@@ -146,6 +146,7 @@ __all__ = [
     "few_event_reason",
     "fit_imbalance",
     "floor_reason",
+    "for_estimate",
     "in_sample_learned_rule_learners",
     "is_nuisance_floor_condition",
     "is_policy_map_condition",
@@ -4097,6 +4098,10 @@ class Classification:
         :func:`~cleverly._design_width.design_width_reason` words it for each kind of interval.
     arm_aliases : mapping of str to str
         The labelled arm means of a binary case-control fit and their short names.
+    enough_events : frozenset of str, default empty
+        The estimates whose own solves have enough events, beside a few-events condition that
+        another estimate of the fit raised.  :func:`for_estimate` drops the condition for them.
+        An estimate that is not named keeps it.
     """
 
     key: SupportKey
@@ -4110,6 +4115,7 @@ class Classification:
     derivative_estimands: frozenset[str] = frozenset()
     design_width: DesignWidth | None = None
     arm_aliases: Mapping[str, str] = field(default_factory=dict)
+    enough_events: frozenset[str] = frozenset()
 
     @property
     def label(self) -> SupportLabel:
@@ -4456,6 +4462,9 @@ def support_for(
     """
     if classification is None:
         return UNCLASSIFIED
+    if kind not in ("band", "bootstrap_band"):
+        # A band reads every estimate, so it keeps the condition.
+        classification = for_estimate(classification, estimand)
     status_record = None if status == "influence_curve" else STATUS_RECORDS[status]
     withheld = status_record is not None and status_record.interval == "withheld"
     if kind is None and policy and not withheld:
@@ -5122,7 +5131,33 @@ def _is_floor_condition(condition: Refusal) -> bool:
     return condition.condition.startswith(FLOOR_OPENING)
 
 
-def with_floor_condition(classification: Classification, reason: str | None) -> Classification:
+def for_estimate(classification: Classification, name: str | None) -> Classification:
+    """``classification`` as one estimate of the fit reads it.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    name : str or None
+        The estimate's reported name, or ``None`` for a reader of the whole fit.
+
+    Returns
+    -------
+    Classification
+        The classification, without its few-events condition when ``name`` is one of
+        :attr:`Classification.enough_events`.
+    """
+    if name is None or name not in classification.enough_events:
+        return classification
+    kept = tuple(c for c in classification.conditions if not _is_floor_condition(c))
+    return replace(classification, conditions=kept)
+
+
+def with_floor_condition(
+    classification: Classification,
+    reason: str | None,
+    enough_events: frozenset[str] = frozenset(),
+) -> Classification:
     """``classification`` with its outcome-floor condition replaced by one for ``reason``.
 
     Parameters
@@ -5131,6 +5166,9 @@ def with_floor_condition(classification: Classification, reason: str | None) -> 
         The fit's classification.
     reason : str or None
         The sentence of :func:`floor_reason`, or ``None`` to remove the condition.
+    enough_events : frozenset of str, default empty
+        The estimates that read none of the solves behind ``reason``
+        (:attr:`Classification.enough_events`).
 
     Returns
     -------
@@ -5145,7 +5183,8 @@ def with_floor_condition(classification: Classification, reason: str | None) -> 
             *kept,
             Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=FLOOR_ALTERNATIVE),
         )
-    return replace(classification, conditions=kept)
+        return replace(classification, conditions=kept, enough_events=enough_events)
+    return replace(classification, conditions=kept, enough_events=frozenset())
 
 
 def with_separation_condition(classification: Classification, separated: bool) -> Classification:

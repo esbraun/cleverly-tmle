@@ -997,6 +997,12 @@ prediction within 0.0005 of an end of the range and fewer than ten effective eve
 fewer than ten effective residuals. An arm of a yes/no outcome with one outcome value does not count, because
 its status already withholds. A small score does not lift this label.
 
+A longitudinal fit without a working model labels each estimate by itself. A risk or mean reads the targeting
+steps of its own regimen, cause and horizon, and a contrast reads those of both regimens. With
+`isotonic=True` a level reads every horizon of its curve, because the projection averages them. A one-step hazard
+walk updates all horizons at once, so one group with few events labels all of them. A band reads
+every estimate. A point-treatment fit and a working model take one label for all estimates.
+
 The registered [study of the floor](method-evidence/outcome-floor-targeting.md) measures the rule on wide
 bounds, rare events and learners that memorize. It shows two limits:
 

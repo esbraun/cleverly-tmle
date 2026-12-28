@@ -25,21 +25,24 @@ import pytest
 
 import cleverly
 from cleverly import _support, _support_rows
-from cleverly._support import MeasuredTarget, Support, Target, qualify_target
+from cleverly._support import FLOOR_OPENING, MeasuredTarget, Support, Target, qualify_target
 from cleverly._support_rows import LONGITUDINAL_ROWS
 from cleverly.inference import results as results_module
 from cleverly.interventions import Incremental, RiskRatioTilt, Stochastic
-from cleverly.longitudinal import DynamicRegimen, Separable
+from cleverly.longitudinal import LTMLE, DynamicRegimen, Separable
 from cleverly.longitudinal import _target_descriptors as descriptors_module
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal._target_descriptors import UNRECOGNIZED, plan_descriptors
 from cleverly.longitudinal.regimen import resolve_plans
 from cleverly.sensitivity.evalue import evalue
+from cleverly.validation.longitudinal import _fitted_scores
+from cleverly.validation.score import DEFAULT_TOLERANCE
 from tests import end_of_study_targets as end
 from tests.studies import _isotonic_binding_law as isotonic_law
 from tests.studies import canonical_mtp_tuning as tuning_study
 from tests.studies import canonical_mtp_tuning_extensions as tuning_extensions
 from tests.studies import mtp_tuning_properties as tuning_properties
+from tests.studies import outcome_floor_targeting
 from tests.studies.support_cases import CASES, resolved_plans, study_fit
 
 # The shared fits run once per worker, so one worker takes the module.
@@ -1143,3 +1146,123 @@ class TestMutations:
         assert result.repeats[0].isotonic_moves
         labels = {name for name, label in seen[-1].items() if label == "supported"}
         assert labels == _risk("never", 1) | _risk("always", 2)
+
+
+# ------------------------------------------------------------------ the few-events label
+
+
+def own_floors(result: Any, name: str) -> list[Any]:
+    """The floors of the solves behind ``name``, from the score report and the name's parts."""
+    regimens, cause, horizon = result.parameter_index[name]
+    return [
+        row.outcome_floor
+        for row in result.diagnostics.score_equations().rows
+        if (row.cause, row.horizon) == (cause, horizon) and row.regimen in regimens.split(" vs ")
+    ]
+
+
+def fitted_rows(result: Any) -> list[Any]:
+    """The score rows of the fit's own solves, as the fit reads them before it reports."""
+    return list(
+        _fitted_scores(
+            result.data, result.scaler, result.msm, result.repeats, tolerance=DEFAULT_TOLERANCE
+        ).rows
+    )
+
+
+def labelled(estimates: Any) -> set[str]:
+    return {name for name, item in estimates.items() if FLOOR_OPENING in str(item.support.reason)}
+
+
+class TestTheLabelOfFewEventsBelongsToAnEstimate:
+    @pytest.fixture(scope="class")
+    def competing(self) -> tuple[Any, Any, dict[str, Any]]:
+        """Two causes, two visits and three regimens on a registered row, on 400 rows."""
+        case = next(case for case in CASES if case.row == "G13.cross_fitted")
+        return study_fit(case)
+
+    @pytest.fixture(scope="class")
+    def result(self, competing: tuple[Any, Any, dict[str, Any]]) -> Any:
+        estimator, data, settings = competing
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return estimator.fit(data, **settings)
+
+    def test_an_estimate_reads_its_own_regimens_cause_and_horizon(self, result: Any) -> None:
+        few = {
+            name
+            for name in result.estimates
+            if any(floor is not None and floor.few_events for floor in own_floors(result, name))
+        }
+        assert few and few < set(result.estimates)
+        assert labelled(result.estimates) == few
+        # A contrast takes the label of either risk it reads.
+        for name in few:
+            for level in result.estimates[name].components or ():
+                assert (level.name in few) == (FLOOR_OPENING in str(level.support.reason))
+
+    def test_a_replay_at_the_fitted_bound_gives_the_same_labels(self, result: Any) -> None:
+        draw = result.repeats[0]
+        replay = estimator_module._refit_bound(result, draw, result.config.g_bounds)
+        assert labelled(replay.estimates) == labelled(result.estimates)
+
+    def test_one_draw_with_few_events_labels_the_estimate(self, result: Any) -> None:
+        """An estimate that a second draw labels keeps the label, and one it does not is free."""
+        contributors = [
+            {
+                name: tuple(
+                    fit
+                    for fit in result.repeats[0].fits.values()
+                    if (fit.cause, fit.horizon) == result.parameter_index[name][1:]
+                    and fit.regimen.label in result.parameter_index[name][0].split(" vs ")
+                )
+                for name in result.estimates
+            }
+        ]
+        rows = fitted_rows(result)
+        enough = estimator_module._with_enough_events(rows, contributors)
+        assert enough == set(result.estimates) - labelled(result.estimates)
+        name = min(enough)
+        other = {**contributors[0], name: contributors[0][min(labelled(result.estimates))]}
+        assert estimator_module._with_enough_events(rows, [*contributors, other]) == enough - {name}
+        # A solve that no estimate is known to read leaves every estimate labelled.
+        assert estimator_module._with_enough_events(rows, [{name: contributors[0][name]}]) == set()
+
+    def test_an_isotonic_level_reads_every_horizon_of_its_curve(self, result: Any) -> None:
+        fits = tuple(result.fits.values())
+        read = estimator_module._with_projected({"level": (fits[0],)}, fits)["level"]
+        assert {fit.horizon for fit in read} == {1, 2}
+        assert {(fit.regimen.label, fit.cause) for fit in read} == {
+            (fits[0].regimen.label, fits[0].cause)
+        }
+
+    def test_two_visits_with_risks_near_both_ends_label_every_estimate(self) -> None:
+        """The cell ``visits_fixed`` of the registered study covers 0.80, so no estimate is free."""
+        law = outcome_floor_targeting.CELLS["visits_fixed"].law
+        frame = law.draw(20_000, np.random.default_rng(1))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = LTMLE(
+                {"treated": 1, "control": 0},
+                reference="control",
+                n_folds=2,
+                random_state=0,
+                **law._learners(),
+            ).fit(
+                frame,
+                outcome="y",
+                treatment=["a1", "a2"],
+                baseline=["w"],
+                time_varying=[[], ["l"]],
+            )
+        first, second = result.fits.values()
+        contrast = "ate_regimen[treated vs control]"
+        contributors = {
+            f"ey_regimen[{first.regimen.label}]": (first,),
+            f"ey_regimen[{second.regimen.label}]": (second,),
+            contrast: (first, second),
+        }
+        assert set(contributors) == set(result.estimates)
+        rows = fitted_rows(result)
+        assert any(row.outcome_floor.few_events for row in rows)
+        assert estimator_module._with_enough_events(rows, [contributors]) == set()

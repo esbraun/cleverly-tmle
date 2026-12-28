@@ -142,6 +142,7 @@ from .._support import (
     declares_targets,
     few_event_reason,
     floor_reason,
+    for_estimate,
     kept_conditions,
     longitudinal_bound_reason,
     longitudinal_score_reason,
@@ -388,6 +389,7 @@ from ..provenance import build as provenance_build
 from ..targets.base import parameter_name
 from ..utils.bounds import (
     CUMULATIVE_BOUND_CAP,
+    OutcomeFloor,
     OutcomeScaler,
     policy_scale_refusal,
     resolve_cumulative_g_bounds,
@@ -6505,15 +6507,72 @@ def _support_of(
     reference_df: float | None,
     *,
     policy: bool = False,
+    name: str | None = None,
 ) -> Support:
     """The support of one estimate: the default without a classification, else the computed one.
+
+    ``name`` is the estimate's reported name. Without it the estimate takes a few-events
+    condition that any solve of the fit raised (:func:`~cleverly._support.for_estimate`).
 
     ``policy`` says the estimate reads ``variance="policy_weighted"``, so a row must license
     the ``wald_policy`` kind for its interval.
     """
     if classification is None:
         return UNCLASSIFIED
-    return support_for(classification, status, reference_df, policy=policy)
+    return support_for(for_estimate(classification, name), status, reference_df, policy=policy)
+
+
+def _solve_floors(fits: Iterable[RegimenFit]) -> list[OutcomeFloor]:
+    """The outcome floor of every solve of ``fits`` that has one."""
+    return [
+        record.outcome_floor
+        for fit in fits
+        for record in (fit.hazard, *(step.fluctuation for step in fit.steps))
+        if record is not None and record.outcome_floor is not None
+    ]
+
+
+def _with_enough_events(
+    rows: Iterable[Any], contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]]
+) -> frozenset[str]:
+    """The estimates that read no solve with few events in any draw.
+
+    None is named when a score row has few events and belongs to no fit in ``contributors``,
+    because the estimates that read that solve are then unknown.
+    """
+    if not contributors:
+        return frozenset()
+    known = {
+        id(floor)
+        for draw in contributors
+        for fits in draw.values()
+        for floor in _solve_floors(fits)
+    }
+    floors = (getattr(row, "outcome_floor", None) for row in rows)
+    if any(floor is not None and floor.few_events and id(floor) not in known for floor in floors):
+        return frozenset()
+    return frozenset(
+        name
+        for name in set.intersection(*map(set, contributors))
+        if not any(floor.few_events for draw in contributors for floor in _solve_floors(draw[name]))
+    )
+
+
+def _with_projected(
+    contributors: Mapping[str, tuple[RegimenFit, ...]], fits: Iterable[RegimenFit]
+) -> dict[str, tuple[RegimenFit, ...]]:
+    """``contributors`` with every horizon of each curve an estimate reads.
+
+    An isotonic projection averages the horizons of one regimen and cause, so a projected level
+    reads all of them.
+    """
+    curves: dict[tuple[str, str | None], list[RegimenFit]] = {}
+    for fit in fits:
+        curves.setdefault((fit.regimen.label, fit.cause), []).append(fit)
+    return {
+        name: tuple(other for fit in read for other in curves[fit.regimen.label, fit.cause])
+        for name, read in contributors.items()
+    }
 
 
 def _with_score_verdict(
@@ -6526,6 +6585,7 @@ def _with_score_verdict(
     unprojected: dict[str, ParameterEstimate] | None,
     *,
     policy: bool,
+    contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]] = (),
 ) -> tuple[
     Classification | None,
     tuple[LongitudinalRepeat, ...],
@@ -6536,8 +6596,9 @@ def _with_score_verdict(
     A fit with an unsolved score row in any draw (:func:`~cleverly._support._unsolved_row`: a
     relative score above the report's tolerance, or under a declared rule a rule ratio above one)
     reads experimental and names the unsolved nodes (X182-F10, the longitudinal analogue of
-    X150-F6). So does a fit with few events behind the predictions near an end of the outcome range
-    (:func:`~cleverly._support.floor_reason`). The label reads the score alone, not the row's
+    X150-F6). So does an estimate with few events behind the predictions near an end of the outcome
+    range (:func:`~cleverly._support.floor_reason`), read from the solves of its own regimens,
+    cause and horizon in every draw. The score label reads the score alone, not the row's
     ``passed``, which also asks the node to have converged. One verdict over every draw labels the
     fit, as the report reads every draw, so the median over draws carries it. Each draw's estimates
     and the unprojected levels are stamped again from the new classification, so every record equals
@@ -6565,6 +6626,9 @@ def _with_score_verdict(
         The first draw's levels before the isotonic projection.
     policy : bool
         Whether the draws' estimates read ``variance="policy_weighted"``.
+    contributors : sequence of mapping, default ()
+        Each draw's fits behind each reported name. An estimate that is not named takes the
+        few-events label of any solve of the fit.
 
     Returns
     -------
@@ -6578,7 +6642,9 @@ def _with_score_verdict(
     from ..validation.score import DEFAULT_TOLERANCE
 
     check = _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
-    updated = with_floor_condition(classification, floor_reason(check))
+    few = floor_reason(check)
+    enough = frozenset() if few is None else _with_enough_events(check.rows, contributors)
+    updated = with_floor_condition(classification, few, enough)
     # A regimen's node has one coefficient, so its status covers it.  A working model can keep
     # a coefficient beside one that has no solution.
     updated = with_separation_condition(
@@ -6604,7 +6670,13 @@ def _with_score_verdict(
             )
         return replace(
             estimate,
-            support=_support_of(updated, estimate.inference, estimate.stamped_df, policy=policy),
+            support=_support_of(
+                updated,
+                estimate.inference,
+                estimate.stamped_df,
+                policy=policy,
+                name=estimate.name,
+            ),
             components=components,
         )
 
@@ -7596,8 +7668,8 @@ class _SequentialEstimator:
             estimates,
             refits,
             rw,
-            support_of=lambda _, status, df: _support_of(
-                classification, cast(InferenceStatus, status), df
+            support_of=lambda name, status, df: _support_of(
+                classification, cast(InferenceStatus, status), df, name=name
             ),
             floor=None,
             weights=np.asarray(data.weights, dtype=float),
@@ -7705,7 +7777,9 @@ class _SequentialEstimator:
         out = jackknife_estimates(
             estimates,
             refits,
-            support_of=lambda _, status: support_for(classification, status, kind=None),
+            support_of=lambda name, status: _support_of(
+                classification, cast(InferenceStatus, status), None, name=name
+            ),
         )
         failed = sorted(
             {
@@ -8606,6 +8680,12 @@ class _SequentialEstimator:
             repeats,
             unprojected,
             policy=self.variance == "policy_weighted" and model is None,
+            contributors=[
+                _with_projected(outcome.reported.contributors, outcome.draw.fits.values())
+                if self.isotonic
+                else outcome.reported.contributors
+                for outcome in outcomes
+            ],
         )
 
         if self._estimator not in ("gcomp", "parametric_gformula"):
@@ -8697,8 +8777,8 @@ class _SequentialEstimator:
                 return replicate_estimates(
                     items,
                     rw,
-                    support_of=lambda _, status, df: _support_of(
-                        classification, cast(InferenceStatus, status), df
+                    support_of=lambda name, status, df: _support_of(
+                        classification, cast(InferenceStatus, status), df, name=name
                     ),
                     weights=np.asarray(prepared.weights, dtype=float),
                     psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
@@ -15094,19 +15174,15 @@ def _refit_bound(
         row: _replay_truncation(result, recipe.estimator, bounds, row)
         for row in {estimate.support.row for estimate in fitted.values()}
     }
-    few = few_event_reason(
-        record.outcome_floor
-        for fit in fits.values()
-        for record in (fit.hazard, *(step.fluctuation for step in fit.steps))
-        if record is not None
-    )
+    # Each estimate reads the floors of its own solves, as the fit's label does.
+    read = _with_projected(contributors, fits.values()) if result.config.isotonic else contributors
     estimates = {
         name: _with_support_of(
             replayed[name],
             source,
             reasons[source.support.row],
             result.restricted_weights,
-            floor=few,
+            floor=few_event_reason(_solve_floors(read[name])),
         )
         for name, source in fitted.items()
     }
