@@ -848,7 +848,10 @@ class Targeting:
     target_weights : bool, default=False
         Whether probability weights enter the targeting score.
     step_size : float, default=1e-3
-        Step size for compatible targeting.
+        Step size for compatible targeting. For the working model or the conditional
+        contrast of a point treatment it is the root mean square change of the logit, with
+        each row weighted by its weight times ``q (1 - q)`` at the initial fit, so it does not
+        depend on how the basis is coded.
     max_iter : int, default=20
         Maximum targeting iterations.
     tol : float, default=1e-10
@@ -861,13 +864,17 @@ class Targeting:
         ``convergence_type`` rules. Each compares the score, in the outcome's units, with
         ``sd / (sqrt(n_u) * min(log(n_u), 10))`` or ``1 / n_u``, where ``n_u`` counts the
         distinct units among the rows the solver receives and ``sd`` is the sample SD of
-        the column's per-unit influence curve. A declared rule is refused beside
-        ``fluctuation="linear"``, which has no iteration to stop.
+        the column's per-unit influence curve. For a working model or a conditional
+        contrast the rule is asked of every combination of the columns at once, and
+        ``Fluctuation.rule_ratio`` holds the ratio that decides it. A declared rule is
+        refused beside ``fluctuation="linear"``, which has no iteration to stop.
     step_bound : float or None, default=None
         The longest step of one targeting iteration, in the units of the fluctuation
         coefficient. ``None`` takes the full Newton step. A positive number replaces the
         Newton step by the ``tmle3`` constrained step: the iteration moves along the
         normalised score vector ``s / ||s||`` and goes no further than ``step_bound``.
+        For a working model or a conditional contrast, also at the nodes of ``LTMLE``, the
+        direction and the length are measured in the design's own scale.
         It needs ``algorithm="iterative"`` and ``fluctuation="logistic"``. A bounded walk
         can stop short of ``tol``. Then the fit warns, reports ``converged=False`` and
         ``failure="max_iter_reached"``, and ``score_check`` fails it. The ``tmle3`` pairing
@@ -886,9 +893,11 @@ class Targeting:
         Which iterate of the targeting walk the fit reports. ``"last"`` reports the iterate
         at which the walk stopped. ``"best"`` is ``use_best`` of ``tmle3``: it reports the
         iterate ``k >= 1`` whose raw score vector has the smallest 2-norm, the first of any
-        tie. The initial fit is never reported while a step exists. The walk still stops by
-        the rule, ``n_iter`` and ``trace`` describe the whole walk, and ``converged`` is
-        judged at the reported iterate. ``Fluctuation.best_iterate`` records the index. The
+        tie. For a working model or a conditional contrast the norm is that of the score
+        whitened by the design's information. The initial fit is never reported while a step
+        exists. The walk still stops by the rule, ``n_iter`` and ``trace`` describe the whole
+        walk, and ``converged`` is judged at the reported iterate.
+        ``Fluctuation.best_iterate`` records the index. The
         best iterate differs from the last on a walk that oscillates, such as
         ``step_search=False``. On ``algorithm="one_step"`` the norm never rises, so the best
         iterate is the last. It is refused beside ``fluctuation="linear"``, which has no

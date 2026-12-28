@@ -132,7 +132,9 @@ fit too. For the same reason the warning of `fluctuation="linear"` about targete
 outside the outcome's range scans the doubled rule's nodes as well, and can fire on a node that
 carries no weight in the reported projection. `targeting="one_step"` walks the same arms; on a
 simulated fit with linear learners (n 4,000 and 6,000) it took 1.2 to 1.3 times the wall time of
-the iterative fluctuation, at the same peak memory.
+the iterative fluctuation, at the same peak memory. Its steps, `step_bound=` and the declared
+stopping rules are read in the scale of the design, so none of them depends on how the terms are
+coded ([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)).
 
 At the `K` nodes of both rules the fit holds two `(n, K)` arrays: the initial node predictions,
 kept per fold as the outcome regression returned them, and their targeted copy, formed once after

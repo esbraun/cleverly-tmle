@@ -26,6 +26,7 @@ from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData
 from ..effect_modification import EffectModificationSet
 from ..exceptions import _UnidentifiedProjectionError
+from ..fluctuation._basis import kept_directions
 from ..learners.crossfit import Folds
 from ..msm import (
     _MIN_RCOND,
@@ -95,8 +96,7 @@ def unidentified_update(
         square, count = square + np.square(block).sum(axis=0), count + block.shape[0]
     scale = np.sqrt(square / max(count, 1))
     scale = np.where(scale > 0.0, scale, 1.0)
-    _, singular, right = np.linalg.svd(fitted / scale, full_matrices=False)
-    basis = right[singular > 1e-10 * np.max(singular, initial=0.0)]
+    _, basis = kept_directions(fitted / scale)
     for index, block in enumerate(predicted()):
         rows = block / scale
         length = np.linalg.norm(rows, axis=1)

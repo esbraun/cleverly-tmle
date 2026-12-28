@@ -561,7 +561,7 @@ class TestMutationControls:
             iterative_module,
             iterative_module,
             "_solve_fluctuation_bounded",
-            [("iterate_norm(score),", "trace[-1],")],
+            [("iterate_norm(score) if state is None else state.norm,", "trace[-1],")],
         )
         assert self.broken()
 
@@ -581,7 +581,7 @@ class TestMutationControls:
                     "        best.offer(\n"
                     "            0,\n"
                     "            iterate_norm(score_before),\n"
-                    "            (epsilon, current, carried, score_before, thresholds, ratio),\n"
+                    "            (epsilon, current, carried, score_before, thresholds, ratio, state, met),\n"
                     "        )\n",
                 )
             ],
