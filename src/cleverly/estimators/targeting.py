@@ -1068,7 +1068,7 @@ def solve_with_projection(
             index,
             intermediate_value=intermediate_value,
         )
-        return replace(built, singular=dependent)
+        return replace(built, singular=dependent or not identified)
 
     beta = project(initial)
     trace: list[tuple[int, float, float]] = []

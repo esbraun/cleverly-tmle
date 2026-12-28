@@ -846,6 +846,32 @@ def test_a_log_ratio_reads_every_direction_of_a_fold_with_the_feature(
     assert slopes[1] == pytest.approx(slopes[0], abs=1e-6)
 
 
+def test_a_log_ratio_updates_every_direction_that_its_projection_reads() -> None:
+    """The fold fails the rule of the coefficients and passes that of the design, by a little."""
+    test, z = FOLDS[0], np.random.default_rng(3).normal(size=N)
+    data = frame(np.concatenate([rows[:30] for rows in FOLDS]))
+    a, v = data["A"].to_numpy()[test], data["V"].to_numpy()[test]
+    plain = np.column_stack([np.ones(len(test)), a, v, a * v])
+    left = z[test] - plain @ np.linalg.lstsq(plain, z[test], rcond=None)[0]
+    data.loc[test, "Y"] = data["Y"].drop(test).mean() + 0.03 * left * (2.0 * a - 1.0)
+    moved = []
+    for shift in (0.0, 1.0):
+        # Both codings hold the same rounded deviations.
+        narrow = data.assign(U=z + shift)
+        narrow.loc[test, "U"] = shift + ((1.0 + 1e-9 * z[test]) - 1.0)
+        result = fit(
+            narrow,
+            targeting_scheme="fold",
+            outcome_learner=DummyRegressor(),
+            **_beside_a_continuous_modifier("log_ratio"),
+        ).single()
+        targeted = next(iter(result.fluctuations.values())).targeted
+        moved.append(targeted.arms[1.0][test] - targeted.arms[0.0][test])
+    # The raw solve leaves the direction out, and the difference of the arms is then constant.
+    assert np.ptp(moved[0]) > 1e-3
+    np.testing.assert_allclose(moved[1], moved[0], atol=1e-6)
+
+
 def test_a_logit_model_reports_past_a_fold_of_weight_zero() -> None:
     rng = np.random.default_rng(0)
     data = missing_fold().assign(Y=rng.binomial(1, 0.5, N).astype(float), wt=1.0)
@@ -875,7 +901,8 @@ def test_the_unscaled_rule_of_the_model_leaves_a_fold_out() -> None:
     data = frame([0]).assign(V=v)
     result = fit(data, targeting_scheme="fold", **msm(additive=True)).single()
     assert not result.cv_targeting.fold_evaluated
-    with pytest.warns(UserWarning, match="are too far apart in validation fold 0, so"):
+    said = "are too far apart in validation fold 0, so that fold gives no reliable coefficients"
+    with pytest.warns(UserWarning, match=said):
         result.estimator.retarget(
             result.data, result.nuisance, estimands=tuple(result.config.estimands)
         )
@@ -893,7 +920,7 @@ def test_collinear_terms_are_named_together() -> None:
         terms=("one", "u", "v"), design=design[:, None, :], weights=np.ones((N, 1)), arms=(0.0,)
     )
     found = folds_without_projection(model, np.ones(N), FOLDS, repeat=1)
-    assert found == {2: "['u', 'v'] are collinear in validation fold 2 of repeat 1"}
+    assert found == {2: "['u', 'v'] are collinear, or nearly so, in validation fold 2 of repeat 1"}
 
 
 def test_a_feature_that_varies_only_at_weight_zero_is_named_so() -> None:

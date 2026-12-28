@@ -453,7 +453,7 @@ def folds_without_projection(
             out[index] = (
                 f"{_names(model.terms, still)} {verb} not vary in {where}"
                 if still
-                else f"{_names(model.terms, gap)} are collinear in {where}"
+                else f"{_names(model.terms, gap)} are collinear, or nearly so, in {where}"
             )
             continue
         try:
