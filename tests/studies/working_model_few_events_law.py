@@ -579,9 +579,9 @@ def truths(law: Law) -> Mapping[str, float]:
         rise = law.risks[1][0] - law.risks[0][0]
         one, slope = _line(law, lambda value: rise * (value > 0.5))
         return {"one": one, "V": slope}
-    (inside, elsewhere), *second = law.risks
+    inside, elsewhere = law.risks[0]
     if family in ("blip", "projection"):
-        inside1, elsewhere1 = second[0]
+        inside1, elsewhere1 = law.risks[1]
         return {
             "one": elsewhere1 - elsewhere,
             "V": (inside1 - elsewhere1) - (inside - elsewhere),
