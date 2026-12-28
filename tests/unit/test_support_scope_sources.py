@@ -21,7 +21,8 @@ The ``derived`` kind of a longitudinal row is not compared: a longitudinal ratio
 own, which that inventory reads.
 
 :data:`KNOWN` holds the differences that exist, each with its two values and its reason. A check
-fails when a difference appears, changes or goes away.
+fails when a difference appears, changes or goes away. :data:`SAME_NUMBERS` holds the scopes that a
+study covers although its fits held fewer families, because the larger fit reports the same numbers.
 """
 
 from __future__ import annotations
@@ -325,17 +326,23 @@ def band_fits() -> Mapping[str, tuple[Band, ...]]:
 
 @functools.cache
 def t_band_fits() -> Mapping[str, tuple[Band, ...]]:
-    """The bands of the ``band-t-reference`` cells, each from the fit that its study declares."""
-    from tests.studies import band_t_reference, band_t_reference_properties
+    """The bands of the ``t`` band cells, each from the fit that its study declares."""
+    from tests.studies import (
+        band_t_reference,
+        band_t_reference_properties,
+        band_t_reference_stochastic,
+    )
 
     found = {}
-    for cell in band_t_reference.CELLS:
-        frame, truth = band_t_reference_properties.shape(cell.source).draw(cell.n, 1)
-        with watching() as restart:
-            seen = restart()
-            band_t_reference_properties.fit_cell(cell, frame, truth)
-        name = f"band_t_reference:simultaneous_coverage/{cell.label}__t_band"
-        found[name] = tuple(seen.bands)
+    for study in (band_t_reference, band_t_reference_stochastic):
+        for cell in study.CELLS:
+            frame, truth = band_t_reference_properties.shape(cell.source).draw(cell.n, 1)
+            with watching() as restart:
+                seen = restart()
+                band_t_reference_properties.fit_cell(cell, frame, truth)
+            directory = study.STUDY.artifacts.name
+            name = f"{directory}:simultaneous_coverage/{cell.label}__t_band"
+            found[name] = tuple(seen.bands)
     return found
 
 
@@ -762,6 +769,24 @@ def sdr_tuner(table: Mapping[str, frozenset[tuple[str, str]]]) -> Differences:
 # ------------------------------------------------------------------- designs, grids and row fields
 
 
+def _kept_edge_designs() -> tuple[str, ...]:
+    """The designs of ``in-sample-design-width-clusters`` that its declared reading keeps.
+
+    A design counts when all of its targets and its shrunken control pass, and so do those of every
+    larger design. No design counts when the wide control is red.
+    """
+    from tests.studies import _design_width_clusters_law as law
+    from tests.studies import canonical_in_sample_design_width_clusters as study
+    from tests.studies import in_sample_design_width_clusters_properties as properties
+
+    rows = artifact("in-sample-design-width-clusters", "properties.csv")
+    summary = pd.DataFrame(rows).assign(passed=[row["passed"] == "True" for row in rows])
+    fewest = study.studied_clusters(properties.design_verdicts(summary))
+    if fewest is None:
+        return ()
+    return tuple(name for name, design in law.EDGE.items() if design.clusters >= fewest)
+
+
 @functools.cache
 def _clustered_designs() -> Mapping[str, frozenset[StudiedDesign]]:
     """The designs past a width limit that a passing clustered cell ran, without dominated ones.
@@ -774,8 +799,15 @@ def _clustered_designs() -> Mapping[str, frozenset[StudiedDesign]]:
         if design.law in ("whole", "by_row", "site")
     )
     ran: dict[str, set[StudiedDesign]] = defaultdict(set)
+    # Every gated cell of a design of the study of clusters must pass, so one cell is not enough.
+    edge = "|".join(_kept_edge_designs())
     for slug, pattern in (
         ("in-sample-design-width", rf"^interval_calibration/({names})__"),
+        *(
+            [("in-sample-design-width-clusters", rf"^interval_calibration/({edge})__")]
+            if edge
+            else []
+        ),
         ("clustered-few-cluster-tmle", r"^few_cluster_reference/tmle_in_sample__"),
         ("clustered-in-sample-tmle", r"^few_cluster_reference/tmle_in_sample-ate__"),
     ):
@@ -895,23 +927,8 @@ KNOWN: Mapping[str, Mapping[str, tuple[Any, Any, str]]] = {
             None,
             "The band cell of the row reads no row (see band_cells).",
         ),
-        **{
-            f"{row} t": (
-                _STATIC | {"stochastic"},
-                _STATIC,
-                "The registry is wider: the cells of the t reference fitted static plans, and the "
-                "row also covers a fit with a known stochastic plan.",
-            )
-            for row in ("G08.in_sample", "G08.cross_fitted")
-        },
     },
     "bootstrap_families": {
-        "T31": (
-            frozenset({"P1", "P2", "P3"}),
-            frozenset({"P1"}),
-            "The registry is wider: the percentile cell scored the ATE alone. The interval that a "
-            "fit reports is restricted to it by _ATE_ONLY_PERCENTILE_ROWS of cleverly.inference.results.",
-        ),
         "G05.in_sample": (
             None,
             _STATIC,
@@ -919,22 +936,42 @@ KNOWN: Mapping[str, Mapping[str, tuple[Any, Any, str]]] = {
             "from the same fits, is red.",
         ),
     },
-    "derived_families": {
-        "C11.binary": (
-            frozenset({"P1", "P2", "P4"}),
-            frozenset({"P1", "P2"}),
-            "The registry is wider: no fit that scored a ratio held a population contrast.",
+}
+
+#: The rows that license a kind for a fit with more families than its study fitted, by check: the
+#: extra families, and the test that the larger fit reports the same numbers. A study's label belongs
+#: to a number, so it holds in every fit that reports that number bit for bit. A band never
+#: qualifies, because its critical value reads every member.
+SAME_NUMBERS: Mapping[str, Mapping[str, tuple[frozenset[str], str]]] = {
+    "bootstrap_families": {
+        "T31": (
+            frozenset({"P2", "P3"}),
+            "test_the_t31_percentile_interval_does_not_read_the_other_targets",
         ),
     },
-    "point_designs": {
-        "T12": (
-            frozenset({StudiedDesign(3, 40, "clusters")}),
-            frozenset({StudiedDesign(3, 80, "clusters")}),
-            "The registry is wider: the row takes the 40 clusters of T11.in_sample, because the "
-            "width moves the standard error and not the reference. Its own cell ran 80.",
+    "derived_families": {
+        "C11.binary": (
+            frozenset({"P4"}),
+            "test_the_c11_ratios_do_not_read_the_population_targets",
         ),
     },
 }
+
+
+def without_same_numbers(name: str, found: Differences) -> Differences:
+    """The differences of a check that :data:`SAME_NUMBERS` does not explain.
+
+    An entry that explains nothing, or that names other families than the difference holds, comes
+    back as a difference of its own.
+    """
+    left = dict(found)
+    for row, (extra, _) in SAME_NUMBERS.get(name, {}).items():
+        stated, measured = left.get(row, (frozenset(), frozenset()))
+        if measured and stated - measured == extra and measured < stated:
+            del left[row]
+        else:
+            left[row] = (stated, measured)
+    return left
 
 
 # ----------------------------------------------------------------------------------- the checks
@@ -1022,6 +1059,7 @@ WIDER: Sequence[tuple[Check, tuple[Any, ...], str]] = (
         )
         for row in ("T26.three_arm", "C11.binary", "C11.k_arms")
     ),
+    (band_families, (_unpaired("G08.cross_fitted"),), "G08.cross_fitted t"),
     (bootstrap_families, (_unpaired("T01.binary"),), "T01.binary"),
     (
         ratio_kinds,
@@ -1075,6 +1113,7 @@ WIDER: Sequence[tuple[Check, tuple[Any, ...], str]] = (
         ({**_DESIGNS, "T11.in_sample": (StudiedDesign(4, 40, "clusters"),)},),
         "T11.in_sample",
     ),
+    (point_designs, ({**_DESIGNS, "T12": (StudiedDesign(3, 39, "clusters"),)},), "T12"),
     (point_designs, ({**_DESIGNS, "T01.binary": _DESIGNS["T12"]},), "T01.binary"),
     (shift_grid, (_GRID[0], _GRID[1], (0.5, None)), "shift"),
     (derivative_targets, (_row("C10.multi_arm", derivative_target=None),), "C10.multi_arm"),
@@ -1090,6 +1129,11 @@ NARROWER: Sequence[tuple[Check, tuple[Any, ...], str]] = (
         band_families,
         (_row("T14", kind_families=(("band", frozenset()),)),),
         "T14 normal",
+    ),
+    (
+        band_families,
+        (_row("G08.in_sample", kind_families=(("band", _STATIC),)),),
+        "G08.in_sample t",
     ),
     (
         bootstrap_families,
@@ -1122,6 +1166,7 @@ NARROWER: Sequence[tuple[Check, tuple[Any, ...], str]] = (
     ),
     (sdr_tuner, ({**_TUNERS, "G41.sdr": frozenset()},), "G41.sdr"),
     (point_designs, (_without(_DESIGNS, "T11.in_sample"),), "T11.in_sample"),
+    (point_designs, ({**_DESIGNS, "T12": (StudiedDesign(3, 50, "clusters"),)},), "T12"),
     (shift_grid, (_GRID[0], 21, _GRID[2]), "property"),
     (derivative_targets, (_row("C10.stacked", derivative_target="multi_arm"),), "C10.stacked"),
     (
@@ -1149,7 +1194,30 @@ def test_the_registry_states_what_its_studies_measured(check: Check) -> None:
         name: (stated, measured)
         for name, (stated, measured, _) in KNOWN.get(check.__name__, {}).items()
     }
-    assert check(*CHECKS[check]) == known
+    assert without_same_numbers(check.__name__, check(*CHECKS[check])) == known
+
+
+def test_each_scope_of_the_same_numbers_names_its_test() -> None:
+    from tests.unit import test_support_same_numbers as module
+
+    assert "band_families" not in SAME_NUMBERS
+    assert SAME_NUMBERS.keys() <= {check.__name__ for check in CHECKS}
+    named = {
+        test: (row, extra)
+        for entries in SAME_NUMBERS.values()
+        for row, (extra, test) in entries.items()
+    }
+    assert named == module.SHOWN
+
+
+def test_an_entry_of_the_same_numbers_must_explain_its_difference() -> None:
+    """An entry that the scope no longer needs, and a scope wider than its entry, both fail."""
+    scope, extra = frozenset({"P1", "P2", "P4"}), frozenset({"P4"})
+    name = "derived_families"
+    assert without_same_numbers(name, {"C11.binary": (scope, scope - extra)}) == {}
+    assert without_same_numbers(name, {}) != {}
+    assert without_same_numbers(name, {"C11.binary": (scope | {"P3"}, scope - extra)}) != {}
+    assert without_same_numbers(name, {"C11.binary": (scope, None)}) != {}
 
 
 @pytest.mark.parametrize(
@@ -1180,6 +1248,41 @@ def test_a_lost_kind_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
         ratio_fits.cache_clear()
     assert stated is None
     assert measured
+
+
+@pytest.mark.parametrize(
+    ("cell", "kept"),
+    [
+        ("j40__rr__correctly_specified", ("j50", "j68", "j80", "j110")),
+        ("j40__ate__shrunken_se_control", ("j50", "j68", "j80", "j110")),
+        ("j68__ey0__correctly_specified", ("j80", "j110")),
+        ("j68_wide", ()),
+    ],
+)
+def test_one_red_cell_removes_its_clustered_design(
+    monkeypatch: pytest.MonkeyPatch, cell: str, kept: tuple[str, ...]
+) -> None:
+    """The audit reads the pair of ``T12`` as the study declared it, and not from one cell."""
+    slug = "in-sample-design-width-clusters"
+    rows = tuple(
+        {**row, "passed": "False"} if row["cell"] == cell else row
+        for row in artifact(slug, "properties.csv")
+    )
+    assert sum(row["passed"] == "False" for row in rows) == 1
+    real = artifact
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "artifact",
+        lambda study, name: (
+            rows if (study, name) == (slug, "properties.csv") else real(study, name)
+        ),
+    )
+    assert _kept_edge_designs() == kept
+    _clustered_designs.cache_clear()
+    try:
+        assert "T12" in point_designs(_DESIGNS)
+    finally:
+        _clustered_designs.cache_clear()
 
 
 def test_every_check_has_a_mutation_in_each_direction() -> None:

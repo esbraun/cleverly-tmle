@@ -140,7 +140,12 @@ from cleverly.inference.cluster import (
 from cleverly.learners import GLM
 from tests.parallel import STUDY_JOBS
 from tests.studies.evidence import replication
-from tests.studies.evidence.inference import Interval, clopper_pearson, percentile_interval
+from tests.studies.evidence.inference import (
+    Interval,
+    clopper_pearson,
+    once_per_input,
+    percentile_interval,
+)
 from tests.studies.evidence.properties import bootstrap_index_blocks
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference, reported_pvalue
@@ -777,36 +782,40 @@ def rms_ratio(estimate: np.ndarray, std_error: np.ndarray) -> float:
 
 def rms_ratio_interval(estimate: np.ndarray, std_error: np.ndarray, *, seed: int) -> Interval:
     """The percentile bootstrap interval of :func:`rms_ratio`, resampling fits."""
-    centred, squared = estimate - estimate.mean(), std_error**2
-    second, size = centred**2, len(centred)
-    draws = []
-    rng = np.random.default_rng(seed)
-    for index in bootstrap_index_blocks(
-        size, 3, replicates=STUDY.margins.bootstrap_replicates, rng=rng
-    ):
-        mean = np.take(centred, index).mean(axis=1)
-        spread = (np.take(second, index).mean(axis=1) - mean**2) * size / (size - 1)
-        draws.append(np.sqrt(np.take(squared, index).mean(axis=1) / spread))
-    return percentile_interval(
-        np.concatenate(draws), confidence_level=STUDY.margins.confidence_level
-    )
+    replicates, level = STUDY.margins.bootstrap_replicates, STUDY.margins.confidence_level
+
+    def interval() -> Interval:
+        centred, squared = estimate - estimate.mean(), std_error**2
+        second, size = centred**2, len(centred)
+        draws = []
+        rng = np.random.default_rng(seed)
+        for index in bootstrap_index_blocks(size, 3, replicates=replicates, rng=rng):
+            mean = np.take(centred, index).mean(axis=1)
+            spread = (np.take(second, index).mean(axis=1) - mean**2) * size / (size - 1)
+            draws.append(np.sqrt(np.take(squared, index).mean(axis=1) / spread))
+        return percentile_interval(np.concatenate(draws), confidence_level=level)
+
+    settings = (replicates, level, seed)
+    return once_per_input("RMS SE ratio", [estimate, std_error], settings, interval)
 
 
 def median_ratio_interval(below: np.ndarray, above: np.ndarray, *, seed: int) -> Interval:
     """The percentile bootstrap interval of the median of ``below`` over that of ``above``."""
-    rng = np.random.default_rng(seed)
-    medians = []
-    for values in (below, above):
-        draws = [
-            np.median(np.take(values, index), axis=1)
-            for index in bootstrap_index_blocks(
-                len(values), 1, replicates=STUDY.margins.bootstrap_replicates, rng=rng
-            )
-        ]
-        medians.append(np.concatenate(draws))
-    return percentile_interval(
-        medians[0] / medians[1], confidence_level=STUDY.margins.confidence_level
-    )
+    replicates, level = STUDY.margins.bootstrap_replicates, STUDY.margins.confidence_level
+
+    def interval() -> Interval:
+        rng = np.random.default_rng(seed)
+        medians = []
+        for values in (below, above):
+            draws = [
+                np.median(np.take(values, index), axis=1)
+                for index in bootstrap_index_blocks(len(values), 1, replicates=replicates, rng=rng)
+            ]
+            medians.append(np.concatenate(draws))
+        return percentile_interval(medians[0] / medians[1], confidence_level=level)
+
+    settings = (replicates, level, seed)
+    return once_per_input("median ratio", [below, above], settings, interval)
 
 
 def attempts_of(cell: str, rows: pd.DataFrame) -> int:

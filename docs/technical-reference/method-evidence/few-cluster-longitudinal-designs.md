@@ -11,8 +11,8 @@ fit can need more clusters than the floor ([few clusters](../inference.md#few-cl
 
 The estimates are the static, rule, stochastic and shift means and their contrasts. The designs have 1
 to 3 treatment nodes, two or three treatment levels or a continuous dose, no censoring or monotone
-censoring, and an end-of-study, survival or competing-risks outcome. Working-model coefficients are
-not measured here.
+censoring, and an end-of-study, survival or competing-risks outcome. [`few-cluster-longitudinal-msm`](few-cluster-longitudinal-msm.md) measures the working-model
+coefficients.
 
 No comparator has been run. R `ltmle` or `lmtp` evidence for these designs is pending, so nothing on
 this page is comparator-backed. The publication policy is `reporting`. The floors are the entries of

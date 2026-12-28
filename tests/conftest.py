@@ -11,6 +11,7 @@ import inspect
 import json
 import os
 import platform
+import re
 import sys
 import time
 import zlib
@@ -177,6 +178,18 @@ class _GroupSuffix:
                 item._nodeid = suffixed
 
 
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    """Leave the other tier's test modules unimported (``CLEVERLY_TEST_TIER``).
+
+    ``_keep_this_tier`` would deselect their tests after collection. Importing them first cost
+    every worker of a shard their modules and data for the whole run.
+    """
+    tier = os.environ.get(tiers.TIER_ENV, "").strip()
+    if tier not in tiers.TIERS or not re.fullmatch(r"test_.*\.py", collection_path.name):
+        return None
+    return True if tiers.tier_of(collection_path) != tier else None
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Run one study's evidence checks together, on one xdist worker.
@@ -208,6 +221,27 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     _keep_this_shard(config, items)
 
 
+def _study_slug(item: pytest.Item) -> str | None:
+    """The slug of the study a test is a case of, from its ``study`` or ``slug`` parameter."""
+    callspec = getattr(item, "callspec", None)
+    if callspec is None:
+        return None
+    study = callspec.params.get("study")
+    return str(study.slug) if study is not None else callspec.params.get("slug")
+
+
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> None:
+    """Free a study's frames once its last evidence check on this worker has ended.
+
+    ``test_method_evidence.py`` keeps the frames of one study between its checks. Kept until the
+    next study's, the largest study's 2 GB stayed in the worker through every other module's tests.
+    """
+    if item.path.name != "test_method_evidence.py":
+        return
+    if nextitem is None or nextitem.path != item.path or _study_slug(nextitem) != _study_slug(item):
+        item.module.forget_the_study()  # type: ignore[attr-defined]
+
+
 def _keep_budgeted_studies(config: pytest.Config, items: list[pytest.Item]) -> None:
     """In the all-cells run, deselect the ``verification`` tests of an unbudgeted study.
 
@@ -220,18 +254,11 @@ def _keep_budgeted_studies(config: pytest.Config, items: list[pytest.Item]) -> N
     if os.environ.get(verification.ALL_CELLS_ENV) != "1":
         return
 
-    def slug(item: pytest.Item) -> str | None:
-        callspec = getattr(item, "callspec", None)
-        if callspec is None:
-            return None
-        study = callspec.params.get("study")
-        return str(study.slug) if study is not None else callspec.params.get("slug")
-
     dropped = [
         item
         for item in items
         if item.get_closest_marker("verification") is not None
-        and slug(item) not in verification.VERIFICATION_BUDGETS
+        and _study_slug(item) not in verification.VERIFICATION_BUDGETS
     ]
     if dropped:
         config.hook.pytest_deselected(items=dropped)

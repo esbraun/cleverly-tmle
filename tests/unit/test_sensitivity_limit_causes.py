@@ -633,7 +633,9 @@ def test_an_experimental_estimate_is_a_cause_of_its_own() -> None:
 def test_a_fit_no_study_covers_keeps_the_nearest_one_and_names_its_width() -> None:
     fit = _width_fit("response", "wide")
     configuration = replace(interpretation.fit_configuration(fit, "ate"), n=50, strength=0.1)
-    plain = read_limits("ovb_limit", "response", configuration, 0.975)
+    # The width stands in for the columns, which the row caps too (X328).
+    narrow = interpretation.without_columns(configuration, "wide")
+    plain = read_limits("ovb_limit", "response", narrow, 0.975)
     wide = read_limits("ovb_limit", "response", configuration, 0.975, width="wide")
     assert plain.causes == LimitCauses(configuration=True)
     assert wide.causes == LimitCauses(configuration=True, width="wide")

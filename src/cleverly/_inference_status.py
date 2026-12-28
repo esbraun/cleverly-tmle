@@ -43,6 +43,7 @@ __all__ = [
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
     "CONSTANT_NODE_STATUS",
+    "CONSTANT_OUTCOME_REASON",
     "COUNTED_RULE_ROWS",
     "CROSS_FITTED_LTMLE_DESIGN",
     "DECIDING_ROWS_NOTE",
@@ -62,6 +63,7 @@ __all__ = [
     "MEASURED_CONTRASTS",
     "MEASURED_DESIGNS",
     "MEASURED_FOLLOW_SHARES",
+    "MEASURED_MODEL_PLANS",
     "MEASURED_POINT_ESTIMAND",
     "MEASURED_SHIFT_BOUNDS",
     "MINIMUM_FOLD_TRAINING_CLUSTERS",
@@ -437,6 +439,30 @@ def _longitudinal_kinds(design: _longitudinal_floors.Design) -> tuple[str, ...]:
     return _longitudinal_floors.CATEGORICAL_KINDS
 
 
+def _model_floor(family: str, design: _longitudinal_floors.Design, kind: str, measured: int) -> int:
+    """A working-model entry: the measured floor, raised after the run by
+    ``_longitudinal_floors.MODEL_ENTRY_RAISES``, and raised where a coefficient can equal a plan's
+    mean or a contrast whose own entry is higher.
+
+    Under the identity link the coefficients of a model saturated in its plans are those means and
+    contrasts, with nearly the same standard error, so the entry is at least the largest of the
+    design. On one binary node the intercept of the measured model is the never mean under every
+    link. In sample ``few-cluster-arm-means`` read that mean red at 11 clusters on a law the
+    working-model study did not run, so there every link takes the mean's entry.
+    """
+    for name, key, raised in _longitudinal_floors.MODEL_ENTRY_RAISES:
+        if (name, key) == (family, design):
+            after_run = raised[_longitudinal_floors.MODEL_KINDS.index(kind)]
+            measured = max(measured, after_run or 0)
+    rows = {(name, key): floors for name, key, floors in _longitudinal_floors.FLOORS}
+    entries = dict(zip(_longitudinal_kinds(design), rows[(family, design)], strict=True))
+    if kind == "msm_identity":
+        return max(measured, *(floor for floor in entries.values() if floor is not None))
+    if PanelDesign(*design) == IN_SAMPLE_LTMLE_DESIGN:
+        return max(measured, entries["arm_mean_always_never"] or 0)
+    return measured
+
+
 #: The estimate kinds of a point-treatment fit (X54 (l) plan 1.2 item 2). A kind is one floor,
 #: and it covers only estimates that a study measures together.
 POINT_ESTIMAND_KINDS: Final[frozenset[str]] = frozenset(
@@ -513,6 +539,12 @@ KIND_RANGES: Final[Mapping[str, object]] = MappingProxyType(
         "projection_terms": 2,
         "end_msm_terms": 5,
         "curve_msm_terms": 6,
+        # The least share of the fit's effective clusters that decides a coefficient. The study's
+        # own coefficients stay above it on about 99% of draws at every measured count.
+        "msm_cluster_share": 0.75,
+        # The same share of the clusters that follow a curve model's plans, whose rows fall out
+        # of a plan at an event. About the lowest hundredth of the study's draws with an entry.
+        "msm_curve_follower_share": 0.4,
     }
 )
 
@@ -575,6 +607,34 @@ MEASURED_FOLLOW_SHARES: Final[Mapping[tuple[object, ...], float]] = MappingProxy
             )
             for effect in ("contrast", "mean")
         },
+    }
+)
+
+#: The magnitude bounds of the plans inside an ``LTMLE`` working model, by family, design and the
+#: plan's class: the smallest follow share of a rule or a stochastic plan, and the largest
+#: :math:`\max_k |\delta_k| / \mathrm{sd}(A_k)` of a shift. ``few-cluster-longitudinal-msm``'s pilot
+#: declared them as the two tables above were, and the stricter of its bound and the one of the
+#: plan means holds, so a plan outside the measured range of a mean is outside it here too. A model
+#: that holds a plan outside its bound, or of a class without one, reads no entry.
+MEASURED_MODEL_PLANS: Final[Mapping[tuple[str, PanelDesign, str], float]] = MappingProxyType(
+    {
+        (family, PanelDesign(*design), regimen): max(bound, mean)
+        for family, design, _ in _longitudinal_floors.MODEL_FLOORS
+        if design in _longitudinal_floors.MODEL_FOLLOW_BOUNDS
+        for regimen, bound, mean in zip(
+            ("rule", "stochastic"),
+            _longitudinal_floors.MODEL_FOLLOW_BOUNDS[design],
+            _longitudinal_floors.FOLLOW_BOUNDS[design],
+            strict=True,
+        )
+    }
+    | {
+        (family, PanelDesign(*design), "policy"): min(
+            _longitudinal_floors.MODEL_SHIFT_BOUNDS[design],
+            _longitudinal_floors.SHIFT_BOUNDS[design],
+        )
+        for family, design, _ in _longitudinal_floors.MODEL_FLOORS
+        if design in _longitudinal_floors.MODEL_SHIFT_BOUNDS
     }
 )
 
@@ -716,13 +776,19 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
 #: ``point-floors.csv``; :mod:`cleverly._longitudinal_floors` holds the rows). Four keys were
 #: measured before it, by ``few-cluster-floor-tmle``, ``few-cluster-floor-cross-fitted-ltmle``
 #: and the two arm-mean studies, and keep the larger of the two floors. No entry lies below its
-#: family's floor (:data:`CLUSTER_INTERVAL_FLOORS`).
+#: family's floor (:data:`CLUSTER_INTERVAL_FLOORS`). The ``msm_*`` entries are
+#: ``few-cluster-longitudinal-msm``'s, some of them raised by :func:`_model_floor`.
 LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] = MappingProxyType(
     {
         (family, PanelDesign(*design), kind): floor
         for family, design, floors in _longitudinal_floors.FLOORS
         for kind, floor in zip(_longitudinal_kinds(design), floors, strict=True)
         if floor is not None
+    }
+    | {
+        (family, PanelDesign(*design), kind): _model_floor(family, design, kind, floor)
+        for family, design, floors in _longitudinal_floors.MODEL_FLOORS
+        for kind, floor in zip(_longitudinal_floors.MODEL_KINDS, floors, strict=True)
     }
 )
 
@@ -1548,7 +1614,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "clusters) decide this estimate, although the fit holds more, or one of them "
                 "alone sets a coefficient that it reads, or no row of one treatment group holds a "
                 "feature that it reads, or every outcome of such a group is the same, as with no "
-                "event. The variance of the estimate cannot be "
+                "event, or nearly all of its variance rests on rows with one outcome value. "
+                "The variance of the estimate cannot be "
                 "read from so few, so no interval is reported. "
                 "Dropping the feature that rests on them, or merging its levels with others, can "
                 "give an estimate that more of the data decide."
@@ -1561,7 +1628,10 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "the row on data without clusters. The number of units that decide an estimate "
                 "is the Bell-McCaffrey degrees of freedom of its variance plus one, read from "
                 "each unit's share of the working variance "
-                "(cleverly.inference.cluster.deciding_clusters_df). A coefficient can rest "
+                "(cleverly.inference.cluster.deciding_clusters_df). On replicate weights the "
+                "unit is the sampling unit, and the degrees of freedom are those of the "
+                "replicate variance of the estimate. They are 0 when no replicate deletes the "
+                "units that decide it. A coefficient can rest "
                 "on the rows of a few units in a fit that holds many, and the units that "
                 "do not inform it add nothing to its variance estimate. The interval is withheld "
                 "too when more than 1% of the working variance lies where one unit alone sets a "
@@ -1571,6 +1641,15 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "no outcome shows how far the fitted mean there is from the truth. A coefficient "
                 "of a longitudinal working model that only cells of one outcome value set, such as "
                 "cells with no event, is withheld for the same reason: the residuals there are 0. "
+                "A risk of a score assessment is withheld only when such a cell could move it by "
+                "more than 0.25 standard errors. "
+                "An estimate of a structural nested mean model is withheld in two more cases. "
+                "The first is that the rows whose outcome differs from the most common one "
+                "carry less variance than half of an average deciding row. The deciding rows "
+                "then have one outcome value, or a few heavy rows of one value carry the "
+                "variance. The second is that more than a tenth of the working variance lies "
+                "where "
+                "only rows of one outcome value read a direction of the model. "
                 "The point "
                 "estimate "
                 "stands, and so do the intervals of the fit's other estimates. The plug-in "
@@ -1678,22 +1757,21 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "measured range, whose panel lies outside the measured designs, or that was "
                 "derived after the fit. A registered study may have measured such an estimate "
                 "at one cluster count, which sets no floor. The estimate records its reason, "
-                "one of UNMEASURED_REASONS, in estimand_floor_reasons. X54 in docs/roadmap.md "
-                "holds the cells that would measure a floor, few-cluster-longitudinal-msm among "
-                "them."
+                "one of UNMEASURED_REASONS, in estimand_floor_reasons. F28 in docs/roadmap.md "
+                "records the studies that set the floors."
             ),
             assessment_note=(
                 "the reported interval is experimental: no registered study sets an interval "
                 f"floor for this estimate of the fit below {FEW_CLUSTER_THRESHOLD} clusters, and "
-                "the estimate records why; X54 in the roadmap holds the cells that would "
-                "measure one"
+                "the estimate records why; F28 in the roadmap records the studies that set the "
+                "floors"
             ),
             bootstrap_note=(
                 "a diagnostic; no result validates the bootstrap coverage of this estimate at so "
                 "few clusters"
             ),
             diagnostic_noun="unmeasured-estimate few-cluster interval",
-            reopened_by="X54",
+            reopened_by="F28",
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
@@ -1701,8 +1779,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "for J clusters: the df column of the summary, or in a frame the smaller of "
                 "reference_df and leverage_df. No registered study sets an interval floor for "
                 f"this estimate below {FEW_CLUSTER_THRESHOLD} clusters, and a study at one "
-                "cluster count does not set one; the estimate's floor reason says why. X54 in "
-                "docs/roadmap.md holds the cells that would measure one."
+                "cluster count does not set one; the estimate's floor reason says why. F28 in "
+                "docs/roadmap.md records the studies that set the floors."
             ),
         ),
         "few_cluster_estimand_plugin": StatusRecord(
@@ -1721,22 +1799,23 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "the estimate kind's entry in "
                 "POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS: the smallest count from "
                 "which every count its registered study measured passes "
-                "(few-cluster-point-estimands, few-cluster-longitudinal-designs and the two "
-                "few-cluster-arm-means studies). A fit outside "
-                f"every floor family takes the default floor of its kind ({floor_table()}). X54 "
+                "(few-cluster-point-estimands, few-cluster-longitudinal-designs, "
+                "few-cluster-longitudinal-msm and the two few-cluster-arm-means studies). A fit "
+                "outside "
+                f"every floor family takes the default floor of its kind ({floor_table()}). F28 "
                 "in docs/roadmap.md records the floors."
             ),
             assessment_note=(
                 "the reported interval is experimental: no registered study supports this "
                 "estimate of the fit below its own floor (POINT_ESTIMAND_FLOORS or "
-                "LONGITUDINAL_ESTIMAND_FLOORS); X54 in the roadmap records the floors"
+                "LONGITUDINAL_ESTIMAND_FLOORS); F28 in the roadmap records the floors"
             ),
             bootstrap_note=(
                 "a diagnostic; no result validates the bootstrap coverage of this estimate at so "
                 "few clusters"
             ),
             diagnostic_noun="estimate-floor few-cluster interval",
-            reopened_by="X54",
+            reopened_by="F28",
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
@@ -1744,7 +1823,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "for J clusters: the df column of the summary, or in a frame the smaller of "
                 "reference_df and leverage_df. No registered study supports this estimate's "
                 "interval below its own floor (POINT_ESTIMAND_FLOORS or "
-                "LONGITUDINAL_ESTIMAND_FLOORS), and the estimate reads fewer clusters. X54 in "
+                "LONGITUDINAL_ESTIMAND_FLOORS), and the estimate reads fewer clusters. F28 in "
                 "docs/roadmap.md records the floors."
             ),
         ),
@@ -1804,8 +1883,15 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "estimator that exposes no fitted treatment mechanism to the count takes the "
                 "label on every such estimate, without a correction, because the count is not "
                 "available. The sparse-arm-support study registered for X151-F5 pins all three "
-                "floors. The estimate stays in the simultaneous band, which takes the label with "
-                "it. F44 in docs/roadmap.md holds the measurements below the floor."
+                "floors. A structural nested mean model reads two counts of its own in place of "
+                "the arm's. With a binary outcome or unequal weights it takes the label when "
+                "fewer rows decide an estimate than ATT_ARM_FLOOR (FEW_CLUSTER_THRESHOLD in "
+                "sample). "
+                "With any outcome it takes the label when cells whose outcome never varies hold "
+                "from a hundredth to a tenth of the estimate's working variance. The estimate "
+                "stays in "
+                "the simultaneous band, which takes the label with it. F44 in docs/roadmap.md "
+                "holds the measurements below the floor."
             ),
             assessment_note=(
                 "the reported interval is experimental: the inverse-propensity weights of an "
@@ -2245,8 +2331,18 @@ ARM_COUNT_UNAVAILABLE_REASON: Final[str] = (
 #: ``support.reason`` recognizes the case by this text.
 SPARSE_ROWS_REASON: Final[str] = (
     "Few rows decide this estimate. Its interval carries the leverage correction of those rows "
-    "and reads a t distribution on their number, and no registered study supports it there. F44 "
-    "in docs/roadmap.md holds the open question."
+    "and reads a t distribution on their number. Registered studies checked it on a few "
+    "laws at most. F44 in docs/roadmap.md holds the open question."
+)
+
+#: What the experimental label of :data:`SPARSE_ARM_STATUS` says when a part of the variance of a
+#: structural nested mean estimate comes from cells whose outcome never varies. Such an estimate
+#: can rest on thousands of rows. A reader of ``support.reason`` recognizes the case by this text.
+CONSTANT_OUTCOME_REASON: Final[str] = (
+    "Up to a tenth of the variance of this estimate comes from cells of the data whose "
+    "outcome never varies, such as cells with no event. The data cannot show the variance there, "
+    "so the interval can be slightly too short, and no registered study supports it. F44 in "
+    "docs/roadmap.md holds the open question."
 )
 
 #: What the count of a :data:`SPARSE_ARM_STATUS` estimate counts when it is the value of one

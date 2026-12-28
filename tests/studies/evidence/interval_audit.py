@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -49,7 +48,6 @@ from scipy import stats
 from scipy.special import expit, logit
 
 from cleverly.utils.quantiles import beta_quantile
-from tests.studies.evidence import properties as properties_module
 from tests.studies.evidence.manifest import (
     read_row_columns,
     read_rows,
@@ -683,34 +681,6 @@ def _crosses(before: tuple[float, float], after: tuple[float, float], margins: A
     return sides(before) != sides(after)
 
 
-@contextmanager
-def _shared_ratio_draws() -> Iterator[None]:
-    """Reuse the bootstrap draws of a spread ratio across calls on the same rows.
-
-    The draws read the estimates, standard errors and truths and never ``covered``, so a
-    summary of the rows before and after the screen's recomputation draws them once.
-    """
-    shipped = properties_module.ratio_draws
-    cache: dict[tuple[Any, ...], dict[str, np.ndarray]] = {}
-
-    def shared(group: pd.DataFrame, **options: Any) -> dict[str, np.ndarray]:
-        rows = group.drop(columns=["covered"], errors="ignore")
-        key = (
-            pd.util.hash_pandas_object(rows, index=True).to_numpy().tobytes(),
-            tuple(rows.columns),
-            tuple(sorted(options.items())),
-        )
-        if key not in cache:
-            cache[key] = shipped(group, **options)
-        return cache[key]
-
-    properties_module.ratio_draws = shared
-    try:
-        yield
-    finally:
-        properties_module.ratio_draws = shipped
-
-
 def _moved_verdicts(
     record: StudyRecord,
     committed: pd.DataFrame,
@@ -729,12 +699,11 @@ def _moved_verdicts(
     columns = ["property", "cell", "passed"]
     within = committed["property"].isin(list(families)).to_numpy()
     whole = bool(within.all())
-    with _shared_ratio_draws():
-        try:
-            before = summarize(_handed(committed if whole else committed.loc[within]))
-            after = summarize(_handed(recomputed if whole else recomputed.loc[within]))
-        except Exception:  # a family whose rule reads another family's rows
-            before, after = summarize(_handed(committed)), summarize(_handed(recomputed))
+    try:
+        before = summarize(_handed(committed if whole else committed.loc[within]))
+        after = summarize(_handed(recomputed if whole else recomputed.loc[within]))
+    except Exception:  # a family whose rule reads another family's rows
+        before, after = summarize(_handed(committed)), summarize(_handed(recomputed))
     before = before.loc[:, columns].set_index(["property", "cell"])
     after = after.loc[:, columns].set_index(["property", "cell"])
     joined = before.join(after, how="outer", lsuffix="_before", rsuffix="_after")

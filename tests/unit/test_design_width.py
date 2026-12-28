@@ -21,7 +21,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import norm
+from scipy.stats import norm, randint
 from sklearn.base import BaseEstimator
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
@@ -39,9 +39,9 @@ from sklearn.linear_model import (
     Ridge,
     SGDClassifier,
 )
-from sklearn.model_selection import GridSearchCV
+from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
 from sklearn.neural_network import MLPClassifier
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import (
     MinMaxScaler,
     PolynomialFeatures,
@@ -1322,6 +1322,12 @@ def _search(learner: Any) -> Any:
     return GridSearchCV(learner, {})
 
 
+def _swapping(models: list[Any]) -> Any:
+    """A search over the last model of a pipeline whose template holds a forest."""
+    template = Pipeline([("scaler", StandardScaler()), ("model", RandomForestClassifier())])
+    return GridSearchCV(template, {"model": models})
+
+
 @pytest.mark.parametrize(
     ("outcome", "treatment", "count"),
     [
@@ -1389,6 +1395,22 @@ def _search(learner: Any) -> Any:
             float("inf"),
         ),
         (LogisticRegression(), _products(GradientBoostingClassifier()), 4.0),
+        # A search counts only where no setting that it tries puts a linear model in the tree's place.
+        (LogisticRegression(), _swapping([_products(LogisticRegression())]), float("inf")),
+        (LogisticRegression(), _swapping([RandomForestClassifier(), GLM()]), float("inf")),
+        (LogisticRegression(), _swapping([RandomForestClassifier(max_depth=2)]), 4.0),
+        (
+            LogisticRegression(),
+            GridSearchCV(RandomForestClassifier(), {"min_samples_leaf": [5, 50]}),
+            4.0,
+        ),
+        (
+            LogisticRegression(),
+            _products(
+                GridSearchCV(GradientBoostingClassifier(), {"init": ["zero", LogisticRegression()]})
+            ),
+            float("inf"),
+        ),
         # Every other class and wrapper is unknown, and never passes for a narrow one.
         (LogisticRegression(), _products(LinearSVC()), float("inf")),
         (LogisticRegression(), _products(SubclassedLogistic()), float("inf")),
@@ -1409,6 +1431,14 @@ def test_the_columns_that_a_cross_fitted_fit_builds(
     assert fitted_columns(estimator, data) == count
 
 
+def test_a_random_search_that_draws_numbers_keeps_a_forest_without_columns() -> None:
+    """Apart from the cases above, because a distribution has no stable name for a test."""
+    data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
+    search = RandomizedSearchCV(RandomForestClassifier(), {"max_depth": randint(2, 9)})
+    learners = {"outcome_learner": LogisticRegression(), "treatment_learner": search}
+    assert fitted_columns(SimpleNamespace(**learners), data) == 4.0
+
+
 def test_a_regression_per_arm_reads_no_treatment_column() -> None:
     data = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
     estimator = SimpleNamespace(
@@ -1417,6 +1447,73 @@ def test_a_regression_per_arm_reads_no_treatment_column() -> None:
         outcome_by_arm=True,
     )
     assert fitted_columns(estimator, data) == 14.0
+
+
+def test_the_response_and_intermediate_models_count_too() -> None:
+    """Both read the treatment beside the covariates, and default to the treatment learner.
+
+    Neither reads the intermediate variable, and nor does the treatment model.
+    """
+    frame = frame_of(200, 4).assign(Z=lambda f: (f.index % 2).astype(float))
+    frame["Seen"] = (np.arange(len(frame)) % 10 != 0).astype(float)
+    frame.loc[frame["Seen"] == 0.0, "Y"] = np.nan
+    plain = {"outcome_learner": LogisticRegression(), "treatment_learner": LogisticRegression()}
+    wide = _products(LogisticRegression())
+    whole = CausalData.from_frame(frame_of(200, 4), outcome="Y", treatment="A")
+    missing = CausalData.from_frame(
+        frame.drop(columns="Z"), outcome="Y", treatment="A", delta="Seen"
+    )
+    held = CausalData.from_frame(
+        frame_of(200, 4).assign(Z=frame["Z"]), outcome="Y", treatment="A", intermediate="Z"
+    )
+    unread = frame_of(200, 4).assign(DeltaA=lambda f: (f.index % 10 != 0).astype(float))
+    unread.loc[unread.index % 10 == 0, "A"] = np.nan
+    recorded = CausalData.from_frame(unread, outcome="Y", treatment="A", treatment_delta="DeltaA")
+    # Four covariates give 14 columns with squares and products, and 4 products with the treatment.
+    for data, name, narrow, built in (
+        (missing, "missingness_learner", 4.0, 18.0),
+        (held, "intermediate_learner", 5.0, 18.0),
+        (recorded, "missingness_learner", 4.0, 14.0),
+    ):
+        assert fitted_columns(SimpleNamespace(**plain), data) == narrow
+        chosen = SimpleNamespace(**plain, **{name: wide})
+        assert fitted_columns(chosen, data) == built
+        # A declared treatment mechanism leaves the learner that the other model falls back to.
+        fallback = SimpleNamespace(**{**plain, "treatment_learner": wide})
+        assert fitted_columns(fallback, data, known_mechanism=True) == built
+        # The treatment model reads the covariates alone, and the other learner stays narrow.
+        assert (
+            fitted_columns(SimpleNamespace(**vars(fallback), **{name: LogisticRegression()}), data)
+            == 14.0
+        )
+        # Control: a fit that runs no such model does not count its learner.
+        assert fitted_columns(chosen, whole) == 4.0
+
+
+def test_the_treatment_model_counts_the_covariates_declared_for_it() -> None:
+    wide = _products(LogisticRegression())
+    plain = {"outcome_learner": LogisticRegression(), "treatment_learner": LogisticRegression()}
+    frame = frame_of(200, 4)
+    names = [name for name in frame.columns if name not in ("Y", "A")]
+    frame["Seen"] = 1.0
+    frame.loc[::10, "Seen"], frame.loc[::10, "Y"] = 0.0, np.nan
+    # Squares and products of 0, 1, 2 and 4 covariates. The outcome model has the four main terms.
+    for declared, count in (([], 4.0), (names[:1], 4.0), (names[:2], 5.0), (None, 14.0)):
+        data = CausalData.from_frame(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=names,
+            delta="Seen",
+            treatment_covariates=declared,
+        )
+        treatment = SimpleNamespace(
+            **{**plain, "treatment_learner": wide}, missingness_learner=LogisticRegression()
+        )
+        assert fitted_columns(treatment, data) == count
+        # The response model reads every covariate and the treatment, whatever is declared.
+        response = SimpleNamespace(**plain, missingness_learner=wide)
+        assert fitted_columns(response, data) == 18.0
 
 
 def test_a_declared_mechanism_fits_no_columns() -> None:

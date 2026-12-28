@@ -16,6 +16,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "is too narrow. That ratio narrows the label of rows that other studies license, and the "
         "limits of T11.in_sample and T12 name its cells, so it licenses no estimate of its own."
     ),
+    "in-sample-design-width-clusters": (
+        "It measures an in-sample clustered fit of 3 columns on the fewest clusters that row T12 "
+        "covers. It sets the pair of T12 in STUDIED_DESIGNS and the limits of the row name its "
+        "cells. clustered-in-sample-tmle licenses the row, so it licenses no estimate of its own."
+    ),
     "in-sample-design-width-events": (
         "The label reads its limit of one column per 12.5 effective events, not its cells. Other "
         "studies license the settings it fits, so it licenses no estimate of its own."
@@ -80,6 +85,14 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures the boundary-node supplement of LTMLE under the reporting policy, with "
         "two primary SE-ratio legs red by design under the owner X54-supplement-width. No "
         "support row was declared before the run, so the study licenses none and moves no label."
+    ),
+    "replicate-thin-projections": (
+        "It gates linearized replicate-weight intervals of projection and working-model "
+        "coefficients and of a score assessment where six to nine of 80 sampling units hold the "
+        "feature. Its fits use GLM learners that hold every term of the law, one sample shape and "
+        "a declared treatment mechanism. No row covers a projection under replicate weights, so "
+        "these fits read experimental. A row would need the design types and sample shapes that it "
+        "leaves out."
     ),
     "few-cluster-fold-variance": (
         "It measures the centred fold cluster variance of cross-fitted TMLE to set "
@@ -151,6 +164,13 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cannot show the cluster effect. No support row was declared before the run, so the study "
         "licenses none. An estimate that a t-tier row covers reads that row's label from the "
         "larger of its own entry and the fewest clusters the row's studies measured."
+    ),
+    "few-cluster-longitudinal-msm": (
+        "It measures the clustered interval of the working-model coefficients of in-sample and "
+        "cross-fitted LTMLE on 30 panel designs and three links, to set their entries in "
+        "LONGITUDINAL_ESTIMAND_FLOORS. Its red rows, held by X54-estimand-floor, are cells below "
+        "their key's floor and IID controls on a law that cannot show the cluster effect. No "
+        "support row was declared before the run, so the study licenses none."
     ),
     "few-cluster-arm-means-cross-fitted-ltmle": (
         "It measures the clustered intervals of the always-treat and never-treat means of "
@@ -274,6 +294,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "snmm-near-floor": (
         "It measures intervals of the G42 fits where few rows decide an estimate. It licenses no "
         "setting of its own, and the limits of those rows carry its numbers."
+    ),
+    "snmm-few-rows": (
+        "It measures intervals of structural nested mean fits that few rows or few events decide, "
+        "and the rule that withholds them. Its binary outcomes are thin cells or rare events "
+        "alone, so it licenses no setting of its own, and the limits of the G42 rows carry its "
+        "numbers."
     ),
     "asymmetric-wald": (
         "It measures the interval constructions the shipped default reads for a bounded "

@@ -623,6 +623,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.asymmetric_wald import STUDY as ASYMMETRIC_WALD
     from tests.studies.band_t_reference import STUDY as BAND_T_REFERENCE
     from tests.studies.band_t_reference_held_out import STUDY as BAND_T_REFERENCE_HELD_OUT
+    from tests.studies.band_t_reference_stochastic import STUDY as BAND_T_REFERENCE_STOCHASTIC
     from tests.studies.blip_projection import STUDY as BLIP_PROJECTION
     from tests.studies.blip_projection_ladder import STUDY as BLIP_PROJECTION_LADDER
     from tests.studies.boundary_node_ltmle import STUDY as BOUNDARY_NODE_LTMLE
@@ -672,6 +673,9 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as HAZARD_TIME_VARYING_MULTINODE,
     )
     from tests.studies.canonical_in_sample_design_width import STUDY as IN_SAMPLE_DESIGN_WIDTH
+    from tests.studies.canonical_in_sample_design_width_clusters import (
+        STUDY as IN_SAMPLE_DESIGN_WIDTH_CLUSTERS,
+    )
     from tests.studies.canonical_in_sample_design_width_events import (
         STUDY as IN_SAMPLE_DESIGN_WIDTH_EVENTS,
     )
@@ -846,6 +850,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.few_cluster_longitudinal_designs import (
         STUDY as FEW_CLUSTER_LONGITUDINAL_DESIGNS,
     )
+    from tests.studies.few_cluster_longitudinal_msm import STUDY as FEW_CLUSTER_LONGITUDINAL_MSM
     from tests.studies.few_cluster_point_estimands import STUDY as FEW_CLUSTER_POINT_ESTIMANDS
     from tests.studies.fold_evaluated_cvtmle import STUDY as FOLD_EVALUATED_CVTMLE
     from tests.studies.fold_evaluated_strata import STUDY as FOLD_EVALUATED_STRATA
@@ -925,6 +930,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.refuter_calibration_point import STUDY as REFUTER_CALIBRATION_POINT
     from tests.studies.refuter_sampled import STUDY as REFUTER_SAMPLED
     from tests.studies.repeated_crossfit import STUDY as REPEATED_CROSSFIT_TMLE
+    from tests.studies.replicate_thin_projections import STUDY as REPLICATE_THIN_PROJECTIONS
     from tests.studies.replicate_weight_ltmle import STUDY as REPLICATE_WEIGHT_LTMLE
     from tests.studies.replicate_weight_tmle import STUDY as REPLICATE_WEIGHT_TMLE
     from tests.studies.riesz_direct import STUDY as RIESZ_DIRECT
@@ -938,6 +944,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.separable_effects import STUDY as SEPARABLE_EFFECTS
     from tests.studies.small_sample_wald import STUDY as SMALL_SAMPLE_WALD
     from tests.studies.snmm_clustered_thin import STUDY as SNMM_CLUSTERED_THIN
+    from tests.studies.snmm_few_rows import STUDY as SNMM_FEW_ROWS
     from tests.studies.snmm_near_floor import STUDY as SNMM_NEAR_FLOOR
     from tests.studies.stratified_drtmle_foldwise import STUDY as STRATIFIED_DRTMLE_FOLDWISE
     from tests.studies.structural_nested_mean_repeated import (
@@ -1021,6 +1028,7 @@ def registered() -> tuple[StudyRecord, ...]:
         PROJECTION_EVIDENCE,
         PROJECTION_METHODS,
         PROJECTION_THIN_CELLS,
+        REPLICATE_THIN_PROJECTIONS,
         EP_CATE,
         EP_CRR,
         EP_OUTCOME_TYPES,
@@ -1114,6 +1122,7 @@ def registered() -> tuple[StudyRecord, ...]:
         FEW_CLUSTER_ARM_MEANS_LTMLE,
         FEW_CLUSTER_POINT_ESTIMANDS,
         FEW_CLUSTER_LONGITUDINAL_DESIGNS,
+        FEW_CLUSTER_LONGITUDINAL_MSM,
         FEW_CLUSTER_ADAPTIVE_LEARNERS,
         POINT_SURVIVAL,
         POINT_SURVIVAL_CROSSFIT,
@@ -1136,6 +1145,7 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_MECHANISM_DRTMLE,
         KNOWN_SCORE_ATT,
         IN_SAMPLE_DESIGN_WIDTH,
+        IN_SAMPLE_DESIGN_WIDTH_CLUSTERS,
         IN_SAMPLE_DESIGN_WIDTH_EVENTS,
         IN_SAMPLE_DESIGN_WIDTH_LONGITUDINAL,
         DRTMLE_ONE_WRONG,
@@ -1149,6 +1159,7 @@ def registered() -> tuple[StudyRecord, ...]:
         STRUCTURAL_NESTED_MEAN,
         SNMM_NEAR_FLOOR,
         SNMM_CLUSTERED_THIN,
+        SNMM_FEW_ROWS,
         CLUSTERED_ARM_REFERENCE,
         BLIP_PROJECTION,
         BLIP_PROJECTION_LADDER,
@@ -1182,6 +1193,7 @@ def registered() -> tuple[StudyRecord, ...]:
         DEFAULT_SIMULTANEOUS_BANDS,
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,
+        BAND_T_REFERENCE_STOCHASTIC,
         FULL_REFIT_BOOTSTRAP,
         VARIABLE_IMPORTANCE,
         OPTION_RATIO_TRIM_HAZARD,

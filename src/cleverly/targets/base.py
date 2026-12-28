@@ -595,9 +595,9 @@ class TargetContext:
     #: one, and in a context of one fold, whose average over folds takes the record later.
     fold_transfer: FoldTransfer | None = None
     #: How the fluctuation of a working model or a projection was solved, which the leverage
-    #: correction of its coefficients reads. ``None`` keeps their first-order curves: under a
-    #: jackknife or replicate variance, which price leverage themselves, and in a fold-level
-    #: diagnostic.
+    #: correction of its coefficients reads. ``None`` keeps their first-order curves without a
+    #: record of what decides them: under a status that withholds the intervals of the fit, and
+    #: in a fold-level diagnostic.
     leverage: PointLeverage | None = None
 
     @cached_property

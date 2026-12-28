@@ -1,0 +1,181 @@
+family,design,package_family,kind,floor,route,shipped,reds,undecided,not_decided,unowned
+ltmle_cross_fitted,k1_l2_censored_end,ltmle_cross_fitted,msm_identity,5,kept,,74,0,18,0
+ltmle_cross_fitted,k1_l2_censored_end,ltmle_cross_fitted,msm_log,5,kept,,88,2,0,0
+ltmle_cross_fitted,k1_l2_censored_end,ltmle_cross_fitted,msm_logit,6,raised: 6,,90,2,0,0
+ltmle_cross_fitted,k1_l2_none_end,ltmle_cross_fitted,msm_identity,5,kept,,74,0,18,0
+ltmle_cross_fitted,k1_l2_none_end,ltmle_cross_fitted,msm_log,5,kept,,87,1,0,0
+ltmle_cross_fitted,k1_l2_none_end,ltmle_cross_fitted,msm_logit,6,raised: 6,,90,1,0,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,msm_identity,5,kept,,84,0,10,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,msm_log,5,kept,,78,0,15,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,msm_logit,5,kept,,90,0,0,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,msm_identity,5,kept,,78,0,15,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,msm_log,5,kept,,84,0,0,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,msm_logit,5,kept,,83,0,0,0
+ltmle_cross_fitted,k1_lc_none_end,ltmle_cross_fitted,msm_identity,5,kept,,116,0,0,0
+ltmle_cross_fitted,k1_lc_none_end,ltmle_cross_fitted,msm_log,6,raised: 6,,119,0,0,0
+ltmle_cross_fitted,k1_lc_none_end,ltmle_cross_fitted,msm_logit,5,kept,,115,0,0,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,msm_identity,39,raised: 39,,66,0,792,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,msm_log,30,raised: 30,,64,0,792,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,msm_logit,30,raised: 30,,64,0,792,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,msm_identity,5,kept,,127,8,18,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,msm_log,6,raised: 6,,120,6,16,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,msm_logit,6,raised: 6,,112,2,20,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,msm_identity,12,raised: 12,,188,0,120,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,msm_log,12,raised: 12,,188,0,120,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,msm_logit,12,raised: 12,,188,0,120,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,msm_identity,30,raised: 30,,112,0,768,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,msm_log,30,raised: 30,,112,0,768,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,msm_logit,30,raised: 30,,112,0,768,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,msm_identity,5,kept,,85,1,19,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,msm_log,5,kept,,75,1,19,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,msm_logit,5,kept,,98,0,0,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,msm_identity,11,raised: 11,,362,0,0,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,msm_log,12,raised: 12,,51,0,156,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,msm_logit,11,raised: 11,,362,0,0,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,msm_identity,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,msm_log,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,msm_logit,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,msm_identity,20,raised: 20,,107,0,215,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,msm_log,16,raised: 16,,318,0,30,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,msm_logit,8,raised: 8,,296,0,30,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,msm_identity,30,raised: 30,,64,0,384,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,msm_log,30,raised: 30,,56,0,384,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,msm_logit,30,raised: 30,,80,0,512,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,msm_identity,40,raised: 40,,192,0,816,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,msm_log,40,raised: 40,,192,0,816,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,msm_logit,40,raised: 40,,192,0,816,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,msm_identity,19,raised: 19,,98,0,135,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,msm_log,15,raised: 15,,100,0,135,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,msm_logit,8,raised: 8,,261,0,0,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,msm_identity,20,raised: 20,,95,0,348,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,msm_log,20,raised: 20,,84,0,348,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,msm_logit,20,raised: 20,,96,0,348,0
+ltmle_cross_fitted,k2_lc_censored_end,ltmle_cross_fitted,msm_identity,5,kept,,145,0,0,0
+ltmle_cross_fitted,k2_lc_censored_end,ltmle_cross_fitted,msm_log,5,kept,,123,0,0,0
+ltmle_cross_fitted,k2_lc_censored_end,ltmle_cross_fitted,msm_logit,5,kept,,147,0,0,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,msm_identity,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,msm_log,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,msm_logit,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,msm_identity,15,raised: 15,,346,0,50,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,msm_log,8,raised: 8,,329,0,50,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,msm_logit,13,raised: 13,,360,0,50,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,msm_identity,30,raised: 30,,56,0,384,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,msm_log,30,raised: 30,,56,0,384,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,msm_logit,30,raised: 30,,56,0,384,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,msm_identity,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,msm_log,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,msm_logit,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,msm_identity,15,raised: 15,,254,0,55,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,msm_log,10,raised: 10,,306,0,20,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,msm_logit,10,raised: 10,,289,0,20,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,msm_identity,30,raised: 30,,80,0,372,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,msm_log,30,raised: 30,,80,0,372,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,msm_logit,30,raised: 30,,80,0,372,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,msm_identity,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,msm_log,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,msm_logit,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,msm_identity,40,raised: 40,,24,12,368,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,msm_log,40,raised: 40,,28,14,366,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,msm_logit,40,raised: 40,,20,10,370,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,msm_identity,40,raised: 40,,48,0,432,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,msm_log,40,raised: 40,,48,0,432,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,msm_logit,40,raised: 40,,48,0,432,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,msm_identity,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,msm_log,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,msm_logit,40,raised: 40,,96,0,864,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,msm_identity,40,raised: 40,,24,12,368,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,msm_log,40,raised: 40,,24,12,368,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,msm_logit,40,raised: 40,,12,3,373,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,msm_identity,40,raised: 40,,48,0,432,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,msm_log,40,raised: 40,,48,0,432,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,msm_logit,40,raised: 40,,48,0,432,0
+ltmle_in_sample,k1_l2_censored_end,ltmle_in_sample,msm_identity,6,kept,,68,0,0,0
+ltmle_in_sample,k1_l2_censored_end,ltmle_in_sample,msm_log,6,kept,,68,0,0,0
+ltmle_in_sample,k1_l2_censored_end,ltmle_in_sample,msm_logit,7,raised: 7,,70,0,0,0
+ltmle_in_sample,k1_l2_none_end,ltmle_in_sample,msm_identity,6,kept,,68,0,0,0
+ltmle_in_sample,k1_l2_none_end,ltmle_in_sample,msm_log,6,kept,,68,0,0,0
+ltmle_in_sample,k1_l2_none_end,ltmle_in_sample,msm_logit,6,kept,,68,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,msm_identity,6,kept,,68,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,msm_log,6,kept,,68,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,msm_logit,6,kept,,68,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,msm_identity,6,kept,,68,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,msm_log,6,kept,,68,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,msm_logit,6,kept,,68,0,0,0
+ltmle_in_sample,k1_lc_none_end,ltmle_in_sample,msm_identity,6,kept,,102,0,0,0
+ltmle_in_sample,k1_lc_none_end,ltmle_in_sample,msm_log,7,raised: 7,,103,0,0,0
+ltmle_in_sample,k1_lc_none_end,ltmle_in_sample,msm_logit,6,kept,,102,0,0,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,msm_identity,39,raised: 39,,66,0,696,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,msm_log,30,raised: 30,,64,0,696,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,msm_logit,30,raised: 30,,64,0,696,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,msm_identity,6,kept,,81,0,0,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,msm_log,6,kept,,70,0,0,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,msm_logit,6,kept,,76,0,0,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,msm_identity,12,raised: 12,,188,0,72,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,msm_log,12,raised: 12,,188,0,72,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,msm_logit,12,raised: 12,,188,0,72,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,msm_identity,30,raised: 30,,112,0,672,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,msm_log,30,raised: 30,,112,0,672,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,msm_logit,30,raised: 30,,112,0,672,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,msm_identity,6,kept,,68,0,0,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,msm_log,6,kept,,63,0,0,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,msm_logit,6,kept,,68,0,0,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,msm_identity,12,raised: 12,,52,0,108,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,msm_log,12,raised: 12,,52,0,108,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,msm_logit,11,raised: 11,,266,0,0,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,msm_identity,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,msm_log,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,msm_logit,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,msm_identity,30,raised: 30,,105,3,169,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,msm_log,30,raised: 30,,46,0,235,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,msm_logit,20,raised: 20,,210,0,0,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,msm_identity,30,raised: 30,,64,0,336,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,msm_log,30,raised: 30,,56,0,336,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,msm_logit,30,raised: 30,,64,0,336,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,msm_identity,40,raised: 40,,192,0,720,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,msm_log,40,raised: 40,,192,0,720,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,msm_logit,40,raised: 40,,192,0,720,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,msm_identity,30,raised: 30,,24,0,281,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,msm_log,30,raised: 30,,113,0,100,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,msm_logit,11,raised: 11,,109,0,0,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,msm_identity,30,raised: 30,,94,0,300,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,msm_log,20,raised: 20,,84,0,300,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,msm_logit,20,raised: 20,,92,0,300,0
+ltmle_in_sample,k2_lc_censored_end,ltmle_in_sample,msm_identity,6,kept,,121,0,0,0
+ltmle_in_sample,k2_lc_censored_end,ltmle_in_sample,msm_log,6,kept,,103,0,0,0
+ltmle_in_sample,k2_lc_censored_end,ltmle_in_sample,msm_logit,6,kept,,123,0,0,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,msm_identity,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,msm_log,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,msm_logit,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,msm_identity,30,raised: 30,,104,0,230,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,msm_log,19,raised: 19,,88,0,236,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,msm_logit,14,raised: 14,,369,1,5,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,msm_identity,30,raised: 30,,56,0,336,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,msm_log,30,raised: 30,,56,0,336,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,msm_logit,30,raised: 30,,56,0,336,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,msm_identity,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,msm_log,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,msm_logit,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,msm_identity,20,raised: 20,,131,0,149,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,msm_log,17,raised: 17,,147,0,122,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,msm_logit,9,raised: 9,,191,0,0,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,msm_identity,30,raised: 30,,80,0,324,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,msm_log,30,raised: 30,,80,0,324,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,msm_logit,30,raised: 30,,80,0,324,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,msm_identity,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,msm_log,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,msm_logit,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,msm_identity,40,raised: 40,,40,16,320,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,msm_log,40,raised: 40,,38,16,321,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,msm_logit,40,raised: 40,,32,16,324,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,msm_identity,40,raised: 40,,48,0,384,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,msm_log,40,raised: 40,,48,0,384,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,msm_logit,40,raised: 40,,48,0,384,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,msm_identity,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,msm_log,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,msm_logit,40,raised: 40,,96,0,768,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,msm_identity,40,raised: 40,,32,15,324,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,msm_log,40,raised: 40,,34,17,323,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,msm_logit,40,raised: 40,,26,13,327,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,msm_identity,40,raised: 40,,48,0,384,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,msm_log,40,raised: 40,,48,0,384,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,msm_logit,40,raised: 40,,48,0,384,0

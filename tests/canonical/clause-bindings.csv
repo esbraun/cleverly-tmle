@@ -1765,6 +1765,7 @@ repeated-crossfit-tmle,root_n_and_efficiency,se ratio sanity,se_high
 repeated-crossfit-tmle,root_n_rate,slope in root-n band,contract
 repeated-crossfit-tmle,type_i_error,coverage floor,coverage/0.5
 repeated-crossfit-tmle,type_i_error,rejection ceiling,rejection/0.1
+replicate-thin-projections,replicate_projection_calibration,the declared gates of replicate-thin-projections on the cell,none
 replicate-weight-ltmle,replicate_variance,G0 shown se ratio in calibration band,se_high
 replicate-weight-ltmle,replicate_variance,G1 coverage floor,contract
 replicate-weight-ltmle,replicate_variance,G2 bias equivalent,bias
@@ -1877,6 +1878,7 @@ small-sample-wald,heldout_coverage,"coverage upper leg, shown only",se_high
 small-sample-wald,non_h1,non-H1 control upper end,se_high
 small-sample-wald,non_h1,non-H1 lower end,se_low
 snmm-clustered-thin,clustered_thin_calibration,the declared gates of snmm-clustered-thin on the cell,none
+snmm-few-rows,few_rows_calibration,the declared gates of snmm-few-rows on the cell,none
 snmm-near-floor,near_floor_calibration,the declared gates of snmm-near-floor on the cell,none
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,control se ratio under its ceiling,pair_collapse
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,coverage gain,shift/3
@@ -2529,3 +2531,10 @@ two-phase-tmle,interval_calibration,noise se ratio below band,se_high
 two-phase-tmle,interval_calibration,se ratio above band,se_low
 two-phase-tmle,interval_calibration,se ratio below band,se_high
 two-phase-tmle,interval_calibration,se ratio in calibration band,se/0.05
+band-t-reference-stochastic,simultaneous_coverage,joint coverage below nominal,se_high
+band-t-reference-stochastic,simultaneous_coverage,joint coverage in calibration band,se_low
+in-sample-design-width-clusters,interval_calibration,bias equivalent,bias
+in-sample-design-width-clusters,interval_calibration,coverage in calibration band,coverage/0.5
+in-sample-design-width-clusters,interval_calibration,se ratio below band,se_high
+in-sample-design-width-clusters,interval_calibration,se ratio in calibration band,se/0.05
+in-sample-design-width-clusters,narrow_past_limit,se ratio below ceiling,se_high

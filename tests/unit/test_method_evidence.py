@@ -292,6 +292,13 @@ _STUDY_CACHES: list[Any] = []
 _CACHED_STUDY: dict[str, str] = {}
 
 
+def forget_the_study() -> None:
+    """Free the frames of the cached study. ``conftest.py`` calls it after a study's last check."""
+    for each in _STUDY_CACHES:
+        each.cache_clear()
+    _CACHED_STUDY.clear()
+
+
 def _one_study_at_a_time(function: Any) -> Any:
     """Cache ``function`` per study, and hold the frames of one study at a time.
 
@@ -306,8 +313,7 @@ def _one_study_at_a_time(function: Any) -> Any:
     @functools.wraps(function)
     def wrapper(slug: str) -> Any:
         if _CACHED_STUDY.get("slug") != slug:
-            for each in _STUDY_CACHES:
-                each.cache_clear()
+            forget_the_study()
             _CACHED_STUDY["slug"] = slug
         return cached(slug)
 
@@ -1224,6 +1230,28 @@ class TestPublishedVerdicts:
         )
 
     @pytest.mark.verification
+    def test_a_budgeted_gate_table_is_recomputed_whole(self, study: StudyRecord) -> None:
+        """Every value, limit and verdict of ``gates.csv``, where the fast tier reads a subset.
+
+        ``GATE_READS`` names the columns the study's gates read, so that the rows are never held
+        whole.
+        """
+        columns = getattr(study.runner(), "GATE_READS", None)
+        if verification.budget_of(study) is not None or columns is None:
+            pytest.skip("only the every-cell run reads the whole gate table")
+        committed = pd.read_csv(study.artifact(study.runner().GATES_FILE))
+        table = study.runner().gate_table(_property_columns(study, columns))
+
+        def compare(published: pd.DataFrame) -> None:
+            pd.testing.assert_frame_equal(table, published, check_dtype=False, rtol=1e-6)
+
+        compare(committed)
+        moved = committed.copy()
+        moved.loc[moved.index[-1], "value"] += 1e-3
+        with pytest.raises(AssertionError):
+            compare(moved)
+
+    @pytest.mark.verification
     def test_paper_property_verdicts_are_recomputed_from_the_replication_rows(
         self, study: StudyRecord
     ) -> None:
@@ -1898,6 +1926,30 @@ class TestPublishedVerdicts:
             reported = published.loc[clustered_thin & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
 
+        # ``snmm-few-rows`` (X327): the same rule on its own family.
+        few_rows = published["property"] == "few_rows_calibration"
+        if few_rows.any():
+            assert study.slug == "snmm-few-rows", (
+                f"{study.slug} reuses the few_rows_calibration family name, which only X327's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            # The columns the gates read: the rows are wider.
+            read = ["cell", "replicate", "covered", "estimate", "std_error", "returned"]
+            read += ["constant", "mismatched", "fit_attempts", "lost_unclassified"]
+            rows = read_rows(study.artifact("property-replicates.parquet"), columns=read)
+            table = declared.gate_table(rows)
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            # Values, interval ends and limits as well as verdicts: the bootstrap is seeded.
+            pd.testing.assert_frame_equal(table, committed, check_dtype=False, rtol=1e-6)
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[few_rows & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[few_rows & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
         # ``clustered-arm-reference`` (X313): the same rule on its own family.
         clustered_arm = published["property"] == "clustered_arm_calibration"
         if clustered_arm.any():
@@ -1922,12 +1974,19 @@ class TestPublishedVerdicts:
             reported = published.loc[clustered_arm & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
 
-        # ``projection-thin-cells`` (X319): the same rule on its own family.
-        thin_projection = published["property"] == "thin_projection_calibration"
+        # ``projection-thin-cells`` (X319) and ``replicate-thin-projections`` (X336): the same rule,
+        # each on its own family.
+        owners = {
+            "thin_projection_calibration": "projection-thin-cells",
+            "replicate_projection_calibration": "replicate-thin-projections",
+        }
+        thin_projection = published["property"].isin(owners)
         if thin_projection.any():
-            assert study.slug == "projection-thin-cells", (
-                f"{study.slug} reuses the thin_projection_calibration family name, which only X319's "
-                f"rule below checks; give it its own per-row rule"
+            assert {owners[name] for name in published.loc[thin_projection, "property"]} == {
+                study.slug
+            }, (
+                f"{study.slug} reuses a family name of X319 or X336, which only the rule below checks; "
+                f"give it its own per-row rule"
             )
             declared = study.runner()
             # The columns the gates read, on the cells the budget verifies: the standard-error gates
@@ -3317,10 +3376,14 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "near_floor_calibration",
         # ``snmm-clustered-thin`` (X318): the same rule on its own family. Checked above.
         "clustered_thin_calibration",
+        # ``snmm-few-rows`` (X327): the same rule on its own family. Checked above.
+        "few_rows_calibration",
         # ``clustered-arm-reference`` (X313): the same rule on its own family. Checked above.
         "clustered_arm_calibration",
         # ``projection-thin-cells`` (X319): the same rule on its own family. Checked above.
         "thin_projection_calibration",
+        # ``replicate-thin-projections`` (X336): the same rule on its own family. Checked above.
+        "replicate_projection_calibration",
         # ``dose-response-near-floor`` (X290): a gated pair against its coverage floor and a
         # narrowed control against its ceiling.  Checked row by row above.
         "near_floor_binary",
@@ -3458,6 +3521,8 @@ SAME_DRAW_FAMILIES = {
         frozenset({"narrow_past_limit", "names_width"}),
         frozenset({"learned_rule_bias", "names_width"}),
     ),
+    # Its sibling on few effective clusters (X342), whose label cells carry no verdict.
+    "in-sample-design-width-clusters": (frozenset({"interval_calibration", "label_supported"}),),
     # Its sibling on events.
     "in-sample-design-width-events": (
         frozenset({"interval_calibration", "inside_limit", "label_supported"}),
@@ -4368,6 +4433,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "integral; tests/unit/test_clustered_arm_reference_design.py::"
         "test_every_committed_truth_is_the_laws_own binds every committed row"
     ),
+    "replicate-thin-projections": (
+        "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
+        "law; tests/unit/test_replicate_thin_projections_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
     "projection-thin-cells": (
         "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
         "law; tests/unit/test_projection_thin_cells_design.py::"
@@ -4376,6 +4446,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
     "snmm-clustered-thin": (
         "a declared cell names a fit set, an estimate and a reading, and its truth is a coefficient "
         "of the outcome formula; tests/unit/test_snmm_clustered_thin_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
+    "snmm-few-rows": (
+        "a declared cell names a fit set, an estimate and a reading, and its truth is exact for the "
+        "law; tests/unit/test_snmm_few_rows_design.py::"
         "test_every_committed_truth_is_the_laws_own binds every committed row"
     ),
     "snmm-near-floor": (
@@ -4626,12 +4701,20 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     "clustered-arm-reference": (
         "tests/unit/test_clustered_arm_reference_design.py::test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
     ),
+    "replicate-thin-projections": (
+        "tests/unit/test_replicate_thin_projections_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
     "projection-thin-cells": (
         "tests/unit/test_projection_thin_cells_design.py::"
         "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
     ),
     "snmm-clustered-thin": (
         "tests/unit/test_snmm_clustered_thin_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "snmm-few-rows": (
+        "tests/unit/test_snmm_few_rows_design.py::"
         "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
     ),
     "snmm-near-floor": (
@@ -6824,6 +6907,9 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # snmm-clustered-thin (X318): the gates pair two references of one fit and bootstrap a root
         # mean square, so a lost fit has no candidate value to defend.
         ("clustered_thin_calibration", "the declared gates of snmm-clustered-thin on the cell"),
+        # snmm-few-rows (X327): the gates read the withholding of every returned attempt, two rules
+        # on one fit and a bootstrapped root mean square, so a lost fit has no value to defend.
+        ("few_rows_calibration", "the declared gates of snmm-few-rows on the cell"),
         # clustered-arm-reference (X313): the gates read several rules on one fit, a bootstrapped
         # root mean square and a paired width, so a lost fit has no candidate value to defend.
         (
@@ -6832,6 +6918,11 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ),
         # projection-thin-cells (X319): the same, with the two curves of one fit.
         ("thin_projection_calibration", "the declared gates of projection-thin-cells on the cell"),
+        # replicate-thin-projections (X336): the same, with up to three curves of one fit.
+        (
+            "replicate_projection_calibration",
+            "the declared gates of replicate-thin-projections on the cell",
+        ),
     }
 )
 
@@ -7036,6 +7127,25 @@ class TestPropertyDifferential:
         monkeypatch.setenv(job.SUBJECTS_ENV, "canonical-tmel")
         with pytest.raises(ValueError, match="names no subject"):
             job.selected()
+
+    def test_selected_bindings_do_not_read_other_studies(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        job = self._job()
+        slug = "canonical-tmle"
+        monkeypatch.setenv(job.SUBJECTS_ENV, slug)
+        monkeypatch.delenv(job.PART_ENV, raising=False)
+
+        def shards(subject: str) -> int:
+            assert subject == slug
+            return 2
+
+        monkeypatch.setattr(job, "shards", shards)
+        reason = next(iter(job.SHARDED_REASONS)) + ": detail"
+        rows = [(name, "family", "clause", reason) for name in (slug, "weighted-tmle")]
+        monkeypatch.setattr(job, "_table", lambda *_: rows)
+        assert [case.values[0] for case in job._witnesses()] == [rows[0]]
+        assert [case.values for case in job._reasons()] == [(rows[0], 0), (rows[0], 1)]
 
     def test_the_ci_job_runs_the_differential(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()

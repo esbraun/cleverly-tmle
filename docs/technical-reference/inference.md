@@ -138,6 +138,10 @@ $$
 \left[\hat\psi - \widehat{se}\,\max(t,\ t - aK),\;\; \hat\psi + \widehat{se}\,\max(t,\ t + aK)\right].
 $$
 
+$\nu$ counts the rows that carry the curve, those above $10^{-12}$ of its largest absolute value. A curve that
+is 0 by algebra on some rows holds rounding noise there, and counting that noise would let the order of the rows move
+$\nu$ (`cleverly.inference.cluster.carrying_rows`).
+
 It contains the t interval on every sample and widens only the side the curve's skewness points
 to, by $|a| K\,\widehat{se}$; on a curve whose sample skewness is zero it is the t interval. On a
 symmetric law the sample skewness is not zero, so the interval still widens a little (2.7% and
@@ -247,8 +251,9 @@ not recorded, and every clustered estimate, whose reference is [Few clusters](#f
 point-treatment TMLE family (`TMLE`, `DRTMLE`, `CTMLE` and the composite missing-data fit) and the
 longitudinal estimators attach `bounds` to their means; `IPTW` and `ATMLE` attach none, so for a
 binary outcome their intervals stay on the identity scale. `StructuralNestedMean` attaches none either.
-On an independent binary outcome its estimates read a Student $t$ at $\max(\nu, 5)$ on the identity scale
-([the leverage correction](structural-dynamic-effects.md#the-leverage-correction)).
+On an independent binary outcome its estimates read a Student $t$ at $\max(\nu, 5)$ on the identity scale,
+or at the degrees of freedom of [the rows that decide them](structural-dynamic-effects.md#deciding-rows-and-clusters)
+when those are fewer.
 
 Two cases report no interval, no p-value and no standard error
 ([Inference status](#inference-status)):
@@ -407,7 +412,7 @@ relative to the uncorrected normal interval is $\sqrt{(c + 1)/(c - 1)}\,t_{c-1,0
 `leverage_df` and `arm_count`, and the point estimate does not change.
 
 A cluster jackknife or a replicate refit already reads the leverage, so it takes the
-degrees-of-freedom cap and not the factor. A linearized replicate variance takes the cap and not
+degrees-of-freedom cap and not the factor. On an arm mean or contrast a linearized replicate variance takes the cap and not
 the factor either. It reads a Student $t$ at the design's degrees of freedom, and in the
 replicate-weight study it was calibrated without the factor, which widened its intervals by 12% to
 29%.
@@ -798,15 +803,26 @@ with `id=`.
 | `BlipProjection` | the residual of each later node, and the projection residual |
 | the calibration coefficients of a [score assessment](conditional-effects.md) | the outcome residual and the projection residual |
 
-Point estimates do not change. A cluster jackknife, a replicate-weight variance and a refit
-bootstrap price the leverage themselves, so they keep the first-order curve. A fit whose status
-withholds the interval gets no correction. `StructuralNestedMean` has
-[its own form](structural-dynamic-effects.md#the-leverage-correction), which is the case of equal
-weights.
+Point estimates do not change. The rule depends on how the fit computes its variance:
+
+| variance | the curve | the units that decide an estimate |
+| --- | --- | --- |
+| the influence-curve variance, on rows or clusters | corrected as below | the count $K$ below |
+| linearized replicate weights | [corrected for the replicate design](#leverage-of-a-projection-coefficient) | the degrees of freedom of that design's variance of the estimate |
+| `replicate_variance="refit"` | not corrected, because the refits already read the leverage | the same as for linearized replicate weights |
+| `cluster_variance="jackknife"` | not corrected, for the same reason | the count $K$ below |
+
+Under every one of them an estimate that fewer than 3 units decide has no interval, and one that
+fewer than 40 decide reads a Student $t$. A refit bootstrap's percentile interval reads neither.
+A fit whose status withholds the interval gets no correction. `StructuralNestedMean` has
+[its own form](structural-dynamic-effects.md#the-leverage-correction), because one row there has a residual
+at every node.
 
 The registered [study of few deciding rows](method-evidence/projection-thin-cells.md) measures the
 resulting intervals, curve points and joint tests on 25 gated and 17 reported sets of fits, each read
-against the same fits without the correction.
+against the same fits without the correction. The [study of replicate
+weights](method-evidence/replicate-thin-projections.md) does the same on seven gated and two reported
+sets of fits, where six to nine of 80 sampling units hold the feature.
 
 **The pieces.** With the nuisance fits held fixed, the curve of the coefficient vector is a sum
 over pieces $k$,
@@ -859,10 +875,42 @@ equations. The count $K$ below still reads whole clusters. The clustered varianc
 already divides a cluster total by $1-s_c$ ([Clusters](#clusters)), so the corrected curve carries
 the factor $(1-s_c)\sqrt{J/(J-1)}$ in place of that division.
 
+**Replicate weights.** A replicate variance is a quadratic form in the totals of the sampling units.
+Let $m_{gr}$ be the multiplier of unit $g$ in replicate $r$, the mean over its rows where they differ,
+and let $c_g$ be the center of the design. With $L_{gr} = \sqrt{\text{scale}\cdot\text{rscale}_r}\,(m_{gr}-c_g)$
+and $A = LL^\top$, the variance is $n^{-2}\sum_{gh}A_{gh}t_gt_h^\top$ for fitted unit totals $t_g$. This
+and the expectations below are exact when all rows of a unit have the same multipliers, as in a
+jackknife, BRR or bootstrap of whole units, and approximate otherwise ([limits](#leverage-of-a-projection-coefficient)). A form
+that subtracts stratum means already pays for part of the leverage of units that share a stratum. The
+correction above would count that part twice, so the curve takes one matrix for the whole fit instead.
+
+On the true residuals the totals are independent, and the form has the expectation
+$V_A = \sum_g A_{gg}V_g$. That is what the design would report without a fit. On the fitted residuals
+its expectation is $E_1 = \sum_{gh}A_{gh}\operatorname{Cov}(t_g,t_h)$, with the covariances that the pulls
+$L_g$ above give. The curve of the coefficient vector is multiplied by
+
+$$
+C = V_A^{1/2}\left(V_A^{-1/2}E_1V_A^{-1/2}\right)^{-1/2}V_A^{-1/2},
+\qquad\text{so that}\qquad CE_1C^\top = V_A .
+$$
+
+The variance of every combination of the coefficients then has the right expectation under that working
+covariance, and a recoding of the basis changes no fitted value's interval. The degrees of freedom of a
+combination are $\nu = (\operatorname{tr}S)^2/\operatorname{tr}S^2$, where $S = L^\top\Sigma L$ and
+$\Sigma$ holds the covariances of the corrected unit totals of that combination. They count the strata:
+8 units that fill 4 strata of two give 4.9. The rule for $K$ below reads $\nu + 1$ in its place, and the
+interval also never exceeds the design's own degrees of freedom.
+
+A design that never deletes some units gives a combination decided by those units alone no
+variance. That combination is withheld: it is one whose $V_A$ is at most $10^{-4}$ of the largest
+$A_{gg}$ times its working variance. `tests/unit/test_replicate_projection_leverage.py` checks the
+expectation and the degrees of freedom against the matrices written out, and
+`tests/unit/test_replicate_projection_fits.py` checks which variance reads which rule.
+
 **The units that decide an estimate.** Let $a$ be the row of $J^{-1}$ of a coefficient, or the
 combination of rows that a contrast, a curve point or a fitted level reads. The working variance
 that unit $g$ gives the estimate is $\gamma_g = \sum_k a^\top K_kV_{kg}K_k^\top a$. The count $K$ is one plus the
-[degrees of freedom of the deciding clusters](structural-dynamic-effects.md#clusters), computed
+[degrees of freedom of the deciding units](structural-dynamic-effects.md#deciding-rows-and-clusters), computed
 from these $\gamma_g$ with rows or clusters as the units. That closed form leaves out the
 correlation of the corrected totals. Where several directions decide an estimate it is up to 7%
 above the exact matrix value, on the exact designs computed when the rule was written. That is 0.5%
@@ -972,6 +1020,10 @@ fit, which keep their own floors. A status of the whole design, such as a count 
 
 **Limits.**
 
+- Under replicate weights a unit that no replicate deletes adds nothing to the variance. An estimate
+  that rests on such units in part keeps the variance that the design declares.
+- Replicate multipliers that differ within a unit, as calibrated weights do, enter $C$ and $\nu$ at the
+  unit's mean. The variance itself reads each row's own.
 - The nuisance fits are held fixed. An outcome model fitted in sample also absorbs the thin rows,
   and the correction does not price that. Hence the wider label range without cross-fitting.
 - A projection of a contrast on a basis with fewer terms than modifier patterns, such as one with a
@@ -1056,7 +1108,13 @@ $$
 - **A stopping rule.** The test reads $\max(0, T-m)^2$, with $m$ the margin of
   [stopping rules](point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate).
 
-A fit with replicate weights keeps the test of its own design. `tests/unit/test_joint_reference.py`
+A fit with replicate weights reads the same law through its own design. It draws $b$ apart from $S$,
+which is right when a unit's pull is proportional to its working variance, as with equal weights, and
+an approximation with unequal weights. In simulated fits with 40 units, lognormal unit weights of log
+standard deviation 0.6 and a level in 8 units, the test rejected 4.5% and 5.4% of samples at 0.05. The
+unit totals are drawn as above, and $S$ is the replicate variance of the corrected totals, scaled to its expectation $V_A$. The
+p-value is the largest of that law's, the chi-square's and Hotelling's at the design's degrees of
+freedom. A refit variance reads the law of its design, and a jackknife the law of its clusters. `tests/unit/test_joint_reference.py`
 checks the size at 0.05 and 0.01 on exact finite designs, dense and thin, on rows and on clusters,
 with a factor set by the cluster beside an untested intercept, and that the chi-square fails there.
 
@@ -1137,14 +1195,22 @@ a wide mechanism spreads the weights, which the standard error and the
 **Studied designs past the limit.** `T11.in_sample` and `T12` also cover 3 columns on 40 clusters
 whose treatment shares differ, and `T11.in_sample` covers 3 columns on 10 clusters whose shares do
 not. A pair answers for fits with no more columns and no fewer clusters, not for other fits at the
-same ratio. In the study below, the fits on 40 clusters treated whole read `T11.in_sample`, with a *t*
-reference, and the same design on 80 clusters reads `T12`, with a normal reference.
+same ratio. In the first study below, the fits on 40 clusters treated whole read `T11.in_sample`, with
+a *t* reference. The study of few effective clusters measured the pair of `T12`, with a normal
+reference.
 
 **What the study measured.** The [in-sample width study](method-evidence/in-sample-design-width.md)
 fitted 22 designs inside or at a limit, 19 of them at or near one, with 20,000 samples each.
 Every ATE interval covered between .945 and .957,
 and the SE over the sampling SD lay between .976 and 1.010. Past the limit, 100 columns on 1,000
 rows covered .921 to .925, and 250 columns .817 to .856.
+
+For 3 columns on few effective clusters, the [study of
+clusters](method-evidence/in-sample-design-width-clusters.md) fitted five designs that read `T12`,
+from 40 clusters with nearly equal treatment shares to 110 clusters with 41 treated whole. The
+intervals of both arm means, the ATE and both ratios covered between .946 and .952, and the ratios of
+SE to SD lay between .986 and 1.002. With 21 columns and a constant treatment model on 68 clusters
+the ATE interval covered .886.
 
 For rare outcomes, the [study of
 events](method-evidence/in-sample-design-width-events.md) fitted four designs at one column per 12.5
@@ -1156,8 +1222,10 @@ The package applies the same limits to every other point estimand, by the same a
 training residuals. These uses were not measured:
 
 - an outcome regression that is misspecified
-- the calibration of ATT, ATC and ratio intervals (the arm means are reported, not gated)
-- clusters of unequal size or with weights: every clustered design has 20 rows in each cluster
+- the calibration of ATT and ATC intervals, and of arm means and ratios outside the five designs of
+  the study of clusters
+- clusters of unequal size or with weights: every clustered design of these studies has equal
+  clusters
 - the smallest treatment group's clusters, replicate-weight units, and a continuous dose with
   clusters
 - a declared treatment mechanism with clusters, inside a limit
@@ -1536,12 +1604,12 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"truncated_cumulative_plugin"` | an `LTMLE` or `SDR` fit, on either survival model, or a `SurvivalDRTMLE(guard=())` fit, whose resolved cumulative bound (`g_bounds=`) clips more than 5% of a scored node's rows of a regimen, or, under `g_bounds="auto"`, admits a cumulative probability below 0.01 while a few rows carry the influence curve (relative SD of the variance above 0.125). The status reaches every estimate that reads the regimen. [Finite-sample choices](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F33](../roadmap.md#f33-other-intervention-and-design-compositions) |
 | `"adaptive_baseline_plugin"` | a `SequentialGComputation`, `SequentialIPW` or `ParametricGFormula` fit that reads a model fitted by a learner other than `GLM`. A g-computation fit reads its outcome regressions, an IPW fit reads its treatment and censoring models, and a parametric g-formula fit reads its covariate, outcome, hazard and natural-treatment models. [Sequential baselines](sequential-baselines.md#inference) and [parametric g-formula](parametric-gformula.md#status) give the reason. A `StructuralNestedMean` fit with `n_folds=1` and a learner other than `GLM` takes it too. [Structural dynamic effects](structural-dynamic-effects.md#status) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | none; fit `LTMLE` or `SDR` |
 | `"no_cluster_variance_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=` and fewer than 3 effective clusters $K$ in the fit or one reported baseline stratum, or an `LTMLE` fit with fewer than 3. A Student t reference with $K - 2$ degrees of freedom has none left. [Clusters](#clusters) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
-| `"few_deciding_units_plugin"` | an estimate that fewer than 3 clusters decide (rows, on data without clusters), although the fit holds more: a coefficient, contrast, curve point or fitted level of a projection or a working model, such as one whose feature is on in two rows, and an estimate of a clustered `StructuralNestedMean` fit. An estimate with more than 1% of its variance in directions that one unit alone sets takes it too, and so does one that reads a cell where no row received one of the arms, or one of a longitudinal working model that only cells with one outcome value set. A parameter status: the other estimates of the fit keep their status and their intervals. [Leverage of a projection coefficient](#leverage-of-a-projection-coefficient) and [clusters of a structural model](structural-dynamic-effects.md#clusters) give the counts | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
+| `"few_deciding_units_plugin"` | an estimate that fewer than 3 clusters decide (rows, on data without clusters, and sampling units under replicate weights), although the fit holds more: a coefficient, contrast, curve point or fitted level of a projection or a working model, such as one whose feature is on in two rows, and an estimate of a `StructuralNestedMean` fit. An estimate with more than 1% of its variance in directions that one unit alone sets takes it too, and so does one that reads a cell where no row received one of the arms, or a risk row of a [score assessment](conditional-effects.md#external-scores) that such a cell could move by more than 0.25 standard errors, or one of a longitudinal working model that only cells with one outcome value set. An estimate of a `StructuralNestedMean` fit takes it with fewer than half an event behind it, or with more than 10% of its variance in cells whose outcome never varies ([rare events](structural-dynamic-effects.md#rare-events-and-constant-cells)). A parameter status: the other estimates of the fit keep their status and their intervals. [Leverage of a projection coefficient](#leverage-of-a-projection-coefficient) and [deciding units of a structural model](structural-dynamic-effects.md#deciding-rows-and-clusters) give the counts | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"few_cluster_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=`, or a longitudinal fit, with 3 effective clusters $K$ (rounded), in the fit or one reported baseline stratum, up to one below the fit's interval floor, or above it where one cluster dominates ($I>1.07$). A measured family's floor is the count from which its measured contrast passes. Every other fit takes 10 (point treatment) or 20 (longitudinal). [Clusters](#clusters) gives the floors and the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
-| `"unmeasured_estimand_plugin"` | an estimate of a measured fit family for which no study sets an interval floor below 40 clusters, on a fit that reads at least the family's floor but fewer than 40 positive-mass clusters: its kind has no entry, its magnitude, follow share or panel lies outside the measured ones, or it was derived after the fit. A study at one cluster count sets no floor. The estimate records the reason in `estimand_floor_reasons`. [Clusters](#clusters) gives the rule | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
-| `"few_cluster_estimand_plugin"` | an estimate of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
+| `"unmeasured_estimand_plugin"` | an estimate of a measured fit family for which no study sets an interval floor below 40 clusters, on a fit that reads at least the family's floor but fewer than 40 positive-mass clusters: its kind has no entry, its magnitude, follow share or panel lies outside the measured ones, or it was derived after the fit. A study at one cluster count sets no floor. The estimate records the reason in `estimand_floor_reasons`. [Clusters](#clusters) gives the rule | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
+| `"few_cluster_estimand_plugin"` | an estimate of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"low_dose_support_plugin"` | a `DoseResponseTMLE` pair whose clever covariate has a node Kish effective size below the declaration's `support_floor` (default 60). The pair stays in the simultaneous band. [Support](dose-response.md#support) gives the reason | shown: return the influence-curve values under the experimental label | `std. error` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) |
-| `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. An estimate that is not an arm mean or contrast takes the label below its fit's floor, where the value of a treatment rule on a cross-fitted fit counts all rows that follow the rule, and a longitudinal estimate below 20. Of these only the coefficients of a projection or a working model carry a correction. Such a coefficient also takes the label when fewer than 24 rows decide it on a cross-fitted fit, or a count that rounds below 40 on an in-sample one ([its count](#leverage-of-a-projection-coefficient)). A fit without an arm propensity takes it with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the reported values, leverage-corrected where the correction applies, under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
+| `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. An estimate that is not an arm mean or contrast takes the label below its fit's floor, where the value of a treatment rule on a cross-fitted fit counts all rows that follow the rule, and a longitudinal estimate below 20. Of these only the coefficients of a projection or a working model carry a correction. Such a coefficient also takes the label when fewer than 24 rows decide it on a cross-fitted fit, or a count that rounds below 40 on an in-sample one ([its count](#leverage-of-a-projection-coefficient)). So does an estimate of a `StructuralNestedMean` fit with a binary outcome or unequal weights, and one with 1% to 10% of its variance in cells whose outcome never varies ([rare events](structural-dynamic-effects.md#rare-events-and-constant-cells)). A fit without an arm propensity takes it with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the reported values, leverage-corrected where the correction applies, under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | `"constant_node_plugin"` | a longitudinal parameter whose recursion read a node regression as a constant 0 or 1, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it. An `LTMLE` iterated-mean or hazard fit, or a `SurvivalDRTMLE(guard=())` fit, inside the reach keeps its status and adds the node variance instead. The simultaneous band leaves it out. The other parameters of the fit keep their status | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
 | `"stack_failure_plugin"` | an estimate of an admitted per-arm `CTMLE` fit whose arm stack failed on the sample. The arm mean of a sound arm keeps its status. The fit emits a `DataWarning` that names the arm and the failed condition. [Parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals) gives the three conditions | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome) |
 | `"jackknife_refit_plugin"` | an estimate of a fit with `cluster_variance="jackknife"` whose leave-one-cluster-out refit raised or withheld that estimate's interval on at least one cluster. The fit emits a `DataWarning` that names each cluster and what happened, and the estimate's jackknife record lists them. The other estimates keep their status. [Cluster jackknife](#cluster-jackknife) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
@@ -1591,6 +1659,8 @@ A `TMLE` report stamps `"sparse_arm_plugin"` on an arm estimate below the arm su
 ([Arm leverage correction](#arm-leverage-correction)), and `TMLE`, `LTMLE`, `SDR`, `IPSI` and
 `BlipProjection` stamp `"sparse_arm_plugin"` or `"few_deciding_units_plugin"` on a coefficient that
 few units decide ([Leverage of a projection coefficient](#leverage-of-a-projection-coefficient)).
+`StructuralNestedMean` stamps either on an estimate that few units or
+[rare events](structural-dynamic-effects.md#rare-events-and-constant-cells) decide.
 The other estimates keep the fit status, so read each
 estimate's `supplies_inference` before its `std_error`, `ci` or `pvalue`. The result's
 `inference_status` stays the fit status unless every estimate carries the parameter status.
@@ -1994,8 +2064,8 @@ An arm estimate reads the smaller of these degrees of freedom and those of the
 | a fold-evaluated estimate over $V$ validation folds: the `cv_evaluation=True` report and the `fold_evaluated` report of `cv_targeting` | $J-V$ at every cluster count, the pooled within-fold count, or $\max(K_{df}-2,1)$ when smaller and the rounded counts lie below 40. From 40 clusters too, so it is never `None` |
 | a derived estimate: `contrast()`, `ratio()`, and the median over `repeats` | the smallest `reference_df` of its inputs. `None` counts as infinite. Its variance re-centres each input on that input's own mass ([Unequal cluster sizes](#unequal-cluster-sizes)), and its leverage factor is its own |
 | an in-fit `rr` or `or` | the value of the arm means it reads |
-| a coefficient, contrast or curve point of a clustered projection or working model | the smaller of the first row's value and the degrees of freedom of the clusters that decide it, where fewer than 40 do ([its count](#leverage-of-a-projection-coefficient)) |
-| an estimate or a `contrast()` of a clustered `StructuralNestedMean` fit | the smaller of the first row's value and the degrees of freedom of the clusters that decide it, where fewer than 40 do ([structural dynamic effects](structural-dynamic-effects.md#clusters)) |
+| a coefficient, contrast or curve point of a projection or working model, on clusters or replicate weights | the smaller of the first row's value and the degrees of freedom of the clusters that decide it, where fewer than 40 do ([its count](#leverage-of-a-projection-coefficient)) |
+| an estimate or a `contrast()` of a clustered `StructuralNestedMean` fit | the smaller of the first row's value and the degrees of freedom of the clusters that decide it, where fewer than 40 do ([structural dynamic effects](structural-dynamic-effects.md#deciding-rows-and-clusters)) |
 | every estimate of a `"no_cluster_variance_plugin"` fit | `None`. The diagnostic keeps the normal reference |
 
 The stamp in `TMLE._retarget_detailed` computes the value from the rows each estimate reads, and
@@ -2116,9 +2186,11 @@ A floor certifies coverage of 0.90 and not 0.95. From its floor to 10 clusters a
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
 from [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md).
-`LONGITUDINAL_ESTIMAND_FLOORS` holds the floor of every estimate of the two `LTMLE` families but a
-working-model coefficient, on each of 30 panel designs, from
-[`few-cluster-longitudinal-designs`](method-evidence/few-cluster-longitudinal-designs.md)
+`LONGITUDINAL_ESTIMAND_FLOORS` holds the floor of every estimate of the two `LTMLE` families on
+each of 30 panel designs, from
+[`few-cluster-longitudinal-designs`](method-evidence/few-cluster-longitudinal-designs.md) and, for
+working-model coefficients,
+[`few-cluster-longitudinal-msm`](method-evidence/few-cluster-longitudinal-msm.md)
 ([floors of `LTMLE` estimates](#floors-of-ltmle-estimates)). An entry never lies below
 its family's floor and can lie above the default. An estimate with no entry reads 40, because no
 study measured it below 40 clusters. A fit outside the families keeps the default of its kind,
@@ -2160,10 +2232,9 @@ The kind comes from the estimand and the declared intervention, never from a lea
 means of a binary fit read `arm_mean`, an ATT reads `att`, and the always and never means of
 `LTMLE` read `arm_mean_always_never`. On a fit at or above its family's floor
 but below that entry, the estimate takes the parameter status `"few_cluster_estimand_plugin"`. An
-estimate whose kind has no entry, such as a four-arm mean or an `LTMLE` working-model coefficient,
-reads 40 and takes `"unmeasured_estimand_plugin"` below it. So does any estimate on a design no floor
+estimate whose kind has no entry, such as a four-arm mean, reads 40 and takes `"unmeasured_estimand_plugin"` below it. So does any estimate on a design no floor
 study measured, a magnitude or follow share outside the measured range (`MEASURED_FOLLOW_SHARES`,
-`MEASURED_SHIFT_BOUNDS`), and an estimate derived after the fit. Both labels show the interval on
+`MEASURED_SHIFT_BOUNDS`, `MEASURED_MODEL_PLANS`), and an estimate derived after the fit. Both labels show the interval on
 $t_{\max(K_{df}-2,1)}$ under the experimental label, and the fit's measured contrast keeps the ordinary
 status.
 
@@ -2194,10 +2265,12 @@ below each floor.
 
 ### Floors of `LTMLE` estimates
 
-An `LTMLE` entry is keyed on the fit family, the panel design and the estimate's kind. The
-[study page](method-evidence/few-cluster-longitudinal-designs.md#the-floors) lists all 448. The entries
-of 40 are all on panels of three nodes with three levels each, where few rows follow a plan at every
-node. They are measured failures, not missing studies.
+An `LTMLE` entry is keyed on the fit family, the panel design and the estimate's kind. The study
+pages list all of them, 448 for the
+[plan means and contrasts](method-evidence/few-cluster-longitudinal-designs.md#the-floors) and 180
+for the [working-model coefficients](method-evidence/few-cluster-longitudinal-msm.md#the-floors). The
+entries of 40 for a mean or a contrast are all on panels of three nodes with three levels each, where
+few rows follow a plan at every node. They are measured failures, not missing studies.
 
 `panel_design` names the design from the prepared data: the number of treatment nodes (1 to 3), the
 number of levels (2 or 3 at every node, or a continuous dose at one uncensored node or two censored
@@ -2214,6 +2287,7 @@ reason `"outside the measured designs"`.
 | `rule_mean`, `rule_contrast` | a plan with a declared rule at some node, and its contrast with a static plan |
 | `stochastic_mean`, `stochastic_contrast` | a plan with a declared assignment density at some node, and its contrast with a static plan |
 | `policy_mean`, `policy_contrast` | a `Shift` at every node of a continuous design, and its contrast with the natural course |
+| `msm_identity`, `msm_log`, `msm_logit` | every coefficient of a working model (`msm=`) with that link |
 
 On a curve design, one entry covers every horizon and cause of its kind. The study fitted one
 iterated-mean recursion per horizon, so an estimate of a curve reads 40 when
@@ -2259,16 +2333,48 @@ In a fit with one split (`repeats=1`), the same reason covers an unmeasured trun
 truncation. A fixed lower bound under the one `"auto"` resolves to therefore reads 40, unless
 `treatment_probabilities=` and `censoring_probabilities=` declare every factor. A learner that returns
 the true probabilities is not a declaration, and neither is `mechanism_law="sample"` beside weights,
-where the fit estimates the tilt. A larger fixed bound keeps the entries, because the
-truncation status already withholds an interval whose bound clips more than 5% of a node's rows. A
+where the fit estimates the tilt. A larger fixed bound keeps the entries of a mean or a contrast,
+because the truncation status already withholds an interval whose bound clips more than 5% of a
+node's rows. A
 truncation curve reads the status at each bound it replays, and a refit at the bound it kept.
 
 The entries are measured on the default interval from the influence curve. A fit with
 `cluster_variance="jackknife"` reads the same entries, and its support label stays `experimental`.
 
-Working-model coefficients of `LTMLE` read 40.
-[X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
-cells that would measure them.
+65 of the 180 working-model entries are raised above the study's measured floor, because the run
+predates the rule that hides an interval that [fewer than three clusters
+decide](#leverage-of-a-projection-coefficient). **Rerun pending**: the [study
+page](method-evidence/few-cluster-longitudinal-msm.md#entries-raised-after-the-run) lists them.
+
+**Working-model coefficients.** An `msm_*` entry covers a model with the number of terms that the study
+ran, five on an end-of-study design and six on a curve, and with the same projection weight on every
+plan and row. Every plan of the model must be inside the measured range, because each coefficient reads
+all of them. A static plan always is. A known rule or stochastic plan needs a follow share of at least
+its bound in `MEASURED_MODEL_PLANS`, with the same limit on the probabilities as above, and a `Shift`
+needs the classifier ratio route and a size within its bound. Any other model reads 40 with the reason
+`"outside the measured magnitudes"`, or with the reason of its unmeasured plan.
+
+More conditions keep a coefficient off its entry:
+
+- A combination of the terms varies only between clusters, such as a site-level covariate. Its
+  coefficient is learned from one point per cluster, and its interval covers too little.
+- Too few clusters decide the coefficient, such as one of a subgroup that two of ten clusters hold. The
+  clusters that decide it must number at least 0.75 of the fit's effective clusters.
+- On a curve, the clusters that follow the plans it reads number fewer than 0.4 of the fit's.
+- The truncation of a plan would give that plan's mean the status `"truncated_cumulative_plugin"`. A
+  coefficient takes no truncation status of its own.
+- The coefficient reads two rules or stochastic plans and no static plan. It is then their contrast, which
+  reads 40 with the reason `"two non-static regimens"`.
+
+On an end-of-study design the coefficient compares with its entry the effective number of clusters that
+follow the plans it reads, as the plans' means do. Below 3 such clusters the interval is withheld, as
+theirs is. Otherwise only the label changes: the interval's degrees of freedom count the [clusters that decide the coefficient](#leverage-of-a-projection-coefficient).
+
+On the survival and competing-risks designs, most of these floors say where the fit starts to run
+reliably. `LTMLE` refuses a working-model fit when all followers at risk of one plan have the same
+outcome at a horizon, and the study counts a refused fit as a miss. The
+[study page](method-evidence/few-cluster-longitudinal-msm.md#floors-set-by-refused-fits) names the
+floors that rest on refusals alone.
 
 ### How the status is read
 
@@ -2442,6 +2548,10 @@ role, in sample, with no df floor; `LTMLE`, `SDR` and `IPSI` read the linearized
 stored curves ([longitudinal fits](replicate-weights.md#longitudinal-and-survival-fits)). A ratio
 or contrast of replicate estimates reads the replicate records of its inputs under either route.
 
+A coefficient that [too few units decide](#leverage-of-a-projection-coefficient) is withheld but keeps the
+refitted values, so a contrast in which the thin level cancels has the refitted variance too. The
+cluster jackknife does the same.
+
 The operator does not re-centre a curve, so $t_0$ is the score the targeting left unsolved. A
 converged fit bounds it: with $\tau_j$ the threshold of score column $j$ (the declared rule's, or
 the tolerance times the column's score scale under `stopping="relative"`) and $\lambda$ the
@@ -2459,7 +2569,8 @@ each interval, and that widening adds to the replicate half-width.
 $B_r=\sqrt{\text{scale}\cdot\text{rscale}_r}\,(t_r-c)$, so $Z$ has covariance $\hat\Sigma$. Two-point
 multipliers over $R$ rows are not Gaussian, so `multiplier_kind` is not read. Under `"refit"` the
 band draws from the refitted covariance through its symmetric square root. `band_reference="t"`
-puts each critical value on the estimate's design df. A fit reports no default band, as a
+puts each critical value on the estimate's `reference_df`, so the band of one estimate is its interval.
+A normal band over a coefficient that few sampling units decide is refused. A fit reports no default band, as a
 clustered fit with a t reference does.
 
 Study [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) supports intervals for point
@@ -2835,16 +2946,20 @@ The [`band-t-reference` study](method-evidence/band-t-reference.md) measured the
 eleven plain fit shapes, beside the default band of the same fits, at 5,600 replications per
 cell. Every $t$ band kept its 99% joint-coverage interval inside $[0.92, 0.98]$ and every
 pointwise control fell below 0.95, so the study licenses
-`("mammen", "logit", "t")` on the rows below. `T_BAND_CELLS` in
+`("mammen", "logit", "t")` on the rows below. Its longitudinal cells fitted static plans. The
+[study of stochastic plans](method-evidence/band-t-reference-stochastic.md) measured one in-sample
+categorical fit of five static and two known stochastic plans, so `G08.in_sample` covers both kinds.
+`G08.cross_fitted` covers the $t$ band of a fit whose plans are all static, and with a stochastic
+plan the band reads `experimental`. `T_BAND_CELLS` in
 [`_support_families`](https://github.com/esbraun/cleverly-tmle/tree/main/src/cleverly/_support_families)
 maps each row to its cells, and `tests/unit/test_band_cell_mapping.py` ties every entry to a
-passing `*__t_band` cell whose controls passed. A licence covers the whole key of its row, at
-10,000 or more draws. On every other row the $t$ band reads `experimental`.
+passing `*__t_band` cell whose controls passed. A licence covers every family that the row's band
+covers, at 10,000 or more draws. On every other row the $t$ band reads `experimental`.
 
 | row | configuration | $t$ band joint coverage | default band on the row |
 | --- | --- | --- | --- |
-| `G08.in_sample` | in-sample categorical LTMLE | 0.9461 ($n = 2000$), 0.9496 ($n = 8000$) | `experimental`: its cell is red |
-| `G08.cross_fitted` | cross-fitted categorical LTMLE | 0.9502 | `experimental`: unlisted |
+| `G08.in_sample` | in-sample categorical LTMLE | 0.9461 ($n = 2000$), 0.9496 ($n = 8000$), 0.9454 (with stochastic plans, $n = 2000$) | `experimental`: its cell is red |
+| `G08.cross_fitted` | cross-fitted categorical LTMLE, static plans | 0.9502 | `experimental`: unlisted |
 | `G23.cross_fitted` | cross-fitted sequentially doubly robust fit | 0.9482 | `supported` |
 | `T01.binary` | ordinary in-sample TMLE, binary outcome | 0.9505 | `experimental`: unlisted |
 | `T13` | in-sample TMLE with baseline strata | 0.9555 ($n = 2000$), 0.9516 ($n = 8000$) | `supported` |

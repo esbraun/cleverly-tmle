@@ -13,6 +13,7 @@ from cleverly.exceptions import CapabilityError
 from cleverly.inference import Transform
 from cleverly.inference.influence import make_estimate
 from cleverly.inference.results import (
+    DerivedStamp,
     covariance_rule,
     estimate_covariance,
     linear_functional,
@@ -116,7 +117,7 @@ def test_codes_and_selection_preserve_the_variance_unit(cluster: Any) -> None:
     def reference(slopes: Any, curve: Any) -> Any:
         np.testing.assert_array_equal(slopes, [1, -1])
         np.testing.assert_array_equal(curve, [0, -1, 0, 1])
-        return None, 7.0
+        return DerivedStamp(None, 7.0)
 
     smooth = smooth_contrast(
         d,

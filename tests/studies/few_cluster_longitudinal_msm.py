@@ -27,16 +27,19 @@ from __future__ import annotations
 import functools
 import math
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 import numpy as np
+import pandas as pd
 from scipy.special import expit
 
 from cleverly.msm import MSM
 from tests.studies import clustered_panel_laws as law
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_longitudinal_designs as designs
+from tests.studies.evidence import replication
+from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 
 LINKS: Final[tuple[str, ...]] = ("identity", "log", "logit")
 #: Every fit configuration: ``<family>_<mechanism>_<link>``.
@@ -214,6 +217,17 @@ def estimands(design_name: str) -> tuple[designs.Estimand, ...]:
 UNMEASURED_REASON: Final = "outside the measured magnitudes"
 
 
+def fit_draw(fit: str, design: law.PanelDesign, clusters: int, frame: pd.DataFrame) -> Any:
+    """One configuration's result on one draw. A fit that refuses raises."""
+    nodes = law.columns(design)
+    outcome = nodes.pop("outcome")
+    if design.continuous:
+        nodes["continuous_treatment"] = list(nodes["treatment"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return subject(design, clusters, fit).fit(frame, outcome=outcome, id=law.ID, **nodes)
+
+
 def fit_rows(
     fit: str,
     design: law.PanelDesign,
@@ -230,13 +244,7 @@ def fit_rows(
     if exclude:
         raise ValueError("a working model's projection reads every regimen; none can be left out")
     link = FITS[fit][2]
-    nodes = law.columns(design)
-    outcome = nodes.pop("outcome")
-    if design.continuous:
-        nodes["continuous_treatment"] = list(nodes["treatment"])
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        result = subject(design, clusters, fit).fit(frame, outcome=outcome, id=law.ID, **nodes)
+    result = fit_draw(fit, design, clusters, frame)
     truths = coefficient_truths(design.name, link)
     index = {term: i for i, term in enumerate(terms(design))}
     # The package's kind (``LTMLE._msm_estimates``), read from the fit (re-review n-b): the
@@ -288,83 +296,125 @@ S_L3: Final[designs.Spec] = designs.Spec(
 )
 
 
-#: The primary (plan 5.3): the first of cross-fitted ``msm_identity``'s coefficient on ``s`` on
-#: (2, 2, censored, end), ``equal40``, known mechanism, at 10, 20 and 39 clusters, by 5.0's
-#: rule. Declared at its first candidate; the pilot's design test confirms or moves it.
+#: The primary (plan 5.3): cross-fitted ``msm_identity``'s coefficient on ``s`` on
+#: (2, 2, censored, end), ``equal40``, known mechanism. The pilot kept its first candidate count.
 PRIMARY_REPLICATES: Final[int] = 8_000
 PRIMARY_FIT: Final[str] = "ltmle_cross_fitted_known_identity"
 PRIMARY_DESIGN: Final[str] = "k2_l2_censored_end"
+PRIMARY_SIZES: Final[str] = "equal40"
 PRIMARY_ESTIMAND: Final[str] = "msm_regimen[s]"
 PRIMARY_CANDIDATES: Final[tuple[int, ...]] = (10, 20, 39)
 PRIMARY_CLUSTERS: Final[int] = PRIMARY_CANDIDATES[0]
 SCENARIO: Final[str] = f"longitudinal_msm_{PRIMARY_DESIGN}_j{PRIMARY_CLUSTERS}"
 PRIMARY_N: Final[int] = law.CLUSTER_SIZE * PRIMARY_CLUSTERS
 
+#: The commit the committed property record's shards ran at.
+PROPERTY_RUN_COMMIT: Final[str] = "e5c227d3f537193dc0a74cd1540916cc70b0762f"
 
-def _study() -> Any:
-    from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-    from tests.studies.few_cluster_longitudinal_record import MOMENT_FILES, published_cells
 
-    return StudyRecord(
-        name="the clustered interval floors of the longitudinal working models",
-        slug="few-cluster-longitudinal-msm",
-        artifacts=ROOT / "tests" / "canonical" / "few_cluster_longitudinal_msm",
-        document="docs/technical-reference/method-evidence/few-cluster-longitudinal-msm.md",
-        anchor="the-clustered-interval-floors-of-the-longitudinal-working-models",
-        scenarios={SCENARIO: (PRIMARY_ESTIMAND,)},
-        replicates=PRIMARY_REPLICATES,
-        n=PRIMARY_N,
-        seed=SEED,
-        resampling_seed=RESAMPLING_SEED,
-        margins=Margins(),
-        implementation="cleverly",
-        reference=None,
-        failure_bound={"cleverly": floor.PRIMARY_FAILURE_BOUND},
-        modules=(
-            "tests/studies/few_cluster_longitudinal_msm.py",
-            "tests/studies/few_cluster_longitudinal_msm_properties.py",
-            "tests/studies/few_cluster_longitudinal_designs.py",
-            "tests/studies/few_cluster_longitudinal_looks.py",
-            "tests/studies/few_cluster_longitudinal_pilot.py",
-            "tests/studies/few_cluster_longitudinal_record.py",
-            "tests/studies/few_cluster_sequential.py",
-            "tests/studies/clustered_panel_laws.py",
-            "tests/studies/few_cluster_moments.py",
-            "tests/studies/few_cluster_floor.py",
-            "tests/studies/clustered_few_cluster_tmle.py",
-            "tests/studies/clustered_unequal_laws.py",
-            "tests/studies/canonical_ltmle.py",
-            "tests/studies/canonical_tmle.py",
-            "tests/studies/canonical_cvtmle.py",
-            "tests/studies/point_study_helpers.py",
-            "tests/studies/fractional_glm.py",
-            "tests/studies/evidence/inference.py",
-            "tests/studies/evidence/properties.py",
-            "tests/studies/evidence/property_failures.py",
-            "tests/studies/evidence/property_verdicts.py",
-            "tests/studies/evidence/seeds.py",
-        ),
-        runner_module="tests.studies.few_cluster_longitudinal_msm",
-        properties_module="tests.studies.few_cluster_longitudinal_msm_properties",
-        property_cells={designs.FAMILY: published_cells(S_L3)},
-        publication_policy="reporting",
-        record_kind="moments",
-        moment_files=MOMENT_FILES,
+STUDY: Final[StudyRecord] = StudyRecord(
+    name="the clustered interval floors of the longitudinal working models",
+    slug=S_L3.slug,
+    artifacts=ROOT / "tests" / "canonical" / "few_cluster_longitudinal_msm",
+    document="docs/technical-reference/method-evidence/few-cluster-longitudinal-msm.md",
+    anchor="the-clustered-interval-floors-of-the-longitudinal-working-models",
+    scenarios={SCENARIO: (PRIMARY_ESTIMAND,)},
+    replicates=PRIMARY_REPLICATES,
+    n=PRIMARY_N,
+    seed=SEED,
+    resampling_seed=RESAMPLING_SEED,
+    margins=Margins(),
+    implementation="cleverly",
+    reference=None,
+    failure_bound={"cleverly": floor.PRIMARY_FAILURE_BOUND},
+    modules=(
+        "tests/studies/few_cluster_longitudinal_msm.py",
+        "tests/studies/few_cluster_longitudinal_msm_properties.py",
+        "tests/studies/few_cluster_longitudinal_designs.py",
+        "tests/studies/few_cluster_longitudinal_looks.py",
+        "tests/studies/few_cluster_longitudinal_pilot.py",
+        "tests/studies/few_cluster_longitudinal_record.py",
+        "tests/studies/few_cluster_sequential.py",
+        "tests/studies/clustered_panel_laws.py",
+        "tests/studies/few_cluster_moments.py",
+        "tests/studies/few_cluster_floor.py",
+        "tests/studies/clustered_few_cluster_tmle.py",
+        "tests/studies/clustered_unequal_laws.py",
+        "tests/studies/canonical_ltmle.py",
+        "tests/studies/canonical_tmle.py",
+        "tests/studies/canonical_cvtmle.py",
+        "tests/studies/point_study_helpers.py",
+        "tests/studies/fractional_glm.py",
+        "tests/studies/evidence/inference.py",
+        "tests/studies/evidence/properties.py",
+        "tests/studies/evidence/property_failures.py",
+        "tests/studies/evidence/property_verdicts.py",
+        "tests/studies/evidence/seeds.py",
+    ),
+    runner_module="tests.studies.few_cluster_longitudinal_msm",
+    properties_module="tests.studies.few_cluster_longitudinal_msm_properties",
+    property_cells=designs.PublishedCells(S_L3),
+    publication_policy="reporting",
+    record_kind="moments",
+    moment_files=designs.STUDY.moment_files,
+)
+
+#: The declared configuration the manifest records beside the run.
+CONFIGURATION: Final[dict[str, Any]] = {
+    "fits": {fit: list(names) for fit, names in FITS.items()},
+    "designs": list(DESIGNS),
+    "size_laws": list(designs.SIZE_LAWS),
+    "ladders": {family: list(counts) for family, counts in designs.LADDERS.items()},
+    "property_replicates": designs.PROPERTY_REPLICATES,
+    "audit_replicates": designs.AUDIT_REPLICATES,
+    "record_kind": "moments",
+    "primary": f"{SCENARIO}: {PRIMARY_FIT}, {PRIMARY_ESTIMAND}, {PRIMARY_CLUSTERS} clusters",
+    # The commit the property shards ran at; ``property-run.json`` holds the run's own stamp.
+    "property_run_commit": PROPERTY_RUN_COMMIT,
+}
+
+
+# ------------------------------------------------------------------------------------ primary
+
+
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """One primary draw: ``n // CLUSTER_SIZE`` clusters of :data:`PRIMARY_DESIGN` (plan 5.3)."""
+    if scenario != SCENARIO:
+        raise KeyError(scenario)
+    design = law.DESIGNS_BY_NAME[PRIMARY_DESIGN]
+    frame = law.draw(design, n // law.CLUSTER_SIZE, PRIMARY_SIZES, seed)
+    (estimand,) = (e for e in estimands(PRIMARY_DESIGN) if e.name == PRIMARY_ESTIMAND)
+    beta = coefficient_truths(PRIMARY_DESIGN, FITS[PRIMARY_FIT][2])[estimand.cause]
+    return frame, {PRIMARY_ESTIMAND: float(beta[terms(design).index(estimand.regimen)])}
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Replication ``replicate`` of the primary from this study's seed stream."""
+    from tests.studies.evidence.seeds import draw_replicate
+
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
+
+
+def cleverly_rows(
+    frame: pd.DataFrame, truth: Mapping[str, float], scenario: str, replicate: int
+) -> list[dict[str, Any]]:
+    """The primary row of one draw: the package's interval of :data:`PRIMARY_ESTIMAND` from
+    :data:`PRIMARY_FIT`, as a user receives it. A withheld interval is a miss
+    (:func:`~tests.studies.few_cluster_longitudinal_designs.primary_row`), and a fit that raises is
+    a failed draw."""
+    clusters = len(frame) // law.CLUSTER_SIZE
+    result = fit_draw(PRIMARY_FIT, law.DESIGNS_BY_NAME[PRIMARY_DESIGN], clusters, frame)
+    estimate = result.estimates[PRIMARY_ESTIMAND]
+    return designs.primary_row(STUDY, estimate, len(frame), truth, scenario, replicate)
+
+
+def draw_and_fit(*, replicates: int, n: int, n_jobs: int = 1) -> replication.PhaseResult:
+    """Draw and fit every declared primary replication."""
+    from tests.studies.canonical_cvtmle import fitted_rows
+
+    return fitted_rows(
+        STUDY, draw_scenario, cleverly_rows, replicates=replicates, n=n, n_jobs=n_jobs
     )
-
-
-class _LazyStudy:
-    """:data:`STUDY`, built on first use."""
-
-    _record: Any = None
-
-    def __getattr__(self, name: str) -> Any:
-        if _LazyStudy._record is None:
-            _LazyStudy._record = _study()
-        return getattr(_LazyStudy._record, name)
-
-
-STUDY: Any = _LazyStudy()
 
 
 def main() -> None:

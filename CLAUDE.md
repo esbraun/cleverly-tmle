@@ -96,6 +96,10 @@ gives the commands.
   result-neutral edit in `tests/canonical/provenance-revisions.md` rather than rewriting a
   recorded hash, which would leave the manifest describing bytes that never ran.
   `docs/development/method-benchmarking.md` says how to tell the two kinds of change apart.
+- Use `cleverly.utils.quantiles.beta_quantile` for every beta quantile, including study designs
+  and tests. Before a PR, run `pytest -q tests/unit/test_beta_quantile.py`. For new studies also
+  run the [selected property checks](docs/development/testing-strategy.md#fast-tests-and-validation-studies)
+  with their committed rows present.
 - Libraries are not pinned aggressively; versions float. A test must tolerate rounding changes
   from library versions and fail only on a real change. Pin a version only when a release breaks
   a method. `docs/development/contributing.md` states the policy.

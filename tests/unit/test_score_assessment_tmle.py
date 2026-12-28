@@ -157,8 +157,8 @@ def law_dtilde_terms(scale: str) -> tuple[np.ndarray, np.ndarray]:
     return np.where(a == 1, residual, 0.0), np.where(a == 0, residual, 0.0)
 
 
+@pytest.mark.usefixtures("first_order_projection")
 class TestTheThreeCellLaw:
-    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_t1_the_paired_point_is_the_functional_and_its_curve_the_derivative(
         self, scale: str
@@ -241,7 +241,6 @@ class TestTheThreeCellLaw:
         assert np.max(np.abs(term)) > 0.1
         assert np.max(np.abs((reported + term) - expected)) > 0.1
 
-    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_t10_missing_outcomes_enter_the_paired_curve_through_the_response_mechanism(
         self, scale: str
@@ -268,7 +267,7 @@ class TestTheThreeCellLaw:
         np.testing.assert_allclose(values(assessment), functional(mar.PROBS), atol=1e-12)
         expected = law.contamination_eif(functional, mar.PROBS, mar.SUPPORT)
         reported = law_curves(assessment, mar.first_row_of())
-        np.testing.assert_allclose(reported, expected, atol=1e-11, rtol=0)
+        np.testing.assert_allclose(reported, expected, atol=1e-11, rtol=1e-12)
         # score-assessment-compositions measured missing outcomes and the in-sample fit one at
         # a time, so the two together stay experimental on either scale.
         assert assessment.status == "experimental"
@@ -1606,8 +1605,8 @@ def test_x182_f14_a_fit_reads_its_cluster_count(monkeypatch: pytest.MonkeyPatch)
     assert mutated.status == "supported"
 
 
-def test_a_calibration_slope_that_few_clusters_decide_is_experimental() -> None:
-    """The slope's own t is a reason of its own, and the risk difference does not carry it."""
+def test_an_estimate_that_few_clusters_decide_is_experimental() -> None:
+    """Each row reads its own units, and the t is a reason of its own."""
     assessment, _ = _clustered(40, cross_fit=True)
     slope = assessment.estimates["calibration[S]"]
     assert slope.design_df is None and slope.reference_df is not None
@@ -1615,7 +1614,10 @@ def test_a_calibration_slope_that_few_clusters_decide_is_experimental() -> None:
     assert ec._sentence(reason) in slope.support.reason
     assert reason in assessment.status_reason
     risk = assessment.estimates["risk_difference"]
-    assert risk.reference_df is None and ec._sentence(reason) not in risk.support.reason
+    assert slope.reference_df < risk.reference_df < 39.0 and risk.design_df is None
+    dense, _ = _clustered(80, cross_fit=True)
+    many = dense.estimates["risk_difference"]
+    assert many.reference_df is None and ec._sentence(reason) not in many.support.reason
 
 
 def test_x182_f14_the_count_is_the_cell_draw() -> None:
