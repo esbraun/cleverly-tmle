@@ -4126,7 +4126,11 @@ and not a confidence interval. The reported influence curve is the missing-at-ra
 the tilted parameter has its own. At $\gamma = 0$ each row publishes the fit's own spread. A
 frame that sweeps both kinds of row carries both sets of columns, with NaN where a row has no
 value. `missingness_tilt()` returns a `MissingnessTilt`, whose `to_frame()` gives that frame and
-whose `summary()` prints one table per estimand.
+whose `summary()` prints one table per estimand. The final `interval_status` column marks
+the fit's interval at zero as `original` and any diagnostic spread as `diagnostic`, even
+at zero. For each nonzero shift with a targeted interval, the evidence for that estimand
+and shift determines whether it reads `targeted` (covered) or `targeted_descriptive`
+(outside the evidence). The object's `descriptive` lists the latter pairs.
 
 The `ey_obs` row reads the natural-course fluctuation at the received arm, and the mechanism at
 that arm. It replaces the observed $\Delta Y$ by its regression $\pi \bar{Q}$. That form and

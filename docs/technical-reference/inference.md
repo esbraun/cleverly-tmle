@@ -2659,9 +2659,17 @@ inference scale. A bounded difference with eligible components uses MOVER instea
 The transform row is `ci(contrast = list(f, f_inv, h, fh_grad))` of R `drtmle` 1.1.2
 (`R/confint.R`, lines 146 to 167). `drtmle` takes the gradient of $f \circ h$. This package takes
 $\nabla h$ and $f'$ and applies the chain rule. The limits are sorted after the inverse map, so a
-decreasing $f$ gives an ordered interval. `drtmle` does not sort them. `Transform.log()` and
-`scale="ratio"` give the same standard error and interval, and the same p-value at a common positive null. A `Transform` built
+decreasing $f$ gives an ordered interval. `drtmle` does not sort them. A `Transform` built
 from lambdas does not pickle. A fit never stores a transformed estimate.
+
+For the same positive quotient $h=x/y$ and analytic gradient $(1/y,-x/y^2)$,
+`Transform.log()` and `scale="ratio"` both apply the log slope $1/h$. Their standard
+errors and intervals agree. Their p-values agree at a common positive null.
+For the [risk ratio example](../user-guide/inference.md#ratios-differences-and-tests-of-estimates),
+compare `ratio.wald_test(null=1).pvalue` with `logged.wald_test(null=1).pvalue`.
+
+Only the ratio defaults to 1. The log of the transformed contrast's default null, 0,
+is undefined, so its default test raises an error and its table shows no p-value.
 
 For an ordinary Wald interval, `estimate.wald_test(null=c)` reports the statistic
 $(\tilde\psi - \tilde c)/se$ and the two-sided tail probability under the same reference.

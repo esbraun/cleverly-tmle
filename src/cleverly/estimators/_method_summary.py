@@ -870,10 +870,7 @@ def _iptw_facts(
     )
     rounds = "1 round" if fit.rounds == 1 else f"{fit.rounds} rounds"
     details = [f"The treatment model was adjusted in {rounds}, {stopped}."]
-    if fit.form == "one_step":
-        details.append("The estimate is the one-step correction of the weighted mean.")
-    else:
-        details.append("The estimate is the weighted mean at the adjusted treatment model.")
+    details.append(vocabulary.IPTW_ESTIMATE[fit.form])
     if sources is not None:
         omitted = [name for name in everything if name not in sources]
         line = vocabulary.IPTW_RESTRICTED.format(names=_names_text(sources) or "no covariates")
@@ -946,8 +943,8 @@ def iptw_summary(fit: AdaptiveIPTWFit, detail: Detail) -> Summary:
     sections: list[SummarySection] = []
     if detail == "full":
         lines = [
-            "The initial weighted mean uses the first treatment model; the adjusted "
-            "estimate uses the treatment model after the last round."
+            "The initial weighted mean uses the first treatment model.",
+            vocabulary.IPTW_ESTIMATE[fit.form],
         ]
         if fit.draws > 1:
             lines.append(

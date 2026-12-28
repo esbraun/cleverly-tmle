@@ -28,6 +28,7 @@ from .._warnings import FitWarning
 from ..exceptions import CapabilityError
 from ..inference.delta import Transform
 from ..inference.influence import ParameterEstimate, Scale, make_estimate
+from ..inference.results import _DEFAULT_DIFFERENCE
 from ..inference.sparse import influence_row
 from ..provenance import Provenance, design_fingerprint, fingerprint_array, fold_fingerprint
 from ..provenance import build as provenance_build
@@ -609,7 +610,7 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Scale = "difference",
+        scale: Scale = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
@@ -625,6 +626,8 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
             The name of the derived estimate. ``None`` gives ``contrast(<names>)``.
         scale : str
             The reported scale of the derived estimate.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             The analytic gradient. ``None`` uses central differences.
         transform : Transform or None
