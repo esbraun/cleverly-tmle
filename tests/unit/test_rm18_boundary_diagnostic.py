@@ -15,10 +15,12 @@ from tests.diagnostics import rm18_seeds
 from tests.diagnostics import rm18_shared as shared
 from tests.diagnostics.rm18_boundary import paired
 from tests.diagnostics.rm18_boundary import run as bd
+from tests.studies import canonical_drtmle
 from tests.studies.canonical_multi_arm_drtmle import STUDY as MULTI
 from tests.studies.canonical_weighted_ltmle_crossfit import STUDY as CROSSFIT
 from tests.studies.evidence.property_verdicts import _at_verdict_budget
 from tests.studies.evidence.seeds import stream_seed
+from tests.unit._recorded_floor import recorded_limit
 
 #: BD-0 as the declaration publishes it.
 DECLARED_BD0 = (0.849, 0.998, 0.981, 0.849, 0.834)
@@ -324,7 +326,8 @@ def validations() -> dict[str, tuple[pd.DataFrame, list[tuple[pd.DataFrame, pd.D
                 return compare(refit, committed, keys)
 
             patch.setattr(shared, "compare_rows", record)
-            out[part] = (bd.validate_cells(part, 2, 1), pairs)
+            with recorded_limit(canonical_drtmle.fit_cleverly):
+                out[part] = (bd.validate_cells(part, 2, 1), pairs)
     return out
 
 
@@ -386,17 +389,18 @@ def test_a_cropped_summary_check_refuses_a_slope_row() -> None:
 
 
 def test_one_registered_control_replicate_reproduces() -> None:
-    validation = shared.validation_frame(
-        shared.validate_weighted(
-            CROSSFIT,
-            cross_fit=True,
-            part="BD-3",
-            payload=("double_robustness", "both_wrong"),
-            cells=[bd.CONTROL],
-            cap=1,
-            jobs=1,
+    with recorded_limit():
+        validation = shared.validation_frame(
+            shared.validate_weighted(
+                CROSSFIT,
+                cross_fit=True,
+                part="BD-3",
+                payload=("double_robustness", "both_wrong"),
+                cells=[bd.CONTROL],
+                cap=1,
+                jobs=1,
+            )
         )
-    )
     assert validation["result"].eq(shared.HOLDS).all(), validation.to_string()
 
 

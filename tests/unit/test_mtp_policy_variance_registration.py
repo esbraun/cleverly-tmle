@@ -115,10 +115,16 @@ def test_the_policy_notes_quote_the_committed_option_rows() -> None:
     def rows(*prefixes: str) -> pd.DataFrame:
         return option.loc[option["cell"].str.startswith(prefixes)]
 
+    # The LTMLE price notes quote the study that fits them at the default outcome limit.
+    floor = pd.read_csv(ARTIFACTS.parent / "outcome_floor_targeting" / "properties.csv")
+
+    def prices(nodes: int) -> pd.DataFrame:
+        return floor.loc[floor["cell"].isin([f"pricing_{nodes}__{q}__auto" for q in ("ey", "ate")])]
+
     expected = {
-        "G39.ltmle.tau5": rows("pricing_ltmle_tau5__"),
+        "G39.ltmle.tau5": prices(5),
         "G39.sdr.tau5": rows("pricing_sdr_tau5__"),
-        "G39.ltmle.tau2": rows("pricing_ltmle_tau2__"),
+        "G39.ltmle.tau2": prices(2),
         "G39.sdr.tau2": rows("pricing_sdr_tau2__"),
         "G10.continuous": rows("p4_ltmle__", "boundaries_ltmle_p4__"),
         "G24.mtp.in_sample": rows("p4_sdr__", "boundaries_sdr_p4__"),

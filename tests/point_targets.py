@@ -9,6 +9,7 @@ from cleverly._support import _ARM_FAMILIES, _AXIS_FAMILIES, classify_key, regis
 from tests.studies.evidence import properties
 from tests.studies.evidence.registry import registered
 from tests.studies.support_cases import CASES, capture
+from tests.unit._recorded_floor import without_fixed_number
 
 PREFIX = "interval_calibration/"
 STOP = "T52.scaled_var.one_step.binary"
@@ -322,7 +323,7 @@ def reached():
             seen = capture(
                 lambda key=key, draw=draw, fit=fit_one: fit(key, *([draw(key)] if draw else []))
             )
-            row = classify_key(seen.key, seen.learners).row
+            row = classify_key(without_fixed_number(slug, seen.key), seen.learners).row
             for cell in cells:
                 found[slug, cell] = (row and row.id, frozenset((slug, c) for c in cells))
             todo -= cells

@@ -127,7 +127,8 @@ def test_a_failed_equation_names_the_time_point_and_the_reason() -> None:
         "1 of 4 equations was not solved (never at time 2), so the standard error may be wrong."
     )
     assert summary.note("row_not_converged").text == (
-        "never at time 2: the correction step stopped because most predictions sat at their bounds."
+        "never at time 2: the correction step stopped because too many predictions sat at "
+        "the ends of the outcome range."
     )
     passed = _check("equations_means").summary()
     assert passed.facts[vocabulary.RESULT] == "passed"

@@ -287,8 +287,8 @@ def flexible_in_sample() -> Any:
 
 @functools.cache
 def unsolved() -> Any:
-    """Witness: one update step with a tight tolerance leaves an equation unsolved."""
-    estimator = LTMLE(PLANS, reference="never", max_iter=1, tol=1e-12, **learners())
+    """Witness: one update step that the fixed limit clips leaves an equation unsolved."""
+    estimator = LTMLE(PLANS, reference="never", max_iter=1, tol=1e-12, alpha=0.9995, **learners())
     return estimator.fit(_frame(), **COLUMNS)
 
 
