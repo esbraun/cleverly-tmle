@@ -71,6 +71,7 @@ from .._inference_status import (
     MINIMUM_T_REFERENCE_CLUSTERS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
+    TRUNCATED_CUMULATIVE_STATUS,
     UNREPORTED_INTERVAL_STATUSES,
     InferenceStatus,
     is_labelled,
@@ -1287,8 +1288,9 @@ def restamp_cluster_reference(
     unclustered fit too. An estimate that still shows an interval then takes the variance of
     :meth:`ClusterReference.variance` on its centring mass (when that mass is not one per row) and
     the degrees of freedom of :meth:`ClusterReference.reference_df` read with its curve. An
-    estimate withheld for its few deciding units takes that variance and mass too, because a
-    function of it can rest on many and reads them. Every other estimate is returned as built.
+    estimate withheld for its few deciding units or by the cumulative bound's rule takes that
+    variance and mass too, because a function of it can rest on many units and reads them. Every
+    other estimate is returned as built.
 
     Parameters
     ----------
@@ -1326,6 +1328,9 @@ def restamp_cluster_reference(
     for name, built in estimates.items():
         estimate = replace(built, sampled_clusters=reference.sampled(name))
         if not supplies_inference(estimate.inference):
+            if estimate.inference == TRUNCATED_CUMULATIVE_STATUS:
+                # The bound's rule moves no standard error: a contrast of the estimate reads it.
+                estimate = replace(estimate, **_restamped_variances(estimate, reference))
             out[name] = estimate
             continue
         curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)

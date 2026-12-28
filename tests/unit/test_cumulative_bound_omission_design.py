@@ -118,12 +118,17 @@ def _rows(cell: str, draws: int = 4_000, **given: Any) -> pd.DataFrame:
         "truth": 0.0,
         "zero": 0,
         "ratio": given.get("ratio", 1.0),
-        "reach": 1.0,
+        "reach": given.get("reach", 1.0),
         "level_ratio": 1.0,
         "seconds": 0.0,
         "withheld": (u * 7919.0 % 1.0 < given.get("withheld", 0.0)).astype(int),
         "clipped": given.get("clipped", 0.0),
     }
+    if "reach" not in given and 0.0 < given.get("withheld", 0.0) < 1.0:
+        # Some draws are shown and some are not, and the two numbers say which.
+        low = np.minimum(shared["ratio"], 0.9)
+        shared["ratio"] = np.where(shared["withheld"] == 1, low, shared["ratio"])
+        shared["reach"] = np.where(shared["withheld"] == 1, 1.0, 0.3)
     bounded = pd.DataFrame({**shared, "arm": "bounded", "covered": (u < covered).astype(int)})
     opened = pd.DataFrame({**shared, "arm": "open", "covered": (u < open_covered).astype(int)})
     return pd.concat([bounded, opened], ignore_index=True)
@@ -141,8 +146,9 @@ GOOD: dict[str, dict[str, Any]] = {
     "e1": {"withheld": 0.5},
     "a1_8k_never": {"withheld": 1.0, "ratio": 0.5},
     "d1": {"covered": 0.8, "withheld": 1.0, "ratio": 0.5},
-    "k4": {"covered": 0.935, "open": 0.935, "ratio": 0.9},
+    "k4": {"covered": 0.935, "open": 0.935, "ratio": 0.9, "reach": 0.3},
     "b1": {"covered": 0.92, "withheld": 0.6, "ratio": 0.8},
+    "s1": {"covered": 0.1, "withheld": 1.0, "ratio": 0.5, "clipped": 0.02},
 }
 
 
@@ -179,6 +185,9 @@ def test_every_gate_passes_on_a_cell_that_behaves(cell: str) -> None:
         ("k4", {"withheld": 0.1}, "kept"),
         ("b1", {"covered": 0.90}, "price"),
         ("b1", {"withheld": 0.95}, "selection"),
+        ("s1", {"reach": 0.01}, "decision"),
+        ("k4", {"reach": 1.0}, "decision"),
+        ("b1", {"reach": 0.01}, "decision"),
     ],
 )
 def test_each_gate_turns_red_for_the_reason_it_names(
@@ -274,9 +283,13 @@ CLIPPED |= {"d1": 0.795, "s1": 0.043, "p1": 0.467}
 #: The share shown, the coverage of the shown intervals, and what they lose to the open fit.
 SHOWN = {"k1": (0.990, 0.947, 0.003), "k2": (0.986, 0.944, 0.003), "k3": (0.996, 0.947, 0.003)}
 SHOWN |= {"e1": (0.412, 0.9373, 0.008), "e2": (0.80, 0.942, 0.009), "k4": (1.0, 0.936, 0.0)}
-#: The share of the draws that the gates ``price`` and ``added`` read, and their coverage: 12,000
-#: fits of ``b1`` and 9,000 of ``k4``.
-PRICED = {"b1": (0.37, 0.916), "k4": (0.19, 0.95)}
+#: The share of the draws that a gate at the lower line reads, and their coverage: 52,000 fits of
+#: ``b1`` and 9,000 of ``k4``.
+PRICED = {
+    ("b1", "price"): (0.376, 0.9153),
+    ("b1", "added"): (0.351, 0.9143),
+    ("k4", "added"): (0.19, 0.95),
+}
 
 
 def _misses(draws: int, coverage: float) -> float:
@@ -317,10 +330,10 @@ def test_the_study_passes_with_probability_at_least_nine_tenths_when_its_claim_h
             probability *= float(binom.sf(need - 1, cell.replicates, share))
         else:
             assert _in_the_band(cell.replicates, share) > 0.999
-    for name, (share, covered) in PRICED.items():
+    for (name, gate), (share, covered) in PRICED.items():
         cell = study.CELLS[name]
         probability *= _covers(round(share * cell.replicates), covered, study.PRICE_FLOOR)
-        if cell.role == "price":
+        if gate == "price":
             assert _in_the_band(cell.replicates, share) > 0.999
     assert set(OPEN) == {
         cell.name for cell in study.CELLS.values() if cell.role in ("clipped", "kept", "edge")
@@ -365,3 +378,22 @@ def test_a_draw_whose_fit_raises_is_recorded_and_sends_its_cell_back(
     assert pilot.decisions(rows, failures)["decision"].tolist() == ["design review"]
     # Also when no draw is left.
     assert pilot.decisions(pd.DataFrame(), failures)["decision"].tolist() == ["design review"]
+
+
+def test_the_added_gate_of_the_price_cell_reads_its_own_draws() -> None:
+    """Draws with a high ratio that all cover lift the shown coverage over the line."""
+    rows = _rows("b1", 30_000, withheld=0.63, ratio=0.8, covered=1.0)
+    shown = np.flatnonzero((rows["withheld"] == 0) & (rows["arm"] == "bounded"))
+    high = shown[: len(shown) // 10]
+    rows.loc[high, "ratio"] = 1.0
+    rest = shown[len(high) :]
+    rows.loc[rest[: round(0.101 * len(rest))], "covered"] = 0
+    table = study.gate_table(rows).set_index("gate")
+    assert table.loc["price", "verdict"] == "pass" and table.loc["added", "verdict"] == "red"
+    assert pilot.decisions(rows)["decision"].tolist() == ["reopen the plan"]
+
+
+@pytest.mark.parametrize("cell", ["k4", "b1"])
+def test_the_pilot_does_not_declare_a_cell_with_no_added_draw(cell: str) -> None:
+    rows = _rows(cell, **{**GOOD[cell], "ratio": 1.0})
+    assert pilot.decisions(rows)["decision"].tolist() == ["design review"]

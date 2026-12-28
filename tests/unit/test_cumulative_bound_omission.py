@@ -750,6 +750,8 @@ def test_a_cluster_jackknife_keeps_the_status() -> None:
 
 
 def test_the_status_warning_prints_the_ratio_under_five_percent_clipped() -> None:
+    from cleverly.longitudinal.estimator import _omission_text
+
     frame = _few()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -764,10 +766,7 @@ def test_the_status_warning_prints_the_ratio_under_five_percent_clipped() -> Non
     texts = [str(item.message) for item in caught]
     assert not any(text.startswith("Cumulative mechanism truncation") for text in texts)
     always = result[ALWAYS]
-    ratio = (
-        f"{ALWAYS} (bound_ratio {always.bound_ratio:.2f}, "
-        f"omission_reach {always.omission_reach:.2f})"
-    )
+    ratio = f"{ALWAYS} ({_omission_text(always)})"
     assert sum(ratio in text for text in texts) == 1
     assert NEVER not in next(text for text in texts if ratio in text)
 

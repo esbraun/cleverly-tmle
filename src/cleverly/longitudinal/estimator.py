@@ -5907,10 +5907,18 @@ def _admits_small(fit: RegimenFit) -> bool:
 
 
 def _omission_text(estimate: ParameterEstimate) -> str:
-    """The two numbers of the bound's rule for the warning, the second where it is defined."""
-    text = f"bound_ratio {estimate.bound_ratio:.2f}"
+    """The two numbers of the bound's rule for the warning, the second where it is defined.
+
+    Both are rounded down, so that a printed number lies on the side of its cut that the rule read.
+    """
+
+    def down(value: float) -> str:
+        return f"{np.floor(100.0 * value + 1e-9) / 100.0:.2f}"
+
+    assert estimate.bound_ratio is not None
+    text = f"bound_ratio {down(estimate.bound_ratio)}"
     reach = estimate.omission_reach
-    return text if reach is None or np.isinf(reach) else f"{text}, omission_reach {reach:.2f}"
+    return text if reach is None or np.isinf(reach) else f"{text}, omission_reach {down(reach)}"
 
 
 def _omitted_of(

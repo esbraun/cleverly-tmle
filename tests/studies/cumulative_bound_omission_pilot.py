@@ -148,7 +148,7 @@ def fit(
 
 
 #: The gates that read shares, whose verdict in the pilot decides as it stands.
-SHARE_GATES: Final = frozenset({"withheld", "old_line", "kept", "selection", "derived"})
+SHARE_GATES: Final = frozenset({"withheld", "old_line", "kept", "selection", "derived", "decision"})
 
 
 def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.DataFrame:
@@ -176,7 +176,11 @@ def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.Da
         if red & SHARE_GATES or failed.get(name) or (role in ("clipped", "derived") and covers):
             reasons.append("design review")
         least = study.PRICE_FLOOR if priced or role == "price" else SHOWN_FLOOR
-        added = shown.loc[shown["ratio"] < study.CUT, "covered"] if priced else shown["covered"]
+        apart = priced or role == "price"
+        added = shown.loc[shown["ratio"] < study.CUT, "covered"] if apart else shown["covered"]
+        if apart and added.empty and "design review" not in reasons:
+            # The cell exists to measure these draws.
+            reasons.append("design review")
         if role in ("kept", "edge", "price") and min(shown["covered"].mean(), added.mean()) < least:
             reasons.append("reopen the plan")
         out.append(

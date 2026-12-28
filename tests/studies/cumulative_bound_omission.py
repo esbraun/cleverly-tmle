@@ -42,7 +42,9 @@ gate             role of the cell            statement
 ``shown``        kept, edge                  the shown intervals cover at least .925 (lower
                                              limit), or .90 on ``k4``, and at most .015 less than
                                              the open fit on the same draws (paired limit)
-``added``        ``k4``                      the shown intervals whose ratio is below .95 cover
+``decision``     all but reported            no draw past both cuts of the rule is shown, and at a
+                                             level under a fixed bound no other is withheld
+``added``        ``k4``, price               the shown intervals whose ratio is below .95 cover
                                              at least .90 (lower limit)
 ``selection``    edge, price                 between .15 and .85 of the draws are shown
 ``price``        price                       the shown intervals cover at least .90 (lower limit)
@@ -77,6 +79,7 @@ OPEN: Final = (1e-6, 1.0)
 ARMS: Final = ("bounded", "open")
 #: The cut of the shipped rule and the clipped share of the former one, restated.
 CUT: Final = 0.95
+REACH_CUT: Final = 0.65
 OLD_LINE: Final = 0.05
 
 #: The lines of the gates.
@@ -596,6 +599,14 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
     draws = len(frame)
     shown = frame.loc[frame["withheld"] == 0]
     withheld_share = float(frame["withheld"].mean())
+    if role != "reported":
+        # A draw past both cuts is withheld.  A level under a fixed bound has no other reason to
+        # be: a contrast also takes the status of a level, and "auto" has the second trigger.
+        past = (frame["ratio"] < CUT) & (frame["reach"] >= REACH_CUT)
+        wrong = past & (frame["withheld"] == 0)
+        if cell.estimate != "contrast" and cell.bound != "auto":
+            wrong |= ~past & (frame["withheld"] == 1)
+        gate("decision", not wrong.any(), "unexplained = 0", draws, unexplained=float(wrong.sum()))
     if role in ("clipped", "kept", "edge"):
         reference = _coverage("open", frame["covered_open"])
         gate(
@@ -631,7 +642,7 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
              shown=1.0 - withheld_share)  # fmt: skip
     if role in ("kept", "edge"):
         covers_alike("shown", shown)
-    if cell.name == "k4":
+    if cell.name == "k4" or role == "price":
         covers_the_price("added", shown.loc[shown["ratio"] < CUT])
     if role == "price":
         covers_the_price("price", shown)

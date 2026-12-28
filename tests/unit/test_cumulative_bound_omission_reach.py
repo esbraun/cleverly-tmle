@@ -979,3 +979,58 @@ def test_a_change_of_scale_keeps_the_reach() -> None:
         always, Transform("turned", lambda x: -x, lambda x: -x, lambda x: -1.0)
     )
     assert turned.omission_error == pytest.approx(always.omission_error)
+
+
+def test_the_followers_with_a_raw_zero_have_a_reading_of_their_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Their residuals are the largest, and the other clipped followers would dilute them."""
+    frame = _groups(4)
+    treated = frame["A"] == 1
+    frame.loc[treated & (frame["W"] == 1), "Y"] -= 2.0
+    frame.loc[treated & (frame["W"] >= 2), "Y"] = 3.0
+
+    def always() -> Any:
+        return _one_node(frame, 0.1, folds=5, q_bounds=(-11.0, 11.0))[ALWAYS]
+
+    kept = always()
+    assert kept.omission_reach == pytest.approx(0.7767, abs=0.002) and kept.inference == TRUNCATED
+    monkeypatch.setattr(omission_module, "residual_size", _without("zero"))
+    changed = always()
+    assert changed.omission_reach == pytest.approx(0.6308, abs=0.002)
+    assert changed.inference == SHOWN
+
+
+def test_a_withheld_estimate_of_a_weighted_clustered_fit_keeps_its_standard_error() -> None:
+    """The rule decides which intervals are shown and moves no standard error."""
+    frame = _groups(4, 6_000)
+    frame["id"] = np.arange(len(frame)) // 100
+    frame["v"] = np.where(frame["id"] == 1, 5.0, 1.0)
+    result = _one_node(frame, 0.1, columns={"weights": "v", "id": "id"})
+    derived = result.contrast(lambda x: x[0] - x[1], [ALWAYS, NEVER], name="d")
+    for estimate in (result[ALWAYS], result[CONTRAST], derived):
+        assert estimate.inference == TRUNCATED
+        variance = influence_variance(
+            estimate.influence_curve, result.data.cluster, result.data.weights
+        )
+        assert estimate.plugin_std_error == pytest.approx(np.sqrt(variance), rel=1e-9)
+    assert derived.bound_ratio == pytest.approx(result[CONTRAST].bound_ratio, rel=1e-6)
+    assert derived.omission_reach == pytest.approx(result[CONTRAST].omission_reach, rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("ratio", "reach", "text"),
+    [
+        (0.949, 0.651, "bound_ratio 0.94, omission_reach 0.65"),
+        (0.95, 0.649, "bound_ratio 0.95, omission_reach 0.64"),
+        (0.57, 0.65, "bound_ratio 0.57, omission_reach 0.65"),
+    ],
+)
+def test_the_warning_prints_each_number_on_its_side_of_the_cut(
+    ratio: float, reach: float, text: str
+) -> None:
+    from types import SimpleNamespace
+
+    from cleverly.longitudinal.estimator import _omission_text
+
+    assert _omission_text(SimpleNamespace(bound_ratio=ratio, omission_reach=reach)) == text
