@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from typing import Final
 
 import numpy as np
 import pandas as pd
