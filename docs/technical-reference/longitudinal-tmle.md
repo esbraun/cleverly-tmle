@@ -1073,6 +1073,9 @@ check can see. `fit` must return a fixed known policy (R75-6). The population ta
 (R75-1), because a callable declares no pathwise derivative of its fitting rule, and a fitted
 policy meets every refusal of the fold-average target (R75-5).
 
+The [Riesz estimator](riesz-tmle.md#catalog-refusals-and-evidence) refuses a fitted policy
+before calling its fitting function (R-G6).
+
 **Targeting options.** On the fold-average target a declared `stopping`, `step_bound`,
 `step_search` or `iterate` applies to each fold's fluctuation. Scores are means over all $n$
 rows and a fold's column is zero off its fold, so the `sample_size` threshold $1/n$ on the

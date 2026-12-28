@@ -1157,6 +1157,11 @@ is built, and any other cell raises `implementation_gap` naming
 [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion). The records live in
 `src/cleverly/riesz/_refusals.py`, and `tests/unit/test_riesz_refusals.py` pins each one.
 
+On a direct call to `RieszLTMLE`, the checks inherited from `LTMLE` run first. For example,
+`LTMLE` refuses an odds tilt with an estimated treatment mechanism. With declared treatment
+probabilities, the tilt reaches R-X1. Both representers also refuse `msm=` (R-G4), a learned
+regimen (R-G7), a modified policy (R-G6) or a stochastic policy (R-G3) at any visit.
+
 | trigger | code | what to do |
 | --- | --- | --- |
 | ATT or ATC (R-G1); a natural-course or attributable target (R-G2); a stochastic regime (R-G3); a marginal structural model (R-G4); a regime on a point treatment (R-G5); a policy outside the initial catalog (R-G6); a learned rule (R-G7); a treatment recorded on some rows (R-G8) | `implementation_gap`, R2 | fit `method='tmle'` |
