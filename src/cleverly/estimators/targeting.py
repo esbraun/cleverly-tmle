@@ -1045,7 +1045,7 @@ def solve_with_projection(
             return solved
 
     def submodel_at(coefficients: FloatArray) -> Submodel:
-        return _projection_submodel(
+        built = _projection_submodel(
             data,
             nuisance,
             group,
@@ -1055,6 +1055,7 @@ def solve_with_projection(
             index,
             intermediate_value=intermediate_value,
         )
+        return replace(built, singular=len(kept) < contrast.n_terms)
 
     beta = project(initial)
     trace: list[tuple[int, float, float]] = []

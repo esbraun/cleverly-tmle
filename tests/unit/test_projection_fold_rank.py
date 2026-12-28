@@ -89,7 +89,7 @@ def fit(data: pd.DataFrame, estimator: Any = TMLE, columns: Any = None, **settin
         "simultaneous": False,
         "q_bounds": (0.0, 20.0),
     }
-    covariates = [name for name in ("V", "W", "S") if name in data]
+    covariates = [name for name in ("V", "W", "S", "U") if name in data]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return estimator(**(options | settings)).fit(
@@ -729,6 +729,44 @@ def test_a_fold_of_weight_zero_keeps_its_initial_fit(axis: Any, stopping: str) -
         assert len(fluctuation.projection.folds) == len(FOLDS)
 
 
+def _two_modifiers(arm: Any, data: Any) -> np.ndarray:
+    one, a, v, av = _interaction(arm, data).T
+    u = np.asarray(data["U"], dtype=float)
+    return np.column_stack([one, a, v, av, u, a * u])
+
+
+def _beside_a_continuous_modifier(axis: str) -> dict[str, Any]:
+    if axis in ("difference", "log_ratio"):
+        both = ["V", "U"]
+        return {"effect_modification": EffectModification(Linear(both), Modifiers(both), axis)}
+    terms = (*TERMS, "U", "a:U")
+    return {"msm": MSM(design=_two_modifiers, terms=terms, link=axis, design_kind="known")}
+
+
+@pytest.mark.parametrize("axis", AXES)
+@pytest.mark.parametrize("fluctuation", ["logistic", "linear"])
+def test_a_continuous_modifier_beside_the_feature_keeps_its_slope(
+    axis: str, fluctuation: str
+) -> None:
+    """The dependent columns of the fold's update leave its predictions unique in floats too."""
+    for seed in (0, 1, 6):
+        u = np.random.default_rng(100 + seed).normal(size=N)
+        rare = np.concatenate([test[:4] for test in FOLDS[1:]])
+        data = frame(rare, treated=np.tile([0.0, 1.0], 8), seed=seed).assign(U=u)
+        slopes = []
+        for coding in ((0.0, 1.0), (5.0, 6.0), (37.2, 41.9), (60.0, 61.0)):
+            result = fit(
+                coded(data, coding),
+                targeting_scheme="fold",
+                fluctuation=fluctuation,
+                **_beside_a_continuous_modifier(axis),
+            ).single()
+            assert all(f.converged for f in next(iter(result.fluctuations.values())).folds)
+            last = list(result.estimates.values())[-1]
+            slopes.append(last.psi / last.plugin_std_error)
+        assert slopes == pytest.approx([slopes[0]] * 4, abs=1e-6)
+
+
 def test_a_logit_model_reports_past_a_fold_of_weight_zero() -> None:
     rng = np.random.default_rng(0)
     data = missing_fold().assign(Y=rng.binomial(1, 0.5, N).astype(float), wt=1.0)
@@ -777,6 +815,51 @@ def test_collinear_terms_are_named_together() -> None:
     )
     found = folds_without_projection(model, np.ones(N), FOLDS, repeat=1)
     assert found == {2: "['u', 'v'] are collinear in validation fold 2 of repeat 1"}
+
+
+def test_a_feature_that_varies_only_at_weight_zero_is_named_so() -> None:
+    from cleverly.estimators._projection_rank import folds_without_projection
+    from cleverly.msm import MSMSet
+
+    design = np.column_stack([np.ones(N), np.arange(N) % 2])
+    model = MSMSet(
+        terms=("one", "u"), design=design[:, None, :], weights=np.ones((N, 1)), arms=(0.0,)
+    )
+    weights = np.ones(N)
+    weights[FOLDS[1][design[FOLDS[1], 1] == 1.0]] = 0.0
+    found = folds_without_projection(model, weights, FOLDS)
+    assert found == {1: "['u'] does not vary in the rows of positive weight of validation fold 1"}
+
+
+def test_one_draw_with_such_a_fold_leaves_the_combined_report_out() -> None:
+    data = frame(np.arange(8))
+    causes = []
+    for seed in range(6):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = (
+                TMLE(
+                    outcome_learner=LinearRegression(),
+                    treatment_learner=DummyClassifier(),
+                    targeting_scheme="fold",
+                    n_folds=5,
+                    repeats=2,
+                    q_bounds=(0.0, 20.0),
+                    random_state=seed,
+                    simultaneous=False,
+                    **contrast(),
+                )
+                .fit(data, outcome="Y", treatment="A", covariates=["V", "W"])
+                .single()
+            )
+        messages = [str(item.message) for item in caught]
+        omitted = [text for text in messages if "fold-evaluated report" in text]
+        causes.append(len(omitted))
+        assert bool(omitted) != bool(result.cv_targeting.fold_evaluated)
+        assert not any("in some cross-fitting repeats" in text for text in messages)
+        assert result.estimates
+    # One of the two draws alone has such a fold for some seed.
+    assert 1 in causes
 
 
 def test_the_warning_names_the_repeat() -> None:

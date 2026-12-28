@@ -448,10 +448,12 @@ def folds_without_projection(
         if gap:
             # A constant column of the model is not what the fold is missing.
             still = [k for k in gap if low[k] == high[k] and not _constant(model, k)]
+            where = fold if rows.size == test.size else f"the rows of positive weight of {fold}"
+            verb = "does" if len(still) == 1 else "do"
             out[index] = (
-                f"{_names(model.terms, still)} does not vary in {fold}"
+                f"{_names(model.terms, still)} {verb} not vary in {where}"
                 if still
-                else f"{_names(model.terms, gap)} are collinear in {fold}"
+                else f"{_names(model.terms, gap)} are collinear in {where}"
             )
             continue
         try:

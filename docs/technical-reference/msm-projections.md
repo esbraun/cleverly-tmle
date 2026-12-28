@@ -544,6 +544,9 @@ compares the `TMLE` fits with pooled targeting and with an additive model at thr
 modifier. `DRTMLE` keeps a small dependence on the units, because its own alternation stops on scores
 in those units.
 
+A few rows in the cell satisfy the rule, and the interval can still cover below its level there
+([limits](inference.md#leverage-of-a-projection-coefficient)).
+
 ### A validation fold without the feature
 
 Under `targeting_scheme="fold"` a validation fold can hold no row of a rare level. Its projection
@@ -551,8 +554,9 @@ then has no unique solution, although its update is identified: every row it pre
 span of its fitted rows. The fit reports the coefficients, their influence curves and their standard
 errors, because each one projects the stitched targeted predictions of the whole sample and reads no
 fold's coefficients. It leaves the projection out of the fold-evaluated report
-(`result.cv_targeting.fold_evaluated`, `fold_estimates` and `variance`), as it leaves out an ATT
-that some fold cannot evaluate. A warning names the fold and the terms.
+(`result.cv_targeting.fold_evaluated` and `variance`), as it leaves out an ATT that some fold cannot
+evaluate. Under `repeats=` one such draw is enough for that. `fold_estimates` describes the first draw
+and leaves the projection out when that draw has such a fold. A warning names the fold and the terms.
 
 The same holds for a fold whose rows all have weight 0, which also keeps its initial predictions. A
 fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
@@ -560,14 +564,15 @@ condition number must exceed $10^{-10}$, and for `msm=` on the unscaled matrix t
 contrast reads the fold's fitted $\varphi^\top\beta$ in its covariate. That fold solves for it on
 columns that span the others, so the covariate is unique, and its recorded coefficients are `NaN`.
 
-With the iterative fluctuation the estimate then does not depend on how the modifier is coded,
-beyond the solver's tolerance; `tests/unit/test_projection_fold_rank.py` compares three codings of
-each scale and link. One-step targeting walks in steps that read the units of the modifier, with or
-without such a fold. No registered study covers a fold-targeted projection, so its estimates read
+The covariate columns of such a fold are linearly dependent, so its Newton steps leave out the
+direction that its rows do not see. With the iterative fluctuation the estimate then does not depend
+on how the modifier is coded, beyond the solver's tolerance. This needs learners whose predictions do
+not depend on the coding, one split, and no separated cells of a binary outcome.
+`tests/unit/test_projection_fold_rank.py` compares codings of both scales and of `msm=` links, alone
+and beside a continuous modifier. Under `repeats=` the median is taken coefficient by coefficient, so
+an intercept that a shift of the modifier mixes with a slope can move. One-step and bounded steps
+read the units of the modifier, with or without such a fold. No registered study covers a fold-targeted projection, so its estimates read
 `experimental`.
-
-A few rows in the cell satisfy the rule, and the interval can still cover below its level there
-([limits](inference.md#leverage-of-a-projection-coefficient)).
 
 ## Assessing a projection
 

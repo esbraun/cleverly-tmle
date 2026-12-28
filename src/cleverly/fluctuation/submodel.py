@@ -281,6 +281,10 @@ class Submodel:
         :class:`FittingForm` its fluctuation is fitted and moved along, with ``observed``
         and ``arms`` kept as the scoring covariate.  Only the continuous-dose working model
         sets one (:func:`~cleverly.estimators.targeting.build_submodel`).
+    singular:
+        Whether the rows the fluctuation is fitted on are known to leave the covariate columns
+        linearly dependent, as in a validation fold that holds no row of a rare feature.  The
+        Newton solvers then leave out the direction those rows do not see.
     """
 
     observed: FloatArray
@@ -290,6 +294,7 @@ class Submodel:
     arm_columns: dict[float, int] = field(default_factory=dict)
     contrast_columns: dict[float, int] = field(default_factory=dict)
     fitting: FittingForm | None = None
+    singular: bool = False
 
     def __post_init__(self) -> None:
         check_arms(self.observed, self.arms, "submodel")
@@ -1766,7 +1771,7 @@ def stitch(pieces: Sequence[tuple[IntArray, Submodel]], n: int) -> Submodel:
             ),
             scale,
         )
-    return replace(first, observed=observed, arms=arms, fitting=fitting)
+    return replace(first, observed=observed, arms=arms, fitting=fitting, singular=False)
 
 
 def derivative_columns(

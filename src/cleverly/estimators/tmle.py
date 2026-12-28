@@ -477,6 +477,7 @@ from ._projection_rank import (
     folds_without_projection,
     projection_rows,
     refuse_unidentified_projection,
+    unidentified_terms,
 )
 from ._propensity_calibration import VarianceMechanism, variance_mechanism
 from ._strata import (
@@ -6777,7 +6778,15 @@ class TMLE:
         first = present[0]
         if len(present) == 1:
             return first
-        fold_evaluated = self._combine_repeats([detail.fold_evaluated for detail in present])
+        # A draw whose folds could not evaluate a name has warned about it by now, with its cause.
+        shared = [
+            name
+            for name in first.fold_evaluated
+            if all(name in detail.fold_evaluated for detail in present)
+        ]
+        fold_evaluated = self._combine_repeats(
+            [{name: detail.fold_evaluated[name] for name in shared} for detail in present]
+        )
         pooled = (
             median_estimates([detail.pooled for detail in present])
             if self.learned_rule is None
@@ -10897,21 +10906,29 @@ class TMLE:
         scaled = nuisance.scaler.scale(data.outcome)
         if self.targeting_scheme == "fold" and self.cross_fit:
             if not nuisance.folds.is_single:
+                projects = nuisance.msm is not None or nuisance.effect_modification is not None
+
+                def one_fold(test: IntArray) -> tuple[Submodel, Fluctuation]:
+                    along, weights = restrict(submodel, test), data.weights[test]
+                    observed = data.observed[test]
+                    if projects:
+                        fitted = along.observed[observed]
+                        gram = fitted.T @ (fitted * weights[observed, None])
+                        along = replace(along, singular=bool(unidentified_terms(gram)))
+                    return along, self._solve_rows(
+                        scaled[test],
+                        _slice_fit(nuisance.outcome, test),
+                        along,
+                        weights,
+                        observed,
+                        warn=False,
+                        stop=None if stop is None else stop.restrict(test),
+                    )
+
                 return self._solve_by_fold(
                     data,
                     nuisance,
-                    lambda test: (
-                        restrict(submodel, test),
-                        self._solve_rows(
-                            scaled[test],
-                            _slice_fit(nuisance.outcome, test),
-                            restrict(submodel, test),
-                            data.weights[test],
-                            data.observed[test],
-                            warn=False,
-                            stop=None if stop is None else stop.restrict(test),
-                        ),
-                    ),
+                    one_fold,
                     submodel.group,
                     partial(restrict, submodel),
                 )
@@ -12954,10 +12971,11 @@ def _average_over_folds(
 
     if left_out:
         stems = ", ".join(repr(stem) for stem in dict.fromkeys(map(parameter_stem, dropped)))
+        where = "that fold" if len(left_out) == 1 else "those folds"
         _warn(
             f"{stems} is omitted from the fold-evaluated report: {'; '.join(left_out)}, so the "
-            "projection has no unique solution there. The reported estimate reads every row and "
-            "does not use the coefficients of a single fold.",
+            f"projection has no unique solution in {where}. The reported estimate reads every row "
+            "and does not use the coefficients of a single fold.",
             UserWarning,
             stacklevel=3,
         )

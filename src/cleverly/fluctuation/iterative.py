@@ -741,6 +741,7 @@ def solve_fluctuation(
             logit(current.observed[mask]),
             fit_weights[mask],
             tol=min(tol, 1e-12),
+            singular=submodel.singular,
         )
         epsilon = epsilon + step
         current = apply_logistic(current, fit_submodel, step, alpha)
@@ -894,6 +895,7 @@ def _solve_fluctuation_ruled(
             logit(current.observed[mask]),
             fit_weights[mask],
             tol=min(tol, 1e-12),
+            singular=submodel.singular,
         )
         epsilon = epsilon + step
         current = apply_logistic(current, fit_submodel, step, alpha)
@@ -1443,6 +1445,7 @@ def _newton_logistic(
     *,
     max_iter: int = 50,
     tol: float = 1e-12,
+    singular: bool = False,
 ) -> tuple[FloatArray, bool, NewtonDetail]:
     """Weighted logistic MLE with an offset and no intercept.
 
@@ -1450,6 +1453,9 @@ def _newton_logistic(
     :class:`NewtonDetail` recording *how* it stopped.  The quasi-binomial
     log-likelihood is valid for any ``y`` in ``[0, 1]``, which is what lets the same
     routine target a scaled continuous outcome (Gruber & van der Laan, 2010).
+
+    ``singular`` says that the columns of ``x`` are linearly dependent, which :func:`_solve_step`
+    reads.
     """
     k = x.shape[1]
     epsilon = np.zeros(k)
@@ -1474,7 +1480,7 @@ def _newton_logistic(
         variance = weights * p * (1.0 - p)
         hessian = x.T @ (x * variance[:, None])
         detail.observe(hessian)
-        step = _solve_step(hessian, gradient)
+        step = _solve_step(hessian, gradient, singular=singular)
         if step is None:
             detail.failure = "nonfinite_step"
             return epsilon, False, detail
@@ -1505,8 +1511,31 @@ def _newton_logistic(
     return epsilon, False, detail
 
 
-def _solve_step(hessian: FloatArray, gradient: FloatArray) -> FloatArray | None:
-    """Newton step, falling back to a pseudo-inverse for a singular Hessian."""
+#: Eigenvalues of a unit-diagonal Hessian below this share of the largest count as zero, when the
+#: caller knows that the columns are dependent.
+_SINGULAR_RCOND = 1e-10
+
+
+def _solve_step(
+    hessian: FloatArray, gradient: FloatArray, *, singular: bool = False
+) -> FloatArray | None:
+    """Newton step, falling back to a pseudo-inverse for a singular Hessian.
+
+    Rounding usually leaves the Hessian of dependent columns just invertible, and the plain solve
+    then returns a huge step along the direction the rows do not see.  ``singular`` says that the
+    columns are dependent, and the step then leaves out the zero eigenvalues of the Hessian scaled
+    to a unit diagonal, so it does not read the units of the columns.
+    """
+    if singular:
+        scale = np.sqrt(np.clip(np.diag(hessian), 0.0, None))
+        scale = np.where(scale > 0.0, scale, 1.0)
+        scaled = hessian / np.outer(scale, scale)
+        if not np.all(np.isfinite(scaled)):
+            return None
+        values, vectors = np.linalg.eigh(scaled)
+        kept = values > _SINGULAR_RCOND * values[-1]
+        basis = vectors[:, kept]
+        return np.asarray(basis @ (basis.T @ (gradient / scale) / values[kept]) / scale)
     try:
         step = np.linalg.solve(hessian, gradient)
     except np.linalg.LinAlgError:
@@ -1541,7 +1570,7 @@ def _solve_linear(
     w = fit_weights[mask]
     lhs = x.T @ (x * w[:, None])
     rhs = x.T @ (w * residual)
-    step = _solve_step(lhs, rhs)
+    step = _solve_step(lhs, rhs, singular=submodel.singular)
     epsilon = np.zeros(submodel.dim) if step is None else step
 
     def moved(fit: InitialFit, along: Submodel) -> InitialFit:
