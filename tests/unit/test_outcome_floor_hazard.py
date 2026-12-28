@@ -84,7 +84,7 @@ class TestTheLikelihoodCheck:
         assert max(risks(tree_fit(c, n, seed, targeting=targeting))) < 0.2
 
     def test_without_it_a_draw_reports_a_risk_of_one(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(hz, "loss_limit", lambda initial: np.inf)
+        monkeypatch.setattr(hz, "loss_limit", lambda initial, **_: np.inf)
         assert max(risks(tree_fit(-5.0, 1000, 836))) > 0.9
 
     @pytest.mark.parametrize("seed", [2, 12])
@@ -107,6 +107,72 @@ class TestTheLikelihoodCheck:
             simultaneous=False,
         ).fit(frame, outcome=["Y1", "Y2"], treatment="A", baseline=["W1", "W2", "W3"])
         assert all(fit.hazard.converged for fit in result.fits.values())
+
+
+class TestTheLikelihoodCheckWithDeclaredBounds:
+    """At a bounded node the likelihood can rise a little on the way to the right solution."""
+
+    @staticmethod
+    def bounded_fit(seed: int) -> Any:
+        """Three visits of a common event, with a bound at visit 2 that most hazards exceed."""
+        rng = np.random.default_rng(seed)
+        n = 500
+        w = rng.normal(size=n)
+        a = rng.binomial(1, expit(w))
+        alive, y = np.ones(n, dtype=bool), np.zeros(n)
+        frame = {"W": w, "A": a.astype(float)}
+        for visit in range(1, 4):
+            event = alive & (rng.random(n) < expit(-2.3 + 0.8 * w + 0.5 * a + 0.1 * visit))
+            y = np.where(event, 1.0, y)
+            alive &= ~event
+            frame[f"Y{visit}"] = y.copy()
+        return survival(
+            pd.DataFrame(frame),
+            3,
+            n_folds=1,
+            outcome_learner=LogisticRegression(C=100),
+            treatment_learner=LogisticRegression(C=100),
+            node_bounds={2: (0.0, 0.12)},
+        )
+
+    @staticmethod
+    def record(result: Any) -> Any:
+        (record,) = {id(fit.hazard): fit.hazard for fit in result.fits.values()}.values()
+        return record
+
+    def test_it_accepts_the_right_solution(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        checked = [self.bounded_fit(seed) for seed in range(8)]
+        assert all(self.record(result).converged for result in checked)
+        exact = hz.loss_limit
+        with monkeypatch.context() as patch:
+            patch.setattr(hz, "loss_limit", lambda initial, **_: np.inf)
+            for seed, result in enumerate(checked):
+                free = self.bounded_fit(seed)
+                assert [e.psi for e in free.estimates.values()] == [
+                    e.psi for e in result.estimates.values()
+                ]
+        # The limit of a fit without bounds refuses some of them.
+        monkeypatch.setattr(hz, "loss_limit", lambda initial, **_: exact(initial))
+        assert any(not self.record(self.bounded_fit(seed)).converged for seed in range(8))
+
+    def test_it_refuses_hazards_driven_to_a_high_bound(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[tuple[Any, Any, float]] = []
+        exact = hz._start_limit
+
+        def spy(state: Any, inputs: Any) -> float:
+            seen.append((state, inputs, exact(state, inputs)))
+            return seen[-1][2]
+
+        monkeypatch.setattr(hz, "_start_limit", spy)
+        tree_fit(-5.0, 1000, 836, node_bounds=dict.fromkeys((1, 2, 3), (0.0, 0.9)))
+        ((state, inputs, limit),) = seen
+        assert limit == pytest.approx(1.05 * hz.event_loss(state, inputs))
+        # Every hazard of the first three visits at its bound, and the others as they were.
+        move = np.zeros_like(state.logits)
+        move[:, :3] = 50.0
+        assert hz.event_loss(state.moved(move, inputs.bounds), inputs) > limit
 
 
 def test_a_risk_near_one_keeps_its_ceiling() -> None:
@@ -134,7 +200,7 @@ class TestAStateAboveTheStartIsNeverReported:
     @pytest.fixture(autouse=True)
     def _uphill(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for module in (hz, separable):
-            monkeypatch.setattr(module, "loss_limit", lambda initial: initial - 1e9)
+            monkeypatch.setattr(module, "loss_limit", lambda initial, **_: initial - 1e9)
 
     @staticmethod
     def _assert_start(result: Any) -> None:

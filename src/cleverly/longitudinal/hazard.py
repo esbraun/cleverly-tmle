@@ -385,6 +385,11 @@ _DIFFERENCE = 1e-6
 #: of one raises the loss many times over.
 _LOSS_SLACK = 1e-3
 
+#: The same rise when a node is bounded.  The fluctuation there follows the quasi-binomial loss,
+#: so the likelihood can rise on the way to the right root: by up to 1.7% in simulated samples
+#: under tight bounds, against several times its start for a run to a hazard of one.
+_BOUNDED_LOSS_SLACK = 5e-2
+
 #: The shortest one-step step before the walk gives up, as in ``solve_one_step``.
 _MIN_STEP = 1e-14
 
@@ -3500,20 +3505,59 @@ def walk_cells(
     return np.multiply(base, terms, out=np.zeros(terms.shape), where=counted)
 
 
-def loss_limit(initial: float) -> float:
+def event_loss(state: HazardState, inputs: HazardInputs) -> float:
+    """The loss that :func:`loss_limit` bounds: minus the log-likelihood of the hazards.
+
+    It is :func:`walk_loss` without a bounded node.  At a bounded node the walk loss is
+    quasi-binomial on the scale of the bounds, and it grows without limit as a hazard nears its
+    bound, although the hazard itself hardly moves.  A right step that puts more units on the
+    bound then raises it past the limit.  This loss reads the hazard :math:`l + s p` itself.
+
+    Parameters
+    ----------
+    state : HazardState
+        The current hazards.
+    inputs : HazardInputs
+        The targeting inputs.
+
+    Returns
+    -------
+    float
+        The loss.
+    """
+    bounds = state.node_bounds
+    if bounds is None or not bounds.active:
+        return walk_loss(state, inputs)
+    counted, base = _walk_weights(inputs)
+    terms = np.empty(inputs.at_risk.shape)
+    for start, stop in _row_blocks(inputs.n):
+        block = inputs.block(start, stop)
+        terms[start:stop] = _event_terms(state.block(start, stop), block)
+    return -float(np.sum(np.where(counted, base * np.where(counted, terms, 0.0), 0.0)))
+
+
+def loss_limit(initial: float, *, bounded: bool = False) -> float:
     """The largest loss a hazard walk may reach: the loss of its start, with a small slack.
 
     Parameters
     ----------
     initial : float
-        The walk loss of the initial hazards.
+        The :func:`event_loss` of the initial hazards.
+    bounded : bool, default=False
+        Whether a node is bounded, which allows the wider :data:`_BOUNDED_LOSS_SLACK`.
 
     Returns
     -------
     float
         The limit.
     """
-    return initial + _LOSS_SLACK * abs(initial)
+    return initial + (_BOUNDED_LOSS_SLACK if bounded else _LOSS_SLACK) * abs(initial)
+
+
+def _start_limit(state: HazardState, inputs: HazardInputs) -> float:
+    """:func:`loss_limit` of a walk that starts at ``state``."""
+    bounds = state.node_bounds
+    return loss_limit(event_loss(state, inputs), bounded=bounds is not None and bounds.active)
 
 
 def _walk_weights(
@@ -3561,13 +3605,19 @@ def _walk_terms(state: HazardState, inputs: HazardInputs) -> FloatArray:
     return terms
 
 
-def _walk_terms_block(state: HazardState, inputs: HazardInputs) -> FloatArray:
-    """:func:`_walk_terms` of one row block, from the block's state and inputs."""
+def _event_terms(state: HazardState, inputs: HazardInputs) -> FloatArray:
+    """The multinomial log-likelihood term of each person-node of one row block."""
     hazards = inputs.at_observed(state.hazards)
     none = 1.0 - hazards.sum(axis=-1)
-    terms = xlogy(inputs.events, hazards).sum(axis=-1) + xlogy(
-        1.0 - inputs.events.sum(axis=-1), none
+    return np.asarray(
+        xlogy(inputs.events, hazards).sum(axis=-1) + xlogy(1.0 - inputs.events.sum(axis=-1), none),
+        dtype=float,
     )
+
+
+def _walk_terms_block(state: HazardState, inputs: HazardInputs) -> FloatArray:
+    """:func:`_walk_terms` of one row block, from the block's state and inputs."""
+    terms = _event_terms(state, inputs)
     bounds = state.node_bounds
     if bounds is not None and bounds.active:
         terms[:, bounds.bounded] = _quasi_terms(
@@ -3875,7 +3925,7 @@ def solve_per_horizon(
     trace = [relative_score(score.reshape(-1), scale.reshape(-1))]
     initial_levels = state.levels(inputs.q, inputs.weights)[:, :, horizon - 1].reshape(-1)
     iterations = 0
-    limit = loss_limit(walk_loss(state, inputs))
+    limit = _start_limit(state, inputs)
     shape = (inputs.n_regimens, inputs.n_causes, 1)
     thresholds: FloatArray | None = None
     ratio: float | None = None
@@ -3916,6 +3966,9 @@ def solve_per_horizon(
             if not np.all(np.isfinite(epsilon)):
                 break
             moved = state.moved(np.tensordot(epsilon, basis, axes=1), bounds)
+            if np.array_equal(moved.logits, state.logits):
+                # The step is a function of the state, so every later iteration would repeat it.
+                break
         state = moved
         iterations += 1
         score, scale = scores(state, inputs, horizons)
@@ -3993,8 +4046,10 @@ def _secant_step(
     A hazard driven to one also has a small score, so a small score is no evidence of the
     right root.  Each maximum-likelihood step lowers :func:`walk_loss`, so the iterated
     maximum-likelihood fit ends at or below the loss of the initial hazards.  A step whose
-    loss is above ``limit``, that initial loss, therefore heads for another root of the same
-    scores, and ``None`` comes back so that the fallback runs.
+    :func:`event_loss` is above ``limit`` (:func:`loss_limit`) is therefore taken to head for
+    another root of the same scores, and ``None`` comes back so that the fallback runs.  At a
+    bounded node the two losses differ and the argument is only approximate, so the limit is
+    wider there.
     """
     bounds = inputs.bounds
     current = (score / scale).reshape(-1)
@@ -4013,7 +4068,7 @@ def _secant_step(
         candidate = state.moved(np.tensordot(length * step, basis, axes=1), bounds)
         moved, _ = scores(candidate, inputs, horizons)
         if float(np.linalg.norm((moved / scale).reshape(-1))) < norm:
-            return None if walk_loss(candidate, inputs) > limit else candidate
+            return None if event_loss(candidate, inputs) > limit else candidate
         length *= 0.5
     return None
 
@@ -4538,7 +4593,7 @@ def walk_curve(
     """Walk the universal least favorable submodel over every target (part (b)).
 
     The walk accepts a step only when the :math:`\\Sigma`-norm of the score does not rise and
-    the walk loss stays within the limit set by the initial hazards (:func:`loss_limit`).
+    :func:`event_loss` stays within the limit set by the initial hazards (:func:`loss_limit`).
     Under a declared ``stopping`` rule it stops when the largest score over its threshold,
     over every target, is at most one.  Under ``iterate="best"`` it reports the step
     ``k >= 1`` with the smallest :math:`\\Sigma`-norm, the last of tied steps, which is the
@@ -4605,7 +4660,9 @@ def walk_curve(
     trace = [relative_score(score.reshape(-1), scale.reshape(-1))]
     norms = [norm]
     losses = [walk_loss(state, inputs)]
-    limit = loss_limit(losses[0])
+    limit = _start_limit(state, inputs)
+    # Whether a node is bounded, where the recorded walk loss is not the loss of the check.
+    tied = state.node_bounds is not None and state.node_bounds.active
     thresholds: FloatArray | None = None
     ratio: float | None = None
     if declared:
@@ -4636,7 +4693,7 @@ def walk_curve(
         del step
         candidate_score, candidate_scale = _walk_scores(candidate, inputs, horizons, combination)
         candidate_norm = _metric_norm(candidate_score, sigma, metric)
-        candidate_loss = np.inf if candidate_norm > norm else walk_loss(candidate, inputs)
+        candidate_loss = np.inf if candidate_norm > norm else event_loss(candidate, inputs)
         if candidate_norm > norm or candidate_loss > limit:
             # A rejected candidate is released before the next is built, so the walk holds
             # two states at a time, not three (X137 part 2b).
@@ -4649,7 +4706,7 @@ def walk_curve(
         steps += 1
         trace.append(relative_score(score.reshape(-1), scale.reshape(-1)))
         norms.append(norm)
-        losses.append(candidate_loss)
+        losses.append(walk_loss(state, inputs) if tied else candidate_loss)
         if declared:
             assert stop is not None
             thresholds, ratio = _rule_state(
