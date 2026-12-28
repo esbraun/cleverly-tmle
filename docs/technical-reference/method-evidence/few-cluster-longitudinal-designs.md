@@ -4,8 +4,14 @@
 reach](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340), which
 decide when the cumulative bound withholds an interval. No estimate moves. A replay of the run's
 draws at 12, 20 and 39 clusters changes three of the 448 entries, and they are [raised above their
-measured floor](#entries-raised-after-the-run). Every other figure here is the declared run's. The
-[recorded-before
+measured floor](#entries-raised-after-the-run). Every other figure here is the declared run's.
+The run also predates the rule that withholds an interval where a policy uses [treatment histories that
+no unit has](../longitudinal-tmle.md#histories-that-no-unit-has) (X355). It can only hide intervals of
+the stochastic plan. Every committed draw of the panels with two or three visits was drawn again, and
+those with such a history were fitted. Counted as misses, the lost intervals move no floor. One
+passing cell would now fail: the stochastic mean of `k3_l3_none_end` with an estimated mechanism at 8
+unequal clusters loses 4 of 8,000 intervals, and its lower coverage limit goes from .9004 to .8999.
+That mean ships above its measured floor of 10, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

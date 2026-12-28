@@ -17,6 +17,12 @@ withhold the interval of `always` in all 20 replayed draws of
 20 of `support_loss:categorical_static__k5__n4000`, where it withheld 5. They are reporting cells
 that no gate reads, so the result stands.
 
+The recorded run also predates the rule that withholds an interval where a policy uses [treatment
+histories that no unit has](../longitudinal-tmle.md#histories-that-no-unit-has) (X355). Every
+committed draw of the cells that could lose an interval was drawn again. The largest loss in a cell
+with a gate is 2 of 8,000 intervals, for the mean of the random policy at five decisions. Counted
+as misses, the lost intervals leave every verdict as it is, so the result stands.
+
 This study validates `SDR` with binary and three-level treatment nodes at three, four and five decisions, in
 sample and cross-fitted over five folds. The regression at the horizon is the declared quasibinomial GLM. Every
 earlier regression is least squares on the transform, unclipped. The laws come from

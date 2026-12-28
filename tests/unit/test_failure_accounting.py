@@ -175,6 +175,23 @@ class TestReconciliation:
         with pytest.raises(ValueError):
             validate_replicates(rows, record=record)
 
+    def test_a_withheld_interval_is_a_row_without_limits_that_misses(self) -> None:
+        record = _record()
+        rows = _rows(record)
+        limits = ["ci_lower", "ci_upper"]
+        rows = rows.astype({"covered": int})
+        first = rows.index[0]
+        rows.loc[first, limits] = np.nan
+        rows.loc[first, "covered"] = 0
+        validate_replicates(rows, record=record)
+        with pytest.raises(ValueError, match="disagrees"):
+            validate_replicates(rows.assign(covered=1), record=record)
+        for change in ({"ci_lower": 0.0}, {"implementation": REFERENCE}):
+            broken = rows.copy()
+            broken.loc[first, list(change)] = list(change.values())
+            with pytest.raises(ValueError, match="inverted"):
+                validate_replicates(broken, record=record)
+
     def test_a_subject_failure_covers_the_subjects_missing_rows(self) -> None:
         record = _record()
         rows = _rows(record, subject_failed=(1, 6))

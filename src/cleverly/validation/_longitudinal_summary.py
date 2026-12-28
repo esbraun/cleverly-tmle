@@ -278,10 +278,10 @@ def _stage_reading(check: LongitudinalDiagnostics) -> str:
     worst = max(covered, key=lambda row: row.share_at_risk_below_bound or 0.0, default=None)
     if worst is not None and (worst.share_at_risk_below_bound or 0.0) > 0.05:
         # First, so a one-line reading of the check (the assessment row) leads with it.
+        drawn = worst.node_kind in ("policy", "mtp")
+        sentence = vocabulary.STAGE_AT_RISK_DRAWN if drawn else vocabulary.STAGE_AT_RISK
         reading = (
-            vocabulary.STAGE_AT_RISK.format(
-                node=_stage_node(worst), share=f"{worst.share_at_risk_below_bound:.0%}"
-            )
+            sentence.format(node=_stage_node(worst), share=f"{worst.share_at_risk_below_bound:.0%}")
             + " "
             + reading
         )

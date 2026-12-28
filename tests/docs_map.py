@@ -549,6 +549,8 @@ AREAS: tuple[Area, ...] = (
             S + "longitudinal/ratio_trim.py",
             S + "longitudinal/frequency.py",
             S + "longitudinal/policy_variance.py",
+            S + "longitudinal/unseen_history.py",
+            S + "inference/unseen_history.py",
             S + "longitudinal/learned.py",
             S + "longitudinal/sdr.py",
             S + "longitudinal/ipsi.py",

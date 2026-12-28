@@ -23,6 +23,12 @@ the median standard error of a cell by at most 0.1 percent, moves no point estim
 the coverage of no interval. Rescaling the committed standard error ratios by that shift leaves
 every verdict as it is, so the result stands.
 
+The recorded run also predates the rule that withholds an interval where a policy uses [treatment
+histories that no unit has](../longitudinal-tmle.md#histories-that-no-unit-has) (X355). Every
+committed draw of the cells that could lose an interval was drawn again. The largest loss in a cell
+with a gate is 5 of 6,000 intervals, for the mean of the random policy at five decisions. Counted
+as misses, the lost intervals leave every verdict as it is, so the result stands.
+
 This study validates `LTMLE` with binary treatment nodes at three, four and five decisions. It also
 validates the duration working model of the marginal structural model (MSM) at five decisions. The laws come
 from `tests/discrete_law_longitudinal_horizon.py`, which gives the exact truth of every estimand. The

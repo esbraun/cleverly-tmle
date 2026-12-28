@@ -73,6 +73,7 @@ from .._inference_status import (
     PARAMETER_STATUSES,
     TRUNCATED_CUMULATIVE_STATUS,
     UNREPORTED_INTERVAL_STATUSES,
+    UNSEEN_HISTORY_STATUS,
     InferenceStatus,
     is_labelled,
     precedent_status,
@@ -171,6 +172,7 @@ from .replicate import (
     replicate_variance,
 )
 from .switched import SWITCHED_REFUSAL, SwitchedVariance, switched_record
+from .unseen_history import UnseenShift
 
 __all__ = [
     "BoundedKind",
@@ -1140,9 +1142,12 @@ def status_before(estimate: ParameterEstimate, stamp: InferenceStatus) -> Infere
     """The :attr:`ParameterEstimate.design_status` of ``estimate`` once it takes ``stamp``.
 
     A draw takes the status of the draws that too few units decide, and a contrast that more
-    units decide still reads the status the draw had itself.
+    units decide still reads the status the draw had itself.  So does a refit's variance, on a
+    draw that takes the status of an unseen treatment history.
     """
-    if stamp != FEW_DECIDING_UNITS_STATUS:
+    if stamp not in (FEW_DECIDING_UNITS_STATUS, UNSEEN_HISTORY_STATUS):
+        return estimate.design_status
+    if stamp == UNSEEN_HISTORY_STATUS and estimate.inference == stamp:
         return estimate.design_status
     return estimate.design_status or estimate.inference
 
@@ -2544,7 +2549,9 @@ class ParameterEstimate:
         reads it. ``None`` when no few-cluster rule applies.
     design_status : str or None
         On an estimate that too few units decide, the :attr:`inference` it had before that rule
-        withheld it. A contrast that more units decide reads it. ``None`` on every other estimate.
+        withheld it. A contrast that more units decide reads it. On an estimate of
+        ``"unseen_history_plugin"``, the status before that rule, which a refit's variance reads.
+        ``None`` on every other estimate.
     omitted_curve : ndarray or None
         On an estimate of a longitudinal fit whose cumulative bound clips a row that the
         estimate reads, what the bound leaves out of :attr:`influence_curve`, on its scale: the
@@ -2571,6 +2578,10 @@ class ParameterEstimate:
         :attr:`omission_error` in standard errors of the estimate (:func:`omission_reach`). It
         is 0 when the bound clips no row at risk under a plan that the estimate reads, whether
         or not the row followed it. ``None`` where the rule does not run.
+    unseen : UnseenShift or None
+        How far an error of the outcome model in treatment histories that no unit has can move the
+        estimate (:mod:`cleverly.inference.unseen_history`). ``None`` when no policy of the fit
+        uses such a history, and on the median of a repeated fit, whose draws carry it.
     _unspecified_contrast : bool
         A hint for forest labels when a custom function has no declared scale. A saved
         estimate records it only when it is set. It has no effect on inference.
@@ -2705,6 +2716,7 @@ class ParameterEstimate:
     bound_ratio: float | None = None
     omission_error: float | None = None
     omission_reach: float | None = None
+    unseen: UnseenShift | None = field(default=None, compare=False, repr=False)
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
     _unspecified_contrast: bool = field(default=False, kw_only=True, compare=False, repr=False)
@@ -5862,7 +5874,7 @@ def median_estimates(
             design_status=precedent_status(
                 part.design_status or "influence_curve" for part in parts
             )
-            if undecided
+            if undecided or parts[0].inference == UNSEEN_HISTORY_STATUS
             else None,
             support=parts[0].support,
             bounds=parts[0].bounds,

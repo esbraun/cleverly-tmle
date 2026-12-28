@@ -100,6 +100,7 @@ from .._inference_status import (
     SPARSE_ARM_STATUS,
     TRIMMED_RATIO_STATUS,
     TRUNCATED_CUMULATIVE_STATUS,
+    UNSEEN_HISTORY_STATUS,
     InferenceStatus,
     cluster_interval_floor,
     estimand_interval_floor,
@@ -284,6 +285,7 @@ from ..inference.replicate import (
     baseline_refusal,
     centring_message,
     jackknife_beside_replicates,
+    linearized_variance,
     refit_estimates,
     refit_fit,
     replicate_estimates,
@@ -321,6 +323,7 @@ from ..inference.sparse import (
     influence_row,
     warn_sparse_influence,
 )
+from ..inference.unseen_history import UnseenShift, UnseenShifts, with_status_of, with_unseen
 from ..interventions import RiskRatioTilt
 from ..learners._settled import fits_a_copy
 from ..utils.memory import check_max_memory_bytes
@@ -542,6 +545,7 @@ from .sequential import (
     preflight_mechanism_support,
     preflight_terminal_outcomes,
 )
+from .unseen_history import UnseenHistory, with_unseen_histories
 
 __all__ = [
     "IPSI",
@@ -4961,7 +4965,9 @@ def _project_fits(
 
     Unit-weight isotonic regression over the reported horizons, in horizon order
     (Westling, van der Laan and Carone 2020, Section 2.1).  Only the level moves: the
-    influence curve, and so every standard error, is the fit's own.
+    influence curve, and so every standard error, is the fit's own.  A pooled level is the
+    average of its horizons' levels, so its possible shift from unseen treatment histories is
+    the average of theirs.
 
     Parameters
     ----------
@@ -4987,6 +4993,15 @@ def _project_fits(
             if after != before:
                 out[key] = replace(fits[key], psi_scaled=float(after))
                 moves.append((label, cause, fits[key].horizon, float(before), float(after)))
+        for level in np.unique(projected[projected != values]):
+            block = [key for key, after in zip(keys, projected, strict=True) if after == level]
+            records = [fits[key].unseen_history for key in block]
+            shift = float(np.mean([0.0 if item is None else item.shift for item in records]))
+            for key, record in zip(block, records, strict=True):
+                if record is not None:
+                    out[key] = replace(
+                        out[key], unseen_history=replace(record, shift=shift, last=None)
+                    )
     return out, tuple(moves)
 
 
@@ -6436,9 +6451,104 @@ def _estimates(
         floors={name: floor for name, (floor, _) in floor_records.items()},
     )
     return _Reported(
-        estimates=_with_floors(estimates, family, data, floor_records, effective_of),
+        estimates=_judge_unseen_means(
+            data,
+            _with_floors(estimates, family, data, floor_records, effective_of),
+            contributors,
+            lambda status: _support_of(classification, status, None),
+            scaler,
+        ),
         index=index,
         contributors=contributors,
+    )
+
+
+def _judge_unseen(
+    data: LongitudinalData,
+    estimates: Mapping[str, ParameterEstimate],
+    record: UnseenShifts,
+    gradients: Mapping[str, Mapping[int, float]],
+    support_of: Callable[[InferenceStatus], Support],
+) -> dict[str, ParameterEstimate]:
+    """Each finished estimate with its shift from unseen treatment histories, withheld if large.
+
+    Every estimate is judged by its own shift and its own standard error, so a contrast can keep
+    its interval when a mean it reads does not, and the other way around.  It runs last, on the
+    variance and the reference that the cluster count left: a contrast then still reads the status
+    its levels had before this test, a truncated bound included.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel, whose replicate design gives the analytic variance when it has one.
+    estimates : mapping of str to ParameterEstimate
+        The report of one draw.
+    record : UnseenShifts
+        The shift of each mean, or each coefficient, of the draw.
+    gradients : mapping of str to mapping of int to float
+        Each estimate's nonzero gradient entries over the names of ``record``.
+    support_of : callable
+        The support record of an estimate at a withheld status.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        The report.  It is unchanged when every shift is zero.
+    """
+    if not np.any(record.shifts > 0.0):
+        return dict(estimates)
+    out = {}
+    for name, estimate in estimates.items():
+        gradient = np.zeros(len(record.names))
+        for position, entry in gradients[name].items():
+            gradient[position] = entry
+        variance = estimate.variance
+        if data.replicates is not None:
+            variance = linearized_variance(estimate, data.replicates)
+            if estimate.node is not None:
+                variance += estimate.node.node_variance
+        out[name] = with_unseen(estimate, UnseenShift(record, gradient), variance, support_of)
+    # A contrast recorded its two means before the rule, and a reader can open their intervals.
+    return {
+        name: estimate
+        if estimate.components is None
+        else replace(
+            estimate, components=tuple(with_status_of(p, out[p.name]) for p in estimate.components)
+        )
+        for name, estimate in out.items()
+    }
+
+
+def _judge_unseen_means(
+    data: LongitudinalData,
+    estimates: Mapping[str, ParameterEstimate],
+    contributors: Mapping[str, tuple[RegimenFit, ...]],
+    support_of: Callable[[InferenceStatus], Support],
+    scaler: OutcomeScaler,
+) -> dict[str, ParameterEstimate]:
+    """:func:`_judge_unseen` of a report of means and their contrasts."""
+    levels = {name: read[0] for name, read in contributors.items() if len(read) == 1}
+    positions = {id(fit): position for position, fit in enumerate(levels.values())}
+    shifts = [
+        0.0 if fit.unseen_history is None else fit.unseen_history.shift for fit in levels.values()
+    ]
+    return _judge_unseen(
+        data,
+        estimates,
+        UnseenShifts(
+            tuple(levels),
+            np.array(shifts, dtype=float),
+            tuple(
+                None if fit.unseen_history is None else fit.unseen_history.last_on(scaler.range)
+                for fit in levels.values()
+            ),
+            tuple((fit.cause, fit.horizon) for fit in levels.values()),
+        ),
+        {
+            name: {positions[id(fit)]: sign for fit, sign in zip(read, (1.0, -1.0), strict=False)}
+            for name, read in contributors.items()
+        },
+        support_of,
     )
 
 
@@ -6637,6 +6747,13 @@ def _policy_estimates(
         _cluster_reference(data, contributors=contributors),
         lambda status, df: _support_of(classification, status, df, policy=True),
         minimum=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
+    )
+    estimates = _judge_unseen_means(
+        data,
+        estimates,
+        contributors,
+        lambda status: _support_of(classification, status, None, policy=True),
+        scaler,
     )
     return _Reported(estimates=estimates, index=index, contributors=contributors)
 
@@ -6933,16 +7050,44 @@ def _longitudinal_centring_warning(result: LongitudinalResult) -> str | None:
     return centring_message(flagged)
 
 
+def _unseen_sentences(fits: Iterable[RegimenFit]) -> str:
+    """The share and the largest unseen history of each regimen and horizon, for the warning."""
+    read: dict[tuple[str, int], UnseenHistory] = {}
+    for fit in fits:
+        # A tilt whose learner stops early leaves a share of rounding size.
+        if fit.unseen_history is not None and not fit.unseen_history.share <= 1e-7:
+            read.setdefault((fit.regimen.label, fit.horizon), fit.unseen_history)
+    # A share that is not known comes first.
+    listed = sorted(read.items(), key=lambda item: -np.nan_to_num(item[1].share, nan=np.inf))
+    sentences = [
+        f"Regimen {label!r} at horizon {horizon}: it uses treatment histories that no unit "
+        "following it has, and how much is not known, because the treatment or censoring model "
+        "gave a probability that is zero or not finite."
+        if np.isnan(record.share)
+        else f"Regimen {label!r} at horizon {horizon}: it uses treatment histories that no unit "
+        "following it has, and an error of the outcome model there moves its estimate by "
+        f"{100.0 * record.share:.3g}% of the error. The largest is {record.largest.describe()}."
+        for (label, horizon), record in listed[:_WARNED_NAMES]
+    ]
+    if len(listed) > _WARNED_NAMES:
+        sentences.append(f"There are {len(listed) - _WARNED_NAMES} more.")
+    return " ".join(sentences)
+
+
 def _warn_parameter_statuses(
-    estimates: Mapping[str, ParameterEstimate], boundary_reach: str | None = None
+    estimates: Mapping[str, ParameterEstimate],
+    boundary_reach: str | None = None,
+    *,
+    fits: Iterable[RegimenFit] = (),
 ) -> None:
     r"""Warn once per parameter status of the fit, with a count and the first names.
 
     The text after the names is the status record's reason, as ``summary()`` prints it.  A
-    constant-node warning names the kind of fit that keeps the status (``boundary_reach``),
-    and a truncation warning gives each estimate's bound ratio.  Estimates with the
-    boundary-node supplement get one warning of their own, with each flagged node's unit count
-    :math:`m_t` and hazard bound :math:`\hat h_U`.
+    constant-node warning names the kind of fit that keeps the status (``boundary_reach``), a
+    truncation warning gives each estimate's bound ratio, and the warning on unseen treatment
+    histories the largest one of each regimen of ``fits``.
+    Estimates with the boundary-node supplement get one warning of their own, with each flagged
+    node's unit count :math:`m_t` and hazard bound :math:`\hat h_U`.
     """
     _warn_boundary_nodes(estimates)
     for status in sorted(PARAMETER_STATUSES):
@@ -6965,13 +7110,17 @@ def _warn_parameter_statuses(
         if status != CONSTANT_NODE_STATUS:
             # Something other than the data's outcome values withholds this interval, so the
             # warning ends with the record's own alternative.
+            unseen = status == UNSEEN_HISTORY_STATUS
             _warn(
                 f"{len(names)} reported parameter(s) take the {status!r} status: "
                 f"{shown}{more}. "
+                + (_unseen_sentences(fits) + " " if unseen else "")
                 + status_record(status).reason
                 + " "
                 + status_record(status).alternative,
-                PositivityWarning if status == TRUNCATED_CUMULATIVE_STATUS else DataWarning,
+                PositivityWarning
+                if unseen or status == TRUNCATED_CUMULATIVE_STATUS
+                else DataWarning,
                 stacklevel=3,
             )
             continue
@@ -7244,8 +7393,22 @@ def _msm_estimates(
         minimum=cluster_interval_floor(family, longitudinal=True),
         floors={name: floor for name, (floor, _) in floor_records.items()},
     )
+    shifts = np.concatenate(
+        [
+            np.zeros(len(msm_fit.model.terms))
+            if msm_fit.unseen_shifts is None
+            else msm_fit.unseen_shifts
+            for msm_fit in msm_fits
+        ]
+    )
     return _Reported(
-        estimates=_with_floors(estimates, family, data, floor_records, effective_of),
+        estimates=_judge_unseen(
+            data,
+            _with_floors(estimates, family, data, floor_records, effective_of),
+            UnseenShifts(tuple(estimates), shifts),
+            {name: {position: 1.0} for position, name in enumerate(estimates)},
+            lambda status: _support_of(classification, status, None),
+        ),
         index=None,
         contributors=contributors,
     )
@@ -8905,7 +9068,11 @@ class _SequentialEstimator:
             )
         # After the replicate variance, so no warning reads a status the PSU groups gave the
         # cluster rule (X2).
-        _warn_parameter_statuses(estimates, repeats[0].replay_recipe.boundary_reach)
+        _warn_parameter_statuses(
+            estimates,
+            repeats[0].replay_recipe.boundary_reach,
+            fits=[fit for repeat in repeats for fit in repeat.fits.values()],
+        )
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             estimates = self._jackknife(prepared, dict(estimates), draws[0], classification)
         if self._estimator in _SPARSE_HISTORY_ENGINES:
@@ -8986,10 +9153,16 @@ class _SequentialEstimator:
             elif moves and unprojected is not None:
                 # The band is built at the unprojected levels, and each curve's limits are
                 # then projected (Westling et al. 2020, Theorem 1 (iv)).  The critical value
-                # reads the influence curves only, so it is the same either way.
+                # reads the influence curves only, so it is the same either way.  An estimate
+                # that the report withholds stays out: a level can be withheld only once it is
+                # averaged with a horizon whose policy uses unseen treatment histories.
                 bands = _project_bands(
                     self._bands(
-                        unprojected,
+                        {
+                            name: item
+                            for name, item in unprojected.items()
+                            if estimates[name].supplies_inference or not item.supplies_inference
+                        },
                         prepared,
                         status,
                         classification=classification,
@@ -10802,6 +10975,21 @@ class _SequentialEstimator:
                     fold_first=self._fold_first,
                     joint=None if joint is None else joint.stitched,
                 )
+        if rules is None and self._estimator != "parametric_gformula":
+            fits, msm_fits = with_unseen_histories(
+                prepared,
+                plans,
+                mechanism,
+                fits,
+                msm_fits,
+                regressions=self._estimator != "ipw",
+                initial=initial,
+                node_bounds=hazard_bounds(
+                    node_bounds, prepared.n_times, prepared.cause_labels or (None,)
+                )
+                if hazard
+                else None,
+            )
         parametric = self._simulated_parametric(parametric, fits)
         status = self._draw_status(prepared, folds, parametric, mechanism)
         floor_family = longitudinal_floor_family(
@@ -11775,11 +11963,13 @@ class _SequentialEstimator:
         ``lower`` (:func:`~cleverly.longitudinal.sequential.at_risk_threshold`) is a node
         where the data hold almost no followers like them.  On a
         repeated fit the share is the largest over the draws.  A hazard fit reads its rows
-        from ``data``, a separable run names the level whose static arm a record reads, and
+        from ``data``, a policy node counts each level by the probability the plan gives it, a
+        separable run names the level whose static arm a record reads, and
         a collaborative survival fit reads its draw's full-set candidate
         (:attr:`LongitudinalRepeat.at_risk_mechanism`).
         """
         found: dict[tuple[str, int, int, str], tuple[float, bool]] = {}
+        drawn: set[tuple[str, int, int, str]] = set()
         exceeded: dict[tuple[str, int, int, str], set[int]] = {}
         memo: dict[Any, Any] = {}
         for index, draw in enumerate(draws, start=1):
@@ -11794,6 +11984,8 @@ class _SequentialEstimator:
                         level = -1 if record.level is None else record.level
                         key = (fit.regimen.label, record.time, level, part)
                         found[key] = (max(found.get(key, (0.0, known))[0], share), known)
+                        if record.drawn and part == "treatment":
+                            drawn.add(key)
                         if share > _TRUNCATION_WARN_FRACTION:
                             exceeded.setdefault(key, set()).add(index)
         if not exceeded:
@@ -11825,12 +12017,22 @@ class _SequentialEstimator:
                 else ""
             )
             details.append(
-                f"plan {label!r} at t={time}{arm}: {share:.1%} have {source} probability of "
-                f"{what} below {lower:.3g}{where}"
+                f"plan {label!r} at t={time}{arm}: "
+                + (
+                    f"{share:.1%} of the treatments it gives there have {source} probability"
+                    if (label, time, level, part) in drawn
+                    else f"{share:.1%} have {source} probability of {what}"
+                )
+                + f" below {lower:.3g}{where}"
             )
         _warn(
-            "Of the units still following a plan at a node, many have almost no chance of "
-            "doing what the plan asks there: "
+            (
+                "At some nodes the data hold almost no counterpart to a part of what a plan does "
+                "there: "
+                if drawn & exceeded.keys()
+                else "Of the units still following a plan at a node, many have almost no chance of "
+                "doing what the plan asks there: "
+            )
             + "; ".join(details)
             + ". The data hold almost no followers like them, so the estimate rests on the "
             "outcome model's extrapolation for them, and its interval does not show that. "
@@ -15182,6 +15384,21 @@ def _refit_bound(
             parametric=recipe.parametric,
             node_bounds=recipe.node_bounds,
             joint=None if draw.joint is None else draw.joint.stitched,
+        )
+    if recipe.estimator != "parametric_gformula":
+        fits, msm_fits = with_unseen_histories(
+            result.data,
+            recipe.plans,
+            draw.mechanism,
+            fits,
+            msm_fits,
+            regressions=recipe.estimator != "ipw",
+            initial=draw.initial_hazards,
+            node_bounds=hazard_bounds(
+                recipe.node_bounds, result.data.n_times, result.data.cause_labels or (None,)
+            )
+            if recipe.hazard is not None
+            else None,
         )
     # The fit reports the projected levels, so the replay projects them too.
     if recipe.isotonic:

@@ -567,6 +567,10 @@ class MSMRegimenFit:
     #: The first column of ``corrected`` that is this cause's: the causes of a hazard fit share
     #: one record, because one walk targets the coefficients of all of them.
     corrected_from: int = 0
+    #: ``(p,)`` how far an error of the outcome model in treatment histories that no unit has can
+    #: move each coefficient (:mod:`cleverly.longitudinal.unseen_history`).  ``None`` when no
+    #: regimen of the model draws its treatment.
+    unseen_shifts: FloatArray | None = None
 
     @property
     def converged(self) -> bool:

@@ -45,6 +45,7 @@ PRECEDENCE = (
     "estimated_mechanism_plugin",
     "reduced_regression_plugin",
     "estimated_weight_plugin",
+    "unseen_history_plugin",
     "trimmed_ratio_plugin",
     "truncated_cumulative_plugin",
     "adaptive_baseline_plugin",

@@ -114,9 +114,8 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("longitudinal/sequential.py", "_policy_block"): "mixed branch first",
     ("longitudinal/sequential.py", "node_ratios"): "fitted factors",
     ("longitudinal/sequential.py", "_node_records"): (
-        "fitted factors of the plan's arm, read by at_risk_positivity; _skips_positivity "
-        "skips every policy, tilt and shift node, which a mixed or continuous node always is "
-        "(X163-F4)"
+        "fitted factors at a categorical node only: _skips_positivity skips every node whose "
+        "node_kind is mixed or continuous (X163-F4, X355)"
     ),
     ("study.py", "LongPanel._check_prepared"): (
         "a panel container only: from_long_panel refuses a vector node with a dose"
@@ -239,6 +238,13 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ),
     ("longitudinal/collaborative.py", "survival_design_refusal"): (
         "refuses a node that is not categorical before reading its levels"
+    ),
+    ("longitudinal/unseen_history.py", "_weight_visits"): (
+        "reads a node's levels only when its node_kind is categorical"
+    ),
+    ("longitudinal/unseen_history.py", "_label"): (
+        "called for categorical nodes only: _weight_visits passes the nodes it decided, and "
+        "_path_visits runs on the paths of a design whose nodes are all categorical"
     ),
     ("longitudinal/drift.py", "SurvivalDRTMLE._horizons"): (
         "after drift_design_refusal refuses a non-categorical node"
