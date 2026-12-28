@@ -2082,6 +2082,51 @@ class _PatienceCounter:
         return False
 
 
+def _cluster_conflict(data: CausalData, strategy: str) -> bool:
+    """Decide the clustered refusal for strategies other than derivative."""
+    return data.cluster is not None and strategy != "derivative"
+
+
+def _stratified_derivative(data: CausalData, strategy: str) -> bool:
+    """Decide the derivative strategy refusal on baseline strata."""
+    return data.has_strata and strategy == "derivative"
+
+
+def _cluster_refusal(data: CausalData, strategy: str) -> Refusal | None:
+    """Give the selected strategy's cluster refusal without recording a fit attempt."""
+    if _cluster_conflict(data, strategy):
+        reason = (
+            "No reviewed result covers clustered inference for the outcome-adaptive mechanism"
+            if not is_selector_strategy(strategy)
+            else (
+                "The search draws selection folds and, inside each of them, nested folds, "
+                "and no reviewed result covers a grouped draw of those splits or the "
+                "cluster-robust variance of the candidate the search then stops at"
+            )
+        )
+        return Refusal(
+            RefusalReason.IMPLEMENTATION_GAP,
+            f"C-TMLE with strategy={strategy!r} has no clustered result. {reason}. "
+            "docs/roadmap.md X51 tracks the "
+            "point estimate with a cluster as the unit, and docs/roadmap.md F22 the "
+            "clustered interval.",
+            alternative=(
+                "Keep the clusters. Use ordinary TMLE (method='tmle') with settings "
+                "that fit this design."
+                + (
+                    ""
+                    if _stratified_derivative(data, "derivative")
+                    or data.known_treatment is not None
+                    else " For C-TMLE, check "
+                    "method=CollaborativeTMLEMethod(strategy='derivative') "
+                    "in the methods list for any additional settings."
+                )
+            ),
+            roadmap="F22",
+        )
+    return None
+
+
 class CTMLE(TMLE):
     """Collaborative TMLE for a discrete point treatment.
 
@@ -4487,7 +4532,7 @@ default="greedy"
                 alternative="Use a plain TMLE.",
                 roadmap="F5",
             )
-        if data.has_strata and self.strategy == "derivative":
+        if _stratified_derivative(data, self.strategy):
             raise CapabilityError(
                 "strategy='derivative' has no stratified update. Each stratum estimate would "
                 "need its own derivative columns, which neither R ctmle type 3 nor the "
@@ -4498,30 +4543,11 @@ default="greedy"
                 ),
                 roadmap="X62",
             )
-        if data.cluster is not None and self.strategy != "derivative":
-            reason = (
-                "No reviewed result covers clustered inference for the outcome-adaptive mechanism"
-                if not is_selector_strategy(self.strategy)
-                else (
-                    "The search draws selection folds and, inside each of them, nested folds, "
-                    "and no reviewed result covers a grouped draw of those splits or the "
-                    "cluster-robust variance of the candidate the search then stops at"
-                )
-            )
+        if clustered := _cluster_refusal(data, self.strategy):
             record_refusal_site(
                 "ctmle.clustered", RefusalReason.IMPLEMENTATION_GAP, "F22", flagged=True
             )
-            raise CapabilityError(
-                f"C-TMLE has no clustered result. {reason}. docs/roadmap.md X51 tracks the "
-                "point estimate with a cluster as the unit, and docs/roadmap.md F22 the "
-                "clustered interval.",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                alternative=(
-                    "Drop id= from fit (PointTreatment(cluster=None)), or use the ordinary "
-                    "TMLE (TMLE, or TMLEMethod), which has a clustered result."
-                ),
-                roadmap="F22",
-            )
+            raise CapabilityError.from_refusal(clustered)
         self._check_treatment_pool(data)
         self._check_estimands(data)
         preflight = super()._resolve_estimands_for_data(data)

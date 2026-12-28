@@ -7116,6 +7116,15 @@ def _msm_estimates(
     )
 
 
+#: Only joint targeting updates both separable hazard factors.
+_SEPARABLE_TARGETING = "one_step"
+
+
+def _needs_hazard(method: str, model: object) -> bool:
+    """Refuse separable interventions outside the TMLE hazard engine."""
+    return method != "tmle" or model != "hazard"
+
+
 class _SequentialEstimator:
     """The machinery :class:`LTMLE` and :class:`SDR` share.
 
@@ -7908,9 +7917,9 @@ class _SequentialEstimator:
             raise CapabilityError(text, reason=reason, roadmap="X91", alternative=alternative)
 
         gap = RefusalReason.IMPLEMENTATION_GAP
-        if self._estimator != "tmle" or getattr(self, "survival_model", None) != "hazard":
+        if _needs_hazard(self._estimator, getattr(self, "survival_model", None)):
             raise CapabilityError.from_refusal(SEPARABLE_ENGINE_REFUSAL)
-        if getattr(self, "targeting", None) != "one_step":
+        if getattr(self, "targeting", None) != _SEPARABLE_TARGETING:
             refuse(
                 "a Separable regimen targets the two hazard factors at every horizon at "
                 "once, in the separable engine behind targeting='one_step'; the per-horizon "

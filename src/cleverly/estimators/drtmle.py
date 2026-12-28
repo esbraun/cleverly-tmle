@@ -508,6 +508,16 @@ def drtmle_axis_refusal(keyword: str) -> Refusal:
     )
 
 
+def _missing_crossfit(data: CausalData, cross_fit: bool) -> bool:
+    """Decide the refusal of cross-fitted DR-TMLE with missing outcomes."""
+    return data.has_missing_outcome and cross_fit
+
+
+def _uses_foldwise(guard: object, cross_fit: bool, reduced_crossfit: str) -> bool:
+    """Identify the reduced regressions subject to the leave-two-out refusal."""
+    return bool(guard) and cross_fit and reduced_crossfit == "foldwise"
+
+
 class DRTMLE(TMLE):
     r"""TMLE with the doubly-robust inference corrections, for a discrete point treatment.
 
@@ -888,7 +898,7 @@ class DRTMLE(TMLE):
         In sample there is one fold and no complement, so ``"foldwise"`` and ``"pooled"``
         run the same in-sample construction.
         """
-        return bool(self.guard) and self.cross_fit and self.reduced_crossfit == "foldwise"
+        return _uses_foldwise(self.guard, self.cross_fit, self.reduced_crossfit)
 
     def _refuse_foldwise_folds(self) -> None:
         # Asked in the constructor and again at the fit, before the fold draw's own checks,
@@ -1802,7 +1812,7 @@ class DRTMLE(TMLE):
         # stacked contract admits, so it must not fit here outside that contract. The
         # guarded checks above keep their order, so a guarded fit meets the same first
         # refusal as before.
-        if data.has_missing_outcome and self.cross_fit:
+        if _missing_crossfit(data, self.cross_fit):
             raise CapabilityError(
                 "the published missing-outcome DR-TMLE theorem uses Donsker conditions and "
                 "does not establish its cross-validated extension.",

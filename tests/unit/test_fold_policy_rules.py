@@ -678,7 +678,9 @@ class TestTheCollaborativeRefusals:
             outcome_learner=CountingLinear(),
             treatment_learner=CountingLogistic(max_iter=1000),
         )
-        with pytest.raises(CapabilityError, match="C-TMLE has no clustered result") as caught:
+        with pytest.raises(
+            CapabilityError, match=r"C-TMLE with strategy='[^']+' has no clustered result"
+        ) as caught:
             estimator.fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"], id="cid")
         assert Counting.calls == 0, f"{Counting.calls} learner fit(s) ran before the refusal"
         assert (

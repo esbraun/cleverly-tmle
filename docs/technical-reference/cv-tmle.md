@@ -848,13 +848,13 @@ clusters and a grouped draw needs the cluster labels it split. The draw reads th
 cluster labels, and the seed, and it reads no other column.
 
 **A fold label is a row position.** It is not a pandas index label, and it is not Polars row
-metadata. A plan is therefore meaningful only for the rows it was realized on. Reorder those rows,
-and every label points at a different unit while the row count still agrees.
+metadata. A plan is therefore meaningful only for the rows it was realized on. Reordering can change
+which unit occupies a position even when the row count agrees.
 
 A plan read off a result carries the data fingerprint of the fit that produced it, under
 `source_fingerprint`. Validation compares that value with the fingerprint of the data in hand. It
 refuses a plan whose fingerprint differs. A plan you build by hand carries `None` and binds to no
-data. Call `plan.unbound()` to reuse the labels on other rows deliberately. The method drops the
+data. Call `plan.unbound()` only after verifying that the same units occupy the same positions. The method drops the
 binding and keeps the generator record, so `verify` still draws the labels again.
 
 A clustered design applies one further rule. Every row from one cluster must receive the same fold

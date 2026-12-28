@@ -935,7 +935,7 @@ _GENERATED_TESTS = ("dummy_outcome", "simulated_outcome", "plasmode")
 #: The refutations whose refit sees a different row set from the fit's own. ``subset`` drops
 #: rows, so the count changes; ``bootstrap_measurement_error`` resamples with replacement
 #: through :meth:`~cleverly.inference.bootstrap._BootstrapDesign.sample`, so the count is
-#: unchanged but a different unit sits at each position -- the same reason the targeted
+#: unchanged but a position can hold a different unit -- the same reason the targeted
 #: bootstrap refuses a supplied plan outright. Every other test here replaces or perturbs a
 #: column and keeps each row in its position, which is what makes a supplied
 #: :class:`~cleverly.SplitPlan` still apply.

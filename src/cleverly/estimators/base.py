@@ -941,10 +941,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         Bound to the rows that produced it, through the same data fingerprint
         :attr:`provenance` records.  A fold label is a *position*, so a plan is only
-        meaningful for the rows it was realised on: reuse it on reordered rows, or on
-        rows a refutation replaced, and every label points at a different unit while the
-        row count still agrees.  :meth:`~cleverly.SplitPlan.validate` refuses that, and a
-        caller who means to reuse the labels on other rows says so with
+        meaningful for the rows it was realised on: reordering or replacing rows can change which
+        units the labels refer to without changing the row count.
+        :meth:`~cleverly.SplitPlan.validate` refuses a fingerprint mismatch. If the same
+        units remain in the same order after a column change, reuse the labels with
         :meth:`~cleverly.SplitPlan.unbound`.
 
         The plan carries each repeat's :class:`~cleverly.learners.FoldOrigin` when

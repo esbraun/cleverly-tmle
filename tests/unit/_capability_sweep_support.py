@@ -4929,7 +4929,7 @@ MUTATIONS: dict[str, Mutation] = {
         # The fold policy, the outcome scale, and the collaborative clustered refusal.
         _RAISED.format("refute")
         + "(stratify_folds='treatment' requests stratification|a cross-fitted fit of a continuous outcome"
-        + "|C-TMLE has no clustered result)",
+        + "|C-TMLE with strategy='[^']+' has no clustered result)",
     ),
     "M8": Mutation(
         "the benchmark row ignores the predicate",

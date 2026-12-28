@@ -7961,7 +7961,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
 
         Notes
         -----
-        The result includes unavailable methods and their refusal reasons. Selecting one
+        The result includes unavailable methods and their refusal reasons. It checks
+        declared designs, including sampling corrections and fixed continuous doses.
+        A failure that depends on a realized split or a fitted model can still occur. Selecting one
         raises :class:`CapabilityError` before nuisance fitting starts.
 
         ``available`` is per method name. A configuration of an available method can still
@@ -7974,11 +7976,180 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         records = self._listed_methods()
         # Table output comes back in the study's backend (X147-F9).
         return MethodAvailabilities(
-            records, question=records.question, backend=self._output_backend()
+            self._design_methods(records), question=records.question, backend=self._output_backend()
         )
 
+    def _design_methods(self, records: MethodAvailabilities) -> tuple[MethodAvailability, ...]:
+        """Refine the public listing without moving engine checks ahead of option validation."""
+        from .estimators.tmle import _adaptive_replicate_refusal
+        from .estimators.two_phase import _sampling_engine_refusal
+
+        data = getattr(self._study, "data", None)
+        family_refusal = None
+        if isinstance(data, CausalData) and self.functional.axis == "arm":
+            from .targets import resolve_estimands
+
+            try:
+                resolve_estimands((self.functional.target,), data.family, data.n_arms)
+            except CapabilityError as exc:
+                family_refusal = exc.refusal
+        fixed = None
+        if (
+            isinstance(data, LongitudinalData)
+            and data.has_continuous_node
+            and self.functional.axis == "regimen"
+        ):
+            from .longitudinal.regimen import refuse_continuous_assignments, resolve_regimens
+
+            try:
+                for regimen in resolve_regimens(self.functional.interventions, data.n_times):
+                    refuse_continuous_assignments(regimen, data)
+            except CapabilityError as exc:
+                if exc.refusal.reason == RefusalReason.DIFFERENT_ESTIMAND:
+                    fixed = exc.refusal
+            except DataError:
+                # Malformed declarations belong to the planner.
+                pass
+
+        result = []
+        for row in records:
+            refusal = None
+            if row.available:
+                if isinstance(data, CausalData):
+                    refusal = _sampling_engine_refusal(
+                        data, ordinary=row.name == "tmle"
+                    ) or _adaptive_replicate_refusal(data, row.name)
+                    if refusal is None and row.name == "collaborative_tmle":
+                        from .estimators.ctmle import _cluster_refusal, _stratified_derivative
+
+                        # A projection requires per-arm OAT, which also refuses clusters.
+                        # The default strategy reaches the cluster guard before target resolution.
+                        if (
+                            family_refusal
+                            or self.functional.axis == "effect_modification"
+                            or _stratified_derivative(data, "derivative")
+                        ):
+                            refusal = _cluster_refusal(data, CollaborativeTMLEMethod.strategy)
+                    refusal = refusal or family_refusal
+                elif row.name in {"tmle", "sdr", "ipsi", "gcomp", "ipw"}:
+                    refusal = fixed
+            if refusal:
+                row = MethodAvailability(row.name, False, refusal)
+            elif row.available:
+                if isinstance(data, CausalData):
+                    row = replace(row, only=self._point_settings(data, row.name) or row.only)
+                elif (
+                    row.name == "tmle"
+                    and isinstance(data, LongitudinalData)
+                    and declares_separable(self.functional.interventions)
+                ):
+                    from .longitudinal.estimator import _SEPARABLE_TARGETING, _needs_hazard
+
+                    if (
+                        _needs_hazard(row.name, TMLEMethod.models.survival_model)
+                        or TMLEMethod.targeting.algorithm != _SEPARABLE_TARGETING
+                    ):
+                        row = replace(row, only="survival_model='hazard', targeting='one_step'")
+            result.append(row)
+        return tuple(result)
+
+    def _point_settings(self, data: CausalData, name: str) -> str | None:
+        """Combine declaration checks without drawing a split or preparing a learner."""
+        from .estimators.ctmle import _cluster_conflict
+        from .estimators.drtmle import _missing_crossfit, _uses_foldwise
+        from .estimators.tmle import (
+            _is_arm_indexed_missing_crossfit,
+            _missing_off_contract,
+            _natural_course_needs_bounds,
+            _needs_scale,
+            _reads_natural_course,
+        )
+        from .methods import CrossFitting
+
+        if name not in {"tmle", "drtmle", "collaborative_tmle", "riesz_tmle", "ep"}:
+            return None
+        scale = _needs_scale(data, True, None)
+        bounds = "q_bounds=(lower, upper)"
+        full = "cross_fit=False (this turns off cross-fitting)"
+        if self.functional.axis == "effect_modification":
+            from .effect_modification import log_ratio_scale_refusal
+
+            assert isinstance(self.estimand, ConditionalContrast)
+            ratio = log_ratio_scale_refusal(data, str(self.estimand.scale), None)
+            if ratio:
+                bounds = "q_bounds=(0, upper)"
+            if name == "collaborative_tmle":
+                if not scale:
+                    return None
+                return (
+                    "method=CollaborativeTMLEMethod(strategy='oat', oat_design='per_arm') "
+                    "(point estimate only) and "
+                    + (bounds if ratio else "either " + bounds + " or " + full)
+                )
+            if ratio or name == "ep":
+                return bounds if scale else None
+        if name == "riesz_tmle":
+            if scale:
+                return (
+                    f"{bounds} for direct learning with cross-fitting, or "
+                    f"representer=AnalyticRepresenter(), {full}"
+                )
+            return None
+        if self.functional.axis == "learned_rule":
+            # In-sample learning changes which rule the target evaluates.
+            return bounds if scale else None
+        if (
+            name == "tmle"
+            and _natural_course_needs_bounds(data, None)
+            and _reads_natural_course(data, (self.functional.target,))
+        ):
+            return bounds
+        if _missing_off_contract(data, name, True, self.functional.axis):
+            return full
+        if name == "drtmle":
+            if _missing_crossfit(data, True):
+                return full
+            rw = data.replicates
+            if rw is not None and rw.strata is not None and data.cluster is not None:
+                from .estimators._strata import _LEAVE_TWO_OUT_EMPTY
+                from .learners.crossfit import _psu_layout
+
+                count = _psu_layout(data.cluster, rw.strata, CrossFitting().n_folds, rw.positive)[
+                    -1
+                ]
+                if (
+                    _uses_foldwise(DRTMLEMethod.guard, True, DRTMLEMethod.reduced_crossfit)
+                    and count == _LEAVE_TWO_OUT_EMPTY
+                ):
+                    pooled = "method=DRTMLEMethod(reduced_crossfit='pooled')"
+                    return (
+                        pooled
+                        + (", " + bounds if scale else "")
+                        + " (predictions can depend on the held-out fold) or "
+                        + full
+                    )
+        if name == "collaborative_tmle":
+            cluster = _cluster_conflict(data, CollaborativeTMLEMethod.strategy)
+
+            if _is_arm_indexed_missing_crossfit(
+                data, (self.functional.target,), cross_fit=True, axis="arm"
+            ):
+                if cluster:
+                    return "method=CollaborativeTMLEMethod(strategy='derivative'), " + full
+                return (
+                    "method=CollaborativeTMLEMethod(strategy='oat', oat_design='per_arm')"
+                    + (", " + bounds if scale else "")
+                    + " (point estimate only) or "
+                    + full
+                )
+            if cluster:
+                return "method=CollaborativeTMLEMethod(strategy='derivative')" + (
+                    " and either " + bounds + " or " + full if scale else ""
+                )
+        return bounds + " or " + full if scale else None
+
     def _listed_methods(self) -> MethodAvailabilities:
-        """The records :meth:`available_methods` returns, before the output backend is set."""
+        """Functional admission before the engine checks the configured request."""
         if self.functional.axis == "trial":
             return self._trial_methods()
         if self.functional.axis == "dose_response":
@@ -8103,37 +8274,18 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         iptw_reason = self._adaptive_iptw_refusal(design)
         if iptw_reason is None and estimated_declaration:
             iptw_reason = KNOWN_SAMPLE_ADAPTIVE_IPTW_REFUSAL
-        # The default fit is cross-fitted, and a cross-fitted fit of an outcome that is not
-        # binary refuses without a declared support (``TMLE._outcome_scale_refusal``), so
-        # the three engines that apply that rule name the setting they need (X150-F7).
-        data = getattr(self._study, "data", None)
-        scale_needed = (
-            "q_bounds=(lower, upper) or cross_fit=False"
-            if point and getattr(data, "family", "binomial") != "binomial"
-            else None
-        )
         records: tuple[MethodAvailability, ...] = (
-            MethodAvailability("tmle", tmle, tmle_reason, only=scale_needed if tmle else None),
+            MethodAvailability("tmle", tmle, tmle_reason),
             MethodAvailability("adaptive_iptw", iptw_reason is None, iptw_reason),
             MethodAvailability(
                 "collaborative_tmle",
                 collaborative,
                 None if collaborative else collaborative_blocker,
-                # Every strategy but the derivative one refuses id= before its first learner.
-                only=(
-                    None
-                    if not collaborative
-                    else "strategy='derivative'"
-                    + ("" if scale_needed is None else f" and either {scale_needed}")
-                    if isinstance(design, PointTreatment) and design.cluster is not None
-                    else scale_needed
-                ),
             ),
             MethodAvailability(
                 "drtmle",
                 drtmle,
                 None if drtmle else drtmle_blocker,
-                only=scale_needed if drtmle else None,
             ),
             MethodAvailability("sdr", sdr, sdr_reason),
             MethodAvailability("ipsi", ipsi, ipsi_reason),
@@ -8814,7 +8966,12 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
     def estimate(
         self, method: str | EstimationMethod | None = None, **overrides: Any
     ) -> (
-        TMLEResult | LongitudinalResult | AdaptiveTMLEResult | DoseResponseResult | MediationResult
+        TMLEResult
+        | LongitudinalResult
+        | AdaptiveTMLEResult
+        | DoseResponseResult
+        | MediationResult
+        | ContinuousSurvivalResult
     ): ...
 
     @records_fit
@@ -8829,6 +8986,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         | AdaptiveTMLEResult
         | DoseResponseResult
         | MediationResult
+        | ContinuousSurvivalResult
     ):
         """Estimate the identified functional.
 
@@ -8842,10 +9000,13 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
 
         Returns
         -------
-        TMLEResult, LongitudinalResult, EffectCurveResult, AdaptiveTMLEResult or DoseResponseResult
+        TMLEResult, LongitudinalResult, EffectCurveResult, AdaptiveTMLEResult, \
+DoseResponseResult, MediationResult or ContinuousSurvivalResult
             Fitted result matching the study design: an effect curve for
             ``method="ep"``, an adaptive TMLE result for a trial pooled with external data,
-            and the fitted curve for a :class:`DoseResponseCurve`.
+            the fitted curve for a :class:`DoseResponseCurve`, a
+            :class:`~cleverly.estimators.MediationResult` for mediation, or a
+            :class:`~cleverly.survival.ContinuousSurvivalResult` for continuous event times.
 
         Raises
         ------
@@ -9263,7 +9424,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         self, method: str | EstimationMethod, overrides: dict[str, Any]
     ) -> EstimationMethod:
         if isinstance(method, str):
-            availability = {item.name: item for item in self.available_methods()}
+            availability = {item.name: item for item in self._listed_methods()}
             record = availability.get(method)
             if record is None:
                 raise CapabilityError(
@@ -9291,7 +9452,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             return constructors[method]().with_overrides(**overrides)
         if not isinstance(method, EstimationMethod):
             raise MethodConfigurationError("method must be a named preset or an EstimationMethod")
-        declared = {item.name: item for item in self.available_methods()}.get(method.name)
+        declared = {item.name: item for item in self._listed_methods()}.get(method.name)
         if declared is None or not declared.available:
             raise CapabilityError.from_refusal(
                 _method_refusal(

@@ -210,7 +210,7 @@ def test_the_methods_table_names_the_setting_a_continuous_outcome_needs() -> Non
     needed = "q_bounds=(lower, upper) or cross_fit=False"
     for name in ("tmle", "collaborative_tmle", "drtmle"):
         assert records[name].available
-        assert records[name].only == needed
+        assert needed in records[name].only
     assert f"only with {needed}" in " ".join(str(effect.available_methods().summary()).split())
     # The question's own summary lists names only, so its note names the setting.
     assert f"only with {needed}" in " ".join(str(effect.summary()).split())

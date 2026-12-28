@@ -769,6 +769,14 @@ def test_the_study_route_reports_every_risk_and_contrast() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = effect.estimate(random_state=0, cross_fit=False)
+    import inspect
+    from typing import get_overloads
+
+    assert len(result.curve()) == 12
+    for estimate in (study.estimate, effect.estimate):
+        general = get_overloads(inspect.unwrap(estimate))[-1]
+        for fn in (general, estimate):
+            assert type(result).__name__ in str(inspect.signature(fn).return_annotation)
     assert "cif_regimen[treated, death @ t=1]" in result
     assert "ate_regimen[treated vs control, relapse @ t=0.5]" in result
     assert result.record.converged

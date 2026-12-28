@@ -370,6 +370,10 @@ def refuse_untrainable_stratum_folds(
                 )
 
 
+#: Leaving out a pair from this many folds leaves no training sample.
+_LEAVE_TWO_OUT_EMPTY = 2
+
+
 def refuse_untrainable_leave_two_out(
     data: CausalData,
     folds: Any,
@@ -431,7 +435,7 @@ def refuse_untrainable_leave_two_out(
             outside = (assignment != first) & (assignment != second)
             if np.any(trainable & outside):
                 continue
-            if folds.n_folds == 2:
+            if folds.n_folds == _LEAVE_TWO_OUT_EMPTY:
                 design = data.replicates
                 cap = ""
                 if design is not None and design.type == "BRR" and design.strata is not None:

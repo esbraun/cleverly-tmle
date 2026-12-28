@@ -2109,3 +2109,276 @@ def test_the_listing_and_the_count_come_back_in_the_study_backend(backend: str) 
     )
     assert type(plan.to_frame()) is expected
     assert type(plan.to_frame(backend="pandas")) is pd.DataFrame
+
+
+def _catalog_effect(kind: str) -> Any:
+    from scipy.linalg import hadamard
+
+    from cleverly.longitudinal import Separable
+
+    rng = np.random.default_rng(72115197)
+    n = 960
+    frame = pd.DataFrame({k: rng.integers(0, 2, n) for k in ("A", "Y", "L", "D")})
+    frame["u"] = rng.normal(size=n)
+    frame["v"] = rng.normal(size=n)
+    frame["d"], frame["d2"] = rng.uniform(1, 3, (2, n))
+    frame["psu"] = np.arange(n) % 32
+    frame["stratum"] = frame.psu // 2
+    frame["w"] = rng.uniform(1, 1.5, n)
+    args: dict[str, Any] = {"outcome": "Y", "treatment": "A", "adjustment": ("u", "v")}
+    target: Any = ATE()
+    if kind == "fixed":
+        return CausalStudy(
+            frame,
+            design=LongitudinalTreatment(
+                outcome="Y",
+                baseline=("u", "v"),
+                time_varying=((), ("L",)),
+                treatment=("d", "d2"),
+                continuous_treatment=("d", "d2"),
+            ),
+        ).identify(RegimeContrast({"low": (1.4, 1.4), "high": (2.6, 2.6)}, reference="low"))
+    if kind == "phase":
+        frame["pi"] = 0.5
+        frame["A"] = frame.A.where(frame.D == 1)
+        args.update(phase_two="D", phase_one=("u", "v", "Y"), sampling_probability="pi")
+    if kind == "case":
+        args.update(case_control=cleverly.CaseControl(prevalence=0.45))
+    if kind in ("pair", "brr"):
+        cols = tuple(f"rep{i}" for i in range(32))
+        signs = hadamard(32)[1:17][frame.stratum.to_numpy()]
+        frame[list(cols)] = ((frame.psu.to_numpy() % 2)[:, None] == (signs < 0)) * (
+            2 * frame.w.to_numpy()
+        )[:, None]
+        args.update(
+            weights="w",
+            cluster="psu",
+            replicates=cleverly.ReplicateDesign(
+                columns=cols, type="BRR", strata="stratum" if kind == "pair" else None, degf=16
+            ),
+        )
+    if kind == "separable":
+        frame["time"] = np.minimum(4, rng.integers(1, 9, n))
+        observed = (frame.time < 4) | (rng.random(n) < 0.16)
+        frame["event"] = observed * rng.integers(1, 3, n)
+        return CausalStudy(
+            frame,
+            design=cleverly.TimeToEvent(
+                time="time",
+                event="event",
+                treatment="A",
+                baseline=("u", "v"),
+                grid=(1, 2, 3, 4),
+                causes={1: "relapse", 2: "death"},
+            ),
+        ).identify(
+            RegimeContrast(
+                {"never": 0, "split": Separable(arms={"relapse": 1, "death": 0}, first="death")},
+                reference="never",
+                horizons=(4,),
+            )
+        )
+    return CausalStudy(frame, design=PointTreatment(**args)).identify(target)
+
+
+@pytest.mark.parametrize("kind", ["fixed", "phase", "case", "brr", "pair"])
+def test_catalog_design_exclusions(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    effect = _catalog_effect(kind)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            type(effect), "_counted_fits", lambda *a: pytest.fail("listing planned a fit")
+        )
+        patch.setattr(TMLE, "_folds", lambda *a: pytest.fail("listing drew folds"))
+        rows = effect.available_methods()
+    for row in rows:
+        if row.only:
+            continue
+        try:
+            plan = effect.planned_fits(row.name)
+        except CleverlyError as exc:
+            assert not row.available and row.refusal is not None
+            assert exc.refusal.reason == row.refusal.reason
+            assert exc.refusal.condition.endswith(row.refusal.condition)
+            assert exc.refusal.alternative == row.refusal.alternative
+            assert exc.refusal.roadmap == row.refusal.roadmap
+        else:
+            assert row.available
+            if kind == "fixed":
+                assert row.name == "parametric_gformula" and plan.total_fits == 4
+    if kind in ("brr", "pair"):
+        _check_catalog(effect)
+        method = cleverly.CollaborativeTMLEMethod(strategy="derivative")
+        assert effect.planned_fits(method).total_fits == (2 if kind == "pair" else 10)
+        with pytest.raises(CapabilityError) as caught:
+            effect.planned_fits(
+                cleverly.CollaborativeTMLEMethod(strategy="oat", oat_design="per_arm")
+            )
+        assert "strategy='oat'" in caught.value.refusal.condition
+        assert "strategy='derivative'" in caught.value.refusal.alternative
+    if kind == "phase":
+        with pytest.raises(MethodConfigurationError):
+            effect.planned_fits("riesz_tmle", cross_fit=False)
+        with pytest.raises(MethodConfigurationError):
+            effect.planned_fits("adaptive_iptw", invalid_override=True)
+
+
+def _point_questions(design: str, real: bool) -> Any:
+    from cleverly.bases import Linear, Modifiers
+
+    rng = np.random.default_rng(117)
+    n = 240
+    frame = pd.DataFrame({k: rng.integers(0, 2, n) for k in ("A", "Y", "M", "S", "D")})
+    frame["u"], frame["v"] = rng.uniform(-1, 1, (2, n))
+    frame["dose"] = rng.uniform(1, 3, n)
+    frame["id"] = np.arange(n) % 60
+    frame["p"] = 0.5
+    frame["p0"] = 0.5
+    frame["w"] = rng.uniform(1, 2, n)
+    if real:
+        frame["Y"] = 2 + frame.Y + frame.u
+    args: dict[str, Any] = {"outcome": "Y", "adjustment": ("u", "v", "S")}
+    if "cluster" in design:
+        args["cluster"] = "id"
+    if "strata" in design:
+        args["strata"] = ("S",)
+    if "missing" in design:
+        frame["Y"] = frame.Y.where(frame.D == 1)
+        args["missingness"] = "D"
+    if design == "weights":
+        args["weights"] = "w"
+    if design == "known":
+        args["treatment_probabilities"] = {0: "p0", 1: "p"}
+    study = CausalStudy(frame, design=PointTreatment(treatment="A", **args))
+    # Declare the modifier domain so EP tests the method instead of refusing the target.
+    for target in (
+        ATE(),
+        ATT(),
+        RiskRatio(),
+        OddsRatio(),
+        CounterfactualMean(),
+        NaturalCourseMean(),
+        PopulationAttributableRisk(),
+        PopulationAttributableFraction(),
+        cleverly.OptimalRuleValue(),
+        IncrementalMean([Incremental(2.0)]),
+        MSMProjection(MSM.linear()),
+        *(
+            cleverly.ConditionalContrast(
+                Modifiers(["u"], domains={"u": (-1.0, 1.0)}), model=Linear(["u"]), scale=scale
+            )
+            for scale in ("difference", "log_ratio")
+        ),
+    ):
+        yield study, target
+    direct = CausalStudy(frame, design=PointTreatment(treatment="A", intermediate="M", **args))
+    for natural in (
+        NaturalCourseMean(),
+        PopulationAttributableRisk(),
+        PopulationAttributableFraction(),
+    ):
+        with pytest.raises(CleverlyError):
+            direct.identify(natural)
+    for contrast in (ATE(), RiskRatio(), OddsRatio()):
+        yield direct, ControlledDirectEffect(intermediate=1, contrast=contrast)
+    # Known arm probabilities do not declare a continuous treatment density.
+    if design != "known":
+        yield (
+            CausalStudy(
+                frame, design=PointTreatment(treatment="dose", treatment_kind="continuous", **args)
+            ),
+            cleverly.ModifiedTreatmentPolicyEffect((Shift(0.0, cap=None), Shift(0.17, cap=2.7))),
+        )
+
+
+def _advertised_plans(name: str, note: str) -> Any:
+    """Translate the public settings in a point-method note to real preview calls."""
+    from cleverly.riesz import AnalyticRepresenter
+
+    method: Any = name
+    if "strategy='derivative'" in note:
+        method = cleverly.CollaborativeTMLEMethod(strategy="derivative")
+    if "oat_design='per_arm'" in note:
+        method = cleverly.CollaborativeTMLEMethod(strategy="oat", oat_design="per_arm")
+    if "reduced_crossfit='pooled'" in note:
+        method = DRTMLEMethod(reduced_crossfit="pooled")
+    if "q_bounds" in note:
+        yield method, {"q_bounds": (0.0, 5.0) if "q_bounds=(0," in note else (-1.0, 5.0)}
+    elif method != name and ("cross_fit=False" not in note or " or " in note):
+        yield method, {}
+    if "cross_fit=False" in note:
+        options: dict[str, Any] = {"cross_fit": False}
+        if "AnalyticRepresenter()" in note:
+            options["representer"] = AnalyticRepresenter()
+        yield name if " or " in note and "either" not in note else method, options
+
+
+def _check_catalog(effect: Any) -> None:
+    for row in effect.available_methods():
+        if not row.available:
+            with pytest.raises(CleverlyError) as denied:
+                effect.planned_fits(row.name)
+            refusal = denied.value.refusal
+            assert row.only is None and row.refusal is not None
+            assert refusal.reason == row.refusal.reason
+            assert refusal.condition.endswith(row.refusal.condition)
+            assert refusal.alternative == row.refusal.alternative
+            assert refusal.roadmap == row.refusal.roadmap
+        elif row.only is None:
+            effect.planned_fits(row.name)
+        else:
+            with pytest.raises(CleverlyError):
+                effect.planned_fits(row.name)
+            plans = list(_advertised_plans(row.name, row.only))
+            assert plans, row
+            for method, options in plans:
+                effect.planned_fits(method, **options)
+
+
+@pytest.mark.parametrize(
+    "design",
+    [
+        "plain",
+        "cluster",
+        "missing",
+        "strata",
+        "cluster_strata",
+        "missing_strata",
+        "known",
+        "weights",
+        "cluster_missing",
+    ],
+)
+@pytest.mark.parametrize("real", [False, True])
+def test_point_catalog_matches_previews(
+    design: str, real: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from functools import lru_cache
+
+    from cleverly.learners import library
+
+    # Fit counting only reads the candidates. Reuse identical unfitted libraries
+    # within this case while exercising every guard in the real preview.
+    monkeypatch.setattr(library, "default_library", lru_cache(maxsize=32)(library.default_library))
+    for study, target in _point_questions(design, real):
+        if isinstance(target, cleverly.OptimalRuleValue) and (
+            "missing" in design or design == "cluster_strata"
+        ):
+            # Identification itself refuses these learned rules, before a catalog exists.
+            with pytest.raises(CleverlyError):
+                study.identify(target)
+            continue
+        effect = study.identify(target)
+        _check_catalog(effect)
+
+
+def test_separable_preview_needs_joint_hazard_targeting() -> None:
+    effect = _catalog_effect("separable")
+    row = next(r for r in effect.available_methods() if r.name == "tmle")
+    with pytest.raises(CleverlyError):
+        effect.planned_fits(row.name)
+    assert row.available and row.only
+    assert "survival_model='hazard'" in row.only and "targeting='one_step'" in row.only
+    assert (
+        effect.planned_fits(row.name, survival_model="hazard", targeting="one_step").total_fits
+        == 90
+    )

@@ -1013,6 +1013,13 @@ def _python(value: Any) -> Any:
 # ------------------------------------------------------------------- estimator refusals
 
 
+def _sampling_engine_refusal(data: CausalData, *, ordinary: bool) -> Refusal | None:
+    """Decide the sampling correction refusal for engines other than ordinary TMLE."""
+    if (data.two_phase is not None or data.case_control is not None) and not ordinary:
+        return ESTIMATOR_REFUSAL
+    return None
+
+
 def design_refusal(
     estimator: Any, data: CausalData, estimands: Sequence[str] = ()
 ) -> Refusal | None:
@@ -1041,8 +1048,8 @@ def design_refusal(
     from ..learners._fitting import supports_sample_weight
     from .tmle import _NATURAL_COURSE_NAMES, TMLE
 
-    if type(estimator) is not TMLE:
-        return ESTIMATOR_REFUSAL
+    if refusal := _sampling_engine_refusal(data, ordinary=type(estimator) is TMLE):
+        return refusal
     if data.replicates is not None:
         # The replicate PSU groups are the data's clusters, so this comes before the cluster
         # refusal, which would misname the declaration (X2).
