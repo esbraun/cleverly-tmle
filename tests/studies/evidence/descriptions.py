@@ -7603,6 +7603,203 @@ STUDY_ARM_CELLS.update(
 )
 
 
+#: ``learned-rule-fold-covariance`` (X332): the learned-rule interval with the covariance between
+#: its folds. The settings, readings and gates are those of
+#: ``tests/studies/learned_rule_fold_covariance.py``, restated here.
+_LFC_SLUG = "learned-rule-fold-covariance"
+PROPERTIES.update(
+    {
+        "settled_calibration": (
+            "where the fold rules settle on one rule, the interval with the covariance between the "
+            "folds stays calibrated"
+        ),
+        "unsettled_coverage": (
+            "where the treatment has no effect or a small one, so that the fold rules do not settle, "
+            "the interval of the learned value and of its contrasts keeps its coverage"
+        ),
+        "contrast_calls": (
+            "a contrast that `result.contrast()` forms from the learned value and a known regime "
+            "keeps its coverage where the fold rules do not settle"
+        ),
+        "rule_learner_coverage": (
+            "the interval keeps its coverage under each other rule learner, where no unit has an "
+            "effect"
+        ),
+        "composition_coverage": (
+            "the interval of the learned value keeps its coverage under each composition that "
+            "carries the term, where no unit has an effect"
+        ),
+        "composition_contrasts": (
+            "what the intervals of the contrasts with a known regime cover under each composition"
+        ),
+        "coverage_limits": (
+            "what the interval covers for learners whose fold rules jump between two rules, for an "
+            "effect that most units lack, for few clusters and for boosted trees"
+        ),
+        "term_necessity": (
+            "the study can see the term: without it the interval covers too little, and with the "
+            "squares of the transfers in its place the standard error is too large"
+        ),
+    }
+)
+IMPLEMENTATIONS["cleverly-learned-rule-fold-covariance"] = (
+    "`cleverly` fold-evaluated CV-TMLE of the learned-rule value, its variance with the "
+    "covariance between the folds"
+)
+STUDY_SCENARIOS[_LFC_SLUG, "exceptional"] = (
+    "learned-rule law with no treatment effect for any unit, known treatment mechanism"
+)
+STUDY_ESTIMANDS[_LFC_SLUG, "ey_learned_rule[learned rule]"] = (
+    "fold average of the value of the rule learned on each fold's training rows"
+)
+_LFC_SETTINGS = {
+    "settled": "blip 0.1 + W1",
+    "settled_20_covariates": "blip 0.1 + W1, 20 covariates",
+    "no_effect": "no effect",
+    "weak_effect": "blip 0.15 W1",
+    "constant_effect": "constant blip 0.05",
+    "no_effect_5_folds": "no effect, 5 folds",
+    "no_effect_500_rows": "no effect, 500 rows",
+    "blip_learner": "no effect, `LearnedRule(loss='blip')`",
+    "classification_learner": "no effect, `LearnedRule(loss='weighted_classification')`",
+    "ep_learner": "no effect, `LearnedRule(loss='ep')`",
+    "weights": "no effect, observation weights",
+    "strata": "no effect, baseline strata on W2",
+    "levels": "no effect, an intermediate held at each level",
+    "clusters_200": "no effect, 200 clusters of 10 rows",
+    "fold_targeting": "no effect, `targeting_scheme='fold'`",
+    "stacked": "no effect, the stacked report",
+    "estimated_mechanism": "no effect, treatment mechanism estimated by a correct model",
+    "five_splits": "no effect, the mean over five splits",
+    "clusters_30": "no effect, 30 clusters of 34 rows",
+    "bic_10_folds": "constant blip 0.20, outcome terms chosen by BIC, 10 folds",
+    "bic_5_folds": "constant blip 0.20, outcome terms chosen by BIC, 5 folds",
+    "boosting": "no effect, boosted trees on 4 covariates, 1,000 rows, 5 folds",
+    "main_terms_05_10_folds": "constant blip 0.05, main-terms outcome model, 10 folds",
+    "main_terms_10_10_folds": "constant blip 0.10, main-terms outcome model, 10 folds",
+    "main_terms_05_5_folds": "constant blip 0.05, main-terms outcome model, 5 folds",
+    "main_terms_10_5_folds": "constant blip 0.10, main-terms outcome model, 5 folds",
+    "no_effect_for_most": "no effect for 60% of units, a correct outcome model",
+}
+_LFC_TAGS = {
+    "value": "the learned value",
+    "none": "its contrast with treating no one",
+    "all": "its contrast with treating everyone",
+}
+_LFC_PARTS = {
+    "w2_0": " in the stratum W2 = 0",
+    "w2_1": " in the stratum W2 = 1",
+    "z0": " at level 0",
+    "z1": " at level 1",
+}
+_LFC_RATIO_OF_CONTRASTS = (
+    "settled",
+    "no_effect",
+    "weak_effect",
+    "constant_effect",
+    "no_effect_5_folds",
+)
+
+
+def _lfc_reading(tag: str) -> str:
+    name, _, part = tag.partition("_")
+    return _LFC_TAGS[name] + (_LFC_PARTS[part] if part else "")
+
+
+def _lfc_required(family: str, setting: str, tag: str) -> str:
+    if family in ("composition_contrasts", "coverage_limits"):
+        return _DIAGNOSTIC_REQUIRED
+    rules = ["the 99% coverage interval at or above 0.92"]
+    if family == "settled_calibration":
+        rules = ["the 99% coverage interval inside 0.92 to 0.98"]
+    if family != "contrast_calls" and (
+        tag.startswith("value") or setting in _LFC_RATIO_OF_CONTRASTS
+    ):
+        rules.append("the 99% SE-ratio interval inside 0.93 to 1.07")
+    return "; ".join(rules)
+
+
+_LFC_CELLS: dict[str, tuple[str, ...]] = {
+    "settled_calibration": ("settled", "settled_20_covariates"),
+    "unsettled_coverage": (
+        "no_effect",
+        "weak_effect",
+        "constant_effect",
+        "no_effect_5_folds",
+        "no_effect_500_rows",
+    ),
+    "contrast_calls": ("no_effect", "weak_effect", "constant_effect", "no_effect_5_folds"),
+    "rule_learner_coverage": ("blip_learner", "classification_learner", "ep_learner"),
+    "composition_coverage": (
+        "weights",
+        "strata",
+        "levels",
+        "clusters_200",
+        "fold_targeting",
+        "stacked",
+        "estimated_mechanism",
+        "five_splits",
+    ),
+    "coverage_limits": (
+        "clusters_30",
+        "bic_10_folds",
+        "bic_5_folds",
+        "boosting",
+        "main_terms_05_10_folds",
+        "main_terms_10_10_folds",
+        "main_terms_05_5_folds",
+        "main_terms_10_5_folds",
+        "no_effect_for_most",
+    ),
+}
+_LFC_CELLS["composition_contrasts"] = _LFC_CELLS["composition_coverage"]
+
+
+def _lfc_tags(family: str, setting: str) -> tuple[str, ...]:
+    if setting in (
+        "blip_learner",
+        "classification_learner",
+        "ep_learner",
+        "clusters_30",
+        "boosting",
+    ):
+        return ("value",)
+    names = {
+        "contrast_calls": ("none", "all"),
+        "composition_coverage": ("value",),
+        "composition_contrasts": ("none", "all"),
+    }.get(family, ("value", "none", "all"))
+    parts = {"strata": ("", "_w2_0", "_w2_1"), "levels": ("_z0", "_z1")}.get(setting, ("",))
+    return tuple(f"{name}{part}" for name in names for part in parts)
+
+
+STUDY_CELLS.update(
+    {
+        (_LFC_SLUG, family, f"{setting}__{tag}"): (
+            f"{_LFC_SETTINGS[setting]}: {_lfc_reading(tag)}"
+            + (" from `result.contrast()`" if family == "contrast_calls" else ""),
+            _lfc_required(family, setting, tag),
+        )
+        for family, settings in _LFC_CELLS.items()
+        for setting in settings
+        for tag in _lfc_tags(family, setting)
+    }
+)
+STUDY_CELLS.update(
+    {
+        (_LFC_SLUG, "term_necessity", f"no_effect__{tag}__curve_alone"): (
+            f"no effect: {words}, the same fits without the term",
+            "control: the 99% coverage interval below 0.92",
+        )
+        for tag, words in _LFC_TAGS.items()
+    }
+)
+STUDY_CELLS[_LFC_SLUG, "term_necessity", "no_effect__value__squared_transfers"] = (
+    "no effect: the learned value, the same fits with the squares of the transfers as the term",
+    "control: the 99% SE-ratio interval above 1.07",
+)
+
+
 #: ``learned-rule-learners`` (X11 PR C): the learned-rule value when a blip or a
 #: weighted-classification rule learner sets each fold's rule.
 _LEARNERS_SLUG = "learned-rule-learners"
