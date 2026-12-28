@@ -244,6 +244,7 @@ ONCE: frozenset[str] = frozenset(
         "learned_rule_learners_harness",
         "learned_rule_optimal_compositions_design",
         "learned_rule_optimal_compositions_harness",
+        "learned_rule_optimal_regret_design",
         "learned_rule_optimal_value_design",
         "learned_rule_optimal_value_harness",
         "learned_rule_ovb_limits_design",

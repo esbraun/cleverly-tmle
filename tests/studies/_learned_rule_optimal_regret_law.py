@@ -223,8 +223,10 @@ class Reading:
         Whether that interval holds ``truth``.
     covered_without : bool
         The same for the interval without the allowance.
+    learned_covered : bool
+        Whether the interval without the allowance holds ``learned_truth``.
     covered_wrong_side : bool
-        The same for the interval with the allowance on its other end.
+        Whether the interval with the allowance on its other end holds ``truth``.
     allowance : float
         What the interval adds to its end for the regret, on the reported scale.
     unsettled : float
@@ -241,6 +243,7 @@ class Reading:
     high: float
     covered: bool
     covered_without: bool
+    learned_covered: bool
     covered_wrong_side: bool
     allowance: float
     unsettled: float
@@ -269,6 +272,7 @@ def reading(estimate: Any, truth: float, learned_truth: float) -> Reading:
     if not np.isfinite([point, std_error, low, high]).all():
         raise RuntimeError(f"a non-finite estimate or standard error (rule L4): {estimate}")
     swapped = RegretAllowance(regret.above, regret.below, regret.unsettled)
+    without = replace(estimate, regret=None)
     return Reading(
         truth=truth,
         learned_truth=learned_truth,
@@ -277,7 +281,8 @@ def reading(estimate: Any, truth: float, learned_truth: float) -> Reading:
         low=low,
         high=high,
         covered=_holds(estimate, truth),
-        covered_without=_holds(replace(estimate, regret=None), truth),
+        covered_without=_holds(without, truth),
+        learned_covered=_holds(without, learned_truth),
         covered_wrong_side=_holds(replace(estimate, regret=swapped), truth),
         allowance=regret.total,
         unsettled=regret.unsettled,

@@ -51,8 +51,8 @@ ROW_COLUMNS = (*study.HARNESS_COLUMNS, "ci_upper")
 #: The descriptive columns of the summary. No verdict reads them.
 #:
 #: - ``coverage_without``: the coverage of the interval without the allowance;
-#: - ``learned_coverage``, ``learned_se_ratio``: the coverage of the estimate plus or minus 1.96
-#:   standard errors, and the SE ratio, both for the value of the fit's own fold rules;
+#: - ``learned_coverage``, ``learned_se_ratio``: the coverage of that interval and the SE ratio,
+#:   both for the value of the fit's own fold rules;
 #: - ``missed_above``, ``missed_below``: the shares of draws whose target lies above and below the
 #:   reported interval;
 #: - ``regret_in_se``, ``allowance_in_se``: the mean true regret and the mean allowance over the
@@ -257,18 +257,18 @@ def describe(group: pd.DataFrame) -> dict[str, float]:
             "unsettled",
             "covered",
             "covered_without",
+            "learned_covered",
             "ci_upper",
         )
     }
     std_error, allowance = numbers["std_error"], numbers["allowance"]
     error = numbers["estimate"] - numbers["learned_truth"]
-    half = base.CRITICAL * std_error + law.shared.COPIED_TOLERANCE
     missed = numbers["covered"] < 0.5
     above = missed & (numbers["truth"] > numbers["ci_upper"])
     settled = (numbers["unsettled"] <= SETTLED_ROWS) & (allowance <= SETTLED_ALLOWANCE * std_error)
     return {
         "coverage_without": float(numbers["covered_without"].mean()),
-        "learned_coverage": float(np.mean(np.abs(error) <= half)),
+        "learned_coverage": float(numbers["learned_covered"].mean()),
         "learned_se_ratio": (
             float(std_error.mean() / np.std(error, ddof=1)) if len(error) > 1 else np.nan
         ),

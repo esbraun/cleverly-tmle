@@ -6,13 +6,13 @@ regret. The interval moves the end that the regret puts at risk by an estimate o
 (:mod:`cleverly.inference.regret`). This study asks four things:
 
 1. Does the interval stay calibrated for the optimal value, with coverage between 0.92 and 0.98, as
-   covariates are added, with 5 folds and with 500 rows (``interval_coverage``)?
-2. Does it cover at least 0.92 at 10,000 rows with 40 covariates (``large_sample_coverage``)?
+   covariates are added, with 5 folds and with 500 rows (``regret_coverage``)?
+2. Does it cover at least 0.92 at 10,000 rows with 40 covariates (``regret_large_sample``)?
 3. Can the study see the allowance (``allowance_necessity``)? On the draws of ``covariates_20``, the
    interval without the allowance and the one with it on the other end must both cover less than
    0.92.
 4. How far does the interval fall short where theory gives no interval, or where the folds agree
-   on a wrong rule? ``composition_readings`` and ``coverage_limits`` report and gate nothing.
+   on a wrong rule? ``regret_compositions`` and ``regret_limits`` report and gate nothing.
 
 Truth: the value of the rule that treats where the law's effect is positive, by quadrature on the
 exact law (:mod:`tests.studies._learned_rule_optimal_regret_law`). Every fit uses the known
@@ -20,7 +20,7 @@ mechanism. No comparator computes this interval.
 
 The primary is the setting with 2 covariates. With more of them the estimate is biased by design,
 because the regret is not removed from it, so the framework's bias leg would test another claim.
-``interval_coverage`` gates those settings on their coverage alone.
+``regret_coverage`` gates those settings on their coverage alone.
 
 No cell sets a support label. Every fit of the optimal rule's value is experimental whatever this
 study reads (:data:`cleverly._support.OPTIMAL_RULE_REASON`).
@@ -32,10 +32,10 @@ Red cells, read as declared before the run:
 - ``covariates_30``, ``covariates_20_5_folds`` or ``covariates_10_500_rows`` below the floor: the
   allowance ships, and the reference page says that it fails with 30 covariates at 2,000 rows, with
   5 folds or at 500 rows.
-- ``large_sample_coverage``: the allowance waits for a diagnosis, because its scaling claim is
+- ``regret_large_sample``: the allowance waits for a diagnosis, because its scaling claim is
   wrong.
 - ``allowance_necessity``: the study cannot see the allowance, so it is void.
-- A cell of ``interval_coverage`` that is red only because its interval passes 0.98: the allowance
+- A cell of ``regret_coverage`` that is red only because its interval passes 0.98: the allowance
   ships, and the page states the over-coverage.
 """
 
@@ -67,11 +67,11 @@ SCENARIOS = {PRIMARY_SCENARIO: (law.VALUE,)}
 #: Why a declared run is refused, or empty once the study is declared.
 DECLARATION_PENDING = "the pilot has not sized the settings, and the design review is open"
 
-COVERAGE = "interval_coverage"
-LARGE_SAMPLE = "large_sample_coverage"
+COVERAGE = "regret_coverage"
+LARGE_SAMPLE = "regret_large_sample"
 NECESSITY = "allowance_necessity"
-COMPOSITIONS = "composition_readings"
-LIMITS = "coverage_limits"
+COMPOSITIONS = "regret_compositions"
+LIMITS = "regret_limits"
 
 #: The family of each fitted setting's readings.
 FAMILY_OF = (
@@ -132,14 +132,16 @@ PROPERTY_CELLS = {
 
 #: What a row carries beside the shared schema. ``learned_truth`` is the target for the fit's own
 #: fold rules, so the true regret of the fit is its distance from ``truth``. ``allowance`` and
-#: ``unsettled`` are the package's estimates, and ``covered_without`` reads the interval without
-#: the allowance. ``curve_std_error`` is the standard error without the covariance between folds.
+#: ``unsettled`` are the package's estimates. ``covered_without`` and ``learned_covered`` read the
+#: interval without the allowance, against ``truth`` and against ``learned_truth``.
+#: ``curve_std_error`` is the standard error without the covariance between folds.
 #: ``rule_rows_checked`` counts the validation rows whose refit rule is the fit's.
 HARNESS_COLUMNS = (
     "learned_truth",
     "allowance",
     "unsettled",
     "covered_without",
+    "learned_covered",
     "curve_std_error",
     "rule_rows_checked",
     "solver_warnings",
@@ -242,6 +244,7 @@ def harness_columns(fitted: law.Measured, item: law.Reading) -> dict[str, Any]:
         "allowance": item.allowance,
         "unsettled": item.unsettled,
         "covered_without": int(item.covered_without),
+        "learned_covered": int(item.learned_covered),
         "curve_std_error": item.curve_std_error,
         "rule_rows_checked": fitted.rows_checked,
         "solver_warnings": fitted.solver_warnings,
