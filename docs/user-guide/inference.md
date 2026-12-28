@@ -331,6 +331,9 @@ A coefficient of an effect curve or of a marginal structural model has
 that share its modifier values. A fit with no count of those rows, such as one that estimates the
 weights directly (`DirectRiesz`), takes the label too, and its note says that the count is missing.
 
+The standard error of a learned rule's value also allows for the rule itself changing with the data
+([what the interval allows for](learned-rules.md#what-the-interval-allows-for)).
+
 TMLE also corrects for a treatment model that overstates a small chance of treatment. In a large
 part of the sample where few people were treated, a penalized model tends to do that, and the
 standard error then comes out too short. So the standard error, and only that, reads probabilities

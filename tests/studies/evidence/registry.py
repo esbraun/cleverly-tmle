@@ -879,6 +879,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learned_rule_cvtmle_boundary import STUDY as LEARNED_RULE_CVTMLE_BOUNDARY
     from tests.studies.learned_rule_ep import STUDY as LEARNED_RULE_EP
     from tests.studies.learned_rule_ep_declared import STUDY as LEARNED_RULE_EP_DECLARED
+    from tests.studies.learned_rule_fold_covariance import STUDY as LEARNED_RULE_FOLD_COVARIANCE
     from tests.studies.learned_rule_in_sample import STUDY as LEARNED_RULE_IN_SAMPLE
     from tests.studies.learned_rule_intermediate import STUDY as LEARNED_RULE_INTERMEDIATE
     from tests.studies.learned_rule_learners import STUDY as LEARNED_RULE_LEARNERS
@@ -1007,6 +1008,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_DETERMINISTIC_REGIMES,
         LEARNED_RULE_CVTMLE,
         LEARNED_RULE_CVTMLE_BOUNDARY,
+        LEARNED_RULE_FOLD_COVARIANCE,
         LEARNED_RULE_COMPOSITIONS,
         LEARNED_RULE_SPLIT_MEAN,
         LEARNED_RULE_LEARNERS,

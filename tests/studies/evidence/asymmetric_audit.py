@@ -279,6 +279,7 @@ CURRENT: dict[str, str] = {
     "run at caaa4a2f)",
     "dose-response-near-floor": "run under the shipped intervals (X290 declared run at 0a173895)",
     "projection-thin-cells": "run under the shipped intervals (X319 declared run at b5268477)",
+    "learned-rule-fold-covariance": "run under the shipped intervals (X332 declared run at 98b6dd88)",
     "replicate-thin-projections": "run under the shipped intervals (X336 declared run at 89fd4bbc)",
     "snmm-clustered-thin": "run under the shipped intervals (X318 declared run at b19edeba)",
     "snmm-few-rows": "run under the shipped intervals (X327 declared run at de96b5af)",

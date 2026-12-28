@@ -523,6 +523,14 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         "crc32(cell)]), an entropy pair that no SeedSequence(entropy=root, spawn_key=...) draw "
         "of ep-outcome-types reproduces, and draws no study sample",
     ),
+    2026106001: SharedRoot(
+        _holders(
+            _study("point-treatment-survival", *RESAMPLING),
+            _module("tests.studies.curve_levels_replay", "SeedSequence() in seed"),
+        ),
+        "auxiliary: curve_levels_replay.seed rebuilds the study's own registered draws on purpose, "
+        "to read the widths of the recorded fits, and draws no sample of its own",
+    ),
 }
 
 
