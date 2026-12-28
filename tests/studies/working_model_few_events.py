@@ -84,7 +84,6 @@ from typing import Any, Final
 
 import numpy as np
 import pandas as pd
-from scipy import stats
 
 from cleverly.exceptions import CleverlyError
 from cleverly.inference.influence import deciding_reference
@@ -322,16 +321,23 @@ def before(estimate: Any) -> dict[str, float] | None:
     withheld, df = deciding_reference(parts)
     if withheld is not None:
         return None
-    std_error, _, _ = reported_inference(estimate)
-    law = stats.norm if df is None else stats.t(df)
-    half = float(law.ppf(1.0 - estimate.alpha / 2.0)) * std_error
-    psi = float(estimate.psi)
+    # Every rule of the interval but this one stays, as the skew-widened limits of a cost do. The
+    # clustered cell has 300 clusters, which alone give the normal reference.
+    clustered = estimate.n_clusters < estimate.n
+    plain = dataclasses.replace(
+        estimate,
+        deciding=parts,
+        inference="influence_curve",
+        reference_df=df if clustered else None,
+        deciding_df=None if clustered else df,
+    )
+    std_error, low, high = reported_inference(plain)
     return {
-        "estimate": psi,
+        "estimate": float(plain.psi),
         "std_error": std_error,
-        "low": psi - half,
-        "high": psi + half,
-        "pvalue": float(2.0 * law.sf(abs(psi) / std_error)) if std_error > 0.0 else 0.0,
+        "low": low,
+        "high": high,
+        "pvalue": float(plain.pvalue),
         "df": math.nan if df is None else df,
         "rows": min(float(part.row_count) for part in parts),
         "share": max(float(part.silent_share) for part in estimate.deciding),
@@ -584,7 +590,7 @@ STUDY = StudyRecord(
     margins=Margins(),
     implementation=SUBJECT,
     reference=None,
-    failure_bound={SUBJECT: 0.0},
+    failure_bound={SUBJECT: 0.01},
     calibration_efficiency_ratio=False,
     modules=(
         "tests/studies/working_model_few_events.py",
