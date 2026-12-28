@@ -2,25 +2,32 @@
 
 The rule of X343 withholds an interval that rows of one outcome value decide. It hides some intervals of
 ``rows_hazard`` and ``rows_competing``, whose committed run shows them all, so that run is not true of
-the code that ships. No other cell loses an interval, and no estimate, standard error or reference moves.
-This module fits every primary and property key of :data:`SELECTED` again on its declared seeds and carries
-the committed rows of every other cell. The design, the sizes, the gates and the seeds are unchanged.
-
-**Red reading,** declared before the run. The ``withheld`` gate of both cells is expected red: the rule hides about
-a tenth of the intervals of ``a_V`` and of the two causes, above the gate's 1%. The study is therefore published under
-the ``reporting`` policy, with an owner row for the two cells. Any other new red gate is a finding.
+the code that ships. This module fits every primary and property key of :data:`SELECTED` again on its declared seeds and
+carries the committed rows of every other cell. The design, the sizes, the gates and the seeds are unchanged.
 
 ``--shard i/k --output DIR`` fits one part and ``--merge D1 ... Dk --output DIR`` joins them, as the study's
 ``regenerate`` does. The merge refuses unless
 
-* the committed run is the one of :data:`BASELINE`;
-* each fit that the rule does not withhold equals its committed rows (:func:`replay`), and each other one took
-  more attempts, all of them withheld;
-* the first :data:`WITNESSES` replicates of every carried cell, fitted again, equal their committed rows.
+* the committed run is the one of :data:`BASELINE`, and each of its files has the hash that its manifest names;
+* each selected fit equals its committed rows, or is one that the rule moved (:func:`replay`);
+* each moved primary fit, and the first :data:`REPLAYED` moved property fits of each cell, equal their committed rows when
+  they are fitted again with the rule off, so nothing but the rule moved them;
+* no kept sample of a carried cell with a discrete outcome has a set of deciding rows with one outcome value
+  (:func:`silent_samples`). The outcomes of the other carried cells are continuous, and the rule reads nothing there;
+* the first :data:`WITNESSES` replicates of every carried cell, fitted again, equal their committed rows;
+* the joined rows of the carried cells are the committed ones.
 
-The manifest's ``configuration.targeted_rerun`` names the baseline, the selection and the replay. A critical value
-comes from :func:`cleverly.utils.quantiles.beta_quantile` since the committed run, which moves a width and a p-value
-by up to 3e-6, so those two columns have their own tolerance.
+``configuration.targeted_rerun`` of the manifest records the baseline, the selection and each check. X327 counts the rows
+behind a Student t without curve values of rounding size, which moves an interval of a carried cell by up to 1e-5
+(``tests/canonical/recorded-before.md``). The witnesses of the carried cells therefore allow that in the columns that
+come from the limits. The selected cells have the plain interval and allow none.
+
+**Red reading,** declared before the run. The ``withheld`` gate of both cells is expected red: the rule hides about
+a tenth of the intervals of a coefficient, above the gate's 1%. The shown fits are then the ones with more events, so the
+interval can run wide in them. Red gates on that side are possible in ``rows_competing``, and saved draws put the SE ratio of
+``a_V_2`` near 1.12 and that of ``a_V_1`` near 1.07, where the band ends. The study is published under the ``reporting``
+policy, with an owner row for the two cells. A red gate on the other side, or in any other cell, is a finding and is
+diagnosed first.
 """
 
 from __future__ import annotations
@@ -29,7 +36,9 @@ import dataclasses
 import functools
 import hashlib
 import json
+import math
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final
@@ -38,10 +47,12 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 
+from cleverly.inference import _projection_leverage as leverage
 from tests.canonical.primary_shards import PrimaryShards
 from tests.canonical.projection_thin_cells.regenerate import refuse_undeclared
 from tests.parallel import STUDY_JOBS
 from tests.studies import projection_thin_cells as study
+from tests.studies import projection_thin_cells_law as laws
 from tests.studies import projection_thin_cells_properties as properties
 from tests.studies.evidence import replication
 from tests.studies.evidence.manifest import read_rows
@@ -55,11 +66,20 @@ BASELINE: Final[tuple[str, str]] = (
     "2118a52d7ca15d884ddecdd9a0e223aabf1867d68280740000804f7625b651b4",
 )
 WITNESSES: Final[int] = 5
+#: The moved property fits of each selected cell that are fitted again with the rule off.
+REPLAYED: Final[int] = 2_000
+#: The carried cells whose outcome is no continuous variable, which the rule can reach.
+DISCRETE: Final[tuple[str, ...]] = tuple(
+    name
+    for name in CARRIED
+    if study.CELLS[name].law.binary or study.CELLS[name].law.family == "hazard"
+)
+#: The replicates of one audited block.
+_BLOCK: Final[int] = 2_500
 #: The largest difference of a replayed number, relative to the larger of 1 and the committed one.
 TOLERANCE: Final[float] = 1e-9
-QUANTILE_TOLERANCE: Final[float] = 1e-5
-FROM_QUANTILE: Final[frozenset[str]] = frozenset({"width", "pvalue", "ci_lower", "ci_upper"})
-_ATTEMPTS: Final[tuple[str, ...]] = ("fit_attempts", "lost_withheld")
+LIMITS_TOLERANCE: Final[float] = 1e-5
+FROM_LIMITS: Final[frozenset[str]] = frozenset({"width", "pvalue", "ci_lower", "ci_upper"})
 
 
 class ReplayMiss(RuntimeError):
@@ -67,7 +87,7 @@ class ReplayMiss(RuntimeError):
 
 
 def baseline() -> dict[str, Any]:
-    """The committed manifest, refused when it is not the one of :data:`BASELINE`."""
+    """The committed manifest, refused when it or a file it names is not the one of :data:`BASELINE`."""
     raw = (HERE / "manifest.json").read_bytes()
     manifest = json.loads(raw)
     found = (
@@ -76,44 +96,135 @@ def baseline() -> dict[str, Any]:
     )
     if found != BASELINE:
         raise SystemExit(f"refused: the committed run is {found}, not the baseline {BASELINE}")
+    changed = [
+        name
+        for name, digest in manifest["sha256"].items()
+        if hashlib.sha256((HERE / name).read_bytes()).hexdigest() != digest
+    ]
+    if changed:
+        raise SystemExit(f"refused: {changed} are not the files of the baseline run")
     return dict(manifest)
 
 
-def _differ(name: str, new: pd.Series, old: pd.Series) -> np.ndarray:
+def digest(rows: pd.DataFrame) -> str:
+    """A hash of the rows, their order and their columns."""
+    values = pd.util.hash_pandas_object(rows, index=False).to_numpy()
+    return hashlib.sha256(",".join(rows).encode() + values.tobytes()).hexdigest()
+
+
+def _differ(new: pd.Series, old: pd.Series, limit: float) -> np.ndarray:
     if not pd.api.types.is_float_dtype(old):
         return (new != old).to_numpy()
     a, b = new.to_numpy(float), old.to_numpy(float)
-    limit = QUANTILE_TOLERANCE if name in FROM_QUANTILE else TOLERANCE
     near = np.abs(a - b) <= limit * np.maximum(1.0, np.abs(b))
     return ~(near | (a == b) | (np.isnan(a) & np.isnan(b)))
 
 
-def replay(new: pd.DataFrame, old: pd.DataFrame, index: list[str]) -> dict[str, int]:
-    """Hold refitted rows to the committed ones, and count the rows that the rule moved.
+def replay(
+    new: pd.DataFrame,
+    old: pd.DataFrame,
+    index: list[str],
+    *,
+    moves: bool,
+    limits: float = TOLERANCE,
+) -> list[int]:
+    """Hold refitted rows to the committed ones, and return the replicates that the rule may have moved.
 
-    Property rows carry their attempts, so a moved row is one with more of them, and the added ones must all be
-    withheld. Primary rows do not, so there every row that differs counts as moved.
+    With ``moves``, a property row may differ when it took more attempts than the committed one and the added ones were all
+    withheld. Primary rows carry no attempts, so any that differs is returned, and :func:`rule_off` decides.
+
+    Parameters
+    ----------
+    new, old : pandas.DataFrame
+        The rows of one fit set.
+    index : list of str
+        The columns that name a row.
+    moves : bool
+        Whether the rule may move a row.
+    limits : float
+        The tolerance of the columns that come from the limits of an interval.
 
     Raises
     ------
     ReplayMiss
-        When the keys differ, or a row differs that the rule did not move.
+        When the keys differ, or a row differs that may not.
     """
     new, old = (frame.set_index(index).sort_index() for frame in (new, old))
     if not new.index.equals(old.index) or list(new) != list(old):
         raise ReplayMiss("the refit and the committed run have different keys or columns")
-    differs = {name: _differ(name, new[name], old[name]) for name in new}
+    differs = {
+        name: _differ(new[name], old[name], limits if name in FROM_LIMITS else TOLERANCE)
+        for name in new
+    }
     wrong = np.logical_or.reduce(list(differs.values()))
-    if "fit_attempts" not in new:
-        return {"rows": len(new), "moved": int(wrong.sum())}
-    more = (new["fit_attempts"] - old["fit_attempts"]).to_numpy()
-    lost = (new["lost_withheld"] - old["lost_withheld"]).to_numpy()
-    missed = np.where(more > 0, lost != more, wrong)
+    moved = wrong if moves else np.zeros(len(new), dtype=bool)
+    if moves and "fit_attempts" in new:
+        more = (new["fit_attempts"] - old["fit_attempts"]).to_numpy()
+        moved = (more > 0) & (more == (new["lost_withheld"] - old["lost_withheld"]).to_numpy())
+    missed = wrong & ~moved
     if missed.any():
         at = int(np.flatnonzero(missed)[0])
         fields = [name for name, found in differs.items() if found[at]]
         raise ReplayMiss(f"{int(missed.sum())} rows, the first {new.index[at]} in {fields}")
-    return {"rows": len(new), "moved": int((more > 0).sum())}
+    return sorted(set(new.index.get_level_values("replicate")[moved].tolist()))
+
+
+def _without_rule(
+    fit: Callable[..., list[dict[str, Any]]], *arguments: Any
+) -> list[dict[str, Any]]:
+    """The rows of one fit on the code that ships, with the cut of the rule out of reach."""
+    cut = leverage.WITHHELD_SHARE
+    leverage.WITHHELD_SHARE = math.inf
+    try:
+        return fit(*arguments)
+    finally:
+        leverage.WITHHELD_SHARE = cut
+
+
+def rule_off(fits: list[tuple[Any, ...]], old: pd.DataFrame, index: list[str], n_jobs: int) -> int:
+    """Hold moved fits, fitted again with the rule off, to their committed rows, and count them."""
+    if not fits:
+        return 0
+    found = Parallel(n_jobs)(delayed(_without_rule)(*fit) for fit in fits)
+    rows = pd.DataFrame([row for part in found for row in part])[list(old)]
+    replay(rows, old[old["replicate"].isin(rows["replicate"])], index, moves=False)
+    return len(fits)
+
+
+def _values_vary(law: laws.Law, frame: pd.DataFrame) -> bool:
+    """Whether each set of thin rows that can decide a coefficient has more than one outcome value."""
+    thin, arm = frame["V"].to_numpy() == 1.0, frame["A"].to_numpy()
+    if law.family != "hazard":
+        y = frame["Y"].to_numpy()
+        return all(np.ptp(y[thin & (arm == a)]) > 0 for a in (0, 1))
+    time, event = frame["time"].to_numpy(), frame["event"].to_numpy() == 1
+    # The basis has a group on each side, so the rows outside the thin ones count as well.
+    return all(
+        np.ptp(1 * (event & (time == visit))[(thin == side) & (arm == a) & (time >= visit)]) > 0
+        for side in (True, False)
+        for a in (0, 1)
+        for visit in range(1, laws.VISITS + 1)
+    )
+
+
+def _audited(name: str, kept: list[tuple[int, int]]) -> int:
+    law = study.CELLS[name].law
+    return sum(
+        not _values_vary(law, laws.draw(law, study.sample_rng(name, replicate, attempts - 1)))
+        for replicate, attempts in kept
+    )
+
+
+def silent_samples(old: pd.DataFrame, names: pd.Series, n_jobs: int) -> dict[str, dict[str, int]]:
+    """The kept samples of the discrete carried cells, and those with a silent set of deciding rows."""
+    out = {}
+    for name in DISCRETE:
+        own = old.loc[(names == name).to_numpy(), ["replicate", "fit_attempts"]].drop_duplicates()
+        kept = list(own.itertuples(index=False, name=None))
+        blocks = [kept[at : at + _BLOCK] for at in range(0, len(kept), _BLOCK)]
+        found = Parallel(n_jobs)(delayed(_audited)(name, block) for block in blocks)
+        out[name] = {"samples": len(kept), "silent": int(sum(found))}
+    return out
 
 
 def _fit_set(cells: pd.Series) -> pd.Series:
@@ -142,7 +253,7 @@ class Rerun:
             "baseline": {"commit": BASELINE[0], "manifest_sha256": BASELINE[1]},
             "selected": list(SELECTED),
             "carried": list(CARRIED),
-            "tolerance": {"quantile_columns": QUANTILE_TOLERANCE, "other_columns": TOLERANCE},
+            "tolerance": {"carried_limits": LIMITS_TOLERANCE, "every_other_column": TOLERANCE},
         }
         self.study = SimpleNamespace(
             **vars(study)
@@ -180,13 +291,41 @@ class Rerun:
             return result
         if result.failures is not None:
             raise ReplayMiss("a primary fit failed, and none did in the committed run")
-        self.record["baseline"]["artifacts_sha256"] = baseline()["sha256"]
+        manifest = baseline()
+        self.record["baseline"] |= {
+            "generated_with": manifest["generated_with"],
+            "study_module_sha256": manifest["study_module_sha256"],
+            "artifacts_sha256": manifest["sha256"],
+        }
         old = read_rows(HERE / "replicates.parquet")
-        chosen = old[old["scenario"].isin(SELECTED)]
         index = ["scenario", "replicate", "estimand"]
-        self.record["primary_replay"] = replay(result.rows, chosen[list(result.rows)], index)
+        self.record["primary"] = {}
+        for name in SELECTED:
+            own = old.loc[old["scenario"] == name, list(result.rows)]
+            new = result.rows[result.rows["scenario"] == name]
+            moved = replay(new, own, index, moves=True)
+            refits = [(study.primary_rows, name, replicate) for replicate in moved]
+            self.record["primary"][name] = {
+                "keys": new["replicate"].nunique(),
+                "moved": len(moved),
+                "equal_with_the_rule_off": rule_off(refits, own, index, n_jobs),
+            }
         rows = joined(result.rows, old, old["scenario"], study.SCENARIOS)
+        self._carry("primary_rows", rows, rows["scenario"], old, old["scenario"])
         return replication.PhaseResult(rows=rows)
+
+    def _carry(
+        self, label: str, rows: pd.DataFrame, own: pd.Series, old: pd.DataFrame, names: pd.Series
+    ) -> None:
+        """Record the digest of the carried rows, which the join may not change."""
+        order = [name for name in study.CELLS if name in CARRIED and (names == name).any()]
+        after, before = (
+            digest(pd.concat([frame[(at == name).to_numpy()] for name in order])[list(old)])
+            for frame, at in ((rows, own), (old, names))
+        )
+        if after != before:
+            raise ReplayMiss(f"the join changed the carried {label}")
+        self.record.setdefault("carried_sha256", {})[label] = after
 
     def generate_property_artifacts(
         self, *, n_jobs: int = STUDY_JOBS, budget: int | None = None
@@ -196,7 +335,28 @@ class Rerun:
         old = read_rows(HERE / "property-replicates.parquet")
         names = _fit_set(old["cell"])
         index = ["cell", "replicate"]
-        self.record["replay"] = replay(new, old[names.isin(SELECTED).to_numpy()], index)
+        self.record["properties"] = {}
+        for name in SELECTED:
+            own = old[(names == name).to_numpy()]
+            fitted = new[(_fit_set(new["cell"]) == name).to_numpy()]
+            moved = replay(fitted, own, index, moves=True)
+            refits = [
+                (
+                    properties._fit,
+                    (name, replicate, study.CELLS[name].kept, study.PROPERTY_SEED),
+                    None,
+                )
+                for replicate in moved[:REPLAYED]
+            ]
+            self.record["properties"][name] = {
+                "keys": fitted["replicate"].nunique(),
+                "moved": len(moved),
+                "equal_with_the_rule_off": rule_off(refits, own, index, n_jobs),
+            }
+        audit = silent_samples(old, names, n_jobs)
+        self.record["silent_samples"] = audit
+        if any(found["silent"] for found in audit.values()):
+            raise ReplayMiss(f"the rule can reach a carried cell: {audit}")
         keys = [
             (name, replicate, study.CELLS[name].kept, study.PROPERTY_SEED)
             for name in CARRIED
@@ -205,11 +365,10 @@ class Rerun:
         fits = Parallel(n_jobs)(delayed(properties._fit)(key, None) for key in keys)
         witnesses = pd.DataFrame([row for rows in fits for row in rows])[list(properties.COLUMNS)]
         early = names.isin(CARRIED).to_numpy() & (old["replicate"] < WITNESSES).to_numpy()
-        held = replay(witnesses, old[early], index)
-        if held["moved"]:
-            raise ReplayMiss(f"the rule moved {held['moved']} rows of the carried cells")
-        self.record["carried_replay"] = held
+        replay(witnesses, old[early], index, moves=False, limits=LIMITS_TOLERANCE)
+        self.record["witnesses"] = len(keys)
         rows = joined(new, old, names, study.CELLS)
+        self._carry("property_rows", rows, _fit_set(rows["cell"]), old, names)
         return rows, properties.tables(rows)
 
 

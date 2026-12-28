@@ -11,7 +11,7 @@ entries of :attr:`Law.risks`. A law with an effect has one such pair for each ar
 uniform amount of mean 1. Every law is linear in ``V`` at each node, so an end-of-study truth is read off the law, and a
 survival truth is the least-squares slope of the risk under the law of ``V``, by exact quadrature.
 
-* *confounded*: ``L = 0.5 X + N(0, 1)``, ``logit P(A1) = X``, ``logit P(A2) = L + A1 - 0.5``, and the risk is
+* *confounded*: ``L = 0.5 X + N(0, 1)``, ``logit P(A1) = 2 X``, ``logit P(A2) = 2 L + A1 - 0.5``, and the risk is
   ``0.02 exp(0.5 L)``. Nothing has an effect.
 * *terms* and *average*: independent binary modifiers beside the regimen, one risk for every row. The modifiers of
   *average* enter centred, so the regimen's coefficient is the average effect.
@@ -206,8 +206,8 @@ def _continuous(law: Law, rng: np.random.Generator) -> pd.DataFrame:
 def _confounded(law: Law, rng: np.random.Generator) -> pd.DataFrame:
     x, noise = rng.normal(size=(2, law.n))
     history = 0.5 * x + noise
-    a1 = (rng.random(law.n) < expit(x)).astype(float)
-    a2 = (rng.random(law.n) < expit(history + a1 - 0.5)).astype(float)
+    a1 = (rng.random(law.n) < expit(2.0 * x)).astype(float)
+    a2 = (rng.random(law.n) < expit(2.0 * history + a1 - 0.5)).astype(float)
     v = (rng.random(law.n) < law.prevalence).astype(float)
     y = (rng.random(law.n) < np.minimum(0.02 * np.exp(0.5 * history), 1.0)).astype(float)
     return pd.DataFrame({"V": v, "X": x, "A1": a1, "L": history, "A2": a2, "Y": y})

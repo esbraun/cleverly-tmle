@@ -9,9 +9,10 @@ without the correction.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import shutil
 import warnings
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -700,30 +701,29 @@ def test_the_rerun_fits_the_selected_keys_and_no_other() -> None:
     assert set(files[2]) < set(whole)
 
 
-def _replayed(attempts: tuple[int, ...] = (1, 1, 2)) -> pd.DataFrame:
-    keys = [("rows_hazard", replicate, 4, study.SMOKE_SEED) for replicate in range(3)]
-    rows = pd.DataFrame([row for key in keys for row in properties._fit(key, None)])
-    rows["fit_attempts"] = rows["replicate"].map(dict(enumerate(attempts)))
-    rows["lost_withheld"] = 0
-    return rows
+def _fitted(replicates: Sequence[int], *, rule: bool = True) -> pd.DataFrame:
+    keys = [("rows_hazard", replicate, 40, study.PROPERTY_SEED) for replicate in replicates]
+    fit = properties._fit if rule else functools.partial(rerun._without_rule, properties._fit)
+    return pd.DataFrame([row for key in keys for row in fit(key, None)])
 
 
-def test_the_replay_accepts_a_row_that_the_rule_moved_and_no_other_difference() -> None:
-    old, index = _replayed(), ["cell", "replicate"]
-    size = len(old)
-    assert rerun.replay(old, old.sample(frac=1.0, random_state=1), index) == {
-        "rows": size, "moved": 0,
-    }  # fmt: skip
-    second = old["replicate"] == 1
+def test_the_replay_refuses_every_difference_that_the_rule_did_not_make() -> None:
+    old, index = _fitted((0, 1, 2)), ["cell", "replicate"]
+    shuffled = old.sample(frac=1.0, random_state=1)
+    assert rerun.replay(old, shuffled, index, moves=True) == []
     moved = old.copy()
-    moved.loc[second, ["fit_attempts", "lost_withheld"]] = [3, 2]
+    second = moved["replicate"] == 1
+    moved.loc[second, "fit_attempts"] += 2
+    moved.loc[second, "lost_withheld"] += 2
     moved.loc[second, "estimate"] += 1.0
-    assert rerun.replay(moved, old, index)["moved"] == second.sum()
-    # A critical value may move in its last digits, and an estimate may not.
-    assert rerun.replay(old.assign(width=old["width"] + 2e-6), old, index)["moved"] == 0
+    assert rerun.replay(moved, old, index, moves=True) == [1]
+    with pytest.raises(rerun.ReplayMiss):
+        rerun.replay(moved, old, index, moves=False)
+    wider = old.assign(width=old["width"] + 2e-6)
+    assert rerun.replay(wider, old, index, moves=False, limits=rerun.LIMITS_TOLERANCE) == []
     wrong = (
+        wider,
         old.assign(estimate=old["estimate"] + 2e-6),
-        old.assign(width=old["width"] + 1e-3),
         old.assign(covered=1 - old["covered"]),
         # Fewer attempts, or more of them that another refusal took.
         old.assign(fit_attempts=old["fit_attempts"] - 1),
@@ -732,7 +732,50 @@ def test_the_replay_accepts_a_row_that_the_rule_moved_and_no_other_difference() 
     )
     for rows in wrong:
         with pytest.raises(rerun.ReplayMiss):
-            rerun.replay(rows, old, index)
+            rerun.replay(rows, old, index, moves=True)
+
+
+def test_a_moved_fit_equals_its_committed_rows_with_the_rule_off() -> None:
+    """The committed run predates the rule, so a moved fit without it is the committed one."""
+    index = ["cell", "replicate"]
+    before, after = (_fitted(range(6), rule=rule) for rule in (False, True))
+    moved = rerun.replay(after, before, index, moves=True)
+    assert moved
+    keys = [
+        (properties._fit, ("rows_hazard", replicate, 40, study.PROPERTY_SEED), None)
+        for replicate in moved[:2]
+    ]
+    assert rerun.rule_off(keys, before, index, 1) == len(keys)
+    with pytest.raises(rerun.ReplayMiss):
+        rerun.rule_off(keys, before.assign(estimate=before["estimate"] + 1.0), index, 1)
+
+
+def test_a_moved_primary_fit_is_held_to_its_committed_rows() -> None:
+    index = ["scenario", "replicate", "estimand"]
+    fits = [(study.primary_rows, "rows_hazard", replicate) for replicate in range(2)]
+    old = pd.DataFrame([row for fit in fits for row in rerun._without_rule(*fit)])
+    raised = old.assign(estimate=old["estimate"] + 1.0)
+    # The rows carry no attempts, so the first replay returns them and the second one refuses.
+    assert rerun.replay(raised, old, index, moves=True) == [0, 1]
+    assert rerun.rule_off(fits, old, index, 1) == 2
+    with pytest.raises(rerun.ReplayMiss):
+        rerun.rule_off(fits, raised, index, 1)
+
+
+def test_the_audit_finds_a_silent_set_in_each_discrete_law() -> None:
+    assert set(rerun.DISCRETE) == {
+        "rows_binary", "packed_ratio", "rows_ratio_32", "rows_ratio_60", "rows_logit", "dense_hazard",
+    }  # fmt: skip
+    for name in rerun.DISCRETE:
+        law = study.CELLS[name].law
+        frame = laws.draw(law, _rng(name))
+        assert rerun._values_vary(law, frame)
+        one = (frame["V"] == 1.0) & (frame["A"] == 1)
+        if law.family == "hazard":
+            silent = frame.assign(event=frame["event"].where(~one, 0))
+        else:
+            silent = frame.assign(Y=frame["Y"].where(~one, 0.0))
+        assert not rerun._values_vary(law, silent)
 
 
 def test_the_joined_rows_take_each_cell_from_its_own_run() -> None:

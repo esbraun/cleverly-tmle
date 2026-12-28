@@ -49,7 +49,8 @@ interval the library showed before the rule, whatever the rule says of it. Both 
 replicates. ``today`` is the shipped fit read without the record of the outcomes, which is all that the rule
 adds, so the declared mutation is the library before X343.
 
-**Gates** (:func:`gate_table`, published as ``gates.csv``), fixed in the plan. Every limit is an exact 99% one.
+**Gates** (:func:`gate_table`, published as ``gates.csv``), fixed in the plan. The limits are exact 99% ones. That of *bystander*
+reads a random number of fits, so it is exact only given that number.
 
 * *silent* and *varies* (D): over all attempts that the library showed before, the withheld share is at least
   :attr:`Cell.silent_limit` among the first silent ones, and at most 1% among the first that vary. *classes*: at least 5% of
@@ -63,13 +64,21 @@ adds, so the declared mutation is the library before X343.
 * T: the gates of :mod:`tests.studies.projection_thin_cells`, on its laws with more thin rows. There
   the rule withholds at most 1% of the attempts, which it does not do at 60 thin rows.
 
-**Red reading,** declared before the run. A red *silent* or *varies* gate points at the entries or the leading set; a red coverage
-gate at the reference of few rows; a red control at a law that cannot show the defect; a red loss gate at a weight left
-in the loading (``loss_confounded``), at whole rows in place of parts (``loss_terms``) or at the netting
-(``loss_nodes``); a red ``survival_early`` at the cap of the netting; a red ``score_spread`` or
-``dose_spread`` at the separated top group; and a red ``hazard_causes`` at the map of the walk. A red gate of
-``hazard_140`` or ``competing_200`` is published red with an owner row. No red gate moves a cut, a law, a band, a size or
-a seed.
+**Red reading,** declared before the run. No red gate moves a cut, a law, a band, a size or a seed.
+
+* A red *silent* or *varies* gate points at the entries or the leading set, in ``survival_early`` at the cap of the
+  netting, in ``score_spread`` and ``dose_spread`` at the separated top group, and in ``hazard_causes`` at the map of the
+  walk. A red *bystander* points at a loading that reaches the thin rows, and a red *loss* gate at a weight left in the
+  loading (``loss_confounded``), at whole rows in place of parts (``loss_terms``) or at the netting (``loss_nodes``). Any
+  of these stops the row: the rule goes back to its plan, and the study does not publish it as sound.
+* A red *classes* gate, or a decision sample that the run did not fill, is an error in the size of the cell. It says nothing
+  about the rule, and the cell reads as not decided.
+* A red *coverage* gate points at the reference of few rows, and a red *control* at a law that cannot show the defect.
+* In ``hazard_140`` and ``competing_200`` a red *coverage* or *se_ratio* gate points at the variance or the reference of a
+  coefficient that few events decide, a red *width* at a correction that reaches the intercept, and a red *withheld*
+  at too few thin rows for the rule.
+* A red cell is diagnosed before it is published. A diagnosis that finds a defect ends in a repair. Only one that
+  finds none moves the study to the ``reporting`` policy, with an owner row for the cell.
 """
 
 from __future__ import annotations
@@ -127,7 +136,7 @@ COVERAGE_FLOOR: Final[float] = 0.94
 VARIES_LIMIT: Final[float] = 0.01
 CLASS_FLOOR: Final[float] = 0.05
 #: The kept fits of the two cells with the gates of ``projection-thin-cells``, set by the pilot.
-THIN_KEPT: Final[int] = 60_000
+THIN_KEPT: Final[Mapping[str, int]] = {"hazard_140": 60_000, "competing_200": 60_000}
 
 
 @dataclass(frozen=True)
@@ -217,7 +226,9 @@ def _cells() -> dict[str, Cell]:
             "hazard_causes", 10, Law("causes", 1_000, 40, ((0.05, 0.25), (0.25, 0.25))),
             targets=("V_apart",), replicates=4_500, silent_limit=some, varies_sample=3_000,
         ),
-        # A yes/no outcome that is constant in one arm refuses this fit, so the outcome is a cost.
+        # A yes/no outcome that is constant in one arm refuses this fit, so the outcome is a cost. A
+        # first law had one uniform on 0.5 to 1.5. There the old intervals covered .955 of 5,000 pilot
+        # fits, .878 of the silent ones, because the others ran wide, and the control could not fail.
         gated("blip_group", 11, Law("blip", 600, 24, effect, cost=0.1)),
         gated("point_group", 12, Law("point", 600, 24, ((0.05, 0.5),))),
         gated("point_dose", 13, dose("point", 600, 24, fall)),
@@ -267,11 +278,11 @@ CELLS: Final[Mapping[str, Cell]] = _cells()
 #: The laws of ``projection-thin-cells`` with more thin rows, under its gates.
 THIN_CELLS: Final[Mapping[str, thin.Cell]] = {
     "hazard_140": thin.Cell(
-        "hazard_140", "thin", 31, THIN_KEPT, thin_laws.Law("hazard", 140, cross_fit=False),
+        "hazard_140", "thin", 31, THIN_KEPT["hazard_140"], thin_laws.Law("hazard", 140, cross_fit=False),
         ("V", "a_V"), widths=("one",),
     ),
     "competing_200": thin.Cell(
-        "competing_200", "thin", 32, THIN_KEPT,
+        "competing_200", "thin", 32, THIN_KEPT["competing_200"],
         thin_laws.Law("hazard", 200, causes=2, cross_fit=False),
         ("V_1", "a_V_1", "V_2", "a_V_2"), widths=("one_1", "one_2"),
     ),
