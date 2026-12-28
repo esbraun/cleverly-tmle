@@ -611,10 +611,7 @@ means share that floor of 8
 ([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
 
 The ATT and the ATC share that floor of 8 too
-([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
-the pre-X151 readings. The
-X151 regeneration of `few-cluster-point-estimands` reads 15 for the ATT and the ATC, which
-`X313-few-cluster-width` owns.
+([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)).
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.
@@ -637,7 +634,6 @@ fold-evaluated, the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit.
-**Rerun pending** for the few-cluster floors.
 
 The stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least
 as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10 ([few clusters](inference.md#few-clusters)).

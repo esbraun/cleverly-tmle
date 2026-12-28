@@ -99,9 +99,9 @@ def test_the_ledger_has_no_findings(rows: list[RedRow]) -> None:
     assert findings(rows, OWNERS, POLICIES, owner_ids(), ACCEPTED_BY_EXCEPTION) == []
 
 
-#: The owners of the over-wide reds of the leverage correction (Eric, 2026-12-13: ship them as
-#: they are): the few-cluster rows, and the rest.  Undercoverage is not part of that decision.
-OVER_WIDTH_OWNERS = ("X313-few-cluster-width",)
+#: The owners of the over-wide reds of the variance corrections (Eric, 2026-12-13: ship them as
+#: they are).  Undercoverage is not part of that decision.
+OVER_WIDTH_OWNERS = ("X313-held-factor", "X315-calibrated-variance")
 
 
 def _readings(measured: str, name: str) -> list[tuple[float, float]]:

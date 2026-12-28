@@ -1337,7 +1337,7 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
 PROPERTY_TIMING: Final[str] = "property-timing.csv"
 #: Each key's floor, route and red count (test 15).
 POINT_FLOORS: Final[str] = "point-floors.csv"
-#: The floors the package registered, kept under X313-few-cluster-width (:func:`registered_floors`).
+#: The floors the first run read (:func:`registered_floors`).
 REGISTERED_POINT_FLOORS: Final[str] = "point-floors-registered.csv"
 
 
@@ -1508,8 +1508,8 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "drtmle_max_replacements": MAX_REPLACEMENTS,
     "record_kind": "moments",
     "primary": f"{SCENARIO}: {PRIMARY_FIT}, {PRIMARY_ESTIMAND}, {PRIMARY_CLUSTERS} clusters",
-    # The commit the property shards ran at (X151 post-release Q3); every key's audit block
-    # replayed equal at the primary's commit (``step0-replay.csv``, ``provenance-revisions.md``).
+    # The commit the property shards ran at. The primary ran on it with the combined record
+    # committed, so both used the same library code (``provenance-revisions.md``).
     "property_run_commit": PROPERTY_RUN_COMMIT,
 }
 
@@ -1526,10 +1526,9 @@ def registered_floors() -> dict[tuple[str, str], int]:
     its family's ATE floor. A later reading of a study registered before this one takes the
     larger of its own floor and this one.
 
-    These are the pre-X151 record's floors (``fda49c30``), committed as
-    :data:`REGISTERED_POINT_FLOORS`. The X151 regeneration's own table (:func:`recorded_floors`)
-    reads higher floors from over-wide intervals alone; X313-few-cluster-width owns that, and the
-    package keeps these floors."""
+    These are the first run's floors (``fda49c30``), committed as :data:`REGISTERED_POINT_FLOORS`.
+    A package entry is the larger of its floor here and in the current record
+    (:func:`recorded_floors`)."""
 
     table = pd.read_csv(STUDY.artifacts / REGISTERED_POINT_FLOORS)
     return {(str(row.package_family), str(row.kind)): int(row.floor) for row in table.itertuples()}

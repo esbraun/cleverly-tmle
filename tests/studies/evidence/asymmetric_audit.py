@@ -235,7 +235,7 @@ CURRENT: dict[str, str] = {
     "; the limits of a binary mean changed in #1310, see recorded-before.md",
     "ovb-limit-plain": "run under the shipped intervals (X326 declared run at d533fa17)",
     "few-cluster-point-estimands": "run under the shipped intervals (X54 (l) S-l1 declared runs: "
-    "the primary at fda49c30c reads each estimate's shipped interval; the property cells read "
+    "the primary at 871dbf76fbf reads each estimate's shipped interval; the property cells read "
     "the study's own reference intervals from the moments)",
     "few-cluster-longitudinal-designs": "run under the shipped intervals (X54 (l) S-l2 declared "
     "runs: the primary reads the estimate's shipped interval; the property cells read the study's "
