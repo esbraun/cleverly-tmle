@@ -40,6 +40,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _learned_rule_fold_covariance_law as law
 from tests.studies import learned_rule_fold_covariance as study
 from tests.studies import learned_rule_fold_covariance_properties as properties
@@ -231,8 +232,8 @@ def chance_to_pass(row: pd.Series, draws: int) -> float:
     low, high = np.log(study.STUDY.margins.calibration_se_ratio)
     level = 1.0 - study.STUDY.margins.confidence_level
     counts = np.arange(draws + 1)
-    lower = stats.beta.ppf(level / 2, np.maximum(counts, 1e-9), draws - counts + 1)
-    upper = stats.beta.ppf(1 - level / 2, counts + 1, np.maximum(draws - counts, 1e-9))
+    lower = beta_quantile(level / 2, np.maximum(counts, 1e-9), draws - counts + 1)
+    upper = beta_quantile(1 - level / 2, counts + 1, np.maximum(draws - counts, 1e-9))
     ratio = study.reads_se_ratio(family, cell)
     passes = lower >= floor
     if family == study.SETTLED:

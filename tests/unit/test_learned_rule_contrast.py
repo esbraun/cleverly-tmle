@@ -795,7 +795,9 @@ class TestTheSummary:
 
     def test_the_summary_says_why_a_fixed_rule_beside_a_learned_one_is_experimental(self) -> None:
         """The fixed rule's note is its own, and not the note of a fit that no study covers."""
-        result = support.learned_tmle(interventions=[Static(1)]).fit(support.law_frame(400, 0), **FIT)
+        result = support.learned_tmle(interventions=[Static(1)]).fit(
+            support.law_frame(400, 0), **FIT
+        )
         result = result.single()
         support.assert_reads_experimental(result.estimates)
         text = _flat(result.summary())
