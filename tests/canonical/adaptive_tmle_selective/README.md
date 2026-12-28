@@ -29,21 +29,19 @@ python -m tests.canonical.adaptive_tmle_trial.pilot --study selective --replicat
 
 ## Replaying the committed run
 
-The committed run predates two result-determining changes, so a replay at main reproduces its
-rows only approximately. Its lasso candidate came from `default_library(task)` with no seed, so
-for a binary target the SAGA solver drew its sample order from numpy's global generator;
-`SuperLearner(random_state=...)` now gives that candidate the ensemble's seed. The run also
-predates #605, which made `meta_learner="auto"` pick `cc_ls` for the regression outcome ensemble,
-where the run used NNLS. The owner decided on 2026-11-13 not to rerun for these changes ("we
-should wait for a more substantial change than seeding to rerun studies"), so the study's
-`CONFIGURATION` keeps describing what the run ran.
+The committed rows come from the X148-F11 rerun at `65a9ed7f`. Both forms used
+`SuperLearner(meta_learner="auto")` for the Gaussian outcome. At declaration (`c6f9e51c`)
+this meant NNLS with rescaling. At the rerun it meant `cc_ls`, with the sum constrained
+during fitting. See the [manifest correction](../provenance-revisions.md#descriptive-manifest-text).
+By the rerun, candidates without their own seed, including the classification lasso,
+inherited the ensemble seed. The log records reuse of the Python phase. Its resume key
+includes the Git commit.
 
-Two measurements bound what a replay shows, and neither is the full-size gap, which was not
-measured. Two unseeded replays of 20 replicates at main 1702164, both after #605, differed from
-each other by a median of 2e-5 and a maximum of 0.007 in the estimate: that is the run-to-run
-spread of the unseeded code. A replay of 2 replicates (4 rows) at main 0ffb28e differed from the
-committed rows by at most 0.0030
-(`replay --studies adaptive-tmle-selective --replicates 2 --jobs 4`).
+The following replay observations concern the earlier record. In November 2026, two unseeded
+20-replicate replays at `1702164` differed by a median of 2e-5 and a maximum of 0.007 in
+the estimate. A two-replicate replay at `0ffb28e` differed from the then committed rows by
+at most 0.0030. Neither measured the full-size difference. On 2026-11-13 the owner deferred
+a rerun for seeding alone.
 
 ## Declaration history
 
@@ -62,7 +60,7 @@ committed rows by at most 0.0030
   `s6_cv` coverage down to 0.94 at the 1,200-replicate pilot).
 - 2026-11-10, run 2 accepted by the owner's named exception, with no repeat run (declared at
   c6f9e51c; artifacts kept on branch `claude/x90-selective-red-run-2`, commit 8f2a91a5, and
-  committed unedited here). The run read `s6_cv` with a bias of 0.0290 (0.20 SD, 99% interval
+  later superseded by the X148-F11 rerun). The run read `s6_cv` with a bias of 0.0290 (0.20 SD, 99% interval
   0.0215 to 0.0364, margin 0.0355), a coverage of 0.9367 and an SE ratio of 0.953, and
   `s6_pooled` inside every margin (bias 0.0129, 0.10 SD). Diagnosis: no defect. The projection
   truth is within 0.0035 of Psi and the projection coverage is 0.939, so it is no projection gap.
@@ -72,6 +70,8 @@ committed rows by at most 0.0030
   a repeat study - that's wasteful. let's make any exception and accept the study as valid." The
   study keeps `publication_policy="gated"`, the policy its run recorded. The exception is
   `ACCEPTED_BY_EXCEPTION` in `tests/studies/evidence/red_cells.py`, keyed to this study and the
-  `s6_cv/psi` truth row and to the `replicates.parquet` hash of this run. It fails if the cell
-  turns green or the study is rerun. No margin, count, law, seed, learner or label changed, and
-  no roadmap owner row exists for the cell.
+  `s6_cv/psi` truth row and to the `replicates.parquet` hash. No roadmap owner row exists for the cell.
+- The X148-F11 rerun at `65a9ed7f` still missed the CV bias margin. The exception now pins
+  that rerun's replication hash and expires if the cell turns green or the study runs again.
+  The study seeds, law, margins, counts and label stayed fixed. The automatic solver and
+  candidate seeding changed as described above.
