@@ -665,13 +665,6 @@ def test_the_held_out_counts_are_the_committed_reading() -> None:
     assert bool(summary.passed.all())
 
 
-def test_the_main_page_says_the_gains_gate_nothing() -> None:
-    from tests.studies.evidence.registry import ROOT
-
-    text = (ROOT / study.STUDY.document).read_text(encoding="utf-8")
-    assert "**The paired gains gate nothing.**" in text
-
-
 class _Skipped:
     """A fit stub that skipped its band: the package's own skip over a constant arm cell."""
 

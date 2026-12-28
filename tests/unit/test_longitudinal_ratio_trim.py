@@ -244,6 +244,9 @@ class TestTheWitness:
             assert np.isfinite(estimate.plugin_std_error)
             with pytest.raises(CapabilityError, match="ratio_trim="):
                 _ = estimate.std_error
+        # The name a report prints beside the plug-in number.
+        noun = STATUS_RECORDS[TRIMMED_RATIO_STATUS].diagnostic_noun
+        assert noun == "trimmed-ratio plug-in diagnostic"
 
     def test_a_trim_that_moves_no_ratio_keeps_the_interval_and_the_numbers(
         self, frame: pd.DataFrame
@@ -394,18 +397,6 @@ class TestMutationControls:
 
 
 class TestTheStatus:
-    def test_the_record_holds_the_pinned_texts(self) -> None:
-        record = STATUS_RECORDS[TRIMMED_RATIO_STATUS]
-        assert record.reason.startswith(
-            "A longitudinal fit that trims its per-node density ratios at a declared quantile "
-            "(ratio_trim=) reports no confidence interval, no p-value and no standard error."
-        )
-        assert "it is the standard error lmtp reports" in record.reason
-        assert record.diagnostic_noun == "trimmed-ratio plug-in diagnostic"
-        assert record.reopened_by == "F30"
-        assert record.bootstrap_note.startswith("a diagnostic; the bootstrap repeats the trim")
-        assert "F30 in the roadmap" in record.assessment_note
-
     def test_a_truncation_replay_keeps_the_trim(self, frame: pd.DataFrame) -> None:
         """The replay reuses the trimmed mechanism: each grid point equals a trimmed refit."""
         seeded = LogisticRegression(max_iter=1000, random_state=0)

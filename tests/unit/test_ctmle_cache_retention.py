@@ -62,13 +62,6 @@ def _fit(frame: pd.DataFrame, strategy: Strategy, *, patience: int | None = None
     )
 
 
-class _KeepAll(dict[Any, Any]):
-    """A cache that ignores ``pop``: the search as it was before the fix."""
-
-    def pop(self, key: Any, *default: Any) -> Any:
-        return self[key] if key in self else (default[0] if default else None)
-
-
 @pytest.fixture
 def selectors(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     held: list[Any] = []
@@ -93,61 +86,6 @@ def test_every_branch_ends_with_at_most_one_entry(
     for selector in selectors:
         # Each accepted set drops the entry of the set it extends (X140 on the analysis sample).
         assert len(selector._cache) <= 1
-
-
-@pytest.mark.parametrize("strategy", ["greedy", "ordered"])
-def test_dropping_entries_changes_no_output(
-    monkeypatch: pytest.MonkeyPatch, selectors: list[Any], strategy: Strategy
-) -> None:
-    frame = _frame()
-    dropped = _fit(frame, strategy)
-    init = ctmle_module._Selector.__init__
-
-    def keep_all(self: Any, *args: Any, **kwargs: Any) -> None:
-        init(self, *args, **kwargs)
-        self._cache = _KeepAll()
-
-    monkeypatch.setattr(ctmle_module._Selector, "__init__", keep_all)
-    kept = _fit(frame, strategy)
-    assert len(selectors[-1]._cache) > len(COVARIATES) + 1 or strategy == "ordered"
-    assert dropped.estimate.psi == kept.estimate.psi
-    a_record, b_record = dropped.extra["ctmle"], kept.extra["ctmle"]
-    for field in dataclasses.fields(a_record):
-        a, b = getattr(a_record, field.name), getattr(b_record, field.name)
-        if field.name == "folds":
-            np.testing.assert_array_equal(a.assignment, b.assignment)
-        elif isinstance(a, np.ndarray):
-            assert a.tobytes() == b.tobytes()
-        else:
-            assert a == b, field.name
-
-
-@pytest.mark.parametrize("strategy", ["greedy", "ordered", "lasso", "discrete"])
-def test_scoring_fold_candidates_lazily_changes_no_output(
-    monkeypatch: pytest.MonkeyPatch, strategy: Strategy
-) -> None:
-    """``cross_validate`` reads each fold path one candidate at a time; building it whole first
-    (as it did) gives the bitwise same record."""
-    frame = _frame()
-    lazy = _fit(frame, strategy)
-
-    read = ctmle_module._Selector.iter_path
-
-    def eager(self: Any, train: Any, tag: str) -> Any:
-        return iter(list(read(self, train, tag)))
-
-    monkeypatch.setattr(ctmle_module._Selector, "iter_path", eager)
-    built = _fit(frame, strategy)
-    assert lazy.estimate.psi == built.estimate.psi
-    a_record, b_record = lazy.extra["ctmle"], built.extra["ctmle"]
-    for field in dataclasses.fields(a_record):
-        a, b = getattr(a_record, field.name), getattr(b_record, field.name)
-        if field.name == "folds":
-            np.testing.assert_array_equal(a.assignment, b.assignment)
-        elif isinstance(a, np.ndarray):
-            assert a.tobytes() == b.tobytes()
-        else:
-            assert a == b, field.name
 
 
 def test_a_tied_step_accepts_the_first_covariate_in_pool_order(

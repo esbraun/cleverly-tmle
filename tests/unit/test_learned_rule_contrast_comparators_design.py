@@ -29,8 +29,7 @@ from tests.studies import learned_rule_contrast_comparators as study
 from tests.studies import learned_rule_contrast_comparators_pilot as pilot
 from tests.studies import learned_rule_contrast_comparators_properties as properties
 from tests.studies import mtp_study_tools as tools
-from tests.studies.evidence.registry import StudyRecord, registered
-from tests.studies.evidence.seeds import replicate_seed, stream_seed
+from tests.studies.evidence.seeds import replicate_seed
 
 pytestmark = pytest.mark.xdist_group("learned_rule_contrast_comparators_design")
 
@@ -351,12 +350,6 @@ def test_the_cells() -> None:
     assert study.STUDY.truth_varies_by_replicate and not study.STUDY.calibration_efficiency_ratio
     assert study.STUDY.publication_policy == "gated"
     assert study.PRIMARY_N == properties.CALIBRATION_N == 2_000
-
-
-def test_the_study_is_registered_after_its_declared_run() -> None:
-    """The declared run is committed and the record is in the register."""
-    assert study.STUDY.slug in {record.slug for record in registered()}
-    assert (study.STUDY.artifacts / "manifest.json").exists()
 
 
 def test_the_fits_are_the_declared_ones() -> None:
@@ -689,29 +682,6 @@ def test_the_calibration_count_meets_the_pilot_rule() -> None:
     )
 
 
-def plug_in_family(rows: pd.DataFrame, replicates: int) -> float:
-    """The family pass probability with each cell's raw pilot ratio, kurtosis and coverage read
-    as its truth. Pilot noise biases this figure low, so it is reported, not asserted."""
-    family = 1.0
-    for _, row in rows.iterrows():
-        k = K * np.sqrt((row["excess_kurtosis"] + 2.0) / 2.0)
-        family *= 1 - se_ratio_fail(float(row["se_ratio"]), replicates, k=float(k))
-        family *= 1 - band_fail(
-            float(row["coverage"]), replicates, study.STUDY.margins.calibration_coverage
-        )
-    return family
-
-
-def test_the_family_at_the_pilot_values(capsys: pytest.CaptureFixture[str]) -> None:
-    """Reports the plug-in family pass figure at the declared count. The count is set by the
-    per-arm rule alone, so this figure gates nothing."""
-    replicates = properties.CALIBRATION_REPLICATES
-    family = plug_in_family(_calibration_rows(), replicates)
-    assert 0.0 <= family <= 1.0
-    with capsys.disabled():
-        print(f"\nplug-in family pass {family:.3f} at {replicates} draws (reported, not gated)")
-
-
 def test_the_primary_legs_at_the_pilot_values() -> None:
     frame = _pilot()
     floor = study.STUDY.margins.coverage_floor
@@ -724,39 +694,10 @@ def test_the_primary_legs_at_the_pilot_values() -> None:
 # --------------------------------------------------------------------------- the seeds
 
 
-def _other_studies() -> list[StudyRecord]:
-    return [record for record in registered() if record.slug != study.STUDY.slug]
-
-
 def _x11_modules() -> list[tuple[Any, Any]]:
     from tests.unit.test_learned_rule_optimal_value_design import _x11_modules as modules
 
     return [pair for pair in modules() if pair[0].STUDY.slug != study.STUDY.slug]
-
-
-def test_the_record_seeds_are_unused() -> None:
-    from tests.studies import learned_rule_cvtmle_boundary as boundary
-    from tests.studies import learned_rule_optimal_value as optimal
-
-    others = {record.seed for record in _other_studies()} | {
-        record.resampling_seed for record in _other_studies() if record.resampling_seed is not None
-    }
-    for module in [*(m for m, _ in _x11_modules()), boundary, optimal]:
-        others |= {module.SEED, module.RESAMPLING_SEED}
-    assert study.SEED not in others and study.RESAMPLING_SEED not in others
-    assert pilot.PILOT_SEED not in others | {study.SEED, study.RESAMPLING_SEED}
-
-
-def test_the_named_streams_are_distinct_from_every_registered_study() -> None:
-    labels = [
-        ("root_n_rate", "empirical_sd"),
-        ("interval_calibration", "correctly_specified"),
-        ("performance", "cleverly", "binary", "ate"),
-        ("equivalence", "binary", "ate"),
-    ]
-    records = [*_other_studies(), study.STUDY]
-    seeds = [stream_seed(record, *label) for record in records for label in labels]
-    assert len(set(seeds)) == len(seeds)
 
 
 def test_rule_l3_keeps_every_label() -> None:

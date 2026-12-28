@@ -1122,13 +1122,6 @@ class TestTheDefaultAndThePlumbing:
             assert method.models.outcome_by_arm is True
             assert method.estimator_kwargs()["outcome_by_arm"] is True
 
-    def test_every_engine_takes_the_keyword(self) -> None:
-        assert DRTMLE(outcome_by_arm=True).outcome_by_arm
-        assert CTMLE(outcome_by_arm=True).outcome_by_arm
-
-    def test_the_config_records_the_setting(self) -> None:
-        assert fit_tmle(binary_frame()).config.outcome_by_arm is True
-
     def test_a_saved_result_keeps_the_setting_and_the_predictions(self) -> None:
         result = fit_tmle(binary_frame(n=400), cross_fit=True, n_folds=3)
         loaded = loads(dumps(result))
@@ -1158,20 +1151,28 @@ class TestTheDefaultAndThePlumbing:
             again.nuisance.outcome.observed, result.single().nuisance.outcome.observed
         )
 
-    def test_a_bootstrap_replicate_refits_the_nuisances_per_arm(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        calls: list[int] = []
-        original = nuisance_module._fit_outcome_by_arm
+    def test_a_bootstrap_replicate_refits_the_nuisances_per_arm(self) -> None:
+        """The fit and each of its three replicates fit one model on the rows of each arm."""
+        shapes: list[tuple[int, int]] = []
 
-        def counting(*args: Any, **kwargs: Any) -> Any:
-            calls.append(1)
-            return original(*args, **kwargs)
+        class Recording(LogisticRegression):
+            def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+                shapes.append(np.shape(X))
+                return super().fit(X, y, sample_weight=sample_weight)
 
-        monkeypatch.setattr(nuisance_module, "_fit_outcome_by_arm", counting)
-        result = fit_tmle(binary_frame(n=300), n_bootstrap=3, estimands=("ate",))
-        assert result.config.outcome_by_arm is True
-        assert len(calls) == 4
+        frame = binary_frame(n=300)
+        fit_tmle(
+            frame,
+            n_bootstrap=3,
+            estimands=("ate",),
+            outcome_learner=Recording(max_iter=1000),
+        )
+        assert len(shapes) == 8
+        # An arm model reads the two covariates and no treatment column.
+        assert {columns for _, columns in shapes} == {2}
+        by_fit = [sorted(rows for rows, _ in shapes[i : i + 2]) for i in range(0, 8, 2)]
+        assert by_fit[0] == sorted(frame["A"].value_counts())
+        assert [sum(rows) for rows in by_fit] == [300] * 4
 
     def test_the_super_learner_split_rule_is_asked_of_each_arm(self) -> None:
         from cleverly.learners import SuperLearner

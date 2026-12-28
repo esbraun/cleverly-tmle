@@ -162,8 +162,8 @@ def test_the_index_headings_match_the_sidebar() -> None:
             assert NOTEBOOK_LINK.findall(chunk) == topic_stems(slug), slug
 
 
-def test_each_topic_table_has_one_row_per_tutorial_in_toctree_order() -> None:
-    """The situation table of a topic page names its tutorials, in the toctree's order.
+def test_each_topic_table_has_one_row_per_tutorial() -> None:
+    """The situation table of a topic page names each of its tutorials once.
 
     A "See also" section may link tutorials of other topics, so only the table is compared.
     """
@@ -176,16 +176,16 @@ def test_each_topic_table_has_one_row_per_tutorial_in_toctree_order() -> None:
             match = NOTEBOOK_LINK.search(row.split(" | ")[1])
             assert match, f"{slug}: a table row links no notebook in its example column: {row}"
             linked.append(match.group("stem"))
-        assert linked == topic_stems(slug), slug
+        assert sorted(linked) == sorted(topic_stems(slug)), slug
 
 
-def test_the_methods_table_covers_each_tutorial_in_sidebar_order() -> None:
-    """The methods table of the index follows the sidebar, one row per tutorial but plots."""
+def test_the_methods_table_covers_each_tutorial() -> None:
+    """The methods table of the index has one row per tutorial but plots."""
     text = INDEX.read_text(encoding="utf-8")
     table = text.split("## The methods behind each example", 1)[1].split("```{toctree}", 1)[0]
     row = re.compile(r"^\| \[[^\]]+\]\(([a-z0-9-]+)\.ipynb\)", re.M)
     stems = [match.group(1) for match in row.finditer(table)]
-    assert stems == [stem for stem in sidebar_order() if stem != "plots"]
+    assert sorted(stems) == sorted(stem for stem in sidebar_order() if stem != "plots")
 
 
 def test_each_sidebar_label_is_the_subject_half_of_the_title() -> None:

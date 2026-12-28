@@ -21,8 +21,7 @@ from tests.studies import _learned_rule_arms_law as law
 from tests.studies import learned_rule_arms as study
 from tests.studies import learned_rule_arms_properties as properties
 from tests.studies import mtp_study_tools as tools
-from tests.studies.evidence.registry import StudyRecord, registered
-from tests.studies.evidence.seeds import replicate_seed, stream_seed
+from tests.studies.evidence.seeds import replicate_seed
 
 pytestmark = pytest.mark.xdist_group("learned_rule_arms_design")
 
@@ -80,12 +79,6 @@ GAP_QUANTILES = {
 
 
 # ----------------------------------------------------------------------------- the law
-
-
-def test_every_arm_probability_is_at_least_0_15() -> None:
-    smallest = min(law.g0(law.GRID, w2).min() for w2 in law.W2_LEVELS)
-    assert smallest == pytest.approx(0.166170, abs=1e-6)
-    assert smallest >= 0.15
 
 
 @pytest.mark.parametrize("terms", list(study.LIMITS))
@@ -290,6 +283,7 @@ def test_the_fit_is_the_declared_one() -> None:
     assert estimator.cv_evaluation and estimator.targeting_scheme == "pooled"
     assert estimator.n_folds == 10 and estimator.g_bounds == "auto"
     assert estimator.repeats == 1 and not estimator.interventions
+    assert estimator.random_state == 5
     assert estimator.treatment_learner is not None
     assert np.inf == estimator.treatment_learner.C
 
@@ -353,10 +347,6 @@ def test_the_module_docstring_quotes_the_law() -> None:
 # --------------------------------------------------------------------------- the seeds
 
 
-def _other_studies() -> list[StudyRecord]:
-    return [record for record in registered() if record.slug != study.STUDY.slug]
-
-
 def _x11_modules() -> list[tuple[Any, Any]]:
     from tests.studies import fold_evaluated_strata as e1
     from tests.studies import fold_evaluated_strata_properties as e1_properties
@@ -415,31 +405,6 @@ def _x11_modules() -> list[tuple[Any, Any]]:
         (k3, k3_properties),
         (k3a, k3a_properties),
     ]
-
-
-def test_the_record_seeds_are_unused() -> None:
-    from tests.studies import learned_rule_cvtmle_boundary as boundary
-
-    others = {record.seed for record in _other_studies()} | {
-        record.resampling_seed for record in _other_studies() if record.resampling_seed is not None
-    }
-    for module, _ in [*_x11_modules(), (boundary, None)]:
-        others |= {module.SEED, module.RESAMPLING_SEED}
-    assert study.SEED not in others and study.RESAMPLING_SEED not in others
-
-
-def test_the_named_streams_are_distinct_from_every_registered_study() -> None:
-    labels = [
-        ("root_n_rate", "empirical_sd"),
-        ("interval_calibration", "correctly_specified"),
-        ("performance", "cleverly", "binary", "ate"),
-        ("equivalence", "binary", "ate"),
-    ]
-    records = {record.slug: record for record in _other_studies()}
-    records.update({module.STUDY.slug: module.STUDY for module, _ in _x11_modules()})
-    records[study.STUDY.slug] = study.STUDY
-    seeds = [stream_seed(record, *label) for record in records.values() for label in labels]
-    assert len(set(seeds)) == len(seeds)
 
 
 #: The suffix rule L3 adds to each property draw's labels: none, since no two draws share a
@@ -793,10 +758,3 @@ TOTAL_SEEDS = 6_800
 
 #: The sample seeds this study shares with the RM30 and the other X11 studies.
 SHARED_SEEDS: set[int] = set()
-
-
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))

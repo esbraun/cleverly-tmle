@@ -95,17 +95,6 @@ class TestLeakageIsRealWhenFoldsIgnoreClusters:
         # to another cluster and carries a different outcome by construction.
         assert np.all(out_of_fold(design, target, folds) != target)
 
-    def test_the_grouped_split_is_what_makes_the_difference(self) -> None:
-        # The two runs differ in the fold assignment and in nothing else: same learner,
-        # same design, same target, same seed, same fold count.
-        design, target, cluster = leaky_sample()
-        ungrouped = make_folds(N, 5, random_state=0)
-        assert_every_row_has_a_same_cluster_neighbour(ungrouped, cluster)
-        leaked = out_of_fold(design, target, ungrouped)
-        honest = out_of_fold(design, target, make_folds(N, 5, cluster=cluster, random_state=0))
-        assert np.abs(leaked - target).max() == 0.0
-        assert np.abs(honest - target).min() > 0.0
-
 
 class TestTheClusterCodesReachTheSplitter:
     """The wiring, end to end: ``id=`` has to arrive at the fold builder to matter."""

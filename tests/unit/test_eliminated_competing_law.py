@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import replace
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
@@ -542,47 +542,85 @@ class _Marginal(CellMeans):
         return super().predict_proba(np.zeros((len(X), 1)))
 
 
-def _learners_by_factor(monkeypatch: pytest.MonkeyPatch) -> dict[str, set[type]]:
-    seen: dict[str, set[type]] = {"observed_censoring": set(), "observed_competing": set()}
-    original = sequential_module._retention_factor
+class _Logged(CellMeans):
+    """The saturated learner, logging the rows and the retained rows of each of its fits."""
 
-    def recording(*args: Any, **kwargs: Any) -> Any:
-        seen.setdefault(kwargs["key"], set()).add(type(kwargs["learner"]))
-        return original(*args, **kwargs)
+    fits: ClassVar[list[tuple[int, int]]]
 
-    monkeypatch.setattr(sequential_module, "_retention_factor", recording)
-    return seen
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> _Logged:
+        type(self).fits.append((len(y), int(np.sum(y))))
+        return super().fit(X, y, sample_weight)
+
+
+@pytest.fixture
+def logged() -> tuple[type[_Logged], type[_Logged]]:
+    """A logging learner class for the censoring slot and one for the competing slot."""
+
+    class LoggedCensoring(_Logged):
+        fits: ClassVar[list[tuple[int, int]]] = []
+
+    class LoggedCompeting(_Logged):
+        fits: ClassVar[list[tuple[int, int]]] = []
+
+    return LoggedCensoring, LoggedCompeting
+
+
+def _factor_fits() -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """The rows and the retained rows of each node's censoring and competing factor.
+
+    Censoring is fitted on the units at risk, and death on those of them not censored.
+    """
+    frame = _law(False).frame()
+    at_risk = np.ones(len(frame), dtype=bool)
+    censoring, competing = [], []
+    for node in HORIZONS:
+        stayed = at_risk & (frame[f"C{node}"] == 1).to_numpy()
+        spared = stayed & (frame[f"D{node}"] == 0).to_numpy()
+        censoring.append((int(at_risk.sum()), int(stayed.sum())))
+        competing.append((int(stayed.sum()), int(spared.sum())))
+        at_risk = spared & (frame[f"R{node}"] == 0).to_numpy()
+    assert not set(censoring) & set(competing)
+    return censoring, competing
 
 
 @pytest.mark.parametrize(
-    "build",
+    ("build", "folds"),
     [
-        lambda: LTMLE(REGIMENS, n_folds=1, competing_learner=_MarkedCells(), **_cells()),
+        (lambda slots: LTMLE(REGIMENS, n_folds=1, **{**_cells(), **slots}), 1),
         # Two folds: each training fold fits its own mechanism, the competing factor too.
-        lambda: SDR(REGIMENS, n_folds=2, competing_learner=_MarkedCells(), **_cells()),
-        lambda: SequentialIPW(
-            REGIMENS, censoring_learner=CellMeans(), competing_learner=_MarkedCells()
-        ),
+        (lambda slots: SDR(REGIMENS, n_folds=2, random_state=0, **{**_cells(), **slots}), 2),
+        (lambda slots: SequentialIPW(REGIMENS, **slots), 1),
     ],
     ids=["ltmle", "sdr_cross_fitted", "ipw"],
 )
 def test_competing_learner_fits_the_competing_factor_only(
-    monkeypatch: pytest.MonkeyPatch, build: Any
+    logged: tuple[type[_Logged], type[_Logged]], build: Any, folds: int
 ) -> None:
-    seen = _learners_by_factor(monkeypatch)
+    censoring, competing = logged
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        build().fit(_data(_law(False)))
-    assert seen["observed_competing"] == {_MarkedCells}
-    assert _MarkedCells not in seen["observed_censoring"]
+        build({"censoring_learner": censoring(), "competing_learner": competing()}).fit(
+            _data(_law(False))
+        )
+    for learner, expected in zip(logged, _factor_fits(), strict=True):
+        # Each row trains the model of every fold but its own. SDR fits each of them twice.
+        fits = set(learner.fits)
+        assert len(fits) == folds * len(expected)
+        totals = np.sum(list(fits), axis=0)
+        assert totals.tolist() == (max(folds - 1, 1) * np.sum(expected, axis=0)).tolist()
 
 
 def test_without_competing_learner_the_censoring_learner_fits_both(
-    monkeypatch: pytest.MonkeyPatch,
+    logged: tuple[type[_Logged], type[_Logged]],
 ) -> None:
-    seen = _learners_by_factor(monkeypatch)
-    _fit("ltmle", _law(False))
-    assert seen["observed_competing"] == seen["observed_censoring"] == {CellMeans}
+    learner, _ = logged
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        LTMLE(REGIMENS, n_folds=1, **{**_cells(), "censoring_learner": learner()}).fit(
+            _data(_law(False))
+        )
+    censoring, competing = _factor_fits()
+    assert sorted(learner.fits) == sorted(censoring + competing)
 
 
 def test_a_competing_learner_that_reads_no_covariate_breaks_the_curve() -> None:
@@ -673,25 +711,22 @@ def test_a_saturated_working_model_returns_the_eliminated_risks() -> None:
 
 
 def test_the_bootstrap_refits_the_competing_factor_in_every_replicate(
-    monkeypatch: pytest.MonkeyPatch,
+    logged: tuple[type[_Logged], type[_Logged]],
 ) -> None:
-    seen = {"calls": 0}
-    original = sequential_module._retention_factor
-
-    def counting(*args: Any, **kwargs: Any) -> Any:
-        if kwargs["key"] == "observed_competing":
-            seen["calls"] += 1
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(sequential_module, "_retention_factor", counting)
+    _, learner = logged
     replicates = 4
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = LTMLE(REGIMENS, n_folds=1, n_bootstrap=replicates, random_state=1, **_cells()).fit(
-            _data(_law(False))
-        )
+        result = LTMLE(
+            REGIMENS,
+            n_folds=1,
+            n_bootstrap=replicates,
+            random_state=1,
+            competing_learner=learner(),
+            **_cells(),
+        ).fit(_data(_law(False)))
     # One fit per node for the original and for each replicate.
-    assert seen["calls"] == (replicates + 1) * len(HORIZONS)
+    assert len(learner.fits) == (replicates + 1) * len(HORIZONS)
     assert result.bootstrap is not None
 
 

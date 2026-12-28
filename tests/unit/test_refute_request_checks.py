@@ -9,6 +9,7 @@ report; the measurement-error rule's tail probability reaches the summary.
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -181,15 +182,18 @@ def test_a_mediation_fit_is_refused_with_the_facade_sentence(mediation: Any, tes
 
 def test_a_dose_response_family_is_refused_not_an_attribute_error() -> None:
     curve = SimpleNamespace(assessment_family="dose_response")
-    with pytest.raises(CapabilityError):
+    with pytest.raises(CapabilityError, match="kernel-smoothed dose-response curve"):
         refute(curve, estimand="curve")
     assert refute_refusal(curve, estimand="curve", tests=("placebo",)) is not None
 
 
-def test_a_result_without_an_estimator_attribute_is_refused_by_rule_one() -> None:
-    from cleverly.validation.refute import _refuse_missing_estimator
-
-    assert _refuse_missing_estimator(SimpleNamespace(), None) is not None  # type: ignore[arg-type]
+def test_a_result_without_its_estimator_is_refused(fit: Any) -> None:
+    with pytest.raises(CapabilityError, match="needs the fitted estimator"):
+        refute(replace(fit, estimator=None), estimand=_key(fit))
+    # A result class without the attribute hears the same words.
+    bare = SimpleNamespace(assessment_family="point", estimates=fit.estimates)
+    refusal = refute_refusal(bare, estimand=_key(fit), tests=("placebo",))
+    assert refusal is not None and "needs the fitted estimator" in refusal.condition
 
 
 def test_the_refits_warnings_are_shown_once_per_category_and_kept() -> None:

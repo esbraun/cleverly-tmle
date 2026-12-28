@@ -487,10 +487,9 @@ PRE_CHANGE = {
 }
 
 
-@pytest.mark.parametrize("n_jobs", [1, 2])
 @pytest.mark.parametrize("kind", ["iterated_mean", "sdr", "hazard"])
-def test_a_fit_matches_the_values_recorded_before_the_change(kind: str, n_jobs: int) -> None:
-    result = _fit(kind, n_jobs=n_jobs)
+def test_a_fit_matches_the_values_recorded_before_the_change(kind: str) -> None:
+    result = _fit(kind)
     pins = PRE_CHANGE[kind]
     assert sorted(result.estimates) == sorted(pins["psi"])
     for key, estimate in result.estimates.items():

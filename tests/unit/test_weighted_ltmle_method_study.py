@@ -110,15 +110,11 @@ def test_the_learner_weight_law_untilts_and_moves_each_sequential_nuisance() -> 
     assert all(largest_conditional_shift(node) > 0.01 for node in range(1, 7))
 
 
-def test_property_efficiency_bounds_are_finite_and_nonzero() -> None:
-    assert properties.EFFICIENCY_SD.keys() == properties.CONTRASTS.keys()
-    assert all(np.isfinite(value) and value > 0.0 for value in properties.EFFICIENCY_SD.values())
-
-
 @pytest.mark.parametrize(("label", "name"), properties.CONTRASTS.items())
 def test_the_efficiency_curve_needs_the_selected_to_source_density_ratio(
     label: str, name: str
 ) -> None:
+    assert properties.EFFICIENCY_SD.keys() == properties.CONTRASTS.keys()
     derived = properties.law.weighted_eif(
         name,
         properties.OBS_WEIGHTS,

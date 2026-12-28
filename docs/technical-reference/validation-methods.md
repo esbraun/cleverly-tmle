@@ -3459,8 +3459,8 @@ malformed too. The call reports a malformed name before any parameter or calibra
 `TestTheSimulatedConfoundingRowResolvesEachRequest` in
 `tests/unit/test_capability_row_predicates.py` checks four study fits.
 
-`test_the_fit_wide_rule_table_declares_one_documented_order` in
-`tests/unit/test_simulated_confounding.py` pins the order of the fit-wide table. In the same file,
+`test_a_fit_that_breaks_two_rules_hears_the_first` in `tests/unit/test_simulated_confounding.py`
+checks the orders of the fit-wide table that matter. In the same file,
 `test_real_mar_fit_refuses_a_moved_treatment_before_calibration_draw_or_refit` fits an ordinary
 MAR estimator, finds no fit-wide stop, and checks that a moved treatment without
 `observation_reads=` refuses. `test_randomized_missing_outcome_fit_refuses_simulated_confounding_before_work`

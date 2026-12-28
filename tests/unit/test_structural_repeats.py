@@ -91,11 +91,6 @@ def repeated() -> StructuralNestedMeanResult:
 # ------------------------------------------------------------------- the refusal matrix
 
 
-def test_the_repeat_threshold_is_pinned() -> None:
-    assert module._MIN_REPEATS == 11
-    assert module._MIN_SINGLE_SPLIT_FOLDS == 5
-
-
 @pytest.mark.parametrize("n_folds", [2, 3, 4])
 @pytest.mark.parametrize("repeats", range(1, 11))
 def test_few_folds_are_refused_below_eleven_splits(n_folds: int, repeats: int) -> None:
@@ -801,18 +796,22 @@ def test_the_preview_refuses_what_the_fit_refuses(
 
 
 def test_the_preview_plans_the_fits_redrawn_splits() -> None:
-    """The preview redraws a repeated partition from the fit's pool, so it plans 11 splits."""
+    """The preview redraws a repeated partition from the fit's pool, so it plans 11 splits, as many
+    fits as the same design without clusters."""
+    columns = {
+        "outcome": "Y",
+        "treatment": ["A1", "A2"],
+        "baseline": ["W1", "W2"],
+        "time_varying": [[], ["L2"]],
+    }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        plan = _estimator(random_state=2)._planned_fits(
-            _clustered(7),
-            outcome="Y",
-            treatment=["A1", "A2"],
-            baseline=["W1", "W2"],
-            time_varying=[[], ["L2"]],
-            id="cluster",
-        )
-    assert plan.total_fits > 0
+        estimator = _estimator(random_state=2)
+        clustered = estimator._planned_fits(_clustered(7), **columns, id="cluster")
+        unclustered = estimator._planned_fits(FRAME.iloc[:300], **columns)
+        single = _estimator(n_folds=5, repeats=1)._planned_fits(FRAME.iloc[:300], **columns)
+    # Each fold of a split fits the same models: five folds once, against two folds 11 times.
+    assert clustered.total_fits == unclustered.total_fits == single.total_fits * 22 / 5
 
 
 def test_a_replacement_never_repeats_a_kept_partition(
@@ -950,8 +949,20 @@ def test_the_split_spread_plot_draws_a_repeated_fit(
 
     from cleverly.plotting import repeats
 
+    wanted = [float(draw.estimates[CONTRAST].psi) for draw in repeated.repeats]
+    assert len(set(wanted)) == 11
     figure = repeats(repeated, name=CONTRAST)
+    lines = [
+        (line.get_marker(), np.asarray(line.get_xdata(), dtype=float))
+        for line in figure.axes[0].get_lines()
+    ]
     plt.close(figure)
+    (drawn,) = [x for marker, x in lines if marker == "o"]
+    assert drawn.tolist() == pytest.approx(wanted)
+    # The median of the splits is the reported estimate, drawn as a vertical line.
+    reported = float(repeated.estimates[CONTRAST].psi)
+    assert reported == pytest.approx(float(np.median(wanted)))
+    assert any(np.ptp(x) == 0 and x[0] == pytest.approx(reported) for _, x in lines)
 
 
 # ------------------------------------------------------------------- saved results

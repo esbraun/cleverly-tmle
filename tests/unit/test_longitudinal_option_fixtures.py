@@ -94,12 +94,8 @@ def test_the_script_calls_its_comparator(entry: FixtureEntry) -> None:
 
 
 class TestTheRegistry:
-    def test_it_names_the_three_fixtures_and_their_parts(self) -> None:
-        assert [(entry.name, entry.parts) for entry in REGISTRY] == [
-            ("lmtp_trim", ("d",)),
-            ("lmtp_history", ("e",)),
-            ("survtmle_pooled", ("j",)),
-        ]
+    def test_every_comparator_has_a_registered_fixture(self) -> None:
+        """Without this, an entry lost from the registry would drop its parity checks silently."""
         assert set(parity.COMPARATORS) == set(BY_NAME)
 
     @pytest.mark.parametrize("entry", REGISTRY, ids=ids)

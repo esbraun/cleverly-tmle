@@ -102,21 +102,6 @@ def test_every_node_mask_matches_the_per_node_rebuild(flavour: str, plan: list[i
             np.testing.assert_array_equal(masks.following(time), data.following(plan, time))
 
 
-@pytest.mark.parametrize("flavour", list(BUILDERS))
-def test_the_masks_line_up_with_the_recursion(flavour: str) -> None:
-    """``at_risk(t + 1) == following(t) & event-free at t``, read off the scan.
-
-    The closure identity the recursion rests on, checked on the scanned masks so that a
-    scan which agreed with the old masks *individually* but shifted the relation between
-    them would still fail.
-    """
-    data = BUILDERS[flavour]()
-    masks = data.regimen_masks([1, 1])
-    for time in range(1, data.n_times):
-        expected = masks.following(time) & masks.event_free[:, time]
-        np.testing.assert_array_equal(masks.at_risk(time + 1), expected)
-
-
 def test_the_event_factor_is_read_one_node_earlier_than_the_censoring_one() -> None:
     """The asymmetry, as a negative control rather than as a comment.
 

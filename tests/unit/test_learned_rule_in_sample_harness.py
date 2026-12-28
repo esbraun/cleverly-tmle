@@ -89,13 +89,6 @@ class TestTheLearners:
 
 
 class TestTheFits:
-    def test_the_estimator_is_the_declared_in_sample_one(self) -> None:
-        estimator = law.estimator(law.InteractionLogistic(), 5)
-        assert estimator.learned_rule is not None and estimator.learned_rule.loss == "plug_in"
-        assert not estimator.cross_fit and not estimator.cv_evaluation
-        assert estimator.repeats == 1 and estimator.g_bounds == "auto"
-        assert estimator.random_state == 5
-
     @pytest.mark.parametrize("kind", ["declared", "without_w1_main", "drop_w1", "interpolating"])
     def test_each_fit_keys_its_declared_families(self, kind: str) -> None:
         result, _, counts = _measured(kind)
