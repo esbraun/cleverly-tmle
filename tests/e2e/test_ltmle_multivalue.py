@@ -188,12 +188,7 @@ def test_a_clustered_policy_fit_reports_at_the_cluster_in_sample_and_cross_fitte
         summed = np.bincount(clusters, weights=estimate.influence_curve)
         # The cluster-robust variance carries the J / (J - 1) small-sample factor.
         expected = np.sqrt(np.sum(summed**2) * 60 / 59) / result.data.n
-        if folds == 1:
-            assert estimate.std_error == pytest.approx(float(expected), rel=1e-12)
-        else:
-            assert estimate.inference == "truncated_cumulative_plugin"
-            assert estimate.bound_ratio < 0.95
-            assert estimate.plugin_std_error == pytest.approx(float(expected), rel=1e-12)
+        assert estimate.std_error == pytest.approx(float(expected), rel=1e-12)
 
 
 def test_a_policy_fit_below_the_cluster_floor_reports_no_interval() -> None:
