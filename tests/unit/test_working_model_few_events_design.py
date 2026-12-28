@@ -7,6 +7,7 @@ truths and the deciding rows they claim; and the control is the shipped fit with
 from __future__ import annotations
 
 import dataclasses
+import functools
 import shutil
 import warnings
 from pathlib import Path
@@ -16,9 +17,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from cleverly.exceptions import CleverlyError
 from cleverly.inference import _projection_leverage as leverage
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import property_differential
 from tests.canonical.working_model_few_events import regenerate
 from tests.studies import projection_thin_cells as thin
@@ -75,6 +78,92 @@ def test_the_limits_and_samples_are_the_declared_ones() -> None:
         larger, first = study.THIN_CELLS[name], thin.CELLS[own]
         assert larger.law == dataclasses.replace(first.law, thin=count)
         assert (larger.gated, larger.widths, larger.kind) == (first.gated, first.widths, first.kind)
+
+
+#: What the pilot counted in each cell with a decision gate, on half of its replicates: the replicates, the silent
+#: fits and the withheld ones among them, the varying and the either-way fits, and the covering intervals under the rule
+#: and before it. No varying fit and no intercept was withheld.
+PILOT = {
+    "ltmle_group": (5000, 2797, 2797, 5000, 0, 4895, 4619),
+    "ltmle_dose": (5000, 2027, 2027, 5000, 0, 4986, 4143),
+    "ltmle_large_dose": (5000, 1704, 1704, 5000, 0, 4947, 4553),
+    "sdr_dose": (5000, 2015, 2015, 5000, 0, 4962, 4139),
+    "ipsi_dose": (8000, 2285, 2285, 5399, 2601, 7976, 6453),
+    "survival_dose": (5000, 2996, 2971, 4975, 0, 4965, 4415),
+    "survival_late": (5000, 6465, 6138, 4673, 0, 4938, 4542),
+    "survival_early": (2250, 522, 398, 2126, 0, 2199, 2103),
+    "hazard_dose": (5000, 3122, 3082, 4960, 0, 4965, 4447),
+    "hazard_causes": (2250, 2581, 2507, 2176, 0, 2179, 2161),
+    "blip_group": (5000, 2001, 2001, 5000, 0, 4981, 4603),
+    "point_group": (5000, 2000, 2000, 5000, 0, 4987, 4114),
+    "point_dose": (5000, 1371, 1371, 5000, 0, 4980, 4024),
+    "projection_group": (5000, 4736, 4736, 5000, 0, 4967, 4526),
+    "continuous_dose": (5000, 2966, 2966, 5000, 0, 4986, 3974),
+    "score_slope": (5000, 24591, 24591, 5000, 0, 4997, 4070),
+    "score_spread": (5000, 24848, 24847, 4999, 0, 4994, 4246),
+    "dose_spread": (8000, 1061, 1061, 8000, 0, 7911, 7152),
+    "clustered_dose": (5000, 1743, 1743, 5000, 0, 4989, 3967),
+    "weighted_dose": (5000, 1282, 1282, 5000, 0, 4891, 4109),
+}
+#: The withheld fits among the 2,000 pilot fits of each loss cell.
+PILOT_LOSSES = {
+    ("loss_confounded", "d"): 0,
+    ("loss_confounded", "V"): 0,
+    ("loss_terms", "d"): 96,
+    ("loss_terms", "B1"): 144,
+    ("loss_nodes", "d"): 1,
+    ("loss_nodes", "V"): 86,
+}
+
+
+@functools.cache
+def _miss(hits: int, fits: int, size: int, low: float, high: float) -> float:
+    """The chance that ``size`` new fits miss a gate on a share, averaged over the pilot's error."""
+    counts = np.arange(size + 1)
+    lower = np.r_[0.0, beta_quantile(0.005, counts[1:], size - counts[1:] + 1)]
+    upper = np.r_[beta_quantile(0.995, counts[:-1] + 1, size - counts[:-1]), 1.0]
+    held = counts[(lower >= low) & (upper <= high)]
+    law = stats.betabinom(size, hits + 0.5, fits - hits + 0.5)
+    return float(1.0 - (law.cdf(held[-1]) - law.cdf(held[0] - 1)))
+
+
+def _rule_misses(name: str) -> float:
+    """The predicted misses of the decision, coverage and control gates of a cell."""
+    cell = study.CELLS[name]
+    kept, silent, withheld, varying, either, covered, before = PILOT[name]
+    assert cell.silent_limit is not None
+    miss = _miss(withheld, silent, cell.silent_sample, cell.silent_limit, 1.0)
+    miss += _miss(0, varying, cell.varies_sample, 0.0, study.VARIES_LIMIT)
+    if cell.bystander is not None:
+        decided = silent + varying + either
+        size = decided * cell.replicates // kept
+        miss += _miss(0, decided, size, 0.0, study.VARIES_LIMIT)
+    if cell.coverage:
+        miss += _miss(covered, kept, study.SAMPLE, study.COVERAGE_FLOOR, 1.0)
+        miss += _miss(before, kept, study.SAMPLE, 0.0, study.NOMINAL)
+    return miss
+
+
+def test_the_pilot_predicts_that_each_cell_passes_and_that_all_pass_together() -> None:
+    assert set(PILOT) == set(GATED) and {name for name, _ in PILOT_LOSSES} == set(LOSSES)
+    misses = [_rule_misses(name) for name in GATED]
+    for name, target in PILOT_LOSSES:
+        assert target in study.CELLS[name].targets
+        size = study.LOSS_SAMPLE
+        misses.append(_miss(PILOT_LOSSES[name, target], size, size, 0.0, LOSSES[name]))
+    assert max(misses) < 0.05 and sum(misses) < 0.01
+    # The first law of the blip cell, whose old intervals covered 4,777 of 5,000, had no control.
+    assert _miss(4_777, 5_000, study.SAMPLE, 0.0, study.NOMINAL) > 0.99
+
+
+def test_the_run_fills_each_decision_sample() -> None:
+    """Six standard errors of both the pilot and the run, with a class counted as a Poisson number."""
+    for name, (kept, silent, _, varying, either, *_) in PILOT.items():
+        cell = study.CELLS[name]
+        ratio = cell.replicates / kept
+        for found, size in ((silent, cell.silent_sample), (varying, cell.varies_sample)):
+            assert ratio * found - 6.0 * np.sqrt(found * ratio * (1.0 + ratio)) > size, name
+        assert min(silent, varying) > 2 * study.CLASS_FLOOR * (silent + varying + either), name
 
 
 def test_a_smoke_and_the_pilot_never_draw_a_declared_sample() -> None:
