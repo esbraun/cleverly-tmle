@@ -509,6 +509,11 @@ weights and the jackknife included, and its limits.
 A contrast of two coefficients is read on the rows that decide the contrast, which can be more or
 fewer than for either coefficient.
 
+Below 40 effective clusters, a coefficient also reads the few-cluster floor of its kind. That floor
+covers only models like those its study ran, so unequal projection weights, a site-level covariate
+or a third arm take a coefficient of a point fit off it. [Few clusters](inference.md#few-clusters) lists the
+conditions.
+
 ## Rows that identify a point-treatment model
 
 A point-treatment fit with `msm=` or `effect_modification=` checks two conditions on its basis
