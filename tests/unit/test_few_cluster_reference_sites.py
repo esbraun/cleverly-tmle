@@ -32,6 +32,10 @@ ALLOWED = {
     "validation/_learner_assessment.py": (
         "the drift flag's power at a stated drift, a normal tail probability, not an interval"
     ),
+    "inference/regret.py": (
+        "the chance that a fold rule disagrees with the average rule, a normal tail probability "
+        "inside the regret estimate; the interval's own quantile comes from the reference"
+    ),
     "exposure_ranking.py": (
         "the step-down max-T statistic, the normal quantile of each row's own p-value, which "
         "refuses a row on a t reference"
