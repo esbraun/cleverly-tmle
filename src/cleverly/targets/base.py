@@ -56,6 +56,7 @@ from ..inference.influence import (
     regime_means,
     unscale,
 )
+from ..inference.regret import FoldSpread, RegretAllowance
 from ..utils.bounds import OutcomeScaler
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -589,6 +590,10 @@ class TargetContext:
     #: each fold's score unsolved by itself, so the fitted curve's fold means are part of the
     #: canonical curve, and the calibrated curve is shifted to them fold by fold.
     align_groups: tuple[IntArray, ...] | None = None
+    #: The spread between the folds of the effect the learned rules read, on the rows of this
+    #: context and the outcome's own scale, or ``None``.  A fit of the value of the optimal rule
+    #: with two arms and two or more folds carries it (X331).
+    fold_spread: FoldSpread | None = None
     #: The covariance between folds of the learned rule's value on the rows of this context, in
     #: the outcome's units, with every fold weighed by its mass
     #: (:func:`~cleverly.inference.fold_covariance.fold_transfer`). ``None`` on a fit without
@@ -777,14 +782,16 @@ class TargetContext:
         *,
         log_psi: float | None = None,
         reads: Iterable[float] | None = None,
+        regret: RegretAllowance | None = None,
         folds: FoldTransfer | None = None,
     ) -> ParameterEstimate:
         """Map back to the outcome's own units and attach inference.
 
         ``reads`` names the codes of :attr:`means` the estimate is a function of, and
-        :attr:`reads` records them under ``name``. ``None`` records nothing. ``folds`` is the
-        covariance between folds of a learned rule, already in the outcome's units
-        (:attr:`fold_transfer`).
+        :attr:`reads` records them under ``name``. ``None`` records nothing. ``regret`` is what
+        the interval adds for the regret of learned rules, already on the outcome's own scale.
+        ``folds`` is the covariance between folds of a learned rule, already in the outcome's
+        units (:attr:`fold_transfer`).
 
         ``psi`` and ``ic`` are on the *scaled* outcome scale -- which is the outcome's
         own scale for a binary outcome, and ``[0, 1]`` for a bounded continuous one
@@ -816,6 +823,7 @@ class TargetContext:
             log_psi=log_psi,
             covariance_rule=self.covariance_rule,
             rule_widened=self.rule_widened,
+            regret=regret,
             folds=folds,
         )
 

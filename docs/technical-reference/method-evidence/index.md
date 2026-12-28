@@ -233,6 +233,7 @@ learned-rule-in-sample
 learned-rule-intermediate
 learned-rule-learners
 learned-rule-optimal-compositions
+learned-rule-optimal-regret
 learned-rule-optimal-value
 learned-rule-split-mean
 learned-rule-stacked
@@ -347,6 +348,7 @@ variable-importance
 :caption: Sensitivity, refutation and diagnostics
 :maxdepth: 1
 
+calibration-columns
 calibration-slope-warning
 evalue-limit-coverage
 inverse-weight-calibration

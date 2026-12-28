@@ -626,6 +626,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.blip_projection import STUDY as BLIP_PROJECTION
     from tests.studies.blip_projection_ladder import STUDY as BLIP_PROJECTION_LADDER
     from tests.studies.boundary_node_ltmle import STUDY as BOUNDARY_NODE_LTMLE
+    from tests.studies.calibration_columns import STUDY as CALIBRATION_COLUMNS
     from tests.studies.calibration_slope_warning import STUDY as CALIBRATION_SLOPE_WARNING
     from tests.studies.canonical_adaptive_iptw import STUDY as ADAPTIVE_IPTW
     from tests.studies.canonical_adaptive_iptw_pairing import STUDY as ADAPTIVE_IPTW_PAIRING
@@ -886,6 +887,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learned_rule_optimal_compositions import (
         STUDY as LEARNED_RULE_OPTIMAL_COMPOSITIONS,
     )
+    from tests.studies.learned_rule_optimal_regret import STUDY as LEARNED_RULE_OPTIMAL_REGRET
     from tests.studies.learned_rule_optimal_value import STUDY as LEARNED_RULE_OPTIMAL_VALUE
     from tests.studies.learned_rule_ovb_limits import STUDY as LEARNED_RULE_OVB_LIMITS
     from tests.studies.learned_rule_split_mean import STUDY as LEARNED_RULE_SPLIT_MEAN
@@ -1021,6 +1023,7 @@ def registered() -> tuple[StudyRecord, ...]:
         LEARNED_RULE_OPTIMAL_VALUE,
         LEARNED_RULE_INTERMEDIATE,
         LEARNED_RULE_OPTIMAL_COMPOSITIONS,
+        LEARNED_RULE_OPTIMAL_REGRET,
         LEARNED_RULE_CONTRAST_COMPARATORS,
         LEARNED_REGIMEN_LTMLE,
         LEARNED_REGIMEN_LTMLE_THREE_NODE,
@@ -1193,6 +1196,7 @@ def registered() -> tuple[StudyRecord, ...]:
         SURVIVAL_CALIBRATION_CONTINUOUS,
         SURVIVAL_CALIBRATION_LOCAL,
         LONGITUDINAL_CALIBRATION,
+        CALIBRATION_COLUMNS,
         DEFAULT_SIMULTANEOUS_BANDS,
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,

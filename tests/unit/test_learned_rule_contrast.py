@@ -784,15 +784,6 @@ class TestTheSummary:
         """Each value can be bounded, so the pointer names the one-row call."""
         assert _flat(vocabulary.SENSITIVITY_POINTER_ONE_ROW) in _flat(full)
 
-    def test_the_full_summary_names_the_fixed_rules_of_the_key(self) -> None:
-        """The full summary names the ``known_regimes`` qualifier in words, not its raw axis."""
-        frame = support.law_frame(400, 0)
-        frame["w"] = np.random.default_rng(1).uniform(0.5, 2.0, len(frame))
-        optimal = support.learned_tmle(interventions=[Static(1)], estimands=["ey_optimal_rule"])
-        text = _flat(optimal.fit(frame, weights="w", **FIT).single().summary(detail="full"))
-        assert vocabulary.SUPPORT_QUALIFIERS["known_regimes"] in text
-        assert vocabulary.SUPPORT_AXES["qualifiers"] not in text
-
     def test_the_summary_says_why_a_fixed_rule_beside_a_learned_one_is_experimental(self) -> None:
         """The fixed rule's note is its own, and not the note of a fit that no study covers."""
         result = support.learned_tmle(interventions=[Static(1)]).fit(

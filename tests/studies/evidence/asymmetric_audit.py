@@ -219,6 +219,7 @@ CURRENT: dict[str, str] = {
     "8e4cda89)",
     "survival-calibration-local": "run under the shipped intervals (X131 Part B rerun at ef741538)",
     "longitudinal-calibration": "run under the shipped intervals (X131 Part C rerun at 041cd884)",
+    "calibration-columns": "run under the shipped intervals (X344 declared run at 009bf1f9)",
     "learner-assessment-reassignment": "run under the shipped intervals (X130 A3 declared "
     "primary run at d8ec2236)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
@@ -281,6 +282,7 @@ CURRENT: dict[str, str] = {
     "projection-thin-cells": "run under the shipped intervals (X319 declared run at b5268477)",
     "outcome-floor-targeting": "run under the shipped intervals (X337 declared run at 12fe60a9)",
     "learned-rule-fold-covariance": "run under the shipped intervals (X332 declared run at 98b6dd88)",
+    "learned-rule-optimal-regret": "run under the shipped intervals (X331 declared run at 7245d8dd)",
     "replicate-thin-projections": "run under the shipped intervals (X336 declared run at 89fd4bbc)",
     "snmm-clustered-thin": "run under the shipped intervals (X318 declared run at b19edeba)",
     "snmm-few-rows": "run under the shipped intervals (X327 declared run at de96b5af)",

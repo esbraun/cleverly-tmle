@@ -12,9 +12,20 @@ give each cell. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
-The study licensed two support rows when it ran. X332 withdrew the learned rule's row, and every fit
-of the learned rule's own value now reads `experimental`, whatever this page measured ([the
-label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+It also predates X331, which added an
+[allowance for the regret](../point-treatment-tmle.md#learned-rules) to the interval of the optimal
+value. On 100 new draws of each optimal cell at n = 2,000 the allowance averages 0.31 to 0.32
+standard errors ([paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
+The recorded cells are at n = 16,000, where no run measured the interval with the allowance. It
+never lowers a coverage. By the normal approximation an allowance of that size would add less than
+0.02 to the recorded coverage of 0.947, which is short of the ceiling of 0.98, so the result
+stands.
+
+The study licensed two support rows when it ran, and both were withdrawn. Every fit of the learned
+rule's own value ([its label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and of
+the value of the optimal rule ([its label](../point-treatment-tmle.md#the-value-of-the-optimal-rule))
+now reads `experimental`, whatever this page measured.
 
 This study validates the interval of `LearnedRuleValue` when the EP curve that sets each fold's
 rule comes from a declared sieve or a declared final learner. The
@@ -167,8 +178,9 @@ is below 0.01 SE at this size (`tests/unit/test_learned_rule_ep_declared_design.
 
 With the declared learner the cell has no verdict. It reads an SE ratio of 0.9844 (99% interval
 0.9489 to 1.0211) and coverage 0.9492 on 2,400 draws, with a mean regret of 0.00030. The reading
-is good at this law, but no limit is claimed for a final learner, so the optimal value with a
-declared final learner reads experimental.
+is good at this law, but no limit is claimed for a final learner. The value of the optimal rule
+reads experimental with either curve
+([its label](../point-treatment-tmle.md#learned-rules)).
 
 ### What the controls show
 

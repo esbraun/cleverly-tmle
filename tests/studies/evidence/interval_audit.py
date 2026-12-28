@@ -467,6 +467,11 @@ RERUN: dict[str, str] = {}
 #: estimates and truths in ``[0, 1]`` as a bounded mean, a superset, so a flip names a group to
 #: explain rather than a moved verdict.
 SCREEN_REASONS: dict[str, str] = {
+    "learned-rule-optimal-regret": (
+        "the committed interval adds the allowance for regret to its upper end, which this screen "
+        "leaves out, so it recomputes the interval without the allowance, as the no_allowance "
+        "control does for covariates_20"
+    ),
     "canonical-multi-arm-drtmle": (
         "root_n_and_efficiency/n_500 reads ate[medium vs high], a difference, which this screen "
         "does not model; asymmetric_audit reads it under MOVER"
@@ -571,6 +576,11 @@ NOT_INTERVALS: dict[tuple[str, str], str] = {
     ),
     ("longitudinal-calibration", "path_calibration"): (
         "path_calibration rows hold a p-value in estimate and a placeholder std_error of 1; "
+        "covered and rejected record the test's rejection, not an interval, so the screen skips "
+        "them"
+    ),
+    ("calibration-columns", "calibration_columns"): (
+        "calibration_columns rows hold a p-value in estimate and a placeholder std_error of 1; "
         "covered and rejected record the test's rejection, not an interval, so the screen skips "
         "them"
     ),

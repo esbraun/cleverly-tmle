@@ -20,6 +20,14 @@ and the result stands. The [refitted
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
 give each cell.
 
+It also predates the [allowance for the regret](../point-treatment-tmle.md#learned-rules),
+which X331 added to the upper limit of the optimal value (S7). It averages about 0.10 standard
+errors there ([paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
+No run measured the limits with it. By the normal approximation it adds about 0.01 to a one-sided
+coverage of 0.934 to 0.937 and about 0.02 to that of the control read at the level 0.85, recorded at
+0.83, which is short of its limit of 0.92. So the result stands.
+
 The run also predates X329, which counts all rows that follow a learned
 rule as one weight ([arm leverage correction](../inference.md#arm-leverage-correction)). The committed
 run read 27 draws of `S4_s2`, 20 of S5 at $Z = 0$ and 476 at $Z = 1$ as out of scope for a count by
@@ -32,11 +40,11 @@ rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). 
 phase on both versions moves the multiplier of an interval by at most 8e-5 relative, and ten
 replicates of the primary phase change no coverage flag, so the result stands.
 
-This page states the labels at the run. Since X332 every fit of the learned rule's own
-value reads `experimental`
-([the label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and a limit cannot read
-better than its estimate. So of the learned-rule rows only that of S7, the value of the optimal rule,
-licenses a limit now. The others keep what this study measured.
+This page states the labels at the run. Every fit of the learned rule's own value
+([its label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and of the value of the
+optimal rule ([its label](../point-treatment-tmle.md#the-value-of-the-optimal-rule)) now reads
+`experimental`, and a limit cannot read better than its estimate. So no learned-rule row licenses a
+limit now. The rows keep what this study measured.
 
 `omitted_variable_bounds` reports one-sided confidence limits, at `level=0.95` unless the caller
 names another. [Omitted-variable bound limit coverage](ovb-limit-coverage.md) and [learned-rule
@@ -496,7 +504,9 @@ bias.
 - *The standard error.* S6's contrast with the natural course has the lowest SE ratio of the
   gated property cells, 0.986.
 
-The other two are finite-sample effects at $n = 2000$, not coding defects.
+The other two are finite-sample effects at $n = 2000$, not coding defects. The interval of the
+optimal value now adds an allowance for the regret, which moves that upper limit outward. The
+estimate behind S7 also reads experimental now, so its row licenses no limit.
 
 **Inside the scope of the row.** The gates read every reported limit, and a row speaks only for the
 fits inside its scope. Among those fits the coverage of the gated 95% limits is between

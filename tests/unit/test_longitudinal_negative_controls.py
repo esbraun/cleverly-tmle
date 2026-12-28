@@ -491,7 +491,7 @@ def test_a_symmetric_interval_prints_the_distance_as_its_z() -> None:
 
     from cleverly.validation.refute import _z_clause
 
-    estimate = SimpleNamespace(_mover_arms=lambda: None, _skew_reference=lambda: None)
+    estimate = SimpleNamespace(_mover_arms=lambda: None, _skew_reference=lambda: None, regret=None)
     clause = _z_clause(estimate, None, 12.5, unit="standard errors", reference="0")
     assert clause == "z = +12.5 standard errors from 0"
 

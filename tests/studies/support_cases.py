@@ -2512,25 +2512,6 @@ def _categorical_incremental_cases() -> tuple[RowCase, ...]:
     )
 
 
-def _learned_rule_ep_cases() -> tuple[RowCase, ...]:
-    """The case of ``learned-rule-ep`` (P1 part (c)): ``T51.optimal``.
-
-    It runs the study's optimal-value fit with ``g0`` supplied on a draw of ``non_exceptional``,
-    up to the classifier. The study's fits of the learned rule's own value have no row (X332).
-    """
-    return (
-        _observed(
-            "T51.optimal",
-            "learned-rule-ep",
-            "optimal_known_g__declared",
-            "_learned_rule_ep_law.py:192",
-            "_learned_rule_ep_law",
-            lambda study: study.base.draw("non_exceptional", 2_000, 0),
-            lambda study, frame: study.optimal_measured(frame, 0),
-        ),
-    )
-
-
 def _point_shift_learned_density_cases() -> tuple[RowCase, ...]:
     """The case of ``point-shift-learned-density`` (X121 b2): ``T-point-shift-learned-density``.
 
@@ -2584,26 +2565,6 @@ def _point_mtp_tuning_cases() -> tuple[RowCase, ...]:
     return tuple(cases)
 
 
-def _learned_rule_ep_declared_cases() -> tuple[RowCase, ...]:
-    """The case of ``learned-rule-ep-declared`` (P1 PR 1): ``T51.optimal``.
-
-    It runs the study's optimal-value fit with the declared sieve and ``g0`` supplied, up to the
-    classifier. The optimal-value fit with the declared learner states no verdict, so it has no
-    case, and the study's fits of the learned rule's own value have no row (X332).
-    """
-    return (
-        _observed(
-            "T51.optimal",
-            "learned-rule-ep-declared",
-            "optimal__S",
-            "learned_rule_ep_declared.py:419",
-            "learned_rule_ep_declared",
-            lambda study: study.base.draw("non_exceptional", 2_000, 0),
-            lambda study, frame: study.measured(frame, "S", "non_exceptional", 0, optimal=True),
-        ),
-    )
-
-
 def _fold_evaluated_strata_cases() -> tuple[RowCase, ...]:
     """The cases of ``fold-evaluated-strata`` (X11 PR E1, X28).
 
@@ -2632,28 +2593,6 @@ def _fold_evaluated_strata_cases() -> tuple[RowCase, ...]:
     return tuple(case(scenario) for scenario in rows)
 
 
-def _learned_rule_optimal_value_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-optimal-value`` (X11 PR I, X11 (f)).
-
-    Each runs the study's own fit of the value of the optimal rule with the known treatment
-    mechanism on a draw of one gated law at its declared size, up to the classifier.
-    """
-    module, slug = "_learned_rule_optimal_law", "learned-rule-optimal-value"
-
-    def case(scenario: str, n: int) -> RowCase:
-        return _observed(
-            "T46",
-            slug,
-            scenario,
-            f"{module}.py:349",
-            module,
-            lambda study: study.draw(scenario, n, 0),
-            lambda study, frame: study.fit(frame, study.LEARNERS[scenario](), 0, known_g=True),
-        )
-
-    return (case("non_exceptional", 2_000), case("wrong_limit", 2_500))
-
-
 def _learned_rule_intermediate_cases() -> tuple[RowCase, ...]:
     """The case of ``learned-rule-intermediate`` (X11 PR J, X11 (j)): ``T48``.
 
@@ -2672,31 +2611,6 @@ def _learned_rule_intermediate_cases() -> tuple[RowCase, ...]:
             lambda study: study.draw(2_000, 0),
             lambda study, frame: study.fit(frame, study.declared_learner(), 0, known=True),
         ),
-    )
-
-
-def _learned_rule_optimal_compositions_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-optimal-compositions`` (X11 (f3)): ``T57``.
-
-    Each runs the study's own fit of one setting with the known treatment mechanism on a draw of
-    its law at the primary size, up to the classifier.
-    """
-    module, slug = "_learned_rule_optimal_compositions_law", "learned-rule-optimal-compositions"
-
-    def case(setting: str) -> RowCase:
-        return _observed(
-            f"T57.{setting}",
-            slug,
-            setting,
-            f"{module}.py:512",
-            module,
-            lambda study: study.draw(setting, 2_000, 0),
-            lambda study, frame: study.fit(frame, setting, 0),
-        )
-
-    return tuple(
-        case(setting)
-        for setting in ("weighted", "strata", "known_regimes", "in_sample", "intermediate")
     )
 
 
@@ -4130,14 +4044,10 @@ CASES: tuple[RowCase, ...] = (
     *_long_cases(),
     *_vector_cases(),
     *_categorical_incremental_cases(),
-    *_learned_rule_ep_cases(),
-    *_learned_rule_ep_declared_cases(),
     *_point_shift_learned_density_cases(),
     *_point_mtp_tuning_cases(),
     *_fold_evaluated_strata_cases(),
-    *_learned_rule_optimal_value_cases(),
     *_learned_rule_intermediate_cases(),
-    *_learned_rule_optimal_compositions_cases(),
     *_learned_regimen_cases(),
     *_eliminated_cases(),
     *_separable_cases(),

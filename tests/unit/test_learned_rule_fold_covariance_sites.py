@@ -1,6 +1,8 @@
-"""Each place in ``src/`` that builds an estimate passes on the covariance between folds (X332).
+"""Each place in ``src/`` that builds an estimate passes on what a learned rule adds to it.
 
-A site that drops it gives an interval that is too short, with nothing in the fit to show it.
+A learned-rule estimate carries the covariance between folds (``folds``, X332), and an estimate of
+the optimal rule's value also the allowance for the regret (``regret``, X331). A site that drops
+either gives an interval that is too short, with nothing in the fit to show it.
 """
 
 from __future__ import annotations
@@ -8,10 +10,12 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 import cleverly
 
 #: Every place in ``src/cleverly`` that builds an estimate, or changes the value of one, without
-#: passing ``folds=``, and why no covariance between folds reaches it.
+#: passing ``folds=`` and ``regret=``, and why neither reaches it.
 ARMS = "reads arm means or their contrasts, never a learned rule"
 OWN = "an estimator with its own targets, which offers no learned rule"
 WAIVED: dict[tuple[str, str], str] = {
@@ -27,7 +31,10 @@ WAIVED: dict[tuple[str, str], str] = {
     ("estimators/mediation.py", "MediationTMLE._static_estimates"): OWN,
     ("estimators/mediation.py", "MediationTMLE._incremental_estimates"): OWN,
     ("estimators/two_phase.py", "_rebuilt"): "two-phase sampling refuses learned rules",
-    ("inference/influence.py", "median_estimates"): "each split's variance already holds the term",
+    ("inference/influence.py", "median_estimates"): (
+        "each split's variance already holds the covariance, and an estimate with an allowance is "
+        "refused"
+    ),
     ("inference/influence.py", "ratio_estimates"): ARMS,
     ("longitudinal/blip.py", "BlipProjection._estimates"): OWN,
     ("longitudinal/estimator.py", "LongitudinalResult.coefficients"): OWN,
@@ -44,11 +51,11 @@ WAIVED: dict[tuple[str, str], str] = {
     ("survival/result.py", "ContinuousSurvivalResult._restricted"): OWN,
     ("targets/base.py", "TargetContext.finish_unscaled"): "working-model and projection targets",
 }
+#: The places that pass both on.
 CARRIED = {
     ("estimators/_strata.py", "stratum_mixture"),
     ("estimators/tmle.py", "TMLE._stratum_estimates.embedded"),
     ("estimators/tmle.py", "_average_over_folds"),
-    ("estimators/tmle.py", "_with_arm_components"),
     ("inference/influence.py", "make_estimate"),
     ("inference/results.py", "smooth_contrast"),
     ("inference/results.py", "transform_estimate"),
@@ -56,9 +63,16 @@ CARRIED = {
     ("interventions/learned.py", "mean_over_splits"),
     ("targets/base.py", "TargetContext.finish"),
 }
+#: The places that pass on one of the two, and why the other does not reach them.
+CARRIED_ALONE = {
+    ("estimators/tmle.py", "_with_arm_components"): (
+        "folds",
+        "the difference carries the allowance, and its two means must not add it again",
+    ),
+}
 
 
-def _construction_sites() -> dict[tuple[str, str], bool]:
+def _construction_sites(field: str) -> dict[tuple[str, str], bool]:
     """Each function that builds an estimate or replaces its value, and whether it passes on."""
     root = Path(cleverly.__file__).parent
     sites: dict[tuple[str, str], bool] = {}
@@ -74,7 +88,7 @@ def _construction_sites() -> dict[tuple[str, str], bool]:
                     called == "replace" and "psi" in fields
                 ):
                     key = (path.relative_to(root).as_posix(), ".".join(scope))
-                    sites[key] = sites.get(key, True) and "folds" in fields
+                    sites[key] = sites.get(key, True) and field in fields
             for child in ast.iter_child_nodes(node):
                 visit(child, scope)
 
@@ -82,8 +96,11 @@ def _construction_sites() -> dict[tuple[str, str], bool]:
     return sites
 
 
-def test_every_construction_site_carries_the_term_or_says_why_not() -> None:
-    """A new way to build an estimate must state what it does with the covariance."""
-    sites = _construction_sites()
-    assert {key for key, carries in sites.items() if carries} == CARRIED
-    assert {key for key, carries in sites.items() if not carries} == set(WAIVED)
+@pytest.mark.parametrize("field", ["folds", "regret"])
+def test_every_construction_site_carries_the_field_or_says_why_not(field: str) -> None:
+    """A new way to build an estimate must state what it does with each of the two."""
+    sites = _construction_sites(field)
+    alone = {site for site, (carried, _) in CARRIED_ALONE.items() if carried == field}
+    assert {key for key, carries in sites.items() if carries} == CARRIED | alone
+    dropped = {key for key, carries in sites.items() if not carries}
+    assert dropped == set(WAIVED) | (set(CARRIED_ALONE) - alone)

@@ -38,6 +38,10 @@ blip-projection,interval_calibration,coverage in calibration band,bias
 blip-projection,interval_calibration,se ratio in calibration band,none
 blip-projection,interval_calibration,term dropped se ratio below band,pair_collapse
 blip-projection,simultaneous_coverage,joint coverage in calibration band,se_low
+calibration-columns,calibration_columns,control: Wilson lower above 0.075,se_low
+calibration-columns,calibration_columns,defect suspect: Wilson lower at most 0.075,contract
+calibration-columns,calibration_columns,power: Wilson lower at least 0.75,se_low
+calibration-columns,calibration_columns,size: Wilson upper at most 0.075,contract
 calibration-slope-warning,power,rejection floor,rejection/0.01
 calibration-slope-warning,warning_rate,false warnings under the ceiling,se_low
 calibration-slope-warning,warning_rate,warnings above the ceiling,se_high
@@ -1010,6 +1014,9 @@ learned-rule-optimal-compositions,interval_calibration,se ratio below band,se_hi
 learned-rule-optimal-compositions,interval_calibration,se ratio in calibration band,affine
 learned-rule-optimal-compositions,interval_calibration,unnormalised curve se ratio below band,pair_collapse
 learned-rule-optimal-compositions,weighted_target_control,unweighted-target coverage below the calibration floor,affine
+learned-rule-optimal-regret,allowance_necessity,coverage of the altered interval below the floor,se_high
+learned-rule-optimal-regret,regret_coverage,coverage in calibration band,se_low
+learned-rule-optimal-regret,regret_large_sample,coverage at or above the floor,se_low
 learned-rule-optimal-value,interval_calibration,coverage in calibration band,shift/0.7
 learned-rule-optimal-value,interval_calibration,noise se ratio below band,se_high
 learned-rule-optimal-value,interval_calibration,se ratio below band,se_high

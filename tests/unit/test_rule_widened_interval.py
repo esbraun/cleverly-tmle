@@ -367,7 +367,7 @@ class TestTheSmallSampleReference:
             monkeypatch,
             influence_module,
             influence_module.ParameterEstimate,
-            "_interval_limits",
+            "_rule_limits",
             [("margin=margin * slope,", "margin=margin,")],
         )
         below, _ = half_widths(estimate, estimate.ci)
@@ -478,7 +478,7 @@ class TestTheWitness:
             monkeypatch,
             influence_module,
             influence_module.ParameterEstimate,
-            "_interval_limits",
+            "_rule_limits",
             [
                 (
                     "low, high = self._half_width_interval(center, 1.0, alpha, df=df, margin=margin)",

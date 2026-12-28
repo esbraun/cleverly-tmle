@@ -50,7 +50,9 @@ print(point.psi, point.std_error, point.ci, point.pvalue)
 ```
 
 `point.psi` is the point estimate, and `std_error`, `ci` and `pvalue` are the other three columns of
-the summary table. `result.covariance(names)` gives how the estimates vary together.
+the summary table. `result.covariance(names)` gives how the estimates vary together. For the value of
+the best possible treatment rule, `point.regret` holds what the interval adds for the
+[gap between the learned rules and the best rule](learned-rules.md).
 
 Keep `support_reason` with the interval when exporting the table. It can record a population
 assumption even for a supported estimate, about the [outcome](inference.md#when-rare-outcomes-are-missing)

@@ -97,6 +97,7 @@ from .influence import (
     with_leverage,
     with_precedent_status,
 )
+from .regret import combined_regret
 from .replicate import linearized_variance, replicate_covariance
 from .switched import SWITCHED_REFUSAL
 from .unseen_history import UnseenShift, with_unseen
@@ -715,7 +716,7 @@ def _derived_unseen(
     gradient = np.zeros(len(record.names))
     for item, slope in zip(inputs, slopes, strict=True):
         if item.unseen is not None:
-            gradient += float(slope) * _reported_slope(item) * item.unseen.gradient
+            gradient += float(slope) * item.reported_slope * item.unseen.gradient
     return UnseenShift(record, gradient)
 
 
@@ -1194,7 +1195,7 @@ def smooth_contrast(
     # What a curve's mean holds by construction maps as the curve does, so the derived score is
     # still what the fits left unsolved.
     offset = sum(
-        float(slope) * _reported_slope(item) * item.score_offset
+        float(slope) * item.reported_slope * item.score_offset
         for slope, item in zip(slopes, inputs, strict=True)
     )
     if log_psi is not None:
@@ -1208,7 +1209,7 @@ def smooth_contrast(
             decided["design_status"], status = status, stamp.withheld
     folds = combine_folds(
         [
-            (outer * float(slope) * _reported_slope(item), item)
+            (outer * float(slope) * item.reported_slope, item)
             for slope, item in zip(slopes, inputs, strict=True)
         ],
         chosen,
@@ -1237,6 +1238,7 @@ def smooth_contrast(
         and transform is None
         and all(estimates[key].skew_interval for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
+        regret=combined_regret([item.regret for item in inputs], [float(s) for s in slopes]),
         deciding=deciding,
     )
     estimate = with_leverage(
@@ -1252,7 +1254,7 @@ def smooth_contrast(
             shared_leverage(
                 inputs,
                 [
-                    float(slope) * _reported_slope(item)
+                    float(slope) * item.reported_slope
                     for slope, item in zip(slopes, inputs, strict=True)
                 ],
                 cluster=cluster,
@@ -1477,6 +1479,8 @@ def transform_estimate(
         predictable_variance=None
         if estimate.switched is None
         else slope**2 * estimate.switched.predictable_variance,
+        # On the reported scale, which the transform leaves alone.
+        regret=estimate.regret,
     )
     return replace(
         with_leverage(mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))),
@@ -1989,20 +1993,6 @@ def _reported_curve(estimate: ParameterEstimate) -> FloatArray:
     return curve
 
 
-def _reported_slope(estimate: ParameterEstimate) -> float:
-    """The slope of an input's reported value in its inference-scale value.
-
-    The factor :func:`_reported_curve` multiplies the curve by: ``1 / slope`` of a transform,
-    ``psi`` of a ratio, 1 otherwise. ``nan`` where the map has no finite slope.
-    """
-    if estimate.transform is not None:
-        slope = float(estimate.transform.slope(estimate.psi))
-        return 1.0 / slope if np.isfinite(slope) and slope != 0.0 else float("nan")
-    if estimate.scale == "ratio":
-        return float(estimate.psi)
-    return 1.0
-
-
 def _reported_vector(estimate: ParameterEstimate, curve: FloatArray) -> FloatArray:
     """``curve``, a vector on the estimate's inference scale, mapped to its reported scale.
 
@@ -2142,6 +2132,10 @@ def ratio_contrast(
             f"the {'risk' if kind == 'rr' else 'odds'} ratio needs both inputs {domain}; got "
             f"{view}{numerator}={psi_a:.6g} and {view}{denominator}={psi_b:.6g}"
         ) from None
+    # The log-ratio's gradient in each input's reported value, which the arms' shares read.
+    sign = -1.0 if complement else 1.0
+    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
+    slopes[1] = -slopes[1]
     carried: dict[str, Any] = {}
     if stacked:
         curve, carried = _split_stack(curve, policy, node, jackknife, refit, n_terms)
@@ -2171,7 +2165,7 @@ def ratio_contrast(
     )
     # In each input's curve, which the covariance between folds and the leverage records read.
     curve_slopes = [
-        slope * _reported_slope(item) for slope, item in zip(slopes, (top, bottom), strict=True)
+        slope * item.reported_slope for slope, item in zip(slopes, (top, bottom), strict=True)
     ]
     estimate = make_estimate(
         name,
@@ -2194,6 +2188,10 @@ def ratio_contrast(
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
+        # The gradient of the ratio itself, which is the log-ratio's times the ratio.
+        regret=combined_regret(
+            [top.regret, bottom.regret], [float(np.exp(log_psi)) * slope for slope in slopes]
+        ),
         deciding=deciding,
     )
     estimate = with_leverage(

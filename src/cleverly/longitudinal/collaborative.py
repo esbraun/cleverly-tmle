@@ -2449,6 +2449,10 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             **refused,
         )
 
+    def _curve_columns(self, data: LongitudinalData) -> tuple[float, float]:
+        """Infinite: the censoring model is selected with the treatment model at each horizon."""
+        return float("inf"), float("inf")
+
     def _memory_check(self, prepared: LongitudinalData, **counts: Any) -> Any:
         """Check the selection's own memory model, in place of the guard of :class:`LTMLE`.
 

@@ -207,11 +207,11 @@ def pilot_draws() -> dict[str, law.Measured]:
 def test_each_cells_estimate_reads_the_label_its_role_needs(
     pilot_draws: dict[str, law.Measured],
 ) -> None:
-    """S7 bounds a supported estimate and every other cell an experimental one (S1 to S6 and the
-    gap laws since X332)."""
+    """Every cell bounds an experimental estimate: S7 since X331, S1 to S6 and the gap laws since
+    X332."""
     for scenario, measured in pilot_draws.items():
-        expected = "supported" if _cell(scenario) in law.SUPPORTED else "experimental"
-        assert set(law.configurations(measured.readings).values()) == {expected}, scenario
+        labels = set(law.configurations(measured.readings).values())
+        assert labels == {"experimental"}, scenario
         study.check_support(scenario, measured)
 
 
@@ -308,10 +308,10 @@ def test_the_support_check_stops_a_cell_whose_label_moved(
 ) -> None:
     measured = pilot_draws["S7"]
     moved = {
-        label: replace(reading, support_label="experimental")
+        label: replace(reading, support_label="supported")
         for label, reading in measured.readings.items()
     }
-    with pytest.raises(law.HarnessMismatch, match="role needs 'supported'"):
+    with pytest.raises(law.HarnessMismatch, match="every learned-rule fit reads"):
         study.check_support("S7", replace(measured, readings=moved))
 
 
