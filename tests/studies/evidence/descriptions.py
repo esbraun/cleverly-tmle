@@ -18,6 +18,7 @@ result -- only how it reads.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 
 from tests.studies.evidence.property_verdicts import (
     UNION_MODEL_FAMILIES,
@@ -4427,6 +4428,31 @@ STUDY_ARM_CELLS: dict[tuple[str, str, str, str], tuple[str, str]] = {
     )
     for label in ("clustered_t5", "clustered_t5_per_horizon")
 }
+STUDY_ARM_CELLS[
+    "longitudinal-mtp", "interval_calibration", "categorical_mtp", "correctly_specified"
+] = (
+    "estimated saturated cell proportions and working outcome regressions (additive logistic at node 2 and additive linear at node 1)",
+    CELLS["interval_calibration", "correctly_specified"][1],
+)
+
+_CLUSTER_REQUIREMENT = CELLS["clustered_inference", "cluster_robust"][1]
+STUDY_ARM_CELLS.update(
+    {
+        ("point-treatment-survival", "clustered_inference", "clustered_t5", "cluster_robust"): (
+            "in-sample LTMLE (one fold) with a cluster-robust interval for that risk",
+            _CLUSTER_REQUIREMENT,
+        ),
+        ("longitudinal-incremental-dropout", "clustered_inference", "mean_x2", "cluster_robust"): (
+            "five-fold longitudinal IPSI with a cluster-robust interval for the mean under doubled treatment odds",
+            _CLUSTER_REQUIREMENT,
+        ),
+    }
+)
+STUDY_CELLS["ctmle-derivative", "clustered_inference", "cluster_robust"] = (
+    "five-fold derivative C-TMLE0 with cluster-robust ATE inference",
+    _CLUSTER_REQUIREMENT,
+)
+
 STUDY_ARM_CELLS.update(
     {
         ("omitted-variable-bound-plugin-se", "interval_calibration", label, kind): words
@@ -5369,6 +5395,46 @@ for _label in ("marginal_ate", "v0_ate", "v1_ate", "v2_ate"):
         STUDY_ARM_CELLS[(_STRATIFIED_FOLDWISE_SLUG, "stratified_contraction", _label, _base)] = (
             _words
         )
+
+
+STUDY_SETUP = {
+    "longitudinal-mtp": {
+        "node regressions": (
+            "a quasibinomial GLM at the last node and least squares at the first. On the six-level law these additive working models miss interactions. The `categorical_mtp__correctly_specified` stream uses a separate finite-law efficiency bound",
+            "`SL.glm` on the same columns",
+        ),
+        "density ratio": (
+            "an oracle binned density at a continuous node, with `ceil(320 (n / 2000)^(2/3))` bins (320 at n = 2,000), and estimated treatment proportions within each observed history at a categorical node",
+            "the same ratio array, read from the replicate data",
+        ),
+    },
+    "cumulative-bound-rate": {
+        "fits": (
+            "`LTMLE` and `SDR` in sample and with five folds use logistic regressions for outcome, treatment and censoring (`max_iter=1000`) and linear regression for pseudo-outcomes under each bound",
+        ),
+        "two estimators": (
+            "the automatic bound was tested with the specified regressions. The Super Learner ensembles selected when learner arguments are omitted were not studied",
+        ),
+    },
+}
+
+
+#: The families whose positive cells read each calibration band, in the order a page names them.
+CALIBRATION_BAND_READERS = {
+    "coverage": ("interval_calibration", "clustered_inference", "simultaneous_coverage"),
+    "SE ratio": ("interval_calibration", "clustered_inference"),
+}
+
+
+def calibration_source(quantity: str, source: str, families: Collection[str]) -> str:
+    """Correct a stale unused-band annotation, naming the ``families`` that read the band."""
+    if "No cell of this study reads it" not in source:
+        return source
+    metric = "coverage" if "_coverage_" in quantity else "SE ratio"
+    side = quantity.rsplit("_", 1)[1]
+    readers = [f"`{name}`" for name in CALIBRATION_BAND_READERS[metric] if name in families]
+    named = " and ".join(filter(None, (", ".join(readers[:-1]), readers[-1])))
+    return f"{side} limit for the {metric} interval of positive {named} cells"
 
 
 def implementation(key: str) -> str:
@@ -19684,7 +19750,7 @@ PROPERTIES["cumulative_bound_rate"] = (
     "not bind, and no unexplained withheld status"
 )
 IMPLEMENTATIONS["cleverly-cumulative-bound-rate"] = (
-    "`cleverly` `LTMLE` in sample with the default learners and `g_bounds=(1e-8, 1)`, the primary "
+    "`cleverly` `LTMLE` in sample with logistic outcome, treatment and censoring regressions, a linear pseudo-outcome regression and `g_bounds=(1e-8, 1)`, the primary "
     "phase of the cumulative-bound-rate study: a sanity row on law5 at n = 32,000"
 )
 STUDY_SCENARIOS[(_CBR_SLUG, "law5_32k_ref_ltmle")] = (
