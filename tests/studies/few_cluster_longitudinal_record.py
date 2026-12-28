@@ -21,6 +21,10 @@ cells that the first run left with neither a verdict nor such a red. Its configu
 first run's (``property-timing.csv`` holds the CPU of the runs the record keeps), and the stamp
 names the cells it was for (``resolved``).
 
+A later run of some configurations on another commit (:func:`add_rerun`) replaces them the same way.
+The stamp's ``rerun`` holds that run's commit, versions and configurations, and every other
+configuration rests on the first commit.
+
 The verdict rule is the sequential one of plan 5.8 (:func:`~tests.studies.few_cluster_sequential.decide`):
 clauses 1 and 2 are normal bounds on the log ratio with the moments' delta-method standard error,
 where S-l1 bootstraps. :data:`SEQUENTIAL_RULE` declares it for both studies' ``PROPERTY_RULES``. A
@@ -736,31 +740,46 @@ def combine(
         ):
             if len(frame):
                 parts[name].append(frame)
-    order = {
+    out = _tables(parts, looks_.study_cells(spec, table, wanted), verdicts)
+    (stamp,) = stamps.values()
+    return out, stamp | {"streams": _streams(wanted), "resolved": sorted(released)}
+
+
+#: The order of the rows of each table that the keys' files give.
+ROW_ORDER: Final[Mapping[str, list[str]]] = MappingProxyType(
+    {
         PROPERTIES: ["property", "cell"],
         LOOKS: ["cell", "look"],
         LOST: ["design", "sizes", "clusters", "fit", "replicate", "estimand"],
         MOMENTS: ["cell", "block"],
         TIMING: ["design", "sizes", "clusters", "fit"],
     }
+)
+
+
+def _tables(
+    parts: Mapping[str, list[pd.DataFrame]], cells: pd.DataFrame, verdicts: Mapping[str, str]
+) -> dict[str, pd.DataFrame]:
+    """The record's tables but the floors: the ``parts`` of each table of :data:`ROW_ORDER`, and
+    the tables that follow from them, checked."""
     if not parts[MOMENTS]:
         raise ValueError("the run kept no draw")
     empty = {LOST: pd.DataFrame(columns=list(designs.LOST_COLUMNS))}
     out = {
-        name: pd.concat(frames, ignore_index=True).sort_values(order[name], ignore_index=True)
+        name: pd.concat(frames, ignore_index=True).sort_values(ROW_ORDER[name], ignore_index=True)
         if frames
         else empty[name]
         for name, frames in parts.items()
     }
     summary = out[PROPERTIES]
-    cells = looks_.study_cells(spec, table, wanted)
+    if out[MOMENTS].duplicated(["cell", "block"]).any():
+        raise ValueError("the moments hold a block of a cell twice")
     out[NOT_DECIDED] = not_decided_table(cells, verdicts, out[TIMING])
     _check_cells(summary, _decided_rows(cells, out[NOT_DECIDED]))
     if wrong := verdict_differences(summary):
         raise ValueError(wrong[0])
     out[UNREADABLE] = unreadable_rows(summary)
-    (stamp,) = stamps.values()
-    return out, stamp | {"streams": _streams(wanted), "resolved": sorted(released)}
+    return out
 
 
 def _key_audit(roots: Sequence[Path], label: str) -> pd.DataFrame | None:
@@ -778,14 +797,13 @@ def _key_audit(roots: Sequence[Path], label: str) -> pd.DataFrame | None:
     return pd.concat(frames, ignore_index=True) if frames else None
 
 
-def _write_audit(roots: Sequence[Path], labels: Iterable[str], path: Path) -> None:
-    """Every key's audit rows in one file, sorted within a key: about 15 million rows for S-l2, so
-    they go through the disk key by key."""
+def _write_audit(keys: Iterable[tuple[str, pd.DataFrame | None]], path: Path) -> None:
+    """The audit rows of ``keys``, by label, in one file, sorted within a key: about 15 million rows
+    for S-l2, so they go through the disk key by key."""
     spool = path.with_suffix(".spool")
     with spool.open("wb") as sink:
         columns: list[str] | None = None
-        for label in sorted(labels):
-            frame = _key_audit(roots, label)
+        for label, frame in keys:
             if frame is None:
                 continue
             frame = frame.sort_values(["estimate_cell", "replicate"], ignore_index=True)
@@ -823,6 +841,21 @@ def write_record(
     record, stamp = combine(
         output, spec=spec, table=table, looks=looks, keys=keys, resolution=resolution
     )
+    _write_tables(record, stamp, here, spec=spec, table=table)
+    roots = [Path(root) for root in (output, resolution) if root is not None]
+    labels = sorted(designs.key_label(key) for key in keys or looks_.property_keys(spec, table))
+    _write_audit(((label, _key_audit(roots, label)) for label in labels), here / AUDIT)
+
+
+def _write_tables(
+    record: Mapping[str, pd.DataFrame],
+    stamp: Mapping[str, Any],
+    here: Path,
+    *,
+    spec: designs.Spec,
+    table: pd.DataFrame,
+) -> None:
+    """Write every file of the record but the audit rows into ``here``."""
     floors = _floors(record[PROPERTIES], record[NOT_DECIDED], spec, table)
     here.mkdir(parents=True, exist_ok=True)
     for name in (PROPERTIES, NOT_DECIDED, UNREADABLE, TIMING):
@@ -834,11 +867,161 @@ def write_record(
         # A run that lost no estimate alone holds no name there, and one that lost none no row.
         dtype = {"estimand": str, "error": str} if name == LOST else None
         write_rows(record[name], here / name, dtype)
-    labels = [designs.key_label(key) for key in keys or looks_.property_keys(spec, table)]
-    _write_audit(
-        [Path(root) for root in (output, resolution) if root is not None], labels, here / AUDIT
-    )
     (here / RUN).write_text(json.dumps(stamp, indent=2, sort_keys=True) + "\n")
+
+
+# ----------------------------------------------------------------------------------- the rerun
+
+#: The columns that name a configuration.
+CONFIGURATION: Final[tuple[str, ...]] = ("fit", "design", "sizes", "clusters")
+
+
+def _configurations(frame: pd.DataFrame) -> pd.Series:
+    """The name of each row's configuration, as the stamp's ``rerun`` lists it."""
+    fit, design, sizes, clusters = (frame[name].astype(str) for name in CONFIGURATION)
+    return fit + "-" + design + "__" + sizes + "__j" + clusters
+
+
+def _cell_configurations(cells: pd.Series) -> pd.Series:
+    """The configuration of each estimate cell name, gated or not, as :func:`_configurations`
+    spells it. A cell has a row per block, look or draw, so its name is split once."""
+    codes, names = pd.factorize(cells)
+    parts = pd.Series(names, dtype=object).str.rsplit("__", n=2, expand=True)
+    place = parts[0].str.split("-", n=2)
+    found = place.str[0] + "-" + place.str[1] + "__" + parts[1] + "__" + parts[2]
+    return pd.Series(found.to_numpy()[codes], index=cells.index)
+
+
+def add_rerun(
+    artifacts: Path,
+    rerun: Path,
+    output: Path,
+    *,
+    spec: designs.Spec,
+    table: pd.DataFrame,
+    held: frozenset[str],
+    looks: Sequence[int] = seq.LOOKS,
+    keys: Sequence[tuple[str, str, int]] | None = None,
+) -> None:
+    """Write into ``output`` the committed record at ``artifacts`` with every configuration that
+    ``rerun`` ran taken from there. ``table`` is the declared gates of the record.
+
+    ``rerun`` holds one directory for every key, as the first run did; one with no configuration to
+    run holds no draw. It may run on another commit and other library versions, on the same draws,
+    looks and gates. ``held`` names the estimate cells
+    that its declaration held open: every gated cell of each configuration it ran, none of them
+    deferred in ``table``.
+
+    Raises
+    ------
+    RuntimeError
+        When the rerun lacks a key, or holds an unknown one.
+    ValueError
+        When the record has a rerun already; when ``held`` names a deferred or unknown cell, or a
+        configuration in part; when the rerun's keys ran under different stamps, or under another
+        study, look sequence, propensity bound or declaration; when a key's stored decisions are not
+        its moments'; or when its verdicts change which cells the first run left to its resolution.
+        Also as :func:`combine` does.
+    """
+    here = Path(artifacts)
+    stamp = json.loads((here / RUN).read_text())
+    if stamp.get("rerun"):
+        raise ValueError(f"{here} holds a rerun already")
+    everything = list(keys or looks_.property_keys(spec, table))
+    cells = looks_.study_cells(spec, table, everything)
+    mine = cells.loc[cells["estimate_cell"].isin(held)]
+    configurations = set(_configurations(mine))
+    whole = cells.loc[_configurations(cells).isin(configurations), "estimate_cell"]
+    if not held or set(whole) != held or mine["deferred"].any():
+        raise ValueError("the rerun must hold open whole configurations with no deferred cell")
+    known = {designs.key_label(key): key for key in everything}
+    labels = sorted(path.parent.name for path in Path(rerun).glob("*/done"))
+    if labels != sorted(known):
+        raise RuntimeError(
+            f"{rerun}: unfinished keys {sorted(set(known) - set(labels))[:5]}; "
+            f"unknown {sorted(set(labels) - set(known))[:5]}"
+        )
+    files = {label: looks_.key_files(Path(rerun) / label) for label in labels}
+
+    gates = looks_.resolution_gates(looks_.gates_of(table, spec), held)
+    shared: dict[str, Any] = {}
+    for label in labels:
+        key, directory = known[label], Path(rerun) / label
+        own_stamp = _shared_stamp(directory, key, spec=spec, gates=gates, looks=looks)
+        if own_stamp != (shared := shared or own_stamp):
+            raise ValueError(f"{directory} ran under another stamp than the rerun's other keys")
+        if wrong := looks_.replay_differences(key, directory, spec=spec, gates=gates, looks=looks):
+            raise ValueError(f"{label}: {'; '.join(wrong)}")
+    later = {name: shared.pop(name) for name in ("commit", "versions")}
+    if differ := sorted(name for name, value in shared.items() if stamp.get(name) != value):
+        raise ValueError(f"the rerun and the record ran under different {', '.join(differ)}")
+
+    lost = read_rows(here / LOST)
+    first = {
+        PROPERTIES: pd.read_csv(here / PROPERTIES),
+        LOOKS: read_rows(here / LOOKS),
+        LOST: lost.assign(estimand=lost["estimand"].fillna("")),
+        MOMENTS: read_rows(here / MOMENTS),
+        TIMING: pd.read_csv(here / TIMING),
+    }
+    # A step key's fits write the moments and audit rows of cells it does not gate, so the rows go
+    # by configuration.
+    stems = first[PROPERTIES]["cell"].str.rsplit("__", n=1).str[0]
+    owners = {
+        PROPERTIES: _cell_configurations(stems),
+        LOOKS: _cell_configurations(first[LOOKS]["cell"]),
+        LOST: _configurations(first[LOST]),
+        MOMENTS: _cell_configurations(first[MOMENTS]["cell"]),
+        TIMING: _configurations(first[TIMING]),
+    }
+    second = {
+        PROPERTIES: [key_summary(own, looks=looks) for own in files.values()],
+        LOOKS: [own.looks for own in files.values()],
+        LOST: [own.lost for own in files.values()],
+        MOMENTS: [own.moments for own in files.values()],
+        TIMING: [own.timing for own in files.values()],
+    }
+    parts = {
+        name: [
+            part
+            for part in (frame.loc[~owners[name].isin(configurations)], *second[name])
+            if len(part)
+        ]
+        for name, frame in first.items()
+    }
+    out = _tables(parts, cells, looks_.verdicts_of(pd.concat(parts[LOOKS], ignore_index=True)))
+    if looks_.left_by_run(cells, out[LOOKS]) != set(stamp["resolved"]):
+        raise ValueError("the rerun's verdicts change which cells the first run left unresolved")
+    stamp["rerun"] = later | {"configurations": sorted(configurations)}
+    there = Path(output)
+    _write_tables(out, stamp, there, spec=spec, table=table)
+    del first, parts, out  # the audit rows need the memory
+
+    rows = read_rows(here / AUDIT)
+    kept = ~_cell_configurations(rows["estimate_cell"]).isin(configurations)
+    old = _by_key(rows.loc[kept], "estimate_cell")
+    del rows
+
+    def audit(label: str) -> pd.DataFrame | None:
+        frames = [old.pop(known[label], None), _key_audit([Path(rerun)], label)]
+        present = [frame for frame in frames if frame is not None]
+        return pd.concat(present, ignore_index=True) if present else None
+
+    _write_audit(((label, audit(label)) for label in sorted(known)), there / AUDIT)
+
+
+def _rerun_differences(stamp: Mapping[str, Any], timing: pd.DataFrame) -> list[str]:
+    """What is wrong with the stamp's ``rerun``, if it names one."""
+    if "rerun" not in stamp:
+        return []
+    rerun = stamp["rerun"]
+    out = []
+    if str(rerun.get("commit", "+changes")).endswith("+changes") or not rerun.get("versions"):
+        out.append("the rerun names no clean commit or no versions")
+    named = rerun.get("configurations") or []
+    if not named or named != sorted(set(named)) or set(named) - set(_configurations(timing)):
+        out.append("the rerun names no configurations, or some that the record does not hold")
+    return out
 
 
 # ------------------------------------------------------------------------------ the record test
@@ -963,6 +1146,7 @@ def record_differences(
         out.append("the run names no clean commit or no versions")
     if stamp.get("g_bounds") != {name: str(value) for name, value in designs.G_BOUNDS.items()}:
         out.append(f"the run's g_bounds is {stamp.get('g_bounds')}")
+    out += _rerun_differences(stamp, timing)
     lost = read_rows(here / LOST)
     lost = lost.assign(estimand=lost["estimand"].fillna(""))
     chosen = everything if replayed is None else list(replayed)
@@ -1115,7 +1299,7 @@ def verdict_differences(summary: pd.DataFrame) -> list[str]:
 
 
 def main() -> None:
-    """Write one study's committed record from its finished property run."""
+    """Write one study's committed record from its finished property run, or add a rerun to it."""
     import argparse
 
     from tests.studies import few_cluster_longitudinal_msm as msm
@@ -1123,7 +1307,16 @@ def main() -> None:
     specs = {"s-l2": designs.S_L2, "s-l3": msm.S_L3}
     parser = argparse.ArgumentParser(description="Combine a finished property run.")
     parser.add_argument("study", choices=sorted(specs))
-    parser.add_argument("--run", type=Path, required=True, help="one directory per draw key")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--run", type=Path, help="one directory per draw key")
+    source.add_argument(
+        "--rerun",
+        type=Path,
+        help="a later run whose configurations replace those of the committed record",
+    )
+    parser.add_argument(
+        "--rerun-gates", type=Path, help="the rerun's gates, which defer every cell it did not run"
+    )
     parser.add_argument("--gates", type=Path, required=True, help="the declared gates")
     parser.add_argument(
         "--resolution",
@@ -1133,12 +1326,20 @@ def main() -> None:
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    write_record(
-        args.run,
+    spec, table = specs[args.study], pd.read_csv(args.gates)
+    if args.rerun is None:
+        write_record(args.run, args.output, spec=spec, table=table, resolution=args.resolution)
+        return
+    if args.resolution is not None or args.rerun_gates is None:
+        parser.error("a rerun takes its own gates and has no resolution")
+    declared = looks_.study_cells(spec, pd.read_csv(args.rerun_gates))
+    add_rerun(
+        gates_path(spec).parent,
+        args.rerun,
         args.output,
-        spec=specs[args.study],
-        table=pd.read_csv(args.gates),
-        resolution=args.resolution,
+        spec=spec,
+        table=table,
+        held=frozenset(declared.loc[~declared["deferred"], "estimate_cell"]),
     )
 
 
@@ -1148,6 +1349,7 @@ __all__ = [
     "FILES",
     "SEQUENTIAL_RULE",
     "Groups",
+    "add_rerun",
     "combine",
     "floor_table",
     "gated_cells",

@@ -520,6 +520,174 @@ def test_decisions_that_are_not_the_moments_are_refused(few) -> None:
         record.combine(few.root, **few.settings)
 
 
+# -------------------------------------------------------------------------------- the rerun
+
+
+def _rerun(settings: dict, chosen, first: Path, root: Path) -> SimpleNamespace:
+    """Another commit's run of the configurations of the ``chosen`` cells (a mask of the study's),
+    whose last estimate covers nothing there, and the record at ``first`` with it."""
+    spec, table = settings["spec"], settings["table"]
+    cells = looks.study_cells(spec, table)
+    held = frozenset(cells.loc[chosen(cells), "estimate_cell"])
+    gates = looks.resolution_gates(looks.gates_of(table, spec), held)
+    scripted = _script
+
+    def script(own: str, sizes: str, clusters: int, estimand: str, position: int) -> dict:
+        scale = {"scale": 0.3} if position == 2 else {}
+        return scripted(own, sizes, clusters, estimand, position) | scale
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(looks, "_commit", lambda: "b" * 40)
+        patch.setitem(globals(), "_script", script)
+        for key in looks.property_keys(spec, table):
+            label = designs.key_label(key)
+            looks.run_key(
+                key, spec=spec, output=root / "more" / label, scratch=root / "scratch" / label,
+                gates=gates, looks=SMALL_LOOKS,
+            )  # fmt: skip
+    record.add_rerun(first, root / "more", root / "record", held=held, **settings)
+    return SimpleNamespace(more=root / "more", here=root / "record", held=held)
+
+
+@pytest.fixture(scope="module")
+def rerun(run, tmp_path_factory: pytest.TempPathFactory):
+    """A rerun of one cross-fitted configuration at 5 and 6 clusters of 40."""
+    fit = _fits(run)[1]
+
+    def chosen(cells: pd.DataFrame) -> pd.Series:
+        counts = cells["clusters"].isin([5, 6]) & (cells["sizes"] == "equal40")
+        return (cells["fit"] == fit) & counts
+
+    out = _rerun(run.settings, chosen, run.here, tmp_path_factory.mktemp(f"rerun-{run.study}"))
+    out.fit = fit
+    return out
+
+
+def test_a_rerun_replaces_its_configurations_and_no_other(run, rerun) -> None:
+    assert record.record_differences(rerun.here, **run.settings) == []
+    for name, column in (
+        (record.PROPERTIES, "cell"),
+        (record.LOOKS, "cell"),
+        (record.MOMENTS, "cell"),
+        (record.AUDIT, "estimate_cell"),
+    ):
+        read = pd.read_csv if name.endswith(".csv") else pd.read_parquet
+        before, after = read(run.here / name), read(rerun.here / name)
+        stems = [
+            frame[column].str.rsplit("__", n=1).str[0]
+            if name == record.PROPERTIES
+            else frame[column]
+            for frame in (before, after)
+        ]
+        kept = [
+            frame.loc[~stem.isin(rerun.held)].reset_index(drop=True)
+            for frame, stem in zip((before, after), stems, strict=True)
+        ]
+        pd.testing.assert_frame_equal(*kept)
+        assert set(stems[1]) == set(stems[0])
+    stamp = json.loads((rerun.here / record.RUN).read_text())
+    design = run.settings["spec"].designs[0]
+    assert stamp["commit"] == "a" * 40 and stamp["rerun"]["commit"] == "b" * 40
+    assert stamp["rerun"]["configurations"] == [
+        f"{rerun.fit}-{design}__equal40__j{clusters}" for clusters in (5, 6)
+    ]
+
+
+def test_a_reruns_reds_raise_the_floor(run, rerun) -> None:
+    """The third estimate reads red at 6 clusters in the rerun alone."""
+    spec = run.settings["spec"]
+    third = spec.estimands(spec.designs[0])[2]
+    kind = "msm_identity" if run.study == "s-l3" else third.kind
+    floors = [
+        pd.read_csv(here / record.FLOORS).set_index(["family", "kind"])["floor"]
+        for here in (run.here, rerun.here)
+    ]
+    changed = floors[1].loc[floors[0] != floors[1]]
+    assert floors[0]["ltmle_cross_fitted", kind] == 5
+    assert changed.to_dict() == {("ltmle_cross_fitted", kind): 7}
+
+
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+def test_a_rerun_that_does_not_fit_the_record_is_refused(run, rerun, tmp_path: Path) -> None:
+    def refused(change, match: str, *, first: Path = run.here, table=None, held=rerun.held) -> None:
+        more = tmp_path / match.replace(" ", "-")
+        shutil.copytree(rerun.more, more)
+        change(more)
+        settings = run.settings | ({} if table is None else {"table": table})
+        with pytest.raises((RuntimeError, ValueError), match=match):
+            record.add_rerun(first, more, tmp_path / "out", held=held, **settings)
+
+    name = run.settings["spec"].designs[0]
+    labels = [designs.key_label((name, "equal40", clusters)) for clusters in (5, 6)]
+    refused(lambda _: None, "a rerun already", first=rerun.here)
+    refused(lambda more: (more / labels[0] / "done").unlink(), "unfinished keys")
+    refused(lambda more: shutil.copytree(more / labels[0], more / "other"), r"unknown \['other")
+    refused(lambda more: _restamp(more / labels[0], commit="c" * 40), "another stamp")
+    refused(lambda more: _restamp(more / labels[0], gates="0"), "gates differ")
+    refused(lambda more: _restamp(more / labels[0], commit="b+changes"), "differs from its commit")
+
+    def bounds(more: Path) -> None:
+        for directory in more.iterdir():
+            _restamp(directory, g_bounds={"known": "x"})
+
+    refused(bounds, "different g_bounds")
+
+    def nudged(more: Path) -> None:
+        path = more / labels[0] / looks.LOOKS_FILE
+        frame = pd.read_csv(path)
+        frame["G1_point"] += 1e-6
+        frame.to_csv(path, index=False)
+
+    refused(nudged, "G1_point")
+    deferred = run.settings["table"].copy()
+    one = (deferred["fit"] == rerun.fit) & (deferred["clusters"] == 5)
+    deferred.loc[one & deferred["gated"], "deferred"] = True
+    refused(lambda _: None, "no deferred cell", table=deferred)
+    refused(lambda _: None, "whole configurations", held=frozenset(sorted(rerun.held)[1:]))
+
+
+@pytest.mark.parametrize(
+    ("change", "names"),
+    [
+        ({"commit": "b+changes"}, "no clean commit"),
+        ({"versions": {}}, "no versions"),
+        ({"configurations": []}, "names no configurations"),
+        ({"configurations": ["other__equal40__j5"]}, "does not hold"),
+    ],
+)
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+def test_a_damaged_rerun_stamp_is_caught(run, rerun, tmp_path: Path, change, names) -> None:
+    here = tmp_path / "record"
+    shutil.copytree(rerun.here, here)
+    stamp = json.loads((here / record.RUN).read_text())
+    stamp["rerun"] |= change
+    (here / record.RUN).write_text(json.dumps(stamp))
+    assert names in " ".join(record.record_differences(here, replayed=[], **run.settings))
+
+
+def test_a_rerun_of_a_step_key_replaces_the_cells_it_does_not_gate(
+    deferral, tmp_path: Path
+) -> None:
+    """A step key gates the rule alone, and its fits write the moments and audit rows of the other
+    estimates too."""
+
+    def chosen(cells: pd.DataFrame) -> pd.Series:
+        return (cells["sizes"] == STEP) & (cells["clusters"] == 10)
+
+    own = _rerun(deferral.settings, chosen, deferral.here, tmp_path)
+    assert {name.split("-", 2)[2].split("__")[0] for name in own.held} == {RULE}
+    key = (deferral.settings["spec"].designs[0], STEP, 10)
+    assert record.record_differences(own.here, replayed=[key], **deferral.settings) == []
+    for name, column, by in (
+        (record.MOMENTS, "cell", "block"),
+        (record.AUDIT, "estimate_cell", "replicate"),
+    ):
+        rows = pd.read_parquet(own.here / name)
+        assert not rows.duplicated([column, by]).any()
+        mine = rows[column].str.endswith(f"__{STEP}__j10")
+        assert rows.loc[mine, column].nunique() > len(own.held)
+
+
 # --------------------------------------------------------------------------------- the rule
 
 

@@ -860,7 +860,8 @@ def released_gates(gates: Gates, released: frozenset[str]) -> Gates:
 
 def resolution_gates(gates: Gates, cells: frozenset[str]) -> Gates:
     """The gates of the run that decides ``cells``: they alone hold a configuration open. Any other
-    cell that held one was decided before the look at which the earlier run left ``cells`` open."""
+    cell that held one was decided before the look at which the earlier run left ``cells`` open. A
+    rerun of whole configurations is declared the same way, with every cell of theirs in ``cells``."""
 
     def read(cell: str) -> Gate:
         gate = gates(cell)
