@@ -397,20 +397,11 @@ def test_the_key_declares_the_natural_course() -> None:
 
 
 @pytest.mark.parametrize("cv_evaluation", [True, False])
-def test_every_natural_course_estimate_reads_its_t58_row(cv_evaluation: bool) -> None:
-    """The comparators study registers ``natural_course`` beside ``known_regimes``: the natural
-    course alone or beside a static regime reads ``T58.natural_course``, and beside stochastic
-    regimes ``T58.combined``, under each report."""
-    report = "fold_evaluated" if cv_evaluation else "stacked"
-    expected = {
-        "natural": f"T58.natural_course.{report}",
-        "static_natural": f"T58.natural_course.{report}",
-        "stochastic_natural": f"T58.combined.{report}",
-    }
-    for name, row in expected.items():
-        result = _fit(name, cv_evaluation)
-        assert {e.support.row for e in result.estimates.values()} == {row}, name
-        assert {e.support.label for e in result.estimates.values()} == {"supported"}
+def test_every_natural_course_estimate_reads_experimental(cv_evaluation: bool) -> None:
+    """The natural course and the regimes beside it change the key alone: no learned-rule fit has a
+    support row (X332), and only the learned rule's own estimates carry its reason."""
+    for name in ("natural", "static_natural", "stochastic_natural"):
+        support.assert_reads_experimental(_fit(name, cv_evaluation).estimates)
 
 
 # ------------------------------------------------------------------------------- refusals

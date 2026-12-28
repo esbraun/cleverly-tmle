@@ -358,6 +358,9 @@ groups. A method object makes the normalized configuration serializable and revi
 [settings reference](settings.md) lists every setting of each group with its keyword, its default
 and the fits that use it.
 
+For `RieszTMLEMethod`, use [`RieszTargeting`](settings.md#riesz-tmle) for the correction
+step. The method rejects the `Targeting` object in the `TMLEMethod` example above.
+
 The groups also hold settings that only some estimators read. `Inference` takes
 `bootstrap_interval=`, `variance=`, `cluster_variance=` and, for `TMLE`,
 `calibrate_propensity=` ([treatment groups with few effective
@@ -1231,7 +1234,8 @@ By default the correction step runs once over the stacked held-out predictions o
 no fold's correction reads another fold's rows. `fold_evaluation=True` (keyword
 `cv_evaluation=True`) reports the fold-evaluated estimate: each fold's estimate on its own rows,
 averaged over the folds, with a variance computed the same way. A learned-rule value can be
-scored this way too ([learned treatment rules](estimands.md)). Both are point-treatment settings. Under
+scored this way too, and its variance also counts how the folds move together
+([what the interval allows for](learned-rules.md#what-the-interval-allows-for)). Both are point-treatment settings. Under
 `fold_evaluation=True` the risk ratio, odds ratio and MSM coefficients are refused;
 [variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals. With both
 settings together, the validation study measured the average treatment effect alone, so the average

@@ -1826,6 +1826,7 @@ def _variance_gap(
     if not math.isfinite(reported) or units < 2:
         return None
     rule = str(getattr(estimate, "covariance_rule", "centered"))
+    folds = getattr(estimate, "folds", None)
     if units == rows:
         implied = total / ((units - 1) * rows)
     else:
@@ -1861,6 +1862,11 @@ def _variance_gap(
             return None
     if getattr(estimate, "replicate", None) is not None:
         why = "This fit reports the variance across its replicate weights"
+    elif folds is not None and folds.added > 0.0:
+        why = (
+            "This estimate's variance adds the covariance between the folds that learned its "
+            "rule to the variance of this curve"
+        )
     elif rule == "switched":
         why = (
             "This estimate reports the switched variance, the predictable variation that "

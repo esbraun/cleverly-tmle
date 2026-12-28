@@ -115,6 +115,7 @@ from ._nuisance import NuisanceEstimates, RepeatFit
 from .targeting import TargetingSpec
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .._design_width import ModelName
     from ..assessment import (
         AssessmentReport,
         DiagnosticsFacade,
@@ -363,6 +364,9 @@ class TMLEConfig:
     #: caller's own learners, which can change later, and the predictions do not change with them.
     #: ``"unread"`` on a config that no point fit completed.
     fitted_columns: float | Literal["unread"] | None = "unread"
+    #: The nuisance models of the fit that hold a part with no column count, such as a tree
+    #: (:func:`~cleverly._design_width.uncounted_models`), read with ``fitted_columns``.
+    uncounted_models: frozenset[ModelName] | Literal["unread"] = "unread"
 
     # Read-through to the spec, so the settings appear once and cannot drift.
     @property

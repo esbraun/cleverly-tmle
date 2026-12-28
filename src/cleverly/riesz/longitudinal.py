@@ -101,6 +101,7 @@ from .direct import (
     PointHistory,
     _bind_dictionaries,
     _evaluate,
+    _plan_solves,
     stage_source,
 )
 from .min_distance import MAX_SWEEPS, DirectFit, fit_streamed
@@ -1178,8 +1179,7 @@ class RieszLTMLE(LTMLE):
         """The shipped draw's fits, and a direct fit's minimum-distance solves.
 
         A direct fit learns each node's representer on every outer training fold for each
-        regimen and horizon: ``inner_folds x |grid| + |grid|`` Lasso solves under
-        ``penalty="cv"``, as the point engine counts them, at each node up to the horizon.
+        regimen and horizon. Count optimizer attempts as in the point engine.
 
         Parameters
         ----------
@@ -1204,19 +1204,15 @@ class RieszLTMLE(LTMLE):
         strategy = self.representer
         if not isinstance(strategy, DirectRiesz) or options.get("replicates", 0):
             return
-        from .._planned_fits import Count
-        from .min_distance import APPENDIX_GRID, GRID
-
-        grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
-        searched = len(grid) if strategy.penalty == "cv" else 1
-        inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0
         nodes = sum(int(horizon) for horizon in state.horizons) * (len(plans) + len(unresolved))
+        item = _plan_solves(strategy, nodes * folds.n_folds, "regimen node")
         builder.add(
-            "representer",
-            "minimum-distance Lasso solves of the direct representer: each regimen's penalty "
-            "path at every node, on every inner fold and on each outer training fold",
-            "minimum-distance Lasso",
-            Count(fits=nodes * folds.n_folds * (inner + searched)),
+            item.role,
+            f"{item.what}, per repeat",
+            item.learner,
+            item.count,
+            upper=item.upper,
+            min_fits=item.min_fits,
         )
 
     def _plan_fits_mechanism(self, prepared: LongitudinalData, plans: Sequence[Plan]) -> bool:

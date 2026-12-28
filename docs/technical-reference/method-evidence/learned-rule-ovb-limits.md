@@ -11,6 +11,24 @@ give each cell with its gains, losses and gate. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+It also predates X332, which adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
+rule's value. A refit of the first 40 committed draws of each primary and property cell (600 of S5)
+moves no estimate and adds 0% to 6% to the variance of the primary cells. Judging every committed
+row again with a standard error that much longer turns no passing verdict red except one pair. The
+99% upper ends of the SE ratio of `S5_z1_lower` and `S5_z1_upper` reach 1.07 to 1.08, against a
+ceiling of 1.07, which errs toward longer limits. [The default-level
+study](ovb-limit-default-level.md) reads the same two ends at 0.992 on 19,943 draws, which the term
+takes to about 1.02, so the result stands. The [refitted
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
+give each cell.
+
+This page states the labels at the run. Since X332 every fit of the learned rule's own
+value reads `experimental`
+([the label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and a limit cannot read
+better than its estimate. So of the learned-rule rows only that of S7, the value of the optimal rule,
+licenses a limit now. The others keep what this study measured.
+
 The study measures the one-sided confidence limits of the omitted-variable bound of a learned-rule
 value, of its strata, levels and contrasts, and of the value of the optimal rule.
 [The bound of a learned-rule value](../validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
@@ -488,6 +506,7 @@ from the committed results and checked at the precision printed.
 | There is no cross-implementation evidence | No maintained package computes this bound for a learned-rule value |
 | One law, size, strength and learner per cell | Each row needs models within its cap on columns, and the cell's plug-in rule, fold count, unweighted rows and pooled targeting at $n \ge 2000$, and a bias multiplier at most the cells' 0.274. A declared `g_bounds=`, one-step targeting or targeting looser than the default is outside the rows too. A fit outside any of these prints the descriptive sentence and names the covered configuration |
 | The law, and $n$ above 2,000, are not keyed | As for the shipped `ovb_limit` rows, a fit on another law with the cell's settings reads licensed. Above $n = 2{,}000$ the caps admit more covariates and columns than the cells had, as the square root of $n$: 4 covariates at 8,000 rows and 10 at 50,000, or 6 and 15 on S4's law |
+| Logistic nuisances only | A treatment model with [no column count](../validation-methods.md#learners-with-no-column-count), such as a tree or the default library, reads descriptive, and so does such a model of a held intermediate. For the value of the optimal rule it is the outcome model that needs a count. Another outcome learner is covered elsewhere under the rate condition, which no cell measured |
 | The scope names the measured parameters | Another comparator than `Static(0)` or the natural course, another stratum coding, or the optimal value with an estimated $g$ is outside the rows |
 | The split-mean row covers five splits only | S3 measured `repeats=5`, so a `learned_rule+split_mean` limit at another `repeats` prints the descriptive sentence |
 | The fold-norm scale is not told from the point scale | At these laws the gap $\bar\nu_n/\nu_n - 1$ is at most about 3%, so a limit on the point scale would also pass; the unit witnesses in `tests/unit/test_learned_rule_bound_limits.py` carry the scale choice |
