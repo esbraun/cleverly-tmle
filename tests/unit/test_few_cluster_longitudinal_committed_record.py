@@ -283,8 +283,8 @@ def _names() -> list[tuple[str, str, str]]:
 def test_the_manifests_commits_are_the_records() -> None:
     """The property run's commit, and the rerun's, are the ones the record's stamp names."""
     stamp = json.loads(msm.STUDY.artifact(record.RUN).read_text())
-    assert msm.PROPERTY_RUN_COMMIT == stamp["commit"]
-    assert msm.PROPERTY_RERUN_COMMIT == stamp["rerun"]["commit"]
+    assert stamp["commit"] == msm.PROPERTY_RUN_COMMIT
+    assert stamp["rerun"]["commit"] == msm.PROPERTY_RERUN_COMMIT
     assert len(stamp["rerun"]["configurations"]) == 1_842
 
 

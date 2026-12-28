@@ -1,29 +1,29 @@
 === few-cluster-longitudinal-msm declared run
-command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/few_cluster_longitudinal_msm/regenerate.py --output /root/x54-l3-primary-scratch --jobs 1
-commit: 066eec4559794e8f5cd499fbcec24ba19bcff4ab; upstream 066eec4559794e8f5cd499fbcec24ba19bcff4ab
+command: /home/user/tmle/.venv/bin/python /home/user/tmle/tests/canonical/few_cluster_longitudinal_msm/regenerate.py --output /tmp/x54p --jobs 4
+commit: b7bbd76ff873435b4e2b576126f2736cfd2e9b74; upstream b7bbd76ff873435b4e2b576126f2736cfd2e9b74
 clean tree: True
-cleverly 0.2.12 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+cleverly 0.2.12 from /home/user/tmle/src/cleverly/__init__.py
 python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
+installed distributions: 133, sha256 d347fba1e0580fe7d4e466fa9bb3afaffa75bf8655b06b6c17f7d77f50fa7e9b
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-12-25T07:57:10+00:00
-finished: 2026-12-25T08:03:00+00:00
-wall seconds: 349.8
+started: 2026-12-28T08:02:43+00:00
+finished: 2026-12-28T08:05:30+00:00
+wall seconds: 166.5
 exit code: 0
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: 45c489a4c83972742492c6bc2ce41db9bb308b2f3dfec46dbe0b54038155c7ee
-sha256 performance-tests.csv: 3e0a99f5ec5b171dbb0a01d34da22f606a6b7a9dfd4e773ffb8062dc5fb3f1fb
-sha256 point-floors.csv: 8cfb84e6b9bc7b471bba33be9f5b9eef9fa3ea729a405ce91c99e3223316638c
-sha256 properties.csv: 197c3728a7db4c1b2c2faf4d039a500e1d819f9bd291379155e78183a65ec0ce
-sha256 property-audit-rows.parquet: 8d6d2d5332c773f5bbc43224e7fd1226a847ee9ae8d21c622d270888800e65bf
-sha256 property-looks.parquet: 1184b05ab64cc5559e63e5c350dc0ce9525af72b072da8cfd8d0a2b9bdb778b4
-sha256 property-lost.parquet: e226fa0848e83c712b409e47897d3bf42678d6a110c7863332cda1c8250cb55e
-sha256 property-moments.parquet: fc05f698cbf2f904a43e203761ee83146012bc0e0a10c22d0af30e772edfd1b0
-sha256 property-not-decided.csv: 4f458e1e93e085e5c658b49034656d6901693be7971b7dd086385c5aeb7dec40
-sha256 property-run.json: 68ad5d694c1c84969ede6dfc83cd91615e932b185f6aeb789210b2c03ceaedde
-sha256 property-timing.csv: 34787816b1ff1e942116f56e0b2c7f5cf9c22ba0cfba34b3a9f9259336644591
+sha256 manifest.json: 669b2826c7aac0d60b57ac503b36910cff323362ba721ac00f2423f20ebe6b66
+sha256 performance-tests.csv: 5314ebb059ad33c1e4fa213e35b8642412b80f6acfb087cd87a23e64d7456768
+sha256 point-floors.csv: 8b80b9133b9b8948fc6bcdc2f82bebf99b66accff1cbcaedb1c11f75534fc614
+sha256 properties.csv: 04154930ee24e8e6a3a56454215fb7df5ff9c08a061f8665bdde4f672880ba8d
+sha256 property-audit-rows.parquet: 2b9e0d3c4c9eed5b26c494d2a46ba3be28cc06f8393009d9379e2c5eeb164959
+sha256 property-looks.parquet: c4bba60aceebf187b09d705205ce3feeb271d67fa0b1326f5982194f64ccf395
+sha256 property-lost.parquet: 4c09eb226aeb2114c2f87468137cb89045405ec1c70ca8a93af39b5bfb297041
+sha256 property-moments.parquet: d73cec56904d169c279cadc638339ec3351e23e3810037e1150e8a22b8955285
+sha256 property-not-decided.csv: 3f8b789184da688a2815ecd1de6a4d4dfa66bf40dcc4dc782cb585a896e1e12d
+sha256 property-run.json: e6b3089ffb9b94173b8daf501d7c6bc2931ee65e9f058898e77097bde0079ff1
+sha256 property-timing.csv: 6c858221764cd37e2c1e05c48ac27984b6ab24aa7513848a47d1833473068bb2
 sha256 property-unreadable.csv: 1bda0c879a5b224ec0682dafa9f2d6c2cda4ade5483c69939ef84132abbe10e0
-sha256 replicates.parquet: 53820fc42749012bb548c922841a36146c9ce37972a8f39b70067a0ede34254d
-sha256 summary.csv: e9aaa8bec4c32b5c6884538fd85e3c176e1fc8797153c2481316718278e66f01
+sha256 replicates.parquet: d540b0eb76806548a9670fadd865e7cd68bdc03c1625972ac13119c190f77f60
+sha256 summary.csv: d2ad4ae5012936bd0bc7bcde51a00a67fec12576088d98f63b72034e0e51f6a4
 
