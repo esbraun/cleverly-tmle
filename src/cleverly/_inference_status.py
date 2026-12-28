@@ -541,8 +541,11 @@ KIND_RANGES: Final[Mapping[str, object]] = MappingProxyType(
         "projection_terms": 2,
         "end_msm_terms": 5,
         "curve_msm_terms": 6,
-        # The least share of the fit's effective clusters that decides a coefficient. The study's
-        # own coefficients stay above it on about 99% of draws at every measured count.
+        # The least share of the fit's clusters that decides a coefficient, read for LTMLE and
+        # point working models and for point projections. LTMLE's study stays above it on about
+        # 99% of draws at every measured count. The point study does on 91% to 100%, and its own
+        # lowest hundredth, about 0.65, is not used: in pilots on skewed covariates, intervals
+        # between the two shares covered 0.90 to 0.92.
         "msm_cluster_share": 0.75,
         # The same share of the clusters that follow a curve model's plans, whose rows fall out
         # of a plan at an event. About the lowest hundredth of the study's draws with an entry.
@@ -1793,7 +1796,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "reference of its effective clusters, at most J - 2 degrees of freedom: an "
                 "estimate whose kind has no entry in POINT_ESTIMAND_FLOORS or "
                 "LONGITUDINAL_ESTIMAND_FLOORS, whose magnitude or follow share lies outside the "
-                "measured range, whose panel lies outside the measured designs, or that was "
+                "measured range, whose working model or projection lies outside what the study "
+                "ran, whose panel lies outside the measured designs, or that was "
                 "derived after the fit. A registered study may have measured such an estimate "
                 "at one cluster count, which sets no floor. The estimate records its reason, "
                 "one of UNMEASURED_REASONS, in estimand_floor_reasons. F28 in docs/roadmap.md "
