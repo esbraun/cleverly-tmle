@@ -802,6 +802,26 @@ def _align_groups(
     return tuple(groups)
 
 
+def _warn_unsettled(group: TargetGroup, settled: Sequence[bool]) -> None:
+    """Warn once when an alternation of a projection with its fluctuation did not settle.
+
+    Each round's fluctuation can meet its own rule while the coefficients still move from round
+    to round, so the fluctuation's own warning does not say it.  Read on ``converged``, because
+    ``failure`` is judged at a fixed size and not at the fit's ``tol``.
+    """
+    if all(settled):
+        return
+    where = "" if len(settled) == 1 else f" in {settled.count(False)} of {len(settled)} fold(s)"
+    _warn(
+        f"the {group!r} targeting did not settle{where}: the fitted log ratio still moved by more "
+        "than tol between the last two rounds of its alternation. Inspect "
+        "res.fluctuations[group].projection.trace, or fit with targeting='iterative' and "
+        "stopping='relative'.",
+        ConvergenceWarning,
+        stacklevel=4,
+    )
+
+
 def _stratum_block(
     marginal: Submodel,
     targeting: Submodel,
@@ -10914,6 +10934,7 @@ class TMLE:
             # covariate wants, so it is what the record carries, with the folds beside it.
             beta = reported_beta(nuisance, fluctuation.targeted, data.weights)
             assert beta is not None
+            _warn_unsettled(group, [record.converged for record in per_fold])
             return submodel, replace(
                 fluctuation,
                 projection=ProjectionFluctuation(
@@ -10928,7 +10949,10 @@ class TMLE:
                     folds=tuple(per_fold),
                 ),
             )
-        return alternate()
+        submodel, fluctuation = alternate()
+        assert isinstance(fluctuation.projection, ProjectionFluctuation)
+        _warn_unsettled(group, [fluctuation.projection.converged])
+        return submodel, fluctuation
 
     def _solve_rows(
         self,
@@ -11086,10 +11110,15 @@ class TMLE:
             score=score,
             # Under a declared rule each fold met or missed the rule on its own units, so the
             # pooled verdict is that every fold met it; the pooled score is not judged on a
-            # ruler no fold used.
+            # ruler no fold used.  The same holds for a walk whose test does not read how the
+            # columns are coded: the relative score of the pooled columns would.
             converged=(
                 bool(relative_score(score, scale) <= self.tol)
                 if self.stopping == "relative"
+                and not (
+                    submodel.free_basis
+                    and (self.targeting == "one_step" or self.step_bound is not None)
+                )
                 else all(record.converged for record in fold_records)
             ),
             n_iter=iterations,

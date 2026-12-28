@@ -33,6 +33,7 @@ from .._typing import BoolArray, FloatArray, FluctuationKind, IntArray
 from .._warnings import warn as _warn
 from ..exceptions import ConvergenceWarning, MethodConfigurationError
 from ..utils.bounds import expit, logit, shrink_probabilities
+from ._basis import RULE_TOL, FreeBasis, WalkState
 from ._score import (
     LINEAR_RULE_REFUSAL,
     STOP_CONTEXT_MISSING,
@@ -819,6 +820,22 @@ def _rule_state(
     return rule_ratio_at(score, contributions, stop, stopping)
 
 
+def _moved_nothing(step: FloatArray, basis: FreeBasis | None, tol: float, declared: bool) -> bool:
+    """Whether a step is too short to count as a move.
+
+    A basis the user codes has no units of its own, so its step is read by its whitened length,
+    and a declared rule does not read a tolerance above ``RULE_TOL``.
+    """
+    if basis is None:
+        return bool(np.max(np.abs(step)) <= tol)
+    return basis.metric.length(step) <= (min(tol, RULE_TOL) if declared else tol)
+
+
+def _reach(epsilon: FloatArray, basis: FreeBasis | None) -> FloatArray:
+    """The coefficient a failure label reads: as fitted, or by its whitened length."""
+    return epsilon if basis is None else np.array([basis.metric.length(epsilon)])
+
+
 def _solve_fluctuation_ruled(
     outcome: FloatArray,
     initial: InitialFit,
@@ -851,6 +868,12 @@ def _solve_fluctuation_ruled(
     ratio and Newton detail.  The loop still stops by the rule (``tol`` on the relative score
     under ``stopping="relative"``), so ``n_iter`` and ``trace`` describe the whole walk, and
     ``converged`` is judged at the reported iterate.
+
+    For a submodel with a :attr:`~cleverly.fluctuation.submodel.Submodel.free_basis` the Newton
+    steps are unchanged.  A declared rule is judged over every combination of the columns, the
+    best iterate is ranked by the whitened norm, and the exit for a step that moves nothing reads
+    the step's whitened length (:class:`~cleverly.fluctuation._basis.FreeBasis`), so none of them
+    reads the coding.  Under a declared rule that exit does not read a ``tol`` above 1e-10.
     """
     declared = stopping != "relative"
     if declared and stop is None:
@@ -872,6 +895,11 @@ def _solve_fluctuation_ruled(
     fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
 
     current = initial.shrunk(alpha)
+    basis = (
+        FreeBasis(y, current, submodel, w, mask, target_weights=target_weights)
+        if submodel.free_basis
+        else None
+    )
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
     carried = tuple(fit.shrunk(alpha) for fit in carry_fits)
     epsilon = np.zeros(fit_submodel.dim)
@@ -884,7 +912,11 @@ def _solve_fluctuation_ruled(
     thresholds: FloatArray | None = None
     ratio: float | None = None
     if stop is not None and declared:
-        thresholds, ratio = _rule_state(y, current, submodel, w, mask, score, stop, stopping)
+        thresholds, ratio = (
+            _rule_state(y, current, submodel, w, mask, score, stop, stopping)
+            if basis is None
+            else basis.rule(current, basis.state(current), stop, stopping, tol)
+        )
     best = BestIterate() if iterate == "best" else None
 
     for iterations in range(1, max_iter + 1):
@@ -903,18 +935,23 @@ def _solve_fluctuation_ruled(
         )
         score = score_columns(y, current.observed, submodel.observed, w, mask)
         trace.append(relative_score(score, scale))
+        state = None if basis is None else basis.state(current)
         if stop is not None and declared:
-            thresholds, ratio = _rule_state(y, current, submodel, w, mask, score, stop, stopping)
+            thresholds, ratio = (
+                _rule_state(y, current, submodel, w, mask, score, stop, stopping)
+                if basis is None or state is None
+                else basis.rule(current, state, stop, stopping, tol)
+            )
             met = ratio <= 1.0
         else:
             met = trace[-1] <= tol
         if best is not None:
             best.offer(
                 iterations,
-                iterate_norm(score),
+                iterate_norm(score) if state is None else state.norm,
                 (epsilon, current, carried, score, thresholds, ratio, detail),
             )
-        if met or (step_converged and np.max(np.abs(step)) <= tol):
+        if met or (step_converged and _moved_nothing(step, basis, tol, declared)):
             break
 
     reported: int | None = None
@@ -931,12 +968,12 @@ def _solve_fluctuation_ruled(
     failure = (
         None
         if converged
-        else _classify(epsilon, current, detail, alpha, iterations, max_iter, mask)
+        else _classify(_reach(epsilon, basis), current, detail, alpha, iterations, max_iter, mask)
     )
     if not converged and warn:
         cause = _FAILURE_TEXT[failure] if failure else "cause not identified"
         if ratio is not None:
-            message = ruled_warning(stopping, iterations, ratio, cause)
+            message = ruled_warning(stopping, iterations, ratio, cause, joint=submodel.free_basis)
         else:
             message = (
                 f"targeting step did not drive the relative score below {tol:g} after "
@@ -1090,6 +1127,7 @@ def _bounded_step(
     score: FloatArray,
     delta: float,
     search: bool,
+    direction: FloatArray | None = None,
 ) -> tuple[FloatArray, float]:
     r"""The constrained step of ``tmle3``: along the normalised score, at most ``delta`` long.
 
@@ -1123,6 +1161,10 @@ def _bounded_step(
         The step bound.
     search : bool
         Whether to minimise the loss along the direction.
+    direction : ndarray, optional
+        The unit direction to step along in place of :math:`d`, for a submodel whose metric is
+        not the 2-norm of its columns (:meth:`~cleverly.fluctuation._basis.FreeBasis.direction`).
+        ``delta`` is then a length in that metric.
 
     Returns
     -------
@@ -1131,7 +1173,8 @@ def _bounded_step(
     length : float
         :math:`t^*`.
     """
-    direction = score / np.linalg.norm(score)
+    if direction is None:
+        direction = score / np.linalg.norm(score)
     if not search:
         return delta * direction, delta
     total = float(weights.sum())
@@ -1190,6 +1233,12 @@ def _solve_fluctuation_bounded(
     describe the whole walk, and ``converged`` is judged at the reported iterate.  A fixed-length
     step lands within one bound of the root and then oscillates around it, which is where the
     best iterate differs from the last.
+
+    For a submodel with a :attr:`~cleverly.fluctuation.submodel.Submodel.free_basis` the direction,
+    the bound, the ranking, the tests and the fixed step's exit are read in a basis built from the
+    design (:class:`~cleverly.fluctuation._basis.FreeBasis`), so the walk does not depend on how
+    the columns are coded.  ``step_bound`` is then the root mean square change of the logit, with
+    each row weighted by ``w q (1 - q)`` at the initial fit.
     """
     if kind == "linear":
         raise MethodConfigurationError.from_refusal(LINEAR_RULE_REFUSAL)
@@ -1208,9 +1257,15 @@ def _solve_fluctuation_bounded(
     if not mask.any():
         raise ValueError("no observed outcomes: the fluctuation has nothing to fit")
 
-    fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
-
     current = initial.shrunk(alpha)
+    basis: FreeBasis | None = None
+    state: WalkState | None = None
+    if submodel.free_basis:
+        basis = FreeBasis(y, current, submodel, w, mask, target_weights=target_weights)
+        state = basis.state(current)
+        fit_submodel, fit_weights = basis.submodel, basis.weights
+    else:
+        fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
     carried = tuple(fit.shrunk(alpha) for fit in carry_fits)
     epsilon = np.zeros(fit_submodel.dim)
@@ -1220,15 +1275,29 @@ def _solve_fluctuation_bounded(
     score = score_before
     thresholds: FloatArray | None = None
     ratio: float | None = None
-    if stop is not None and declared:
-        thresholds, ratio = _rule_state(y, current, submodel, w, mask, score, stop, stopping)
-    met = ratio <= 1.0 if ratio is not None else trace[0] <= tol
+
+    def judged() -> tuple[FloatArray | None, float | None, bool]:
+        """Thresholds, ratio and verdict at the current fit."""
+        if stop is not None and declared:
+            bars, largest = (
+                _rule_state(y, current, submodel, w, mask, score, stop, stopping)
+                if basis is None or state is None
+                else basis.rule(current, state, stop, stopping, tol)
+            )
+            return bars, largest, largest <= 1.0
+        return None, None, (trace[-1] if state is None else state.statistic) <= tol
+
+    thresholds, ratio, met = judged()
     iterations = 0
     detail = NewtonDetail()
     best = BestIterate() if iterate == "best" else None
     visited = _Visited(current.observed[mask]) if step_search else None
 
-    while iterations < max_iter and not met and float(np.linalg.norm(score)) > 0.0:
+    while (
+        iterations < max_iter
+        and not met
+        and (float(np.linalg.norm(score)) if state is None else state.norm) > 0.0
+    ):
         step, length = _bounded_step(
             fit_submodel.observed[mask],
             y[mask],
@@ -1237,6 +1306,7 @@ def _solve_fluctuation_bounded(
             score,
             step_bound,
             step_search,
+            None if basis is None or state is None else basis.direction(state),
         )
         iterations += 1
         epsilon = epsilon + step
@@ -1247,21 +1317,18 @@ def _solve_fluctuation_bounded(
         )
         score = score_columns(y, current.observed, submodel.observed, w, mask)
         trace.append(relative_score(score, scale))
-        if stop is not None and declared:
-            thresholds, ratio = _rule_state(y, current, submodel, w, mask, score, stop, stopping)
-            met = ratio <= 1.0
-        else:
-            met = trace[-1] <= tol
+        state = None if basis is None else basis.state(current)
+        thresholds, ratio, met = judged()
         if best is not None:
             best.offer(
                 iterations,
-                iterate_norm(score),
-                (epsilon, current, carried, score, thresholds, ratio),
+                iterate_norm(score) if state is None else state.norm,
+                (epsilon, current, carried, score, thresholds, ratio, state, met),
             )
         if not met and (
             (length == 0.0 or visited.seen(current.observed[mask]))
             if visited is not None
-            else float(np.max(np.abs(step))) <= tol
+            else _moved_nothing(step, basis, tol, declared)
         ):
             break
 
@@ -1269,15 +1336,17 @@ def _solve_fluctuation_bounded(
     if best is not None:
         reported = iterations if best.k is None else best.k
         if best.state is not None:
-            epsilon, current, carried, score, thresholds, ratio = best.state
-            met = ratio <= 1.0 if ratio is not None else relative_score(score, scale) <= tol
-    relative = trace[-1] if best is None else relative_score(score, scale)
+            epsilon, current, carried, score, thresholds, ratio, state, met = best.state
+    if state is not None:
+        relative = state.statistic
+    else:
+        relative = trace[-1] if best is None else relative_score(score, scale)
     converged = bool(met)
     _observe_at_fit(detail, fit_submodel, fit_weights, current, y, mask)
     failure = (
         None
         if converged
-        else _classify(epsilon, current, detail, alpha, iterations, max_iter, mask)
+        else _classify(_reach(epsilon, basis), current, detail, alpha, iterations, max_iter, mask)
     )
     if not converged and warn:
         cause = _FAILURE_TEXT[failure] if failure else "cause not identified"
@@ -1286,7 +1355,9 @@ def _solve_fluctuation_bounded(
             "step_bound may help"
         )
         if ratio is not None:
-            message = ruled_warning(stopping, iterations, ratio, cause + bounded)
+            message = ruled_warning(
+                stopping, iterations, ratio, cause + bounded, joint=submodel.free_basis
+            )
         else:
             message = (
                 f"targeting step did not drive the relative score below {tol:g} after "

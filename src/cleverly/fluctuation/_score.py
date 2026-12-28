@@ -55,6 +55,7 @@ __all__ = [
     "check_step_bound",
     "check_stopping_rule",
     "iterate_norm",
+    "joint_rule_ratio",
     "quasi_loglik",
     "relative_score",
     "residual_line",
@@ -516,11 +517,68 @@ def rule_ratio_at(
     return thresholds, float(np.max(statistic / np.maximum(thresholds, 1e-300)))
 
 
-def ruled_warning(stopping: str, steps: int, ratio: float, cause: str) -> str:
-    """The warning of a targeting step that did not meet its declared rule."""
+def joint_rule_ratio(
+    score: FloatArray, contributions: FloatArray, stop: StopContext, stopping: str
+) -> float:
+    r"""The largest score over its threshold, over every combination of the columns.
+
+    A basis that the user codes has no columns of its own, so a declared rule is asked of every
+    combination :math:`Ha` at once, and the answer is the same at every coding.
+
+    ``scaled_var`` gives :math:`\sqrt{s^\top C^{-1} s}\,\sqrt{n_u}\,\min(\log n_u, 10)` with
+    :math:`C` the sample covariance of the per-unit influence: the largest value over ``a`` of the
+    ratio :func:`rule_ratio_at` computes for the column :math:`Ha`.  Eigenvalues of :math:`C` below
+    1e-10 of the largest are dropped, and the ratio is infinite when more than 1e-10 of the score
+    lies outside the directions kept.  ``sample_size`` gives :math:`n_u \lVert s \rVert`: the bar
+    :math:`1/n_u` asked of every combination whose covariate has unit weighted mean square.
+
+    Parameters
+    ----------
+    score : ndarray
+        The score in the outcome's units, in a basis whitened by the design's Gram matrix under
+        ``sample_size``, and by any whitening of the design under ``scaled_var``.
+    contributions : ndarray
+        ``(n, p)`` the contribution of each row in the same basis and units.
+    stop : StopContext
+        The units of the rows.
+    stopping : {"scaled_var", "sample_size"}
+        The declared rule.
+
+    Returns
+    -------
+    float
+        The ratio.  The rule is met when it is at most one.
+    """
+    if not np.any(score):
+        return 0.0
+    influence, n_units = unit_influence(contributions, stop.units)
+    if stopping == "sample_size":
+        return float(n_units * np.linalg.norm(score))
+    centred = influence - influence.mean(axis=0)
+    values, vectors = np.linalg.eigh(centred.T @ centred / (n_units - 1))
+    kept = values > 1e-10 * max(float(values[-1]), 1e-300)
+    along = vectors[:, kept].T @ score
+    if np.linalg.norm(score - vectors[:, kept] @ along) > 1e-10 * np.linalg.norm(score):
+        return math.inf
+    return float(
+        np.linalg.norm(along / np.sqrt(values[kept]))
+        * np.sqrt(n_units)
+        * min(np.log(n_units), 10.0)
+    )
+
+
+def ruled_warning(
+    stopping: str, steps: int, ratio: float, cause: str, *, joint: bool = False
+) -> str:
+    """The warning of a targeting step that did not meet its declared rule.
+
+    ``joint`` says that the ratio was taken over every combination of the columns
+    (:func:`joint_rule_ratio`).
+    """
+    over = ", over every combination of the terms" if joint else ""
     return (
         f"targeting step did not meet the {stopping} stopping rule after {steps} "
-        f"iteration(s) (largest score over its threshold = {ratio:.3g}): {cause}"
+        f"iteration(s) (largest score over its threshold{over} = {ratio:.3g}): {cause}"
     )
 
 
