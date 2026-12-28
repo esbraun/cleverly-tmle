@@ -168,11 +168,34 @@ class TestTheLikelihoodCheckWithDeclaredBounds:
         monkeypatch.setattr(hz, "_start_limit", spy)
         tree_fit(-5.0, 1000, 836, node_bounds=dict.fromkeys((1, 2, 3), (0.0, 0.9)))
         ((state, inputs, limit),) = seen
-        assert limit == pytest.approx(1.05 * hz.event_loss(state, inputs))
+        # By definition: the likelihood of each person-visit at risk, at the hazard itself.
+        rows = np.arange(len(inputs.weights))
+        hazard = state.hazards[rows, :, inputs.observed, 0]
+        event = inputs.events[:, :, 0]
+        term = np.where(event > 0.0, np.log(hazard), np.log1p(-hazard))
+        by_hand = -float(np.sum((inputs.weights[:, None] * term)[inputs.at_risk]))
+        assert hz.event_loss(state, inputs) == pytest.approx(by_hand)
+        assert hz.walk_loss(state, inputs) != pytest.approx(by_hand, rel=1e-3)
+        assert limit == pytest.approx(1.05 * by_hand)
         # Every hazard of the first three visits at its bound, and the others as they were.
         move = np.zeros_like(state.logits)
         move[:, :3] = 50.0
         assert hz.event_loss(state.moved(move, inputs.bounds), inputs) > limit
+
+
+def test_a_fallback_that_stands_still_ends_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every later iteration would repeat it, since the step is a function of the state."""
+    calls: list[int] = []
+
+    def still(state: Any, inputs: Any, clever: np.ndarray, tol: float) -> np.ndarray:
+        calls.append(1)
+        return np.zeros(len(clever))
+
+    monkeypatch.setattr(hz, "loss_limit", lambda initial, **_: initial - 1e9)
+    monkeypatch.setattr(hz, "_newton", still)
+    result = tree_fit(-3.0, 200, 1)
+    (record,) = {id(fit.hazard): fit.hazard for fit in result.fits.values()}.values()
+    assert len(calls) == 1 and record.n_iter == 0 and not record.converged
 
 
 def test_a_risk_near_one_keeps_its_ceiling() -> None:

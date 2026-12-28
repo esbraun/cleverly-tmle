@@ -3879,8 +3879,8 @@ def solve_per_horizon(
     loop also stops when the logits return to a state it has visited, since the step is a
     function of the state and the loop would repeat the cycle.  Under
     ``iterate="best"`` the fit reports the iterate ``k >= 1`` with the smallest raw score
-    2-norm, the first of tied iterates, and judges ``converged``, ``failure`` and the rule
-    ratio there.
+    2-norm, the first of tied iterates, or the start when no step was taken, and judges
+    ``converged``, ``failure`` and the rule ratio there.
 
     Parameters
     ----------
@@ -4045,7 +4045,7 @@ def _secant_step(
 
     A hazard driven to one also has a small score, so a small score is no evidence of the
     right root.  Each maximum-likelihood step lowers :func:`walk_loss`, so the iterated
-    maximum-likelihood fit ends at or below the loss of the initial hazards.  A step whose
+    maximum-likelihood fit ends at or below that loss of the initial hazards.  A step whose
     :func:`event_loss` is above ``limit`` (:func:`loss_limit`) is therefore taken to head for
     another root of the same scores, and ``None`` comes back so that the fallback runs.  At a
     bounded node the two losses differ and the argument is only approximate, so the limit is

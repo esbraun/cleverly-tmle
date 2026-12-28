@@ -1254,6 +1254,35 @@ class TestTheLabelOfFewEventsBelongsToAnEstimate:
         labels = component_labels(result.estimates)
         assert labels[contrast, base] and not labels[contrast, own]
 
+    def test_a_restricted_mean_reads_each_risk_it_sums(
+        self, competing: tuple[Any, Any, dict[str, Any]]
+    ) -> None:
+        restricted = quiet_fit(*competing, restricted_horizons=(2, 3))
+        few = labelled(restricted.estimates)
+        for name, (_, weights) in restricted.restricted_weights.items():
+            assert (name in few) == bool(few & set(weights))
+        assert few & set(restricted.restricted_weights)
+        assert set(restricted.restricted_weights) - few
+
+    def test_the_bootstrap_and_a_saved_result_keep_the_labels(
+        self, competing: tuple[Any, Any, dict[str, Any]], tmp_path: Any
+    ) -> None:
+        result = quiet_fit(*competing, n_bootstrap=8, simultaneous=True, random_state=1)
+        few = labelled(result.estimates)
+        assert few and few < set(result.estimates)
+        assert {
+            name
+            for name, item in result.estimates.items()
+            if FLOOR_OPENING in str(item.bootstrap.support.reason)
+        } == few
+        for band in (result.simultaneous, result.bootstrap_band):
+            assert band.support.label == "experimental"
+            assert FLOOR_OPENING in band.support.reason
+        result.save(tmp_path / "result")
+        loaded = cleverly.load(tmp_path / "result")
+        assert labelled(loaded.estimates) == few
+        assert component_labels(loaded.estimates) == component_labels(result.estimates)
+
     @pytest.mark.parametrize("name", ["result", "isotonic"])
     def test_a_replay_reads_the_label_from_its_own_solves(
         self, name: str, request: pytest.FixtureRequest

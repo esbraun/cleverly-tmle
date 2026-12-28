@@ -6567,9 +6567,11 @@ def _label_reads(
 ) -> dict[str, tuple[RegimenFit, ...]]:
     """The fits whose few events label each estimate, from the fits that build it.
 
-    Every coefficient of a working model reads every fit, so the model takes one label. An
-    isotonic projection averages the horizons of one regimen and cause, so a projected level
-    reads all of them. Any other estimate reads the fits that build it.
+    A working model takes one label over all its causes. The hazard walk solves the causes
+    together. The backward recursion projects each cause by itself, so one label can hold back
+    a coefficient there that reads no solve with few events. An isotonic projection averages the
+    horizons of one regimen and cause, so a projected level reads all of them. Any other estimate
+    reads the fits that build it.
     """
     fits = tuple(fits)
     if model:

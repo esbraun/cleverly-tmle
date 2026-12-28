@@ -1526,6 +1526,10 @@ likelihood, so the likelihood can rise on the way to the right solution. With a 
 therefore 5% in place of 0.1%. In simulated samples the right solution raised it by at most 1.7%, and a
 hazard driven to one in the draw above raises it by 872%.
 
+The limit is a share of the loss over all nodes and rows. A much larger group at a bounded node can therefore
+hide a false solution in a small group at a free node. That took a bounded group of 10,000 rows beside 25
+targeted rows in a constructed sample. The walk then stopped with `converged=False`.
+
 A fit that stops short sets `converged` to false and raises `ConvergenceWarning`. Its record names
 the failure class. A walk that stops with a score unsolved reads experimental
 ([targeting options at each node](#targeting-options-at-each-node)).
