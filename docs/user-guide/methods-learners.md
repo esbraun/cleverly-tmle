@@ -560,8 +560,10 @@ follow the plan and are still observed ([how to count them](longitudinal-plans.m
 
 Past the limit, cross-fit, or choose fewer covariates before you look at the outcomes. A class of your own
 that builds its own terms should state how many: define `cleverly_design_columns(self, inputs)`,
-which returns the number of fitted columns for a given number of input columns. `cleverly` also asks it
-about the inputs without the treatment columns, so it must answer for smaller numbers too.
+which returns the number of fitted columns for a given number of input columns. Count one column for
+the treatment, or one for each group beyond the first, also when your class fits products of the
+treatment and leaves the treatment itself out. `cleverly` also asks it about the inputs without the
+treatment columns, so it must answer for smaller numbers too.
 
 Before you report, check your learners on your data with these tools:
 

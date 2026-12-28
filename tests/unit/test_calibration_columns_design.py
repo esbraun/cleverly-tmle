@@ -103,6 +103,58 @@ def test_the_widths_are_those_of_the_caps() -> None:
         assert set(study.CELLS[support.control].roles.values()) == {study.CONTROL}
 
 
+def _keys(**changed: float) -> pd.DataFrame:
+    """One record of each cell with a one-member library, at its declared width.
+
+    ``changed`` gives a cell another number of columns.
+    """
+    parts = []
+    for cell in study.CELLS.values():
+        if cell.library == "default":
+            continue
+        row: dict[str, Any] = {"group": cell.name}
+        for clock in cell.clocks:
+            two = cell.paths or laws.LAWS[cell.law].competing
+            models = 20 if two and clock == "survival" else 10
+            row[f"{clock}_columns_min"] = changed.get(cell.name, cell.columns)
+            row[f"{clock}_columns_max"] = cell.columns
+            row[f"{clock}_models"] = row[f"{clock}_{cell.library}_models"] = models
+        parts.append(row)
+    return pd.DataFrame(parts)
+
+
+@pytest.mark.parametrize(
+    ("cell", "stopped"),
+    [
+        ("S5", {("censored_pit", "survival"), ("censored_pit", "censoring")}),
+        ("P3", {("censored_pit", "censoring")}),
+        ("K2", {("path_pit", "survival"), ("path_pit", "censoring")}),
+    ],
+)
+def test_a_cell_of_another_width_stops_the_rows_that_cite_it(
+    cell: str, stopped: set[tuple[str, str]]
+) -> None:
+    """Every gate passes, and one key fitted fewer columns on some fold."""
+    assert study.width_faults(_keys()) == []
+    found = study.final_outcome(_published(), _keys(**{cell: 8.0}), primary_passed=True)
+    assert {row for row, result in found.items() if result == study.STOP} == stopped
+    assert set(found.values()) == {study.STOP, study.NEW}
+
+
+def test_a_reading_of_another_width_earns_no_verdict() -> None:
+    """Planted rows of S5 with main terms alone, whose rejection rate passes the gate."""
+    keys = np.arange(3_000)
+    for width, models, passes in ((32, 10, True), (16, 10, False), (32, 9, False)):
+        rows = pd.DataFrame({"group": "S5", "replicate": keys})
+        for curve in study.CURVES:
+            rows[f"{curve}_p"] = np.where(keys < 150, 0.01, 0.5)
+            rows[f"{curve}_columns_min"] = rows[f"{curve}_columns_max"] = float(width)
+            rows[f"{curve}_models"] = float(models)
+            for terms in study.TERMS:
+                rows[f"{curve}_{terms}_models"] = float(models if terms == "interaction" else 0)
+        assert (study.width_faults(rows) == []) == passes
+
+
 def test_the_nuisance_phase_gives_the_reading_of_the_full_fit() -> None:
     """Statistic, degrees of freedom and p-value bit for bit, on samples where each is read.
 
@@ -261,18 +313,20 @@ def _published(red: Iterable[str] = ()) -> pd.DataFrame:
 def test_a_red_published_cell_moves_the_row_of_its_curve(
     red: str, expected: set[tuple[str, str]]
 ) -> None:
-    found = study.final_outcome(_published([red]), primary_passed=True)
+    found = study.final_outcome(_published([red]), _keys(), primary_passed=True)
     assert {row for row, result in found.items() if result == study.COMMITTED} == expected
     assert study.STOP not in found.values()
 
 
 def test_a_red_control_or_primary_outranks_a_defect_suspect() -> None:
-    clean = study.final_outcome(_published(), primary_passed=True)
+    clean = study.final_outcome(_published(), _keys(), primary_passed=True)
     assert set(clean.values()) == {study.NEW}
-    both = study.final_outcome(_published(["K1__survival", "P1__censoring"]), primary_passed=True)
+    both = study.final_outcome(
+        _published(["K1__survival", "P1__censoring"]), _keys(), primary_passed=True
+    )
     assert both["censored_pit", "censoring"] == study.STOP
     assert both["path_pit", "censoring"] == study.NEW
-    primary = study.final_outcome(_published(), primary_passed=False)
+    primary = study.final_outcome(_published(), _keys(), primary_passed=False)
     assert set(primary.values()) == {study.STOP}
 
 
@@ -362,7 +416,7 @@ def test_lost_fits_and_suspects_reach_the_outcome(
 ) -> None:
     table = _planted(rates, lost)
     assert set(table.loc[~table["passed"].astype(bool), "cell"]) == red
-    found = study.final_outcome(table, primary_passed=True)
+    found = study.final_outcome(table, _keys(), primary_passed=True)
     assert {row for row, result in found.items() if result != study.NEW} == moved
 
 

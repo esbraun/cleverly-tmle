@@ -414,7 +414,9 @@ def design_columns(
     A Super Learner counts its widest candidate, because its fit is a convex combination of them.
     A constant learner and a known function fit no column. A class that declares its family
     declares its width with a ``cleverly_design_columns(columns)`` method, and without one its
-    input columns are a lower bound.
+    input columns are a lower bound. Its number holds one column for the treatment, or one for each
+    group beyond the first, also when it fits products of the treatment and leaves the treatment
+    itself out.
 
     Parameters
     ----------
@@ -465,6 +467,8 @@ class _FittedModel(NamedTuple):
     columns: int
     treatment: int
     indicators: bool
+    #: Whether the design holds a dose beside the indicator of its every atom.
+    atoms: bool = False
 
 
 def _fitted_models(estimator: Any, data: Any, known_mechanism: bool) -> Iterator[_FittedModel]:
@@ -486,7 +490,7 @@ def _fitted_models(estimator: Any, data: Any, known_mechanism: bool) -> Iterator
             columns, treatment = columns - treatment + block, block
     indicators = bool(data.has_arms) or bool(atoms)
     chosen = getattr(estimator, "outcome_learner", None)
-    yield _FittedModel("outcome", chosen, columns, treatment, indicators)
+    yield _FittedModel("outcome", chosen, columns, treatment, indicators, bool(atoms))
     # Only the outcome model reads the intermediate variable.
     covariates = columns - treatment - bool(data.has_intermediate)
     if not known_mechanism:
@@ -503,7 +507,9 @@ def _fitted_models(estimator: Any, data: Any, known_mechanism: bool) -> Iterator
             chosen = getattr(estimator, attribute, None)
             if chosen is None:
                 chosen = getattr(estimator, "treatment_learner", None)
-            yield _FittedModel(name, chosen, covariates + held, held, indicators)
+            yield _FittedModel(
+                name, chosen, covariates + held, held, indicators, bool(atoms and held)
+            )
 
 
 def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) -> float | None:
@@ -539,7 +545,13 @@ def fitted_columns(estimator: Any, data: Any, *, known_mechanism: bool = False) 
         or inside a class that ``cleverly`` does not know.
     """
     counts = [
-        _countable(model.learner, model.columns, model.treatment, indicators=model.indicators)
+        _countable(
+            model.learner,
+            model.columns,
+            model.treatment,
+            indicators=model.indicators,
+            atoms=model.atoms,
+        )
         for model in _fitted_models(estimator, data, known_mechanism)
     ]
     return max((count for count in counts if count is not None), default=None)
@@ -684,7 +696,9 @@ def node_columns(learner: Any, data: Any, *, pooled: bool = False) -> float | No
     """The most columns beside the treatment's that ``learner`` fits at a node of a panel.
 
     It reads the design of a node's hazard and of its censoring model, which holds the covariates
-    through the node and the treatment, and takes the widest node.
+    through the node and the treatment, and takes the widest node. A power of a treatment repeats
+    it, and counts all the same where more than one treatment node is in the window, so that count
+    can be too high.
 
     Parameters
     ----------
@@ -724,7 +738,7 @@ _NETWORKS: Final[str] = "sklearn.neural_network."
 
 
 def _countable(
-    learner: Any, columns: int, treatment: int, *, indicators: bool = False
+    learner: Any, columns: int, treatment: int, *, indicators: bool = False, atoms: bool = False
 ) -> float | None:
     """The most columns beside the treatment's that a linear model inside ``learner`` fits.
 
@@ -733,11 +747,11 @@ def _countable(
     model has its count where every step in front of it can be read. Everything else is infinite,
     so a class or a wrapper that this function does not know never passes for a narrow one.
     """
-    return _reading(learner, columns, treatment, indicators=indicators)[0]
+    return _reading(learner, columns, treatment, indicators=indicators, atoms=atoms)[0]
 
 
 def _reading(
-    learner: Any, columns: int, treatment: int, *, indicators: bool = False
+    learner: Any, columns: int, treatment: int, *, indicators: bool = False, atoms: bool = False
 ) -> tuple[float | None, bool]:
     """:func:`_countable` of ``learner``, and whether a part of it is known to have no count."""
     from sklearn.linear_model import LinearRegression
@@ -757,6 +771,7 @@ def _reading(
                 columns,
                 treatment,
                 indicators=indicators,
+                atoms=atoms,
             )
             for item in candidates
         ]
@@ -772,7 +787,9 @@ def _reading(
             return math.inf, False
         # An isotonic calibrator fits a step function whose steps the data choose, behind any model.
         stepped = getattr(last, "method", None) == "isotonic"
-        count = _countable(_piped(steps, inner), columns, treatment, indicators=indicators)
+        count = _countable(
+            _piped(steps, inner), columns, treatment, indicators=indicators, atoms=atoms
+        )
         if count is None:
             stays = _stays_without_columns(last, steps, columns, treatment)
             return (None, True) if stays else (math.inf, stepped)
@@ -785,6 +802,11 @@ def _reading(
             return math.inf, False
         # Another linear model, such as one fitted by stochastic gradients, fits its input columns.
         last = LinearRegression()
+    if atoms:
+        # The indicators of all atoms sum to one, and a dose times one of them is that indicator
+        # again. So a product step holds each lower degree of the covariates too.
+        steps = [_from_degree_one(step) for step in steps]
+    alone = _leaves_out_lower_degrees(steps)
     try:
         design = design_columns(_piped(steps, last), columns, treatment, indicators=indicators)
     except Exception:
@@ -794,7 +816,34 @@ def _reading(
         return math.inf, False
     # An expansion may drop the treatment's own column and keep its products, which then all
     # count. The columns that vary within a group are never fewer than the covariates' own.
-    return float(max(design.total - treatment, design.within_arm)), False
+    held = 0 if alone else treatment
+    return float(max(design.total - held, design.within_arm)), False
+
+
+def _leaves_out_lower_degrees(steps: list[Any]) -> bool:
+    """Whether the first basis of a pipeline holds products and no input column of its own.
+
+    A scaler in front centres the inputs, and their products then hold the lower degrees.
+    """
+    from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+
+    for step in steps:
+        if type(step) is PolynomialFeatures:
+            low = step.degree[0] if isinstance(step.degree, tuple) else 1
+            return bool(step.interaction_only and low > 1)
+        if type(step) is StandardScaler:
+            return False
+    return False
+
+
+def _from_degree_one(step: Any) -> Any:
+    """A product step with every degree up to its highest; any other step as it is."""
+    from sklearn.base import clone
+    from sklearn.preprocessing import PolynomialFeatures
+
+    if type(step) is PolynomialFeatures and isinstance(step.degree, tuple) and step.degree[0] > 1:
+        return clone(step).set_params(degree=(1, step.degree[1]))
+    return step
 
 
 def _stays_without_columns(search: Any, steps: list[Any], columns: int, treatment: int) -> bool:

@@ -27,7 +27,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
 import cleverly
-from cleverly._design_width import hazard_columns, model_columns, node_columns
+from cleverly._design_width import _countable, hazard_columns, model_columns, node_columns
 from cleverly.data.causal_data import CausalData
 from cleverly.datasets import make_longitudinal_survival
 from cleverly.estimators import TMLE
@@ -576,6 +576,53 @@ def test_a_dose_on_atoms_counts_like_arms(atoms: int, outcome: int, count: int) 
     assert max(_rank_beyond(design, atoms) for design in wide) == count
     assert max(_rank_beyond(design, 1) for design in narrow) == 2
     assert fit.config.fitted_columns == count
+
+
+@pytest.mark.parametrize("degree", [(2, 2), (3, 3), (2, 3)])
+@pytest.mark.parametrize("products", [True, False], ids=["products", "squares"])
+def test_a_dose_basis_without_main_terms_still_holds_them(
+    degree: tuple[int, int], products: bool
+) -> None:
+    """A dose times the indicator of one atom is that indicator, so the lower degrees return."""
+    names, atoms = ["W0", "W1"], tuple(np.linspace(0, 3, 7))
+    rng = np.random.default_rng(344)
+    W, A = rng.normal(size=(3_000, 2)), rng.choice(atoms, size=3_000)
+    frame = pd.DataFrame(W, columns=names).assign(A=A, Y=rng.integers(2, size=3_000))
+    data = CausalData.from_frame(
+        frame, outcome="Y", treatment="A", covariates=names, treatment_kind="continuous"
+    ).with_dose_declarations(dose_atoms=atoms)
+    basis = PolynomialFeatures(degree, interaction_only=products, include_bias=False)
+    learner = make_pipeline(basis, LogisticRegression())
+    count = model_columns(
+        TMLE(outcome_learner=learner, treatment_learner=LogisticRegression()), data, "density"
+    )[0]
+    design = basis.fit_transform(np.hstack([data.treatment_block(A), W]))
+    beyond = _rank_beyond(np.hstack([A[:, None] == np.array(atoms), design]), len(atoms))
+    assert count is not None and beyond <= count <= beyond + 2
+    fit = replace(
+        fit_configuration(_dose_fit(4, 2, 2, density_bins=4), "ey_policy[+1]"),
+        n=3_000,
+        covariates_per_row=2 / 3_000,
+        fitted_columns=count,
+        strength=0.2,
+        level=0.95,
+    )
+    (row,) = [row for row in VERDICT_EVIDENCE if row.rule == "shift"]
+    assert not row.scope.covers(fit)
+
+
+@pytest.mark.parametrize("arms", [2, 4])
+@pytest.mark.parametrize("degree", [(2, 2), (3, 3), (2, 3)])
+def test_products_alone_leave_no_treatment_column_to_subtract(
+    arms: int, degree: tuple[int, int]
+) -> None:
+    rng = np.random.default_rng(344)
+    A = np.eye(arms)[rng.integers(arms, size=3_000)][:, 1:]
+    basis = PolynomialFeatures(degree, interaction_only=True, include_bias=False)
+    design = basis.fit_transform(np.hstack([A, rng.normal(size=(3_000, 3))]))
+    learner = make_pipeline(basis, LinearRegression())
+    count = _countable(learner, arms + 2, arms - 1, indicators=True)
+    assert count == _rank_beyond(np.hstack([A, design]), arms)
 
 
 def test_a_wide_mechanism_of_a_dose_counts_its_covariate_columns() -> None:

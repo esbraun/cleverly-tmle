@@ -80,7 +80,10 @@ defect suspect and is red. It gives the row of its curve the committed caps unti
 The verdict of a gated reading and of a possible suspect is its ``passed`` after the failure
 accounting, so one with too many lost fits, or one that its lost fits could turn, is red. The other
 readings have no verdict to lose. The visit clock has no global row, so a suspect there moves
-no cap. A red primary row stops every change until the fit is diagnosed. The study publishes a red
+no cap. A cell with a one-member library is evidence for
+its declared width alone. If one of its keys fitted another width, member or number of models
+(:func:`width_faults`), each row that cites the cell keeps the committed caps and stops until the
+fault is explained. A red primary row stops every change until the fit is diagnosed. The study publishes a red
 result (``publication_policy="reporting"``), and each red cell then names the row that owns it.
 
 **Comparator.** None. No maintained package computes a censored calibration test.
@@ -372,13 +375,17 @@ def suspect(cell: Cell, clock: str) -> bool:
     return cell.role(clock) == READING and cell.null(clock) and CONTROL not in cell.roles.values()
 
 
-def final_outcome(properties: pd.DataFrame, *, primary_passed: bool) -> dict[tuple[str, str], str]:
+def final_outcome(
+    properties: pd.DataFrame, records: pd.DataFrame, *, primary_passed: bool
+) -> dict[tuple[str, str], str]:
     """What each registry row gets from the published tables, as declared before any run.
 
     Parameters
     ----------
     properties : pandas.DataFrame
         ``properties.csv``, whose ``passed`` is the verdict after the failure accounting.
+    records : pandas.DataFrame
+        The record of every key (:data:`RECORD_COLUMNS`), which :func:`width_faults` reads.
     primary_passed : bool
         Whether every gate of the primary row passed.
 
@@ -397,6 +404,10 @@ def final_outcome(properties: pd.DataFrame, *, primary_passed: bool) -> dict[tup
             red = suspect(cell, clock) and not passed[f"{cell.name}__{clock}"]
             if red and found.get(row) == NEW:
                 found[row] = COMMITTED
+    faulty = {name.split("__", 1)[0] for name in width_faults(records)}
+    for row, support in ROWS.items():
+        if faulty & {*support.cells, support.control}:
+            found[row] = STOP
     return found
 
 
@@ -892,6 +903,31 @@ def reading_verdict(cell: Cell, clock: str, k: int, r: int) -> dict[str, Any]:
     }
 
 
+def width_faults(records: pd.DataFrame) -> list[str]:
+    """The readings of a one-member cell with a fold model of another width, member or count.
+
+    A cap may cite a cell only when this is empty. The default library chooses its member, so its
+    cells have no declared width.
+    """
+    found = []
+    for cell in _CELLS:
+        rows = records.loc[records["group"] == cell.name]
+        if rows.empty or cell.library == "default":
+            continue
+        for clock in cell.clocks:
+            two = cell.paths or laws.LAWS[cell.law].competing
+            expected = N_FOLDS * (2 if two and clock == "survival" else 1)
+            fields = {
+                "columns_min": cell.columns,
+                "columns_max": cell.columns,
+                "models": expected,
+                f"{cell.library}_models": expected,
+            }
+            if any((rows[f"{clock}_{name}"] != value).any() for name, value in fields.items()):
+                found.append(f"{cell.name}__{clock}")
+    return found
+
+
 def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
     """Each declared reading's verdict, the columns that its models fitted, and the share of the
     fold models that hold the terms of each member of the default library."""
@@ -954,4 +990,5 @@ __all__ = [
     "rejects",
     "sample_seed",
     "suspect",
+    "width_faults",
 ]
