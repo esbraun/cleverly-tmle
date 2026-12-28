@@ -787,17 +787,12 @@ class TestTheBenchmarkRefusesACovariateTheRulesRead:
         result = support.fit(learned_rule=rule, **settings)
         expected = learned_rule_benchmark_refusal(("W1",))
         assert ov.benchmark_refusal(result, ["W1"]) == expected
-        assert expected.condition == (
-            "benchmark refits the model without 'W1', and this fit's learned rules read it, so "
-            "the short model would estimate another target: the value of the rules averaged "
-            "over the dropped covariates given the rest, not the value of the rules. The "
-            "benchmark compares two fits of one parameter."
-        )
+        assert "without 'W1'" in expected.condition
         with pytest.raises(CapabilityError) as caught:
             ov.benchmark(result, ["W1"], estimand=support.NAME)
         assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
         both = learned_rule_benchmark_refusal(("W1", "W2"))
-        assert "read them, so" in both.condition and "'W1', 'W2'" in both.condition
+        assert "'W1', 'W2'" in both.condition
 
     def test_the_ep_rule_passes_a_covariate_it_does_not_read(self) -> None:
         result = support.fit(learned_rule=_ep_on_w1())

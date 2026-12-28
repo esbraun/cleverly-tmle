@@ -218,6 +218,8 @@ def test_the_rerun_refuses_checkpoints_of_another_configuration(tmp_path: Path) 
     rerun.prepare(tmp_path, 1_000, fresh=True)
 
 
+EVIDENCE = Path(__file__).resolve().parents[2] / "docs" / "technical-reference" / "method-evidence"
+
 #: The numbers that the roadmap owner rows, the red-cell page and the study page quote from
 #: ``rerun-reading.csv``, at the rounding they print: the SE ratio and its 99% interval to three
 #: decimals, the coverage to four.
@@ -242,7 +244,7 @@ def _rerun_reading() -> pd.DataFrame:
     )
 
 
-def test_the_documents_quote_the_committed_rerun_reading() -> None:
+def test_the_quoted_rerun_numbers_are_the_committed_ones() -> None:
     reading = _rerun_reading()
     assert len(reading) == len(QUOTED_RERUN)
     for token, (ratio, lower, upper, coverage) in QUOTED_RERUN.items():
@@ -254,6 +256,26 @@ def test_the_documents_quote_the_committed_rerun_reading() -> None:
         assert round(held["se_ratio_ci_lower"], 3) == lower
         assert round(held["se_ratio_ci_upper"], 3) == upper
         assert round(held["coverage"], 4) == coverage
+
+
+def test_the_pages_state_the_committed_rerun_ratios() -> None:
+    reading = _rerun_reading()
+
+    def pair(first: str, second: str) -> str:
+        found = [
+            float(reading.loc[reading["cell"].str.contains(f"{token}__"), "se_ratio"].iloc[0])
+            for token in (first, second)
+        ]
+        return f"{found[0]:.3f} and {found[1]:.3f}"
+
+    red_cells, study_page = (
+        " ".join((EVIDENCE / name).read_text(encoding="utf-8").split())
+        for name in ("red-cells.md", "omitted-variable-bound-plugin-standard-error.md")
+    )
+    refused = f"reads SE ratios of {pair('crossfit_ate_2v0_lower', 'crossfit_att_2v0_lower')}"
+    assert refused in red_cells and refused in study_page
+    wide = pair("unbalanced_atc_lower", "unbalanced_atc_upper")
+    assert f"At $n = 4000$ the ratios are {wide}" in study_page
 
 
 def test_the_rerun_reads_every_red_cell_as_contracting() -> None:

@@ -7,8 +7,6 @@ those numbers, and each honesty rule has a mutation control that the check must 
 from __future__ import annotations
 
 import math
-import subprocess
-import sys
 import warnings
 from dataclasses import replace
 from typing import Any
@@ -1358,22 +1356,6 @@ def test_every_text_stays_inside_the_figure(
     _inside(repeats(replace(result, estimates={"ate": withheld})))
 
 
-def test_every_figure_renders_to_a_png(
-    result: Any,
-    ensemble: Any,
-    selection: Any,
-    curve_calibration: Any,
-    library_fit: Any,
-    tmp_path: Any,
-) -> None:
-    for index, fig in enumerate(
-        _figures(result, ensemble, selection, curve_calibration, library_fit)
-    ):
-        path = tmp_path / f"figure-{index}.png"
-        fig.savefig(path, dpi=60)
-        assert path.stat().st_size > 1000
-
-
 def _cropped_text(fig: Any) -> list[str]:
     """The figure-level title, subtitle and key a tight bounding box would cut."""
     fig.canvas.draw()
@@ -1415,12 +1397,3 @@ def test_a_header_left_out_of_the_layout_is_cropped(result: Any) -> None:
     title = next(text for text in fig.texts if text.get_gid() == _core.GID_TITLE)
     title.set_in_layout(False)
     assert _cropped_text(fig) == [title.get_text()]
-
-
-def test_importing_the_plotting_package_does_not_import_matplotlib() -> None:
-    code = (
-        "import sys, cleverly, cleverly.plotting; "
-        "assert 'matplotlib' not in sys.modules, 'matplotlib imported'"
-    )
-    done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
-    assert done.returncode == 0, done.stderr

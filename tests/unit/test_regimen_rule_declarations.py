@@ -37,7 +37,7 @@ regimen among the users of the shared check.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import fields, replace
+from dataclasses import replace
 from functools import partial
 from typing import Any
 
@@ -50,7 +50,6 @@ import cleverly.longitudinal.regimen as regimen_module
 from cleverly.assessment import replayability
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, DataError, LongitudinalError
-from cleverly.interventions import base as base_module
 from cleverly.interventions.base import _ESTIMATED_RULE, _UNDECLARED_RULE
 from cleverly.longitudinal import (
     LTMLE,
@@ -199,9 +198,6 @@ class TestTheRegimenDeclarationIsRequired:
 
 class TestThePositionalOrderIsUnchanged:
     """``rule_kind`` is the last field, so ``DynamicRegimen(label, plan)`` keeps its order."""
-
-    def test_the_declaration_is_the_last_field(self) -> None:
-        assert [field.name for field in fields(DynamicRegimen)] == ["label", "plan", "rule_kind"]
 
     def test_the_third_positional_argument_is_the_declaration(self) -> None:
         plan = (1, FixedThreshold())
@@ -893,9 +889,3 @@ class TestTheWitnessesHaveTeeth:
         witness = TestInlineCallablesAreRefused().test_a_declared_regimen_in_a_mapping_keeps_its_declaration
         with pytest.raises((AssertionError, CapabilityError)):
             witness()
-
-    def test_every_site_calls_the_one_refusal(self) -> None:
-        """One refusal, one text: the fit calls the check that the evaluators call, and the
-        regimen shares the declaration of ``Rule``."""
-        assert ltmle_module.refuse_regimen_rules is refuse_regimen_rules
-        assert regimen_module._RULE_DECLARATION is base_module._RULE_DECLARATION

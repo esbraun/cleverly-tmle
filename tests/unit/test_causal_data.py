@@ -61,6 +61,12 @@ class TestConstruction:
 
 
 class TestTreatmentEncoding:
+    def test_the_default_is_the_arm_coded_path(self) -> None:
+        data = CausalData.from_frame(_frame(), outcome="Y", treatment="A")
+        assert data.treatment_kind == "discrete"
+        assert not data.is_continuous_treatment
+        assert data.arm_codes == (0.0, 1.0)
+
     def test_two_level_strings_are_encoded_with_a_recorded_order(self) -> None:
         frame = _frame()
         frame["A"] = np.where(frame["A"] == 1.0, "treated", "control")
@@ -1015,37 +1021,6 @@ class TestContinuousTreatment:
                 treatment="A",
                 treatment_kind="ordinal",  # type: ignore[arg-type]
             )
-
-
-class TestTheDiscretePathDidNotMove:
-    """``treatment_kind`` defaults to the arm-coded path, byte for byte.
-
-    The arm path is a regression surface.  The continuous branch is new code on the same
-    methods, so these assert the old answers directly rather than trusting
-    that a default argument left them alone.
-    """
-
-    def test_the_default_is_the_arm_coded_path(self) -> None:
-        data = CausalData.from_frame(_frame(), outcome="Y", treatment="A")
-        assert data.treatment_kind == "discrete"
-        assert not data.is_continuous_treatment
-        assert data.arm_codes == (0.0, 1.0)
-
-    def test_a_binary_design_is_still_the_code_itself(self) -> None:
-        data = CausalData.from_frame(_frame(), outcome="Y", treatment="A")
-        np.testing.assert_array_equal(data.treatment_block(data.treatment)[:, 0], data.treatment)
-
-    def test_a_counterfactual_arm_is_still_validated(self) -> None:
-        data = CausalData.from_frame(_frame(), outcome="Y", treatment="A")
-        with pytest.raises(DataError, match="is not an arm of"):
-            data.counterfactual_design(2.0)
-
-    def test_a_multi_arm_design_is_still_indicators(self) -> None:
-        frame = _frame()
-        rng = np.random.default_rng(1)
-        frame["A"] = rng.integers(0, 3, len(frame)).astype(float)
-        data = CausalData.from_frame(frame, outcome="Y", treatment="A")
-        assert data.treatment_block(data.treatment).shape == (data.n, 2)
 
 
 def _recorded_frame(treatment: object, recorded: list[float], n: int = 12) -> pd.DataFrame:

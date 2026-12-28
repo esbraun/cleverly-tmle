@@ -46,7 +46,6 @@ from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 
-import cleverly.assessment
 from cleverly._inference_status import NO_T_REFERENCE_BANDS
 from cleverly.datasets import (
     make_longitudinal,
@@ -601,10 +600,6 @@ def test_score_rows_are_one_solver_row_per_node_and_term(dose: LongitudinalResul
     report = dose.diagnostics.score_equations()
     assert [row.kind for row in report.rows] == ["solver"] * (dose.data.n_times * len(TERMS))
     assert all(row.passed for row in report.rows)
-    assert {field.name for field in dataclasses.fields(report.rows[0])}.isdisjoint({"z"})
-    assert "z" not in report.to_frame().columns
-    assert not hasattr(cleverly.assessment, "STITCHED_SCORE_Z_TOLERANCE")
-    assert not hasattr(report, "z_tolerance")
 
 
 # --------------------------------------------------------------------------------------

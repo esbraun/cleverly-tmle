@@ -565,10 +565,9 @@ class _KeptFits(Mapping[str, TMLEResult]):
     equals the fit the run made, bit for bit. A read costs one design of ``n`` rows by the
     candidate's covariate count, allocated and filled; a DR-TMLE fit with ``evaluation=``
     also rebuilds its companion rows. The rebuilt fit is the caller's to keep or drop, and
-    writing to its design changes no stored column. ``values()`` and ``items()`` rebuild one
+    its design refuses a write. ``values()`` and ``items()`` rebuild one
     fit at a time. Names, ``len``, ``in`` and ``==`` rebuild nothing. Every rebuilt fit of a
-    candidate shares one assessment cache, so an answer computed on one serves the next,
-    including an answer computed after the caller wrote to that fit's design.
+    candidate shares one assessment cache, so an answer computed on one serves the next.
 
     Parameters
     ----------
@@ -1617,6 +1616,8 @@ def rank_exposures(
             # The stripped data still carries its validation warnings, which the fit records.
             design = store.design(_DESIGN, candidate)
             kept_data = replace(stripped, covariates=design)
+            # The view the data hold it through, which `_without_design` compares with.
+            design = kept_data.covariates
         del stripped
         codes = kept_data.cluster
         if not raw:

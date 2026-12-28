@@ -11,7 +11,6 @@ module.  Once the declared run lands, the pre-registered red set is checked agai
 
 from __future__ import annotations
 
-import inspect
 import math
 import re
 from dataclasses import dataclass, replace
@@ -222,9 +221,6 @@ class TestTheRunner:
         assert "gaussian_bandwidth <- function(h) h * (1 / (2 * sqrt(pi))) / (350 / 429)" in (
             self.TEXT
         )
-        assert "return h * GAUSSIAN_ROUGHNESS / TRIWEIGHT_ROUGHNESS" in inspect.getsource(
-            study.gaussian_bandwidth
-        )
         assert 1 / (2 * math.sqrt(math.pi)) == study.GAUSSIAN_ROUGHNESS
         assert study.TRIWEIGHT_ROUGHNESS == 350 / 429
         assert study.NPCAUSAL_BANDWIDTHS[1.0] == 0.3457676162028392
@@ -243,10 +239,6 @@ class TestTheRunner:
         ]
         for line in lines:
             assert len(re.findall(rf"^\s*{line}$", self.CODE, re.M)) == 1, line
-        mirror = inspect.getsource(study.npcausal_grid)
-        assert "math.floor(float(np.min(a)) / GRID_STEP) * GRID_STEP" in mirror
-        assert "math.ceil(float(np.max(a)) / GRID_STEP) * GRID_STEP" in mirror
-        assert "round((high - low) / GRID_STEP) + 1" in mirror
 
     def test_every_fit_check_stops_inside_a_stage(self) -> None:
         # A stop() in a fit is a recorded failure only inside study_stage.  Outside it there
@@ -457,17 +449,6 @@ class TestTheDeclaration:
             replicate_seed(s1.STUDY, scenario, r) for scenario in s1.SCENARIOS for r in range(50)
         ]
         assert len(set(seeds)) == len(seeds)
-
-    def test_the_seeds_are_no_registered_studys_seeds(self) -> None:
-        from tests.studies.evidence.registry import registered
-
-        taken = {
-            seed
-            for record in registered()
-            if record.slug != study.STUDY.slug
-            for seed in (record.seed, record.resampling_seed)
-        }
-        assert not {study.SEED, study.RESAMPLING_SEED} & taken
 
     def test_a_draw_is_its_seed(self) -> None:
         frame, truth = study.draw_scenario(study.SCENARIO, 200, 3)

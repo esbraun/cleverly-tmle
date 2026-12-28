@@ -557,19 +557,30 @@ def test_the_two_rules_block_as_declared() -> None:
 
 
 def test_no_wave_runs_before_the_owner_binds_the_rule(
-    plan: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    plan: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The plan commits ``decision_rule: null`` until the owner picks the blocking clause."""
-    assert "decision_rule" in plan and plan["decision_rule"] in (None, *band_rerun.RULES)
-    if plan["decision_rule"] is not None:
-        return
+    """A plan that commits ``decision_rule: null`` runs no wave fit and reaches no decision."""
+    slug = "canonical-ltmle"
+    manifest = band_rerun.record_for(slug).artifacts / "manifest.json"
+    entry = {**plan["studies"][slug], "manifest_sha256": band_rerun.digest(manifest.read_bytes())}
+    unbound = tmp_path / "plan.json"
+    unbound.write_bytes(
+        band_rerun.json_bytes(
+            {**plan, "studies": {**plan["studies"], slug: entry}, "decision_rule": None}
+        )
+    )
     monkeypatch.setattr(band_rerun, "validate_plan", lambda plan: [])
-    with pytest.raises(SystemExit, match="decision_rule"):
-        band_rerun.preflight(plan, "canonical-ltmle", scientific=True)
-    with pytest.raises(ValueError, match="decision_rule"):
-        band_rerun.decide(tmp_path)
+    with pytest.raises(SystemExit, match="binds no decision_rule"):
+        band_rerun.preflight(json.loads(unbound.read_bytes()), slug, scientific=True)
+    with pytest.raises(ValueError, match="binds no decision_rule"):
+        band_rerun.decide(tmp_path, plan_raw=unbound.read_bytes())
+    monkeypatch.setattr(band_rerun, "PLAN_PATH", unbound)
     with pytest.raises(SystemExit):
         band_rerun.main(["--decide", str(tmp_path)])
+    assert "binds no decision_rule" in capsys.readouterr().err
 
 
 def test_the_closed_interval_test() -> None:

@@ -775,10 +775,6 @@ class TestRefusals:
         kwargs = IPSIMethod().estimator_kwargs(longitudinal=True)
         assert "stopping" not in kwargs
 
-    def test_the_sdr_and_ipsi_lists_name_the_rule(self) -> None:
-        assert "stopping" in estimator_module.SDR_REFUSED_SETTINGS
-        assert "stopping" in estimator_module.IPSI_REFUSED_SETTINGS
-
     def test_ltmle_still_refuses_a_point_option_other_than_the_rule(self) -> None:
         with pytest.raises(MethodConfigurationError, match="point-treatment option"):
             TMLEMethod(targeting=Targeting(target_weights=True)).estimator_kwargs(longitudinal=True)

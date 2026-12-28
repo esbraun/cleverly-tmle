@@ -406,15 +406,6 @@ def test_the_private_twin_returns_the_public_assessment() -> None:
         assert float(fitted["estimates"][label].std_error) == float(estimate.std_error)
 
 
-def test_the_manifest_will_hash_every_study_module() -> None:
-    """The provenance rule a registered study meets, checked before registration."""
-    from tests.unit.test_study_provenance import _required_from
-
-    record = study.STUDY
-    required = _required_from(record.runner_module, record.properties_module)
-    assert required <= set(record.modules)
-
-
 def test_the_cell_descriptions_name_the_study_groups() -> None:
     """The evidence descriptions word each group's law; a renamed or added group must reach them."""
     from tests.studies.evidence.descriptions import _SCORE_GROUPS

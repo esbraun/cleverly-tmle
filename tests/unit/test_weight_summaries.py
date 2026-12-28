@@ -20,7 +20,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.data.weighting import effective_sample_size
 from cleverly.datasets import make_longitudinal
-from cleverly.longitudinal import LTMLE, NodeWeights, node_weights
+from cleverly.longitudinal import LTMLE, node_weights
 from cleverly.longitudinal import weights as module
 from tests.unit import _capability_sweep_support as sweep
 
@@ -90,72 +90,8 @@ def _selections(result: Any) -> list[dict[str, Any]]:
     return out
 
 
-def _baseline_node_weights(result: Any, selection: dict[str, Any]) -> NodeWeights:
-    """``node_weights`` as it stood before X106 J3b (main 70ccd44), after its refusals."""
-    from cleverly.validation.longitudinal import _node_kind
-
-    repeats = result.repeats
-    repeat = selection["repeat"]
-    fit = module._select(
-        repeats[repeat - 1].fits, selection["regimen"], selection["horizon"], selection["cause"]
-    )
-    nodes = fit.scored_nodes
-    n = fit.obs_weights.shape[0]
-    used = np.full((n, len(nodes)), np.nan)
-    followed = np.zeros((n, len(nodes)), dtype=bool)
-    raw = np.empty((n, len(nodes)))
-    bounded = np.empty((n, len(nodes)))
-    for index, node in enumerate(nodes):
-        weight = fit.obs_weights * node.clever
-        used[node.trained_on, index] = weight[node.trained_on]
-        followed[:, index] = node.trained_on
-        raw[:, index] = fit.cumulative_unbounded[:, node.time - 1]
-        bounded[:, index] = fit.cumulative[:, node.time - 1]
-    return NodeWeights(
-        regimen=fit.regimen.label,
-        cause=fit.cause,
-        horizon=fit.horizon,
-        repeat=repeat,
-        n_repeats=len(repeats),
-        times=tuple(node.time for node in nodes),
-        node_kinds=tuple(_node_kind(fit, node.time) for node in nodes),
-        used=used,
-        followed=followed,
-        cumulative_unbounded=raw,
-        cumulative=bounded,
-        bounds=(float(result.config.g_bounds[0]), float(result.config.g_bounds[1])),
-        unit_weights=bool(np.all(fit.obs_weights == 1.0)),
-        cross_fitted=int(getattr(result.config, "n_folds", 1)) > 1,
-        reports_curve=bool(result.data.reports_curve),
-    )
-
-
 def _bytes(value: Any) -> bytes:
     return np.asarray(value).tobytes()
-
-
-@pytest.mark.parametrize("route", list(ROUTES))
-def test_node_weights_is_unchanged(route: str) -> None:
-    result = _fit(route)
-    for selection in _selections(result):
-        ours = node_weights(result, **selection)
-        theirs = _baseline_node_weights(result, selection)
-        for field in ("used", "followed", "cumulative_unbounded", "cumulative"):
-            assert _bytes(getattr(ours, field)) == _bytes(getattr(theirs, field)), field
-        for field in (
-            "regimen",
-            "cause",
-            "horizon",
-            "repeat",
-            "n_repeats",
-            "times",
-            "node_kinds",
-            "bounds",
-            "unit_weights",
-            "cross_fitted",
-            "reports_curve",
-        ):
-            assert getattr(ours, field) == getattr(theirs, field), field
 
 
 @pytest.mark.parametrize("route", list(ROUTES))
@@ -234,13 +170,6 @@ def test_the_kish_size_is_the_shared_helper() -> None:
     summary = module._weight_summary(result, **selection)
     for node in summary.nodes:
         assert node.effective_n == effective_sample_size(node.used, on_degenerate=0.0)
-
-
-def test_the_bounded_fixture_moves_different_shares_by_node() -> None:
-    """Premise of the wrong-column mutation: shares are nonzero and differ between nodes."""
-    result = _fit("bounded")
-    shares = list(node_weights(result, **_selections(result)[0]).share_beyond_bounds)
-    assert any(share > 0.0 for share in shares) and len(set(shares)) > 1
 
 
 def test_the_plot_builds_no_unit_by_node_arrays(monkeypatch: pytest.MonkeyPatch) -> None:

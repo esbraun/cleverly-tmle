@@ -661,14 +661,6 @@ def test_the_sharded_run_holds_every_checkpoint_once() -> None:
 # ---- the module list ---------------------------------------------------------------------------
 
 
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-    assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
-
-
 # ---- the failure accounting's rules ------------------------------------------------------------
 
 

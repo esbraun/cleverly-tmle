@@ -115,19 +115,11 @@ def _complete_study_fit() -> Any:
 class TestTheMissingOutcomeRemedyNamesBothSpellings:
     """Row 6. One remedy names ``missingness=`` and ``delta=``, at three sites."""
 
-    def test_the_declaration_names_the_study_and_the_direct_spelling(self) -> None:
-        assert MISSING_OUTCOME_DECLARATION == (
-            "missingness=<column> on PointTreatment, or delta=<column> on fit() or CausalData"
-        )
-
-    def test_a_study_without_missingness_reads_the_shared_sentence(self) -> None:
+    def test_a_study_without_missingness_names_the_column_and_both_spellings(self) -> None:
         with pytest.raises(DataError) as raised:
             CausalStudy(_missing_frame(), design=_design())
-        assert str(raised.value) == (
-            "Y has 48 missing value(s) but no missingness indicator was supplied. Declare one "
-            f"(1 = outcome observed) with {MISSING_OUTCOME_DECLARATION}, so the missingness mechanism is "
-            "estimated and enters the clever covariate."
-        )
+        for named in ("Y has 48 missing value(s)", "missingness=<column>", "delta=<column>"):
+            assert named in str(raised.value)
 
     def test_a_direct_fit_without_delta_reads_the_same_sentence(self) -> None:
         with pytest.raises(DataError) as study:

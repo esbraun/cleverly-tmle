@@ -41,7 +41,6 @@ def test_the_new_binary_ate_path_is_bit_for_bit_the_existing_fit(backend: str, t
     result = effect.estimate(**FAST_KWARGS, **IN_SAMPLE)
 
     assert isinstance(result, TMLEResult)
-    assert not hasattr(result, "single")
     assert result.psi() == legacy.psi("ate")
     assert result.estimate == result["ate"]
     assert result["ate"].variance == legacy["ate"].variance

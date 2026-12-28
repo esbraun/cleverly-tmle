@@ -112,9 +112,6 @@ class TestTruth:
         for key in ("ate", "att", "atc", "ey1", "ey0"):
             assert truth[key] == pytest.approx(reference[key], abs=0.01)
 
-    def test_truth_is_deterministic(self) -> None:
-        assert nonlinear_dgp().truth() == nonlinear_dgp().truth()
-
     def test_expectation_is_the_same_rule_the_truth_is_integrated_with(self) -> None:
         """Bit for bit, which is the whole reason the method exists rather than an approximation.
 

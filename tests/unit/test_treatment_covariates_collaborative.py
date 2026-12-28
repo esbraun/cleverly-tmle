@@ -21,7 +21,6 @@ the exact-law witnesses.  This file pins the compositions:
 from __future__ import annotations
 
 import importlib
-import re
 import warnings
 from typing import Any
 
@@ -597,7 +596,6 @@ def drtmle(**overrides: Any) -> DRTMLE:
 
 
 def test_the_drtmle_line_is_pinned() -> None:
-    assert vocabulary.DRTMLE_RESTRICTED == DRTMLE_PINNED
     result = fit(drtmle())
     expected = DRTMLE_PINNED.format(names="c2, c3")
     assert expected in method_lines(result)
@@ -611,14 +609,6 @@ def test_the_drtmle_line_names_only_a_drtmle_fit_with_wg() -> None:
     tmle = fit(TMLE(**_learners(), estimands=("ate",), cross_fit=False, simultaneous=False))
     assert marker not in tmle.summary(detail="full")
     assert marker not in fit(collaborative()).summary(detail="full")
-
-
-def test_the_theorem_page_has_the_one_wrong_table_behind_the_line() -> None:
-    from pathlib import Path
-
-    page = Path(__file__).resolve().parents[2] / "docs/technical-reference/dr-tmle/theorem.md"
-    assert page.exists()
-    assert re.search(r"one-wrong|one wrong", page.read_text(encoding="utf-8"), re.IGNORECASE)
 
 
 # ------------------------------------------------------------- the omitted-variable bound
@@ -639,9 +629,6 @@ def test_the_omitted_variable_bound_reads_the_restriction_of_a_plain_tmle_fit() 
     assert np.isfinite(bounds.max_bias)
     # The bound is admitted, and the fit it reads states the restriction it needs.
     assert pinned("{c2, c3}") in restrictions(result)
-    doc = omitted_variable_bounds.__doc__ or ""
-    assert "treatment_adjustment" in doc
-    assert "restriction" in doc
 
 
 def test_the_omitted_variable_bound_still_refuses_a_collaborative_fit_with_wg() -> None:

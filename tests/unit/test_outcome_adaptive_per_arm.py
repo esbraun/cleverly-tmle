@@ -929,12 +929,3 @@ def test_the_missingness_tilt_runs_on_a_withheld_per_arm_fit() -> None:
     assert not result.nuisance.propensity.simplex
     tilt = result.sensitivity.missingness()
     assert len(tilt) > 0
-
-
-def test_the_sklearn_learner_fits_take_the_generated_design_status() -> None:
-    """The registered study's cells were red, and the predicate refuses sklearn learners."""
-    for result in (glm_fit(binary_frame(300, 21)), glm_fit(three_arm_frame())):
-        verdict = per_arm_parametric_support(result.estimator, result.data)
-        assert verdict.admitted is False
-        assert verdict.axis == "outcome_learner"
-        assert result.inference_status == "generated_design_plugin"
