@@ -189,6 +189,10 @@ test `owndata` first, because a nullable pandas column hands over the array it s
 container and each record inside one passes its arrays through `utils.frames.freeze_arrays`, so an
 ordinary write to them raises. A new container, record or `with_*` method follows both.
 
+`freeze_arrays` takes a view, not a copy. A container or record made by its constructor or by
+`dataclasses.replace` therefore shares the arrays it was given, and library code that does so
+hands over arrays of its own.
+
 The witnesses are `tests/unit/test_data_ownership.py` and the writable-array assertion of
 `tests/unit/test_capability_row_sweep.py`, which reads every kind of fit. A loaded result can hold
 writable arrays, which belong to that result alone.
