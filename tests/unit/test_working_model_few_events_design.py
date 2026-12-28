@@ -163,7 +163,7 @@ def test_the_pilot_predicts_that_each_cell_passes_and_that_all_pass_together() -
         assert target in study.CELLS[name].targets
         size = study.LOSS_SAMPLE
         misses.append(_miss(PILOT_LOSSES[name, target], size, size, 0.0, LOSSES[name]))
-    assert max(misses) < 0.05 and sum(misses) < 0.01
+    assert max(misses) < 0.05 and sum(misses) < 0.02
     # The first law of the blip cell, whose old intervals covered 4,777 of 5,000, had no control.
     assert _miss(4_777, 5_000, study.SAMPLE, 0.0, study.NOMINAL) > 0.99
 

@@ -137,6 +137,7 @@ from .exceptions import (
     MethodConfigurationError,
     Refusal,
     RefusalReason,
+    _UnidentifiedProjectionError,
 )
 from .interventions.base import _as_array, _covariate_frame, lazy_frame
 
@@ -206,7 +207,13 @@ class _DataBoundArmFunction(ABC):
         """Validate the full data before an MSM enumerates its treatment arms."""
 
 
-def check_projection_rank(gram: FloatArray, terms: Sequence[str], *, axis: str = "arms") -> None:
+def check_projection_rank(
+    gram: FloatArray,
+    terms: Sequence[str],
+    *,
+    axis: str = "arms",
+    error: type[DataError] = DataError,
+) -> None:
     """Refuse a working model's design whose projection is not one vector.
 
     Checked where the design is built rather than left to the solve, because a
@@ -219,12 +226,15 @@ def check_projection_rank(gram: FloatArray, terms: Sequence[str], *, axis: str =
     (:mod:`cleverly.longitudinal.msm`) sums over the declared plans.  The rule is the same
     -- a reciprocal condition number below :data:`_MIN_RCOND` -- and lives here once so
     that the two cannot drift apart on the threshold or on what they say about it.
+
+    ``error`` is the class raised.  The point-treatment fits pass the one that a bootstrap
+    counts as a replicate whose rows do not identify the terms.
     """
     if gram.shape[0] == 0:
         return
     rcond = float(1.0 / np.linalg.cond(gram)) if np.all(np.isfinite(gram)) else 0.0
     if not np.isfinite(rcond) or rcond < _MIN_RCOND:
-        raise DataError(
+        raise error(
             f"the working model's terms {list(terms)} are collinear across the "
             f"{axis} (reciprocal condition number {rcond:.3g}), so the projection they "
             "define is not a single coefficient vector. Drop a term, or check that a "
@@ -1320,7 +1330,12 @@ class MSMSet:
 
     def _check_rank(self) -> None:
         """Refuse a design whose projection is not one vector."""
-        check_projection_rank(self.gram, self.terms, axis="doses" if self.continuous else "arms")
+        check_projection_rank(
+            self.gram,
+            self.terms,
+            axis="doses" if self.continuous else "arms",
+            error=_UnidentifiedProjectionError,
+        )
 
     # ------------------------------------------------------------------ build
 
@@ -1370,7 +1385,9 @@ class MSMSet:
             weights = _arm_weights(msm, float(node), frame, data.n)
             _check_values(design, weights)
             gram = gram + np.einsum("ip,iq,i->pq", design, design, weights * mass, optimize=True)
-        check_projection_rank(gram / max(data.n, 1), msm.terms, axis="doses")
+        check_projection_rank(
+            gram / max(data.n, 1), msm.terms, axis="doses", error=_UnidentifiedProjectionError
+        )
         return rule
 
     @classmethod

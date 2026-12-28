@@ -3938,6 +3938,9 @@ class BootstrapSummary:
     acceleration : float or None, default=None
         The BCa acceleration, from the estimate's own influence curve (summed within clusters
         when clusters were resampled), on a BCa summary.
+    withheld_reason : str or None, default=None
+        Why the replicates gave no interval and no standard error
+        (:attr:`~cleverly.inference.BootstrapResult.withheld_reason`), or ``None``.
     """
 
     std_error: float
@@ -3960,6 +3963,7 @@ class BootstrapSummary:
     interval: BootstrapInterval = "percentile"
     z0: float | None = None
     acceleration: float | None = None
+    withheld_reason: str | None = None
 
     @property
     def variance(self) -> float:

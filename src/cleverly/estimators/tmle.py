@@ -199,6 +199,7 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
     WeightingWarning,
+    _UnidentifiedProjectionError,
     refuse_after_repeats,
 )
 from ..fluctuation._score import (
@@ -472,6 +473,11 @@ from ._nuisance import (
     screened_learner,
 )
 from ._option_support import point_option_conditions
+from ._projection_rank import (
+    ProjectionRows,
+    projection_rows,
+    refuse_unidentified_projection,
+)
 from ._propensity_calibration import VarianceMechanism, variance_mechanism
 from ._strata import (
     absent_arm_error,
@@ -808,6 +814,29 @@ def _align_groups(
         if rows.size:
             groups.append(rows)
     return tuple(groups)
+
+
+def _warn_unsettled(group: TargetGroup, records: Sequence[ProjectionFluctuation]) -> None:
+    """Warn once when an alternation of a projection with its fluctuation did not settle.
+
+    Each round's fluctuation can meet its own rule while the coefficients still move from round
+    to round, so the fluctuation's own warning does not say it.  Both verdicts of the records are
+    read: ``converged`` is judged at the fit's ``tol``, and at the default one the rounding of a
+    solve can miss it by a few times 1e-10; ``failure`` is judged at a fixed size, which a fit
+    settled at a loose ``tol`` can exceed.
+    """
+    settled = [record.converged or record.failure is None for record in records]
+    if all(settled):
+        return
+    where = "" if len(settled) == 1 else f" in {settled.count(False)} of {len(settled)} fold(s)"
+    _warn(
+        f"the {group!r} targeting did not settle{where}: the fitted log ratio still moved by more "
+        "than tol between the last two rounds of its alternation. Inspect "
+        "res.fluctuations[group].projection.trace, or fit with targeting='iterative' and "
+        "stopping='relative'.",
+        ConvergenceWarning,
+        stacklevel=4,
+    )
 
 
 def _stratum_block(
@@ -1612,6 +1641,8 @@ class TMLE:
         Theorem 1), not the stacked update that Levy and ``tmle3`` define.  In either scheme the
         outcomes in a validation fold are used to fit the coefficient that fluctuates
         that fold; sample splitting applies to the initial nuisance fits, not to epsilon.
+        With ``msm=`` or ``effect_modification=`` the rows of every fold must identify
+        that fold's update, or the fit is refused before any learner.
 
         =========================================== ==============================
         setting                                      estimator
@@ -3222,7 +3253,7 @@ class TMLE:
                 self._plan_single(data, builder, state, level, memory_note=index == 0)
             return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
         scaler = self._scaler(data)
-        draws = self._repeat_draws(data, estimands, force_treatment=True)
+        draws = self._repeat_draws(data, estimands, force_treatment=True, levels=levels)
         self._plan_memory_note(
             data,
             estimands,
@@ -3270,7 +3301,9 @@ class TMLE:
             return
         estimands = self._single_preflight(data, intermediate_value).estimands
         self._plan_in_sample_tuners(data, builder)
-        _, draws, config = self._draw_preflight(data, estimands)
+        _, draws, config = self._draw_preflight(
+            data, estimands, intermediate_value=intermediate_value
+        )
         if memory_note:
             self._plan_memory_note(data, estimands, draws, builder, candidate=memory_candidate)
         self._plan_multipliers(data, draws, builder)
@@ -4198,7 +4231,9 @@ class TMLE:
         is shared across both.
         """
         scaler = self._scaler(data)
-        realized = self._repeat_draws(data, estimands, force_treatment=True, warn_unweighted=True)
+        realized = self._repeat_draws(
+            data, estimands, force_treatment=True, warn_unweighted=True, levels=levels
+        )
         if point_memory.take_outer_check():
             self._check_point_memory(data, estimands, realized, levels=len(levels))
         draws = []
@@ -4330,7 +4365,9 @@ class TMLE:
         engine._plan_deferred(data, builder)
         estimands = engine._single_preflight(data, intermediate_value).estimands
         engine._plan_in_sample_tuners(data, builder)
-        _, draws, config = engine._draw_preflight(data, estimands)
+        _, draws, config = engine._draw_preflight(
+            data, estimands, intermediate_value=intermediate_value
+        )
         engine._plan_multipliers(data, draws, builder)
         flags = engine._plan_flags(data, config.estimands)
         engine._plan_bootstrap(
@@ -5181,7 +5218,9 @@ class TMLE:
             ]
             config = self._config(data, estimands, scaler, fold_draws[0])
         else:
-            scaler, draws, config = self._draw_preflight(data, estimands, warn_unweighted=True)
+            scaler, draws, config = self._draw_preflight(
+                data, estimands, warn_unweighted=True, intermediate_value=intermediate_value
+            )
             if check_memory:
                 # The last step before the first learner, after every refusal and the draw.
                 self._check_point_memory(data, estimands, draws)
@@ -6283,7 +6322,12 @@ class TMLE:
         return preflight
 
     def _draw_preflight(
-        self, data: CausalData, estimands: tuple[str, ...], *, warn_unweighted: bool = False
+        self,
+        data: CausalData,
+        estimands: tuple[str, ...],
+        *,
+        warn_unweighted: bool = False,
+        intermediate_value: float | None = None,
     ) -> tuple[OutcomeScaler, tuple[tuple[Folds, int], ...], TMLEConfig]:
         """The scaler, every realized and checked outer draw, and the config of a fit.
 
@@ -6292,7 +6336,12 @@ class TMLE:
         refusals.
         """
         scaler = self._scaler(data)
-        draws = self._repeat_draws(data, estimands, warn_unweighted=warn_unweighted)
+        draws = self._repeat_draws(
+            data,
+            estimands,
+            warn_unweighted=warn_unweighted,
+            levels=() if intermediate_value is None else (float(intermediate_value),),
+        )
         # The realised fold count can differ between draws when a cap fires on one and
         # not another, so the config -- like every read-through attribute on the result
         # -- describes the first draw.  It is then the *same* config for every draw,
@@ -8461,6 +8510,7 @@ class TMLE:
         *,
         force_treatment: bool = False,
         warn_unweighted: bool = False,
+        levels: Sequence[float] = (),
     ) -> tuple[tuple[Folds, int], ...]:
         """Realize and validate all outer draws before fitting any nuisance model.
 
@@ -8469,7 +8519,9 @@ class TMLE:
         its nuisances need from every training complement before its first learner fit.
         A fold-evaluated fit with baseline strata also passes
         :func:`~cleverly.estimators._strata.refuse_empty_stratum_folds`, which needs every
-        stratum and every arm inside it in every validation fold.
+        stratum and every arm inside it in every validation fold.  Last, a fit of a working
+        model passes :meth:`_preflight_projection_rank`, which reads ``levels``, the levels of
+        the intermediate the draws serve.
 
         The supplied path first asks :meth:`SplitPlan.verify` whether the plan's generator
         record draws exactly these labels on these rows.  It then asks
@@ -8561,7 +8613,30 @@ class TMLE:
         self._preflight_missing_outcome_folds(data, estimands, folds)
         self._preflight_training_support(data, estimands, folds)
         self._refuse_constant_binary_outcome(data, estimands)
+        self._preflight_projection_rank(data, folds, levels)
         return tuple(zip(folds, seeds, strict=True))
+
+    def _preflight_projection_rank(
+        self, data: CausalData, folds: Sequence[Folds], levels: Sequence[float]
+    ) -> None:
+        """Refuse a working model whose projection or targeting update is not identified.
+
+        It returns at once without ``msm=`` or ``effect_modification=``.  Evaluating the model
+        runs the rank check of the whole sample first
+        (:func:`~cleverly.msm.check_projection_rank`), and
+        :func:`~cleverly.estimators._projection_rank.refuse_unidentified_projection` makes the
+        checks that read the observation weights, the received treatment and the folds.
+        """
+        rows = projection_rows(self, data)
+        if rows is not None:
+            refuse_unidentified_projection(
+                rows, data, folds, by_fold=self._updates_by_fold, levels=levels
+            )
+
+    @property
+    def _updates_by_fold(self) -> bool:
+        """Whether each validation fold solves its own targeting update."""
+        return self.targeting_scheme == "fold" and self.cross_fit
 
     def _refuse_arm_without_respondent(self, data: CausalData, estimands: Sequence[str]) -> None:
         """Refuse a missing-outcome fit that reads an arm with no observed outcome (X152-F4).
@@ -9544,6 +9619,16 @@ class TMLE:
         (X151-F5), which the fit applies once it has combined its draws; a sweep applies them
         to its combined estimates at the bounds it sweeps.
         """
+        model = nuisance.effect_modification or nuisance.msm
+        if intermediate_value is not None and model is not None:
+            # The fit checked the level it targeted, and this call can name the other one.
+            refuse_unidentified_projection(
+                ProjectionRows.of(model, data),
+                data,
+                (nuisance.folds,),
+                by_fold=self._updates_by_fold,
+                levels=(float(intermediate_value),),
+            )
         classification = self._retarget_classification(
             data,
             nuisance,
@@ -11059,6 +11144,7 @@ class TMLE:
             # covariate wants, so it is what the record carries, with the folds beside it.
             beta = reported_beta(nuisance, fluctuation.targeted, data.weights)
             assert beta is not None
+            _warn_unsettled(group, per_fold)
             return submodel, replace(
                 fluctuation,
                 projection=ProjectionFluctuation(
@@ -11073,7 +11159,10 @@ class TMLE:
                     folds=tuple(per_fold),
                 ),
             )
-        return alternate()
+        submodel, fluctuation = alternate()
+        assert isinstance(fluctuation.projection, ProjectionFluctuation)
+        _warn_unsettled(group, [fluctuation.projection])
+        return submodel, fluctuation
 
     def _solve_rows(
         self,
@@ -11231,10 +11320,15 @@ class TMLE:
             score=score,
             # Under a declared rule each fold met or missed the rule on its own units, so the
             # pooled verdict is that every fold met it; the pooled score is not judged on a
-            # ruler no fold used.
+            # ruler no fold used.  The same holds for a walk whose test does not read how the
+            # columns are coded: the relative score of the pooled columns would.
             converged=(
                 bool(relative_score(score, scale) <= self.tol)
                 if self.stopping == "relative"
+                and not (
+                    submodel.free_basis
+                    and (self.targeting == "one_step" or self.step_bound is not None)
+                )
                 else all(record.converged for record in fold_records)
             ),
             n_iter=iterations,
@@ -11427,7 +11521,15 @@ class TMLE:
             regimes = None if regimes is None else regimes.subset(index)
             policies = None if policies is None else policies.subset(index)
             incremental = None if incremental is None else incremental.subset(index)
-            msm = None if msm is None else msm.subset(index)
+            try:
+                msm = None if msm is None else msm.subset(index)
+            except _UnidentifiedProjectionError as error:
+                # A stratum's own rows have to identify its model, so the replicate lost it.
+                if cell_rows is not None:
+                    raise
+                # The report of one fold, after targeting: the rows of the sample identify the
+                # model, so a bootstrap does not count this replicate as one that lost it.
+                raise DataError.from_refusal(error.refusal) from error
             msm_initial = None if msm_initial is None else msm_initial[index]
             contrast = None if contrast is None else contrast.subset(index)
             corrections = (
@@ -12084,7 +12186,11 @@ class TMLE:
             # counted as every failed replicate is (``inference.bootstrap``), before any learner.
             self._refuse_absent_cells(data, (float(intermediate_value),), estimands)
         scaler = self._scaler(data)
-        draws = self._repeat_draws(data, estimands)
+        draws = self._repeat_draws(
+            data,
+            estimands,
+            levels=() if intermediate_value is None else (float(intermediate_value),),
+        )
         fold_draws = [folds for folds, _ in draws]
         config = self._config(data, estimands, scaler, fold_draws[0])
         per_repeat = []
