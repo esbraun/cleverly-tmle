@@ -369,10 +369,12 @@ was not tuned on these laws. `variance="influence_curve"` reports the influence-
 alone. Each estimate keeps both variances in `estimate.switched` and names the one it reports in
 `estimate.variance_source`.
 
-`contrast()`, `ratio()`, `rmtl()` and `rmst()` take the switched variance of a derived estimate
-from the stored matrix, with the switch read on that estimate's own influence curve. A generic
-`cleverly.inference.smooth_contrast` or `ratio_contrast` of switched estimates refuses, because it
-holds no matrix; the refusal names `ContinuousSurvivalResult.contrast` and
+Use `ContinuousSurvivalResult.contrast`, `ContinuousSurvivalResult.ratio`,
+`ContinuousSurvivalResult.rmtl` or `ContinuousSurvivalResult.rmst`. Each method uses the stored
+matrix and applies the switch to the derived estimate's own influence curve.
+The lower-level helpers `cleverly.inference.results.smooth_contrast` and
+`cleverly.inference.results.ratio_contrast` refuse switched estimates because they lack that
+matrix. The refusal names `ContinuousSurvivalResult.contrast` and
 `variance="influence_curve"`. The sup-t band takes its critical value from the curves
 standardized by their influence-curve standard errors and its half-widths from the reported ones.
 

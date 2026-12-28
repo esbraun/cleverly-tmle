@@ -114,12 +114,23 @@ The property grid calibrates the marginal ATE and each stratum ATE of the both-c
 with a shrunken-SE control and a noise control. The robustness family fits the same targets under
 four nuisance configurations. The marginal cells read the same fits as the stratum cells.
 
-Seven results are red. The four `treatment_correct` robustness cells carry a positive bias of
-0.34 to 0.60 of their spread. The owner `X8-drtmle-one-sided-bias` in the
-[roadmap](../../roadmap.md#red-cell-owners) records a declared diagnostic.
-The four cells fit `reduced_crossfit="pooled"`; under the shipped foldwise default the default's
-bias contracts faster than n^-1/2, consistent with second order ([`stratified-drtmle-foldwise`](stratified-dr-tmle-foldwise.md)).
+<!-- generated: result -->
+17 of 18 primary checks passed. 23 of 28 scored property checks passed both individually and within their family. 11 of 16 positive checks passed. 12 of 12 control checks passed.
 
+The registered pooled fit has marginal ATE bias of 0.6028 SD on 800 draws.
+With a correct treatment model, 4 of 4 pooled checks fail bias equivalence.
+For the treated mean in stratum 2, Python passes with coverage 0.9400 (lower bound 0.9150).
+For the treated mean in stratum 2, R fails with coverage 0.8925 (lower bound 0.8613).
+The stratum 2 ATE calibration check fails. The empirical efficiency ratio has an upper bound of 1.1237 (0.0237 above 1.1000).
+
+The paired ATE comparison is underpowered. Its calibration excess bound is 0.0618
+against 0.0500 at resolution 0.0725.
+The paired comparison asks whether the package matches R. The truth checks judge each implementation separately.
+<!-- /generated -->
+
+The [foldwise ladder](stratified-dr-tmle-foldwise.md) studies bias under the shipped default.
+
+The separate [X8 diagnostic](https://github.com/esbraun/cleverly-tmle/tree/51c9a6ea3a3/tests/diagnostics/x8_drtmle_treatment_correct) at commit `51c9a6ea3a3` used 400 draws at n = 2,000 and 200 at n = 8,000.
 Inside each stratum, the shipped unstratified `DRTMLE` and R `drtmle`, handed the same initial
 arrays, carry a positive bias too. The direction is shared in every stratum, and the size mostly is. In stratum 2 the
 package's bias, 0.0237, exceeds R's, 0.0157, on the same arrays: the paired difference is 0.0080
@@ -132,13 +143,6 @@ The marginal estimate is the mixture of the stratum estimates, so it inherits th
 bias is 0.56 of its spread at n = 2,000 (99% interval 0.43 to 0.69), and 0.43 at n = 8,000 (0.25
 to 0.61). The two intervals overlap, so the diagnostic does not establish that the bias contracts
 faster than the spread.
-
-The other three reds sit in stratum 2, which holds about 400 of the 2,000 rows. The R truth
-row of `ey[1][V=2]` covers 0.8925, where the package covers 0.940 on the same draws and passes. The
-`v2_ate__correctly_specified` cell fails its efficiency leg, whose interval ends at 1.124 against
-1.10. The paired calibration leg of `ate[V=2]` is underpowered, with a bound of 0.062 against 0.05.
-There the package's interval is the wider one, because its variance carries the arm leverage factor
-and R's does not.
 
 The owner `X8-drtmle-small-stratum` records these readings. The study was declared under
 `reporting`.

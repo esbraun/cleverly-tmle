@@ -129,19 +129,14 @@ The accuracy table reads the three primary regimes at n = 3,000.
 
 ## Result
 
-All 9 primary rows pass. All 13 property rows pass. The table gives the endpoints that
-each claim reads.
+<!-- generated: result -->
+9 of 9 primary checks passed. 13 of 13 scored property checks passed both individually and within their family. 11 of 11 positive checks passed. 2 of 2 control checks passed.
 
-| claim | measured | verdict |
-| --- | --- | --- |
-| the default construction recovers the truth in all three regimes | largest absolute standardized bias 0.0723 (`treatment_correct` ATE); lowest coverage 0.9427 | 9/9 pass |
-| the foldwise fit removes most of the fold leak | at n = 1,000: foldwise +0.156 SD, pooled +0.400 SD, displacement 0.266 | pass |
-| a pooled fit leaks | the pooled bias interval lies entirely outside the margin, with coverage 0.912 | pass |
-| one-wrong robustness holds across the variants | the benkeser order, both bivariate cells, five folds, the multi-arm law and the four stratified cells pass | pass |
-| the both-wrong control fails | bias +8.22 SD | pass |
-| a spline `Q_r` keeps the bias inside the margin | +0.001 SD; the 99% interval, -0.0014 to 0.0015, lies inside the margin of 0.0048 | pass |
-
-The measured-values table below checks each of these numbers against the committed rows.
+The lowest primary coverage is 0.9445 and the largest absolute standardized bias is 0.0723 SD.
+The pooled control passes its leakage test, with coverage 0.9200.
+A control pass means the test detects bias from sharing information across folds.
+The outcome-reduction spline passes with coverage 0.9458 and SE ratio 0.9774.
+<!-- /generated -->
 
 ### The fold leak on the registered draws
 
@@ -193,8 +188,7 @@ that the default fits did not move.
 
 The cell `ate__spline_qr` replaces the red cell under a fresh
 declaration. It fits the spline on `Q_r` only and keeps the canonical GLMs for `g_{r,1}` and
-`g_{r,2}`. It passes: +0.001 SD, coverage 0.946, SE ratio 0.975. No replication was added to
-either run.
+`g_{r,2}`. See [Result](#result) for its coverage and SE ratio.
 
 "0 failed fits" does not mean that every fit exited on tolerance. A fit that reaches `max_outer`
 and whose closing pass meets the tolerance reports `converged=True` and no failure. The spline
@@ -264,13 +258,19 @@ from the committed results and checked at the precision printed.
 
 ## Limitations
 
+<!-- generated: pilot -->
+The [`STRATIFIED_TC_PILOT`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/drtmle_foldwise_properties.py) sizing record at commit `4884d8b96b1` for `pilot_b.csv` uses 200 paired draws at n = 2,000.
+With a correct treatment model, foldwise bias was +0.29 SD overall and +0.30 SD in stratum 1.
+The sizing cutoff was 0.12 SD, so this study tested the outcome-correct regime instead.
+D03 describes pooled reductions. D13 covers the registered [foldwise results](stratified-dr-tmle-foldwise.md), including the later treatment-correct ladder.
+<!-- /generated -->
+
 | limit | what it means for use |
 | --- | --- |
 | a flexible `g_{r,2}` learner is not covered | the first run's cell with a spline on `Q_r` and on `g_{r,2}` was red: a flexible learner on `g_{r,2}` biased the one-wrong ATE. The evidence covers a spline or a GLM on `Q_r`, with GLMs for `g_{r,1}` and `g_{r,2}` |
 | a fit at the outer cap can count as converged | a fit that reaches `max_outer` and meets the tolerance on its closing pass reports no failure. The failure count does not show how many fits reached the cap |
 | smooth reduced learners only | piecewise-constant reduced learners (capped histogram boosting, a 100-neighbour k-NN) reached `max_outer = 100` under both constructions on two pilot draws at n = 3,000. The study does not measure them |
 | one binary law with GLM nuisance learners | the paper law, plus the three-arm and the stratified laws in single property cells. Other outcome types, covariate laws and flexible primary learners have no witness here |
-| the stratified `treatment_correct` regime is not gated | the sizing pilot read foldwise +0.29 SD (marginal) and +0.30 SD (stratum 1) on 200 draws at n = 2,000, outside the margin. Support row `D03` states this limit |
 | the leak control does not separate its two channels | the control measures the tilts and the leave-two-out designs together. The unit tests in `tests/unit/test_drtmle_crossfit.py` pin each channel |
 | complete, unweighted, independent data at 5 and 10 folds | the study measures no missing data, weights, clusters, fold repeats or bands |
 | no comparator | no maintained implementation fits the foldwise construction |

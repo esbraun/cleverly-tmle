@@ -344,12 +344,14 @@ mechanism runs `0.398`, `0.203` and `0.129` across the ladder, so no affordable 
 99% interval inside `0.25`. The level cell stays red and the contraction family says which red it
 is.
 
-The ladder also surfaced a result the single-size study could not reach. At `n = 1,500` with the
-outcome regression misspecified, the interval does not clear the declared coverage floor: exact
-coverage is `0.9150` with a 99% lower endpoint of `0.8864` against a floor of `0.90`. It clears at
-`n = 3,000` and at `n = 6,000`. That cell is red, and it is a statement about small samples in one
-regime rather than about the construction. Its budget did not move, so the cell stays red under
-the ladder that resolved the slope.
+<!-- generated: result -->
+18 of 18 primary checks passed. 19 of 22 scored property checks passed both individually and within their family. 13 of 16 positive checks passed. 6 of 6 control checks passed.
+
+With a wrong outcome regression at n = 1,500, the coverage check fails.
+The interval covered the truth in 736 of 800 draws (0.9200).
+The lower 99% bound is 0.8921 (0.0079 below 0.9000).
+This check concerns coverage at that sample size. The slope uses its own budget.
+<!-- /generated -->
 
 RM18 design BD re-read this rung on 6,000 fresh replicates, under a declaration written before its
 run. The coverage interval runs 0.9179 to 0.9354 and clears the floor, so the reading is `resolved:

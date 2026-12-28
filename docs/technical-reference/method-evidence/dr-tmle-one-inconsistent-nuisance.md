@@ -111,35 +111,52 @@ interval contains the predicted coverage (0.972, 0.974), and the diagnosis finds
 
 ## Result
 
-Every cell passed. The table gives the endpoints that each rule reads.
+<!-- generated: result -->
+3 of 3 primary checks passed. 19 of 19 scored property checks passed both individually and within their family. 9 of 9 positive checks passed. 10 of 10 control checks passed. The other 13 rows are diagnostics without a verdict.
 
-| case | setting | measured | rule |
-| --- | --- | --- | --- |
-| valid | `q_wrong_g_known`, ATE | SE ratio 1.0085, coverage 0.9500 | V, pass |
-| conservative | `q_wrong_g_glm`, ATE | SE ratio 1.1611 (99% interval 1.1285 to 1.1940), coverage 0.9750 | C, pass |
-| conservative | `q_wrong_g_glm_cf`, ATE | SE ratio 1.1908 (99% interval 1.1537 to 1.2304), coverage 0.9820 | C, pass |
-| not established | `q_wrong_g_slow`, ATE | bias -0.65, -0.86 and -1.16 SD at n = 1,000, 4,000 and 16,000; coverage 0.935, 0.917 and 0.843 | F and G, pass |
-| not established | `q_slow_g_wrong`, ATE | bias -0.88, -1.07 and -1.35 SD; coverage 0.825, 0.789 and 0.687 | F and G, pass |
-| not established | `mar_q_wrong_pi_slow`, arm means | bias -0.53 SD at arm 0 and -0.54 SD at arm 1; coverage 0.920 and 0.926 | F, pass |
+With a wrong outcome regression, the known mechanism tests validity. The two fitted
+mechanisms test whether the reported standard error is conservative. A pass there
+means the interval is wider than needed. Projection is a diagnostic calculation.
 
-The measured-values table below checks each of these numbers against the committed rows.
+| ATE mechanism | SE ratio | 99% interval | projected ratio | coverage | nonconverged | rule |
+| --- | --- | --- | --- | --- | --- | --- |
+| Known | 1.0096 | 0.9818 to 1.0415 | n/a | 0.9505 | 1/4000 | pass |
+| In-sample GLM | 1.1623 | 1.1297 to 1.1952 | 0.9941 | 0.9752 | 4/4000 | pass |
+| Cross-fitted GLM | 1.1822 | 1.1457 to 1.2217 | 1.0155 | 0.9813 | 5/3000 | pass |
 
-The C cells measure the conservative case that the
+The controls test whether bias persists when one regression converges slowly.
+A pass detects the predicted error. It gives no assurance of valid inference.
+The growth interval compares signed standardized bias at the largest and smallest sizes.
+
+| Setting | target | n | bias in SDs or 99% growth interval | coverage | nonconverged | rule |
+| --- | --- | --- | --- | --- | --- | --- |
+| Slow mechanism | ATE | 1000 | -0.6473 | 0.9360 | 3 | pass |
+| Slow mechanism | ATE | 4000 | -0.8623 | 0.9170 | 0 | pass |
+| Slow mechanism | ATE | 16000 | -1.1640 | 0.8430 | 0 | pass |
+| Slow mechanism | ATE growth | all | 0.3810 to 0.6621 | n/a | n/a | pass |
+| Slow outcome regression | ATE | 1000 | -0.8791 | 0.8260 | 130 | pass |
+| Slow outcome regression | ATE | 4000 | -1.0696 | 0.7880 | 106 | pass |
+| Slow outcome regression | ATE | 16000 | -1.3481 | 0.6860 | 63 | pass |
+| Slow outcome regression | ATE growth | all | 0.3266 to 0.6215 | n/a | n/a | pass |
+| Slow response mechanism | Arm 0 | 4000 | -0.5319 | 0.9220 | 24 | pass |
+| Slow response mechanism | Arm 1 | 4000 | -0.5378 | 0.9260 | 24 | pass |
+
+For missing outcomes the two arm means are controls. The ATE is descriptive.
+Fits that did not converge remain in the reported results.
+<!-- /generated -->
+
+The two conservative cells measure the case that the
 [projection derivation](../dr-tmle/theorem.md#a-parametric-mechanism-makes-the-interval-conservative)
-predicts. Each row also reports a projected SE: the standard error of the influence curve after
-its projection on the mechanism GLM's score columns. Its ratio to the empirical SD is 0.994 in
-sample and 1.012 cross-fitted, so the projection accounts for the excess. The empirical SD of the
-in-sample GLM fit is 0.87 times that of the declared-mechanism fit on the same draws.
+predicts. The projected ratio divides a projected standard error by the empirical SD. That error is
+the standard error of the influence curve after its projection on the score columns of the
+mechanism GLM. A projected ratio near 1 beside a reported ratio above 1 means that the projection
+accounts for the excess.
 
-Each first-order control's bias has the sign that the design test computes from the population
-conditioning term. Each row also reports a remainder proxy:
-the conditioning term evaluated on the fit's own rows, over the empirical SD. On law L the proxy
-has the sign of the measured bias and the same order. On law M it is -0.90 and -0.83 SD against a
-measured -0.53 and -0.54. The arms of the controls are reported, not gated.
+The sign that each first-order control must show comes from the population conditioning term. Each
+control row also reports a remainder proxy: the conditioning term evaluated on the fit's own rows,
+over the empirical SD. The proxy is reported, not gated.
 
-Some fits do not converge and stay in their cells, as declared. Most of them stall, and a few
-reach the alternation's outer cap. The mirror ladder has the most: 132, 106 and 63 of 1,000 fits at n = 1,000, 4,000 and 16,000. The C and V
-cells have at most 4 of 4,000.
+Most fits that do not converge stall. A few reach the outer cap of the alternation.
 
 ## Measured values
 
