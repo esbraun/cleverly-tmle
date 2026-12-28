@@ -777,13 +777,18 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
 #: measured before it, by ``few-cluster-floor-tmle``, ``few-cluster-floor-cross-fitted-ltmle``
 #: and the two arm-mean studies, and keep the larger of the two floors. No entry lies below its
 #: family's floor (:data:`CLUSTER_INTERVAL_FLOORS`). The ``msm_*`` entries are
-#: ``few-cluster-longitudinal-msm``'s, some of them raised by :func:`_model_floor`.
+#: ``few-cluster-longitudinal-msm``'s, some of them raised by :func:`_model_floor`. Three others
+#: are raised after the run by ``_longitudinal_floors.ENTRY_RAISES``.
 LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] = MappingProxyType(
     {
         (family, PanelDesign(*design), kind): floor
         for family, design, floors in _longitudinal_floors.FLOORS
         for kind, floor in zip(_longitudinal_kinds(design), floors, strict=True)
         if floor is not None
+    }
+    | {
+        (family, PanelDesign(*design), kind): floor
+        for family, design, kind, floor in _longitudinal_floors.ENTRY_RAISES
     }
     | {
         (family, PanelDesign(*design), kind): _model_floor(family, design, kind, floor)

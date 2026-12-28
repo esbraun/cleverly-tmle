@@ -2247,7 +2247,9 @@ pages list all of them, 448 for the
 [plan means and contrasts](method-evidence/few-cluster-longitudinal-designs.md#the-floors) and 180
 for the [working-model coefficients](method-evidence/few-cluster-longitudinal-msm.md#the-floors). The
 entries of 40 for a mean or a contrast are all on panels of three nodes with three levels each, where
-few rows follow a plan at every node. They are measured failures, not missing studies.
+few rows follow a plan at every node. They are measured failures, not missing studies. Three of them,
+for a stochastic mean, follow from the [withheld intervals of a clipped
+plan](method-evidence/few-cluster-longitudinal-designs.md#entries-raised-after-the-run).
 
 `panel_design` names the design from the prepared data: the number of treatment nodes (1 to 3), the
 number of levels (2 or 3 at every node, or a continuous dose at one uncensored node or two censored

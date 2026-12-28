@@ -6,9 +6,9 @@ a record of the earlier route. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
-The run also predates the [bound
-ratio](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). It
-withholds the interval of `always` and of the contrast in 5 of 20 replayed draws of `LC`, where the
+The run also predates the [bound ratio and the omission
+reach](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). They
+withhold the interval of `always` and of the contrast in 1 of 20 replayed draws of `LC`, where the
 former rule withheld none. No verdict reads these rows, so the result stands.
 
 This study validates the readings that `cleverly` prints about a user's own learners on a

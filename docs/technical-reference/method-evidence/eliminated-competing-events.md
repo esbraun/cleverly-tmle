@@ -18,13 +18,6 @@ rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). 
 phase on both versions moves the multiplier of an interval by at most 2.2e-4 relative, and ten
 replicates of the primary phase change no coverage flag, so the result stands.
 
-The run also predates the [bound
-ratio](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). It
-withholds the interval of `ltmle_time_varying_crossfit` in 0.104 of the 2,800 draws, because a
-cross-fitted cell mean is exactly 0 for a held-out row. The coverage gates read the plug-in
-interval of every draw, which the change leaves alone, so the result stands. The intervals still
-shown cover 0.945 for `always` and 0.943 for the contrast.
-
 This study validates `LTMLE` in `cleverly.longitudinal` with `eliminate=["death"]`: the risk of
 relapse had death been prevented. Young, Stensrud, Tchetgen Tchetgen and Hernán (2020) define
 the estimand and identify it by their g-formula (23), which treats a prevented death as
