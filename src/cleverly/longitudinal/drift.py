@@ -1545,7 +1545,7 @@ def run_drift(
                     fit, plan.label, 1.0 - float(np.mean(initial_survival[:, int(t) - 1]))
                 ),
                 hazard_clever=clever,
-                _hazard_predictions=tuple((1 - initial_survival[:, t - 1 : t]) for _ in range(t)),
+                _hazard_predictions=(1 - initial_survival[:, t - 1 : t],) * int(t),
                 _hazard_residuals=tuple(residual.T),
                 hazard_constant_nodes=tuple(k + 1 for k in range(int(t)) if view.held_hazard[k]),
             )

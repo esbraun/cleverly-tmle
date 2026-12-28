@@ -81,6 +81,7 @@ from typing import (
     NoReturn,
     TypeAlias,
     cast,
+    overload,
 )
 
 import numpy as np
@@ -520,6 +521,7 @@ from .sequential import (
     Mechanism,
     NodeBound,
     RegimenFit,
+    SequentialStep,
     StitchedInitial,
     SuppliedFactors,
     _filled_matrix,
@@ -6037,13 +6039,45 @@ def _truncation_status(
     return precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
 
 
+@dataclass
+class _RecordCache:
+    """A node belongs to the panel and an order to a plan, across horizons and causes."""
+
+    nodes: list[Any] = field(default_factory=list)
+    identities: dict[int, FloatArray] = field(default_factory=dict)
+    designs: dict[tuple[str, int], Any] = field(default_factory=dict)
+    targets: dict[tuple[int, str | None], Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _StepResiduals(Sequence[FloatArray]):
+    """Read one residual at a time from the fitted steps."""
+
+    steps: tuple[SequentialStep, ...]
+
+    def __len__(self) -> int:
+        return len(self.steps)
+
+    @overload
+    def __getitem__(self, index: int) -> FloatArray: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> Sequence[FloatArray]: ...
+
+    def __getitem__(self, index: int | slice) -> FloatArray | Sequence[FloatArray]:
+        if isinstance(index, slice):
+            return _StepResiduals(self.steps[index])
+        step = self.steps[index]
+        return np.where(step.trained_on, step.pseudo_outcome - step.targeted, 0.0)
+
+
 def _regimen_record(
     data: LongitudinalData,
     fit: RegimenFit,
     scaler: OutcomeScaler,
     mechanism: Mechanism | None,
     bounds: tuple[float, float] | None,
-    populations: dict[tuple[int, str | None], Any],
+    populations: _RecordCache,
     plans: Sequence[Plan],
 ) -> Any:
     """Use ratios of bounded prefixes so the carried residuals use the fit's weights."""
@@ -6059,38 +6093,50 @@ def _regimen_record(
         return None
     plan = next((p for p in plans if p.label == fit.regimen.label), None)
     horizon = fit.horizon
-    y = (
-        data.event_by(horizon, fit.cause)
-        if data.is_survival
-        else scaler.scale(data.outcome_at(horizon))
-    )
-    known = data.uncensored_through(horizon)
-    if data.event is not None:
-        known = known | data.event[:, horizon - 1]
-    nodes, chances, predictions, residuals, orders = [], [], [], [], []
-    previous = np.ones(data.n)
-    prefix = previous.copy()
+    nodes = populations.nodes
+    chances, predictions, orders = [], [], []
+    prefix = np.broadcast_to(1.0, (data.n,))
+    previous = prefix
     for k in range(horizon):
+        key = (fit.regimen.label, k)
+        if key in populations.designs:
+            chance, order_pair = populations.designs[key]
+            chances.append(chance)
+            orders.append(order_pair)
+            if k + 1 < horizon and (fit.regimen.label, horizon - 1) not in populations.designs:
+                old = nodes[k]
+                prefix = prefix * old.raw[np.arange(data.n), old.taken]
+                previous = bound(prefix, *bounds)
+            continue
         policy = fit.policy[k] if fit.policy else None
         g = mechanism.treatment_observed[k]
-        active = data.uncensored_through(k) & data.event_free_through(k)
+        node = nodes[k] if k < len(nodes) else None
+        active = node.active if node else data.uncensored_through(k) & data.event_free_through(k)
         continuous = data.node_kind(k + 1) != "categorical"
         if data.is_held_node(k + 1):
-            g = chance = np.ones((data.n, 1))
-            taken = np.zeros(data.n, dtype=np.int64)
+            if k not in populations.identities:
+                populations.identities[k] = np.broadcast_to(1.0, (data.n, 1))
+            g = chance = populations.identities[k]
+            taken = node.taken if node else np.broadcast_to(np.int64(0), (data.n,))
         elif continuous:
             if fit.node_ratio is None:
                 return None
-            g = np.ones((data.n, 1))
-            taken = np.zeros(data.n, dtype=np.int64)
-            chance = fit.node_ratio[:, [k]]
+            g = np.broadcast_to(1.0, (data.n, 1))
+            taken = np.broadcast_to(np.int64(0), (data.n,))
+            chance = fit.node_ratio[:, k : k + 1]
         else:
-            taken = np.where(active, data.node_codes(k + 1), 0).astype(np.int64)
-            chance = (
-                policy
-                if policy is not None
-                else (fit.assignment[:, [k]] == np.arange(g.shape[1])).astype(float)
+            taken = (
+                node.taken
+                if node
+                else np.where(active, data.node_codes(k + 1), 0).astype(np.int64, copy=False)
             )
+            if policy is None:
+                arm = fit.assignment[:, k : k + 1]
+                if np.all(arm == arm[0]):
+                    arm = arm[:1]
+                chance = np.broadcast_to((arm == np.arange(g.shape[1])).astype(float), g.shape)
+            else:
+                chance = policy
         if plan is not None and plan.is_mtp_node(k + 1) and not continuous:
             from ..interventions.policy import induced_probabilities
 
@@ -6104,12 +6150,21 @@ def _regimen_record(
             chance = np.broadcast_to(
                 np.isin(np.arange(g.shape[1]), fit._factor_levels).astype(float), g.shape
             )
-        raw = g.copy()
-        if mechanism.censoring_observed:
-            raw *= mechanism.censoring_observed[k][:, None]
-        cumulative = prefix[:, None] * raw
-        bounded = bound(cumulative, *bounds)
-        nodes.append(Node(taken, bounded / previous[:, None], raw, active, continuous))
+        if node is None:
+            raw = g
+            if mechanism.censoring_observed:
+                retention = mechanism.censoring_observed[k][:, None]
+                if data.is_held_node(k + 1) or continuous:
+                    raw = retention
+                elif not np.all(retention == 1.0):
+                    raw = g * retention
+            cumulative = prefix[:, None] * raw
+            bounded = bound(cumulative, *bounds)
+            factor = bounded / previous[:, None]
+            node = Node(
+                taken, raw if np.array_equal(raw, factor) else factor, raw, active, continuous
+            )
+            nodes.append(node)
         # The order cannot use a patient's realized arm to predict retention.
         time = k + 1
         complete = (not data.censoring_names or time in mechanism.no_censoring_nodes) and (
@@ -6130,39 +6185,66 @@ def _regimen_record(
             by_plan = mechanism.censoring[k]
             label = fit.regimen.label
             if label in by_plan:
-                order = g * by_plan[label][:, None]
+                chance_observed = by_plan[label][:, None]
+                order = (
+                    chance_observed
+                    if data.is_held_node(time) or continuous
+                    else g * chance_observed
+                )
             elif all(level_label(j) in by_plan for j in range(g.shape[1])):
-                order = g * np.column_stack([by_plan[level_label(j)] for j in range(g.shape[1])])
+                order = (
+                    by_plan[level_label(0)][:, None]
+                    if data.is_held_node(time)
+                    else g * np.column_stack([by_plan[level_label(j)] for j in range(g.shape[1])])
+                )
             else:
                 omitted = True
-        orders.append((bound(prefix[:, None] * order, *bounds) / previous[:, None], order, omitted))
-        prefix = cumulative[np.arange(data.n), taken]
-        previous = bounded[np.arange(data.n), taken]
+        if np.array_equal(order, node.raw):
+            order, limited = node.raw, node.bounded
+        else:
+            limited = bound(prefix[:, None] * order, *bounds) / previous[:, None]
+            if np.array_equal(order, limited):
+                limited = order
+        order_pair = (limited, order, omitted)
+        populations.designs[key] = chance, order_pair
         chances.append(chance)
+        orders.append(order_pair)
+        if k + 1 < horizon:
+            prefix = prefix * node.raw[np.arange(data.n), taken]
+            previous = bound(prefix, *bounds)
+    for k in range(horizon):
+        shape = nodes[k].raw.shape
         if fit._hazard_predictions:
-            q = fit._hazard_predictions[k]
-            predictions.append(np.broadcast_to(q, g.shape))
-            residuals.append(fit._hazard_residuals[k])
-            continue
-        step = fit.steps[k]
-        initial = step.initial_by_arm
-        predictions.append(
-            np.broadcast_to(step.initial[:, None], g.shape) if initial is None else initial
+            predictions.append(np.broadcast_to(fit._hazard_predictions[k], shape))
+        else:
+            step = fit.steps[k]
+            initial = step.initial_by_arm
+            predictions.append(
+                np.broadcast_to(step.initial[:, None], shape) if initial is None else initial
+            )
+    target = (horizon, fit.cause)
+    if target not in populations.targets:
+        y = (
+            data.event_by(horizon, fit.cause)
+            if data.is_survival
+            else scaler.scale(data.outcome_at(horizon))
         )
-        residuals.append(np.where(step.trained_on, step.pseudo_outcome - step.targeted, 0.0))
-    population = Population(
-        np.arange(data.n),
-        fit.obs_weights,
-        np.where(known, y, np.nan),
-        (horizon, fit.cause),
-        tuple(nodes),
-    )
-    population = populations.setdefault(population.target, population)
+        known = data.uncensored_through(horizon)
+        if data.event is not None:
+            known = known | data.event[:, horizon - 1]
+        rows = (
+            next(iter(populations.targets.values())).rows
+            if populations.targets
+            else np.arange(data.n)
+        )
+        populations.targets[target] = Population(
+            rows, fit.obs_weights, np.where(known, y, np.nan), target, tuple(nodes[:horizon])
+        )
     return PolicyRecord(
-        population,
+        populations.targets[target],
         tuple(chances),
         tuple(predictions),
-        tuple(residuals),
+        fit._hazard_residuals if fit._hazard_predictions else _StepResiduals(fit.steps),
         tuple(orders),
         factor_levels=fit._factor_levels,
     )
@@ -6298,7 +6380,7 @@ def _estimates(
     index: dict[str, tuple[str, str | None, int]] = {}
     contributors: dict[str, tuple[RegimenFit, ...]] = {}
     mechanism_bounds = bounds
-    populations: dict[tuple[int, str | None], Any] = {}
+    populations = _RecordCache()
     level_of: dict[int, ParameterEstimate] = {}
     level_name = {
         id(fit): parameter_name(head, arm=_index(fit.regimen.label, fit.cause, fit.horizon, curve))
@@ -6578,7 +6660,7 @@ def _policy_estimates(
 
     positions = {id(fit): position for position, fit in enumerate(ordered)}
     mechanism_bounds = bounds
-    populations: dict[tuple[int, str | None], Any] = {}
+    populations = _RecordCache()
     level_of: dict[int, ParameterEstimate] = {}
     truncated = {
         id(fit): (_cumulative_truncation(fit) if truncation != "off" else (False, False))
@@ -8436,7 +8518,7 @@ class _SequentialEstimator:
         """
         if not self._retention_guard:
             return None
-        return _memory_guard.check_fit(self, prepared, **counts)
+        return _memory_guard.check_fit(self, prepared, resolved=resolved, **counts)
 
     def _preflight_followers(
         self,

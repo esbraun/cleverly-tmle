@@ -1510,7 +1510,8 @@ def target_separable(
         spec = by_label[target.label]
         regimen = spec.regimen if isinstance(spec, Plan) else spec
         role_index = FACTORS.index(target.role)
-        risk = initial.composed(target.levels)[2][:, target.horizon - 1, role_index, None]
+        # A view would pin both roles at every visit for this single column.
+        risk = initial.composed(target.levels)[2][:, target.horizon - 1, role_index, None].copy()
         hd, hy, _ = _covariates(state, inputs, target)
         rd, ry = _residuals(state, inputs)
         score = np.where((observed == target.levels[0])[:, None], hd * rd, 0.0) + np.where(

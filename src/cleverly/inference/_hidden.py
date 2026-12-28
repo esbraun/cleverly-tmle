@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -36,7 +37,7 @@ class PolicyRecord:
     population: Population
     chances: tuple[FloatArray, ...]
     predictions: tuple[FloatArray, ...]
-    residuals: tuple[FloatArray, ...]
+    residuals: Sequence[FloatArray]
     orders: tuple[tuple[FloatArray, FloatArray, bool], ...] = ()
     splits: tuple[PolicyRecord, ...] = ()
     factor_levels: tuple[int, ...] = ()
