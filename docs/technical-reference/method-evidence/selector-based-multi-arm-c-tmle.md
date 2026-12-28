@@ -170,13 +170,13 @@ coverage interval lies wholly below 0.95. The re-read does not move the cell's v
 [What design BD found](https://github.com/esbraun/cleverly-tmle/blob/985849c668a18cf800094714ddae3fea0675cb91/docs/roadmap.md#what-design-bd-found) at commit `985849c6` gives the numbers, and
 [`tests/diagnostics/rm18_boundary/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/rm18_boundary) holds the rows.
 
-The `fold_policy` family now measures that comparison. It runs the two split policies on one
-binary law and on one set of draws. It reports and it does not gate. Neither cell declares a
-margin, so the pass counts above leave both out.
+The `fold_policy` family compares two ways to draw folds: with and without balancing on the
+treatment. It runs both on one binary law and on one set of draws. It reports and it does not
+gate. Neither cell declares a margin, so the pass counts above leave both out.
 
 The measured table above gives the paired coverage difference and its two endpoints. That
-interval covers zero. The fold policy therefore does not explain the endpoint move on this law
-at this size.
+interval covers zero. The comparison therefore detects no effect of the fold policy on coverage
+on this law at this size.
 
 The diagnostic reads its own coverage over 8,000 draws. That coverage does not re-read the
 `n_500` cell. The gated cell keeps its own 400-replication budget. RM18 at commit `dea3297e`

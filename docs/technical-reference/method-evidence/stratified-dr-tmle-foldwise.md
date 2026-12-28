@@ -125,7 +125,7 @@ The accuracy table reads the primary rows at n = 2,000.
 
 The lowest primary coverage is 0.9397 and the largest absolute standardized bias is 0.0665 SD.
 The ladder tests whether bias contracts as the sample grows. The primary checks assess accuracy at one size.
-For the marginal ATE the log-bias slope is -1.0666 with a correct treatment model.
+For the marginal ATE the log-bias slope is -1.0666 with only the treatment model correct.
 <!-- /generated -->
 
 ### The ladder

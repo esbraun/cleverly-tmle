@@ -350,7 +350,9 @@ is.
 With a wrong outcome regression at n = 1,500, the coverage check fails.
 The interval covered the truth in 736 of 800 draws (0.9200).
 The lower 99% bound is 0.8921 (0.0079 below 0.9000).
-This check concerns coverage at that sample size. The slope uses its own budget.
+At n = 3,000 the same check passes.
+At n = 6,000 the same check passes.
+The slope uses its own budget.
 <!-- /generated -->
 
 RM18 design BD re-read this rung on 6,000 fresh replicates, under a declaration written before its

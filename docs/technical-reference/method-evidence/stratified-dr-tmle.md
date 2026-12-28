@@ -118,7 +118,7 @@ four nuisance configurations. The marginal cells read the same fits as the strat
 17 of 18 primary checks passed. 23 of 28 scored property checks passed both individually and within their family. 11 of 16 positive checks passed. 12 of 12 control checks passed.
 
 The registered pooled fit has marginal ATE bias of 0.6028 SD on 800 draws.
-With a correct treatment model, 4 of 4 pooled checks fail bias equivalence.
+With only the treatment model correct, 4 of 4 pooled checks fail bias equivalence.
 For the treated mean in stratum 2, Python passes with coverage 0.9400 (lower bound 0.9150).
 For the treated mean in stratum 2, R fails with coverage 0.8925 (lower bound 0.8613).
 The stratum 2 ATE calibration check fails. The empirical efficiency ratio has an upper bound of 1.1237 (0.0237 above 1.1000).
@@ -127,6 +127,14 @@ The paired ATE comparison is underpowered. Its calibration excess bound is 0.061
 against 0.0500 at resolution 0.0725.
 The paired comparison asks whether the package matches R. The truth checks judge each implementation separately.
 <!-- /generated -->
+
+In stratum 2 the package's interval is wider than R's, as the SE ratios in the accuracy table
+show. The package's variance carries the
+[arm leverage correction](../inference.md#arm-leverage-correction), and R `drtmle` has no such
+factor. The underpowered comparison therefore leaves open whether the package's interval is too
+wide. The owner `X8-drtmle-small-stratum` in the [roadmap](../../roadmap.md#red-cell-owners)
+records the three results in stratum 2 that do not pass: the R truth check, the calibration check
+and the paired comparison. The owner `X8-drtmle-one-sided-bias` records the four bias failures.
 
 The [foldwise ladder](stratified-dr-tmle-foldwise.md) studies bias under the shipped default.
 
@@ -144,8 +152,7 @@ bias is 0.56 of its spread at n = 2,000 (99% interval 0.43 to 0.69), and 0.43 at
 to 0.61). The two intervals overlap, so the diagnostic does not establish that the bias contracts
 faster than the spread.
 
-The owner `X8-drtmle-small-stratum` records these readings. The study was declared under
-`reporting`.
+The study was declared under `reporting`.
 
 ## Measured values and declared margins
 

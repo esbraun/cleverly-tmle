@@ -1828,7 +1828,8 @@ def _one_wrong(rows: pd.DataFrame) -> list[str]:
         "",
         "The controls test whether bias persists when one regression converges slowly.",
         "A pass detects the predicted error. It gives no assurance of valid inference.",
-        "The growth interval compares signed standardized bias at the largest and smallest sizes.",
+        "The growth interval is the change in standardized bias from the smallest to the largest size,",
+        "signed so that a positive value is growth in the predicted direction.",
         "",
     ]
     controls = []
@@ -1958,14 +1959,18 @@ def _study_reading(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
             f"With a wrong outcome regression at n = 1,500, the coverage check {_decision(rung)}.",
             f"The interval covered the truth in {round(rung.coverage * rung.replicates)} of {int(rung.replicates)} draws ({render(rung.coverage)}).",
             f"The lower 99% bound is {_limit(rung.coverage_ci_lower, margin('coverage_floor'))}.",
-            "This check concerns coverage at that sample size. The slope uses its own budget.",
+            *(
+                f"At n = {size:,} the same check {_decision(cell('double_robust_contraction', f'treatment_correct_n{size}'))}."
+                for size in (3000, 6000)
+            ),
+            "The slope uses its own budget.",
         ]
     if slug == "canonical-multi-arm-drtmle":
         bias = cell("double_robustness", "treatment_correct")
         cal = cell("interval_calibration", "correctly_specified")
         floor = margin("coverage_floor")
         lines = [
-            f"The pooled fit with a correct treatment model {_decision(bias)} the bias check at n = 2,000.",
+            f"With only the treatment model correct, the pooled fit {_decision(bias)} the bias check at n = 2,000.",
             f"The upper bias bound is {_limit(bias.bias_ci_upper, bias.bias_margin)}.",
             f"Calibration {_decision(cal)}. The lower SE-ratio bound is {_limit(cal.se_ratio_ci_lower, margin('calibration_se_ratio_lower'))}.",
         ]
@@ -1973,7 +1978,7 @@ def _study_reading(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
             (
                 "double_robust_contraction",
                 "outcome_correct_n4000",
-                "correct outcome model at n = 4,000",
+                "check with only the outcome model correct at n = 4,000",
             ),
             ("root_n_and_efficiency", "n_500", "size check at n = 500"),
         ):
@@ -1992,7 +1997,7 @@ def _study_reading(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
         marginal = cell("double_robustness", "marginal_ate__treatment_correct")
         lines = [
             f"The registered pooled fit has marginal ATE bias of {render(marginal.standardized_bias)} SD on {int(marginal.replicates)} draws.",
-            f"With a correct treatment model, {int(robustness.bias_equivalent.eq(False).sum())} of {len(robustness)} pooled checks fail bias equivalence.",
+            f"With only the treatment model correct, {int(robustness.bias_equivalent.eq(False).sum())} of {len(robustness)} pooled checks fail bias equivalence.",
         ]
         for impl, label in (("cleverly-stratified-drtmle", "Python"), ("drtmle-r-stratified", "R")):
             arm = truth.loc[impl]
@@ -2070,7 +2075,7 @@ def _study_reading(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
         return [
             *lines,
             "The ladder tests whether bias contracts as the sample grows. The primary checks assess accuracy at one size.",
-            f"For the marginal ATE the log-bias slope is {render(cell('stratified_contraction', 'marginal_ate__rate_treatment_correct').slope)} with a correct treatment model.",
+            f"For the marginal ATE the log-bias slope is {render(cell('stratified_contraction', 'marginal_ate__rate_treatment_correct').slope)} with only the treatment model correct.",
         ]
     if slug == "drtmle-foldwise":
         pooled = cell("fold_locality", "ate__pooled")
@@ -2100,7 +2105,7 @@ def _pilot_reading() -> list[str]:
     biases = pilot.STRATIFIED_TC_PILOT
     return [
         f"The [`STRATIFIED_TC_PILOT`]({source}) sizing record at commit `4884d8b96b1` for `pilot_b.csv` uses 200 paired draws at n = {pilot.STRATIFIED_N:,}.",
-        f"With a correct treatment model, foldwise bias was {biases['marginal_ate'][0]:+.2f} SD overall and {biases['v1_ate'][0]:+.2f} SD in stratum 1.",
+        f"With only the treatment model correct, foldwise bias was {biases['marginal_ate'][0]:+.2f} SD overall and {biases['v1_ate'][0]:+.2f} SD in stratum 1.",
         f"The sizing cutoff was {pilot.STRATIFIED_TC_GATE} SD, so this study tested the outcome-correct regime instead.",
         f"D03 describes pooled reductions. D13 covers the registered {_page_link('foldwise results', 'stratified-dr-tmle-foldwise.md')}, including the later treatment-correct ladder.",
     ]

@@ -126,7 +126,8 @@ means the interval is wider than needed. Projection is a diagnostic calculation.
 
 The controls test whether bias persists when one regression converges slowly.
 A pass detects the predicted error. It gives no assurance of valid inference.
-The growth interval compares signed standardized bias at the largest and smallest sizes.
+The growth interval is the change in standardized bias from the smallest to the largest size,
+signed so that a positive value is growth in the predicted direction.
 
 | Setting | target | n | bias in SDs or 99% growth interval | coverage | nonconverged | rule |
 | --- | --- | --- | --- | --- | --- | --- |

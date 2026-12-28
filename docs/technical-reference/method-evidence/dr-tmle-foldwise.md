@@ -260,7 +260,7 @@ from the committed results and checked at the precision printed.
 
 <!-- generated: pilot -->
 The [`STRATIFIED_TC_PILOT`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/drtmle_foldwise_properties.py) sizing record at commit `4884d8b96b1` for `pilot_b.csv` uses 200 paired draws at n = 2,000.
-With a correct treatment model, foldwise bias was +0.29 SD overall and +0.30 SD in stratum 1.
+With only the treatment model correct, foldwise bias was +0.29 SD overall and +0.30 SD in stratum 1.
 The sizing cutoff was 0.12 SD, so this study tested the outcome-correct regime instead.
 D03 describes pooled reductions. D13 covers the registered [foldwise results](stratified-dr-tmle-foldwise.md), including the later treatment-correct ladder.
 <!-- /generated -->
