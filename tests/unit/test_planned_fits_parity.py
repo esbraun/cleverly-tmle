@@ -3,8 +3,8 @@
 Three witnesses (X106 part I, comparison plan 6.4):
 
 - Every use of :func:`tests.unit._declaration_support.assert_refused_before_any_call` replays
-  its request with each fit entry replaced by the preview.  A static test here checks that no
-  use bypasses that helper, and two mutation controls check that the replay has teeth.
+  its request with each fit entry replaced by the preview.  ``test_planned_fits_sites.py`` checks
+  that no use bypasses that helper, and two mutation controls check that the replay has teeth.
 - On a tuned cap whose boundary is a learner, the preview stops before the tuner's fit.  A
   ``sys.setprofile`` hook finds the checks ``estimate`` runs after that point and before its
   first nuisance learner that the preview never runs, and the set must equal the record's
@@ -61,67 +61,6 @@ pytestmark = pytest.mark.xdist_group("planned_fits_parity")
 tmle_module = importlib.import_module("cleverly.estimators.tmle")
 drtmle_module = importlib.import_module("cleverly.estimators.drtmle")
 SOURCE = Path(cleverly.__file__).parent
-TESTS = Path(__file__).resolve().parents[1]
-HELPER = "assert_refused_before_any_call"
-
-# ------------------------------------------------------------------ every use replays
-
-
-def _uses() -> dict[Path, int]:
-    """The call sites of the helper per test module, outside the module that defines it."""
-    out: dict[Path, int] = {}
-    for path in sorted(TESTS.rglob("*.py")):
-        if path.name == "_declaration_support.py":
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        calls = sum(
-            1
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and (
-                (isinstance(node.func, ast.Name) and node.func.id == HELPER)
-                or (isinstance(node.func, ast.Attribute) and node.func.attr == HELPER)
-            )
-        )
-        if calls:
-            out[path] = calls
-    return out
-
-
-def test_every_use_of_the_refusal_helper_replays_through_the_preview() -> None:
-    """Each module that calls the helper imports it from the declaration support module.
-
-    A module that defined its own helper of that name, or imported one from elsewhere, would
-    check its refusals without the preview replay.
-    """
-    uses = _uses()
-    # The count when the replay was added (X106 part I); new uses only add to it.
-    assert sum(uses.values()) >= 55, uses
-    for path in uses:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        imported = any(
-            isinstance(node, ast.ImportFrom)
-            and node.module == "tests.unit._declaration_support"
-            and any(alias.name == HELPER and alias.asname is None for alias in node.names)
-            for node in ast.walk(tree)
-        )
-        defined = any(
-            isinstance(node, ast.FunctionDef) and node.name == HELPER for node in ast.walk(tree)
-        )
-        assert imported and not defined, f"{path.relative_to(TESTS)} does not use the helper"
-    # The helper itself replays: its body calls the parity check.
-    support_tree = ast.parse((TESTS / "unit" / "_declaration_support.py").read_text())
-    (helper,) = (
-        node
-        for node in support_tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == HELPER
-    )
-    assert any(
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "assert_preview_parity"
-        for node in ast.walk(helper)
-    )
 
 
 def _strata_frame() -> pd.DataFrame:

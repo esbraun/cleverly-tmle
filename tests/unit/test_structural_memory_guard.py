@@ -30,7 +30,7 @@ import pytest
 from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import MethodConfigurationError
 from cleverly.learners import GLM
-from cleverly.longitudinal import StructuralNestedMean, structural
+from cleverly.longitudinal import StructuralNestedMean
 from cleverly.longitudinal import _structural_memory as guard
 from cleverly.longitudinal._memory_guard import LongitudinalMemoryError
 from tests.diagnostics.x141_p3_memory import structural_fit
@@ -51,11 +51,11 @@ def _frame() -> Any:
 
 
 def _estimator(**settings: Any) -> StructuralNestedMean:
+    settings.setdefault("n_folds", 5)
     return StructuralNestedMean(
         {"always": 1, "never": 0},
         outcome_learner=GLM(family="binomial"),
         treatment_learner=GLM(family="binomial"),
-        n_folds=5,
         random_state=0,
         **settings,
     )
@@ -163,15 +163,6 @@ def test_the_shipped_constants_are_the_linear_program_of_the_records() -> None:
     assert structural_fit.measured_range(rows) == guard.STRUCTURAL_RANGE
 
 
-def test_the_nuisance_regressions_hand_their_folds_n_jobs() -> None:
-    """The worker term counts fold workers because each nuisance regression's cross-fit is
-    handed ``n_jobs``; a change that runs them in this process again must drop the term."""
-    source = Path(structural.__file__).read_text()
-    regress = source[source.index("def _regress(") :]
-    regress = regress[: regress.index("\ndef ")]
-    assert "n_jobs=n_jobs," in regress
-
-
 def test_the_workers_count_every_process_and_a_share_of_each_busy_fold() -> None:
     from cleverly.estimators._memory import HELPER_BYTES, WORKER_BYTES
 
@@ -243,8 +234,7 @@ def test_a_dropped_term_breaks_the_bound(phase: str, term: str) -> None:
     )
 
 
-def test_the_guard_runs_after_the_refusals_and_before_the_first_draw() -> None:
-    source = Path(structural.__file__).read_text()
-    fit = source[source.index("    def fit(") : source.index("    def _template(")]
-    assert fit.index("classify_structural_fit(") < fit.index("check_structural(")
-    assert fit.index("check_structural(") < fit.index("self._fit_draw(")
+def test_a_refused_fit_hears_its_refusal_before_the_memory_guard() -> None:
+    """A single split of two folds is refused at any budget, so the budget must not answer."""
+    with pytest.raises(MethodConfigurationError, match="n_folds >= 5"):
+        _estimator(max_memory_bytes=1, n_folds=2).fit(_frame(), **COLUMNS)

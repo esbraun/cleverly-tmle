@@ -602,18 +602,19 @@ def test_a_lost_witness_fit_turns_the_exactness_audit_red() -> None:
 
 
 def test_the_primary_ltmle_rows_bound_the_submodel_at_lmtp_bound() -> None:
-    import inspect
-
     assert study.PRIMARY_ALPHA == 1.0 - 1e-5
     assert study.CONFIGURATION["ltmle_alpha"] == study.PRIMARY_ALPHA
-    source = inspect.getsource(study._replicate)
-    assert 'alpha=PRIMARY_ALPHA if estimator == "ltmle" else None' in source
     # The nonzero witness: on a sample whose least-squares nodes predict above 0.9995, the
     # bound moves the price_down mean, so a primary fit that dropped it would not be exact.
-    frame, _ = study.draw_scenario("pricing_ltmle_tau3", 2_000, 0)
-    shipped = study.fit(frame, 3).psi("ey_regimen[price_down]")
-    matched = study.fit(frame, 3, alpha=study.PRIMARY_ALPHA).psi("ey_regimen[price_down]")
+    scenario, name = "pricing_ltmle_tau3", "ey_regimen[price_down]"
+    drawn = study.draw_scenario(scenario, 2_000, 0)
+    shipped = study.fit(drawn[0], 3).psi(name)
+    matched = study.fit(drawn[0], 3, alpha=study.PRIMARY_ALPHA).psi(name)
     assert abs(shipped - matched) > 1e-8
+    # The rows the study publishes are those of the bounded fit.
+    _, _, rows = study._replicate((scenario, 0, 2_000), drawn)
+    (published,) = [row["estimate"] for row in rows if row["estimand"] == name]
+    assert published == pytest.approx(matched, abs=1e-12)
 
 
 def test_the_runner_reads_lmtp_bound_through_the_gate() -> None:

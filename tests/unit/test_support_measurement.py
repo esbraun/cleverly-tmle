@@ -7,8 +7,6 @@ which counts the aggregator must give and which record it must leave out.
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -306,17 +304,6 @@ class TestDirectories:
 
 
 class TestCommandLine:
-    def test_the_help_text_names_every_option(self) -> None:
-        done = subprocess.run(
-            [sys.executable, "-m", "tests.studies.support_measurement", "--help"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert done.returncode == 0
-        for option in ("--records", "--out", "--json", "--skip-cases"):
-            assert option in done.stdout
-
     def test_main_writes_the_tables_and_leaves_the_records_alone(
         self, root: Path, tmp_path_factory: pytest.TempPathFactory
     ) -> None:

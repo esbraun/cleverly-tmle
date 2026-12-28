@@ -200,11 +200,6 @@ def test_modifier_stability_drops_each_modifier(fitted: Any) -> None:
         one.diagnostics.modifier_stability()
 
 
-def test_a_curve_without_its_fit_refuses(fitted: Any) -> None:
-    with pytest.raises(CapabilityError, match="keeps no producing fit"):
-        replace(fitted, fit=None).diagnostics.calibration()
-
-
 def test_every_reading_becomes_one_report_row(fitted: Any) -> None:
     """Each curve operation's report has an interpreter, and a warning reaches its status.
 

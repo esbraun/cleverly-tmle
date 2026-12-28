@@ -182,22 +182,15 @@ class TestOneRepeatIsAnOrdinaryFit:
     bits -- not the same numbers to a tolerance, the same bits.
     """
 
-    def test_the_point_estimate_is_identical(self, frame: Any, once: Any) -> None:
+    def test_an_explicit_single_repeat_changes_nothing(self, frame: Any, once: Any) -> None:
         explicit = fast_tmle(repeats=1).fit(frame, **COLUMNS).single()
         for name in once.estimates:
             assert explicit.psi(name) == once.psi(name)
-
-    def test_the_influence_curve_is_identical(self, frame: Any, once: Any) -> None:
-        explicit = fast_tmle(repeats=1).fit(frame, **COLUMNS).single()
-        for name in once.estimates:
             np.testing.assert_array_equal(
                 explicit[name].influence_curve, once[name].influence_curve
             )
-
-    def test_the_split_is_identical(self, frame: Any, once: Any) -> None:
         # Not implied by the estimates agreeing -- it is what makes them agree, and it is
         # the thing a spawned per-repeat seed would silently break.
-        explicit = fast_tmle(repeats=1).fit(frame, **COLUMNS).single()
         np.testing.assert_array_equal(
             explicit.nuisance.folds.assignment, once.nuisance.folds.assignment
         )
@@ -986,16 +979,12 @@ class TestWhatTheResultExposes:
         assert repeated.n_repeats == REPEATS
 
     def test_the_summary_says_the_fit_was_repeated(self, repeated: Any, once: Any) -> None:
-        assert "median over 3 random splits" in repeated.summary().note("repeated_splits").text
-        assert "repeated_splits" not in once.summary().note_codes
-        assert once.summary().table("estimates").rows
-
-    def test_the_summary_says_the_report_is_coordinatewise(self, repeated: Any, once: Any) -> None:
+        text = repeated.summary().note("repeated_splits").text
+        assert "median over 3 random splits" in text
         # A coordinatewise median breaks the identities between rows, which is why
         # ``contrast()`` combines per-draw contrasts.  A reader who subtracts two rows of the
         # printed table works on the medians by hand, so the table has to say so.
-        text = "a difference of two rows need not equal a third"
-        assert text in repeated.summary().note("repeated_splits").text
+        assert "a difference of two rows need not equal a third" in text
         assert "repeated_splits" not in once.summary().note_codes
         assert once.summary().table("estimates").rows
 
@@ -1084,9 +1073,21 @@ class TestTheSensitivityLayerFollowsTheDraws:
         assert float(curve["fitted_psi"][0]) == repeated.psi("ate")
         assert float(curve["delta_from_fitted"][0]) == pytest.approx(0.0, abs=1e-12)
 
-    def test_a_swept_bound_moves_all_the_draws(self, repeated: Any) -> None:
-        curve = truncation_curve(repeated, bounds=[0.001, 0.2], estimands=["ate"])
-        assert len(curve["psi"]) == 2
+    def test_a_swept_bound_moves_all_the_draws(self, frame: Any, repeated: Any) -> None:
+        """At a bound that binds, the sweep equals the median of a repeated fit at that bound."""
+        bound = 0.2
+        curve = truncation_curve(repeated, bounds=[bound], estimands=["ate"])
+        refit = (
+            fast_tmle(
+                repeats=REPEATS, estimands=DIFFERENCE_ESTIMANDS, g_bounds=(bound, 1.0 - bound)
+            )
+            .fit(frame, **COLUMNS)
+            .single()
+        )
+        assert float(curve["psi"][0]) == pytest.approx(refit.psi("ate"), rel=1e-9)
+        assert abs(refit.psi("ate") - repeated.psi("ate")) > 5e-4
+        # The median of the draws is not the first draw's value, so a sweep of one draw fails.
+        assert abs(refit.repeats[0].estimates["ate"].psi - refit.psi("ate")) > 1e-3
 
     def test_the_positivity_report_says_which_draw_it_describes(
         self, repeated: Any, once: Any

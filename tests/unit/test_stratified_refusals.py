@@ -1,6 +1,6 @@
-"""Two baseline-strata refusals that no other test pins, each before any learner fits.
+"""The baseline-strata label of the cross-fitted missing-outcome contract.
 
-The other strata refusals each have a pre-fit test already:
+The strata refusals each have a pre-fit test elsewhere:
 
 =====================================================  =======================================
 refusal                                                pinning test
@@ -15,8 +15,7 @@ a working model singular inside a stratum              ``test_stratified_msm_exa
 the stratum alias in a sensitivity analysis            ``test_stratified_targets.py``
 =====================================================  =======================================
 
-The two below are the missing-outcome contracts' own strata rules: a label and a fit.  The in-sample
-natural-course mean fits strata.
+``test_stratified_natural_course_exact.py`` fits strata under the natural-course mean.
 """
 
 from __future__ import annotations
@@ -66,16 +65,4 @@ def test_the_cross_fitted_arm_indexed_contract_labels_strata() -> None:
     assert NeverFit.calls == 0
     with pytest.raises(AssertionError, match="before any learner is fitted"):
         _fit(cross_fit=True, estimands=("ate",))
-    assert NeverFit.calls > 0
-
-
-def test_the_cross_fitted_natural_course_fits_strata() -> None:
-    with pytest.raises(AssertionError, match="before any learner is fitted"):
-        _fit(cross_fit=True, estimands=("ey_obs",))
-    assert NeverFit.calls > 0
-
-
-def test_the_in_sample_natural_course_fits_strata() -> None:
-    with pytest.raises(AssertionError, match="before any learner is fitted"):
-        _fit(cross_fit=False, estimands=("ey_obs",))
     assert NeverFit.calls > 0

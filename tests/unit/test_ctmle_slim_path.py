@@ -52,13 +52,13 @@ def test_only_the_selected_position_keeps_arrays(
             assert all(each is None for each in arrays)
 
 
-@pytest.mark.parametrize("patience", [None, 2])
-@pytest.mark.parametrize("strategy", STRATEGIES)
-def test_dropping_the_arrays_changes_no_output(
-    monkeypatch: pytest.MonkeyPatch, strategy: Strategy, patience: int | None
+def test_dropping_the_arrays_of_a_patient_ordered_path_changes_no_output(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """``test_ctmle_search_memory.py::test_a_search_keeps_its_recorded_numbers`` pins the other
+    searches; it records no ordered search with a patience."""
     frame = _frame()
-    slim = _fit(frame, strategy, patience=patience)
+    slim = _fit(frame, "ordered", patience=2)
     monkeypatch.setattr(ctmle_module, "_scalars", lambda candidate: candidate)
     monkeypatch.setattr(
         ctmle_module,
@@ -67,7 +67,7 @@ def test_dropping_the_arrays_changes_no_output(
             count, initial, fluctuate
         ),
     )
-    kept = _fit(frame, strategy, patience=patience)
+    kept = _fit(frame, "ordered", patience=2)
     assert slim.estimate.psi == kept.estimate.psi
     assert slim.estimate.variance == kept.estimate.variance
     assert slim.estimate.influence_curve.tobytes() == kept.estimate.influence_curve.tobytes()

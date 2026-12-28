@@ -928,9 +928,9 @@ def _columns() -> dict[str, Any]:
 
 
 def test_a_to_atom_piece_takes_no_map() -> None:
-    with pytest.raises(DataError):
+    with pytest.raises(DataError, match="not both"):
         Piece(0.0, 1.0, lambda a, h: a, lambda b, h: b, lambda b, h: 1.0, to_atom=1.0)
-    with pytest.raises(DataError):
+    with pytest.raises(DataError, match="to_atom must be finite"):
         Piece(0.0, 1.0, to_atom=float("inf"))
 
 

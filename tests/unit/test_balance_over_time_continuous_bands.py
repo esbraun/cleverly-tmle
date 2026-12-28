@@ -30,6 +30,7 @@ from scipy.special import expit
 from cleverly.sensitivity import _balance_time_ipcw as ipcw
 from cleverly.sensitivity import balance_time as bt
 from cleverly.sensitivity import covariate_balance
+from tests.unit._source_mutation import mutate
 
 HORIZONS = (0.5, 1.0)
 
@@ -127,15 +128,8 @@ def test_the_joint_variance_carries_the_centre_s_reweighted_part() -> None:
 def test_dropping_the_centre_s_reweighted_part_from_the_variance_fails(monkeypatch: Any) -> None:
     """Mutation control: ``joint_form`` with ``g = 0`` (the plan's variance given the true
     centre) understates the SE on the heavy-censoring law of the test above."""
-    import inspect
-    import textwrap
-
-    source = textwrap.dedent(inspect.getsource(ipcw.joint_form))
     shipped = "g = np.where(known, ((m - m0) * c).sum(axis=1), 0.0)"
-    assert source.count(shipped) == 1
-    namespace = dict(vars(ipcw))
-    exec(source.replace(shipped, "g = np.zeros(n)"), namespace)
-    monkeypatch.setattr(ipcw, "joint_form", namespace["joint_form"])
+    mutate(monkeypatch, ipcw, ipcw, "joint_form", [(shipped, "g = np.zeros(n)")])
     z = _replicates(0.9, 0.3, 0.1)[..., 0]
     # Shipped: sd 0.99 and 1.00; mutant: 1.28 at the first horizon (1.00 at the second).
     assert z[:, 0].std() > 1.2

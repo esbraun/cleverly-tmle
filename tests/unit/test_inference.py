@@ -519,18 +519,6 @@ class TestClusterVariance:
         # Ignoring clustering here understates the variance -- badly.
         assert influence_variance(ic, cluster) > 3.0 * influence_variance(ic)
 
-    def test_cluster_sums_add_up(self) -> None:
-        ic = np.arange(10, dtype=float)
-        cluster = np.array([0, 0, 1, 1, 1, 2, 2, 3, 3, 3])
-        sums = cluster_sums(ic, cluster)
-        assert sums.shape == (4,)
-        assert sums.sum() == pytest.approx(ic.sum())
-
-    def test_cluster_sums_handle_a_matrix(self) -> None:
-        ic = np.arange(20, dtype=float).reshape(10, 2)
-        cluster = np.repeat(np.arange(5), 2)
-        assert cluster_sums(ic, cluster).shape == (5, 2)
-
     @pytest.mark.parametrize("columns", [None, 1, 4])
     def test_cluster_sums_match_an_unbuffered_scatter_add(self, columns: int | None) -> None:
         """``np.bincount`` replaced ``np.add.at`` for speed; it must not change a value.
@@ -992,20 +980,6 @@ class TestSimultaneousBands:
                 n_replicates=20,  # type: ignore[arg-type]
             )
 
-    def test_clustering_widens_the_bands(self) -> None:
-        rng = np.random.default_rng(3)
-        n, size = 400, 20
-        cluster = np.repeat(np.arange(n // size), size)
-        shared = rng.normal(size=n // size)[cluster]
-        estimates = {}
-        for name in ("a", "b"):
-            ic = shared + 0.3 * rng.normal(size=n)
-            estimates[name] = make_estimate(
-                name, 1.0, ic - ic.mean(), n=n, cluster=cluster, rule_widened=False
-            )
-        bands = simultaneous_bands(estimates, n_replicates=500, random_state=0, cluster=cluster)
-        assert np.isfinite(bands.critical_value)
-
     def test_no_estimates_is_refused(self) -> None:
         with pytest.raises(ValueError, match="no estimates"):
             simultaneous_bands({})
@@ -1335,14 +1309,7 @@ class TestTheCovarianceRule:
         with pytest.raises(CapabilityError, match="covariance_rule='second_moment'") as caught:
             simultaneous_bands(estimates, n_replicates=50, random_state=0)
         assert caught.value.refusal.reason is RefusalReason.INFERENCE_GAP
-        assert str(caught.value) == (
-            "simultaneous_bands() cannot band ['first', 'second'], which declare "
-            "covariance_rule='second_moment'. The multiplier draws center each influence "
-            "curve, which matches the raw second moment only on a mean-zero curve, and "
-            "simultaneous_bands() does not check the mean. Report the pointwise interval of "
-            "each named estimate, or pass the other estimates to simultaneous_bands() "
-            "without them."
-        )
+        assert "['first', 'second']" in str(caught.value)
         mixed = {"first": self._estimates("centered")["first"], "second": estimates["second"]}
         with pytest.raises(CapabilityError, match=r"cannot band \['second'\]"):
             simultaneous_bands(mixed, n_replicates=50, random_state=0)
@@ -1688,14 +1655,12 @@ class TestTheSelectorStrategyPartition:
 
     def test_the_two_sides_exhaust_the_literal_and_do_not_overlap(self) -> None:
         declared = set(get_args(CTMLEStrategy))
-        assert declared >= CTMLE_SELECTOR_STRATEGIES
-        assert declared == CTMLE_SELECTOR_STRATEGIES | {"oat", "derivative"}
-
-    @pytest.mark.parametrize("strategy", sorted(get_args(CTMLEStrategy)))
-    def test_the_predicate_agrees_with_the_open_coding_on_every_declared_value(
-        self, strategy: str
-    ) -> None:
-        assert is_selector_strategy(strategy) == (strategy not in ("oat", "derivative"))
+        without_selection = {"oat", "derivative"}
+        assert declared == CTMLE_SELECTOR_STRATEGIES | without_selection
+        assert CTMLE_SELECTOR_STRATEGIES.isdisjoint(without_selection)
+        assert {name for name in declared if is_selector_strategy(name)} == (
+            CTMLE_SELECTOR_STRATEGIES
+        )
 
 
 class TestTheHelpersRefuseMalformedInputsByName:

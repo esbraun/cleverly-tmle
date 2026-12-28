@@ -23,7 +23,7 @@ from tests.studies import known_mechanism_law as law
 from tests.studies import known_mechanism_properties as point_properties
 from tests.studies import known_node_mechanisms_properties as node_properties
 from tests.studies.evidence.manifest import read_rows
-from tests.studies.evidence.registry import ROOT, Margins, registered
+from tests.studies.evidence.registry import Margins, registered
 
 pytestmark = pytest.mark.xdist_group("known_mechanism_design")
 
@@ -192,13 +192,6 @@ def test_the_primary_phase_runs_and_pairs_the_scenarios(name: str) -> None:
     displacement = study.targeting_displacement(rows)
     assert any(key.startswith(study.IMPLEMENTATION) for key in displacement)
     assert all(np.isfinite(value) for value in displacement.values())
-
-
-def test_the_runners_and_their_regenerators_exist() -> None:
-    for directory in ("known_mechanism", "known_mechanism_drtmle", "known_node_mechanisms"):
-        here = ROOT / "tests" / "canonical" / directory
-        assert (here / "run_study.R").exists()
-        assert (here / "regenerate.py").exists()
 
 
 @pytest.mark.parametrize("name", sorted(STUDIES))

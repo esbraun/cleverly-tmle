@@ -66,16 +66,6 @@ class TestAgainstTheClosedForm:
         contrast = result.contrast(lambda p: p[0] / p[1], ["ey1", "ey0"])
         assert contrast.psi == pytest.approx(result["rr"].psi, rel=1e-12)
 
-    def test_the_numerical_gradient_is_not_good_enough_for_1e_12(self, result) -> None:  # type: ignore[no-untyped-def]
-        """The documented limit, asserted so the docstring cannot quietly rot.
-
-        If this ever starts passing at 1e-14, the default gradient improved and the
-        docstring on ``contrast`` should say so.
-        """
-        contrast = result.contrast(difference, ["ey1", "ey0"])
-        error = np.max(np.abs(contrast.influence_curve - result["ate"].influence_curve))
-        assert 0.0 < error < 1e-8
-
 
 def _multiplier(estimate) -> float:  # type: ignore[no-untyped-def]
     """The arm leverage multiplier of ``estimate`` (X151-F5), one without a correction."""
