@@ -80,17 +80,15 @@ on the scale of the empirical spread.
 
 ## Result
 
-All 3 primary rows pass, and both property cells pass. The table gives the endpoints that each
-claim reads.
+<!-- generated: result -->
+3 of 3 primary checks passed. 2 of 2 scored property checks passed both individually and within their family.
 
-| claim | measured | verdict |
-| --- | --- | --- |
-| the default recovers the truth when both nuisances are correct | largest absolute standardized bias 0.0204; lowest coverage 0.9510 | 3/3 pass |
-| the default stays inside the margin when only the outcome regression is correct | standardized bias 0.0463, coverage 0.9500 | pass |
-| the default stays inside the margin when only the mechanism is correct | standardized bias 0.1095, coverage 0.9441 | pass |
+The lowest primary coverage is 0.9550 and the largest absolute standardized bias is 0.0204 SD.
+With only the outcome model correct, the ATE passes the bias check with standardized bias 0.0463 SD and coverage 0.9505.
+With only the treatment model correct, the ATE passes the bias check with standardized bias 0.1095 SD and coverage 0.9471.
+<!-- /generated -->
 
-So the `RM18-one-sided-bias` acceptance holds. The pooled cells stay red and keep their verdicts,
-as the standing record of the pooled option.
+The pooled option has its own [registered results](canonical-dr-tmle.md).
 
 ### The fold leak on the paired draws
 

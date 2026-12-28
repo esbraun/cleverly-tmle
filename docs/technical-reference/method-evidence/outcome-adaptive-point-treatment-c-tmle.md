@@ -28,8 +28,14 @@ shipped joint all-arm targeting or simultaneous inference.
 This study fits the shared design, `oat_design="shared"`. Every shared fit has the
 `generated_design_plugin` status. The coverage and
 standard-error ratios below measure `plugin_interval` and `plugin_std_error` as diagnostics;
-their pass labels do not authorize `ci`, `pvalue`, or `std_error`. [F19](../../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference)
-holds the missing inference result, including the two red generated-design property cells.
+their pass labels do not authorize `ci`, `pvalue`, or `std_error`.
+
+<!-- generated: result -->
+10 of 10 primary checks passed. 14 of 14 scored property checks passed both individually and within their family. 12 of 12 positive checks passed. 2 of 2 control checks passed.
+
+The estimated design passes calibration and the oracle design passes.
+These checks describe the shared design's plug-in uncertainty. [F19](../../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference) tracks the missing inference result.
+<!-- /generated -->
 
 ## What was compared
 
@@ -206,7 +212,7 @@ are reported in `tests/studies/bounded_cv_laws.py`; this branch commits no pilot
 
 | limitation | what it means for use |
 | --- | --- |
-| This is reporting evidence, and every cell is green | Fourteen of fourteen property cells pass, and the `reporting` policy means no test asserts that. On the confounded sharp-null law, the rejection rate is `properties[type_i_error/sharp_null]:rejection_rate`; its 99% upper endpoint is `properties[type_i_error/sharp_null]:rejection_ci_upper`, under the predeclared `margin:type_i_ceiling`, and its coverage lower endpoint is `properties[type_i_error/sharp_null]:coverage_ci_lower`, above the `margin:coverage_floor`. That cell was red on the Gaussian law this row sampled before, at the same budget of 800 and against the same two thresholds. Neither threshold moved |
+| Reporting policy | The sharp-null test measures false rejections on the confounded law. Publication does not require a pass |
 | The property cells need a known outcome support | Eleven of the twelve cells that draw a sample are cross-fitted, so each draws a proportion and declares `q_bounds` of 0 to 1. The in-sample control declares the same support without cross-fitting, so the pair differs in one thing. The row says nothing about a continuous outcome whose support the analyst does not know, because the package refuses that composition under cross-fitting |
 | One unstratified split does the cross-fitting | The outer folds read neither the treatment nor the outcome. The row does not establish a stratified split, a grouped split, or a supplied plan. The primary fit draws no split at all, so the parity claim below says nothing about any of them |
 | OAT has a narrower robustness contract than selector C-TMLE | With the outcome regression correct, the bias interval must fit inside the equivalence margin. With it wrong, the control must be discriminated outside it. No treatment-correct-only claim is made, because OAT's mechanism is a projection on the generated outcome-regression design rather than a fit of treatment on the original covariates |
