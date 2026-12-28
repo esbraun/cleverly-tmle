@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .._inference_status import supplies_inference
 from ..utils.frames import emit_frame
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -413,7 +414,12 @@ class MissingnessTilt(_Rows):
 
     Returned by :func:`~cleverly.sensitivity.missingness_tilt`. :meth:`to_frame` gives
     one row per ``(gamma, estimand)``, with the spread columns the estimate's inference
-    status names and one ``gamma[<level>]`` column per arm.
+    status names and one ``gamma[<level>]`` column per arm. The last column,
+    ``interval_status``, reads ``original`` for the fit's interval at zero,
+    ``targeted`` for a re-targeted interval covered by the evidence,
+    ``targeted_descriptive`` for one outside that evidence and ``diagnostic``
+    for a plug-in spread without a confidence interval. :attr:`descriptive`
+    lists the ``targeted_descriptive`` pairs.
 
     Parameters
     ----------
@@ -515,8 +521,19 @@ class MissingnessTilt(_Rows):
         MissingnessTilt
             The tilt.
         """
+        targeted = {
+            (name, gamma): "targeted" if reading.licensed else "targeted_descriptive"
+            for name, gamma, reading in readings
+        }
+        original = dict(statuses)
+        interval_status = [
+            ("original" if supplies_inference(original[name]) else "diagnostic")
+            if gamma == 0.0
+            else targeted.get((name, gamma), "diagnostic")
+            for name, gamma in zip(payload["estimand"], payload["gamma"], strict=True)
+        ]
         return cls(
-            _columns(payload),
+            _columns({**payload, "interval_status": interval_status}),
             backend,
             outcome,
             int(n_missing),

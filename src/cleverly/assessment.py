@@ -8432,7 +8432,8 @@ class SensitivityFacade(_CapabilityFacade):
         Returns
         -------
         MissingnessTilt
-            The tilt; ``to_frame()`` gives one row per tilt value and estimand.
+            The tilt. Each row of ``to_frame()`` gives one tilt value and estimand.
+            The final ``interval_status`` column tells how to read its bounds.
 
         See Also
         --------

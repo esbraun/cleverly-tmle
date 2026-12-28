@@ -1659,3 +1659,136 @@ def test_a_formatter_wrapped_by_an_earlier_plot_is_rewrapped_with_the_new_string
     _core.literal_dollars(fig, kept=("$c$",))
     wrapped = ax.xaxis.get_major_formatter()
     assert wrapped(0.0, 0) == "a\\$b\\$ and $c$"  # escaped once, the caller's $c$ kept
+
+
+def test_forest_method_prefixes_follow_the_estimates(binary_fit: Any) -> None:
+    from cleverly.datasets import make_longitudinal
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import ParametricGFormula, SequentialGComputation, SequentialIPW
+
+    frame, _ = make_longitudinal(n=300, seed=0)
+    roles: dict[str, Any] = {
+        "outcome": "Y",
+        "treatment": ["A1", "A2"],
+        "baseline": ["W1", "W2"],
+        "time_varying": [[], ["L2"]],
+        "censoring": ["C1", "C2"],
+    }
+    base: dict[str, Any] = {
+        "regimens": {"always": 1, "never": 0},
+        "reference": "never",
+        "random_state": 0,
+    }
+    fits: list[Any] = [
+        SequentialGComputation(**base, outcome_learner=GLM()).fit(frame, **roles),
+        SequentialIPW(**base, treatment_learner=GLM()).fit(frame, **roles),
+        ParametricGFormula(**base, covariate_types={"L2": "normal"}, n_draws=20).fit(
+            frame, **roles
+        ),
+    ]
+    names = ["g-computation", "IPW", "parametric g-formula"]
+    for labels in [None, ["G", "I", "P"]]:
+        fig = forest(*fits, labels=labels)
+        for ax, scale in zip(fig.axes, ["difference", "level"], strict=True):
+            rows = [
+                (f"{prefix}: {key}", e)
+                for prefix, fit in zip(labels or names, fits, strict=True)
+                for key, e in fit.estimates.items()
+                if e.scale == scale
+            ]
+            assert [tick.get_text() for tick in ax.get_yticklabels()] == [
+                label for label, _ in rows
+            ]
+            points = sorted(_points(ax), key=lambda pt: -pt[1])
+            bars = sorted(_interval_segments(ax), key=lambda seg: -seg[0, 1])
+            for (label, e), (x, _), bar in zip(rows, points, bars, strict=True):
+                assert x == pytest.approx(e.psi)
+                assert bar[:, 0] == pytest.approx(e.ci)
+                if e.support.label == "experimental":
+                    assert label in _core.note_text(fig)
+    mixed = forest(binary_fit, fits[1])
+    ticks = [t.get_text() for t in mixed.axes[0].get_yticklabels()]
+    assert "TMLE: ate" in ticks and any(t.startswith("IPW:") for t in ticks)
+    other = SimpleNamespace(fitted_method="other", estimates={"ate": binary_fit["ate"]})
+    assert forest(other, binary_fit).axes[0].get_yticklabels()[0].get_text() == "other"
+    # A result that records no method, as the continuous-time survival fits, is a TMLE.
+    silent = SimpleNamespace(estimates={"ate": binary_fit["ate"]})
+    assert forest(silent, binary_fit).axes[0].get_yticklabels()[0].get_text() == "TMLE"
+
+
+def test_custom_forest_quantity_after_load(binary_fit: Any) -> None:
+    import pickle
+
+    from cleverly.estimators.serialize import dumps, loads
+    from cleverly.inference import Transform
+    from tests.unit._capability_sweep_support import fit_ctmle_greedy
+
+    names = ["ey1", "ey0"]
+
+    def quotient(p: Any) -> float:
+        return float(p[0] / p[1])
+
+    for fit in (binary_fit, loads(dumps(binary_fit))):
+        logged = fit.contrast(quotient, names, transform=Transform.log(), name="rr")
+        ratio = fit.ratio(*names)
+        difference = fit.contrast(
+            lambda p: p[0] - p[1], names, gradient=lambda p: np.array([1.0, -1.0])
+        )
+        unknown = fit.contrast(quotient, names)
+        explicit = fit.contrast(quotient, names, scale="difference")
+        assert logged.psi == pytest.approx(ratio.psi)
+        for estimate, label, refs in [
+            (logged, "Contrast", []),
+            (ratio, "Ratio (log scale)", [1.0]),
+            (difference, "Difference", [0.0]),
+            (unknown, "Contrast", [0.0]),
+            (explicit, "Difference", [0.0]),
+            (fit.contrast(quotient, names, scale="ratio"), "Ratio (log scale)", [1.0]),
+        ]:
+            ax = forest(estimate, include_null=True).axes[0]
+            assert ax.get_xlabel() == label
+            assert _points(ax)[0][0] == pytest.approx(estimate.psi)
+            assert _interval_segments(ax)[0][:, 0] == pytest.approx(estimate.ci)
+            assert [line.get_xdata()[0] for line in _lines(ax, "cleverly-reference")] == refs
+            point, lo, hi = _core.format_values([estimate.psi, *estimate.ci], [estimate.std_error])
+            assert f"{point} [{lo}, {hi}]" in [text.get_text() for text in ax.texts]
+        assert forest(logged, difference).axes[0].get_xlabel() == "Contrast"
+        assert forest(logged, outcome_label="Risk ratio").axes[0].get_xlabel() == "Risk ratio"
+        assert forest(logged, xlabel="Risk ratio").axes[0].get_xlabel() == "Risk ratio"
+        assert unknown.to_dict() == explicit.to_dict()
+        # Estimates contain NumPy arrays whose equality is elementwise. Check the
+        # dataclass comparison and hash inputs without comparing arrays as booleans.
+        hint = next(f for f in dataclasses.fields(unknown) if f.name == "_unspecified_contrast")
+        assert not hint.compare and not hint.hash
+        assert repr(unknown) == repr(explicit)
+        assert "_unspecified_contrast" not in unknown._cache_token()
+        copied = pickle.loads(pickle.dumps(unknown))
+        assert forest(copied).axes[0].get_xlabel() == "Contrast"
+        assert "_unspecified_contrast" not in fit["ate"].__getstate__()
+        plt.close("all")
+    greedy = fit_ctmle_greedy()
+    withheld = greedy.contrast(lambda p: p[0] ** 2, [next(iter(greedy.estimates))])
+    _assert_no_interval_with_reason(forest(withheld), withheld.inference)
+
+
+def test_forest_keeps_the_custom_label_across_transformed_repeats() -> None:
+    from cleverly.datasets import make_binary_outcome
+    from cleverly.inference import Transform
+
+    frame, _ = make_binary_outcome(n=200, seed=4)
+    fit = (
+        TMLE(
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            estimands=("ey1", "ey0"),
+            n_folds=2,
+            repeats=3,
+            simultaneous=False,
+            random_state=0,
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
+        .single()
+    )
+    custom = fit.contrast(lambda p: p[0] / p[1], ["ey1", "ey0"], transform=Transform.log())
+    assert custom.psi == pytest.approx(fit.ratio("ey1", "ey0").psi)
+    assert forest(custom).axes[0].get_xlabel() == "Contrast"

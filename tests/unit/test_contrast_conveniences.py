@@ -620,6 +620,8 @@ class TestTransforms:
         assert logged.std_error == ratio.std_error
         assert logged.ci == ratio.ci
         assert logged.wald_test(null=1.0).pvalue == ratio.pvalue
+        for null in (1.0, 1.2):
+            assert logged.wald_test(null=null).pvalue == ratio.wald_test(null=null).pvalue
         assert logged.to_dict()["transform"] == "log"
         assert logged.to_dict()["transform_psi"] == ratio.log_psi
 

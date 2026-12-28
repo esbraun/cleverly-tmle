@@ -556,3 +556,51 @@ class TestKeywordInventoryApplies:
         full = _run(_base(), frame)
         restricted = _run(_base(), frame, treatment_covariates=["W1"])
         assert abs(full.estimates["ey1"].psi - restricted.estimates["ey1"].psi) > 1e-9
+
+
+def test_adjustment_reports_the_mechanism_used_by_each_form() -> None:
+    rng = np.random.default_rng(0)
+    w = rng.normal(size=600)
+    a = rng.binomial(1, 1 / (1 + np.exp(-0.8 * w)))
+    y = rng.binomial(1, 1 / (1 + np.exp(-(0.5 * a + 0.7 * w))))
+    frame = pd.DataFrame({"W": w, "A": a, "Y": y})
+    for form in ("one_step", "targeted"):
+        fitted = (
+            AdaptiveIPTW(
+                form=form,
+                treatment_learner=LogisticRegression(),
+                reduced_outcome_learner=LinearRegression(),
+                estimands=["ey1", "ey0", "ate"],
+                cross_fit=False,
+                simultaneous=False,
+                random_state=0,
+            )
+            .fit(frame, outcome="Y", treatment="A", covariates=["W"])
+            .single()
+        )
+        for fit in (fitted, loads(dumps(fitted))):
+            record = fit.extra["adaptive_iptw"]
+            assert record.rounds > 1
+            assert all(record.one_step[k][0] != record.targeted[k][0] for k in ("0", "1"))
+            selected = record.one_step if form == "one_step" else record.targeted
+            adjustment = record.summary(detail="full")
+            for key, row in zip(record.untargeted, adjustment.tables[0].rows, strict=True):
+                assert row[1].value == pytest.approx(record.untargeted[key])
+                assert row[2].value == pytest.approx(selected[key][0])
+                assert fit["ey" + key].psi == pytest.approx(selected[key][0])
+            assert fit["ate"].psi == pytest.approx(selected["1"][0] - selected["0"][0])
+            assert fit["ate"].inference == "estimated_mechanism_plugin"
+            with pytest.raises(CapabilityError):
+                _ = fit["ate"].ci
+            with pytest.raises(CapabilityError):
+                _ = fit["ate"].pvalue
+            for report in (adjustment, fit.summary(detail="full")):
+                for rendered in (str(report), report.as_html()):
+                    text = " ".join(rendered.split())
+                    if form == "one_step":
+                        assert (
+                            "initial treatment model" in text
+                            and "initial reduced outcome regression" in text
+                        )
+                    else:
+                        assert "treatment model after the last round" in text
