@@ -47,6 +47,7 @@ _PROBE_LINES = {
 _STUDY_COVERAGES = {
     "learned-rule-cvtmle.md": ("0.9465", "0.9413"),
     "learned-rule-cvtmle-boundary.md": ("0.8938", "0.8948"),
+    "learned-rule-fold-covariance.md": ("0.9376", "0.9435"),
 }
 
 #: Decimals the readings quote from the committed review probe or a study page, which no cell
