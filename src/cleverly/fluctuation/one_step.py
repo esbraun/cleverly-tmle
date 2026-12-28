@@ -49,6 +49,7 @@ from ..exceptions import ConvergenceWarning
 from ..utils.bounds import OutcomeFloor
 from ._basis import FreeBasis
 from ._score import (
+    NO_ROOT_WARNING,
     STOP_CONTEXT_MISSING,
     BestIterate,
     StopContext,
@@ -349,7 +350,12 @@ def _solve_one_step_ruled(
     rooted = separation is None
     converged = converged and rooted
     if not converged and warn:
-        if ratio is not None:
+        if separation is not None:
+            message = (
+                NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+                + ". Inspect res.diagnostics.support()."
+            )
+        elif ratio is not None:
             message = ruled_warning(
                 stopping,
                 steps,
@@ -474,7 +480,12 @@ def _solve_one_step_free(
             "Try a smaller step_size, or check res.diagnostics.support() for a positivity "
             "violation."
         )
-        if ratio is not None:
+        if separation is not None:
+            message = (
+                NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+                + ". Inspect res.diagnostics.support()."
+            )
+        elif ratio is not None:
             message = ruled_warning(
                 stopping,
                 steps,

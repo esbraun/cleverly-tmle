@@ -162,6 +162,47 @@ def raw_score(at: Law, x: np.ndarray, q: np.ndarray) -> np.ndarray:
     return np.asarray(x.T @ (at.weights * (at.y - q)) / at.n)
 
 
+# ---- A score equation without a finite solution --------------------------------------------------
+
+
+def separated_law() -> Law:
+    """Rows of small weight whose feature drives their predictions to zero without end."""
+    n = 600
+    at = np.arange(1, 49, 2)
+    a = (np.arange(n) % 2).astype(float)
+    feature = np.zeros(n)
+    feature[at] = np.linspace(0.5, 1.0, at.size)
+    y, q = np.where(a == 1, 0.5, 0.2), np.where(a == 1, 0.45, 0.200001)
+    y[at], q[at] = 0.0, 1e-7
+    weights = np.ones(n)
+    weights[at] = 5e-4
+    return Law(y, q, np.column_stack([np.ones(n), feature]), np.full(n, 0.5), a, weights)
+
+
+NO_ROOT: dict[str, tuple[Callable[..., Any], dict[str, Any]]] = {
+    "one_step": (walk, {}),
+    "bounded": (bounded, {}),
+    "ruled": (newton, {"stopping": "sample_size", "stop": StopContext(np.arange(600), 1.0)}),
+    "newton": (newton, {}),
+}
+
+
+@pytest.mark.parametrize("shift", [0.0, 10.0, 1000.0])
+@pytest.mark.parametrize("solver", NO_ROOT)
+def test_a_shifted_feature_does_not_hide_a_missing_solution(solver: str, shift: float) -> None:
+    """The shift makes the separated direction small beside the others, and a solve can drop it."""
+    solve, options = NO_ROOT[solver]
+    coding = np.array([[1.0, shift], [0.0, 1.0]])
+    floor = OutcomeFloor(1e-8, 1.0 - 5e-4)
+    with pytest.warns(ConvergenceWarning) as caught:
+        fit = solve(separated_law(), coding, floor=floor, **{**options, "warn": True})
+    assert not fit.converged
+    assert fit.failure == "separation_suspected"
+    assert fit.separation.rows.sum() == 24
+    # The score meets the tolerance, so the warning may not say that it missed it.
+    assert not any("relative score" in str(w.message) for w in caught)
+
+
 # ---- The metric, against a reference in numpy ---------------------------------------------------
 
 

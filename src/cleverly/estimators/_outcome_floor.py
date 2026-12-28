@@ -31,7 +31,8 @@ if TYPE_CHECKING:
 __all__ = ["FloorSource", "constant_arm_rows", "design_levels", "floor_source", "split_groups"]
 
 #: The most distinct values a working model's column may take and still split an arm into
-#: groups.  A column with more is continuous: no level has a reported mean of its own.
+#: groups.  A column with more is continuous: no level has a reported mean of its own.  Also the
+#: most cells of the discrete columns together that are groups.
 _MOST_LEVELS = 20
 
 
@@ -228,7 +229,10 @@ def _policy_groups(
 
 
 def design_levels(design: FloatArray) -> list[BoolArray]:
-    """The rows at each level of each discrete column of a working model's design.
+    """The rows at each level of the discrete columns of a working model's design.
+
+    The levels of one column miss the level that a set of indicators leaves out, whose mean is
+    the intercept.  So the rows that agree in every discrete column are groups as well.
 
     Parameters
     ----------
@@ -244,6 +248,14 @@ def design_levels(design: FloatArray) -> list[BoolArray]:
     flat = np.asarray(design, dtype=float).reshape(design.shape[0], -1)
     levels: list[BoolArray] = []
     seen: set[bytes] = set()
+    discrete: list[int] = []
+
+    def add(mask: BoolArray) -> None:
+        key = np.packbits(mask).tobytes()
+        if key not in seen:
+            seen.add(key)
+            levels.append(mask)
+
     for j in range(flat.shape[1]):
         column = flat[:, j]
         if np.unique(column[:1000]).size > _MOST_LEVELS:
@@ -251,10 +263,12 @@ def design_levels(design: FloatArray) -> list[BoolArray]:
         values = np.unique(column)
         if values.size > _MOST_LEVELS or values.size == 1:
             continue
+        discrete.append(j)
         for value in values:
-            mask = column == value
-            key = np.packbits(mask).tobytes()
-            if key not in seen:
-                seen.add(key)
-                levels.append(mask)
+            add(column == value)
+    if len(discrete) > 1:
+        cells, of_row = np.unique(flat[:, discrete], axis=0, return_inverse=True)
+        if len(cells) <= _MOST_LEVELS:
+            for cell in range(len(cells)):
+                add(of_row.reshape(-1) == cell)
     return levels

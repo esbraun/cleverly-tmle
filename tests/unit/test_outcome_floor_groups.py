@@ -139,6 +139,55 @@ def test_a_point_fit(case: str, monkeypatch: pytest.MonkeyPatch) -> None:
     assert_group_kept(run, name, lambda: monkeypatch.setattr(_outcome_floor, "_groups", arms_only))
 
 
+@pytest.mark.parametrize("left_out", [0, 1])
+def test_the_level_that_the_indicators_leave_out_is_a_group(left_out: int) -> None:
+    """A factor is coded by indicators of all levels but one, and any level can be that one."""
+    level = np.random.default_rng(5).integers(0, 3, 400)
+    kept = [k for k in range(3) if k != left_out]
+    design = np.column_stack([np.ones(400), *(level == k for k in kept)]).astype(float)
+    found = {mask.tobytes() for mask in _outcome_floor.design_levels(design)}
+    assert {(level == k).tobytes() for k in range(3)} <= found
+
+
+def test_the_left_out_level_does_not_move_a_fit() -> None:
+    """The mean of a low level is the intercept or a sum, and must not be the worse for it."""
+    rng = np.random.default_rng(6)
+    n = 2000
+    s, w = rng.integers(0, 3, n).astype(float), rng.normal(size=n)
+    a = rng.binomial(1, expit(0.9 * w)).astype(float)
+
+    def mean(x: np.ndarray) -> np.ndarray:
+        return np.asarray(np.where(x[:, 1] == 0, 1.0 / 2000, 1.0) * np.exp(0.5 * x[:, 2]))
+
+    y = mean(np.column_stack([a, s, w])) * rng.gamma(4.0, 0.25, n)
+    frame = pd.DataFrame({"y": y, "a": a, "s": s, "w": w})
+    low, error = [], 0.0
+    for levels in ((0.0, 1.0, 2.0), (1.0, 0.0, 2.0)):
+
+        def design(arm: Any, rows: Any, order: Any = levels) -> np.ndarray:
+            code = np.asarray(rows["s"], dtype=float)
+            x = np.column_stack([np.ones(len(code)), *(code == k for k in order[1:])])
+            return np.column_stack([x, float(arm) * x])
+
+        result = (
+            TMLE(
+                outcome_learner=Known(mean, 5000.0),
+                treatment_learner=half(),
+                q_bounds=(0.0, 5000.0),
+                cross_fit=False,
+                random_state=0,
+                msm=MSM(design=design, terms=("1", "p", "q", "a", "ap", "aq"), design_kind="known"),
+            )
+            .fit(frame, outcome="y", treatment="a", covariates=["s", "w"])
+            .single()
+        )
+        psi = [e.psi for e in result.estimates.values()]
+        low.append(psi[0] if levels[0] == 0 else psi[0] + psi[1])
+        # The intercept is the mean of the low level only where that level is left out.
+        error = error or result["msm[a]"].plugin_std_error
+    assert abs(low[0] - low[1]) < 1e-3 * error
+
+
 def panel_law(low: Callable[..., np.ndarray]) -> pd.DataFrame:
     rng = np.random.default_rng(12)
     n = 6000

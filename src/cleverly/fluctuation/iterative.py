@@ -36,6 +36,7 @@ from ..utils.bounds import OutcomeFloor, bound, combined_floor, expit, logit
 from ._basis import RULE_TOL, FreeBasis, WalkState
 from ._score import (
     LINEAR_RULE_REFUSAL,
+    NO_ROOT_WARNING,
     STOP_CONTEXT_MISSING,
     BestIterate,
     Separation,
@@ -838,11 +839,15 @@ def solve_fluctuation(
         else _classify(epsilon, current, detail, floor, iterations, max_iter, mask, rooted)
     )
     if not converged and warn:
-        _warn(
+        message = (
             f"targeting step did not drive the relative score below {tol:g} after "
             f"{iterations} iteration(s) (relative score = {relative:.3g}): "
-            f"{_FAILURE_TEXT[failure] if failure else 'cause not identified'}. "
-            "Inspect res.fluctuations[group].failure and res.diagnostics.support().",
+            f"{_FAILURE_TEXT[failure] if failure else 'cause not identified'}"
+            if separation is None
+            else NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+        )
+        _warn(
+            message + ". Inspect res.fluctuations[group].failure and res.diagnostics.support().",
             ConvergenceWarning,
             stacklevel=2,
         )
@@ -1074,7 +1079,9 @@ def _solve_fluctuation_ruled(
         _observe_at_fit(detail, fit_submodel, fit_weights, current, y, mask)
     if not converged and warn:
         cause = _FAILURE_TEXT[failure] if failure else "cause not identified"
-        if ratio is not None:
+        if separation is not None:
+            message = NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+        elif ratio is not None:
             message = ruled_warning(stopping, iterations, ratio, cause, joint=submodel.free_basis)
         else:
             message = (
@@ -1463,7 +1470,9 @@ def _solve_fluctuation_bounded(
             f"; step_bound={step_bound:g} limits each iteration, so a larger max_iter or "
             "step_bound may help"
         )
-        if ratio is not None:
+        if separation is not None:
+            message = NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+        elif ratio is not None:
             message = ruled_warning(
                 stopping, iterations, ratio, cause + bounded, joint=submodel.free_basis
             )

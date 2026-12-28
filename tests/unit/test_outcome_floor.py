@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from scipy.optimize import linprog
 
+from cleverly.fluctuation import _score
 from cleverly.fluctuation._score import finite_root, separated_rows
 from cleverly.utils.bounds import (
     LOGIT_GUARD,
@@ -255,6 +256,15 @@ class TestFiniteRoot:
         x = np.array([[1.0], [-1.0], [2.0]])
         assert finite_root(x, np.zeros(3), np.ones(3), np.full(3, 0.2))
         assert not finite_root(np.abs(x), np.zeros(3), np.ones(3), np.full(3, 0.2))
+
+    def test_a_repeated_column_needs_no_search(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The solve drops a direction that moves no row, which separates nothing."""
+        rng = np.random.default_rng(3)
+        x = rng.normal(size=(300, 2))
+        x = np.column_stack([x, x.sum(axis=1)])
+        y = rng.binomial(1, 0.4, 300).astype(float)
+        monkeypatch.setattr(_score, "separated_rows", None)
+        assert finite_root(x, y, np.ones(300), np.full(300, 0.4))
 
     def test_a_tiny_mean_has_a_root(self) -> None:
         y = np.random.default_rng(9).gamma(4.0, 1.0, 300) * 1e-8

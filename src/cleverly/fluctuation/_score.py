@@ -201,12 +201,15 @@ def _root_step(
     d = np.sqrt(np.diag(info))
     if not np.all(d > 0.0):
         return None
-    step = np.linalg.lstsq(info / np.outer(d, d), s / d, rcond=1e-13)[0] / d
+    step, _, rank, _ = np.linalg.lstsq(info / np.outer(d, d), s / d, rcond=1e-13)
+    step = step / d
     u = np.asarray(x @ step, dtype=float)
     solved = bool(np.all(np.abs(info @ step - s) / d <= 1e-10 * float(np.max(np.abs(s / d)))))
     # Rounding hides a separation among rows whose variance is negligible beside the others.
     even = float(np.min(p * q)) >= 1e-7 * float(np.max(p * q))
-    return u, solved and even and float(np.max(np.abs(u))) <= _ROOT_MARGIN
+    # A direction that the solve drops may be one that separates, unless it moves no row at all.
+    whole = rank == x.shape[1] or rank == _span(x).shape[1]
+    return u, solved and even and whole and float(np.max(np.abs(u))) <= _ROOT_MARGIN
 
 
 #: How far below one the certificate of :func:`finite_root` must stay.
@@ -310,6 +313,18 @@ def finite_root(
 _LEAST_MARGIN = 1e-6
 
 
+def _span(x: FloatArray) -> FloatArray:
+    """An orthonormal basis of the column space of ``x``, whose columns and rows are not zero.
+
+    Columns that nearly repeat each other leave no direction a visible move at coefficients of
+    order one, so a search for a separation runs in this basis.
+    """
+    x = x / np.max(np.abs(x), axis=0)
+    x = x / np.max(np.abs(x), axis=1, keepdims=True)
+    span, sizes, _ = np.linalg.svd(x, full_matrices=False)
+    return np.asarray(span[:, sizes > max(x.shape) * np.finfo(float).eps * sizes[0]], dtype=float)
+
+
 def separated_rows(x: FloatArray, y: FloatArray, w: FloatArray) -> BoolArray:
     r"""The rows whose fitted values run to an end of the range, because the columns separate them.
 
@@ -342,13 +357,7 @@ def separated_rows(x: FloatArray, y: FloatArray, w: FloatArray) -> BoolArray:
         alone = ~held & (np.all(pull >= 0.0, axis=0) | np.all(pull <= 0.0, axis=0))
         out[keep] = np.any((columns != 0.0) & alone, axis=1)
         return out
-    columns = columns[:, np.any(columns != 0.0, axis=0)]
-    columns = columns / np.max(np.abs(columns), axis=0)
-    columns = columns / np.max(np.abs(columns), axis=1, keepdims=True)
-    # Columns that nearly repeat each other leave no direction a visible move at coefficients of
-    # order one, so the search runs in an orthonormal basis of the same column space.
-    span, sizes, _ = np.linalg.svd(columns, full_matrices=False)
-    columns = span[:, sizes > max(columns.shape) * np.finfo(float).eps * sizes[0]]
+    columns = _span(columns[:, np.any(columns != 0.0, axis=0)])
     columns = columns / np.max(np.abs(columns), axis=1, keepdims=True)
     inside = (outcome > 0.0) & (outcome < 1.0)
     # A row with an outcome inside the range holds every direction that moves it.
@@ -824,6 +833,14 @@ def joint_rule_ratio(
         * np.sqrt(n_units)
         * min(np.log(n_units), 10.0)
     )
+
+
+#: The warning of a targeting step whose score equation has no finite solution.  No option of the
+#: solver changes that, so it names none.
+NO_ROOT_WARNING = (
+    "the targeting step has no finite solution: a combination of its columns separates the "
+    "outcomes, so {rows} fitted value(s) run to an end of the outcome range"
+)
 
 
 def ruled_warning(
