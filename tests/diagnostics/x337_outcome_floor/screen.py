@@ -89,8 +89,8 @@ import contextlib
 import importlib
 import json
 import math
+import re
 import subprocess
-import sys
 import time
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -536,6 +536,8 @@ def _differs(head: Mapping[str, Any], base: Mapping[str, Any]) -> float:
         scale = max(abs(_number(base, "estimate")), 1e-12) if "estimate" in base else 1.0
     largest = 0.0
     for name in set(head) & set(base) - set(IDENTITY):
+        if _timed(name):
+            continue
         new, old = head[name], base[name]
         if isinstance(new, str) or isinstance(old, str) or new is None or old is None:
             largest = max(largest, 0.0 if new == old else math.inf)
@@ -560,10 +562,17 @@ PAIR_COLUMNS: Final[tuple[str, ...]] = (
 CORE: Final[frozenset[str]] = frozenset({"estimate", "std_error", "truth", "covered", "rejected"})
 
 
+def _timed(name: str) -> bool:
+    """Whether a column holds the wall clock of a fit, which differs between any two runs."""
+    return re.fullmatch(r"(\w+_)?seconds(\[.*\])?", name) is not None
+
+
 def _others(head: Mapping[str, Any], base: Mapping[str, Any]) -> dict[str, list[Any]]:
     """``[base, head]`` of each further column that differs between two rows."""
     out: dict[str, list[Any]] = {}
     for name in sorted((set(head) & set(base)) - set(IDENTITY) - CORE):
+        if _timed(name):
+            continue
         if isinstance(head[name], str) or isinstance(base[name], str):
             if head[name] != base[name]:
                 out[name] = [base[name], head[name]]
@@ -1265,4 +1274,4 @@ def _loop_cells(sources: pd.Series) -> set[str]:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

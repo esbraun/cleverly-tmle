@@ -226,6 +226,16 @@ def test_any_changed_column_marks_the_cell(tmp_path: Path, changes: dict[str, An
     assert bool(screen.changed_status(pairs)) == ("withheld" in changes)
 
 
+def test_a_wall_clock_column_does_not_mark_the_cell(tmp_path: Path) -> None:
+    names = ("seconds", "fit_seconds", "seconds[other-fit]")
+    head = _tree(tmp_path / "head", 0.0, row_changes=dict.fromkeys(names, 2.0))
+    base = _tree(tmp_path / "base", 0.0, row_changes=dict.fromkeys(names, 1.0))
+    assert list(screen.cell_table(screen.paired(head, base, "toy"))["probe"]) == [False]
+    assert screen._others({"seconds_late": 2.0}, {"seconds_late": 1.0}) == {
+        "seconds_late": [1.0, 2.0]
+    }
+
+
 def test_a_fit_that_one_tree_refused_marks_the_cell(tmp_path: Path) -> None:
     head = _tree(tmp_path / "head", 0.0, error="PositivityError: no support")
     base = _tree(tmp_path / "base", 0.0)
