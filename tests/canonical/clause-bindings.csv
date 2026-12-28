@@ -972,6 +972,17 @@ learned-rule-ep-declared,interval_calibration,coverage in calibration band,shift
 learned-rule-ep-declared,interval_calibration,se ratio below band,se_high
 learned-rule-ep-declared,interval_calibration,se ratio in calibration band,affine
 learned-rule-ep-declared,interval_calibration,validation-rule coverage below band,coverage/0.9
+learned-rule-fold-covariance,composition_coverage,coverage at or above the floor,none
+learned-rule-fold-covariance,composition_coverage,se ratio in calibration band,se_high
+learned-rule-fold-covariance,contrast_calls,coverage at or above the floor,se_low
+learned-rule-fold-covariance,rule_learner_coverage,coverage at or above the floor,se/0.97+coverage/0.5
+learned-rule-fold-covariance,rule_learner_coverage,se ratio in calibration band,none
+learned-rule-fold-covariance,settled_calibration,coverage in calibration band,se_low
+learned-rule-fold-covariance,settled_calibration,se ratio in calibration band,none
+learned-rule-fold-covariance,term_necessity,curve-alone coverage below the floor,se_high
+learned-rule-fold-covariance,term_necessity,squared-transfer se ratio above the band,se_low
+learned-rule-fold-covariance,unsettled_coverage,coverage at or above the floor,none
+learned-rule-fold-covariance,unsettled_coverage,se ratio in calibration band,se_high
 learned-rule-in-sample,interval_calibration,coverage in calibration band,bias
 learned-rule-in-sample,interval_calibration,interpolating se ratio below band,pair_collapse
 learned-rule-in-sample,interval_calibration,noise se ratio below band,se_high

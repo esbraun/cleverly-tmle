@@ -1493,6 +1493,12 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
+    if family in _FOLD_COVARIANCE_FAMILIES:
+        # ``learned-rule-fold-covariance`` (X332): both statistics its gates and readings use.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
+        )
     projections = ("thin_projection_calibration", "replicate_projection_calibration")
     if family in projections and str(row.cell).split("__")[1] == "joint":
         # X319, X336: a joint test has no interval, so its row prints the rate it is gated on.
@@ -1523,6 +1529,20 @@ def measured(row: Any) -> str:
         )
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
 
+
+#: The families of ``learned-rule-fold-covariance`` (X332).
+_FOLD_COVARIANCE_FAMILIES = frozenset(
+    {
+        "settled_calibration",
+        "unsettled_coverage",
+        "contrast_calls",
+        "rule_learner_coverage",
+        "composition_coverage",
+        "composition_contrasts",
+        "coverage_limits",
+        "term_necessity",
+    }
+)
 
 #: The R1 ``riesz_tmle`` families (``riesz-point``, ``riesz-direct``, ``riesz-regimen``,
 #: ``riesz-weak-overlap``) whose endpoints no other family prints. Their
