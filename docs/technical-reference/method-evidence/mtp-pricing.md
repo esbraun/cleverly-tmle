@@ -1,5 +1,9 @@
 # Boundary-binding price plans over follow-up lengths
 
+**Recorded before** X334 changed the [interval for policy differences](../inference.md#small-sample-scale).
+The new interval contains the ordinary Wald interval, preserving its coverage floor.
+Other gates need separate checks on the recorded draws. The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies this run.
+
 This study validates a longitudinal modified treatment policy on a price at 2, 3 and 5 nodes. The
 declared support of each price depends on the node's engagement. `LTMLE` and `SDR` read each plan on
 the classifier route with an exact ratio, and the property cells read learned ratios. The

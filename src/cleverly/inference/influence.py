@@ -54,7 +54,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, cast
 
 import numpy as np
 from scipy.linalg.lapack import dgetrf, dgetrs
@@ -82,6 +82,7 @@ from .._support import (
     UNCLASSIFIED,
     Classification,
     Support,
+    experimental_for,
     rule_conditions,
     support_conditions,
     support_for,
@@ -103,6 +104,7 @@ from ..msm import (
     solve_projection_tiles,
 )
 from ..utils.bounds import OutcomeScaler, bound
+from ._hidden import PolicyRecord, hidden_variance
 from ._projection_leverage import (
     DecidingCombination,
     PointLeverage,
@@ -505,9 +507,12 @@ DIAGNOSTIC_BOOTSTRAP_NOTE = (
 
 #: Why the bootstrap of an estimate that adds the boundary-node supplement is a diagnostic.
 BOUNDARY_NODE_BOOTSTRAP_NOTE = (
-    "a diagnostic: every row resample keeps the flagged node's one value, so the bootstrap "
-    "cannot see the variance the boundary-node supplement bounds"
+    "a diagnostic: row resampling cannot recover the missing outcome variation "
+    "bounded by the boundary-node or policy contrast supplement"
 )
+
+# Above this correlation the arm limits can lose the cancellation in the difference.
+MOVER_MAX_CORRELATION: Final = 0.3
 
 #: The pointwise bootstrap interval: ``"percentile"`` (the ``np.quantile`` limits) or
 #: ``"bca"`` (bias-corrected and accelerated, read as order statistics).
@@ -2394,7 +2399,8 @@ class ParameterEstimate:
     components : tuple of ParameterEstimate or None
         The two bounded means ``(minuend, subtrahend)`` of one fit that a bounded difference
         is the difference of, when its builder records them, and ``None`` otherwise. A
-        difference with components forms :attr:`ci` by correlated MOVER on the two means'
+        difference with components uses its own skew-widened t for shared rows or correlation
+        above 0.3, except when the policies agree throughout. Otherwise it uses the means'
         logit-scale intervals (:func:`~cleverly.inference.mover_ci`), with the correlation
         implied by the three variances (:func:`~cleverly.inference.implied_correlation`).
         A builder records them only where the difference's influence curve is the difference
@@ -2649,6 +2655,8 @@ class ParameterEstimate:
     components: tuple[ParameterEstimate, ParameterEstimate] | None = field(
         default=None, compare=False, repr=False
     )
+    _record: PolicyRecord | None = field(default=None, compare=False, repr=False)
+    _added: float = field(init=False, default=0.0, repr=False)
     range_interval: bool = False
     switched: SwitchedVariance | None = None
     floor_family: str | None = None
@@ -2694,6 +2702,8 @@ class ParameterEstimate:
         ``"replicate"`` when it carries a replicate record (:attr:`replicate`), first of all.
         ``"influence_curve"`` otherwise.
         """
+        if self._added:
+            return "hidden_variance"
         if self.replicate is not None:
             return "replicate"
         if self.jackknife is not None:
@@ -2717,6 +2727,27 @@ class ParameterEstimate:
     def __post_init__(self) -> None:
         object.__setattr__(self, "small_sample_df", self._small_sample_df())
         object.__setattr__(self, "acceleration", self._acceleration())
+        if self.components is None or self.scale != "difference":
+            return
+        one, zero = (arm._record for arm in self.components)
+        skew = self._difference_arms() is not None and self._mover_arms() is None
+        if skew and not np.any(self.influence_curve):
+            object.__setattr__(self, "small_sample_df", float(self.n - 1))
+            object.__setattr__(self, "acceleration", 0.0)
+        reason = ""
+        if one is None or zero is None or not one.compatible(zero):
+            reason = "Missing or incompatible policy records prevent checking for hidden variance."
+        elif one.identical(zero):
+            reason = (
+                "No row of this sample tells the two policies apart. The interval and its "
+                "p-value give no evidence of no effect."
+            )
+        elif skew:
+            bound = hidden_variance(one, zero, self.alpha)
+            existing = 0.0 if self.node is None else self.node.node_variance
+            object.__setattr__(self, "_added", max(0.0, bound - existing))
+        if reason and reason not in self.support.reason:
+            object.__setattr__(self, "support", experimental_for(self.support, reason))
 
     def _carrying_curve(self) -> tuple[FloatArray, BoolArray, bool] | None:
         """The terms the small-sample quantities read, or ``None`` when they do not apply.
@@ -2768,7 +2799,7 @@ class ParameterEstimate:
         :attr:`reference_df` capped by :attr:`leverage`. On any other,
         ``max(small_sample_df, 5)`` when it declares :attr:`curve_t_reference` (its interval
         and test then read that t), when :attr:`outcome_family` is ``"gaussian"``, or when it
-        declares :attr:`skew_interval` and takes that interval, and ``None``, the normal
+        takes the skew-widened interval, including a correlated difference, and ``None``, the normal
         reference, otherwise: for a binary outcome and for an estimate whose family is not
         recorded alike. The skew-widened interval reads it (:attr:`interval_scale`
         ``"skew_t"``). A :attr:`deciding_df` caps any of them with no floor: the floor of 5
@@ -2791,7 +2822,7 @@ class ParameterEstimate:
         if self._mover_arms() is not None and self.leverage is not None:
             return min(self._leverage_arm_df(arm) for arm in self._mover_arms() or ())
         if self.small_sample_df is not None and (
-            self.outcome_family == "gaussian" or (self.skew_interval and self._takes_skew())
+            self.outcome_family == "gaussian" or self._takes_skew()
         ):
             if self.leverage is None:
                 return max(self.small_sample_df, 5.0)
@@ -2854,7 +2885,8 @@ class ParameterEstimate:
         The transform's name for a transformed estimate, ``"log"`` for a ratio,
         ``"range_logit"`` for an unclustered mean of a binary outcome (:attr:`bounds`
         ``(0, 1)`` on the ``"level"`` scale) or an estimate under :attr:`range_interval`,
-        ``"mover"`` for a bounded difference whose :attr:`components` the interval reads,
+        ``"mover"`` for disjoint bounded arms at correlation at most 0.3 or identical policies,
+        ``"skew_t"`` for other eligible differences,
         ``"skew_t"`` for an unclustered estimate of a continuous outcome (:attr:`outcome_family`
         ``"gaussian"``), or one that declares :attr:`skew_interval`, on a scale other than a
         ratio, and ``"identity"`` otherwise.
@@ -2894,7 +2926,25 @@ class ParameterEstimate:
         return Transform.range_logit(*self.bounds)
 
     def _mover_arms(self) -> tuple[ParameterEstimate, ParameterEstimate] | None:
-        """The two bounded means MOVER reads, or ``None`` when the interval is not MOVER's.
+        """Keep MOVER for indistinguishable policies and weakly correlated disjoint arms."""
+        arms = self._difference_arms()
+        if arms is None:
+            return None
+        one, zero = (arm._record for arm in arms)
+        variance = self._default_variance()
+        first, second = self._arm_variance(arms[0]), self._arm_variance(arms[1])
+        if one is not None and zero is not None:
+            if one.identical(zero):
+                return arms
+            if one.shared(zero):
+                return None
+        elif variance <= 1e-12 * max(first, second):
+            return arms
+        r = implied_correlation(variance, first, second)
+        return arms if np.isfinite(r) and r <= MOVER_MAX_CORRELATION else None
+
+    def _difference_arms(self) -> tuple[ParameterEstimate, ParameterEstimate] | None:
+        """The two means eligible for an asymmetric difference interval, if any.
 
         A bounded unclustered difference (:attr:`bounds` ``(-1, 1)``, the ``"difference"`` scale, no
         transform, no t reference and no :attr:`curve_t_reference`, whose difference reads the
@@ -2936,7 +2986,11 @@ class ParameterEstimate:
         itself: :meth:`_skew_reference` reads :attr:`effective_df`, which would recurse.
         """
         return (
-            (self.outcome_family == "gaussian" or self.skew_interval)
+            (
+                self.outcome_family == "gaussian"
+                or self.skew_interval
+                or self._difference_arms() is not None
+            )
             and self.transform is None
             and not self.curve_t_reference
             and self.scale != "ratio"
@@ -3052,7 +3106,7 @@ class ParameterEstimate:
 
     def _default_std_error(self) -> float:
         """The square root of :meth:`_default_variance`, ``nan`` when it is not usable."""
-        variance = self._default_variance()
+        variance = self._default_variance() + self._added
         if not np.isfinite(variance) or variance < 0:
             return float("nan")
         return float(np.sqrt(variance))
@@ -3183,7 +3237,7 @@ class ParameterEstimate:
         """
         if not np.isfinite(self.variance) or self.variance < 0:
             return float("nan")
-        return float(np.sqrt(self.variance))
+        return float(np.sqrt(self.variance + self._added))
 
     def _residual_margin(self, widen: bool) -> float:
         """What a declared stopping rule adds to the half-width, on the inference scale.
@@ -3220,8 +3274,8 @@ class ParameterEstimate:
         or beyond a bound. An estimate on or outside its range that carries no withheld
         status, which only a hand-built estimate can, keeps the identity interval.
 
-        A bounded difference with usable :attr:`components` takes correlated MOVER on the two
-        means' logit-scale intervals, and an unclustered estimate of a continuous outcome, or
+        A bounded difference with usable :attr:`components` takes MOVER or the skew-widened
+        t according to overlap and correlation. An unclustered continuous estimate, or
         one with :attr:`skew_interval`, takes the skew-widened t at :attr:`effective_df` with
         :attr:`acceleration`
         (:attr:`interval_scale` ``"mover"`` and ``"skew_t"``). On either, ``widen`` adds the
@@ -3515,6 +3569,10 @@ class ParameterEstimate:
     def ci(self) -> tuple[float, float]:
         """Confidence interval at level ``1 - alpha``.
 
+        For a difference of two policy means, the skew-widened t uses the total
+        standard error, including any variance hidden by constant outcomes.
+        The limits can extend beyond the bounds of the difference.
+
         On a bounded unclustered mean (:attr:`interval_scale` ``"range_logit"``) the limits are
         mapped back from the logit scale, so an estimate within about ``1e-12`` of a bound with
         a wide standard error can show a limit that rounds to the bound itself, ``0.0`` or
@@ -3726,6 +3784,10 @@ class ParameterEstimate:
             row["policy_weighted_std_err"] = (
                 float(np.sqrt(self.policy.policy_variance)) if self.policy.usable else float("nan")
             )
+        if self._added:
+            row["variance_source"] = self.variance_source
+            row["influence_curve_std_err"] = _root(self.variance)
+            row["hidden_std_err"] = _root(self._added)
         if self.node is not None:
             row["variance_source"] = self.variance_source
             row["influence_curve_std_err"] = float(np.sqrt(max(self.node.influence_variance, 0.0)))
@@ -4509,8 +4571,8 @@ def with_components(
     on the same rows, clusters and covariance rule, and when the difference has
     :attr:`~ParameterEstimate.bounds` ``(-1, 1)`` and both means ``(0, 1)``. That curve identity
     makes the correlation that :func:`~cleverly.inference.implied_correlation` reads from the
-    three variances exact, which correlated MOVER needs. Otherwise ``difference`` is returned
-    unchanged and keeps the identity interval.
+    three variances exact. Recording the arms also recomputes any hidden variance.
+    Otherwise ``difference`` is returned unchanged and keeps the identity interval.
 
     Parameters
     ----------
@@ -4702,7 +4764,7 @@ def interval_reference(
     influence_curve : ndarray or None, default=None
         The end point's influence curve.
     components : tuple of ParameterEstimate or None, default=None
-        The two bounded means the end point is the difference of, for correlated MOVER.
+        The two bounded means of a difference. A skew-widened difference keeps its rule.
     margin : float, default=0.0
         What each side adds to its half-width on the inference scale, such as the score a
         stopping rule leaves.
@@ -4717,7 +4779,7 @@ def interval_reference(
     ValueError
         When ``level`` lies outside ``(0, 1)`` (``(0.5, 1)`` one-sided), ``margin`` is
         negative, ``influence_curve`` comes without ``std_error``, or ``components`` do not
-        make the end point a MOVER difference.
+        make the end point a difference of eligible bounded means.
 
     See Also
     --------
@@ -4777,14 +4839,17 @@ def interval_reference(
             changes["influence_curve"] = np.asarray(influence_curve, dtype=float).reshape(-1)
         if estimate.scale == "ratio":
             changes["log_psi"] = math.log(point) if point > 0.0 else float("nan")
+        if rule == "skew_t" and estimate._difference_arms() is not None:
+            changes.update(components=None, skew_interval=True)
+            changes["variance"] = changes.get("variance", estimate.variance) + estimate._added
         endpoint = replace(estimate, **changes)
-        if components is not None and endpoint.interval_scale != "mover":
+        if changes["components"] is not None and endpoint._difference_arms() is None:
             raise ValueError(
                 "components must be two bounded means whose difference is the end point; "
                 f"the end point reads the {endpoint.interval_scale!r} interval with them"
             )
     spread = endpoint._plugin_std_error()
-    transported = rule == "mover" and endpoint.interval_scale != "mover"
+    transported = rule == "mover" and endpoint._difference_arms() is None
     if not transported:
         rule = endpoint.interval_scale
     df: float | None

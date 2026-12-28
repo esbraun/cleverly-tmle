@@ -206,11 +206,18 @@ interval centred on the estimate, and so does a fit with clusters. On a clustere
 also adds the `df` column below 40 clusters ([clusters](#clusters)).
 
 Each estimate records which interval it carries in `estimate.interval_scale`: `"range_logit"` for a
-mean kept inside its range, `"mover"` for a difference built from two means, `"skew_t"` for the
+mean kept inside its range, `"mover"` for two distinct arms with low correlation, `"skew_t"` for the
 widened t interval and `"identity"` for the ordinary one. `estimate.effective_df` holds the t
 distribution's degrees of freedom. The summary also adds a `df` column on a fit that averages the
 estimates of each fold (`fold_evaluation=True`), where a fold is one of the groups of rows that
 cross-fitting holds out in turn.
+
+When two policies give weight to the same people or their estimated means are
+strongly correlated, read the widened t interval for their difference. Few events
+among the people whose treatment changes can make that interval wide. If fewer
+than about 25 people distinguish the policies, the interval can still be too short.
+When none do, the result says `experimental`. Agreement in the sample gives no
+evidence that the policies have equal effects in the population.
 
 ### Bootstrap options
 

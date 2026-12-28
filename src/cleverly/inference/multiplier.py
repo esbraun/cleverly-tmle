@@ -1540,7 +1540,9 @@ def _critical_std_error(estimate: ParameterEstimate) -> float:
     """
     record = estimate.switched
     if record is None:
-        std_error = _band_std_error(estimate)
+        std_error = (
+            float(np.sqrt(estimate.variance)) if estimate._added else _band_std_error(estimate)
+        )
         leverage = estimate.leverage
         if leverage is not None and leverage.scales_variance:
             std_error /= float(np.sqrt(leverage.multiplier))

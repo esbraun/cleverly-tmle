@@ -7,6 +7,8 @@ estimate and changes the coverage of no interval. Rescaling the committed standa
 that shift leaves every verdict as it is, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+This run also predates the [policy difference interval](../inference.md#small-sample-scale)
+(X334). Its containment of Wald preserves Wald coverage floors. Other gates require a separate check.
 
 The run also predates a count of the rows behind a Student $t$ that skips curve values of
 rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
@@ -34,7 +36,7 @@ every policy probability is a multiple of one quarter.
 | mechanism | the generating probabilities | the same, as the exact per-node ratio $q / g$ at the natural arm |
 | node regressions | a quasibinomial GLM at the last node and least squares at the first | `SL.glm`: binomial at the last node and gaussian at the first |
 | policy-node design | the covariate history, the current arm, and the arms of earlier policy nodes | the full history with the current arm replaced |
-| intervals | pointwise 95% from the influence curve on the [small-sample scale](../inference.md#small-sample-scale): logit for the policy means and correlated MOVER for the contrasts | Wald from the unit mean of the per-copy `eif` |
+| intervals | pointwise 95% from the influence curve on the [small-sample scale](../inference.md#small-sample-scale): logit for the policy means and MOVER for the recorded contrasts. Shared rows now give the skew-widened t | Wald from the unit mean of the per-copy `eif` |
 
 For `mix` the two designs span the same columns and the learners match, so the pair is an
 exactness witness. For `low` and `taper`, this package fits the label nodes on the units that

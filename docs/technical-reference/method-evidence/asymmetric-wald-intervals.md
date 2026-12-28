@@ -13,7 +13,7 @@ phase on both versions moves the multiplier of an interval by at most 0.0045 rel
 replicates of the primary phase change no coverage flag, so the result stands.
 
 This study measures the two asymmetric 95% intervals that `cleverly` reports for a stratum or
-sparse-arm TMLE estimate. A bounded difference of two binary-outcome means of one fit takes
+sparse-arm TMLE estimate. The study measured a bounded difference of two binary-outcome means using
 correlated MOVER on the two means' range-logit intervals (`cleverly.inference.mover_ci`, with
 the correlation `cleverly.inference.implied_correlation` reads from the three variances). An
 unclustered continuous-outcome target takes the skew-widened t
@@ -260,8 +260,8 @@ from the committed results and checked at the precision printed.
 | A per-tail rate is not derived | The skew-widened t removes the curve's skewness term and leaves the median-bias term of the same order, so the claim is what the tail clause tests: no one-sided miss rate shown above 0.040 on the registered laws. Its light side keeps the t limit and is conservative on a skewed law |
 | Heavy skew in a small stratum | The lognormal law of skewness 11.2 in a stratum of about 200 rows covers 0.922. The correction needs a finite sixth moment of the curve, which a heavy lognormal tail strains |
 | Width on a symmetric law | The widening reads a noisy acceleration, so it costs width where the law is symmetric: 2.2% to 2.7% on C3 |
-| MOVER's scope | Only a difference whose builder records its two arm means (`components`) reads MOVER: point-treatment, stratum and longitudinal differences of binary means, and a contrast of two such means. A difference built otherwise, such as the median over repeated cross-fitting splits or a clustered fit, keeps the identity normal interval and says so (`interval_scale`) |
-| MOVER near a correlation of 1 | With unequal arms and a correlation above about 0.87 a MOVER limit can stop widening as the level rises; the p-value is the largest level at which the interval still holds the null. A TMLE's arm means share only their outcome-regression terms, so their correlation is usually near 0 (median 0.003 to 0.007 here) |
+| MOVER's scope | Distinct policies keep MOVER for bounded unclustered differences with recorded means, disjoint rows and correlation at most 0.3. See [interval choice](../inference.md#small-sample-scale) |
+| MOVER near a correlation of 1 | The measured medians of 0.003 to 0.007 give no evidence for nearly coincident curves. Those differences now use their own skew-widened t when the policies differ in the sample |
 | Clustered estimates, bands and ratios | Keep their intervals: a clustered estimate its cluster reference, a band its own construction, a ratio of continuous means the log-scale normal interval |
 | Laws now seen | D1, D2 and C1 to C3 have been read. A revised construction chosen because it wins on them is in-sample, so it needs its own declaration on new held-out laws |
 

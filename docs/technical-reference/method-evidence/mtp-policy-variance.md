@@ -1,5 +1,9 @@
 # Policy-weighted variance for heavy density ratios
 
+**Recorded before** X334 changed the [interval for policy differences](../inference.md#small-sample-scale).
+The new interval contains the ordinary Wald interval, preserving its coverage floor.
+Other gates need separate checks on the recorded draws. The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies this run.
+
 This study validates `variance="policy_weighted"` on `LTMLE` and `SDR` for a modified treatment
 policy, and it checks the default Wald interval in the regime where its tail-size rule says the
 interval can be read. The option keeps the default estimate. Its standard error comes from

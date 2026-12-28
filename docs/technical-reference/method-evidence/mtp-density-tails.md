@@ -70,7 +70,7 @@ moment condition. `Scale(1.25)` on a Gaussian dose does not, and its `ic_gap` ro
 
 Every calibration arm reads the shared rule: the SE ratio's 99% bootstrap interval inside
 [0.93, 1.07] and the coverage interval inside [0.92, 0.98]. Coverage reads the interval the fit
-ships, the skew-widened t of a point estimate and the MOVER interval of the longitudinal contrast.
+shipped at recording, including MOVER for the longitudinal contrast. Shared rows now give the skew-widened t.
 The `ic_gap` cell reads $SD(IC - D_0)/SD(D_0)$ against the exact influence curve at n = 2,000 (80
 draws) and n = 20,000 (30 draws). Its 2,000 median and each 20,000 gap must stay under the law's
 bound, and the 20,000 median must be at most 0.6 times the 2,000 median.

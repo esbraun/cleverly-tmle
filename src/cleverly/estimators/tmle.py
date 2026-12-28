@@ -11721,7 +11721,18 @@ class TMLE:
                 if not (drop_undefined and target.undefined_when):
                     raise
         if data.family == "binomial":
-            out = _with_arm_components(out, context, data.family)
+            records = {}
+            if (
+                any(e.bounds in ((0.0, 1.0), (-1.0, 1.0)) for e in out.values())
+                and nuisance.fits_outcome
+            ):
+                records = _point_records(
+                    context,
+                    nuisance,
+                    index,
+                    resolve_g_bounds(self.g_bounds, self._bounds_n(data), for_att=False),
+                )
+            out = _with_arm_components(out, context, data.family, records)
         sink = READS_SINK.get()
         if sink is not None:
             sink.update(context.reads)
@@ -11981,7 +11992,7 @@ class TMLE:
                     folds=estimate.folds,
                 )
                 # The embedding scales every unit's share alike and adds units that hold none.
-                return replace(whole, deciding=estimate.deciding)
+                return replace(whole, deciding=estimate.deciding, _record=estimate._record)
 
             for estimate in estimates.values():
                 name = stratum_alias(estimate.name, label)
@@ -12419,8 +12430,87 @@ def _second_moment_over_n_squared(curve: FloatArray) -> float:
     return float(np.sum(np.square(values)) / values.size**2)
 
 
+def _point_records(
+    context: TargetContext,
+    nuisance: NuisanceEstimates,
+    index: IntArray | None,
+    bounds: tuple[float, float],
+) -> dict[float, Any]:
+    """Retain the initial predictions and the residual at the fitted fluctuation."""
+    from ..inference._hidden import Node, PolicyRecord, Population
+
+    n = context.n
+    rows = np.arange(n) if index is None else index
+    y = np.where(context.observed, context.scaled, np.nan)
+    residual = np.where(context.observed, context.scaled - context.targeted.observed, 0.0)
+    maps = None if nuisance.policies is None else nuisance.policies.component_codes
+    if context.policies is not None and maps is None:
+        design = context.submodel.observed
+        if context.policy_mixing is not None:
+            design = design @ context.policy_mixing.T
+        unit = np.ones((n, 1))
+        node = Node(np.zeros(n, dtype=np.int64), unit, unit, np.ones(n, bool), True)
+        population = Population(rows, context.weights, y, (1, None), (node,))
+        return {
+            code: PolicyRecord(
+                population,
+                (design[:, [int(code)]],),
+                (nuisance.outcome.observed[rows, None],),
+                (residual,),
+            )
+            for code in context.arms
+        }
+    levels = nuisance.propensity.arms
+    if not levels or not all(a in nuisance.outcome.arms for a in levels):
+        return {}
+    initial = np.column_stack([nuisance.outcome.arms[a][rows] for a in levels])
+    raw = nuisance.propensity.values[rows]
+    bounded = nuisance.propensity.bounded(bounds)[rows]
+    if maps is not None and nuisance.policies is not None:
+        from ..interventions.policy import induced_probabilities
+
+        chances = (
+            np.stack(
+                [induced_probabilities(maps[rows, j], bounded) for j in range(maps.shape[1])],
+                axis=2,
+            )
+            @ nuisance.policies.weights.T
+        )
+    elif context.incremental is not None:
+        chances = context.incremental.values
+        bounded = context.incremental.propensity.copy()
+    elif context.regimes is not None:
+        chances = context.regimes
+    else:
+        chances = np.broadcast_to(np.eye(len(levels)), (n, len(levels), len(levels)))
+    # Recover the actual observation factor from the fitted clever covariates.
+    if context.submodel.group in ("mean", "regime", "ipsi"):
+        for j, a in enumerate(levels):
+            columns = context.submodel.arms[a]
+            if columns.shape == chances[:, j].shape:
+                denominator = columns.sum(axis=1)
+                bounded[:, j] = np.divide(
+                    chances[:, j].sum(axis=1),
+                    denominator,
+                    out=bounded[:, j].copy(),
+                    where=denominator > 0,
+                )
+    before = raw * bounded / nuisance.propensity.bounded(bounds)[rows]
+    taken = nuisance.propensity.columns_for(context.treatment)
+    node = Node(taken, bounded, before, np.ones(n, bool))
+    population = Population(rows, context.weights, y, (1, None), (node,))
+    return {
+        code: PolicyRecord(population, (chances[:, :, j],), (initial,), (residual,))
+        for j, code in enumerate(context.arms)
+        if j < chances.shape[2]
+    }
+
+
 def _with_arm_components(
-    estimates: dict[str, ParameterEstimate], context: TargetContext, family: str
+    estimates: dict[str, ParameterEstimate],
+    context: TargetContext,
+    family: str,
+    records: dict[float, Any],
 ) -> dict[str, ParameterEstimate]:
     """Record each bounded difference's two arm means, so its interval reads them.
 
@@ -12438,6 +12528,8 @@ def _with_arm_components(
     means: dict[float, ArmMean] | None = None
     for name, estimate in estimates.items():
         read = context.reads.get(name)
+        if estimate.bounds == (0.0, 1.0) and read and len(read) == 1:
+            out[name] = replace(estimate, _record=records.get(next(iter(read))))
         if estimate.bounds != (-1.0, 1.0) or read is None or len(read) != 2:
             continue
         if means is None:
@@ -12463,6 +12555,7 @@ def _with_arm_components(
                 outcome_family=cast("OutcomeFamily", family),
                 folds=context.fold_transfer if code == LEARNED_RULE_CODE else None,
             )
+            arms[code] = replace(arms[code], _record=records.get(code))
         first, second = sorted(read)
         for minuend, subtrahend in ((first, second), (second, first)):
             recorded = with_components(estimate, arms[minuend], arms[subtrahend])
@@ -12863,6 +12956,8 @@ def _average_over_folds(
         else FoldPartition(tuple(indices), np.asarray(cluster), form="second_moment")
     )
 
+    from ..inference._hidden import fold_record
+
     for name in supported:
         if not all(name in values for values in per_fold):
             dropped.append(name)
@@ -12914,6 +13009,7 @@ def _average_over_folds(
             if cluster is None
             else fold_cluster_terms(influence_curve, indices, np.asarray(cluster), mass),
             bounds=parts[0].bounds,
+            _record=fold_record([part._record for part in parts]),
             rule_widened=any(part.rule_widened for part in parts),
             # The aggregate curve's mean is the folds' equal average of their means, so the
             # mean each fold's curve carries by construction averages the same way.

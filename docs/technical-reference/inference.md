@@ -103,7 +103,7 @@ standard error and curve stay in time units
 other than $(0, 1)$ keeps the identity interval.
 
 A bounded difference of two such means of one fit, $\hat d = \hat\psi_1 - \hat\psi_0$ with
-`bounds` $(-1, 1)$, unclustered, forms its interval by correlated MOVER from the two means' logit
+`bounds` $(-1, 1)$, unclustered, uses correlated MOVER for disjoint arms with $r \le 0.3$. It combines their logit
 intervals $(l_j, u_j)$. With $r$ the correlation of the two estimates,
 $r = (\widehat{se}_1^2 + \widehat{se}_0^2 - \widehat{se}_d^2) / (2\,\widehat{se}_1\widehat{se}_0)$,
 
@@ -121,12 +121,55 @@ two means as `components` only after it checks that identity in the estimate and
 (`cleverly.inference.with_components`). The point-treatment TMLE family records them for an
 arm-mean difference such as `ate` and a stratum effect, the longitudinal estimators for a
 contrast of two bounded levels, and `result.contrast()` for a difference of two bounded level
-means of one result. `interval_scale` is `"mover"`. A
+means of one result. This rule reports `"mover"`. A
 difference without recorded components keeps the identity normal interval and says so with
 `interval_scale == "identity"`: an `att` or `atc`, a contrast that reads more than two arms, a
 difference formed as the median over repeated cross-fitting splits, which does not carry the
 splits' arms, and a risk difference of a survival fit (`ate_regimen` of `cleverly.survival`),
 whose builder records no components.
+
+When both means give positive weight to the same row at any node, or $r>0.3$, the
+difference uses the skew-widened $t$ below (`"skew_t"`). The two marginal intervals
+and their correlation cannot recover the mixed third moments of the curves. When
+the curves nearly coincide, even a small error on the scale of one mean can dominate
+their difference. The cutoff preserves the sparse-arm performance measured in
+[Asymmetric Wald intervals](method-evidence/asymmetric-wald-intervals.md).
+If no row distinguishes the policies, the interval keeps MOVER and the estimate
+reads `experimental`. Its p-value gives no evidence of no effect.
+
+**Variance hidden in a policy difference**
+
+At each decision, split each treatment level by the sign of the difference in
+policy probabilities. Weight each absolute gap by the observation weight and
+the common probability of the preceding path divided by its bounded mechanism.
+For each group, order these masses divided by the treatment and observation
+probabilities, once before bounding the treatment mechanism and once after.
+Keep ties together. A prefix with $m$ followers who all show the same outcome
+$v$ has reach $(1-(\alpha/2)^{1/m})\max(v,1-v)$ times its mass divided by
+the total observation weight. With no followers, use the entire mass fraction.
+Also scan low initial predictions for zeros and high predictions for ones.
+With later decisions, repeat the scan among followers with full path weights
+and final predictions. An event that ends follow-up counts as a known outcome.
+
+For group $g$ take the largest reach $R_g$. Write $e_{ig}$ for its unsigned
+weighted residual contribution from that decision onward. Credit its square
+times $f_i=\min(1,(\sum_g s_g e_{ig})^2/\sum_g e_{ig}^2)$, where $s_g$ is the
+gap sign and a zero denominator gives one. Subtract the total credit divided
+by $n^2$ from $(R_g/z)^2$ and keep the positive part. Sum within each node,
+then sum the node standard deviations and square. Use the larger of this
+variance and the [boundary-node supplement](longitudinal-tmle.md#a-node-with-no-event).
+The [planned validation](method-evidence/correlated-contrast-interval.md) tests this construction.
+The supplement stays fixed at the fitted confidence level. It changes neither
+correlation nor skewness. A difference of differences has no such supplement.
+
+The large-sample argument requires uniformly positive probabilities, bounded
+weights and density ratios, positive curve variance and an ordering learned on
+other folds or of bounded complexity. The follower count ignores unequal weights.
+A part that neither weights nor predictions distinguish can escape the check.
+For continuous treatment only follower cuts are available, so empty groups are
+invisible. Fewer than about 25 distinguishing rows can give unreliable limits.
+So can frequent binding of the treatment bound, even with a supplement.
+The limits can extend beyond $(-1,1)$.
 
 An unclustered estimate of a continuous outcome (`outcome_family == "gaussian"`) takes the
 skew-widened t, and so does every pair of a [smoothed dose-response curve](dose-response.md), whose
@@ -166,11 +209,10 @@ $\Phi^{-1}(1 - p/2)$ with the sign of $\hat\psi - h$. The floor caps the statist
 an estimate hundreds of standard errors from the null reports 8.03, so read the p-value, not the
 statistic, far from the null. Where the limits widen as $\alpha$ falls,
 the p-value is at most $\alpha$ exactly when the null lies outside the level-$(1 - \alpha)$
-interval. MOVER's limits can fail to widen monotonically when the two arms are strongly
-correlated ($r$ above about 0.87) and of unequal spread; there a p-value below $\alpha$ still
-means the null is outside the interval, but a null outside it can have a p-value above $\alpha$.
-The arms of a TMLE difference are nearly uncorrelated on the registered laws ($r$ about 0.005), and
-$r$ can be large when the covariates strongly predict the outcome.
+interval. The skew-widened limits widen with confidence level. MOVER limits can turn,
+even at low correlation with large logit standard errors. A p-value below $\alpha$
+still puts the null outside. The small correlations measured in the asymmetric Wald
+study do not describe policy pairs in general.
 
 A sensitivity bound forms its limits about its own end point with its own standard error, under
 the rule of the estimate it bounds. `cleverly.inference.interval_reference` reads that rule at a
@@ -2674,7 +2716,7 @@ Let $h$ be a smooth function of estimates $\hat\psi$ with joint influence curve 
 $f$ a monotone transform with derivative $f'$. For ordinary Wald limits, $q$ is the
 two-sided normal or Student $t$ critical value at the applicable degrees of freedom, including
 the [arm leverage cap](#arm-leverage-correction). The standard error uses the curve on the
-inference scale. A bounded difference with eligible components uses MOVER instead.
+inference scale. A bounded difference follows the [two rules](#small-sample-scale) for its components.
 
 | construction | estimate | curve on the inference scale | interval |
 | --- | --- | --- | --- |
@@ -3078,6 +3120,7 @@ difference (`"mover"`) has two half-widths that differ:
 | --- | --- | --- |
 | an `"identity"` or `"log"` member: a ratio, or an unbounded target that takes neither the skew-widened $t$ nor MOVER, under either band scale | contains the pointwise interval when $\hat c \ge 1.96$ | contains it when $\hat c \ge 1.96$, since $c_j \ge \hat c$ |
 | a `"skew_t"` member (its band is on the identity scale) | contains it only when $\hat c \ge t + \lvert\hat a\rvert K$; otherwise not nested | the same, with $c_j$ |
+| a policy difference with a variance supplement on the identity scale | the critical value uses the curves alone. The half-width uses the total SE and contains the pointwise interval only if it reaches both sides | the same with $c_j$ |
 | a `"mover"` difference under `band_scale="identity"` | contains it only when $\hat c\,\widehat{se}$ reaches both MOVER half-widths; otherwise not nested | the same, with $c_j$ |
 | bounded binary-outcome mean or difference under `band_scale="logit"` | not nested: the band sits on the range-logit scale | not nested |
 

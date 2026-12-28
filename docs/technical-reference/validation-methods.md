@@ -2396,7 +2396,7 @@ One draw, including a learned split mean, supplies $D$ to `cleverly.inference.in
 for the curve-dependent degrees of freedom and skew, except for an unclustered binary mean,
 which reads the reference of the estimate's own curve. The reference applies the estimate's
 interval rule to the bound and its standard error, including the cluster $t$, skew-widened
-$t$ or the bounded difference's side-specific MOVER multiples where applicable. At zero strength
+$t$ for correlated differences or the arm-specific MOVER multiples where applicable. At zero strength
 on one draw the two available limits at level $1-\alpha/2$ recover the estimate's `ci`. The median rule in
 *The bound after repeated cross-fitting* combines repeated draws separately.
 
@@ -3940,7 +3940,7 @@ with asymptotic probability at least `level`. Each standard error is the varianc
 influence curve, summed within clusters on a clustered fit. A fit with `repeats > 1` applies the
 median rule to each side. Each limit is the matching side of the bounded estimate's own interval
 rule about that end (`cleverly.inference.interval_reference`), so a binary mean, a bounded
-difference and a continuous outcome take the logit, MOVER and skew-widened t shapes of their
+difference and a continuous outcome keep the logit, MOVER or skew-widened t shape of their
 `ci` in place of the normal $z$; each converges to $z$, which leaves the union-bound coverage
 unchanged asymptotically. The interval of Imbens and Manski (2004) for the parameter alone is
 narrower and is not shipped.

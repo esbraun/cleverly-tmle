@@ -118,7 +118,8 @@ def estimate_reference_text(estimate: ParameterEstimate) -> str:
     """
     scale = estimate.interval_scale
     if scale == "skew_t" and estimate.effective_df is not None:
-        return f"t, {float(estimate.effective_df):.1f} df, skew-widened"
+        cause = " (shared rows or strong correlation)" if estimate._difference_arms() else ""
+        return f"t, {float(estimate.effective_df):.1f} df, skew-widened{cause}"
     if scale == "mover":
         return "MOVER (range-logit arms)"
     if estimate.n_clusters < estimate.n or estimate.reference_df is not None:

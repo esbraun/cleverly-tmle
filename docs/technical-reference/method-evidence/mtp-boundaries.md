@@ -1,5 +1,9 @@
 # Modified treatment policies at declared boundaries
 
+**Recorded before** X334 changed the [interval for policy differences](../inference.md#small-sample-scale).
+The new interval contains the ordinary Wald interval, preserving its coverage floor.
+Other gates need separate checks on the recorded draws. The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies this run.
+
 This study validates a longitudinal modified treatment policy on a continuous dose whose declared
 support depends on the history. The policies bind at that support, change their Jacobian with the
 dose, have two inverse branches, or send an interval of doses to a declared atom. `LTMLE` and

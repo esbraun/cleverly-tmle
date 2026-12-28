@@ -8,6 +8,8 @@ asymptotically the Wald interval, and the skew-t interval uses a t quantile and 
 order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+This run also predates the [policy difference interval](../inference.md#small-sample-scale)
+(X334). Its containment of Wald preserves Wald coverage floors. Other gates require a separate check.
 
 This study validates an ordinary known stochastic regime over two treatment arms. It compares
 `cleverly` with pinned R `lmtp` 1.5.4 on identical binary-outcome samples and exact treatment

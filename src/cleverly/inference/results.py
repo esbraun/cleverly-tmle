@@ -737,6 +737,9 @@ def estimate_covariance(
 ) -> FloatArray:
     """Joint covariance under the rule the selected estimates declare.
 
+    Hidden variance enters each diagonal after leverage scaling. No part of it
+    is shared between contrasts in the off-diagonal entries.
+
     The ``"centered"`` rule is the sample covariance at the observation or declared cluster
     unit. The ``"second_moment"`` rule is the raw second moment. The ``"fold_evaluated"``
     rule is :func:`~cleverly.inference.cluster.fold_evaluated_covariance` on the estimates'
@@ -760,7 +763,10 @@ def estimate_covariance(
     records = [estimates[name].folds for name in chosen]
     if shared_folds(records, chosen):
         covariance = covariance + fold_covariance_matrix(records)
-    return leverage_scaled(covariance, estimates, chosen)
+    covariance = leverage_scaled(covariance, estimates, chosen)
+    for index, name in enumerate(chosen):
+        covariance[index, index] += estimates[name]._added
+    return covariance
 
 
 def leverage_scaled(
@@ -2721,9 +2727,12 @@ def attach_bootstrap(
             support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
         return replace(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
-            diagnostic=diagnostic or estimate.node is not None or not estimate.supplies_inference,
+            diagnostic=diagnostic
+            or estimate.node is not None
+            or bool(estimate._added)
+            or not estimate.supplies_inference,
             withheld=not estimate.supplies_inference,
-            boundary_node=estimate.node is not None,
+            boundary_node=estimate.node is not None or bool(estimate._added),
             below_floor=below_floor or unmeasured,
             cluster_floor=(
                 (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor

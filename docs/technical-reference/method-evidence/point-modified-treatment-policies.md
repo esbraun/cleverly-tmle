@@ -1,5 +1,9 @@
 # Ordinary point modified treatment policies
 
+**Recorded before** X334 changed the [interval for policy differences](../inference.md#small-sample-scale).
+The new interval contains the ordinary Wald interval, preserving its coverage floor.
+Other gates need separate checks on the recorded draws. The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies this run.
+
 This study validates point-treatment TMLE under modified treatment policies beyond the additive
 shift. The law has one dose, a normal truncated to $[0, 6]$ given two covariates, and a binary
 outcome whose mean is quadratic in the dose. The

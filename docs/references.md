@@ -2616,7 +2616,7 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Differences of Proportions Result from Adding Two Successes and Two
   Failures*](https://doi.org/10.1080/00031305.2000.10474560), DOI 10.1080/00031305.2000.10474560.
   Coverage tables of intervals for a difference of independent proportions, the comparison
-  class of the MOVER interval of a bounded difference.
+  class of the MOVER interval used for disjoint bounded arms with correlation at most 0.3.
 
 ## Asymmetric intervals
 

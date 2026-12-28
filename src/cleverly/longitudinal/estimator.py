@@ -6037,6 +6037,75 @@ def _truncation_status(
     return precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
 
 
+def _regimen_record(
+    data: LongitudinalData,
+    fit: RegimenFit,
+    scaler: OutcomeScaler,
+    mechanism: Mechanism | None,
+    bounds: tuple[float, float] | None,
+    populations: dict[tuple[int, str | None], Any],
+) -> Any:
+    """Use ratios of bounded prefixes so the carried residuals use the fit's weights."""
+    from ..inference._hidden import Node, PolicyRecord, Population
+    from ..utils.bounds import bound
+
+    if mechanism is None or bounds is None or not fit.steps or not mechanism.treatment_observed:
+        return None
+    horizon = fit.horizon
+    y = (
+        data.event_by(horizon, fit.cause)
+        if data.is_survival
+        else scaler.scale(data.outcome_at(horizon))
+    )
+    known = data.uncensored_through(horizon)
+    if data.event is not None:
+        known = known | data.event[:, horizon - 1]
+    nodes, chances, predictions, residuals = [], [], [], []
+    previous = np.ones(data.n)
+    prefix = previous.copy()
+    for k, step in enumerate(fit.steps):
+        g = mechanism.treatment_observed[k]
+        active = data.uncensored_through(k) & data.event_free_through(k)
+        continuous = data.node_kind(k + 1) != "categorical"
+        if continuous:
+            if fit.node_ratio is None:
+                return None
+            g = np.ones((data.n, 1))
+            taken = np.zeros(data.n, dtype=np.int64)
+            chance = fit.node_ratio[:, [k]]
+        else:
+            taken = np.where(active, data.node_codes(k + 1), 0).astype(np.int64)
+            policy = fit.policy[k] if fit.policy else None
+            chance = (
+                policy
+                if policy is not None
+                else (fit.assignment[:, [k]] == np.arange(g.shape[1])).astype(float)
+            )
+        raw = g.copy()
+        if mechanism.censoring_observed:
+            raw *= mechanism.censoring_observed[k][:, None]
+        cumulative = prefix[:, None] * raw
+        bounded = bound(cumulative, *bounds)
+        nodes.append(Node(taken, bounded / previous[:, None], raw, active, continuous))
+        prefix = cumulative[np.arange(data.n), taken]
+        previous = bounded[np.arange(data.n), taken]
+        chances.append(chance)
+        initial = step.initial_by_arm
+        predictions.append(
+            np.broadcast_to(step.initial[:, None], g.shape) if initial is None else initial
+        )
+        residuals.append(np.where(step.trained_on, step.pseudo_outcome - step.targeted, 0.0))
+    population = Population(
+        np.arange(data.n),
+        fit.obs_weights,
+        np.where(known, y, np.nan),
+        (horizon, fit.cause),
+        tuple(nodes),
+    )
+    population = populations.setdefault(population.target, population)
+    return PolicyRecord(population, tuple(chances), tuple(predictions), tuple(residuals))
+
+
 def _estimates(
     data: LongitudinalData,
     fits: Mapping[str, RegimenFit],
@@ -6048,6 +6117,8 @@ def _estimates(
     classification: Classification | None = None,
     policy: _PolicyMatrix | None = None,
     boundary_reach: str | None = None,
+    mechanism: Mechanism | None = None,
+    bounds: tuple[float, float] | None = None,
     scope: FloorScope = FloorScope(),
     truncation: str = "off",
 ) -> _Reported:
@@ -6137,6 +6208,8 @@ def _estimates(
             reference,
             alpha_sig=alpha_sig,
             inference=general,
+            mechanism=mechanism,
+            bounds=bounds,
             classification=classification,
             policy=policy,
             truncation=truncation,
@@ -6160,6 +6233,8 @@ def _estimates(
     # guessing where a label ends, and a regimen called "a, b" would decide it wrongly.
     index: dict[str, tuple[str, str | None, int]] = {}
     contributors: dict[str, tuple[RegimenFit, ...]] = {}
+    mechanism_bounds = bounds
+    populations: dict[tuple[int, str | None], Any] = {}
     level_of: dict[int, ParameterEstimate] = {}
     level_name = {
         id(fit): parameter_name(head, arm=_index(fit.regimen.label, fit.cause, fit.horizon, curve))
@@ -6237,6 +6312,13 @@ def _estimates(
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit),
         )
+        if estimates[name].bounds == (0.0, 1.0):
+            estimates[name] = replace(
+                estimates[name],
+                _record=_regimen_record(
+                    data, fit, scaler, mechanism, mechanism_bounds, populations
+                ),
+            )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
         if fit.regimen.label == reference.label:
@@ -6370,6 +6452,8 @@ def _policy_estimates(
     inference: InferenceStatus,
     classification: Classification | None,
     policy: _PolicyMatrix,
+    mechanism: Mechanism | None = None,
+    bounds: tuple[float, float] | None = None,
     truncation: str = "off",
 ) -> _Reported:
     """:func:`_estimates` under ``variance="policy_weighted"``.
@@ -6428,6 +6512,8 @@ def _policy_estimates(
         return {"covariance_rule": "policy_weighted", "policy": covariance, "gradient": gradient}
 
     positions = {id(fit): position for position, fit in enumerate(ordered)}
+    mechanism_bounds = bounds
+    populations: dict[tuple[int, str | None], Any] = {}
     level_of: dict[int, ParameterEstimate] = {}
     truncated = {
         id(fit): (_cumulative_truncation(fit) if truncation != "off" else (False, False))
@@ -6463,6 +6549,13 @@ def _policy_estimates(
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit),
         )
+        if estimates[name].bounds == (0.0, 1.0):
+            estimates[name] = replace(
+                estimates[name],
+                _record=_regimen_record(
+                    data, fit, scaler, mechanism, mechanism_bounds, populations
+                ),
+            )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
         if fit.regimen.label == reference.label:
@@ -10705,6 +10798,8 @@ class _SequentialEstimator:
                     inference=status,
                     classification=classification,
                     policy=policy,
+                    mechanism=mechanism,
+                    bounds=bounds,
                     boundary_reach=boundary_reach,
                     scope=scope,
                     truncation=truncation,
@@ -10729,6 +10824,8 @@ class _SequentialEstimator:
                     unprojected_fits,
                     scaler,
                     reference,
+                    mechanism=mechanism,
+                    bounds=bounds,
                     alpha_sig=self.alpha_sig,
                     inference=status,
                     classification=classification,
@@ -15096,6 +15193,8 @@ def _refit_bound(
             alpha_sig=result.config.alpha_sig,
             inference=status,
             boundary_reach=recipe.boundary_reach,
+            mechanism=draw.mechanism,
+            bounds=bounds,
             scope=replay_scope,
             truncation=truncation,
             policy=(

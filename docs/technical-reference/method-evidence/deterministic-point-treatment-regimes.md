@@ -12,6 +12,8 @@ It also predates X151's F5 and F18, the smaller sparse-arm leverage correction a
 variance propensity: a paired probe of one draw of both versions moves the standard errors by
 factors of 0.994 to 1.002, and no passing verdict turns red when the committed rows are rescaled
 by them.
+This run also predates the [policy difference interval](../inference.md#small-sample-scale)
+(X334). Its containment of Wald preserves Wald coverage floors. Other gates require a separate check.
 
 This study validates ordinary static and covariate-dependent deterministic regimes. It compares
 `cleverly` with pinned R `lmtp` 1.5.4 on identical binary-outcome samples and exact treatment

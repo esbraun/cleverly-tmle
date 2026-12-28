@@ -938,7 +938,7 @@ used `0.995`. A different bound makes the result experimental. The method's `alp
 interval's significance level independently.
 
 The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
-states when an unclustered estimate takes the logit interval, correlated MOVER or the skew-widened
+explains when shared rows or correlation above 0.3 lead to the skew-widened
 $t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
 
 ### Stopping rules, step bound and best iterate
@@ -1045,8 +1045,7 @@ on the scale the interval is built on ([small-sample scale](inference.md#small-s
 the logit or log scale for a transformed estimate, the log scale for a ratio. On an unclustered
 mean of a binary outcome, whose interval is built on the logit scale, the residual enters as
 $\lvert r_n\rvert / \bigl(\hat\psi(1 - \hat\psi)\bigr)$, the slope that carries the standard
-error. On an unclustered difference of two such means with recorded components (correlated
-MOVER) and on an unclustered estimate of a continuous outcome (the skew-widened $t$),
+error. On an unclustered difference of two such means with recorded components (MOVER or the skew-widened $t$) and on an unclustered estimate of a continuous outcome (the skew-widened $t$),
 $\lvert r_n\rvert$ is added to each side's half-width. It covers whenever $\lvert Z\rvert \le z$, whatever $B$ is, so it keeps
 its level asymptotically. `ParameterEstimate.rule_widened` records the widening, which every
 fit under `scaled_var` or `sample_size` sets. Each derived estimate inherits it with its own

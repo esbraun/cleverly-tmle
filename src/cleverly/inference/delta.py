@@ -580,6 +580,9 @@ def mover_ci(
 ) -> tuple[float, float]:
     r"""The correlated MOVER interval of a difference from the intervals of its two terms.
 
+    The default uses this construction for disjoint arms with correlation at most
+    0.3 and for policies indistinguishable in the sample.
+
     With ``d = psi_1 - psi_0``, arm intervals ``(l_j, u_j)`` around ``psi_j`` and the
     correlation ``r`` of the two estimates, the limits are
 
