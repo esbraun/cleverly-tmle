@@ -18,9 +18,17 @@ every published verdict and negative control from committed study artifacts. In 
 run the suite. The fast tests do not refit committed study replications. The CI job
 `slow-tests` runs the slow tests on every pull request.
 
-The PR scope job checks for direct beta quantiles before starting the matrix. Run
-`pytest -q tests/unit/test_beta_quantile.py` locally. Use
-`cleverly.utils.quantiles.beta_quantile` in study and test code as well as in the library.
+Before every push, run the `static` tier. It takes about two minutes, and it works in a lean
+checkout except for two tests of the red-cell ledger that read one study's rows:
+
+```bash
+CLEVERLY_TEST_TIER=static pytest -q -n auto --dist loadgroup tests/unit
+```
+
+It checks links, lists and ledgers, and scans the source for rules that every call site must
+follow. One such rule is that every beta quantile, in study and test code too, comes from
+`cleverly.utils.quantiles.beta_quantile`. CI runs this tier first, in the job `preflight`, and
+starts no long test job when it fails.
 
 For a new or changed study, bring its committed rows into the lean checkout, then run its
 property differential. For example, for the study with slug `canonical-tmle`:
@@ -145,26 +153,55 @@ behavior. This includes these checks:
 Use `tests.conftest.FAST_KWARGS` and explicit parametric learners for estimator tests. Use a
 flexible learner only when flexible learning is the subject.
 
+### Tests that do not belong
+
+A test earns its place when it fails because a user would get a wrong or missing result, or
+because an algorithm no longer does what its theory says. Test through a seam that a user meets:
+a public call, the estimate, interval or refusal it returns, a rendered summary, or a saved
+artifact. Do not add these:
+
+- a test that a removed name, parameter, comment or phrase stays removed. Git keeps the history,
+  and nothing fails for a user when such a test does;
+- a test of wording: a docstring's sentences, a paragraph's length, or the order of rows. The
+  reviewer reads those. A test may check a stated number or status against its source;
+- a number counted by hand in prose and a test that counts again. Generate the number, or leave it
+  out;
+- a second list of the same call sites. One scan owns a rule, and its message says what to do;
+- a check that a function is exported or that a constant equals itself. A test that uses the
+  function shows both;
+- a bound on wall time or process memory that a slower or busier runner can break. Measure CPU
+  time or count the calls.
+
+A scan of the source is justified only for a rule whose breach no fitted result shows, such as a
+seed drawn outside a named stream or a cache that would be saved in an artifact. Put it in a module
+whose name ends in `_sites`, so it runs in the `static` tier, and not among tests that fit models.
+
 Do not add another expensive pytest marker. The `verification` marker selects fast-tier tests
 for the every-cell run, and it is not a tier of its own. A claim that needs repeated sampling, large samples,
 many flexible fits, or an external implementation belongs in a registered validation study.
 
 ## CI tiers and the time budget
 
-CI runs the fast tests in two tiers. Each test module belongs to one, and `tests/tiers.py` lists
-the modules of the `once` tier.
+CI runs the fast tests in three tiers. Each test module belongs to one, and `tests/tiers.py` lists
+the modules of the `static` and `once` tiers.
 
 | tier | what it checks | where it runs |
 | --- | --- | --- |
+| `static` | links, lists, ledgers and scans of the source: tests that read files and fit nothing | 3.13, in the job `preflight`, before every other test job |
 | `every` | the library's behavior, which can differ between Python versions | 3.11 in every profile; the `full` profile adds 3.12, and 3.13 with the newest releases |
-| `once` | committed study artifacts and their recomputed verdicts, study declarations, documents | 3.13, the default interpreter, with the locked versions |
+| `once` | committed study artifacts and their recomputed verdicts, study declarations, notebooks | 3.13, the default interpreter, with the locked versions |
 
 A new module that imports study code (`tests.studies` or `tests.canonical`) must join a list in
 `tests/tiers.py`: `ONCE` when its subject is a committed artifact, a declaration, or a document,
-and `EVERY_WITH_STUDY_IMPORTS` when it checks the library and borrows a study's law or helpers.
-`tests/unit/test_test_tiers.py` fails until it does. Any other module runs on every interpreter.
-A shard does not import the other tier's modules, so a test's cases must not depend on which other
+`STATIC` when it also fits nothing and takes seconds, and `EVERY_WITH_STUDY_IMPORTS` when it checks
+the library and borrows a study's law or helpers. `tests/unit/test_test_tiers.py` fails until it
+does. A module whose name ends in `_sites` is `static`. Any other module runs on every interpreter.
+Keep a source scan out of a module that fits models, so that a missed list fails in the first
+minutes. A shard does not import the other tiers' modules, so a test's cases must not depend on which other
 test modules are loaded.
+
+The time cap below and the [memory limit](#memory-in-the-fast-suite) cover the `every` and `once`
+tiers. The `preflight` job's timeout bounds the `static` tier.
 
 A shard keeps each `xdist_group` whole, so the slowest group sets the floor of its shard's time.
 `tests/ci-budget.json` caps the seconds one group or ungrouped test may take on CI, and the `tests`
@@ -241,7 +278,7 @@ A release needs a green `full` run and a green `verification` run on the commit 
 The pool is shared, so a run costs every other open pull request time. Keep CI for the merge
 signal:
 
-- Run the targeted tests locally before you push, and push fixes together rather than one at a
+- Run the `static` tier and the targeted tests locally before you push, and push fixes together rather than one at a
   time. Each push to a pull request starts a new run and cancels the old one.
 - Open a pull request when the change is ready to merge. Mark one as a draft while you still
   expect to push to it: a draft runs no tests, and marking it ready starts its run.

@@ -1,9 +1,7 @@
 r"""The prose report: what to look at in a reader-facing document, and what not to.
 
-**This reports; it does not enforce.**  Nothing here fails a build because of the prose.  What
-fails is a finding nobody has looked at, and the way to pass is to record a judgment in
-``tests/prose-report.md``.  "I read this and the dash stays, because it quotes a source" is a
-*passing* outcome.
+**This reports; it does not enforce.**  No finding fails a build, and none needs a record.  A
+writer reads the report, changes the sentences that a finding improves, and leaves the rest.
 
 **The reason is not a preference.**  When the dash rule was a build error, the sweep that
 followed optimized for green: it stripped dashes mechanically and left six sentences without a
@@ -17,10 +15,14 @@ docutils' ``rst2html`` for a single ``.rst`` file, and it could not read a noteb
 which is how an em dash survived a whole sweep inside ``twins-causal-inference.ipynb``.  Markdown,
 ``.rst`` and notebooks are one scanner here.
 
-Rules that gate
----------------
+**Why there is no ledger.**  Until 2026-12-27 a committed ledger held one row per finding, and the
+fast tier failed on a finding whose row gave no reason and on a row whose finding was gone.  Each
+branch that touched a page made the rows of other branches stale, and a pull request failed for a
+seventh sentence in a paragraph.  No such failure found a wrong statement, so the report is
+advice alone.
 
-Each produces a row in ``tests/prose-report.md`` that needs a disposition.
+Rules that report a finding
+---------------------------
 
 ``clause-dash``
     ``—`` and ``' -- '``.  Exact, no false positives, and the clearest slop tell there is.  Tables
@@ -45,8 +47,8 @@ Each produces a row in ``tests/prose-report.md`` that needs a disposition.
     with no link to the technical reference or the roadmap.  Those pages own such facts, and
     tests pin them to the code; a hand-written restatement nothing checks is how the results
     guide came to say that every collaborative strategy withholds its interval after one strategy
-    gained one.  Link the owning page in the paragraph, or record why the sentence needs none
-    (it is the page's own stored output, say).  The rule cannot tell whether the claim is true;
+    gained one.  Link the owning page in the paragraph, unless the sentence describes the page's own
+    stored output.  The rule cannot tell whether the claim is true;
     it asks a writer to check it against the page that is pinned.
 
 Rules deliberately rejected, and why
@@ -78,21 +80,18 @@ uses for a reviewer and this module does not flag them.
 *Noun-cluster depth.*  Not derivable without a parser, and a wrong answer here reads as a demand
 to reword something that is already clear.
 
-Sentence length reports but does not gate
------------------------------------------
+Sentence length is a summary
+----------------------------
 
 Over 30 words, the point past which ``docs/development/writing-for-readers.md`` (rule R9) asks an
 author to look again.  The guide asks for varied sentence lengths rather than a hard limit,
-because a run of short one-idea sentences is itself a machine tell.  Gating the count would push
-an author to split an enumeration mechanically, which is the failure this module exists to
-prevent, and hundreds of rubber-stamped rows would bury the four rules that carry signal.  So it
-prints as a per-file summary and does not appear in the ledger.
+because a run of short one-idea sentences is itself a machine tell.  Listing every
+long sentence would bury the rules that carry signal, so it prints as a per-file summary.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -102,9 +101,7 @@ from pathlib import Path
 from tests.documents import READER_FACING, ROOT
 
 __all__ = [
-    "GATING_RULES",
-    "LEDGER",
-    "LEDGER_COLUMNS",
+    "RULES",
     "Finding",
     "findings_for",
     "long_sentences",
@@ -113,16 +110,9 @@ __all__ = [
     "unlinked_claims",
 ]
 
-#: The committed ledger.  It sits outside ``docs/`` on purpose: this scanner *scans* ``docs/``,
-#: and the ledger quotes the text it flags, so a ledger under ``docs/`` would report its own
-#: excerpts and never converge.
-LEDGER = ROOT / "tests" / "prose-report.md"
-
-LEDGER_COLUMNS = ("file", "rule", "id", "excerpt", "disposition")
-
-#: The rules that produce a ledger row.  ``sentence-length`` is deliberately absent; see the
-#: module docstring.
-GATING_RULES = (
+#: The rules that produce a finding.  Sentence length prints as a summary instead; see the module
+#: docstring.
+RULES = (
     "clause-dash",
     "empty-transition",
     "empty-intensifier",
@@ -130,7 +120,7 @@ GATING_RULES = (
     "unlinked-claim",
 )
 
-#: The guide's "about 30 words" (rule R9).  Reported, never gated.
+#: The guide's "about 30 words" (rule R9).  Reported as a summary.
 SENTENCE_WORDS = 30
 
 #: The paragraph limit of ``.claude/rules/documentation.md``.
@@ -262,27 +252,6 @@ class Finding:
     text: str
 
     @property
-    def id(self) -> str:
-        """Identity that survives a reflow.
-
-        Deliberately *not* the line number.  A line number churns whenever anything above it
-        changes, which would both bloat the ledger's diff and make a finding that merely moved
-        look new.  Hashing the normalized text instead means a finding keeps its row when the
-        paragraph is rewrapped, and loses it when the sentence itself is edited, which is
-        exactly when it deserves a second reading.
-
-        The **file** is in the hash, and leaving it out was a bug a planted-dash run caught: two
-        files carrying the same sentence collapsed to one row, so judging the occurrence in one
-        file silently accepted the unread occurrence in the other.  Two occurrences of one
-        sentence *within* a file do still share a row, which is correct -- that is one sentence
-        and one judgment -- and a path does not churn when a paragraph is rewrapped, so the
-        stability the line number lacked is kept.
-        """
-        normalized = " ".join(self.text.split()).casefold()
-        payload = f"{self.file}\x00{self.rule}\x00{normalized}"
-        return hashlib.sha256(payload.encode()).hexdigest()[:12]
-
-    @property
     def excerpt(self) -> str:
         """A readable, table-safe fragment of the finding."""
         flat = " ".join(self.text.split()).replace("|", r"\|")
@@ -375,7 +344,7 @@ def words(sentence: str) -> int:
 
 
 def findings_for(document: Path) -> list[Finding]:
-    """Every gating-rule finding in ``document``.  Sentence length is not among them."""
+    """Every finding in ``document``.  Sentence length is not among them."""
     name = document.relative_to(ROOT).as_posix()
     lines = prose_lines(read(document))
     found: list[Finding] = []
@@ -421,7 +390,7 @@ def unlinked_claims(name: str, paragraph: str) -> list[str]:
 
 
 def long_sentences(document: Path) -> list[tuple[int, int, str]]:
-    """``(line, word count, sentence)`` over :data:`SENTENCE_WORDS`.  Reported, never gated."""
+    """``(line, word count, sentence)`` over :data:`SENTENCE_WORDS`."""
     out: list[tuple[int, int, str]] = []
     for number, paragraph in paragraphs(prose_lines(read(document))):
         for sentence in sentences(paragraph):
@@ -436,51 +405,7 @@ def scan(documents: list[Path] | None = None) -> list[Finding]:
     found: list[Finding] = []
     for document in documents if documents is not None else READER_FACING:
         found.extend(findings_for(document))
-    return sorted(found, key=lambda item: (item.file, item.rule, item.id))
-
-
-def dispositions() -> dict[str, str]:
-    """``id -> disposition`` from the committed ledger, empty if it does not exist yet.
-
-    The backtick strip is load-bearing.  The ledger renders the id as code so it is readable,
-    and a first version of this looked the raw cell up against a bare id: every disposition was
-    silently dropped on the next ``--update``, which is the one thing the ledger must never do.
-    """
-    if not LEDGER.exists():
-        return {}
-    from tests.documents import pipe_table
-
-    return {
-        row["id"].strip().strip("`"): row["disposition"].strip()
-        for row in pipe_table(LEDGER, LEDGER_COLUMNS)
-    }
-
-
-def render(found: list[Finding], existing: dict[str, str]) -> str:
-    """The ledger, with every disposition that still has a finding carried over."""
-    header = (
-        "# Prose report\n"
-        "\n"
-        "Generated by `python -m tests.prose --update`. Do not edit the first four columns.\n"
-        "\n"
-        "Each row is something to look at, not something that is wrong. Read the sentence, then\n"
-        "either change it or write `accepted: <reason>` in the last column. A row with no reason\n"
-        "fails `tests/unit/test_documentation_prose.py`; a row with one passes. Fixing the prose\n"
-        "removes the row on the next `--update`.\n"
-        "\n"
-        "Sentence length is not here on purpose. It is advisory output of `python -m tests.prose`,\n"
-        "because splitting a long enumeration to clear a gate is the failure this report exists to\n"
-        "prevent. `tests/prose.py` records which rules were rejected and why.\n"
-        "\n"
-        "| " + " | ".join(LEDGER_COLUMNS) + " |\n"
-        "| " + " | ".join("---" for _ in LEDGER_COLUMNS) + " |\n"
-    )
-    rows = [
-        f"| `{item.file}` | {item.rule} | `{item.id}` | {item.excerpt} | "
-        f"{existing.get(item.id, '')} |"
-        for item in found
-    ]
-    return header + "\n".join(rows) + ("\n" if rows else "")
+    return sorted(found, key=lambda item: (item.file, item.line, item.rule))
 
 
 def hook() -> int:
@@ -508,27 +433,22 @@ def hook() -> int:
         return 0
 
     found = findings_for(document)
-    recorded = dispositions()
-    unjudged = [
-        item for item in found if not recorded.get(item.id, "").strip().startswith("accepted:")
-    ]
     long = long_sentences(document)
-    if not unjudged and not long:
+    if not found and not long:
         return 0
 
     name = document.relative_to(ROOT).as_posix()
     report = [f"Prose report for {name}. These are things to look at, not errors."]
-    if unjudged:
+    if found:
         report.append(
-            f"{len(unjudged)} finding(s) with no recorded judgment. Fix the sentence, or run "
-            "`python -m tests.prose --update` and write `accepted: <reason>` in "
-            "tests/prose-report.md. Do not reword a sentence merely to clear a row."
+            f"{len(found)} finding(s). Read each sentence your edit touched, and change it only "
+            "if that makes it better. A sentence with a reason to stay needs no record."
         )
-        report += [f"  line {item.line}  {item.rule}  {item.excerpt}" for item in unjudged]
+        report += [f"  line {item.line}  {item.rule}  {item.excerpt}" for item in found]
     if long:
         worst = max(long, key=lambda item: item[1])
         report.append(
-            f"Advisory, not gated: {len(long)} sentence(s) over {SENTENCE_WORDS} words, longest "
+            f"{len(long)} sentence(s) over {SENTENCE_WORDS} words, longest "
             f"{worst[1]} at line {worst[0]}. Split one only where it carries more than one idea."
         )
     print(
@@ -548,12 +468,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Report on reader-facing prose.")
     parser.add_argument("--hook", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--path", help="report on one file rather than the whole set")
-    parser.add_argument("--update", action="store_true", help="rewrite the ledger")
-    parser.add_argument(
-        "--seed",
-        action="store_true",
-        help="rewrite the ledger, marking every undecided row as pre-existing",
-    )
     arguments = parser.parse_args()
 
     if arguments.hook:
@@ -568,39 +482,14 @@ def main() -> int:
         documents = list(READER_FACING)
 
     found = scan(documents)
-    existing = dispositions()
-
-    if arguments.update or arguments.seed:
-        if arguments.path:
-            parser.error("--update and --seed rewrite the whole ledger; drop --path")
-        if arguments.seed:
-            existing = {
-                item.id: existing.get(item.id)
-                or "accepted: pre-existing when this report was introduced"
-                for item in found
-            }
-        whole = scan()
-        LEDGER.write_text(render(whole, existing), encoding="utf-8", newline="\n")
-        undecided = sum(1 for item in whole if not existing.get(item.id, "").strip())
-        print(f"{LEDGER.relative_to(ROOT)}: {len(whole)} finding(s), {undecided} undecided")
-        return 0
-
-    unjudged = [item for item in found if not existing.get(item.id, "").strip()]
     for item in found:
-        mark = " " if item.id in existing and existing[item.id].strip() else "!"
-        print(f"{mark} {item.file}:{item.line}  {item.rule}  {item.excerpt}")
-    if unjudged:
-        print(
-            f"\n{len(unjudged)} finding(s) with no recorded judgment. Read each sentence, then"
-            f"\neither change it or run `python -m tests.prose --update` and write"
-            f"\n`accepted: <reason>` in {LEDGER.relative_to(ROOT).as_posix()}."
-        )
+        print(f"{item.file}:{item.line}  {item.rule}  {item.excerpt}")
 
     measured = [(document, long_sentences(document)) for document in documents]
     measured = [(document, long) for document, long in measured if long]
     if measured:
         total = sum(len(long) for _, long in measured)
-        print(f"\nAdvisory, not gated: {total} sentence(s) over {SENTENCE_WORDS} words.")
+        print(f"\n{total} sentence(s) over {SENTENCE_WORDS} words.")
         for document, long in sorted(measured, key=lambda item: -len(item[1])):
             worst = max(long, key=lambda item: item[1])
             print(

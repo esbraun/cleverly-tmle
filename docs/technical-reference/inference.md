@@ -522,7 +522,9 @@ The study leaves these limits, which the declaration states before the run:
 - **Width on well-supported fits.** The calibration adds about 2 percent to the standard errors of
   the ordinary multi-arm study at n = 1,500, and about 1 percent to the two unbalanced ATC bounds of
   the omitted-variable bound study at n = 1,000. The two bounds pass at n = 4,000.
-  `X315-calibrated-variance` covers these six rows and three case-control calibration cells.
+  These six rows, three design-I case-control cells and three augmented case-cohort cells
+  stay red as an [accepted limit](method-evidence/red-cells.md) of the calibrated variance
+  (X315). Their observed coverage ranged from 0.957 to 0.973.
 - **The factor alone.** With the calibration in place, removing only the leverage factor is
   no longer expected to fail a coverage gate, so the study reports that reading and gates on none. The factor's own evidence is exact: the trace expectations in
   `tests/unit/test_arm_leverage_derived.py`.
@@ -572,7 +574,7 @@ identifies which studies still report earlier runs.
 In the 0.2.12 [case-control rerun at 2,000 cases](method-evidence/case-control-known-prevalence.md),
 all four matched calibration cells passed. In design I the untreated mean at one and three
 controls per case and the risk ratio at one failed the upper SE-ratio check
-(`X315-calibrated-variance`). The [500-case record](method-evidence/case-control-known-prevalence-small.md)
+(an accepted limit under X315). The [500-case record](method-evidence/case-control-known-prevalence-small.md)
 passed all 12 primary checks and had no calibration cells.
 
 The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`, `CTMLE`,

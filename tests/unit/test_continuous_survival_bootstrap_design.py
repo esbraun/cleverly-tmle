@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -16,7 +13,6 @@ from tests.studies import continuous_survival_law as law
 from tests.studies import repeated_sizing as sizing
 from tests.studies.evidence.seeds import replicate_seed
 
-TESTS = Path(__file__).resolve().parents[1]
 PILOT = pilot.read()
 
 
@@ -67,22 +63,6 @@ def test_the_gated_rows_are_the_median_and_upper_quartile() -> None:
     assert study.ESTIMANDS == {study.GATED_CELL: study.ROWS}
     assert study.EARLY_FILE in study.STUDY.extra_artifacts
     assert cross_fitted.ESTIMANDS == {cross_fitted.CELL: study.ALL_ROWS}
-
-
-@pytest.mark.parametrize("module", [study, cross_fitted], ids=["in_sample", "cross_fitted"])
-def test_the_seeds_are_used_nowhere_else_in_tests(module: object) -> None:
-    mine = {str(module.SEED), str(module.RESAMPLING_SEED)}  # type: ignore[attr-defined]
-    own = Path(module.__file__).name  # type: ignore[attr-defined]
-    assert len(mine) == 2
-    for path in TESTS.rglob("*.py"):
-        if path.name in {own, Path(__file__).name}:
-            continue
-        numbers = set(re.findall(r"\d{7,}", path.read_text(encoding="utf-8").replace("_", "")))
-        assert not mine & numbers, path
-    assert not {str(study.SEED), str(study.RESAMPLING_SEED)} & {
-        str(cross_fitted.SEED),
-        str(cross_fitted.RESAMPLING_SEED),
-    }
 
 
 def test_the_streams_are_disjoint() -> None:
