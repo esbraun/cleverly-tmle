@@ -583,6 +583,13 @@ NO_ISOTONIC_REPEAT_BANDS = (
 #: The engines that read a replicate design (X2); the sequential baselines are redirected.
 _REPLICATE_ENGINES: Final[frozenset[str]] = frozenset({"tmle", "sdr", "ipsi"})
 
+
+def _baseline_replicate_refusal(data: LongitudinalData, engine: str, label: str) -> Refusal | None:
+    if data.replicates is not None and engine not in _REPLICATE_ENGINES:
+        return baseline_refusal(label)
+    return None
+
+
 #: The :class:`LTMLE` settings that :class:`SDR` refuses, through
 #: :func:`~cleverly.methods.sdr_no_fluctuation_refusal`.
 SDR_REFUSED_SETTINGS: tuple[str, ...] = (
@@ -7289,6 +7296,20 @@ def _msm_estimates(
     )
 
 
+#: Only joint targeting updates both separable hazard factors.
+_SEPARABLE_TARGETING = "one_step"
+
+
+def _needs_outcome_bounds(data: LongitudinalData, bounds: object) -> bool:
+    """Whether a recursion requiring a fixed scale lacks that scale."""
+    return data.family != "binomial" and bounds is None
+
+
+def _needs_hazard(method: str, model: object) -> bool:
+    """Refuse separable interventions outside the TMLE hazard engine."""
+    return method != "tmle" or model != "hazard"
+
+
 class _SequentialEstimator:
     """The machinery :class:`LTMLE` and :class:`SDR` share.
 
@@ -7860,8 +7881,8 @@ class _SequentialEstimator:
         """
         if data.replicates is None:
             return None
-        if self._estimator not in _REPLICATE_ENGINES:
-            return baseline_refusal(type(self).__name__)
+        if refusal := _baseline_replicate_refusal(data, self._estimator, type(self).__name__):
+            return refusal
         return self._replicate_configuration_refusal(replicates=True)
 
     @carries_threads
@@ -8081,9 +8102,9 @@ class _SequentialEstimator:
             raise CapabilityError(text, reason=reason, roadmap="X91", alternative=alternative)
 
         gap = RefusalReason.IMPLEMENTATION_GAP
-        if self._estimator != "tmle" or getattr(self, "survival_model", None) != "hazard":
+        if _needs_hazard(self._estimator, getattr(self, "survival_model", None)):
             raise CapabilityError.from_refusal(SEPARABLE_ENGINE_REFUSAL)
-        if getattr(self, "targeting", None) != "one_step":
+        if getattr(self, "targeting", None) != _SEPARABLE_TARGETING:
             refuse(
                 "a Separable regimen targets the two hazard factors at every horizon at "
                 "once, in the separable engine behind targeting='one_step'; the per-horizon "
@@ -12368,7 +12389,7 @@ class _SequentialEstimator:
             If some plan holds a modified treatment policy, the outcome is not binary and
             ``q_bounds`` is ``None``.
         """
-        if data.family == "binomial" or self.q_bounds is not None:
+        if not _needs_outcome_bounds(data, self.q_bounds):
             return
         if any(plan.has_mtp for plan in plans):
             raise LongitudinalError(policy_scale_refusal(str(data.outcome_name)))
@@ -12386,7 +12407,7 @@ class _SequentialEstimator:
         """
         if self.n_folds <= 1:
             return
-        if data.family != "binomial" and self.q_bounds is None:
+        if _needs_outcome_bounds(data, self.q_bounds):
             raise LongitudinalError(
                 f"a cross-fitted longitudinal fit of a continuous outcome "
                 f"(family={data.family!r}) needs a declared q_bounds. With q_bounds=None "
@@ -14195,7 +14216,7 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
             When the outcome is continuous, ``q_bounds`` is ``None`` and a read GLM is not
             Gaussian.
         """
-        if data.family == "binomial" or self.q_bounds is not None:
+        if not _needs_outcome_bounds(data, self.q_bounds):
             return
         pseudo = self.outcome_learner if self.pseudo_learner is None else self.pseudo_learner
         if any(

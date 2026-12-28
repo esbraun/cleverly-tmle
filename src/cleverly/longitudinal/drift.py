@@ -1382,7 +1382,7 @@ _POINT_SETTINGS: Final = {
 def drift_design_refusal(data: LongitudinalData, regimens: Any) -> Refusal | None:
     """The refusal a prepared panel and its regimens meet, or ``None`` when it fits them.
 
-    One function for the estimator and for ``CausalStudy.available_methods()``.
+    One function for the estimator and for ``IdentifiedEffect.available_methods()``.
 
     Parameters
     ----------

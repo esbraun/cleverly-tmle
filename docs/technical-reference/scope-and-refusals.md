@@ -34,9 +34,14 @@ the class.
 
 A capability row carries the same record before any call. A row of
 `result.diagnostics.capabilities`, an `AssessmentItem`, and a `MethodAvailability` row of
-`CausalStudy.available_methods()` each hold it in `refusal`. For these rows `refusal` is `None` when no refusal
-applies. The call, when you make it, raises an error with the same code and text. The row and the raise
-therefore state one reason in one text.
+`study.identify(target).available_methods()` each hold it in `refusal`. For these rows `refusal` is `None` when no refusal
+applies.
+
+When a method cannot estimate the identified functional, the admission check adds the
+method and target to the condition. For example, a refusal for sequential regression on
+an average treatment effect starts with `method 'sdr' cannot estimate ATE:`. The list also
+reports design restrictions checked later by the engine. Those errors can give the
+condition without a prefix.
 
 A built-in `ValueError` or `TypeError` means a malformed argument, such as a wrong type or a value
 out of range. It is an invalid declaration, and it carries no record. A misspelled keyword raises
@@ -707,7 +712,7 @@ fit, and every row that needs the false slot reads `unavailable`.
 | omission code | refusal code | replay boundary | slots |
 | --- | --- | --- | --- |
 | `point_replay_function_declaration` | `invalid_declaration` | a stored regime or MSM function lacks an accepted known-function declaration | both slots read false |
-| `point_replay_refit_configuration` | `invalid_declaration` | the package refuses the stored estimator configuration before a refit. The slot runs every check that `refit()` runs before a learner, including the design checks of an estimator subclass. A stratified fold policy, a cross-fitted continuous outcome with `q_bounds=None`, and a C-TMLE fit on clustered data are such configurations | `refit_nuisances` reads false. `retarget_cached_nuisances` stays true, because the cached nuisances still retarget |
+| `point_replay_refit_configuration` | `invalid_declaration` | the package refuses the stored estimator configuration before a refit. The slot runs every check that `refit()` runs before a learner, including the design checks of an estimator subclass. A stratified fold policy, a cross-fitted continuous outcome with `q_bounds=None`, and a C-TMLE search on clustered data are such configurations | `refit_nuisances` reads false. `retarget_cached_nuisances` stays true, because the cached nuisances still retarget |
 
 The second code reads the checks that `refit()` runs before its first learner. These are the fold
 policy and four data contracts. `TestTheRefitSlotReadsTheRefitPreflight` in
@@ -953,7 +958,7 @@ it. All but the last row raise before any learner.
 | `survival_model` other than `"hazard"` | `api_redirection` | the paper's TMLE fluctuates the hazard |
 | `targeting="one_step"`, a strategy other than `"greedy"`, changed `stopping`, `step_bound` or `iterate`, `msm=`, `node_bounds=`, `ratio_trim=`, `isotonic=True` | `implementation_gap`, X62 | not in the paper; a walk or a projection would make the selection joint across horizons |
 | `simultaneous=True`, a changed multiplier, `n_bootstrap`, `repeats` or a bootstrap setting | `inference_gap`, [F18](../roadmap.md#f18-selector-path-c-tmle-inference) | no interval claim after the selection |
-| `id=` | `implementation_gap`, [X51](../roadmap.md#x51-c-tmle-point-estimates-for-further-targets) | no clustered result, as point `CTMLE` |
+| `id=` | `implementation_gap`, [X51](../roadmap.md#x51-c-tmle-point-estimates-for-further-targets) | no clustered result for the survival search, as for point `CTMLE` selectors |
 | `treatment_learner=`, `censoring_learner=`, `competing_learner=` or `pseudo_learner=` | `api_redirection` | the candidates are the paper's main-term models; `outcome_learner=` fits the hazards |
 | the settings of another strategy, `selection_inner_folds` other than 2, `selection_estimand=`, `loss="squared"`, `q_bounds=`, `density_bins=` or `ratio=` | `invalid_declaration` | no inner split; selection is per arm; the penalty is on the log-likelihood; the outcome is an event indicator |
 | `selection_folds=` that is not an integer of at least 2, `penalty=` that is not `True` or `False`, or a `selection_split=` whose fold count differs from `selection_folds=` | `MethodConfigurationError`, `invalid_declaration` | the message names the value to pass |
@@ -1275,7 +1280,7 @@ API does not offer the construction.
 | `CTMLE` on an `incremental=` or `policies=` fit | `implementation_gap` | each candidate `ghat` defines a different estimand, so the cross-validated search selects between *estimands* rather than between estimators. The policy mean itself is well posed, and a plain `TMLE` fits it. [F5](../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) keeps the collaborative route |
 | splitting a cluster across folds to buy more of them | `invalid_declaration` | the out-of-fold predictions stop being independent of the rows they are used on, and the standard error shrinks in exactly the direction `id=` was passed to prevent |
 | a supplied `SplitPlan` whose labels no recorded draw produces | `invalid_declaration` | the labels could have been chosen by reading the outcome, the treatment, or a covariate, which is the leak cross-fitting exists to prevent. The fit draws each repeat again from the plan's record and compares it label for label. [Reusable outer split plans](cv-tmle.md#reusable-outer-split-plans) states what a plan records |
-| reusing a supplied `SplitPlan` on rows it was not realized on | `invalid_declaration` | a fold label is a row position. A reordering, a replaced column, or an added covariate leaves every label pointing at a different unit, while the row count still agrees. The out-of-fold guarantee is gone, and nothing in the output says so. [Reusable outer split plans](cv-tmle.md#reusable-outer-split-plans) states how a plan binds to its rows |
+| reusing a supplied `SplitPlan` on rows it was not realized on | `invalid_declaration` | a fold label is a row position. A changed fingerprint can reflect a column change or a reordering. Equal row counts cannot establish that units remain in the same positions. [Reusable outer split plans](cv-tmle.md#reusable-outer-split-plans) states how a plan binds to its rows |
 | simultaneous bands after `repeats=` on a point-treatment fit other than a `ConditionalContrast` projection | `inference_gap` for a band asked for with `simultaneous=True` (before any learner; an unset `simultaneous` skips the band) | a central-draw curve does not represent the split-adjusted median estimator that a multiplier band needs. Joint covariance, `contrast()` and `ratio()` are formed per draw and combined by the median rules ([CV-TMLE](cv-tmle.md)), as on a longitudinal fit ([repeated fold draws](longitudinal-tmle.md#repeated-fold-draws)). A learned-rule fit takes the mean over splits, not the median, so its covariance, contrasts and band run on the mean curve ([the mean over splits](point-treatment-tmle.md#learned-rules)) |
 | a cross-validated variance for the curve a repeated fit retains | none | at equal fold sizes it collapses to the pooled uncentred second moment for *every* partition, so the partition carries no information. That rule was rejected, and the split-adjusted median variance replaced it |
 | a censoring time between two grid times, read as censored at a grid time | `invalid_declaration` | the censoring cannot be ordered against the events of its interval, so either reading biases the risk. On one interval with exponential times the two readings give 0.280 and 0.236 against a truth of 0.259 (`test_both_off_grid_censoring_conventions_are_biased`). `LongitudinalData.from_time_to_event` raises `DataError` before any learner and names the visit grid as the remedy |

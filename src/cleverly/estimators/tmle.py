@@ -961,6 +961,11 @@ def _is_joint_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bo
     )
 
 
+def _natural_course_needs_bounds(data: CausalData, bounds: object) -> bool:
+    """Require declared bounds even in sample on the missing natural-course route."""
+    return data.family != "binomial" and bounds is None
+
+
 def _reads_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
     """Whether a missing-outcome fit reads the natural-course mean, alone or jointly."""
     return _is_natural_course(data, estimands) or _is_joint_natural_course(data, estimands)
@@ -1584,6 +1589,40 @@ def _carry_support(result: TMLEResult) -> TMLEResult:
             fold_evaluated=carry_support(detail.fold_evaluated, result.estimates),
         )
     return replace(result, repeats=repeats, extra=extra)
+
+
+def _incremental_pool_refusal(data: CausalData) -> Refusal | None:
+    if data.treatment_covariate_names is not None:
+        names = ", ".join(data.treatment_adjustment_sources or ())
+        return Refusal(
+            RefusalReason.DIFFERENT_ESTIMAND,
+            "incremental= shifts the fitted propensity score, so a mechanism on "
+            f"{{{names}}} defines the shift on {{{names}}} and changes the estimand.",
+            alternative="Omit treatment_adjustment=, or treatment_covariates= in TMLE.fit.",
+        )
+    return None
+
+
+def _adaptive_replicate_refusal(data: CausalData, method: str) -> Refusal | None:
+    """Redirect adaptive IPTW when the design supplies replicate weights."""
+    if data.replicates is not None and method == "adaptive_iptw":
+        return baseline_refusal("AdaptiveIPTW")
+    return None
+
+
+def _needs_scale(data: CausalData, cross_fit: bool, bounds: object) -> bool:
+    """Decide the refusal of cross-fitting without a fixed outcome scale."""
+    return cross_fit and data.family != "binomial" and bounds is None
+
+
+def _missing_off_contract(data: CausalData, method: str, cross_fit: bool, axis: str) -> bool:
+    """Identify missing-outcome requests outside both cross-fitted contracts."""
+    return (
+        method == "tmle"
+        and cross_fit
+        and data.has_missing_outcome
+        and (axis not in ("arm", "effect_modification") or data.has_intermediate)
+    )
 
 
 class TMLE:
@@ -2563,8 +2602,8 @@ class TMLE:
         """
         if data.replicates is None:
             return None
-        if self._assessment_method == "adaptive_iptw":
-            return baseline_refusal("AdaptiveIPTW")
+        if refusal := _adaptive_replicate_refusal(data, self._assessment_method):
+            return refusal
         if self.cluster_variance == "jackknife":
             return jackknife_beside_replicates()
         if self.n_bootstrap:
@@ -7051,9 +7090,7 @@ class TMLE:
         arm-axis only, and its contract refuses ``intermediate=``, so it cannot reach the
         check below.
         """
-        if not (self._assessment_method == "tmle" and self.cross_fit and data.has_missing_outcome):
-            return
-        if self._axis in ("arm", "effect_modification") and not data.has_intermediate:
+        if not _missing_off_contract(data, self._assessment_method, self.cross_fit, self._axis):
             return
         parts = []
         if self._axis != "arm":
@@ -7094,7 +7131,7 @@ class TMLE:
             The refusal, or ``None`` when the fit is in sample, the outcome is binary, or
             ``q_bounds`` is declared.
         """
-        if not self.cross_fit or data.family == "binomial" or self.q_bounds is not None:
+        if not _needs_scale(data, self.cross_fit, self.q_bounds):
             return None
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
@@ -7510,7 +7547,7 @@ class TMLE:
                     code=RefusalReason.IMPLEMENTATION_GAP,
                     roadmap="X53",
                 )
-            if self.q_bounds is None:
+            if _natural_course_needs_bounds(data, self.q_bounds):
                 refuse(
                     "Continuous outcomes require fixed, analyst-declared q_bounds.",
                     "Declare q_bounds equal to the known outcome support.",
@@ -8299,14 +8336,8 @@ class TMLE:
         """
         if not self.incremental:
             return
-        if data.treatment_covariate_names is not None:
-            names = ", ".join(data.treatment_adjustment_sources or ())
-            raise CapabilityError(
-                "incremental= shifts the fitted propensity score, so a mechanism on "
-                f"{{{names}}} defines the shift on {{{names}}} and changes the estimand.",
-                reason=RefusalReason.DIFFERENT_ESTIMAND,
-                alternative="Omit treatment_adjustment=, or treatment_covariates= in TMLE.fit.",
-            )
+        if refusal := _incremental_pool_refusal(data):
+            raise CapabilityError.from_refusal(refusal)
         refuse_continuous_tilt(data)
         for item in self.incremental:
             # R1 and R2 are declaration refusals: resolve every factor now, before a learner.
