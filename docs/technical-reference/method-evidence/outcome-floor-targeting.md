@@ -43,7 +43,7 @@ because a wrong treatment model gives a wrong standard error.
 | gate | rule, on a 99% interval |
 | --- | --- |
 | bias | the mean error over the SD of the estimate lies inside ±0.15 |
-| bias control | the same quantity at the fixed floor lies wholly outside ±0.15. `msm_arm` has no control. In `near_fixed` the control is the default floor without its residual term |
+| bias control | the same quantity at the fixed floor lies wholly outside ±0.15. It is read on the untreated mean and the difference in `cost`, the treated mean and the difference in `rare`, and one untreated estimate in `hazard` and in `cost_visits`. `msm_arm` has no control. In `near_fixed` the control is the default floor without its residual term |
 | calibration | the SE ratio lies inside [0.93, 1.07] and coverage inside [0.92, 0.98] |
 | runaway | at most 1% of the fits raise an error or put any risk above 0.5, and at most 0.5% do so and report `converged=True` |
 | converged share | the share of converged fits is at most 5 points below that at the fixed floor |
@@ -307,29 +307,30 @@ that pattern as the number of events and not as the floor. A diagnosis after the
 and found none:
 
 - **The floor does not cause it.** On 300 new samples, a floor of 1e-9 moves this estimate by at most
-  0.0011 standard errors, and the fixed floor by at most 0.021. Coverage is the same at all three.
+  0.0011 standard errors, and the fixed floor by at most 0.021. Coverage is 0.913 at all three
+  (0.863 to 0.950).
 - **Part of it needs no fit.** On the same 6,400 samples, the estimate built from the true nuisance
   functions covers 0.939, with an SE ratio of 0.958. That is about half of the lost coverage and most of
   the short standard error.
 - **Targeting is what takes the cell past its limits.** The untargeted one-step estimate at the two fitted
   models covers 0.935, with an SE ratio of 0.957. It would pass both gates, and so would the oracle.
   Targeting costs another 0.75 points of coverage (standard error 0.16).
-- **The cost of targeting shrinks as the sample grows.** On the same samples, targeting makes the standard
-  error 0.56% shorter at 20,000 rows and 0.20% shorter at 80,000. It moves the estimate by 0.09 and by
-  0.05 standard errors (one SD). A wrong variance would not shrink.
+- **The cost of targeting shrinks as the sample grows.** Beside the one-step estimate, the
+  published standard error is 0.56% shorter on 1,000 new samples of 20,000 rows, and 0.20% shorter on 400 of
+  80,000. Coverage is 0.8 points lower at the first size (standard error 0.4) and 0.25 points higher at the
+  second (0.4).
 - **It fades with more events.** At 80,000 rows, with about 78 events, the published fit covers 0.951
-  (0.935 to 0.964, on 1,600 new samples) with an SE ratio of 1.018. On other samples of that size the
-  oracle covers 0.951.
+  (0.935 to 0.964, on 1,600 new samples) with an SE ratio of 1.018 (0.977 to 1.071). On other samples the
+  oracle covers 0.951 at that size and 0.947 at 320,000 rows, with SE ratios of 1.007 and 0.994.
 
 This is the pattern of a finite-sample term and not of a wrong variance. The interval therefore stays as
 it is, and the cell is published red. The [red-cell ledger](red-cells.md) names its owner. Two passing
 intervals of the same cell sit on the same side of nominal: the untreated risk by visit 6 (coverage 0.930
 to 0.946) and the difference by visit 1 (0.933 to 0.949).
 
-**What a user sees.** On 1,400 new samples every fit gave a `SparseInfluenceWarning` for this risk, which
-says that the interval may under-cover. These fits also read
-[`experimental`](../inference.md#inference-status), because no support row covers a pooled hazard with these
-learners. The library's own check for few events is not the reason. It counts events by the observation
+**What a user sees.** Every one of the 1,000 new fits at 20,000 rows gave a `SparseInfluenceWarning` for this risk,
+which says that the interval may under-cover. So did all 400 at 80,000 rows, where coverage is nominal. These fits also read
+[`experimental`](../inference.md#inference-status), because no support row covers their configuration. The library's own check for few events is not the reason. It counts events by the observation
 weights and not by the inverse probability weights, so it reads about 20 here and flags 1.4% of the fits,
 while 17% have fewer than 10 events after inverse probability weighting.
 
@@ -443,7 +444,7 @@ the committed results and checked at the precision printed.
 
 | limit | what it means for use |
 | --- | --- |
-| few events under unequal weights | with about 20 events, worth 13 after inverse probability weighting, an interval covered 0.93. The check for few events does not count those weights. Heed a `SparseInfluenceWarning`, which does |
+| few events under unequal weights | with about 20 events, worth 13 after inverse probability weighting, an interval covered 0.93. The check for few events does not count those weights. A `SparseInfluenceWarning` does, but it also fires where coverage is nominal |
 | two visits, risks near 0 and 1 | if the treatment model is wrong, the difference of two regimens can keep a bias of 0.4 SD |
 | learners that memorize | the floor keeps the fit stable. It does not make the interval of an unpruned tree cover |
 | wrong treatment models | the bias cells measure the estimate and not its interval |

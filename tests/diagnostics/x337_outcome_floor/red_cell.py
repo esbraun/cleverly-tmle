@@ -17,7 +17,9 @@ The interval of the untreated risk at the first visit is too short: an SE ratio 
 ``targeting``
     The published fit beside the one-step estimate on fresh samples of 20,000 and 80,000 rows: how far
     the targeting step moves the standard error, and how often the fit warns of a sparse influence curve
-    for this risk. A finite-sample term shrinks with the rows, and a wrong variance does not.
+    for this risk. What
+    targeting adds must shrink with the rows if it is a finite-sample term. An error that both variances
+    share cancels here, and ``oracle`` and ``fits`` read it.
 ``fits``
     The declared fit, on fresh seeds, at 20,000 rows under three floors on the same samples, and at 80,000 rows. The
     pair at 1e-9 clips nothing, so a difference from it is the work of the floor.
