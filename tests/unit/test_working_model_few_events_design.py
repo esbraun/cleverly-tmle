@@ -109,14 +109,28 @@ PILOT = {
 PILOT_LOSSES = {
     ("loss_confounded", "d"): 0,
     ("loss_confounded", "V"): 0,
-    ("loss_terms", "d"): 96,
-    ("loss_terms", "B1"): 144,
+    ("loss_terms", "d"): 103,
+    ("loss_terms", "B1"): 145,
     ("loss_nodes", "d"): 1,
-    ("loss_nodes", "V"): 86,
+    ("loss_nodes", "V"): 89,
 }
 
 
 @functools.cache
+#: The two larger hazard cells in the pilot: the covered fits, and the SE ratio with the standard error of
+#: its bootstrap.
+PILOT_THIN = {
+    ("hazard_140", "V"): (18995, 1.0047, 0.0052),
+    ("hazard_140", "a_V"): (19064, 1.0042, 0.0051),
+    ("competing_200", "V_1"): (7855, 1.0022, 0.0079),
+    ("competing_200", "a_V_1"): (7835, 0.9855, 0.0079),
+    ("competing_200", "V_2"): (7854, 1.0001, 0.0081),
+    ("competing_200", "a_V_2"): (7831, 0.9957, 0.0080),
+}
+#: Their kept fits there, and the attempts that the library withheld beside them.
+PILOT_THIN_FITS = {"hazard_140": (20_000, 12), "competing_200": (8_250, 6)}
+
+
 def _miss(hits: int, fits: int, size: int, low: float, high: float) -> float:
     """The chance that ``size`` new fits miss a gate on a share, averaged over the pilot's error."""
     counts = np.arange(size + 1)
@@ -152,6 +166,31 @@ def test_the_pilot_predicts_that_each_cell_passes_and_that_all_pass_together() -
     assert max(misses) < 0.05 and sum(misses) < 0.01
     # The first law of the blip cell, whose old intervals covered 4,777 of 5,000, had no control.
     assert _miss(4_777, 5_000, study.SAMPLE, 0.0, study.NOMINAL) > 0.99
+
+
+def _thin_misses(name: str) -> float:
+    """The predicted misses of the coverage, SE and withheld gates of a larger hazard cell."""
+    cell, z = study.THIN_CELLS[name], stats.norm.ppf(0.995)
+    fits, gone = PILOT_THIN_FITS[name]
+    lost = gone / fits
+    noise = np.sqrt(lost * (1.0 / fits + 1.0 / cell.kept))
+    total = float(stats.norm.sf(thin.WITHHELD_LIMIT, lost, noise))
+    for target in cell.gated:
+        covered, ratio, pilot = PILOT_THIN[name, target]
+        total += _miss(covered, fits, cell.kept, *cell.band(target))
+        run = pilot * np.sqrt(fits / cell.kept)
+        low, high = thin.SE_RATIO_BAND
+        law = stats.norm(ratio, np.hypot(pilot, run))
+        total += float(law.cdf(low + z * run) + law.sf(high - z * run))
+    return total
+
+
+def test_the_pilot_predicts_that_both_larger_hazard_cells_pass() -> None:
+    """Their sizes are the smallest of 60,000, 100,000 and 160,000 that reach .95 a cell."""
+    gated = {(name, target) for name, cell in study.THIN_CELLS.items() for target in cell.gated}
+    assert set(PILOT_THIN) == gated
+    assert set(study.THIN_KEPT.values()) == {60_000}
+    assert sum(_thin_misses(name) for name in study.THIN_CELLS) < 0.01
 
 
 def test_the_run_fills_each_decision_sample() -> None:

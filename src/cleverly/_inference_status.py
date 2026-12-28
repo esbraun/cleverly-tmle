@@ -2349,8 +2349,9 @@ SPARSE_ROWS_REASON: Final[str] = (
 CONSTANT_OUTCOME_REASON: Final[str] = (
     "Up to a tenth of the variance of this estimate comes from cells of the data whose "
     "outcome never varies, such as cells with no event. The data cannot show the variance there, "
-    "so the interval can be slightly too short, and no registered study supports it. F44 in "
-    "docs/roadmap.md holds the open question."
+    "so the interval can be slightly too short. It can be far too short when such a cell could "
+    "have had a value far from all the others, such as one very large cost. No registered study "
+    "supports it. F44 in docs/roadmap.md holds the open question."
 )
 
 #: What the count of a :data:`SPARSE_ARM_STATUS` estimate counts when it is the value of one

@@ -1152,7 +1152,9 @@ made while the rule was built. No committed artifact holds them.
 | the coefficients of the regimen and of a modifier, in a model with ten rare modifiers and 15 followers with an event | 4% to 6% | 0.72 to 1.00 |
 
 A group that cannot have the event is not told from one that had none by chance. With 24 such rows
-among 600 the rule withheld the coefficient of the group in all of 100 fits, and 92 of those intervals covered.
+among 600 the rule withheld the coefficient of the group in all of 100 fits, and 92 of those intervals covered. It also
+happens in a cell of 150 rows when the other outcomes vary little: with costs of 0 by design in one cell and near one level in the
+others, the rule withheld all of 1,000 intervals, which covered 0.935.
 
 The cost is highest in a hazard fit over several visits. There every interval of the group's
 coefficients together covers 0.95 before the rule, and the withheld ones do not have a short standard error.
@@ -1166,6 +1168,10 @@ point estimate without an interval. The other coefficients keep theirs.
 
 **Known misses.** In each of these cases the interval is shown, although it can be too short.
 
+- A silent group that could have had a value far from all the others. The rule takes the spread of the other rows
+  as the most that the group can hide, and a value that nobody has seen can be any size. In a law with four cells of 150 rows,
+  costs that vary by half their mean, and in one cell a cost of 150 times the usual one with probability 1/150, all of
+  407 samples without that cost kept the interval and none of these covered. They had the label.
 - One event among many deciding rows. The variance is then read from that event.
 - A direction that a cell with no event and a cell of events alone read together.
 - High doses among doses spread evenly below them, with no gap of a factor of two, or that hold less than
