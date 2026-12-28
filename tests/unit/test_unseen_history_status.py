@@ -199,7 +199,8 @@ def test_a_restricted_mean_adds_its_horizons(twins: Any) -> None:
     assert lost.inference == UNSEEN
 
 
-def test_a_shown_contrast_can_read_a_withheld_mean() -> None:
+@pytest.mark.parametrize("variance", ["influence_curve", "policy_weighted"])
+def test_a_shown_contrast_can_read_a_withheld_mean(variance: str) -> None:
     """The reported contrast is judged by its own shift, not by the status of its levels.
 
     The reference policy is so variable that the contrast's standard error hides the shift.
@@ -218,6 +219,7 @@ def test_a_shown_contrast_can_read_a_withheld_mean() -> None:
                 "both": 1,
             },
             reference="both",
+            variance=variance,
             **settings(**(ITERATED | {"treatment_learner": DummyClassifier()})),
         ).fit(frame, outcome="Y", treatment=["A1", "A2"], baseline=["W"])
     )
@@ -227,6 +229,13 @@ def test_a_shown_contrast_can_read_a_withheld_mean() -> None:
     assert mean.unseen.shift == pytest.approx(contrast.unseen.shift, rel=1e-12)
     assert possible(mean) >= 0.5 > possible(contrast)
     assert contrast.inference != UNSEEN
+    # The mean that the contrast records is withheld too, and the contrast's interval still reads it.
+    part = contrast.components[0]
+    assert (part.inference, part.support.label) == (UNSEEN, mean.support.label)
+    with pytest.raises(CapabilityError, match="treatment histories"):
+        _ = part.ci
+    assert contrast.components[1].inference != UNSEEN
+    assert contrast.interval_scale == "mover"
     # A quantity the user forms keeps the rule that a withheld input withholds it.
     own = result.contrast(lambda p: p[0] - p[1], ["ey_regimen[q]", "ey_regimen[both]"])
     assert own.inference == UNSEEN
@@ -376,6 +385,37 @@ def test_a_tilted_coefficient_adds_the_signed_terms_by_group(
     assert found[3] == pytest.approx(expected, rel=0.02)
 
 
+def test_a_coefficient_can_move_where_its_means_do_not() -> None:
+    """The terms of the two groups cancel in the mean of the tilt and add in the interaction.
+
+    After A1 = 0 nobody has level 2.  The tilt gives it .4, and its factors average 2, so the
+    units with A2 = 0 add .4 (1 - 1/2) = .2 per unit of error and those with A2 = 1 add -.2.
+    There are 500 of each, 450 of the first with W = 0 and 450 of the second with W = 1.
+    """
+    frame = table({(0, 0): 500, (0, 1): 500, (1, 0): 100, (1, 1): 100, (1, 2): 800}, seed=0)
+    untreated = [np.zeros(450), np.ones(50), np.zeros(50), np.ones(450)]
+    treated = np.arange(1000) % 2
+    frame["W"] = np.concatenate([*untreated, treated]).astype(int)
+
+    def tilt(label: str, *odds: float) -> DynamicRegimen:
+        levels = Incremental({level: float(value) for level, value in enumerate(odds)})
+        return DynamicRegimen(label, (Incremental(1.0), levels))
+
+    result = quiet(
+        lambda: IPSI(
+            {"t": tilt("t", 1, 3, 2), "n": tilt("n", 1, 1, 1)},
+            msm=interaction_model({"t": 1.0, "n": 0.0}),
+            **settings(**(ITERATED | {"treatment_learner": DummyClassifier()})),
+        ).fit(frame, outcome="Y", treatment=["A1", "A2"], baseline=["W"], time_varying=[[], []])
+    )
+    fits = {fit.regimen.label: fit for fit in result.msm_fits[0].fits}
+    assert fits["t"].unseen_history.share == 0.0
+    # Each group is a half of the sample, so its mean moves by (450 - 50) .2 / 1000 = .08.
+    interaction = result["msm_regimen[z:W]"]
+    assert interaction.unseen.shift == pytest.approx(0.16 * sd(fits["t"].psi_scaled), rel=1e-6)
+    assert interaction.inference == UNSEEN
+
+
 def test_a_tilted_coefficient_keeps_the_bounded_weight_in_its_treatment_term() -> None:
     """After a policy whose weight the bound cuts, a natural course no longer cancels."""
     rng = np.random.default_rng(8)
@@ -424,10 +464,13 @@ def test_a_tilted_coefficient_keeps_the_bounded_weight_in_its_treatment_term() -
 
 
 def test_the_band_leaves_a_withheld_estimate_out() -> None:
-    result = late_fit({"late": late_plan()}, horizons=[1, 2, 3], simultaneous=True)
+    result = late_fit(
+        {"late": late_plan(), "never": 0}, reference="never", horizons=[1, 2, 3], simultaneous=True
+    )
     withheld = {name for name, e in result.estimates.items() if e.inference == UNSEEN}
-    assert withheld == {level("late", 2), level("late", 3)}
-    assert withheld.isdisjoint(result.simultaneous.names if result.simultaneous else ())
+    assert {level("late", 2), level("late", 3)} <= withheld
+    assert level("never") in result.simultaneous.bands
+    assert withheld.isdisjoint(result.simultaneous.bands)
 
 
 def test_an_isotonic_block_averages_the_shifts() -> None:
@@ -799,7 +842,7 @@ def test_an_estimate_at_zero_with_a_missing_history_withholds() -> None:
 def test_the_warning_names_the_largest_history() -> None:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        LTMLE(
+        result = LTMLE(
             {"late": late_plan()},
             horizons=[1, 3],
             **settings(**ITERATED, censoring_learner=logistic()),
@@ -809,6 +852,7 @@ def test_the_warning_names_the_largest_history() -> None:
     assert issubclass(found[0].category, PositivityWarning)
     assert "A2 = 1 at time 2 after (A1 = 0)" in str(found[0].message)
     assert "Regimen 'late' at horizon 3" in str(found[0].message)
+    assert f"{100 * record(result, 'late').share:.3g}% of the error" in str(found[0].message)
 
 
 @pytest.mark.parametrize("estimator", [SDR, SequentialIPW])

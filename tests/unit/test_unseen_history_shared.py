@@ -238,6 +238,13 @@ def test_an_infinite_shift_is_not_read_as_shared() -> None:
     assert UnseenShift(held, np.array([1.0, -1.0, 1.0])).shift == np.inf
 
 
+def test_rounding_left_by_two_equal_means_is_no_shift() -> None:
+    item = LastVisitErrors(np.array([1]), np.array([0.1]), np.array([0.3]), 0.4)
+    stored = np.full(2, np.nextafter(0.1 * 0.4, 1.0))
+    held = UnseenShifts(("a", "b"), stored, (item, item), ((None, 2),) * 2)
+    assert UnseenShift(held, np.array([1.0, -1.0])).shift == 0.0
+
+
 def test_an_earlier_visit_keeps_the_sum() -> None:
     """Three visits: the error at visit 2 is one of two targets, and the one at visit 3 of one."""
     frame = late_start(1500)

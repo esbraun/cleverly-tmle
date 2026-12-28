@@ -320,7 +320,7 @@ from ..inference.sparse import (
     influence_row,
     warn_sparse_influence,
 )
-from ..inference.unseen_history import UnseenShift, UnseenShifts, with_unseen
+from ..inference.unseen_history import UnseenShift, UnseenShifts, with_status_of, with_unseen
 from ..interventions import RiskRatioTilt
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
@@ -6393,7 +6393,15 @@ def _judge_unseen(
             if estimate.node is not None:
                 variance += estimate.node.node_variance
         out[name] = with_unseen(estimate, UnseenShift(record, gradient), variance, support_of)
-    return out
+    # A contrast recorded its two means before the rule, and a reader can open their intervals.
+    return {
+        name: estimate
+        if estimate.components is None
+        else replace(
+            estimate, components=tuple(with_status_of(p, out[p.name]) for p in estimate.components)
+        )
+        for name, estimate in out.items()
+    }
 
 
 def _judge_unseen_means(
@@ -6936,11 +6944,11 @@ def _unseen_sentences(fits: Iterable[RegimenFit]) -> str:
     sentences = [
         f"Regimen {label!r} at horizon {horizon}: it uses treatment histories that no unit "
         "following it has, and how much is not known, because the treatment or censoring model "
-        "gave a probability that is not finite."
+        "gave a probability that is zero or not finite."
         if np.isnan(record.share)
-        else f"Regimen {label!r} at horizon {horizon}: {100.0 * record.share:.3g}% of its "
-        "population is in treatment histories that no unit following the regimen has. The largest "
-        f"is {record.largest.describe()}."
+        else f"Regimen {label!r} at horizon {horizon}: it uses treatment histories that no unit "
+        "following it has, and an error of the outcome model there moves its estimate by "
+        f"{100.0 * record.share:.3g}% of the error. The largest is {record.largest.describe()}."
         for (label, horizon), record in listed[:_WARNED_NAMES]
     ]
     if len(listed) > _WARNED_NAMES:

@@ -1464,10 +1464,10 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "unseen_history_plugin": StatusRecord(
             plain_reason=(
-                "The policy sends people to treatments that nobody in the data received after the "
-                "same earlier treatments. The outcome model alone answers for them, and its error "
-                "there could move the estimate by half its standard error or more. Report an "
-                "earlier horizon, or choose a policy that the data can follow."
+                "The policy sends people to treatments that nobody in the data who follows it "
+                "received after the same earlier treatments. The outcome model alone answers for "
+                "them, and its error there could move the estimate by half its standard error or "
+                "more. Report an earlier horizon, or choose a policy that the data can follow."
             ),
             reason=(
                 "An estimate reports no confidence interval, no p-value and no standard error "

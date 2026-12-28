@@ -910,7 +910,8 @@ A policy, or an odds tilt, can send units with treatment history $h$ to a level 
 following the plan received after $h$. Every node can hold every level and this can still happen: at
 node 3 of a late start, treated units exist, but all of them started earlier. The outcome regression
 then extrapolates to the pair of history and level. The influence curve sums residuals over units,
-and this pair has none, so an error there moves the estimate and leaves the standard error alone.
+and this pair has none, so the standard error does not measure an error there, which moves the
+estimate.
 
 An estimate therefore takes the withheld status `"unseen_history_plugin"` when such an error could
 move it by at least half its standard error. The error counted is one standard deviation of the
@@ -946,7 +947,7 @@ ratio, the time weights for a restricted mean. Each estimate is judged by its ow
 standard error, so a difference of two policies can lose its interval while both means keep theirs. A
 share of zero withholds nothing. A positive share with $\sigma = 0$ or a standard error of zero
 withholds. So does a share that cannot be computed, because a treatment or censoring model gave a
-probability that is not finite. The next paragraph lowers the sum for some contrasts.
+unit on the plan a probability that is zero or not finite. The next paragraph lowers the sum for some contrasts.
 
 **Policies that share an empty history.** At the last node of a horizon, the outcome regressions of all
 policies predict one quantity: the outcome given the unit's history and level. At a unit and an empty
@@ -990,7 +991,9 @@ interval.
 
 `res.diagnostics.support().to_frame()["unseen_history_share"]` reports $U(t)$ per plan and node,
 also where the interval stays. The column is present when some plan draws or tilts. It is missing for a
-plan that does neither, and where the share cannot be computed.
+plan that does neither, and where the share cannot be computed. At a tilt of a fitted treatment model
+it is the move of the estimate per unit of error, which can be smaller than the part of the population
+in empty histories.
 
 The rule has limits.
 
@@ -1004,6 +1007,10 @@ The rule has limits.
 - At a tilt of a fitted treatment model, units of one history and level are added with their signs.
   An error that differs between covariate groups there can move the estimate by more than the share
   says.
+- An error at a visit after a tilt of a fitted treatment model also passes through the tilt's own
+  terms. That part averages to zero only when the treatment and censoring models fit.
+- The hazard fit at several nodes reads the initial hazards. Targeting can move them where a few
+  followers carry very large weights.
 - A bound that cuts, beside an earlier regression without the needed interactions, can carry the
   error into units that had little of it.
 

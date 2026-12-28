@@ -785,7 +785,7 @@ the fit warns with `PositivityWarning` and the `overlap` row asks for attention,
 estimate then leans on the outcome model for units the data hardly cover.
 For a plan that draws treatments at random, the share counts the draws that go to such a treatment.
 The table of such a plan also has `unseen_history_share`, the part of the plan that falls in treatment
-sequences nobody in the data had. When it is large enough to matter, the estimate reports
+sequences that nobody who follows it had. When it is large enough to matter, the estimate reports
 [no interval](longitudinal-plans.md#declare-a-stochastic-policy).
 
 The nuisance report separates four roles. Each fitted treatment and censoring model appears once

@@ -1,9 +1,9 @@
 r"""How far an error in treatment histories that no unit has can move an estimate.
 
-A stochastic policy can send units to a treatment that no unit received after a given treatment
-history. The outcome regression extrapolates there. No residual enters the influence curve for
-such a history, so an error of the regression moves the estimate and leaves its standard error
-alone.
+A stochastic policy can send units to a treatment that no unit following it received after a given
+treatment history. The outcome regression extrapolates there. No outcome residual enters the
+influence curve for such a history, so the standard error does not measure the error of the
+regression there, which moves the estimate.
 
 A longitudinal fit gives each of its means :math:`c` the shift :math:`b_c = U_c\sigma_c`: the
 share :math:`U_c` of the policy's population that is in such histories, times one standard
@@ -37,6 +37,7 @@ __all__ = [
     "LastVisitErrors",
     "UnseenShift",
     "UnseenShifts",
+    "with_status_of",
     "with_unseen",
 ]
 
@@ -245,4 +246,32 @@ def with_unseen(
         reference_df=None,
         deciding_df=None,
         support=support_of(status),
+    )
+
+
+def with_status_of(part: Any, judged: Any) -> Any:
+    """A mean that a contrast records, with the status the rule gave to that mean.
+
+    Parameters
+    ----------
+    part : ParameterEstimate
+        The mean as the contrast recorded it, before the rule.
+    judged : ParameterEstimate
+        The same mean in the report.
+
+    Returns
+    -------
+    ParameterEstimate
+        ``part`` with the shift, and withheld where ``judged`` is.
+    """
+    if judged.inference != UNSEEN_HISTORY_STATUS:
+        return replace(part, unseen=judged.unseen)
+    return replace(
+        part,
+        unseen=judged.unseen,
+        inference=judged.inference,
+        design_status=judged.design_status,
+        reference_df=None,
+        deciding_df=None,
+        support=judged.support,
     )

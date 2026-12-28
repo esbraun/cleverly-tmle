@@ -26,6 +26,7 @@ from cleverly.longitudinal import (
     SequentialGComputation,
     SequentialIPW,
 )
+from cleverly.msm import MSM
 
 from ._unseen_history_support import (
     GROUP_COLUMNS,
@@ -52,6 +53,8 @@ from ._unseen_history_support import (
 ITERATED: dict[str, Any] = {"pseudo_learner": LinearRegression()}
 HAZARD: dict[str, Any] = {"survival_model": "hazard", "targeting": "iterative"}
 MODELS = {"iterated mean": ITERATED, "hazard": HAZARD}
+#: A late start at which the possible shift is close to half a standard error in every draw.
+LATE_NEAR_CUTOFF = 0.01846
 
 
 def settings(**extra: Any) -> dict[str, Any]:
@@ -435,6 +438,38 @@ def test_a_treatment_model_without_a_finite_prediction_withholds() -> None:
     # This policy gives nobody the empty level, whatever the model predicts.
     assert record(result, "never late").share == 0.0
     assert result["ey_regimen[never late]"].inference != UNSEEN
+
+
+@pytest.mark.parametrize("trim", [None, 0.95])
+def test_a_fitted_probability_of_zero_makes_the_share_unknown(trim: float | None) -> None:
+    """The bounded weight of the untreated units is large, so their share is not zero."""
+    frame = table({(0, 0): 400, (1, 0): 200, (1, 1): 200}, seed=4)
+
+    def fit(late: float, **extra: Any) -> Any:
+        second = drawn(
+            lambda h: share_of(np.where(np.asarray(h["A1"]) == 1, 0.5, late), h), "second"
+        )
+        plan = DynamicRegimen("q", (drawn(lambda h: share_of(0.5, h), "first"), second))
+        options = {"treatment_learner": Constant(1.0), "ratio_trim": trim} | extra
+        return quiet(
+            lambda: LTMLE({"q": plan, "both": 1}, **settings(**(ITERATED | options))).fit(
+                frame, outcome="Y", treatment=["A1", "A2"], baseline=["W"]
+            )
+        )
+
+    late = fit(0.3)
+    assert np.isnan(record(late, "q").share)
+    assert late["ey_regimen[q]"].unseen.shift == np.inf
+    assert record(fit(0.0), "q").share == 0.0
+    if trim is None:
+        model = MSM(
+            design=lambda label, h, w: np.tile([1.0, float(label == "q")], (len(w), 1)),
+            terms=("one", "q"),
+            design_kind="known",
+        )
+        coefficients = fit(0.3, msm=model)
+        assert coefficients["msm_regimen[q]"].inference == UNSEEN
+        assert coefficients["msm_regimen[one]"].inference != UNSEEN
 
 
 def test_the_hazard_model_with_a_later_covariate_reads_its_weights() -> None:
@@ -906,6 +941,20 @@ def test_each_repeat_reads_its_own_weights() -> None:
         shares.append(found)
     assert len(set(shares)) == 3
     assert next(iter(result.estimates.values())).inference == UNSEEN
+
+
+def test_one_withheld_draw_withholds_the_combined_estimate() -> None:
+    options = settings(**ITERATED, censoring_learner=logistic(), n_folds=3, repeats=3)
+    result = quiet(
+        lambda: LTMLE({"late": late_plan(LATE_NEAR_CUTOFF)}, horizons=[3], **options).fit(
+            late_start(1000), **LATE_COLUMNS
+        )
+    )
+    name = "risk_regimen[late @ t=3]"
+    drawn_apart = [draw.estimates[name].inference == UNSEEN for draw in result.repeats]
+    assert not drawn_apart[0]
+    assert any(drawn_apart)
+    assert result[name].inference == UNSEEN
 
 
 # ------------------------------------------------------------------------------- T7

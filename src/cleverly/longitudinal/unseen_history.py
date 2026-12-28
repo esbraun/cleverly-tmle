@@ -1,9 +1,10 @@
-r"""The share of a policy's population in treatment histories that no unit has.
+r"""The share of a policy's population in treatment histories that no follower of it has.
 
 A policy, or an odds tilt, can send a unit with treatment history :math:`h` to a level :math:`a`
 that no unit following the plan received after :math:`h`.  The outcome model then extrapolates,
-and no residual of the influence curve sees its error there.  This module measures how much of
-the policy's population that is.
+and no residual of the influence curve sees its error there.  This module measures how far such an
+error moves the estimate: by the share of the policy's population that is there, or by the signed
+terms of a fitted tilt below.
 
 **The share.**  At node :math:`k` let :math:`W_{i,k-1}` be the fit's cumulative weight of unit
 :math:`i` through the node before, without its bound and without a ratio trim, and :math:`q_k` the
@@ -126,8 +127,9 @@ class UnseenHistory:
     Parameters
     ----------
     share : float
-        The share at the fit's horizon.  ``nan`` where a weight it reads is not finite, as after a
-        treatment model with no finite prediction.
+        The share at the fit's horizon.  With a tilt of a fitted treatment model it is the move per
+        unit of error, which can be smaller than the population share.  ``nan`` where a weight it
+        reads is not known, as after a fitted probability that is zero or not finite.
     shift : float
         How far an error of one standard deviation of the outcome in those histories moves the
         estimate, on the outcome's scale.  Infinite where the share is positive and the estimated
@@ -182,8 +184,8 @@ class _Visit(NamedTuple):
         """
         if self.unit is not None:
             total = weights if loading is None else weights * np.abs(loading)
-            value = float(np.mean(total * self.unit))
-            return value if value > _ROUNDING else 0.0
+            value = float(np.mean(_times(total, self.unit)))
+            return 0.0 if value <= _ROUNDING else value
         sides = [weights]
         if loading is not None:
             sides = [weights * np.maximum(loading, 0.0), weights * np.minimum(loading, 0.0)]
@@ -196,9 +198,14 @@ class _Visit(NamedTuple):
         )
 
 
+def _times(weights: FloatArray, mass: FloatArray) -> FloatArray:
+    """Their product, zero where the weight is, also when the mass is not known."""
+    return np.where(weights != 0.0, weights * mass, 0.0)
+
+
 def _cell_means(keys: IntArray, ends: FloatArray, weights: FloatArray) -> FloatArray:
     """Per history key, the larger absolute mean of the two ends of a signed term."""
-    sums = [np.abs(np.bincount(keys, weights=weights * end)) for end in ends]
+    sums = [np.abs(np.bincount(keys, weights=_times(weights, end))) for end in ends]
     means = np.max(sums, axis=0) / keys.size
     return np.where(means <= _ROUNDING, 0.0, means)
 
@@ -358,14 +365,17 @@ def _coefficient_shifts(
     weighted = model.model.weighted_design
     for cell, fit in enumerate(model.fits):
         own = visits.get(fit.regimen.label, ())[: fit.horizon]
-        if not any(visit.node.share > 0.0 for visit in own):
+        # A mean's share can cancel at a tilt while the parts of a coefficient add, so no share is
+        # read here.
+        if not own:
             continue
         loadings = np.linalg.solve(model.projection.jacobian, weighted[:, cell, :].T)
         reach = np.array(
             [sum(visit.reach(fit.obs_weights, row) for visit in own) for row in loadings]
         )
         sd = _outcome_sd(data, fit)
-        shifts += np.where(reach > 0.0, reach * sd if sd > 0.0 else np.inf, 0.0)
+        known = np.isfinite(reach) & (sd > 0.0)
+        shifts += np.where(reach == 0.0, 0.0, np.where(known, reach * sd, np.inf))
     return shifts
 
 
@@ -393,10 +403,8 @@ def _raw_weights(
         for time in range(1, last + 1):
             stored = _stored_weight(fit, time)
             raw = fit.cumulative_unbounded[:, time - 1]
-            # A probability that is not finite stays in the weight, and so in the share.
-            read = (stored != 0.0) & ~(raw <= 0.0)
-            moved = np.divide(fit.cumulative[:, time - 1], raw, out=np.zeros(data.n), where=read)
-            out.append(np.where(read, stored * moved, 0.0))
+            moved = _ratio(fit.cumulative[:, time - 1], raw, stored != 0.0)
+            out.append(np.where(stored != 0.0, stored * moved, 0.0))
         return out
     masks = plan.masks(data)
     density = np.cumprod(plan.intervention_density(data), axis=1)
@@ -404,8 +412,20 @@ def _raw_weights(
     out = []
     for time in range(1, last + 1):
         below = raw[:, time - 1]
-        read = masks.following(time) & ~(below <= 0.0)
-        out.append(np.divide(density[:, time - 1], below, out=np.zeros(data.n), where=read))
+        given = density[:, time - 1]
+        out.append(_ratio(given, below, masks.following(time) & (given > 0.0)))
+    return out
+
+
+def _ratio(top: FloatArray, below: FloatArray, read: BoolArray) -> FloatArray:
+    """``top / below`` where ``read`` holds, and zero elsewhere.
+
+    A unit with a positive share of the policy and a fitted probability of zero, or one that is
+    not finite, has no weight that could be known: ``nan``, which makes the share unknown.
+    """
+    known = read & (below > 0.0)
+    out = np.divide(top, below, out=np.zeros(read.size), where=known)
+    out[read & ~known] = np.nan
     return out
 
 
@@ -513,9 +533,11 @@ def _tilt_ends(
     ratio = factors[observed] / (fitted @ factors)
     term = -density * ratio[:, None]
     term[np.arange(density.shape[0]), observed] += ratio
+    # A level the tilt gives to nobody adds nothing, whatever the weight.
+    own = np.where(density > 0.0, weight[:, None] * density, 0.0)
     return np.stack(
         [
-            weight[:, None] * density + stored[:, None] * term,
+            own + stored[:, None] * term,
             stored[:, None] * (density + term),
         ]
     )
