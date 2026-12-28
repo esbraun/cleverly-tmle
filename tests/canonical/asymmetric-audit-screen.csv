@@ -242,3 +242,4 @@ vector-mtp,current,0,0,0,0.0,,,0,,,0,,0,regenerated under the shipped intervals 
 weighted-ltmle,current,0,0,0,0.0,,,0,,,0,,0,"regenerated under the shipped intervals (Fix-3 PR 3, step 7d)"
 weighted-ltmle-crossfit,neutral,2,0,2,0.00375,,,22,interval_calibration/dynamic__correctly_specified@1.25;power/static__alternative@1.25,ok,16,,0,settled by full refit of 3 groups: no verdict moves under the refitted shipped intervals or at the R_a bound of the rest
 weighted-tmle,neutral,1,0,1,0.00125,,interval_calibration/ate__correctly_specified;targeting_necessity/ate__targeted;weight_necessity/ate__weighted,10,,ok,11,,0,settled by full refit of 1 group: no verdict moves under the refitted shipped intervals or at the R_a bound of the rest
+working-model-few-events,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X343 declared run at 363cc3d8)

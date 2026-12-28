@@ -242,3 +242,4 @@ vector-mtp,neutral,23,11,0.0145,,double_robustness/longitudinal_vector_ordered_d
 weighted-ltmle,neutral,6,1,0.01,,root_n_and_efficiency/static__n_8000,0,
 weighted-ltmle-crossfit,neutral,7,2,0.00625,,power/static__alternative,0,
 weighted-tmle,neutral,12,10,0.00625,,,0,
+working-model-few-events,neutral,0,0,0.0,,,0,

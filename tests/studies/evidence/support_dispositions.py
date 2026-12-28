@@ -175,6 +175,7 @@ _WALD_CALIBRATION_FAMILIES = frozenset(
         "clustered_arm_calibration",
         "thin_projection_calibration",
         "replicate_projection_calibration",
+        "thin_hazard_calibration",
     }
 )
 

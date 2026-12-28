@@ -29,7 +29,8 @@ from tests.studies import projection_thin_cells_law as thin_laws
 from tests.studies import working_model_few_events as study
 from tests.studies import working_model_few_events_law as laws
 from tests.studies import working_model_few_events_properties as properties
-from tests.studies.evidence import replication
+from tests.studies.evidence import descriptions, replication
+from tests.studies.evidence.manifest import read_row_columns
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
 from tests.unit.test_study_provenance import _required_from
 
@@ -591,3 +592,57 @@ def test_the_primary_rows_have_the_schema_and_the_declared_estimands() -> None:
     assert list(rows["estimand"]) == ["V", "a_V"]
     with pytest.raises(ValueError, match="declared at n"):
         study.draw_from_seed("hazard_140", 500, 5)
+
+
+def test_the_published_descriptions_state_the_declared_gates() -> None:
+    for name in study.PROPERTY_CELLS[study.FAMILY]:
+        cell, target, reading = study.cell_of(name)
+        _, required = descriptions.STUDY_CELLS[study.STUDY.slug, study.FAMILY, name]
+        role = cell.role(target, reading)
+        assert required.startswith("control: ") == (role == "control"), name
+        assert required.startswith("none.") == (role == "diagnostic"), name
+        if role != "positive":
+            continue
+        assert ("coverage at least 0.94" in required) == cell.coverage, name
+        assert ("intercepts" in required) == (cell.bystander is not None), name
+        if cell.silent_limit is not None:
+            assert f"at least {cell.silent_limit:.0%} withheld" in required, name
+        if cell.loss_limit is not None:
+            assert f"at most {cell.loss_limit:.0%} of the intervals" in required, name
+    for name in study.PROPERTY_CELLS[study.THIN_FAMILY]:
+        cell, target, reading = study.cell_of(name)
+        _, required = descriptions.STUDY_CELLS[study.STUDY.slug, study.THIN_FAMILY, name]
+        assert ("SE ratio" in required) == (reading == thin.SHIPPED and target in cell.gated), name
+        assert ("wider" in required) == (reading == thin.SHIPPED and target in cell.widths), name
+
+
+def _committed(columns: tuple[str, ...]) -> pd.DataFrame:
+    return read_row_columns(study.STUDY.artifact("property-replicates.parquet"), columns)
+
+
+def test_every_committed_truth_is_the_laws_own() -> None:
+    published = _committed(("cell", "truth")).groupby("cell")["truth"].agg(["min", "max"])
+    assert set(published.index) == {
+        name for cells in study.PROPERTY_CELLS.values() for name in cells
+    }
+    for name, row in published.iterrows():
+        cell, target, _ = study.cell_of(str(name))
+        own = cell.name in study.CELLS
+        truth = laws.truths(cell.law)[target] if own else thin.truth_of(cell, target)
+        assert row["min"] == row["max"], name
+        assert row["min"] == pytest.approx(truth, abs=1e-10), name
+
+
+def test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute() -> None:
+    rows = pd.read_parquet(study.STUDY.artifact("property-replicates.parquet"))
+    counts = rows.groupby("cell")["replicate"].agg(["size", "nunique"])
+    for name, row in counts.iterrows():
+        cell, _, _ = study.cell_of(str(name))
+        size = cell.replicates if cell.name in study.CELLS else cell.kept
+        assert row["size"] == row["nunique"] == size, name
+    for build, file in (
+        (study.attempt_table, study.ATTEMPTS_FILE),
+        (study.decision_table, study.DECISIONS_FILE),
+    ):
+        committed = pd.read_csv(study.STUDY.artifact(file))
+        pd.testing.assert_frame_equal(build(rows), committed, check_dtype=False)

@@ -281,6 +281,7 @@ CURRENT: dict[str, str] = {
     "projection-thin-cells": "run under the shipped intervals (X319 declared run at b5268477)",
     "learned-rule-fold-covariance": "run under the shipped intervals (X332 declared run at 98b6dd88)",
     "replicate-thin-projections": "run under the shipped intervals (X336 declared run at 89fd4bbc)",
+    "working-model-few-events": "run under the shipped intervals (X343 declared run at 363cc3d8)",
     "snmm-clustered-thin": "run under the shipped intervals (X318 declared run at b19edeba)",
     "snmm-few-rows": "run under the shipped intervals (X327 declared run at de96b5af)",
     "clustered-arm-reference": "run under the shipped intervals (X313 declared run at 4a5c1f63)",

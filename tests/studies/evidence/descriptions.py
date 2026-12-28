@@ -20824,6 +20824,151 @@ STUDY_ESTIMANDS.update(
     }
 )
 
+#: ``working-model-few-events`` (X343): the rule on rows of one outcome value. The laws, cells and gates
+#: are those of ``tests/studies/working_model_few_events.py``, restated here.
+_WFE_SLUG = "working-model-few-events"
+PROPERTIES["silent_outcome_rule"] = (
+    "the interval of a coefficient is withheld where the rows that decide it show one outcome value, "
+    "and kept where they do not: shares among samples of each kind, coverage of the kept intervals, "
+    "the same fits without the rule as the control, and few intervals lost on dense data"
+)
+PROPERTIES["thin_hazard_calibration"] = (
+    "the coefficients of a hazard working model stay calibrated on 140 and 200 thin rows, where the rule "
+    "on rows of one outcome value withholds at most 1% of the attempts"
+)
+IMPLEMENTATIONS["cleverly-working-model-few-events"] = (
+    "`cleverly` working models of `TMLE`, `LTMLE`, `SDR`, `IPSI` and `BlipProjection`, one five-fold split "
+    "(the hazard models in sample)"
+)
+_WFE_THIN = {
+    "hazard_140": "hazard `LTMLE(msm=)`, 140 thin rows, n = 2,000",
+    "competing_200": "hazard `LTMLE(msm=)` with two causes, 200 thin rows, n = 2,000",
+}
+STUDY_SCENARIOS.update({(_WFE_SLUG, law): words for law, words in _WFE_THIN.items()})
+_WFE_CELLS = {
+    "ltmle_group": "`LTMLE(msm=)`, a cost that is often zero, 40 rows in a rare group, n = 600",
+    "ltmle_dose": "`LTMLE(msm=)`, a yes/no outcome, 40 rows with a high dose V, n = 600",
+    "ltmle_large_dose": "`LTMLE(msm=)`, a yes/no outcome, 60 rows with a high dose V, n = 600",
+    "sdr_dose": "`SDR(msm=)`, 40 rows with a high dose V, n = 600",
+    "ipsi_dose": "`IPSI(msm=)`, 24 rows with a high dose V, n = 600",
+    "survival_dose": "`LTMLE(msm=)` with two event nodes, 40 rows with a high dose V, n = 1,000",
+    "survival_late": "`LTMLE(msm=)` with two event nodes, mostly no event at the second, 24 rows with a high dose V, "
+    "n = 1,000",
+    "survival_early": "`LTMLE(msm=)` with two event nodes, a high risk at the first, 40 rows in a rare "
+    "group, n = 1,000",
+    "hazard_dose": "hazard `LTMLE(msm=)`, 40 rows with a high dose V, n = 1,000",
+    "hazard_causes": "hazard `LTMLE(msm=)` with two causes, 40 rows in a rare group, n = 1,000",
+    "blip_group": "`BlipProjection`, a cost, 24 rows in a rare group, n = 600",
+    "point_group": "point-treatment `msm`, 24 rows in a rare group, n = 600",
+    "point_dose": "point-treatment `msm`, 24 rows with a high dose V, n = 600",
+    "projection_group": "`effect_modification`, 24 rows in a rare group, n = 600",
+    "continuous_dose": "point-treatment `msm` of a continuous treatment, 24 rows in a rare group, n = 600",
+    "score_slope": "`assess_score()`, 24 rows with a high score, n = 2,000",
+    "score_spread": "`assess_score()`, 24 rows with a high score, low scores spread to 0.13, n = 2,000",
+    "dose_spread": "`LTMLE(msm=)`, 48 rows with a high dose V, low doses spread to 0.3, n = 2,000",
+    "clustered_dose": "point-treatment `msm` on pairs of rows, 24 rows with a high dose V, n = 600",
+    "weighted_dose": "point-treatment `msm` with unequal weights, 24 rows with a high dose V, n = 600",
+    "loss_confounded": "`LTMLE(msm=)`, strong confounding, no thin rows, n = 4,000",
+    "loss_terms": "`LTMLE(msm=)` with ten rare modifiers, n = 1,000",
+    "loss_nodes": "hazard `LTMLE(msm=)` over 20 visits, n = 1,000",
+    "average": "`LTMLE(msm=)` averages over eight terms, n = 600",
+    "cost_12": "`LTMLE(msm=)`, a cost that is often zero, 12 rows in a rare group, n = 600",
+    "hazard_60_low": "hazard `LTMLE(msm=)` over four visits, a lower risk in 60 rows of a rare group, "
+    "n = 2,000",
+}
+_WFE_TERMS = {
+    **_PTC_TERMS,
+    **_PTC_CAUSES,
+    "V_apart": "the difference of the coefficients of V for the two causes",
+    "B1": "the coefficient of the first rare modifier",
+}
+_WFE_ESTIMATES = {
+    "hazard_causes": ("V_apart",),
+    "loss_confounded": ("d", "V"),
+    "loss_terms": ("d", "B1"),
+    "loss_nodes": ("d", "V"),
+    "average": ("one", "d"),
+    "hazard_60_low": ("V", "a_V"),
+}
+_WFE_READINGS = {
+    "kept": "the first fit whose interval the rule keeps",
+    "today": "the first fit with an interval before the rule, read without the rule",
+}
+#: The least withheld share among silent samples, by cell; 98% elsewhere.
+_WFE_SILENT = {
+    "survival_early": 45,
+    **dict.fromkeys(
+        ("survival_dose", "survival_late", "hazard_dose", "hazard_causes", "score_spread"), 85
+    ),
+}
+_WFE_LOSS = {"loss_confounded": 1, "loss_terms": 12, "loss_nodes": 10}
+_WFE_REPORTED = ("average", "cost_12", "hazard_60_low")
+
+
+def _wfe_required(cell: str, reading: str) -> str:
+    covered = cell not in (*_WFE_LOSS, *_WFE_REPORTED, "survival_early", "hazard_causes")
+    if cell in _WFE_REPORTED or (reading == "today" and not covered):
+        return _DIAGNOSTIC_REQUIRED
+    if reading == "today":
+        return "control: the upper limit of the coverage below 0.95"
+    if cell in _WFE_LOSS:
+        return f"at most {_WFE_LOSS[cell]}% of the intervals withheld"
+    rules = [
+        f"at least {_WFE_SILENT.get(cell, 98)}% withheld where the thin rows show one outcome value",
+        "at most 1% withheld where they do not",
+        "at least 5% of the samples of each kind",
+    ]
+    if cell != "dose_spread":
+        rules.append("at most 1% of the intercepts withheld")
+    if covered:
+        rules.append("the lower limit of the coverage at least 0.94")
+    return "; ".join(rules)
+
+
+STUDY_CELLS.update(
+    {
+        (_WFE_SLUG, "silent_outcome_rule", f"{cell}__{estimate}__{reading}"): (
+            f"{words}; {_WFE_TERMS[estimate]}: {own}",
+            _wfe_required(cell, reading),
+        )
+        for cell, words in _WFE_CELLS.items()
+        for estimate in _WFE_ESTIMATES.get(cell, ("V",))
+        for reading, own in _WFE_READINGS.items()
+    }
+)
+_WFE_THIN_GATED = {
+    "hazard_140": ("V", "a_V"),
+    "competing_200": ("V_1", "a_V_1", "V_2", "a_V_2"),
+}
+_WFE_THIN_WIDTHS = {"hazard_140": ("one",), "competing_200": ("one_1", "one_2")}
+
+
+def _wfe_thin_required(cell: str, estimate: str, reading: str) -> str:
+    if reading == "first_order":
+        return _DIAGNOSTIC_REQUIRED
+    if estimate in _WFE_THIN_WIDTHS[cell]:
+        return _PTC_WIDTH
+    return (
+        "coverage inside 0.94 to 0.97; the 99% interval of the root-mean-square SE ratio inside 0.93 to "
+        f"1.07; {_PTC_WITHHELD}"
+    )
+
+
+STUDY_CELLS.update(
+    {
+        (_WFE_SLUG, "thin_hazard_calibration", f"{cell}__{estimate}__{reading}"): (
+            f"{words}; {_WFE_TERMS[estimate]}: {own}",
+            _wfe_thin_required(cell, estimate, reading),
+        )
+        for cell, words in _WFE_THIN.items()
+        for estimate in (*_WFE_THIN_GATED[cell], *_WFE_THIN_WIDTHS[cell])
+        for reading, own in _PTC_READINGS.items()
+    }
+)
+STUDY_ESTIMANDS.update(
+    {(_WFE_SLUG, name): _WFE_TERMS[name] for names in _WFE_THIN_GATED.values() for name in names}
+)
+
 STUDY_CELLS.update(
     {
         (_CAR_SLUG, "clustered_arm_calibration", f"{law}__{name}__{reading}"): (

@@ -1147,6 +1147,10 @@ splits is. A contrast reads its own share, but one that reads a labelled coeffic
 share is under 0.01, as with the label of few rows. `src/cleverly/inference/_silent_outcomes.py` holds the rule, and `tests/unit/test_silent_outcomes.py` and
 `tests/unit/test_silent_outcome_routes.py` check it on each kind of fit.
 
+**Evidence.** The registered, gated [study of such rows](method-evidence/working-model-few-events.md) passes all of its
+gates. On 18 laws with 24 to 60 deciding rows the intervals that the rule keeps cover 0.980 to 0.999, where the same
+fits without the rule cover 0.795 to 0.921. No interval was lost among the samples of these laws whose outcomes vary.
+
 **What it costs.** The rule sees that no variation was observed, and not whether the interval misses. Good
 intervals are lost with the bad ones. The figures below come from simulations of 100 to 3,000 fits for each law,
 made while the rule was built. No committed artifact holds them.
