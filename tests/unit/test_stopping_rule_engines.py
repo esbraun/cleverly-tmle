@@ -271,7 +271,13 @@ class TestEveryPointGroupFitsUnderADeclaredRule:
                 fluctuation.thresholds > 0.0
             ), group
             if rule == "sample_size":
-                np.testing.assert_allclose(fluctuation.thresholds, 1.0 / n_units, rtol=1e-12)
+                expected = 1.0 / n_units
+                if group == "msm":
+                    # The bar of a user-coded column follows its size: these weights are one, so
+                    # |w h| on the scored rows is |h|.
+                    h = fluctuation.absolute_score_weights
+                    expected = np.sqrt(np.sum(h**2, axis=0) / len(frame)) / n_units
+                np.testing.assert_allclose(fluctuation.thresholds, expected, rtol=1e-12)
         assert all(np.isfinite(e.psi) for e in result.estimates.values())
 
     @pytest.mark.parametrize("rule", RULES)
@@ -458,9 +464,13 @@ class TestFoldSolvesCountTheirOwnUnits:
         fluctuation = result.fluctuations["msm"]
         cluster = _clustered_units(frame)
         assert fluctuation.folds
-        for record in fluctuation.folds:
+        # Unit weights and no missing outcome: |h| of every fold's rows, fold after fold.
+        ends = np.cumsum([record.index.size for record in fluctuation.folds])
+        covariates = np.split(fluctuation.absolute_score_weights, ends[:-1])
+        for record, h in zip(fluctuation.folds, covariates, strict=True):
+            n_units = np.unique(cluster[record.index]).size
             np.testing.assert_allclose(
-                record.thresholds, 1.0 / np.unique(cluster[record.index]).size, rtol=1e-12
+                record.thresholds, np.sqrt(np.mean(h**2, axis=0)) / n_units, rtol=1e-12
             )
 
     def test_the_common_update_fit_uses_every_unit(self, frame: Any) -> None:

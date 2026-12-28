@@ -14,6 +14,11 @@ errors, one estimate by 0.03, and a cell's average standard error by less than 0
 changes the coverage of no interval; the committed rows, shifted by the probe's changes, keep every
 verdict, so the result stands.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 0.0045 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study measures the two asymmetric 95% intervals that `cleverly` reports for a stratum or
 sparse-arm TMLE estimate. A bounded difference of two binary-outcome means of one fit takes
 correlated MOVER on the two means' range-logit intervals (`cleverly.inference.mover_ci`, with

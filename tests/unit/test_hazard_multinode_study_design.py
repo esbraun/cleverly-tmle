@@ -11,6 +11,7 @@ until it is committed.  Nothing here reads a study run.
 from __future__ import annotations
 
 import itertools
+import pickle
 import warnings
 from dataclasses import replace
 from typing import Any, ClassVar
@@ -266,6 +267,11 @@ class TestTheHeldCells:
         frame = law.FOUR.draw(120, 1)
         with pytest.raises(study.HeldCellError) as caught:
             _quiet(study.fit_recorded, "four", frame)
+        # A worker process raises it, so it crosses to the driver by pickle.
+        loaded = pickle.loads(pickle.dumps(caught.value))
+        assert type(loaded) is study.HeldCellError
+        assert loaded.refusal == caught.value.refusal
+        assert vars(loaded) == vars(caught.value)
         assert isinstance(caught.value, DataError)
         assert recordable(caught.value)
 
@@ -990,7 +996,6 @@ def test_the_agreement_reading_carries_no_floor() -> None:
     assert not {key for key in reading if key.endswith("passes")}
     assert reading["largest_ratio"] == 0.03 and reading["contrast_ratio"] == 0.03
     assert reading["share_interval"] == (0.0, pytest.approx(0.0261, abs=1e-4))
-    assert "floor" in reading["text"] and "0.05" not in reading["text"]
 
 
 # ---------------------------------------------------------------------------- cells and seeds

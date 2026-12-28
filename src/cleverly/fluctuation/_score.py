@@ -58,6 +58,7 @@ __all__ = [
     "check_step_bound",
     "check_stopping_rule",
     "iterate_norm",
+    "joint_rule_ratio",
     "quasi_loglik",
     "relative_score",
     "residual_line",
@@ -463,7 +464,9 @@ def iterate_norm(score: FloatArray) -> float:
     The score is on the reported scale, ``P_n S`` per column.  The outcome range that turns it
     into the outcome's units is one positive constant for the whole walk, so it moves no
     ranking and is not applied.  The relative statistic of the default stopping test is not
-    used here: it divides each column by its own scale, which ``tmle3`` does not.
+    used here: it divides each column by its own scale, which ``tmle3`` does not.  Columns that
+    are a basis the user codes are ranked by
+    :attr:`~cleverly.fluctuation._basis.WalkState.norm` instead.
     """
     return float(np.linalg.norm(score))
 
@@ -568,8 +571,9 @@ def check_step_bound(
     Parameters
     ----------
     step_bound : float or None
-        The longest step of one outer iteration, in ``epsilon`` units.  ``None`` takes the full
-        Newton step.
+        The longest step of one outer iteration, in ``epsilon`` units, or in the design's own
+        scale for a :attr:`~cleverly.fluctuation.submodel.Submodel.free_basis`.  ``None`` takes
+        the full Newton step.
     step_search : bool
         Whether a bounded step minimises the quasi-loss along its direction (``True``) or takes
         the whole bound (``False``).
@@ -772,11 +776,68 @@ def rule_ratio_at(
     return thresholds, float(np.max(statistic / np.maximum(thresholds, 1e-300)))
 
 
-def ruled_warning(stopping: str, steps: int, ratio: float, cause: str) -> str:
-    """The warning of a targeting step that did not meet its declared rule."""
+def joint_rule_ratio(
+    score: FloatArray, contributions: FloatArray, stop: StopContext, stopping: str
+) -> float:
+    r"""The largest score over its threshold, over every combination of the columns.
+
+    A basis that the user codes has no columns of its own, so a declared rule is asked of every
+    combination :math:`Ha` at once, and the answer is the same at every coding.
+
+    ``scaled_var`` gives :math:`\sqrt{s^\top C^{-1} s}\,\sqrt{n_u}\,\min(\log n_u, 10)` with
+    :math:`C` the sample covariance of the per-unit influence: the largest value over ``a`` of the
+    ratio :func:`rule_ratio_at` computes for the column :math:`Ha`.  Eigenvalues of :math:`C` below
+    1e-10 of the largest are dropped, and the ratio is infinite when more than 1e-10 of the score
+    lies outside the directions kept.  ``sample_size`` gives :math:`n_u \lVert s \rVert`: the bar
+    :math:`1/n_u` asked of every combination whose covariate has unit weighted mean square.
+
+    Parameters
+    ----------
+    score : ndarray
+        The score in the outcome's units, in a basis whitened by the design's Gram matrix under
+        ``sample_size``, and by any whitening of the design under ``scaled_var``.
+    contributions : ndarray
+        ``(n, p)`` the contribution of each row in the same basis and units.
+    stop : StopContext
+        The units of the rows.
+    stopping : {"scaled_var", "sample_size"}
+        The declared rule.
+
+    Returns
+    -------
+    float
+        The ratio.  The rule is met when it is at most one.
+    """
+    if not np.any(score):
+        return 0.0
+    influence, n_units = unit_influence(contributions, stop.units)
+    if stopping == "sample_size":
+        return float(n_units * np.linalg.norm(score))
+    centred = influence - influence.mean(axis=0)
+    values, vectors = np.linalg.eigh(centred.T @ centred / (n_units - 1))
+    kept = values > 1e-10 * max(float(values[-1]), 1e-300)
+    along = vectors[:, kept].T @ score
+    if np.linalg.norm(score - vectors[:, kept] @ along) > 1e-10 * np.linalg.norm(score):
+        return math.inf
+    return float(
+        np.linalg.norm(along / np.sqrt(values[kept]))
+        * np.sqrt(n_units)
+        * min(np.log(n_units), 10.0)
+    )
+
+
+def ruled_warning(
+    stopping: str, steps: int, ratio: float, cause: str, *, joint: bool = False
+) -> str:
+    """The warning of a targeting step that did not meet its declared rule.
+
+    ``joint`` says that the ratio was taken over every combination of the columns
+    (:func:`joint_rule_ratio`).
+    """
+    over = ", over every combination of the terms" if joint else ""
     return (
         f"targeting step did not meet the {stopping} stopping rule after {steps} "
-        f"iteration(s) (largest score over its threshold = {ratio:.3g}): {cause}"
+        f"iteration(s) (largest score over its threshold{over} = {ratio:.3g}): {cause}"
     )
 
 
@@ -842,9 +903,12 @@ def residual_se(estimate: ParameterEstimate) -> float:
 
     ``|P_n IC| / se`` on the scale the estimate is inferred on.  It is the bias that an
     unsolved score equation leaves, expressed so that it compares with an interval's half
-    width.  ``nan`` when the standard error is zero or not finite.
+    width.  The standard error is the curve's own
+    (:attr:`~cleverly.ParameterEstimate.curve_std_error`), so the covariance between folds of a
+    learned rule does not make a residual look smaller.  ``nan`` when the standard error is
+    zero or not finite.
     """
-    error = estimate.plugin_std_error
+    error = estimate.curve_std_error
     if not (np.isfinite(error) and error > 0.0):
         return float("nan")
     return float(abs(estimate.score) / error)

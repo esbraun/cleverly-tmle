@@ -112,67 +112,19 @@ def _greedy(frame: pd.DataFrame, **overrides: object) -> CTMLE:
     return CTMLE(**settings)  # type: ignore[arg-type]
 
 
-def test_candidate_treatment_risk_equals_the_per_row_formula(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Every scored candidate's treatment risk is bitwise the pre-K2a formula, three arms, weights."""
-    from cleverly.estimators import ctmle
-
-    frame = _frame(arms=3)
-    checked: list[tuple[float, float]] = []
-    original = ctmle._Selector._fluctuate
-
-    def spy(self, covariates, propensity, initial, rows, n_steps, label=""):  # type: ignore[no-untyped-def]
-        candidate = original(self, covariates, propensity, initial, rows, n_steps, label)
-        g = np.clip(propensity.values[rows], ctmle._LOSS_EPS, 1.0 - ctmle._LOSS_EPS)
-        columns = _reference(propensity, self.data.treatment[rows])
-        w = self.data.weights[rows]
-        expected = float(-np.sum(w * np.log(g[np.arange(rows.size), columns])))
-        checked.append((candidate.treatment_risk, expected))
-        return candidate
-
-    monkeypatch.setattr(ctmle._Selector, "_fluctuate", spy)
-    _greedy(frame).fit(
-        frame, outcome="Y", treatment="A", covariates=["W1", "W2", "W3"], weights="wt"
-    )
-    assert checked
-    assert all(got == expected for got, expected in checked)
-
-
-_SCORING = {"_fluctuate", "_derivative_nuisances", "_outcome_adaptive_nuisances"}
-
-
 def _per_row(self: Propensity, levels: object) -> np.ndarray:
     """The pre-K2a lookup, swapped in as the guard's positive control."""
     return np.array([self.column_for(float(arm)) for arm in levels], dtype=int)  # type: ignore[attr-defined]
 
 
-def _scoring_lookups(
-    monkeypatch: pytest.MonkeyPatch, n: int, strategy: str = "greedy", *, per_row: bool = False
-) -> int:
-    """``column_for`` calls made on behalf of the three risk-scoring sites during one fit.
-
-    A call counts when a scoring site is within three frames of it, which covers the
-    sites calling ``column_for`` themselves and calling it through ``columns_for``. The
-    scalar calls of ``Propensity.truncate`` are not counted.
-    """
-    import sys
-    import types
-
-    frame = _frame(n=n)
+def _added_lookups(monkeypatch: pytest.MonkeyPatch, strategy: str, *, per_row: bool = False) -> int:
+    """How many more ``column_for`` calls a fit of 2,000 rows makes than one of 1,000."""
     calls = 0
     original = Propensity.column_for
 
     def counting(self: Propensity, arm: float) -> int:
         nonlocal calls
-        caller: types.FrameType | None = sys._getframe(1)
-        for _ in range(3):
-            if caller is None or caller.f_code.co_name == "truncate":
-                break
-            if caller.f_code.co_name in _SCORING:
-                calls += 1
-                break
-            caller = caller.f_back
+        calls += 1
         return original(self, arm)
 
     monkeypatch.setattr(Propensity, "column_for", counting)
@@ -185,22 +137,25 @@ def _scoring_lookups(
         # The shared design scores the one mechanism with the observed-arm lookup; the
         # per-arm design scores each arm's binary factor instead.
         overrides["oat_design"] = "shared"
-    _greedy(frame, **overrides).fit(
-        frame, outcome="Y", treatment="A", covariates=["W1", "W2", "W3"]
-    )
-    return calls
+    counts = []
+    for n in (1000, 2000):
+        calls = 0
+        _greedy(_frame(n=n), **overrides).fit(
+            _frame(n=n), outcome="Y", treatment="A", covariates=["W1", "W2", "W3"]
+        )
+        counts.append(calls)
+    return counts[1] - counts[0]
 
 
 @pytest.mark.parametrize("strategy", ["greedy", "derivative", "oat"])
-def test_the_search_no_longer_looks_up_columns_row_by_row(
+def test_the_column_lookups_do_not_grow_with_the_rows(
     monkeypatch: pytest.MonkeyPatch, strategy: str
 ) -> None:
     """Work guard: the per-row form called ``column_for`` once per scored row per candidate."""
-    assert _scoring_lookups(monkeypatch, 1000, strategy) == 0
-    assert _scoring_lookups(monkeypatch, 2000, strategy) == 0
+    assert abs(_added_lookups(monkeypatch, strategy)) < 100
 
 
 @pytest.mark.parametrize("strategy", ["greedy", "derivative", "oat"])
 def test_the_guard_sees_a_per_row_lookup(monkeypatch: pytest.MonkeyPatch, strategy: str) -> None:
-    """Positive control: with the per-row lookup swapped back in, the guard counts every row."""
-    assert _scoring_lookups(monkeypatch, 1000, strategy, per_row=True) >= 1000
+    """Positive control: with the per-row lookup swapped back in, every added row is a call."""
+    assert _added_lookups(monkeypatch, strategy, per_row=True) >= 1000

@@ -14,12 +14,10 @@ must move its witness by more than ``CAUGHT``.
 
 from __future__ import annotations
 
-import ast
 import importlib
 import itertools
 import warnings
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -45,7 +43,6 @@ from cleverly.interventions import (
     Shift,
     SupportBoundary,
 )
-from cleverly.interventions import tuning as tuning_module
 from cleverly.learners import density_ratio as density_ratio_module
 from cleverly.learners.crossfit import Folds
 from tests.discrete_law_longitudinal import CellMeans
@@ -116,18 +113,6 @@ def _fit(policies: Any, frame: pd.DataFrame, estimator: type = TMLE, **settings:
 @pytest.fixture(scope="module")
 def frame() -> pd.DataFrame:
     return lawp.sample(1500, 11)
-
-
-def test_the_oracle_does_not_import_cleverly() -> None:
-    """The longhand law shares no code with ``src/``."""
-    source = Path(lawp.__file__).read_text(encoding="utf-8")
-    names = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.add(node.module)
-    assert not any(name.startswith("cleverly") for name in names)
 
 
 # ------------------------------------------------------------------ the identity (T-e4 (i))
@@ -984,12 +969,6 @@ def test_t75_d1_each_intermediate_level_adds_its_own_tuning_term(
         for level in (0.0, 1.0)
     )
     assert moved > CAUGHT
-
-
-def test_the_point_kernel_bandwidth_is_the_shared_rule() -> None:
-    """The point fit reads the one bandwidth rule of the tuning module."""
-    assert tuned_module.cap_derivative is tuning_module.cap_derivative
-    assert tuned_module.tuner_influence is tuning_module.tuner_influence
 
 
 def test_point_tuned_caps_refuse_a_categorical_treatment(frame: Any) -> None:

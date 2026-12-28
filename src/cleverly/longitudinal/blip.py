@@ -67,13 +67,14 @@ import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, overload
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast, overload
 
 import numpy as np
 
 from .._assessment_cache import AssessmentCache
 from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
+    DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
     InferenceStatus,
@@ -128,13 +129,16 @@ from ..inference.multiplier import (
     check_band_reference,
     simultaneous_bands,
 )
+from ..inference.replicate import replicate_estimates
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     estimate_covariance,
     estimate_curves,
     reported_status,
     smooth_contrast,
     sole_estimate,
 )
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
 from ..learners.library import _validate_learner
@@ -1214,6 +1218,7 @@ class BlipProjection:
 
     # ------------------------------------------------------------------ fit
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()
@@ -1781,7 +1786,8 @@ class BlipProjection:
         df = _reference_df(data, status)
         support = support_for(classification, status, df)
         estimates: dict[str, ParameterEstimate] = {}
-        corrected = supplies_inference(status)
+        # A replicate variance does not read the cluster count.
+        corrected = data.replicates is not None or supplies_inference(status)
         for node, piece in zip(nodes, pieces, strict=True):
             blocks = _blocks(node)
             causes = list(dict.fromkeys(cause for cause, _ in node.slots))
@@ -1813,6 +1819,17 @@ class BlipProjection:
                         if record is None
                         else replace(estimate, **record.coefficient(position, first_order))
                     )
+        if data.replicates is not None:
+            estimates = replicate_estimates(
+                estimates,
+                data.replicates,
+                support_of=lambda _, own, own_df: support_for(
+                    classification, cast(InferenceStatus, own), own_df
+                ),
+                weights=np.asarray(data.weights, dtype=float),
+                psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
+            )
+            return label_sparse_rows(estimates, classification)
         # The status is the strictest of the node fits', each at its own floor on its
         # sub-panel, so the restamp adds no floor of its own: it withholds a coefficient below
         # three effective clusters and labels one whose dominance condition fails.
@@ -2629,7 +2646,7 @@ class BlipProjectionResult:
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Scale = "difference",
+        scale: Scale = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
@@ -2645,6 +2662,8 @@ class BlipProjectionResult:
             The name of the derived estimate.
         scale : str
             The reported scale.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             The analytic gradient.  ``None`` uses central differences.
         transform : Transform or None

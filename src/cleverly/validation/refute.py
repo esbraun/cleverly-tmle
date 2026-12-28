@@ -116,6 +116,7 @@ from ..exceptions import (
 )
 from ..inference.bootstrap import Resampling, _bootstrap_design
 from ..inference.influence import _INVERSION_GRID, spread_name
+from ..learners._settled import settles_once
 from ..utils.frames import emit_frame
 from ..utils.random import generator_state, note_learner_fit, replay, resolve_assessment_seed
 from . import _interpretation
@@ -5589,22 +5590,25 @@ def _bandless(result: Any) -> Any:
 
 
 def _in_place_replay(estimator: Any) -> Any:
-    """``estimator`` with a frozen learned rule unbound from its source data (X161-F5).
+    """``estimator`` with a frozen learned rule unbound from its data and folds (X161-F5).
 
     A replay of a rule frozen by :func:`~cleverly.interventions.freeze_learned_rule` refuses
     data that differ from the fit's. The refutations that refit through this estimator keep
     every row in place and change only treatment or outcome values, which is the in-place
     replay :func:`~cleverly.interventions.learned.frozen_rules_in_place` allows; a refit on a
     subset or resample places the rule by its rows instead (:func:`frozen_rule_replay`), or meets
-    the replay's length check.
+    the replay's length check. The rule also drops the rules of its fold pairs: it did not read
+    the changed values, so the covariance between folds is not the refit's.
     """
     from ..interventions.learned import FrozenLearnedRule
 
     rule = getattr(estimator, "learned_rule", None)
-    if not isinstance(rule, FrozenLearnedRule) or rule.source_fingerprint is None:
+    if not isinstance(rule, FrozenLearnedRule) or (
+        rule.source_fingerprint is None and rule.pair_rules is None
+    ):
         return estimator
     unbound = copy.copy(estimator)
-    unbound.learned_rule = replace(rule, source_fingerprint=None)
+    unbound.learned_rule = rule.unbound()
     return unbound
 
 
@@ -6521,6 +6525,7 @@ def checkpoint_session(
     return CheckpointSession(checkpoint, parts, progress, read_only=read_only, drawn=drawn)
 
 
+@settles_once
 def refute(
     result: TMLEResult,
     *,
@@ -7105,6 +7110,9 @@ def _refute_fit(
     # The standard error on the inference scale (log for a ratio). The plug-in accessor
     # answers on a selector-path collaborative fit too, and the reading then says so.
     std_error = result[estimand].plugin_std_error
+    # A subset refit holds the learned rules, and so does the placebo's rounding floor, so both
+    # read the curve's own standard error: fixed rules have no covariance between folds.
+    curve_se = result[estimand].curve_std_error
     # Every refit reruns this estimator, so each test's standard errors carry the fit's
     # own inference status. ``RefutationTest.to_frame`` names its column from it, and a
     # detail below names the unit it counts in from it.
@@ -7295,7 +7303,7 @@ def _refute_fit(
                         psi - placebo_null if direct else _no_effect_difference(psi, placebo_null)
                         for psi in values
                     ],
-                    std_error=std_error,
+                    std_error=curve_se,
                     plugin_std_errors=[se for _, se in fits],
                     scale=original,
                 )
@@ -7554,7 +7562,7 @@ def _refute_fit(
                     estimand=estimand,
                     original=original,
                     fits=fits,
-                    reading=_subset_scatter(fits, std_error, units, size, is_ratio),
+                    reading=_subset_scatter(fits, curve_se, units, size, is_ratio),
                     resolution=_resolve("subset", "rho", fit, replicate_count),
                     is_ratio=is_ratio,
                     units=units,
@@ -7566,7 +7574,7 @@ def _refute_fit(
                             (
                                 fraction,
                                 size,
-                                _subset_scatter(rung, std_error, units, size, is_ratio),
+                                _subset_scatter(rung, curve_se, units, size, is_ratio),
                             )
                             for fraction, rung, units, size in rungs
                         )

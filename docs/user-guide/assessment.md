@@ -314,6 +314,11 @@ check, the nuisance-model report, the weight-cap curve and the learner checks ar
 `not_applicable` there. The marginal sensitivity bounds are `unavailable`, because they bound an
 arm mean and this fit reports none.
 
+For a [trial with outside records](trial-with-external-data.md), the prediction model
+report lists the learners and the terms selected in each fold. Its status is `completed`
+(“done” in the summary). The list tells you what the fit used. It gives no verdict on how
+well those models predict.
+
 A check that reads one estimate needs to know which. On a fit with several estimates and no average
 treatment effect named `ate`, such as a fit with three treatment groups, it defers and asks for
 `estimand`, the name of the estimate as `result.estimates` lists it, which you pass through

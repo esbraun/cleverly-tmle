@@ -379,14 +379,15 @@ class TargetingSpec:
     #: test against ``tol``.  A declared rule needs a
     #: :class:`~cleverly.fluctuation._score.StopContext` at every solve.
     stopping: StoppingRule = "relative"
-    #: The longest step of one outer iteration, in ``epsilon`` units; ``None`` takes the full
-    #: Newton step.  A bound replaces the Newton step by the ``tmle3`` constrained step.
+    #: The longest step of one outer iteration, in ``epsilon`` units, or in the design's own
+    #: scale for the terms of a projection; ``None`` takes the full Newton step.
+    #: A bound replaces the Newton step by the ``tmle3`` constrained step.
     step_bound: float | None = None
     #: Under a bound, ``True`` minimises the quasi-loss along the step's direction over
     #: ``[0, step_bound]`` and ``False`` takes the whole bound.
     step_search: bool = True
     #: Which iterate of the targeting walk is reported: ``"last"``, or ``"best"``, the iterate of
-    #: smallest raw score norm.
+    #: smallest raw score norm, whitened for the terms of a projection.
     iterate: IterateChoice = "last"
 
     def __post_init__(self) -> None:
@@ -424,6 +425,11 @@ class _MSMGrid:
             out=np.zeros_like(numerator),
             where=grid_density[:, :, None] > 0.0,
         )
+
+
+#: The groups whose columns are the terms of a basis the user codes.  Set here and not in the
+#: builders, which other tools call on columns of their own.
+_FREE_BASIS_GROUPS = frozenset({"msm", "effect_modification", "effect_modification_ratio"})
 
 
 def build_submodel(
@@ -543,6 +549,7 @@ def build_submodel(
             names,
             "msm",
             fitting=fitting,
+            free_basis=True,
         )
     missingness = (
         nuisance.bounded_missingness(lower)
@@ -564,7 +571,7 @@ def build_submodel(
     intermediate_density, selection = clever_covariate_inputs(
         data, nuisance, intermediate_value, lower
     )
-    return submodel_for(
+    submodel = submodel_for(
         group,
         data.treatment,
         propensity,
@@ -599,6 +606,7 @@ def build_submodel(
         # g is inside that estimand, so a bound there would move the parameter.
         incremental=None if nuisance.incremental is None else nuisance.incremental.weights,
     )
+    return replace(submodel, free_basis=True) if group in _FREE_BASIS_GROUPS else submodel
 
 
 def _stratified_ratio_submodel(
@@ -833,11 +841,12 @@ class ProjectionFluctuation:
         so that a caller rebuilding the covariate -- ``res.diagnostics.support()`` does -- does not
         have to guess at it.
     trace:
-        One ``(outer, relative outcome score, relative shift in beta)`` row per round.
+        One ``(outer, relative outcome score, relative shift of the fitted log ratio)`` row
+        per round (:func:`fitted_shift`).
         Kept for the reason the mechanism's trace is: a loop that stalls should be visible
         rather than inferred.
     converged, failure:
-        Whether the shift in ``beta`` reached ``tol``, and why it stopped if not.
+        Whether that shift reached ``tol``, and why it stopped if not.
         Reported, never raised, on the terms every other targeting failure is.
     """
 
@@ -899,6 +908,34 @@ def reported_beta(
     return contrast.project(predictions, weights).beta
 
 
+def fitted_shift(designs: Sequence[FloatArray], old: FloatArray, new: FloatArray) -> float:
+    r"""How far the fitted values :math:`\varphi^\top\beta` moved, relative to their size.
+
+    :math:`\max_i |\varphi_i^\top(\beta' - \beta)| / (1 + \max_i |\varphi_i^\top\beta|)`.  An
+    alternation of a projection with a fluctuation stops on it, because the covariate reads
+    :math:`\beta` through these values alone and they do not depend on how the basis is coded.
+
+    Parameters
+    ----------
+    designs : sequence of ndarray
+        One ``(n_k, p)`` design per block of coefficients, over the rows the shift is read on.
+    old, new : ndarray
+        The ``(K * p,)`` coefficients of two rounds, block after block.
+
+    Returns
+    -------
+    float
+        The largest relative shift over the blocks, each read against its own fitted values.
+    """
+    before = np.asarray(old, dtype=float).reshape(len(designs), -1)
+    after = np.asarray(new, dtype=float).reshape(len(designs), -1)
+    shift = 0.0
+    for design, b0, b1 in zip(designs, before, after, strict=True):
+        moved = float(np.max(np.abs(design @ (b1 - b0)), initial=0.0))
+        shift = max(shift, moved / (1.0 + float(np.max(np.abs(design @ b0), initial=0.0))))
+    return shift
+
+
 def solve_with_projection(
     data: CausalData,
     nuisance: NuisanceEstimates,
@@ -938,7 +975,10 @@ def solve_with_projection(
     :math:`\bar Q^*`.  ``epsilon`` stays one interpretable coefficient vector rather than
     a running sum along a path of submodels.
 
-    Convergence is judged on the shift in :math:`\beta`, relative to its size.  The stall
+    Convergence is judged on the shift of the fitted log ratio :math:`\varphi(V)^\top\beta`
+    over the rows of positive weight, relative to its size (:func:`fitted_shift`).  The shift of
+    :math:`\beta` itself would read the units of the basis, so a recoded modifier would stop
+    the loop at another round.  The stall
     rule inherited from :data:`_STALL_FACTOR` stops a badly conditioned fit rather than
     letting it spin.
 
@@ -954,8 +994,8 @@ def solve_with_projection(
     sliced nuisances, because the covariate is row-wise and the two agree.
 
     ``stop`` is the context of a declared stopping rule over **all** the rows, and a fold's
-    solves receive ``stop.restrict(rows)``.  The loop's own exit tests the shift in ``beta``
-    and does not read the rule.
+    solves receive ``stop.restrict(rows)``.  The loop's own exit tests the shift of the fitted
+    log ratio and does not read the rule.
 
     ``intermediate_value`` is the level of a controlled direct effect projection: every
     covariate the loop builds carries the intermediate's selection and density at it
@@ -983,6 +1023,10 @@ def solve_with_projection(
         strata_rows = [np.flatnonzero(data.strata == code) for code in range(data.n_strata)]
         parts = [contrast.subset(rows_s) for rows_s in strata_rows]
 
+        designs = [
+            part.design[w[rows_s] > 0.0] for part, rows_s in zip(parts, strata_rows, strict=True)
+        ]
+
         def project(fit: InitialFit) -> FloatArray:
             raw = _raw_arms(fit, contrast.arms, scaler)
             return np.concatenate(
@@ -993,6 +1037,7 @@ def solve_with_projection(
             )
 
     else:
+        designs = [contrast.design[w > 0.0]]
 
         def project(fit: InitialFit) -> FloatArray:
             return contrast.project(_raw_arms(fit, contrast.arms, scaler), w).beta
@@ -1022,7 +1067,7 @@ def solve_with_projection(
 
     for outer in range(1, max_outer + 1):
         solved = project(fluctuation.targeted)
-        shift = float(np.max(np.abs(solved - beta))) / (1.0 + float(np.max(np.abs(beta))))
+        shift = fitted_shift(designs, beta, solved)
         trace.append((outer, fluctuation.relative_score_norm, shift))
         if shift <= spec.tol:
             break
@@ -1733,7 +1778,7 @@ class _Companion:
                 self.outcome[fold],
                 _blocked(
                     self.blocks,
-                    build_submodel(
+                    _reduction_submodel(
                         self.data,
                         self.nuisance(fold),
                         group,
@@ -1896,6 +1941,23 @@ def _reduced_mechanism_score(
     if np.asarray(propensity).ndim == 1:
         return mechanism_score(response, propensity, covariate, weights)
     return armwise_mechanism_score(response, propensity, covariate, weights, arms)
+
+
+def _reduction_submodel(
+    data: CausalData,
+    nuisance: NuisanceEstimates,
+    group: TargetGroup,
+    *,
+    bounds: tuple[float, float],
+    nuisance_bound: float,
+) -> Submodel:
+    """:func:`build_submodel` for a doubly robust fit, walked along its columns as coded.
+
+    The reduced regressions of a projection are fitted one basis column at a time, so the
+    construction reads the coding of the basis whatever steps its fluctuations take.
+    """
+    submodel = build_submodel(data, nuisance, group, bounds=bounds, nuisance_bound=nuisance_bound)
+    return replace(submodel, free_basis=False)
 
 
 def solve_with_reduction(
@@ -2187,7 +2249,9 @@ def solve_with_reduction(
             slabs.take_partial(at_slabs, families)
         return _replace_families(base, {name: getattr(fresh, name) for name in families})
 
-    submodel = build_submodel(data, current, group, bounds=bounds, nuisance_bound=nuisance_bound)
+    submodel = _reduction_submodel(
+        data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
+    )
     floor = floor_source(data, nuisance, group, spec.alpha).at()
     fluctuation = solve_submodel(
         scaled,
@@ -2237,7 +2301,7 @@ def solve_with_reduction(
             # taken at two different vintages of the outcome regression, the mechanism
             # half at the once-updated one and Qr at the twice-updated one, where this
             # R package's order refits only the family the next equation consumes.
-            submodel = build_submodel(
+            submodel = _reduction_submodel(
                 data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
             )
             fluctuation = solve_submodel(  # step 2: equation (8), along H_1(g^k)
@@ -2353,7 +2417,7 @@ def solve_with_reduction(
                 if extra.failure is not None:
                     ill_conditioned += 1
 
-            submodel = build_submodel(
+            submodel = _reduction_submodel(
                 data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
             )
             fluctuation = solve_submodel(
@@ -2386,7 +2450,7 @@ def solve_with_reduction(
         # call rather than a branch, so that the docstring's "re-evaluate all three scores at
         # the pair the round exits at" is structurally true of all three rather than true of
         # equation (8) by accident of where it sits.
-        submodel = build_submodel(
+        submodel = _reduction_submodel(
             data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
         )
         # The ratio the solve itself reported, at the pair it solved at: kept beside the
@@ -2689,7 +2753,7 @@ def _solve_missing_outcome_reduction(
     floor = floor_source(data, nuisance, group, spec.alpha).at()
     for outer in range(1, max_outer + 1):
         current = _missing_outcome_state(nuisance, targeted_q, targeted_g, targeted_m)
-        standard = build_submodel(
+        standard = _reduction_submodel(
             data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
         )
         extra = missing_outcome_outcome_submodel(
@@ -2755,7 +2819,7 @@ def _solve_missing_outcome_reduction(
             raise TypeError("the missing-outcome reduction refit returned the wrong state type")
         reduced = refreshed
 
-        standard = build_submodel(
+        standard = _reduction_submodel(
             data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
         )
         extra = missing_outcome_outcome_submodel(
@@ -2853,7 +2917,9 @@ def _solve_missing_outcome_reduction(
     assert treatment_fit is not None
     assert observation_fit is not None
     current = _missing_outcome_state(nuisance, targeted_q, targeted_g, targeted_m)
-    standard = build_submodel(data, current, group, bounds=bounds, nuisance_bound=nuisance_bound)
+    standard = _reduction_submodel(
+        data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
+    )
     extra = missing_outcome_outcome_submodel(
         data.treatment,
         reduced,
@@ -3431,7 +3497,9 @@ def _close_at_frozen_reductions(
     capped = "Q" in guard and mechanism is not None and mechanism.relative_score > spec.tol
 
     current = _retargeted_mechanism(nuisance, targeted_g, arms) if "Q" in guard else nuisance
-    submodel = build_submodel(data, current, group, bounds=bounds, nuisance_bound=nuisance_bound)
+    submodel = _reduction_submodel(
+        data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
+    )
     extra_submodel: Submodel | None = None
     reduced_score = 0.0
 

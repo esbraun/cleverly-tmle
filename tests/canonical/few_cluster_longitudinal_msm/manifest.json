@@ -1,0 +1,248 @@
+{
+  "schema_version": 2,
+  "study": "the clustered interval floors of the longitudinal working models",
+  "slug": "few-cluster-longitudinal-msm",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "066eec4559794e8f5cd499fbcec24ba19bcff4ab",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 8000,
+    "n": 400,
+    "seed": 20261232,
+    "resampling_seed": 20261233,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "longitudinal_msm_k2_l2_censored_end_j10": [
+        "msm_regimen[s]"
+      ]
+    },
+    "fits": {
+      "ltmle_in_sample_known_identity": [
+        "ltmle_in_sample",
+        "known",
+        "identity"
+      ],
+      "ltmle_in_sample_known_log": [
+        "ltmle_in_sample",
+        "known",
+        "log"
+      ],
+      "ltmle_in_sample_known_logit": [
+        "ltmle_in_sample",
+        "known",
+        "logit"
+      ],
+      "ltmle_in_sample_estimated_identity": [
+        "ltmle_in_sample",
+        "estimated",
+        "identity"
+      ],
+      "ltmle_in_sample_estimated_log": [
+        "ltmle_in_sample",
+        "estimated",
+        "log"
+      ],
+      "ltmle_in_sample_estimated_logit": [
+        "ltmle_in_sample",
+        "estimated",
+        "logit"
+      ],
+      "ltmle_cross_fitted_known_identity": [
+        "ltmle_cross_fitted",
+        "known",
+        "identity"
+      ],
+      "ltmle_cross_fitted_known_log": [
+        "ltmle_cross_fitted",
+        "known",
+        "log"
+      ],
+      "ltmle_cross_fitted_known_logit": [
+        "ltmle_cross_fitted",
+        "known",
+        "logit"
+      ],
+      "ltmle_cross_fitted_estimated_identity": [
+        "ltmle_cross_fitted",
+        "estimated",
+        "identity"
+      ],
+      "ltmle_cross_fitted_estimated_log": [
+        "ltmle_cross_fitted",
+        "estimated",
+        "log"
+      ],
+      "ltmle_cross_fitted_estimated_logit": [
+        "ltmle_cross_fitted",
+        "estimated",
+        "logit"
+      ]
+    },
+    "designs": [
+      "k1_l2_none_end",
+      "k1_l2_censored_end",
+      "k1_l3_none_end",
+      "k1_l3_censored_end",
+      "k2_l2_none_end",
+      "k2_l2_censored_end",
+      "k2_l3_none_end",
+      "k2_l3_censored_end",
+      "k3_l2_none_end",
+      "k3_l2_censored_end",
+      "k3_l3_none_end",
+      "k3_l3_censored_end",
+      "k2_l2_none_survival",
+      "k2_l2_censored_survival",
+      "k2_l3_none_survival",
+      "k2_l3_censored_survival",
+      "k3_l2_none_survival",
+      "k3_l2_censored_survival",
+      "k3_l3_none_survival",
+      "k3_l3_censored_survival",
+      "k2_l2_none_competing",
+      "k2_l2_censored_competing",
+      "k2_l3_none_competing",
+      "k2_l3_censored_competing",
+      "k3_l2_none_competing",
+      "k3_l2_censored_competing",
+      "k3_l3_none_competing",
+      "k3_l3_censored_competing",
+      "k1_lc_none_end",
+      "k2_lc_censored_end"
+    ],
+    "size_laws": [
+      "equal40",
+      "unequal40"
+    ],
+    "ladders": {
+      "ltmle_in_sample": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        30,
+        39
+      ],
+      "ltmle_cross_fitted": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        30,
+        39
+      ]
+    },
+    "property_replicates": 8000,
+    "audit_replicates": 100,
+    "record_kind": "moments",
+    "primary": "longitudinal_msm_k2_l2_censored_end_j10: ltmle_cross_fitted_known_identity, msm_regimen[s], 10 clusters",
+    "property_run_commit": "e5c227d3f537193dc0a74cd1540916cc70b0762f",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/few_cluster_longitudinal_msm.py": "b92e65fa0b319123c5e5fe5b738f034a97c00d78546745c0d88a593cf268d662",
+    "tests/studies/few_cluster_longitudinal_msm_properties.py": "68e358a2a95248640f4e700e00e3d7102da88865029f21715a81f5534b7614a4",
+    "tests/studies/few_cluster_longitudinal_designs.py": "341f00c5427e6a17ba67cc6cf63444bff11ffe2d305d0e062643ea69fe124855",
+    "tests/studies/few_cluster_longitudinal_looks.py": "fe585f0eb41c938c7e395704782881420294f26bf4f485563d96cc337d107c21",
+    "tests/studies/few_cluster_longitudinal_pilot.py": "2e899743d265b61f7e1dc53a1402f2891536b61052c628e40bd02dcee41da699",
+    "tests/studies/few_cluster_longitudinal_record.py": "4928468e77e677dcf03289a8c4cb26a02a50327d2bd3f62b0d921c640c4c8e78",
+    "tests/studies/few_cluster_sequential.py": "069e0fb75f07457e45f82567394b985817617793755dca55894eefc68b7c78a7",
+    "tests/studies/clustered_panel_laws.py": "588f03cb0c5b479fdb7eee320bed5dc7a598e7a3b720533c30d70a78411f43b0",
+    "tests/studies/few_cluster_moments.py": "5431c499ad5fe670afdc96bd6cfc4aeac697f1fb054f6dac1b38b4150f3f19d5",
+    "tests/studies/few_cluster_floor.py": "e242fe7dfaa73aa53cd3dce5b364e389757d5aec0de28e398ab63a76c42fc2a7",
+    "tests/studies/clustered_few_cluster_tmle.py": "6bc58e54d6779199f42aca0dd078ff0feb8f4509d7c5c7b3704f4b96098d947d",
+    "tests/studies/clustered_unequal_laws.py": "77f9cd1715ec793992e35ff65f79ebec5bb43b580008ed516e51d8a429b1e6fd",
+    "tests/studies/canonical_ltmle.py": "38549ae22bb68f170bd78174fbd9e04ad663dd67c6da0c95e06df32ff2903a74",
+    "tests/studies/canonical_tmle.py": "47243f46f3cdbb833897e0d07fcfae4ca75d9f92b8955154f4494a50013f6368",
+    "tests/studies/canonical_cvtmle.py": "1967aa13254ebc671e7ec655dfcb9040a69e931de85c525d4723cc9a80b10330",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
+    "tests/studies/fractional_glm.py": "f6ebeef17be24990b218225532d487c0412ac462a59090f15b7487c608f63547",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
+    "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
+    "tests/studies/evidence/property_failures.py": "89a7219880ae82f654cbd85613725d4d62db21c78c1d924e8d7f57aa545f2f9d",
+    "tests/studies/evidence/property_verdicts.py": "2843fd1f094bd010f89757c4f6e441c5aa0b009ea035aa031296b4bab388e4ee",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "53820fc42749012bb548c922841a36146c9ce37972a8f39b70067a0ede34254d",
+    "summary.csv": "e9aaa8bec4c32b5c6884538fd85e3c176e1fc8797153c2481316718278e66f01",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "3e0a99f5ec5b171dbb0a01d34da22f606a6b7a9dfd4e773ffb8062dc5fb3f1fb",
+    "properties.csv": "197c3728a7db4c1b2c2faf4d039a500e1d819f9bd291379155e78183a65ec0ce",
+    "property-not-decided.csv": "4f458e1e93e085e5c658b49034656d6901693be7971b7dd086385c5aeb7dec40",
+    "property-unreadable.csv": "1bda0c879a5b224ec0682dafa9f2d6c2cda4ade5483c69939ef84132abbe10e0",
+    "point-floors.csv": "8cfb84e6b9bc7b471bba33be9f5b9eef9fa3ea729a405ce91c99e3223316638c",
+    "property-looks.parquet": "1184b05ab64cc5559e63e5c350dc0ce9525af72b072da8cfd8d0a2b9bdb778b4",
+    "property-lost.parquet": "e226fa0848e83c712b409e47897d3bf42678d6a110c7863332cda1c8250cb55e",
+    "property-moments.parquet": "fc05f698cbf2f904a43e203761ee83146012bc0e0a10c22d0af30e772edfd1b0",
+    "property-audit-rows.parquet": "8d6d2d5332c773f5bbc43224e7fd1226a847ee9ae8d21c622d270888800e65bf",
+    "property-timing.csv": "34787816b1ff1e942116f56e0b2c7f5cf9c22ba0cfba34b3a9f9259336644591",
+    "property-run.json": "68ad5d694c1c84969ede6dfc83cd91615e932b185f6aeb789210b2c03ceaedde"
+  }
+}

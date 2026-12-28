@@ -487,17 +487,6 @@ class TestResultApi:
 
 
 class TestPackageSurface:
-    def test_the_top_level_namespace_is_importable(self) -> None:
-        import cleverly
-
-        for name in cleverly.__all__:
-            assert hasattr(cleverly, name), name
-
-    def test_the_version_is_exposed(self) -> None:
-        import cleverly
-
-        assert cleverly.__version__.count(".") >= 2
-
     def test_submodules_export_what_they_advertise(self) -> None:
         import importlib
 

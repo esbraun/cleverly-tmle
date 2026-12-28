@@ -126,6 +126,7 @@ from .cluster import (
     FoldPartition,
     SampledClusters,
     _df_value,
+    carrying_rows,
     cluster_inference_status,
     cluster_reads,
     cluster_reference_df,
@@ -157,6 +158,7 @@ from .delta import (
     wald_ci,
     wald_statistic,
 )
+from .fold_covariance import FoldTransfer
 from .node_variance import NodeLoadings, NodeVariance
 from .policy import PolicyCovariance, PolicyVariance, VarianceSource
 from .replicate import (
@@ -1063,12 +1065,51 @@ def deciding_reference(
         :data:`~cleverly._inference_status.FEW_DECIDING_UNITS_STATUS` below 3 units. The degrees
         of freedom when the count of units rounds below 40, and ``None`` otherwise.
     """
-    own = min((part.deciding_df for part in parts), default=math.inf)
+    return deciding_df_reference(min((part.deciding_df for part in parts), default=math.inf))
+
+
+def deciding_df_reference(own: float) -> tuple[InferenceStatus | None, float | None]:
+    """:func:`deciding_reference` of the smallest degrees of freedom ``own`` of an estimate.
+
+    Parameters
+    ----------
+    own : float
+        One less than the number of units that decide the estimate.
+
+    Returns
+    -------
+    tuple of (str or None, float or None)
+        The withheld status and the degrees of freedom.
+    """
     if own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS:
         return FEW_DECIDING_UNITS_STATUS, None
     if not math.isfinite(own) or rounded_clusters(own + 1.0) >= FEW_CLUSTER_THRESHOLD:
         return None, None
     return None, float(_df_value(own))
+
+
+def replicate_reference(
+    parts: Sequence[DecidingCombination], df: float
+) -> tuple[InferenceStatus | None, float | None]:
+    """:func:`deciding_reference` on a replicate-weight design with ``df`` degrees of freedom.
+
+    Parameters
+    ----------
+    parts : sequence of DecidingCombination
+        What decides the estimate, one record a split.
+    df : float
+        The degrees of freedom of the design.
+
+    Returns
+    -------
+    tuple of (str or None, float or None)
+        The status that withholds the interval, or ``None``, and the smaller of ``df`` and the
+        degrees of freedom of the units that decide it.
+    """
+    withheld, own = deciding_reference(parts)
+    if withheld is not None:
+        return withheld, None
+    return None, float(_df_value(df if own is None else min(df, own)))
 
 
 def _with_deciding_rows(estimate: ParameterEstimate) -> ParameterEstimate:
@@ -1110,6 +1151,7 @@ class DerivedDeciding(NamedTuple):
     note: str | None
     reference_df: float | None
     fields: dict[str, Any]
+    parts: tuple[DecidingCombination, ...]
 
 
 def derived_deciding(
@@ -1132,9 +1174,9 @@ def derived_deciding(
     -------
     DerivedDeciding or None
         The status that withholds it, why its rows are too few for the support label or
-        ``None``, its ``reference_df``, and the other fields of its record. ``None`` when an
-        input it reads has no deciding record: the estimate then keeps the smallest degrees of
-        freedom of its inputs.
+        ``None``, its ``reference_df``, the other fields of its record, and the records that
+        gave them. ``None`` when an input it reads has no deciding record: the estimate then
+        keeps the smallest degrees of freedom of its inputs.
         Inputs from different designs, such as two nodes, keep the smallest count of the inputs.
     """
     read = [
@@ -1168,20 +1210,22 @@ def derived_deciding(
             "deciding_df": None if clustered or withheld is not None else df,
             "design_df": design,
         },
+        own,
     )
 
 
 def _restamped_variance(
     estimate: ParameterEstimate, reference: ClusterReference, name: str
 ) -> float | None:
-    """The cluster-robust variance a stamp gives an estimate whose centring is not one per row.
+    """The cluster-robust curve variance a stamp gives an estimate not centred at one per row.
 
     ``name`` is the reported estimate whose centring mass is read: a component of a difference
     reads its parent's, because its own name is not one the report holds.
 
     ``None`` keeps the stored variance: an estimate whose variance is not the plain centred
     curve variance (a node, jackknife, replicate, policy or switched record, or another rule),
-    and one whose centring is one per row, which its builder already used.
+    and one whose centring is one per row, which its builder already used. The covariance between
+    folds of a learned rule is added to the returned variance (:func:`_with_curve_variance`).
     """
     if (
         estimate.covariance_rule != "centered"
@@ -1200,6 +1244,14 @@ def _restamped_variance(
     return reference.variance(name, curve)
 
 
+def _with_curve_variance(estimate: ParameterEstimate, variance: float) -> dict[str, Any]:
+    """The changes that give ``estimate`` a curve variance, with what its folds add to it."""
+    if estimate.folds is None:
+        return {"variance": variance}
+    folds = estimate.folds.at(variance)
+    return {"variance": folds.variance, "folds": folds}
+
+
 def _restamped_variances(
     estimate: ParameterEstimate, reference: ClusterReference
 ) -> dict[str, Any]:
@@ -1208,12 +1260,16 @@ def _restamped_variances(
     if variance is None:
         return {}
     centring = reference.centring(estimate.name)
-    changes: dict[str, Any] = {"variance": variance, "centring": centring}
+    changes = {**_with_curve_variance(estimate, variance), "centring": centring}
     if estimate.components is not None:
         parts = []
         for part in estimate.components:
             own = _restamped_variance(part, reference, estimate.name)
-            parts.append(part if own is None else replace(part, variance=own, centring=centring))
+            parts.append(
+                part
+                if own is None
+                else replace(part, **_with_curve_variance(part, own), centring=centring)
+            )
         changes["components"] = tuple(parts)
     return changes
 
@@ -1242,8 +1298,9 @@ def restamp_cluster_reference(
     of them, or few enough for a t, takes its status and degrees of freedom from it, on an
     unclustered fit too. An estimate that still shows an interval then takes the variance of
     :meth:`ClusterReference.variance` on its centring mass (when that mass is not one per row) and
-    the degrees of freedom of :meth:`ClusterReference.reference_df` read with its curve. Every
-    other estimate is returned as built.
+    the degrees of freedom of :meth:`ClusterReference.reference_df` read with its curve. An
+    estimate withheld for its few deciding units takes that variance and mass too, because a
+    function of it can rest on many and reads them. Every other estimate is returned as built.
 
     Parameters
     ----------
@@ -1300,6 +1357,8 @@ def restamp_cluster_reference(
             changes["inference"] = status
         if not supplies_inference(status):
             changes["reference_df"] = None
+            if status == FEW_DECIDING_UNITS_STATUS:
+                changes.update(_restamped_variances(estimate, reference))
             if support_of is not None:
                 changes["support"] = support_of(status, None)
             out[name] = replace(estimate, **changes)
@@ -2363,6 +2422,12 @@ class ParameterEstimate:
         node supplement with the fit's shared per-unit loadings
         (:class:`~cleverly.inference.node_variance.NodeVariance`). :attr:`variance` is then
         their sum, and the interval and test read it. ``None`` on every other estimate.
+    folds : FoldTransfer or None
+        On an estimate of a cross-fitted learned rule, the curve's variance and what each
+        fold's report moves by when another fold leaves the learning of its rule
+        (:class:`~cleverly.inference.fold_covariance.FoldTransfer`). :attr:`variance` is then
+        the curve's plus the estimated covariance between folds, when that is positive, and
+        the interval and test read the sum. ``None`` on every other estimate.
     jackknife : JackknifeVariance or None
         On an estimate of a fit with ``cluster_variance="jackknife"``, the delete-one-cluster
         jackknife record: the fit's shared covariance of its reported estimates, this
@@ -2473,6 +2538,9 @@ class ParameterEstimate:
     design_status : str or None
         On an estimate that too few units decide, the :attr:`inference` it had before that rule
         withheld it. A contrast that more units decide reads it. ``None`` on every other estimate.
+    _unspecified_contrast : bool
+        A hint for forest labels when a custom function has no declared scale. A saved
+        estimate records it only when it is set. It has no effect on inference.
 
     Attributes
     ----------
@@ -2573,6 +2641,7 @@ class ParameterEstimate:
     bounds: tuple[float, float] | None = None
     policy: PolicyVariance | None = None
     node: NodeVariance | None = None
+    folds: FoldTransfer | None = field(default=None, compare=False, repr=False)
     jackknife: JackknifeVariance | None = None
     replicate: ReplicateVariance | None = None
     rule_widened: bool = False
@@ -2601,6 +2670,14 @@ class ParameterEstimate:
     design_status: InferenceStatus | None = None
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
+    _unspecified_contrast: bool = field(default=False, kw_only=True, compare=False, repr=False)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Record the plot hint only when it is set, so a fit's own estimates save as before."""
+        state = vars(self).copy()
+        if not self._unspecified_contrast:
+            state.pop("_unspecified_contrast", None)
+        return state
 
     @property
     def variance_source(self) -> VarianceSource:
@@ -2612,6 +2689,8 @@ class ParameterEstimate:
         variation is usable and larger than its centred variance. ``"boundary_node"`` when the
         estimate carries the boundary-node supplement (:attr:`node`). ``"jackknife"`` when it
         carries a jackknife record (:attr:`jackknife`), with or without the supplement.
+        ``"fold_covariance"`` when it carries the covariance between folds of a learned rule
+        (:attr:`folds`), also where that adds 0.
         ``"replicate"`` when it carries a replicate record (:attr:`replicate`), first of all.
         ``"influence_curve"`` otherwise.
         """
@@ -2621,6 +2700,8 @@ class ParameterEstimate:
             return "jackknife"
         if self.node is not None:
             return "boundary_node"
+        if self.folds is not None:
+            return "fold_covariance"
         if self.policy is not None:
             return self.policy.source
         return "influence_curve" if self.switched is None else self.switched.source
@@ -2651,7 +2732,7 @@ class ParameterEstimate:
         if not (np.isfinite(self.variance) and self.variance > 0.0):
             return None
         curve = np.asarray(self.influence_curve, dtype=float).reshape(-1)
-        rows = curve != 0.0
+        rows = carrying_rows(curve)
         if self.covariance_rule == "second_moment":
             return curve, rows, False
         if self.covariance_rule == "fold_evaluated":
@@ -2916,8 +2997,14 @@ class ParameterEstimate:
         each takes the difference's multiplier, as the difference's own variance does. A
         component that carries its own record (the corrected means a user contrast reads)
         already holds its multiplier and keeps its variance.
+
+        When the learned rule equals the comparator on every row, the difference drops the
+        covariance between folds (:attr:`~cleverly.inference.fold_covariance.FoldTransfer.dropped`),
+        and so does each mean here: the three variances must come from one curve.
         """
         variance = arm._default_variance()
+        if self.folds is not None and self.folds.dropped and arm.folds is not None:
+            variance = float(arm.folds.influence_variance)
         if arm.leverage is None and self.leverage is not None and self.leverage.scales_variance:
             variance *= self.leverage.multiplier
         return variance
@@ -3335,7 +3422,7 @@ class ParameterEstimate:
         return {
             field_.name: getattr(self, field_.name)
             for field_ in fields(self)
-            if field_.name != "deciding"
+            if field_.name not in {"deciding", "_unspecified_contrast"}
         }
 
     @property
@@ -3389,6 +3476,19 @@ class ParameterEstimate:
         """
         refuse_inference(self.inference, operation=".std_error")
         return self._plugin_std_error()
+
+    @property
+    def curve_std_error(self) -> float:
+        """Plug-in standard error of the influence curve, without the covariance between folds.
+
+        :attr:`plugin_std_error` on every estimate but one that carries :attr:`folds`. A
+        numerical tolerance, and a test that holds the learned rules fixed, reads this one:
+        fixed rules have no covariance between folds, and a longer interval must not loosen a
+        tolerance.
+        """
+        if self.folds is None:
+            return self._plugin_std_error()
+        return _root(self.folds.influence_variance)
 
     @property
     def plugin_std_error(self) -> float:
@@ -3565,7 +3665,10 @@ class ParameterEstimate:
         ``propensity_calibration_max_weight``, its largest weight over the auto bound's ceiling.
         An estimate under a
         declared stopping rule adds ``rule_widened`` (``True``) and ``residual_margin``, so a
-        consumer can tell that ``ci_lower`` and ``ci_upper`` include the margin. An estimate
+        consumer can tell that ``ci_lower`` and ``ci_upper`` include the margin. An estimate of
+        a cross-fitted learned rule adds ``variance_source`` (``"fold_covariance"``),
+        ``influence_curve_std_err`` and ``fold_covariance_std_err``, the square root of what
+        the covariance between folds adds to the variance (:attr:`folds`). An estimate
         under the ``"switched"`` rule adds ``variance_source``, both standard errors
         (``influence_curve_std_err`` and ``predictable_variation_std_err``) and
         ``variance_rel_sd``, the relative standard deviation that the switch reads.
@@ -3627,6 +3730,10 @@ class ParameterEstimate:
             row["variance_source"] = self.variance_source
             row["influence_curve_std_err"] = float(np.sqrt(max(self.node.influence_variance, 0.0)))
             row["boundary_node_std_err"] = float(np.sqrt(self.node.node_variance))
+        if self.folds is not None:
+            row["variance_source"] = self.variance_source
+            row["influence_curve_std_err"] = _root(self.folds.influence_variance)
+            row["fold_covariance_std_err"] = _root(self.folds.added)
         if self.jackknife is not None:
             row["variance_source"] = self.variance_source
             row["influence_curve_std_err"] = float(
@@ -3841,6 +3948,9 @@ class BootstrapSummary:
     acceleration : float or None, default=None
         The BCa acceleration, from the estimate's own influence curve (summed within clusters
         when clusters were resampled), on a BCa summary.
+    withheld_reason : str or None, default=None
+        Why the replicates gave no interval and no standard error
+        (:attr:`~cleverly.inference.BootstrapResult.withheld_reason`), or ``None``.
     """
 
     std_error: float
@@ -3863,6 +3973,7 @@ class BootstrapSummary:
     interval: BootstrapInterval = "percentile"
     z0: float | None = None
     acceleration: float | None = None
+    withheld_reason: str | None = None
 
     @property
     def variance(self) -> float:
@@ -4775,6 +4886,7 @@ def make_estimate(
     gradient: FloatArray | None = None,
     node: NodeLoadings | None = None,
     node_gradient: FloatArray | None = None,
+    folds: FoldTransfer | None = None,
     jackknife: JackknifeCovariance | None = None,
     jackknife_gradient: FloatArray | None = None,
     jackknife_failed: Sequence[int] = (),
@@ -4784,6 +4896,7 @@ def make_estimate(
     centring: FloatArray | None = None,
     cluster_terms: ClusterTerms | None = None,
     score_offset: float = 0.0,
+    deciding: Sequence[DecidingCombination] = (),
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
 
@@ -4872,6 +4985,11 @@ def make_estimate(
     node_gradient : ndarray or None, default=None
         ``(L,)`` the estimate's gradient on its inference scale with respect to the levels
         of ``node``, given with ``node``.
+    folds : FoldTransfer or None, default=None
+        The covariance between folds of a learned rule, on the estimate's inference scale. The
+        stored variance is then the rule's curve variance plus
+        :attr:`~cleverly.inference.fold_covariance.FoldTransfer.added`. Only the
+        ``"centered"`` and ``"fold_evaluated"`` rules take it, with no other added variance.
     jackknife : JackknifeCovariance or None, default=None
         The fit's jackknife covariance of its reported estimates, for an estimate derived from
         estimates of a ``cluster_variance="jackknife"`` fit. The stored variance is then
@@ -4910,6 +5028,11 @@ def make_estimate(
         given beside them.
     score_offset : float, default=0.0
         The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
+    deciding : sequence of DecidingCombination, default=()
+        What decides the estimate (:attr:`ParameterEstimate.deciding`), read with ``replicates``
+        alone: ``reference_df`` is then the smaller of the design's own degrees of freedom and
+        those of the units that decide it (:func:`replicate_reference`), and a status that
+        withholds the interval stands.
 
     Returns
     -------
@@ -5038,8 +5161,15 @@ def make_estimate(
     if replicates is not None:
         node_part = 0.0 if supplement is None else supplement.node_variance
         if refit is None:
-            df = estimate_df(replicates, ic)
-            reference_df = int(df) if df.is_integer() else df
+            # The rows where the curve of a projection coefficient is nonzero do not count its
+            # design: the units that decide it are counted through the variance's own form.
+            df = estimate_df(replicates, None if deciding else ic)
+            if deciding:
+                withheld, reference_df = replicate_reference(deciding, df)
+                if withheld is not None and supplies_inference(inference):
+                    inference = withheld
+            else:
+                reference_df = int(df) if df.is_integer() else df
             replicate_record = ReplicateVariance(
                 design=replicates,
                 route="linearized",
@@ -5069,6 +5199,17 @@ def make_estimate(
                 if replicate_record.failed_replicates
                 else replicate_record.refit_variance
             ) + node_part
+    if folds is not None:
+        replaced = (record, switched, supplement, jackknife_record, replicate_record)
+        if covariance_rule not in ("centered", "fold_evaluated") or any(
+            item is not None for item in replaced
+        ):
+            raise ValueError(
+                "the covariance between folds of a learned rule adds to the curve variance only; "
+                f"got covariance_rule={covariance_rule!r}"
+            )
+        folds = folds.at(variance)
+        variance = folds.variance
     n_clusters = n if cluster is None else int(np.unique(cluster).size)
     inference = bounded_status(inference, float(psi), bounds)
     return ParameterEstimate(
@@ -5088,6 +5229,7 @@ def make_estimate(
         bounds=bounds,
         policy=record,
         node=supplement,
+        folds=folds,
         jackknife=jackknife_record,
         replicate=replicate_record,
         rule_widened=rule_widened,
@@ -5517,6 +5659,9 @@ def median_estimates(
             centring=centring,
             cluster_terms=terms,
             propensity_calibration=_median_calibration(parts),
+            _unspecified_contrast=any(
+                part._unspecified_contrast and part.components is None for part in parts
+            ),
             sampled_clusters=parts[0].sampled_clusters,
         )
     return out
@@ -6692,7 +6837,10 @@ def _corrected_coefficients(
         fixed=fixed,
         unread=unread,
         cross_fitted=leverage.cross_fitted,
+        replicates=leverage.replicates,
     )
+    if leverage.keeps_curve:
+        corrected = corrected.keeping(first_order, leverage.replicates)
     added = corrected.curve.mean(axis=0) - first_order.mean(axis=0)
     unit = np.eye(beta.size)
     return {

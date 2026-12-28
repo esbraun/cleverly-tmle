@@ -20,8 +20,9 @@ by_object = TMLEMethod(
 ```
 
 Pass `**by_keyword` or `method=by_object` to `effect.estimate`, where `effect` is the object
-`study.identify(...)` returned ([quickstart](../getting-started/quickstart.md)). The five group
-objects are `ModelSpec`, `CrossFitting`, `Targeting`, `Inference` and `Runtime`.
+`study.identify(...)` returned ([quickstart](../getting-started/quickstart.md)). The usual groups
+are `ModelSpec`, `CrossFitting`, `Targeting`, `Inference` and `Runtime`.
+[Riesz TMLE](#riesz-tmle) uses `RieszTargeting` for the correction step.
 
 The "used on" column names the fits that read the setting: *point* is a single treatment decision
 (`PointTreatment`), *over time* treatments or outcomes recorded at several times, including a time
@@ -104,11 +105,11 @@ bias left, toward zero.
 | `nuisance_bound` | `nuisance_bound` | `0.01` | point | the smallest fitted chance of an observed outcome (and of the intermediate variable's level a direct effect fixes). On a fit with missing outcomes, missing treatments or an intermediate variable, a value above `0.01`, the floor every study ran, makes the result experimental |
 | `submodel_alpha` | `submodel_alpha` | `'auto'` | point, over time, mediation | how close to the ends of its range a logistic correction lets a predicted outcome start. `"auto"` reads the limit off the observed outcomes, so a rare event or a wide `q_bounds` does not move the estimate. A number sets fixed limits, `1 - submodel_alpha` and `submodel_alpha`, and the result reads experimental ([the outcome floor](../technical-reference/point-treatment-tmle.md#the-outcome-floor)). Linear corrections ignore it. Use `alpha` for the interval level and `g_bounds` for treatment probabilities |
 | `target_weights` | `target_weights` | `False` | point | whether observation weights enter the correction |
-| `step_size` | `step_size` | `0.001` | point, over time, exact times | the step of `algorithm="one_step"` |
+| `step_size` | `step_size` | `0.001` | point, over time, exact times | the step of `algorithm="one_step"`. On the working model or the conditional contrast of a point treatment it is measured in [the design's own scale](../technical-reference/point-treatment-tmle.md#columns-the-user-codes) |
 | `max_iter` | `max_iter` | `20` | point, over time, exact times | the most correction rounds. A point or over-time fit that stops before its score equations are solved reads experimental |
 | `tol` | `tol` | `1e-10` | point, over time, exact times, mediation | the tolerance of the default stopping rule |
 | `stopping` | `stopping` | `'relative'` | point, over time | the rule that decides the correction is done: `"relative"`, or the `tmle3` rules `"scaled_var"` and `"sample_size"` |
-| `step_bound` | `step_bound` | `None` | point, over time | the longest step of one round. `None` takes the full step. A bound too short for the walk to finish within `max_iter` leaves the score unsolved, so the fit reads experimental |
+| `step_bound` | `step_bound` | `None` | point, over time | the longest step of one round. On a working model, also over time, and on a conditional contrast it is measured in [the design's own scale](../technical-reference/point-treatment-tmle.md#columns-the-user-codes). `None` takes the full step. A bound too short for the walk to finish within `max_iter` leaves the score unsolved, so the fit reads experimental |
 | `step_search` | `step_search` | `True` | point, over time | under `step_bound`, search for the best step length |
 | `iterate` | `iterate` | `'last'` | point, over time | report the last round (`"last"`) or the round with the smallest score (`"best"`) |
 | `conditional_form` | `conditional_form` | `'arm_mean'` | point | how the ATT and ATC average after the correction; `"known_score"` needs declared treatment chances |
@@ -167,10 +168,33 @@ default the environment variable `CLEVERLY_THREAD_LIMIT` sets, or an enclosing
 
 ## Method options
 
-Each method object takes the five groups above and the options below. `TMLEMethod` (the default,
-targeted maximum likelihood estimation), `SDRMethod` (sequential doubly robust), `IPSIMethod`
+`TMLEMethod` (the default, targeted maximum likelihood estimation), `SDRMethod` (sequential
+doubly robust), `IPSIMethod`
 (incremental propensity scores) and `GComputationMethod` (sequential g-computation) take no options
 of their own.
+
+### Riesz TMLE
+
+`RieszTMLEMethod` requires `RieszTargeting` for its correction step. Passing `Targeting` raises
+`MethodConfigurationError` when you build the method. Both forms below limit the correction
+to 23 iterations.
+
+```python
+from cleverly import RieszTargeting, RieszTMLEMethod
+
+by_object = RieszTMLEMethod(targeting=RieszTargeting(max_iter=23))
+by_keyword = dict(method="riesz_tmle", max_iter=23)
+```
+
+Pass `method=by_object` or `**by_keyword` to `effect.planned_fits` or `effect.estimate`.
+The separate `max_iter` in `DirectRiesz(tuning="appendix", max_iter=...)` limits the
+passes used to learn the weights.
+
+The `representer` option chooses [where the correction weights come from](capabilities.md#weights-learned-without-a-treatment-model).
+The default, `DirectRiesz()`, learns them directly. `AnalyticRepresenter()` uses fitted
+treatment and, where needed, observation models. A `ProvidedRepresenter` declaration requires
+`split_plan` to match the folds used to compute the supplied weights.
+[Fitting with supplied weights](../api/methods.md#riesz-representer-tmle) is not yet implemented.
 
 ### Collaborative TMLE
 

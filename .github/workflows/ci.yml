@@ -169,10 +169,9 @@ jobs:
           extra: dev
       - run: ruff check .
       - run: ruff format --check .
-      # Prose is not linted here. `tests/prose.py` reports on it and the fast tier gates the
-      # *report*: a finding with no recorded judgment fails, the prose itself never does. The
-      # reason is on record -- when the dash rule was a build error, the sweep that followed
-      # optimized for green and broke six sentences to satisfy it.
+      # Prose is not linted here. `python -m tests.prose` reports on it, and nothing gates the
+      # report. When the dash rule was a build error, the sweep that followed optimized for green
+      # and broke six sentences to satisfy it.
 
   typecheck:
     needs: scope
@@ -217,7 +216,28 @@ jobs:
           extra: docs
       - run: sphinx-build -W --keep-going -b html docs docs/_build/html
 
-  # The fast tier runs in two parts (`tests/tiers.py`). The `every` tier checks the library's own
+  # The `static` tier (`tests/tiers.py`): links, lists, ledgers and the scans of `src/` for a rule
+  # that every call site must follow. Its tests read files and fit nothing, so it takes a few
+  # minutes, and every long test job below waits for it. Of the 81 runs that failed from
+  # 2026-12-21 to 2026-12-27, 22 had a failure here, which showed only after the shards ran. The
+  # other short jobs do not wait, so one push still reports lint, types and docs together.
+  preflight:
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+        with:
+          python-version: "3.13"
+      - name: Size the worker pool from the cores this job may actually use
+        run: echo "PYTEST_XDIST_AUTO_NUM_WORKERS=$(python -m tests.parallel --workers)" >> "$GITHUB_ENV"
+      - run: pytest -q -n auto --dist loadgroup --durations=10 --basetemp="$RUNNER_TEMP/pytest"
+        env:
+          CLEVERLY_TEST_TIER: static
+
+  # The rest of the fast tier runs in two parts (`tests/tiers.py`). The `every` tier checks the library's own
   # behavior, which can differ between Python versions, so the `full` profile runs it on each
   # supported interpreter, and the other profiles on 3.11 alone. The `once` tier checks committed artifacts, study declarations and documents, whose answer
   # does not depend on the interpreter, so it runs once, on 3.13, the default interpreter (Eric,
@@ -247,7 +267,7 @@ jobs:
   # request (2026-12-22, run 50998000135).
   tests:
     name: tests (${{ matrix.python-version }} ${{ matrix.tier }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
-    needs: scope
+    needs: [scope, preflight]
     if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -312,10 +332,10 @@ jobs:
         run: |
           scripts/ci_resources.sh describe
           scripts/ci_resources.sh start
-      # Behavioral examples belong in this fast unit/integration/e2e tier, and so do the
-      # static documentation checks -- links resolve, every `python` fence parses. Neither
-      # executes an example, and both are cheap, so there is no documentation dispatch. Whether a
-      # pull request updated the pages its change affects is `docs-impact.yml`'s question.
+      # Behavioral examples belong in this fast unit/integration/e2e tier. The static
+      # documentation checks (links resolve, every `python` fence parses) are in `preflight`.
+      # Whether a pull request updated the pages its change affects is `docs-impact.yml`'s
+      # question.
       - run: >-
           pytest -q -n auto --dist loadgroup --durations=25
           --basetemp="$RUNNER_TEMP/pytest"
@@ -351,7 +371,7 @@ jobs:
   # and `CLEVERLY_REQUIRE_TORCH=1` turns a missing install into a failure rather than a skip
   # (`docs/development/contributing.md`, "Add an optional dependency").
   torch-tests:
-    needs: scope
+    needs: [scope, preflight]
     if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -373,7 +393,7 @@ jobs:
   # installs the locked extra and runs them, and `CLEVERLY_REQUIRE_STUDY=1` turns a missing
   # install into a failure rather than a skip (`docs/development/contributing.md`).
   study-tests:
-    needs: scope
+    needs: [scope, preflight]
     if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -401,11 +421,14 @@ jobs:
   tests-verdict:
     name: tests
     if: ${{ !cancelled() && needs.scope.outputs.run == 'true' }}
-    needs: [scope, tests, torch-tests, study-tests]
+    needs: [scope, preflight, tests, torch-tests, study-tests]
     runs-on: ubuntu-latest
     # The shard and budget checks run first and each runs even when the step before it failed,
     # so a run with a failing test still reports a broken partition or a unit past the budget.
+    # After a failed `preflight` no shard ran, so the first step fails and the rest are skipped.
     steps:
+      - name: The preflight checks passed
+        run: test "${{ needs.preflight.result }}" = success
       # The shards are balanced from the set of units each collected, so they partition the
       # tests only when every shard of an interpreter collected the same set.
       - uses: actions/checkout@v4
@@ -426,10 +449,10 @@ jobs:
       # A unit runs on one worker, so it sets the floor of its shard. `tests/ci-budget.json`
       # caps it, and lists each unit allowed past the cap with an owner.
       - name: Every unit kept within the time budget
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.preflight.result == 'success' }}
         run: python3 tests/ci_timings.py budget timings
       - name: Every shard passed, and the torch and study tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.preflight.result == 'success' }}
         run: |
           test "${{ needs.tests.result }}" = success
           test "${{ needs.torch-tests.result }}" = success
@@ -443,7 +466,7 @@ jobs:
   # `reviews/`, and a filter would drift from that list. 3.13 is the default interpreter
   # (`tests/tiers.py`).
   slow-tests:
-    needs: scope
+    needs: [scope, preflight]
     if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -473,7 +496,7 @@ jobs:
   # When the differential does not run, its parts take no runner, and
   # `property-differential-verdict` still reports the check named `property-differential`.
   property-scope:
-    needs: scope
+    needs: [scope, preflight]
     if: needs.scope.outputs.run == 'true' && needs.scope.outputs.property == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -658,7 +681,7 @@ jobs:
       ${{ !cancelled() && (needs.scope.outputs.run == 'true' || needs.scope.result != 'success')
       && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     needs:
-      [scope, lint, typecheck, docs, tests-verdict, property-differential-verdict, slow-tests,
+      [scope, preflight, lint, typecheck, docs, tests-verdict, property-differential-verdict, slow-tests,
        minimal-install, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5

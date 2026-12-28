@@ -343,6 +343,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "_inference_status.py",
             S + "_longitudinal_floors.py",
+            S + "_model_scope.py",
             S + "inference/*",
             S + "estimators/_arm_leverage.py",
             S + "estimators/_propensity_calibration.py",
@@ -388,10 +389,12 @@ AREAS: tuple[Area, ...] = (
         (
             S + "estimators/tmle.py",
             S + "estimators/_strata.py",
+            S + "estimators/_projection_rank.py",
             S + "estimators/composite.py",
             S + "estimators/direct_effect.py",
             S + "estimators/two_phase.py",
             S + "_pooled_targeting.py",
+            S + "_score_cells.py",
             S + "targets/*",
         ),
         (TR + "point-treatment-tmle.md",),

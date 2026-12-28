@@ -9,9 +9,10 @@ time and keeps the memory layout of every reduction across the units.  Two compa
 * The walk in one block gives the records of :mod:`tests.unit._hazard_walk_support`, taken at
   ``55f03a8b`` before any walk function was blocked.  Those records hold the bits of that
   platform's ``exp``, ``log``, ``expit``, ``xlogy`` and ``linalg.solve``, which differ between
-  CPUs (the golden run's AVX-512 Xeon and the CI runners' AMD EPYC give other bits), so this
-  comparison runs only where :func:`~tests.unit._hazard_walk_support.environment` gives the
-  golden bits, and says so where it does not.
+  CPUs (the golden run's AVX-512 Xeon and the CI runners' AMD EPYC give other bits), so the
+  bits are compared only where :func:`~tests.unit._hazard_walk_support.environment` gives the
+  golden bits.  Everywhere, the levels, the losses and the estimates are compared at
+  :data:`SCALAR_RTOL`.
 
 The golden records also predate the closed form of the score scale (X137 part E), which moves the
 last digits of a scale. The golden comparison therefore selects the loop over the nodes, and
@@ -143,13 +144,42 @@ def _moved(got: dict[str, Any], want: dict[str, Any]) -> list[str]:
     ]
 
 
-def _require_golden_platform(golden_platform: bool) -> None:
-    if not golden_platform:
-        pytest.skip(
-            "this CPU's exp/log/expit/xlogy/solve give other bits than the golden run's, so "
-            "every golden record moves with the platform; the blocked walk is compared with "
-            "the one-block walk on this platform instead"
-        )
+#: The scalar records of a walk that hold values rather than digests: the levels at the start
+#: and at the end, and the losses.  The scores of a converged walk are rounding, so they are not
+#: compared across platforms.
+WALK_SCALARS = (
+    ("influence", "levels"),
+    ("walk_loss", "all"),
+    ("walk_loss", "first"),
+    ("walk", "initial_levels"),
+    ("walk", "walk_loss_trace"),
+    ("walk", "levels"),
+)
+#: Relative tolerance of the scalars between platforms, as in ``test_hazard_block_pin.py``.
+SCALAR_RTOL = 1e-9
+
+
+def _values(record: Any) -> list[float]:
+    return [float.fromhex(value) for value in ([record] if isinstance(record, str) else record)]
+
+
+def _assert_scalars(got: Any, want: Any, label: str) -> None:
+    np.testing.assert_allclose(
+        _values(got), _values(want), rtol=SCALAR_RTOL, atol=0.0, err_msg=label
+    )
+
+
+def _assert_golden_walks(got: dict[str, Any], want: dict[str, Any]) -> None:
+    for name, record in want.items():
+        for part, key in WALK_SCALARS:
+            _assert_scalars(got[name][part][key], record[part][key], f"{name}.{part}.{key}")
+
+
+def _assert_golden_fits(got: dict[str, Any], want: dict[str, Any]) -> None:
+    for name, record in want.items():
+        assert set(got[name]) == set(record)
+        for estimand, fit in record.items():
+            _assert_scalars(got[name][estimand]["psi"], fit["psi"], f"{name}.{estimand}")
 
 
 def test_the_golden_records_cover_every_fixture(golden: dict[str, Any]) -> None:
@@ -160,17 +190,19 @@ def test_the_golden_records_cover_every_fixture(golden: dict[str, Any]) -> None:
 def test_the_one_block_walk_is_the_golden_walk(
     golden: dict[str, Any], golden_platform: bool, loop_walks: dict[str, Any]
 ) -> None:
-    _require_golden_platform(golden_platform)
-    moved = _moved(loop_walks, golden["walks"])
-    assert not moved, f"{moved}: the platform primitives give the golden bits, so the walk moved"
+    _assert_golden_walks(loop_walks, golden["walks"])
+    if golden_platform:
+        moved = _moved(loop_walks, golden["walks"])
+        assert not moved, f"{moved}: the primitives give the golden bits, so the walk moved"
 
 
 def test_the_one_block_fits_are_the_golden_fits(
     golden: dict[str, Any], golden_platform: bool, loop_fits: dict[str, Any]
 ) -> None:
-    _require_golden_platform(golden_platform)
-    moved = _moved(loop_fits, golden["fits"])
-    assert not moved, f"{moved}: the platform primitives give the golden bits, so a fit moved"
+    _assert_golden_fits(loop_fits, golden["fits"])
+    if golden_platform:
+        moved = _moved(loop_fits, golden["fits"])
+        assert not moved, f"{moved}: the primitives give the golden bits, so a fit moved"
 
 
 @pytest.mark.parametrize("size", WALK_SIZES)

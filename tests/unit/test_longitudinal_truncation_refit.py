@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import pickle
 from dataclasses import replace
 from typing import Any
@@ -35,7 +34,7 @@ from cleverly.datasets import (
 )
 from cleverly.estimators import _arm_leverage
 from cleverly.learners import SuperLearner
-from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalResult
+from cleverly.longitudinal import LTMLE, DynamicRegimen
 from cleverly.longitudinal import estimator as longitudinal_estimator
 from cleverly.longitudinal import sequential as longitudinal_sequential
 from cleverly.longitudinal.estimator import (
@@ -291,11 +290,6 @@ def test_recipe_precedes_replay_and_retains_only_unfitted_inputs(result) -> None
     assert not hasattr(recipe.outcome_learner, "models_")
     assert not hasattr(recipe.pseudo_learner, "models_")
     assert not any("fit" in field for field in vars(recipe))
-
-
-def test_repeats_is_the_only_appended_constructor_slot() -> None:
-    parameters = tuple(inspect.signature(LongitudinalResult).parameters)
-    assert parameters[-1] == "repeats"
 
 
 def test_deterministic_recursive_learners_need_no_fit_level_seed() -> None:

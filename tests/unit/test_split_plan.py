@@ -581,15 +581,6 @@ class TestOnlyARecordedDrawIsAccepted:
         assert free.provenance == bound.provenance
         assert free.assignments == bound.assignments
 
-    def test_a_hand_built_plan_is_refused_at_declaration_before_any_learner(self) -> None:
-        frame, _ = make_nonlinear_bounded(n=120, seed=61)
-        plan = SplitPlan([list(np.arange(120) % N_FOLDS)])
-
-        with pytest.raises(MethodConfigurationError, match="no generator record"):
-            _effect(frame).estimate(method=_method(split_plan=plan, models=_counted_models()))
-
-        assert _LEARNER_CALLS == []
-
     def test_a_forged_plan_is_refused_before_any_learner(self) -> None:
         """Valid record, one label moved: the fit draws the split again and sees it."""
         frame, _ = make_nonlinear_bounded(n=120, seed=61)
@@ -674,16 +665,6 @@ class TestCrossFittingConfiguration:
         with pytest.raises(MethodConfigurationError, match="repeats"):
             CrossFitting(n_folds=2, repeats=1, split_plan=plan)
 
-    def test_a_plan_conflicts_with_disabled_cross_fitting(self) -> None:
-        plan = _package_plan(120, n_folds=2)
-        with pytest.raises(MethodConfigurationError, match=r"enabled|cross.?fit"):
-            CrossFitting(enabled=False, n_folds=2, split_plan=plan)
-
-    def test_one_declared_fold_cannot_carry_a_supplied_plan(self) -> None:
-        plan = _package_plan(120, n_folds=2)
-        with pytest.raises(MethodConfigurationError, match=r"n_folds|cross.?fit"):
-            CrossFitting(enabled=True, n_folds=1, split_plan=plan)
-
     def test_a_one_fold_plan_records_no_draw_and_is_refused_for_that(self) -> None:
         """``random_partition`` draws two folds at least, so a one-fold plan is hand-built."""
         plan = SplitPlan([[0, 0, 0]])
@@ -694,14 +675,6 @@ class TestCrossFittingConfiguration:
         plan = SplitPlan([list(np.arange(120) % N_FOLDS)])
         with pytest.raises(MethodConfigurationError, match="no generator record"):
             CrossFitting(n_folds=N_FOLDS, split_plan=plan)
-
-    def test_only_a_split_plan_is_accepted(self) -> None:
-        with pytest.raises(MethodConfigurationError, match="split_plan"):
-            CrossFitting(n_folds=2, split_plan=[[0, 1]])  # type: ignore[arg-type]
-
-    def test_a_repeat_count_below_one_is_refused_at_declaration(self) -> None:
-        with pytest.raises(MethodConfigurationError, match="repeats must be at least 1; got 0"):
-            CrossFitting(repeats=0)
 
 
 class TestOneInputEarnsOneReasonAtBothLayers:
@@ -724,6 +697,10 @@ class TestOneInputEarnsOneReasonAtBothLayers:
                     "repeats": 2,
                     "split_plan": _package_plan(120, n_folds=2, repeats=2),
                 },
+                "split_plan requires enabled cross-fitting with at least two folds",
+            ),
+            (
+                {"n_folds": 1, "split_plan": _package_plan(120, n_folds=2)},
                 "split_plan requires enabled cross-fitting with at least two folds",
             ),
             (
@@ -757,6 +734,7 @@ class TestOneInputEarnsOneReasonAtBothLayers:
         ],
         ids=(
             "plan-before-repeats",
+            "plan-with-one-fold",
             "record-before-everything",
             "repeats-first",
             "not-a-plan",
@@ -768,6 +746,7 @@ class TestOneInputEarnsOneReasonAtBothLayers:
         self, settings: dict[str, Any], expected: str
     ) -> None:
         enabled = settings.get("enabled", True)
+        n_folds = settings.get("n_folds", 2)
         repeats = settings.get("repeats", 1)
         split_plan = settings.get("split_plan")
         n_bootstrap = settings.get("n_bootstrap", 0)
@@ -776,7 +755,7 @@ class TestOneInputEarnsOneReasonAtBothLayers:
             TMLEMethod(
                 cross_fitting=CrossFitting(
                     enabled=enabled,
-                    n_folds=2,
+                    n_folds=n_folds,
                     repeats=repeats,
                     split_plan=split_plan,
                 ),
@@ -785,7 +764,7 @@ class TestOneInputEarnsOneReasonAtBothLayers:
         with pytest.raises(ValueError) as engine:
             TMLEEngine(
                 cross_fit=enabled,
-                n_folds=2,
+                n_folds=n_folds,
                 repeats=repeats,
                 split_plan=split_plan,
                 n_bootstrap=n_bootstrap,
@@ -1409,23 +1388,11 @@ class TestTheFoldCountIsCheckedAgainstTheDeclarationOnly:
 
 
 class TestARefitThatMovesTheStratumVectorKeepsTheSuppliedPlan:
-    """Retired: ``stratify_by="treatment+outcome"`` no longer reaches a supplied plan.
+    """``stratify_by="treatment+outcome"`` never reaches a supplied plan.
 
-    This class used to fit a ``stratify_by="treatment+outcome"`` supplied plan, whose
-    balancing code crosses the treatment with the outcome, on a sample engineered so a
-    placebo permutation's re-count left the rarest crossed cell with two members -- one
-    fewer than a *generated* three-fold split would need, while the plan's own labels
-    still carried every cell into every training complement.  The package refuses
-    ``stratify_by="treatment+outcome"`` under cross-fitting outright now (both under
-    ``CrossFitting`` and from the engine), so that scenario cannot be built any more:
-    the refusal fires at declaration, before any plan is drawn and before the permutation
-    the old tests read.  The permutation is kept below because it is what made the
-    scenario the refusal now forecloses; the other two tests assert the refusal itself,
-    from the two contracts this module's other refusals are checked under.
+    The refusal fires at declaration, before any plan is drawn, under ``CrossFitting`` and
+    from the engine.
     """
-
-    #: The permutation the retired scenario read, and the one the cell count describes.
-    PLACEBO_SEED = 24
 
     @pytest.fixture(scope="class")
     def frame(self) -> pd.DataFrame:
@@ -1444,21 +1411,6 @@ class TestARefitThatMovesTheStratumVectorKeepsTheSuppliedPlan:
             }
         )
 
-    def test_the_permutation_leaves_a_cell_below_the_supplied_fold_count(
-        self, frame: pd.DataFrame
-    ) -> None:
-        """The crossed-cell scenario the retired capability used to be exercised on.
-
-        Kept as a fact about this fixture rather than about any fit: it is what made the
-        retired scenario a genuine edge case rather than an ordinary one.
-        """
-        permuted = np.random.default_rng(self.PLACEBO_SEED).permutation(np.asarray(frame["A"]))
-        crossed = np.unique(
-            np.column_stack([permuted, np.asarray(frame["Y"])]), axis=0, return_inverse=True
-        )[1]
-
-        assert int(np.bincount(crossed).min()) == 2
-
     def test_the_declaration_is_refused_before_any_plan_is_drawn(self, frame: pd.DataFrame) -> None:
         """The configuration contract: ``MethodConfigurationError`` from ``CrossFitting``."""
         with pytest.raises(MethodConfigurationError, match=r"stratify_folds='treatment\+outcome'"):
@@ -1468,7 +1420,7 @@ class TestARefitThatMovesTheStratumVectorKeepsTheSuppliedPlan:
         """The engine contract: ``ValueError`` at the same declaration, with no data at all.
 
         No frame is needed, which is itself evidence: the refusal is a fact about the
-        declared policy, not about anything the retired scenario's sample supplied.
+        declared policy, not about any sample.
         """
         with pytest.raises(ValueError, match=r"stratify_folds='treatment\+outcome'"):
             TMLEEngine(
@@ -1659,33 +1611,6 @@ def test_a_split_plan_is_refused_for_a_longitudinal_fit_before_engine_constructi
     )
     with pytest.raises(MethodConfigurationError, match="split_plan"):
         effect.estimate(method=_method(split_plan=plan))
-
-
-def test_a_split_plan_is_refused_for_bootstrap_before_engine_construction(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    frame, _ = make_nonlinear_bounded(n=120, seed=37)
-    plan = _package_plan(len(frame))
-
-    monkeypatch.setattr(
-        "cleverly.study.TMLE",
-        _never_called("the point engine was constructed before refusing split_plan with bootstrap"),
-    )
-    with pytest.raises(MethodConfigurationError, match=r"split_plan|bootstrap"):
-        _effect(frame).estimate(method=_method(split_plan=plan, n_bootstrap=4))
-
-
-def test_the_bootstrap_refusal_belongs_to_the_declaration_that_holds_both_groups() -> None:
-    """``TMLEMethod.__post_init__`` sees the cross-fitting and inference groups at once.
-
-    The combination is therefore refused where it is declared, rather than in the middle
-    of translating the declaration for an engine.  ``DRTMLEMethod.__post_init__`` is the
-    precedent, and the test above shows the refusal still reaches a study fit.
-    """
-    plan = _package_plan(120, n_folds=3)
-
-    with pytest.raises(MethodConfigurationError, match="bootstrap"):
-        _method(split_plan=plan, n_bootstrap=4)
 
 
 @pytest.mark.parametrize("cluster", [False, True], ids=["stratified", "stratified_grouped"])

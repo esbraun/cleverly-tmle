@@ -24,7 +24,6 @@ from cleverly._refusal import RefusalReason
 from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import CapabilityError
 from cleverly.longitudinal import (
-    LTMLE,
     ParametricGFormula,
     SequentialGComputation,
     SequentialIPW,
@@ -70,10 +69,6 @@ def test_a_baseline_fit_is_one_draw() -> None:
         assert result.n_repeats == 1
         assert result.config.repeats == 1
         assert result.config.multiplier_seed is None
-
-
-def test_the_refusal_does_not_reach_the_cross_fitted_engines() -> None:
-    assert LTMLE(PAIR, repeats=2, n_folds=2).repeats == 2
 
 
 @pytest.mark.parametrize("method_cls", [GComputationMethod, IPWMethod])

@@ -663,9 +663,10 @@ class TestTheConcentratedPsuStatus:
 
     def test_only_the_groups_the_curve_reads(self) -> None:
         groups = np.r_[np.zeros(400, int), np.repeat(np.arange(1, 41), 10)]
-        curve = np.where(groups == 0, 0.0, 1.0)
         rw = SimpleNamespace(groups=groups)
-        assert not concentrated_psus(curve, rw, None)  # type: ignore[arg-type]
+        for off in (0.0, 1e-17):  # rounding noise is no reading
+            curve = np.where(groups == 0, off, 1.0)
+            assert not concentrated_psus(curve, rw, None)  # type: ignore[arg-type]
 
 
 def _clustered_panel(treated: np.ndarray | None, *, seed: int = 11) -> pd.DataFrame:

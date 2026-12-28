@@ -103,7 +103,12 @@ from cleverly.longitudinal import StructuralNestedMean
 from tests.parallel import STUDY_JOBS
 from tests.studies import snmm_cell_floor as floor
 from tests.studies.evidence import replication
-from tests.studies.evidence.inference import Interval, clopper_pearson, percentile_interval
+from tests.studies.evidence.inference import (
+    Interval,
+    clopper_pearson,
+    once_per_input,
+    percentile_interval,
+)
 from tests.studies.evidence.properties import bootstrap_index_blocks
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference, reported_pvalue
@@ -492,9 +497,11 @@ def estimate_names(cell: Cell) -> dict[str, str]:
 def uncorrected(result: Any, name: str, frame: pd.DataFrame) -> Any:
     """The estimate ``name`` on its first-order curve: the deliberate mutation.
 
-    The curve and its variance change and nothing else, so the reference degrees of freedom and the
-    skew term are read off the uncorrected curve by the same code. A clustered fit keeps the
-    clustered variance, on the shares of its rows.
+    The curve, its variance and its reference change and nothing else. The degrees of freedom and the
+    skew term are read off the uncorrected curve by the same code, so ``deciding_df``, the count of
+    the rows that decide the corrected estimate, is dropped: a wider t would hide the missing
+    correction. The declared run predates that count on unclustered fits, so it is the same control.
+    A clustered fit keeps the clustered variance, on the shares of its rows.
     """
     pure = result.repeats[0].pure_curves
     if name in pure:
@@ -502,7 +509,8 @@ def uncorrected(result: Any, name: str, frame: pd.DataFrame) -> Any:
     else:
         blips = [key for key in result.estimates if key.startswith("blip[")]
         curve = result.psi_curve[:, blips.index(name)]
-    return rebuilt(result[name], np.asarray(curve, dtype=float), frame)
+    plain = dataclasses.replace(result[name], deciding_df=None)
+    return rebuilt(plain, np.asarray(curve, dtype=float), frame)
 
 
 def rebuilt(estimate: Any, curve: np.ndarray, frame: pd.DataFrame) -> Any:
@@ -637,17 +645,22 @@ def rms_ratio(estimate: np.ndarray, std_error: np.ndarray) -> float:
 
 def rms_ratio_interval(estimate: np.ndarray, std_error: np.ndarray, *, seed: int) -> Interval:
     """The percentile bootstrap interval of :func:`rms_ratio`, resampling fits."""
-    margins = STUDY.margins
-    centred, squared = estimate - estimate.mean(), std_error**2
-    second = centred**2
-    size = len(centred)
-    draws = []
-    rng = np.random.default_rng(seed)
-    for index in bootstrap_index_blocks(size, 3, replicates=margins.bootstrap_replicates, rng=rng):
-        mean = np.take(centred, index).mean(axis=1)
-        spread = (np.take(second, index).mean(axis=1) - mean**2) * size / (size - 1)
-        draws.append(np.sqrt(np.take(squared, index).mean(axis=1) / spread))
-    return percentile_interval(np.concatenate(draws), confidence_level=margins.confidence_level)
+    replicates, level = STUDY.margins.bootstrap_replicates, STUDY.margins.confidence_level
+
+    def interval() -> Interval:
+        centred, squared = estimate - estimate.mean(), std_error**2
+        second = centred**2
+        size = len(centred)
+        draws = []
+        rng = np.random.default_rng(seed)
+        for index in bootstrap_index_blocks(size, 3, replicates=replicates, rng=rng):
+            mean = np.take(centred, index).mean(axis=1)
+            spread = (np.take(second, index).mean(axis=1) - mean**2) * size / (size - 1)
+            draws.append(np.sqrt(np.take(squared, index).mean(axis=1) / spread))
+        return percentile_interval(np.concatenate(draws), confidence_level=level)
+
+    settings = (replicates, level, seed)
+    return once_per_input("RMS SE ratio", [estimate, std_error], settings, interval)
 
 
 GATE_COLUMNS: Final[tuple[str, ...]] = (

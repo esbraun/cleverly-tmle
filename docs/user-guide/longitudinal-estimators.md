@@ -26,10 +26,14 @@ Each node's fluctuation solves its score over every follower, as on a single-fol
 The default learners are expensive over time. Every node fits an outcome, a treatment and a
 censoring ensemble on each fold, and the history each model reads grows with the node. At 100,000
 people, 100 covariates and 5 time points, a fit with the default learners on one thread had not
-finished after 5 hours. With CatBoost it took 22 minutes. `planned_fits` prices such a fit before
-you run it, and the fit warns first when it would take more than an hour even on every core.
+finished after 5 hours. With CatBoost it took 22 minutes. These timings describe that run alone.
+
+Use `planned_fits` to count candidate fits. The shipped cost table has no prices for the
+default learners, so `plan.default_core_hours` returns `None`. Check `plan.unpriced_members`
+and budget time on your own machine. Even a long fit can start without a learner-time warning.
 [Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
-says how to read the estimate.
+explains the separate warnings for the cost of collaborative survival selection and the
+number of treatment fits in point-treatment collaborative TMLE.
 
 The [cross-fitted end-of-study study](../technical-reference/method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md)
 measured standard-error ratios from 0.9797 to 1.0130 over 1,600 replications at `n=2000`. Those
@@ -284,10 +288,20 @@ on about four to six of them contained the truth 95% of the time. With a strongl
 was 93%. Where one cluster held about half of those people, the standard error was about 9% too
 small.
 
-Without clusters, 95% intervals for such an estimate contained the truth about 95% of the time in a
-[study of small groups](../technical-reference/method-evidence/snmm-near-floor.md), and 94% with
-unequal weights. Both studies used a continuous outcome. With a yes/no outcome, a smaller check
-found about 93%.
+Without clusters, when the fit reported an interval, 95% intervals for such an estimate contained the
+truth about 95% of the time in a
+[study of small groups](../technical-reference/method-evidence/snmm-few-rows.md). With a strongly skewed outcome it
+was 93%, and with a cost that is zero for nine people in ten it was 91%.
+
+With a yes/no outcome, look at the events too. If nobody among those 7 people had the event, the data
+cannot show how uncertain the estimate is, and the fit reports it without an interval. With one or a few events
+the interval is shown, and it tends to be too wide rather than too narrow. An average effect over everyone can
+lose its interval as well, when the event is rare and the model has many subgroups. Fewer subgroups help.
+
+A few cases can still give an interval that is too short. One is a continuous dose that only a few
+people took at a high level, with no event among them, while events are common at low doses. Check for it before you
+report the effect of such a dose
+([the full list](../technical-reference/structural-dynamic-effects.md#rare-events-and-constant-cells)).
 
 The [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
 includes binary treatments, treatments with three levels, doses, known weights and clustered

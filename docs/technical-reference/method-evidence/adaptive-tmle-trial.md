@@ -25,9 +25,9 @@ The study declares no property cell and no reference, so it is not a validation 
 the [validation grid](validation-grid.md) does not list it. The method therefore has no grid row.
 The study keeps the `gated` policy of its declaration, as a named exception: its own hooks read the
 primary rows, the controls and the failure accounting, and the run publishes only if every gate
-passes. The declared run passed all of them. The numbers below come from the fresh run of
-2026-11-09 at `c6f9e51c`, made after the fix to the cross-validated form's variance (see the
-"Declaration history" of the fixture README).
+passes. The declared run passed all of them. The study was declared at `c6f9e51c`. The numbers here come
+from the rerun at `65a9ed7f` after the correction to the cross-validated form's degrees of
+freedom and acceleration.
 
 **No canonical implementation is compared.** The R `atmle` comparator is declared and pending, as
 a separate pairing record on constant truths, because a record whose truth varies by replicate
@@ -94,9 +94,9 @@ contrast is the one comparison against a different estimator, the trial-only TML
 | efficiency | `a0` | RMSE of adaptive TMLE over RMSE of the trial-only TMLE, upper 99% bound below 1 | gates | 0.677, 99% interval 0.651 to 0.703 |
 | efficiency | `a1a`, `a1b` | the same ratio | reported, no gain guaranteed | 1.022 and 1.056 |
 | K1, naive pooled TMLE | `a1b` | coverage of $\Psi$ when the external rows are treated as exchangeable | below the 0.90 floor | 0.846 |
-| K2, main-terms working model | `e1` | coverage of the projection, and of $\Psi$ | projection passes, $\Psi$ fails | 0.948 and 0.0146 |
-| K3, with and without the $\Pi$ step | `a3_pi` | coverage with the targeted fit, and with the $\Pi$ fluctuation removed | targeted passes, removed fails | 0.931 and 0.529 |
-| K5, pooled fit read against $\Psi_2$ | `h2_pooled` | coverage of $\Psi_2$ | below the 0.90 floor | 0.0221 |
+| K2, main-terms working model | `e1` | coverage of the projection, and of $\Psi$ | projection passes, $\Psi$ fails | 0.9536 and 0.0175 |
+| K3, with and without the $\Pi$ step | `a3_pi` | coverage with the targeted fit, and with the $\Pi$ fluctuation removed | targeted passes, removed fails | 0.9325 and 0.5311 |
+| K5, pooled fit read against $\Psi_2$ | `h2_pooled` | coverage of $\Psi_2$ | below the 0.90 floor | 0.0225 |
 
 The efficiency contrast gates on `a0` only. There the external rows carry no bias and the
 selection that the oracle would make leaves the constant alone, which gives the influence function
@@ -228,7 +228,7 @@ from the committed results and checked at the precision printed.
 | There is no cross-implementation evidence | The R `atmle` pairing is declared, pending, and not run. The efficiency contrast compares against the trial-only TMLE, a different estimator |
 | The interval covers the projection | The coverage of $\Psi$ is read only on laws where the dictionary spans the external bias. `b1y` shows the cost where it does not, and no data check tells the two cases apart |
 | One size and one learner class | Every primary scenario draws n = 4,000 with additive spline learners that are close to correct on each law. The ladder adds n = 1,000 and 2,000 for one law. A flexible learner library is not measured here |
-| Selective enrollment is not measured | The enrollment probability depends on $W$ in `a3` and `h2` only. The selective-enrollment study (S6) is separate and has no result yet |
+| Selective enrollment | In Study A enrollment depends on $W$ only in `a3` and `h2`. In the separate [S6 study](adaptive-tmle-selective.md#the-accepted-reading), both forms met the coverage criterion. The cross-validated form missed the bias criterion. Its upper 99% endpoint of 0.03657 exceeded the margin of 0.03557. The named exception applies only to that result. The method remains `experimental` |
 | Binary treatment, difference scale | The study measures the difference of means for a binary treatment. Other treatments and scales refuse before any learner |
 | The efficiency gain is measured on `a0` | The ratio of 0.677 holds where the external rows carry no bias. On `a1a` and `a1b` the ratios of 1.02 and 1.06 report no gain |
 | Compositions outside the study | Weights, clusters, a second outcome and repeated fits are not measured |

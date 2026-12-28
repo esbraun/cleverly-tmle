@@ -96,11 +96,15 @@ information about what can go wrong: main-terms learners give each covariate one
 term, as `LinearRegression` does. In a simulation by
 [Karim (2026)](https://arxiv.org/abs/2607.02787), their 95% intervals missed the effect far too
 often when trial enrollment depended on the covariates and the external rows differed in a large,
-irregular way. Flexible learners restored coverage. In this library's
+irregular way. Flexible learners restored coverage.
+
+In this library's
 [selective-enrollment study](../technical-reference/method-evidence/adaptive-tmle-selective.md),
-one simulated design with 3,200 rows, flexible learners covered close to 95%. Main-terms learners
-did too in the default form but fell short in the faster pooled form, and the study records them as
-a side measurement rather than a test, so one design cannot clear them in general.
+one simulated design with 3,200 rows, flexible learners covered close to 95%. The
+cross-validated fit still [missed the bias criterion](../technical-reference/method-evidence/adaptive-tmle-selective.md#the-accepted-reading).
+Main-terms learners also covered close to 95% in the default form but fell short in the
+faster pooled form. The study reports that comparison without a pass or fail rule. One
+design cannot establish how well those learners work in general.
 
 `result.diagnostics.learners()` runs the learner checks on this fit. Each refit keeps the working
 model the fit selected, so it reads how the estimate responds to the learners for the same
@@ -232,7 +236,7 @@ It also refuses the sensitivity analyses of `cleverly.sensitivity` and the refut
 curve of `cleverly.validation`. No bound is derived for this kind of fit, and each refit picks its
 own simple description of the difference, so the refits do not estimate the same thing.
 
-Four checks run on the fit:
+The fit provides four reports:
 
 - `result.diagnostics.support()`: the trial and external row counts, and the lowest chance of
   trial membership among the external rows;
@@ -243,8 +247,12 @@ Four checks run on the fit:
   stopping rule.
 
 `result.assess()` collects the four, naming the model and update rows `the three prediction
-models` (four with a missingness model) and `targeting updates`. It lists each refused check with
-its reason, and `result.diagnostics.run_all()` gives the four plus the two refused refits. Neither runs
+models` (four with a missingness model) and `targeting updates`. The prediction models appear
+under Results. The list describes what the fit used without judging prediction quality.
+The assessment lists each refused check with its reason. `result.diagnostics.run_all()`
+gives the four reports plus the two refused refits.
+
+Neither call runs
 `result.diagnostics.influence()`. It counts the effective rows, how many equal contributions would
 give the same spread, and flags the estimate `noisy` when the standard error is itself uncertain
 enough that the interval may miss its 95% level ([checking a fit](assessment.md) explains the

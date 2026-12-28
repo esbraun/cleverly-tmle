@@ -249,7 +249,7 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
     Returns
     -------
     str
-        For example ``ParameterEstimate(ate=1.513, 95% CI [1.422, 1.603], n=2000)``.
+        For example ``ParameterEstimate(ate=1.513, 95% CI [1.422, 1.604], n=2000)``.
     """
     facts: list[tuple[str, Any]] = []
     if estimate.supplies_inference:
@@ -468,6 +468,12 @@ def _failed_note(failed: int, requested: int) -> Note:
     )
 
 
+def _withheld_note(reason: str) -> Note:
+    return note(
+        "bootstrap_withheld", vocabulary.NOTE_TEXTS["bootstrap_withheld"].format(reason=reason)
+    )
+
+
 def bootstrap_result_summary(bootstrap: BootstrapResult, detail: Detail) -> Summary:
     """The summary of the full-refit bootstrap replicates.
 
@@ -492,6 +498,18 @@ def bootstrap_result_summary(bootstrap: BootstrapResult, detail: Detail) -> Summ
     notes = [note("bootstrap_describes", vocabulary.NOTE_TEXTS["bootstrap_describes"])]
     if bootstrap.n_failed:
         notes.append(_failed_note(bootstrap.n_failed, bootstrap.n_requested))
+    if bootstrap.withheld_reason is not None:
+        notes.append(_withheld_note(bootstrap.withheld_reason))
+    elif bootstrap.n_unidentified:
+        notes.append(
+            note(
+                "bootstrap_unidentified",
+                vocabulary.NOTE_TEXTS["bootstrap_unidentified"].format(
+                    count=count_text(bootstrap.n_unidentified),
+                    requested=count_text(bootstrap.n_requested),
+                ),
+            )
+        )
     sections: list[SummarySection] = []
     if detail == "full":
         sections.append(
@@ -583,6 +601,8 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         notes = [note("bootstrap_describes", vocabulary.NOTE_TEXTS["bootstrap_describes_one"])]
     if summary.n_failed_refits:
         notes.append(_failed_note(summary.n_failed_refits, requested))
+    if summary.withheld_reason is not None:
+        notes.append(_withheld_note(summary.withheld_reason))
     if conditions := outcome_conditions(summary.support.reason):
         notes.append(note("outcome_assumption", " ".join(conditions)))
     if CLUSTER_POPULATION in summary.support.reason:

@@ -75,6 +75,7 @@ import numpy as np
 from .._refusal import Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray
 from ..exceptions import CapabilityError, DataError
+from ..utils.frames import freeze_arrays
 
 __all__ = [
     "CONTINUOUS_REFUSAL",
@@ -667,6 +668,7 @@ class KnownMechanism:
         if self.source not in ("array", "mapping", "columns"):
             raise ValueError(f"source must be 'array', 'mapping' or 'columns'; got {self.source!r}")
         check_mechanism_law(self.law)
+        freeze_arrays(self)
 
     @property
     def n(self) -> int:
@@ -974,6 +976,7 @@ class KnownNodeMechanisms:
 
     def __post_init__(self) -> None:
         check_mechanism_law(self.law)
+        freeze_arrays(self)
 
     @property
     def declares_treatment(self) -> bool:
@@ -1284,7 +1287,7 @@ def _node_matrix(
 
 def _retention(values: FloatArray, node: str, n: int) -> FloatArray:
     """Check one censoring node's ``(n,)`` retention probability where it is finite."""
-    column = np.asarray(values, dtype=float).reshape(-1)
+    column = np.array(values, dtype=float).reshape(-1)
     if column.shape[0] != n:
         raise DataError(
             f"censoring_probabilities[{node!r}] has {column.shape[0]} rows; expected {n}"

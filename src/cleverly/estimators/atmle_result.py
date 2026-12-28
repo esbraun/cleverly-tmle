@@ -517,8 +517,10 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
         -------
         ParameterEstimate
             The derived estimate, on the difference scale, with the status of its inputs.
+            Its interval targets the function of the working-model projection. Interpreting
+            it for the same function of the trial effect requires the oracle approximation.
         """
-        return smooth_contrast(
+        derived = smooth_contrast(
             self.estimates,
             function,
             names,
@@ -526,9 +528,11 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
             cluster=None,
             alpha=self.method.inference.alpha,
             name=name,
-            scale="difference",
             gradient=gradient,
             transform=transform,
+        )
+        return replace(
+            derived, support=replace(derived.support, reason=_support(contrast=True).reason)
         )
 
     def ratio(self, numerator: str, denominator: str, **kwargs: Any) -> ParameterEstimate:
@@ -818,7 +822,7 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
 # ----------------------------------------------------------------------- the fit
 
 
-def _support() -> Support:
+def _support(*, contrast: bool = False) -> Support:
     """The support of every adaptive TMLE estimate: experimental, with the shown reason.
 
     No support row reads an adaptive TMLE fit, so the label does not depend on the
@@ -828,6 +832,15 @@ def _support() -> Support:
     """
     shown = STATUS_RECORDS[WORKING_MODEL_STATUS].shown_reason
     assert shown is not None
+    if contrast:
+        shown = (
+            f"{vocabulary.WORKING_MODEL_CONTRAST_REASON} It covers the same function of the trial "
+            "effect only when the selected working "
+            "model approximates the true conditional effect and bias well enough (the "
+            "oracle-approximation condition of arXiv:2405.07186v2, Theorem 1), and no data "
+            "check can confirm that. F40 in docs/roadmap.md holds the testable condition "
+            "that would reopen it."
+        )
     return Support(
         "experimental",
         "No support row covers an adaptive TMLE fit. The registered study adaptive-tmle-trial "
@@ -1061,7 +1074,14 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         False,
         0,
     )
-    from .atmle import _parallel_route, _picklable, _resolved_jobs, _route_peak, selection_budget
+    from .atmle import (
+        _N_LAMBDA,
+        _parallel_route,
+        _picklable,
+        _resolved_jobs,
+        _route_peak,
+        selection_budget,
+    )
 
     inner = kwargs["inner_folds"]
     budget = selection_budget(
@@ -1086,9 +1106,13 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
     q_e, q_b = max(budget.widths, key=lambda pair: pair[1])
     problems = selections * 2 * (inner + 1)
     builder.note(
-        f"The working-model lasso solves {problems} penalty paths of 100 penalties each "
-        f"({selections} selections, 2 models, {inner} inner folds and all rows) on "
-        f"dictionaries of up to {q_e} effect and {q_b} bias columns before screening; "
+        f"The working-model lasso solves at most {problems} penalty paths "
+        f"({selections} selections, 2 models per selection). Each of {inner} inner folds "
+        f"uses the full grid of up to {_N_LAMBDA} penalties. The final path on all selection "
+        "rows stops at the first penalty with minimum risk. A grid of zero alone skips "
+        "the inner folds and uses one final penalty. These are separate from learner fits "
+        "and do not predict solver iterations or elapsed time. The dictionaries have up to "
+        f"{q_e} effect and {q_b} bias columns before screening. "
         "peak_bytes is its predicted memory, checked before any learner runs. The working "
         "units are checked again at their selected widths after the learners."
     )

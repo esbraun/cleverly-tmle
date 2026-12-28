@@ -107,27 +107,30 @@ class TestNamedFailures:
         assert fit.failure == "singular_hessian" or fit.hessian_condition > 1e8
 
     def test_the_iteration_cap_is_named(self) -> None:
+        """One row with a large covariate meets the prediction bound, so the first full solve
+        leaves a score; the default cap then solves it, and a cap of one iteration cannot."""
         rng = np.random.default_rng(1)
         n = 400
-        h = rng.normal(size=n)[:, None] * 5.0
-        y = rng.uniform(0.05, 0.95, size=n)
-        fit = solve_fluctuation(
-            y,
-            _fit(rng.uniform(0.2, 0.8, size=n)),
-            _submodel(h, ("h",)),
-            np.ones(n),
-            max_iter=1,
-            tol=1e-16,
-            warn=False,
-            floor=OutcomeFloor.fixed(0.9995),
+        h = rng.normal(size=n)
+        h[0] = 40.0
+        y = 1.0 / (1.0 + np.exp(-0.6 * h))
+        y[0] = 0.9
+        capped, solved = (
+            solve_fluctuation(
+                y,
+                _fit(np.full(n, 0.5)),
+                _submodel(h[:, None], ("h",)),
+                np.ones(n),
+                tol=1e-10,
+                warn=False,
+                floor=OutcomeFloor.fixed(0.9995),
+                **settings,
+            )
+            for settings in ({"max_iter": 1}, {})
         )
-        if not fit.converged:
-            assert fit.failure in {
-                "max_iter_reached",
-                "bounds_pinned",
-                "separation_suspected",
-                "line_search_exhausted",
-            }
+        assert solved.converged and solved.n_iter > 1
+        assert not capped.converged
+        assert capped.failure == "max_iter_reached"
 
     def test_a_converged_fit_names_no_failure(self) -> None:
         rng = np.random.default_rng(2)

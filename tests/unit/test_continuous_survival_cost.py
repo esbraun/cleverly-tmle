@@ -107,22 +107,30 @@ def test_a_bootstrap_prices_one_walk_per_replicate_on_its_workers(n_jobs: int) -
 
 
 @pytest.mark.parametrize("route", ["fit", "fit_data"])
+@pytest.mark.parametrize("tied", [False, True])
 def test_a_walk_over_the_line_warns_before_any_learner(
-    route: str, monkeypatch: pytest.MonkeyPatch
+    route: str, tied: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(_cost_check, "LINE_HOURS", 0.0)
     _first_fit_stops(monkeypatch)
     frame = _frame()
+    if tied:
+        frame["time"] = (np.arange(len(frame)) % 20 + 1) / 20
     est = _estimator()
     run = (
         (lambda: est.fit(frame, **COLUMNS))
         if route == "fit"
         else (lambda: est.fit_data(est._container(frame, **COLUMNS)))
     )
+    with warnings.catch_warnings(), pytest.raises(_Stop):
+        warnings.simplefilter("error", CostWarning)
+        run()
+    monkeypatch.setattr(_cost_check, "LINE_HOURS", 0.0)
     with pytest.warns(CostWarning, match="The targeting walk") as caught, pytest.raises(_Stop):
         run()
     (warning,) = [w for w in caught if w.category is CostWarning]
-    assert "grows about as the square of the units" in str(warning.message)
+    message = str(warning.message)
+    assert "400 units" in message and "2 causes" in message
+    assert "fixed grid" in message and "per pass" in message and "quadratically if" in message
 
 
 def test_a_walk_under_the_line_does_not_warn(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,3 +147,26 @@ def test_the_price_reaches_r0_hours() -> None:
     (work,) = record.serial_work
     assert work.core_seconds[0] > 3600.0
     assert "extrapolated past the calibrated cells" in work.why
+
+
+@pytest.mark.parametrize("causes", [1, 2])
+@pytest.mark.parametrize("tied", [True, False])
+def test_walk_growth_conditions(causes: int, tied: bool) -> None:
+    for n in (400, 4000):
+        frame = _frame(n, causes)
+        if tied:
+            frame["time"] = (np.arange(n) % 20 + 1) / 20
+        times = frame["time"]
+        low = len(
+            set(times[(times <= 1) & (frame["event"] > 0)])
+            | {times[times <= h].max() for h in (0.5, 1.0)}
+        )
+        high = len(set(times[times <= 1]))
+        work = _estimator()._planned_fits(frame, **COLUMNS).serial_work[0]
+        point, lower, _ = _walk_cost.point_walk_seconds(n * low * causes)
+        upper = _walk_cost.point_walk_seconds(n * high * causes)[2]
+        assert work.core_seconds == pytest.approx((point, lower, upper))
+        assert f"{low:,} grid times" in work.why and f"{high:,} times" in work.why
+        assert (
+            "fixed grid" in work.why and "per pass" in work.why and "quadratically if" in work.why
+        )

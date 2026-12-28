@@ -104,7 +104,7 @@ tolerance, and ``tests/unit/test_survival_monotone.py`` pins it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any, Literal, NamedTuple
@@ -125,13 +125,16 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
 )
+from ..fluctuation._basis import RULE_TOL, Whitening
 from ..fluctuation._score import (
     STOP_CONTEXT_MISSING,
     BestIterate,
     StopContext,
     iterate_norm,
+    joint_rule_ratio,
     relative_score,
     rule_ratio_at,
+    rule_thresholds,
 )
 from ..fluctuation.iterative import TargetingFailure, _line_step, _Visited
 from ..inference._projection_leverage import (
@@ -4182,22 +4185,18 @@ def _rule_state(
     score: FloatArray,
     stop: StopContext,
     stopping: str,
-    combination: MSMTargets | None = None,
 ) -> tuple[FloatArray, float]:
     """Thresholds and the largest score over its threshold, at ``state``.
 
     The contribution of a target is its influence curve under unit weights, and its score
     part under other weights, as declared difference D4 of the targeting options reads a
-    point fit (finding M4 of the bounded-hazard design).  A working-model target sums the
-    contributions of its cells through ``combination``.
+    point fit (finding M4 of the bounded-hazard design).
     """
     if np.allclose(inputs.weights, 1.0, rtol=0.0, atol=1e-12):
         _, curves = influence(state, inputs, horizons)
     else:
         terms, _ = _score_terms(state, inputs, horizons)
         curves = terms * inputs.weights
-    if combination is not None:
-        curves = combination.combine(curves)
     contributions = curves.reshape(-1, inputs.n).T
     return rule_ratio_at(score.reshape(-1), contributions, stop, stopping)
 
@@ -4455,6 +4454,76 @@ class MSMTargets:
                     )
         return same, every
 
+    def covariate(
+        self, state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
+    ) -> Callable[[IntArray], FloatArray]:
+        """The covariate of every coefficient at the observed slot, read a set of rows at a time.
+
+        Parameters
+        ----------
+        state : HazardState
+            The hazards the covariate is read at.
+        inputs : HazardInputs
+            The targeting inputs.
+        horizons : sequence of int
+            The walk's horizons, counted from one.
+
+        Returns
+        -------
+        callable
+            Maps row indices to ``(m, T J, J p)`` values: a residual per node and cause by a
+            coefficient per cause and term, zero off the risk set.  The weighted mean of the
+            covariate times the residuals is the score the walk solves.
+        """
+        same, every = self._walk_design(state, inputs, horizons)
+        causes, times = inputs.n_causes, inputs.n_times
+
+        def design(rows: IntArray) -> FloatArray:
+            out = np.repeat(-every[rows][:, :, None], causes, axis=2)
+            for cause in range(causes):
+                out[:, :, cause, cause] += same[rows]
+            return np.asarray(out.reshape(rows.size, times * causes, -1), dtype=float)
+
+        return design
+
+    def reported_contributions(
+        self,
+        terms: FloatArray,
+        plug: FloatArray,
+        projection: ProjectionFit,
+        cause: int,
+        w: FloatArray,
+    ) -> FloatArray:
+        r"""``(n, p)`` contributions to the reported coefficients of ``cause``.
+
+        :math:`w \sum_c C_{icm}\{\mathrm{term}_{cj}(O_i) + \Psi_{c,j}(W_i) - m(c, V_i; \beta_j)\}`,
+        the influence curve of :math:`\beta_j` before its inverse Jacobian.
+
+        Parameters
+        ----------
+        terms : FloatArray
+            ``(R, J, H, n)`` cell scores.
+        plug : FloatArray
+            ``(n, C)`` plug-ins of the cells, from :meth:`project`.
+        projection : ProjectionFit
+            Their projection, from :meth:`project`.
+        cause : int
+            The cause index.
+        w : FloatArray
+            ``(n,)`` observation weights.
+
+        Returns
+        -------
+        FloatArray
+            The contributions, whose weighted-mean part beyond the score is zero at the
+            projection.
+        """
+        residual = terms[self.regimen, cause, self.horizon].T  # (n, C)
+        bracket = residual + plug - self.model.fitted(projection.beta)
+        return np.asarray(
+            np.einsum("ikp,ik->ip", self.model.weighted_design, w[:, None] * bracket), dtype=float
+        )
+
     def walk_piece(
         self, state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
     ) -> ScorePiece:
@@ -4478,7 +4547,6 @@ class MSMTargets:
         ScorePiece
             ``T J`` residuals and ``J p`` terms, cause by cause.
         """
-        same, every = self._walk_design(state, inputs, horizons)
         n, times, causes = inputs.events.shape
         hazards = np.empty((n, times, causes))
         for start, stop in _row_blocks(n):
@@ -4488,14 +4556,8 @@ class MSMTargets:
         events = np.where(inputs.at_risk[:, :, None], inputs.events, 0.0)
         weights = np.asarray(inputs.weights, dtype=float)
 
-        def design(rows: IntArray) -> FloatArray:
-            out = np.repeat(-every[rows][:, :, None], causes, axis=2)
-            for cause in range(causes):
-                out[:, :, cause, cause] += same[rows]
-            return np.asarray(out.reshape(rows.size, times * causes, -1), dtype=float)
-
         return ScorePiece(
-            design,
+            self.covariate(state, inputs, horizons),
             lambda rows: np.broadcast_to(weights[rows, None], (rows.size, times * causes)),
             None,
             (events - hazards).reshape(n, -1),
@@ -4555,12 +4617,164 @@ def _full_metric(curves: FloatArray, sigma: FloatArray) -> FloatArray:
     return np.asarray(metric + SIGMA_FLOOR * np.eye(metric.shape[0]), dtype=float)
 
 
-def _metric_norm(score: FloatArray, sigma: FloatArray, metric: FloatArray | None) -> float:
+class _TermRule:
+    r"""A declared stopping rule on a working model's coefficient scores, at every coding at once.
+
+    The coefficients are those of a basis the user codes, so the rule is asked of every
+    combination of them (:func:`~cleverly.fluctuation._score.joint_rule_ratio`).  Two matrices
+    are built once, at the initial hazards:
+
+    - :math:`G = P_n w \sum_{k,l} h h^\top` over the nodes :math:`k` where the unit is at risk and
+      the causes :math:`l`, with :math:`h` the covariate of the scores
+      (:meth:`MSMTargets.covariate`).  ``sample_size`` reads it;
+    - the walk's metric :math:`C + 10^{-12} t G`, with :math:`C` the covariance of
+      :func:`_full_metric` and :math:`t = \operatorname{tr}(G^+ C) / p`.  A recoding of the basis
+      carries both terms along and leaves :math:`t` alone, so a walk that stops short of the root
+      stops at the same hazards.  A ridge on the raw columns would not.
+
+    Parameters
+    ----------
+    state : HazardState
+        The initial hazards.
+    inputs : HazardInputs
+        The targeting inputs.
+    horizons : sequence of int
+        The walk's horizons, counted from one.
+    combination : MSMTargets
+        The working model.
+    curves : FloatArray
+        ``(J, p, n)`` the coefficients' cell-centred curves at the initial hazards.
+    stop : StopContext
+        The units of the rows.
+    stopping : {"scaled_var", "sample_size"}
+        The rule.
+    tol : float
+        The fit's tolerance.  A solved equation meets every rule, and solved is a relative
+        score of at most ``min(tol, 1e-10)`` in every column of every coding.
+    """
+
+    def __init__(
+        self,
+        state: HazardState,
+        inputs: HazardInputs,
+        horizons: Sequence[int],
+        combination: MSMTargets,
+        curves: FloatArray,
+        stop: StopContext,
+        stopping: str,
+        tol: float,
+    ) -> None:
+        self._combination = combination
+        self._stop = stop
+        self._stopping = stopping
+        self._solved = min(tol, RULE_TOL)
+        self.gram, _ = self._whitened(state, inputs, horizons)
+        flat = self.gram.transform.T @ curves.reshape(-1, inputs.n)
+        spread = flat @ flat.T / inputs.n
+        ridge = SIGMA_FLOOR * float(np.trace(spread)) / (curves.shape[0] * curves.shape[1])
+        self._spread = spread + (ridge or 1.0) * np.eye(spread.shape[0])
+
+    def _whitened(
+        self, state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
+    ) -> tuple[Whitening, Callable[[IntArray], FloatArray]]:
+        """The whitened Gram matrix of the covariate at ``state``, and that covariate."""
+        covariate = self._combination.covariate(state, inputs, horizons)
+        weights = np.asarray(inputs.weights, dtype=float) / inputs.n
+        # The triangular factor of each row block carries its part of G.
+        factors = []
+        for start, end in _row_blocks(inputs.n):
+            rows = np.sqrt(weights[start:end])[:, None, None] * covariate(np.arange(start, end))
+            factors.append(np.linalg.qr(rows.reshape(-1, rows.shape[-1]), mode="r"))
+        stacked = np.vstack(factors)
+        return Whitening.of(stacked, np.ones(stacked.shape[0]), 1), covariate
+
+    def _statistic(
+        self, state: HazardState, inputs: HazardInputs, horizons: Sequence[int], flat: FloatArray
+    ) -> float:
+        r"""A bound on the relative score at ``state`` of every column of every coding.
+
+        :math:`L \sqrt{s^\top G^+ s}` with :math:`G` and the largest leverage :math:`L^2` of the
+        covariate at ``state``, as :meth:`~cleverly.fluctuation._basis.FreeBasis.state` has it for
+        a point fit.  The relative score of the columns as coded can be small only because an
+        intercept hides a rare feature.
+        """
+        gram, covariate = self._whitened(state, inputs, horizons)
+        largest = 0.0
+        for start, end in _row_blocks(inputs.n):
+            rows = covariate(np.arange(start, end)[inputs.weights[start:end] > 0.0])
+            leverage = np.square(rows @ gram.transform).sum(axis=-1)
+            largest = max(largest, float(np.max(leverage, initial=0.0)))
+        return float(np.sqrt(largest) * np.linalg.norm(gram.transform.T @ flat))
+
+    def solve(self, flat: FloatArray) -> FloatArray:
+        """The metric's generalized inverse times ``flat``."""
+        transform = self.gram.transform
+        return np.asarray(
+            transform @ np.linalg.solve(self._spread, transform.T @ flat), dtype=float
+        )
+
+    def judge(
+        self,
+        state: HazardState,
+        inputs: HazardInputs,
+        horizons: Sequence[int],
+        score: FloatArray,
+        scale: FloatArray,
+    ) -> tuple[FloatArray, float]:
+        """The thresholds of the coefficients and the ratio the rule judges, at ``state``.
+
+        Under unit weights the contributions are those of the reported coefficients, so the
+        ratio is against the standard error the fit reports.  Under other weights they are the
+        score parts, as in :func:`_rule_state`.
+        """
+        terms, _ = _score_terms(state, inputs, horizons)
+        weights = np.asarray(inputs.weights, dtype=float)
+        if np.allclose(weights, 1.0, rtol=0.0, atol=1e-12):
+            contributions = np.hstack(
+                [
+                    self._combination.reported_contributions(
+                        terms,
+                        *self._combination.project(state, inputs, horizons, j),
+                        j,
+                        weights,
+                    )
+                    for j in range(inputs.n_causes)
+                ]
+            )
+        else:
+            contributions = self._combination.combine(terms * weights).reshape(-1, inputs.n).T
+        thresholds = rule_thresholds(contributions, self._stop, self._stopping)
+        if self._stopping == "sample_size":
+            thresholds = thresholds * np.sqrt(np.square(self.gram.factor).sum(axis=0))
+        flat, transform = score.reshape(-1), self.gram.transform
+        span = self._stop.span
+        ratio = joint_rule_ratio(
+            span * (transform.T @ flat), contributions @ transform, self._stop, self._stopping
+        )
+        bar = scale.reshape(-1)
+        # The relative score is at most the statistic, so it screens the steps that need one.
+        if ratio > 1.0 and relative_score(flat, bar) <= self._solved:
+            statistic = self._statistic(state, inputs, horizons, flat) / self._solved
+            if statistic <= 1.0:
+                ratio = statistic
+        return np.maximum(thresholds, self._solved * span * bar), ratio
+
+
+def _metric_solve(metric: FloatArray | _TermRule, flat: FloatArray) -> FloatArray:
+    """The inverse of the walk's metric times ``flat``."""
+    if isinstance(metric, _TermRule):
+        return metric.solve(flat)
+    return np.asarray(np.linalg.solve(metric, flat), dtype=float)
+
+
+def _metric_norm(
+    score: FloatArray, sigma: FloatArray, metric: FloatArray | _TermRule | None
+) -> float:
     """The walk's score norm: diagonal ``sigma``, or the full ``metric`` when one is set."""
     if metric is None:
         return float(np.sqrt(np.sum(score**2 / sigma)))
     flat = score.reshape(-1)
-    return float(np.sqrt(max(float(flat @ np.linalg.solve(metric, flat)), 0.0)))
+    return float(np.sqrt(max(float(flat @ _metric_solve(metric, flat)), 0.0)))
 
 
 def _walk_scores(
@@ -4598,10 +4812,13 @@ def walk_curve(
     The walk accepts a step only when the :math:`\\Sigma`-norm of the score does not rise and
     :func:`event_loss` stays within the limit set by the initial hazards (:func:`loss_limit`).
     Under a declared ``stopping`` rule it stops when the largest score over its threshold,
-    over every target, is at most one.  Under ``iterate="best"`` it reports the step
-    ``k >= 1`` with the smallest :math:`\\Sigma`-norm, the last of tied steps, which is the
-    last accepted step (finding M5 of the bounded-hazard design).  ``converged``, ``failure``
-    and the rule ratio are judged at the reported step.
+    over every target, is at most one.  With ``combination`` the largest is over every
+    combination of the coefficients, and the metric's ridge follows the basis
+    (:class:`_TermRule`), so the walk does not depend on how the basis is coded.  Under
+    ``iterate="best"`` it reports the step ``k >= 1`` with the smallest
+    :math:`\\Sigma`-norm, the last of tied steps, which is the last accepted step (finding M5 of
+    the bounded-hazard design).  ``converged``, ``failure`` and the rule ratio are judged at the
+    reported step.
 
     Parameters
     ----------
@@ -4656,7 +4873,13 @@ def walk_curve(
             ]
         )
     sigma = np.maximum(np.mean(curves**2, axis=-1), SIGMA_FLOOR)
-    metric = None if combination is None else _full_metric(curves, sigma)
+    metric: FloatArray | _TermRule | None = None
+    if combination is not None:
+        metric = (
+            _TermRule(state, inputs, horizons, combination, curves, stop, stopping, tol)
+            if declared and stop is not None
+            else _full_metric(curves, sigma)
+        )
     score, scale = _walk_scores(state, inputs, horizons, combination)
     first = score.reshape(-1).copy()
     norm = _metric_norm(score, sigma, metric)
@@ -4668,9 +4891,15 @@ def walk_curve(
     tied = state.node_bounds is not None and state.node_bounds.active
     thresholds: FloatArray | None = None
     ratio: float | None = None
-    if declared:
+
+    def judged() -> tuple[FloatArray, float]:
         assert stop is not None
-        thresholds, ratio = _rule_state(state, inputs, horizons, score, stop, stopping, combination)
+        if isinstance(metric, _TermRule):
+            return metric.judge(state, inputs, horizons, score, scale)
+        return _rule_state(state, inputs, horizons, score, stop, stopping)
+
+    if declared:
+        thresholds, ratio = judged()
     best = BestIterate(last_on_ties=True) if iterate == "best" else None
 
     def met() -> bool:
@@ -4685,7 +4914,7 @@ def walk_curve(
             coefficients = score / sigma / norm
         else:
             assert metric is not None
-            gamma = np.linalg.solve(metric, score.reshape(-1)).reshape(score.shape) / norm
+            gamma = _metric_solve(metric, score.reshape(-1)).reshape(score.shape) / norm
             coefficients = combination.coefficients(gamma)
         # The candidate's logits are written over the step, so the walk holds the state's
         # logits and one candidate array.  A rejected candidate is rebuilt from a new
@@ -4711,10 +4940,7 @@ def walk_curve(
         norms.append(norm)
         losses.append(walk_loss(state, inputs) if tied else candidate_loss)
         if declared:
-            assert stop is not None
-            thresholds, ratio = _rule_state(
-                state, inputs, horizons, score, stop, stopping, combination
-            )
+            thresholds, ratio = judged()
         if best is not None:
             best.offer(steps, norm, (state, score, scale, thresholds, ratio))
     reported: int | None = None
@@ -4730,7 +4956,8 @@ def walk_curve(
             f"with a relative score of {relative:.3g} > {tol:g}"
             if ratio is None
             else f"without meeting the {stopping} stopping rule (largest score over its "
-            f"threshold = {ratio:.3g})"
+            f"threshold{'' if combination is None else ', over every combination of the terms,'} "
+            f"= {ratio:.3g})"
         )
         _warn(
             f"one-step hazard targeting stopped after {steps} step(s) {detail}. Try a smaller "
@@ -5502,9 +5729,7 @@ def target_hazard_msm(
     )
     for j, cause in enumerate(causes):
         plug, projection = projected[j]
-        residual = terms[combination.regimen, j, combination.horizon].T  # (n, C)
-        bracket = residual + plug - model.fitted(projection.beta)
-        contribution = np.einsum("ikp,ik->ip", model.weighted_design, weights[:, None] * bracket)
+        contribution = combination.reported_contributions(terms, plug, projection, j, weights)
         curves = np.linalg.solve(projection.jacobian, contribution.T).T
         out.append(
             MSMRegimenFit(

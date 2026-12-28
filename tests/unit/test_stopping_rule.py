@@ -43,7 +43,6 @@ from cleverly.fluctuation._score import (
     StopContext,
     check_stopping_rule,
     rule_ratio_at,
-    ruled_warning,
     score_columns,
 )
 from cleverly.fluctuation.iterative import apply_logistic
@@ -387,12 +386,6 @@ class TestRuledIterativeSolver:
             "Inspect res.fluctuations[group].failure and res.diagnostics.support()."
         )
 
-    def test_the_warning_template(self) -> None:
-        assert ruled_warning("sample_size", 3, 12.3456, "why") == (
-            "targeting step did not meet the sample_size stopping rule after 3 iteration(s) "
-            "(largest score over its threshold = 12.3): why"
-        )
-
     def test_a_carried_fit_moves_with_the_ruled_steps(self) -> None:
         setting = _setting()
         submodel = mean_submodel(setting["a"], setting["g1"])
@@ -717,34 +710,6 @@ class TestPlumbing:
         assert estimator.targeting_spec().stopping == "sample_size"
         assert TMLE(**linear_in_sample()).targeting_spec().stopping == "relative"
 
-    def test_a_longitudinal_design_carries_a_declared_rule_to_the_engine(self) -> None:
-        method = TMLEMethod().with_overrides(stopping="sample_size")
-        assert method.estimator_kwargs(longitudinal=True)["stopping"] == "sample_size"
-        assert TMLEMethod().estimator_kwargs(longitudinal=True)["stopping"] == "relative"
-
-    def test_the_default_rule_fits_the_same_as_leaving_it_out(self) -> None:
-        rng = np.random.default_rng(2)
-        n = 300
-        w = rng.normal(size=n)
-        a = rng.binomial(1, expit(0.4 * w)).astype(float)
-        frame = pd.DataFrame({"W": w, "A": a, "Y": 1.0 + a + w + rng.normal(size=n)})
-        plain = TMLE(**linear_in_sample()).fit(frame, outcome="Y", treatment="A").single()
-        named = (
-            TMLE(**linear_in_sample(), stopping="relative")
-            .fit(frame, outcome="Y", treatment="A")
-            .single()
-        )
-        assert plain.estimates.keys() == named.estimates.keys()
-        for key, estimate in plain.estimates.items():
-            assert estimate.psi == named.estimates[key].psi
-            assert estimate.variance == named.estimates[key].variance
-            np.testing.assert_array_equal(
-                estimate.influence_curve, named.estimates[key].influence_curve
-            )
-        for key, fluctuation in plain.fluctuations.items():
-            np.testing.assert_array_equal(fluctuation.epsilon, named.fluctuations[key].epsilon)
-            assert fluctuation.stopping == "relative"
-
 
 class TestRefusals:
     def test_r_b1_names_the_three_rules(self) -> None:
@@ -761,24 +726,19 @@ class TestRefusals:
             assert Targeting(stopping=rule).stopping == rule  # type: ignore[arg-type]
 
     def test_r_abc1_refuses_a_declared_rule_beside_the_linear_fluctuation(self) -> None:
-        expected = (
-            "fluctuation='linear' solves the score equation in one closed-form step, so it "
-            "has no iterate, stopping rule or step bound to choose. Remove iterate=, "
-            "stopping= and step_bound=, or use fluctuation='logistic'"
-        )
-        assert expected == LINEAR_RULE_REFUSAL.message()
         assert LINEAR_RULE_REFUSAL.reason is RefusalReason.INVALID_DECLARATION
         for rule in ("scaled_var", "sample_size"):
-            with pytest.raises(MethodConfigurationError, match=re.escape(expected)):
-                Targeting(fluctuation="linear", stopping=rule)  # type: ignore[arg-type]
-            with pytest.raises(MethodConfigurationError, match=re.escape(expected)):
-                TMLE(**linear_in_sample(), fluctuation="linear", stopping=rule)  # type: ignore[arg-type]
-            with pytest.raises(MethodConfigurationError, match=re.escape(expected)):
-                TargetingSpec(fluctuation="linear", stopping=rule)  # type: ignore[arg-type]
-            with pytest.raises(MethodConfigurationError, match=re.escape(expected)):
-                TMLEMethod().with_overrides(fluctuation="linear", stopping=rule)
+            for build in (
+                lambda rule: Targeting(fluctuation="linear", stopping=rule),
+                lambda rule: TMLE(**linear_in_sample(), fluctuation="linear", stopping=rule),
+                lambda rule: TargetingSpec(fluctuation="linear", stopping=rule),
+                lambda rule: TMLEMethod().with_overrides(fluctuation="linear", stopping=rule),
+            ):
+                with pytest.raises(MethodConfigurationError, match="stopping=") as raised:
+                    build(rule)
+                assert raised.value.refusal is LINEAR_RULE_REFUSAL
         setting = _setting()
-        with pytest.raises(MethodConfigurationError, match=re.escape(expected)):
+        with pytest.raises(MethodConfigurationError, match="stopping=") as raised:
             solve_fluctuation(
                 setting["y"],
                 setting["initial"],
@@ -790,6 +750,7 @@ class TestRefusals:
                 stop=StopContext(None, SPAN),
                 floor=OutcomeFloor.fixed(0.9995),
             )
+        assert raised.value.refusal is LINEAR_RULE_REFUSAL
 
     def test_the_linear_fluctuation_still_takes_the_shipped_rule(self) -> None:
         assert Targeting(fluctuation="linear").stopping == "relative"

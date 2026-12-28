@@ -66,8 +66,11 @@ validates the estimators and their own parts.
 A learner read in the support code is allowed only in three forms. It may be a condition of the
 estimator's theorem: a Donsker class for an in-sample fit, read from the learner's class or a
 declared marker, with its dimension, read from the class, its fixed basis or a declared width, and
-compared with the rows and events of each regression that an estimate reads, or
-a parametric score that a stacked variance needs. It may mark a regime that no
+compared with the rows and events of each regression that an estimate reads, a
+parametric score that a stacked variance needs, or a [column
+count](technical-reference/validation-methods.md#learners-with-no-column-count) for a model whose
+squared error a sensitivity limit or a tilted interval carries, because the check of that error caps
+the columns. That condition treats every learner without a count alike. It may mark a regime that no
 theorem covers, as the few-cluster tier does. Or it may read a part of the estimator itself, such
 as the binned density and its bins, the classifier ratio or a joint learner path, or an estimator
 that takes only fixed nuisances.
@@ -118,7 +121,7 @@ bagging, neural networks) draws from it. So the seed must reach every learner a 
   the caller's object. `random_state=None` is the caller asking for no seed, and stays unseeded.
 - A user learner fitted outside those two routes takes the seed in scope through `seed_unset`:
   the A-TMLE working basis (the fit's seed), the EP final learner (the TMLE seed), the learned-rule
-  EP learner (each fold's seed), the parametric g-formula learners (the estimator's
+  EP learner (each fold's seed, and one seed for each pair of folds), the parametric g-formula learners (the estimator's
   `random_state`), and the marginal sensitivity bounds' quantile and tail learners (the draw's
   seed, or 0 when the draw has none, as the default candidates take).
 - A custom learner must take its randomness from its `random_state`. A learner that draws from
@@ -182,6 +185,21 @@ and do not pin input memory. Cast numeric roles through narwhals before conversi
 treatment's logical type until treatment encoding. Detect null labels through the logical column
 type, never by branching on pandas or polars.
 
+A study owns its data. An edit of the caller's frame or arrays after a container is built must not
+move a later estimate, a refit or a refutation, and nothing would warn of it. Two mechanisms hold
+this. Every read of a caller's column or array copies it, `column_array` included, and does not
+test `owndata` first, because a nullable pandas column hands over the array it stores. Each
+container and each record inside one passes its arrays through `utils.frames.freeze_arrays`, so an
+ordinary write to them raises. A new container, record or `with_*` method follows both.
+
+`freeze_arrays` takes a view, not a copy. A container or record made by its constructor or by
+`dataclasses.replace` therefore shares the arrays it was given, and library code that does so
+hands over arrays of its own.
+
+The witnesses are `tests/unit/test_data_ownership.py` and the writable-array assertion of
+`tests/unit/test_capability_row_sweep.py`, which reads every kind of fit. A loaded result can hold
+writable arrays, which belong to that result alone.
+
 Per-arm arrays are keyed by treatment level. Use shared arm-mapping helpers and carry original arm
 labels into parameter names, tables, and errors. Do not parse user-visible names to recover arms;
 compose the known names forward and retain a structured index.
@@ -226,6 +244,17 @@ An `IdentifiedEffect` owns the observed-data functional and assumptions. A typed
 learning and runtime configuration.
 The protocol can describe strategies in study language, but it cannot override another object's
 contract. Do not reintroduce root engine constructors or a parallel string-driven convenience path.
+
+A result owns its settings and its question. A change that the caller makes after the fit, to a
+learner, an estimator attribute or a declared regimen, must not move what the result says or
+refits. Two mechanisms in `cleverly.learners._settled` hold this. Every engine entry that builds a
+result carries `fits_a_copy` as its outermost decorator, or passes through one that does, so what
+the fit ran is what the result holds. `IdentifiedEffect.estimate` copies the method and the
+declared question under one memo and hands it to the fit, because later operations compare the
+estimator with the question by learner identity. A second, independent copy would make them
+refuse. The witnesses are in `tests/unit/test_settings_ownership.py`: a walk of every kind of fit,
+and the check that no engine entry lacks the copy. The module's docstring lists what stays shared.
+[The data](#dataframes-and-labels) has its own rule.
 
 One public question must normalize to one evidenced engine request. *Reconsider when* a distinct
 audience has a workflow that cannot use these contracts without losing information. The
@@ -338,12 +367,18 @@ each stratum estimate. `stamp_inference` turns that record into `reference_df`, 
 only when the fit's status supplies inference. A fit at `"no_cluster_variance_plugin"` therefore
 keeps `reference_df=None` on every estimate, and no stratum count below 3 reaches
 `cluster_reference_df`. A fit at `"few_cluster_plugin"` shows its interval, so each estimate
-takes the degrees of freedom of its own rows. A clustered `StructuralNestedMean` fit passes a record
+takes the degrees of freedom of its own rows.
+
+A clustered `StructuralNestedMean` fit passes a record
 of the clusters that decide each estimate, and the stamp takes the smaller degrees of freedom or
-withholds that estimate (`ClusterReference.deciding_df`).
+withholds that estimate (`ClusterReference.deciding_df`). An unclustered fit stamps `deciding_df` from the
+same record, which also holds what withholds an estimate of a rare outcome. A derived estimate reads that
+record at its own gradient, never the statuses of its inputs.
 
 A coefficient of a projection or a
-working model carries the record itself (`ParameterEstimate.deciding`), on an unclustered fit too,
+working model carries the record itself (`ParameterEstimate.deciding`) under every variance: on
+unclustered fits, clusters, replicate weights, the jackknife and refits. The variance decides only
+whether the curve is corrected too,
 and every combination of coefficients reads the units of the combination, never the smallest
 count of its inputs, unless the inputs have different records
 ([leverage of a projection coefficient](technical-reference/inference.md#leverage-of-a-projection-coefficient)).
@@ -508,6 +543,7 @@ axis-keyed consumer decides explicitly. The table gives the rules the fit keeps.
 | the rule of a row comes from a fit that never saw the row | the rule reads the out-of-fold outcome regression of the row's fold |
 | fold evaluation | `cv_evaluation=True`, with one pooled fluctuation or one per validation fold; every other report refuses before any learner |
 | the estimate is the `1/V` average of the fold plug-ins | the fold-evaluated report, with each fold's curve centred at its own estimate |
+| the variance holds the covariance between the folds | each split stores the rules learned without each pair of folds, and each estimate its `FoldTransfer`. Code that builds an estimate from a learned one combines those records as it combines the curves, and never adds the added variances. A check of the curve reads `curve_std_error`, and an interval reads `std_error` |
 | no row is refitted | `refute`, the full-refit bootstrap and `repeats` above 1 refuse, because a refit relearns the rules. Every sensitivity analysis refuses too, because no derivation for this target was reviewed |
 | the natural course is not a regime | `NaturalCourse()` sits on the learned-rule state (`TMLE.natural_course`), outside the regime set, the joint fluctuation and the density array. Every reader of `nuisance.regimes` and of the fluctuation sees the fit without it, and a regime fit, a regime target or a longitudinal regimen refuses it before any learner |
 
@@ -602,8 +638,9 @@ inside a combined report pins itself and not the report. `max_bytes` is not a me
 means no budget, and it is outside any facade-level `max_memory_bytes` override.
 `tests/unit/test_assessment_cache_budget.py` holds the witnesses and their mutation controls.
 *Reconsider when* a new site draws entropy, fits a learner outside `fit_learner` from a row the rule
-allows, or starts a pool outside `map_parallel`: that test's site tables then fail until it is
-classified.
+allows, or starts a pool outside `map_parallel`: `tests/unit/test_assessment_cache_sites.py` and
+`tests/unit/test_keep_learners_sites.py` then fail until it is classified. Neither sees a second
+direct fit in a function that `ALLOWED` already lists.
 
 Both assessment facades route through one base. Lookup, refusal, and the combined report are
 written once. A refusal therefore always carries the reason its own capability row declares, and a
@@ -1164,15 +1201,15 @@ request. A docstring must therefore validate on every supported interpreter and 
 left `PR01` and `PR02` firing on a 3.11 build of the same tree. *Reconsider when* the build stops
 paying for its runtime on a request.
 
-**Prose is reported, never gated.** `tests/prose.py` reports on reader-facing writing and
-`tests/unit/test_documentation_prose.py` fails on a finding carrying no recorded judgment, not on
-the writing. Recording `accepted: <reason>` in `tests/prose-report.md` is a passing outcome, so
-the decision stays with the writer. *Reconsider when* a rule is found that is exact enough to
-have no defensible exception. This is a standing decision rather than a preference, and the reason
-is measured. A Vale rule that failed the build on an em dash produced a sweep that stripped dashes
-mechanically, leaving six sentences without a predicate, two enumerations broken mid-list, five
-altered technical claims and four deleted evidence clauses. The rule was correct and the
-enforcement mode did the damage.
+**Prose is reported, never gated.** `tests/prose.py` reports on reader-facing writing, and no test
+reads its findings. *Reconsider when* a rule is found that is exact enough to have no defensible
+exception. This is a standing decision rather than a preference, and the reason is measured twice.
+A Vale rule that failed the build on an em dash produced a sweep that stripped dashes mechanically,
+leaving six sentences without a predicate, two enumerations broken mid-list, five altered technical
+claims and four deleted evidence clauses. A committed ledger of accepted findings replaced it, and
+the fast tier failed on a finding without a row and on a row without a finding. It failed pull
+requests over paragraph lengths and rows that another branch had made stale, and those failures
+found no wrong statement, so the ledger is gone too.
 
 **Docs impact is routed and waivable, and it reads no prose.** `.github/workflows/docs-impact.yml`
 runs `tests/docs_impact.py` on every pull request, which fails when the change touches code that
@@ -1183,7 +1220,7 @@ check that reads the pull request's diff and body, so it cannot run in the fast 
 coverage, which needs neither, is checked in the fast tier by `tests/unit/test_docs_map.py`. It
 is not the dispatch ruled out above: it reads paths, names and waiver reasons, never sentences, so
 it cannot push a writer into the mechanical sweep that the prose gate produced; a waiver is a
-passing outcome, as `accepted: <reason>` is in the prose ledger, and the review reads it. It exists
+passing outcome, and the review reads it. It exists
 because the review of 2026-11-25 found 579 places where pages had drifted from code that no
 fact-specific test reads. *Reconsider when* waivers read as boilerplate in review, or when the map
 routes most changes to pages that need nothing.

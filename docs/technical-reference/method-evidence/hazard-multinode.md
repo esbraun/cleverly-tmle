@@ -16,6 +16,11 @@ and a cell's average standard error by less than 0.01 percent, and changes the c
 interval; the committed rows, shifted by the probe's changes, keep every verdict, so the result
 stands.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 5e-4 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study validates longitudinal TMLE with `survival_model="hazard"` when a binary treatment is
 decided again at every node. The slots of the walk are full treatment paths: a regimen
 contributes each path it can follow, a policy node enumerates both arms with its own

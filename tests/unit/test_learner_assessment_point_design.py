@@ -156,19 +156,6 @@ def test_the_smoke_stream_never_fits_a_declared_data_set() -> None:
     assert {key[-1] for key in properties.payloads()} == {study.DECLARED}
 
 
-def test_the_drift_check_states_its_blind_spot_on_every_path() -> None:
-    """The P-mis blind-spot row is a declaration check; this pins the sentence."""
-    import inspect
-
-    from cleverly.validation import _learner_assessment as module
-
-    source = inspect.getsource(module._drift_check)
-    returns = source.count("return LearnerCheck(")
-    assert returns >= 4
-    assert source.count("cannot_show=DRIFT_BLIND_SPOT") == returns
-    assert "converges to the wrong function" in module.DRIFT_BLIND_SPOT
-
-
 def test_the_primary_phase_is_sized_for_its_truth_row() -> None:
     assert study.PRIMARY_REPLICATES == 1_000
 

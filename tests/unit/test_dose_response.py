@@ -1313,3 +1313,11 @@ def test_tuning_on_a_dose_curve_offers_no_policy_it_cannot_take() -> None:
     with pytest.raises(CapabilityError, match="no data-tuned cap") as raised:
         result.diagnostics.tuning()  # type: ignore[attr-defined]
     assert "DoseQuantile" not in str(raised.value)
+
+
+def test_density_reading_advice(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(DataError) as error:
+        _phases(monkeypatch, nodes=0, table=0, reading=1408, kept=3000, budget=10000)
+    message = str(error.value)
+    assert "knot reading" in message and "bins" in message
+    assert "pairs" not in message and "nodes_per_piece" not in message

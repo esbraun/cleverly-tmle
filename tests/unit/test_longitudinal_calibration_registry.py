@@ -188,6 +188,7 @@ def test_failed_cells_would_withdraw_the_row(key: tuple[str, str, str]) -> None:
     [
         ("n_min", 1000),
         ("covariates_per_row_max", 0.004),
+        ("covariates_squared_per_row_max", 0.025),
         ("cross_fitting", frozenset({"folds=10", "folds=5"})),
         ("methods", frozenset({"LTMLE", "ContinuousLongitudinalTMLE", "SurvivalCTMLE"})),
         ("outcome_families", frozenset({"survival", "competing_risks", "competing"})),
@@ -202,6 +203,27 @@ def test_a_wider_row_fails_containment(axis: str, widened: Any) -> None:
         row = _row(key)
         wider = replace(row, scope=replace(row.scope, **{axis: widened}))
         assert check_scope_containment(wider, _cells(key)), (key, axis)
+
+
+@pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
+def test_only_the_global_rows_cap_the_squared_covariates(key: tuple[str, str, str]) -> None:
+    """X328: at the smaller of the size and the power cells, which containment requires."""
+    row = _row(key)
+    cap = row.scope.covariates_squared_per_row_max
+    if row.instrument != PATH_PIT_INSTRUMENT:
+        # More nuisance error makes the per-step test on held-out rows reject less.
+        assert cap is None
+        return
+    squares: dict[str, list[float]] = {"size": [], "power": []}
+    for name, cell in _cells(key).items():
+        fit = cell.configuration
+        squares[cell.kind].append(fit.covariates_per_row**2 * fit.n)
+        # CF1 ran at n = 2,000, below the smallest n of these rows, so p / n refuses it too.
+        refused = [text for text in row.scope.mismatches(fit) if "squared" in text]
+        assert bool(refused) == name.startswith("CF1/"), name
+    assert cap == pytest.approx(min(max(values) for values in squares.values()), rel=1e-9)
+    raised = replace(row, scope=replace(row.scope, covariates_squared_per_row_max=1.01 * cap))
+    assert check_scope_containment(raised, _cells(key))
 
 
 @pytest.mark.parametrize(

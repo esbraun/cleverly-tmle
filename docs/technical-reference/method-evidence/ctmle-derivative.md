@@ -130,7 +130,7 @@ model with a correct treatment law.
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `clustered_inference` | `cluster_robust` | positive | five-fold point-treatment TMLE with cluster-robust ATE inference | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9282 to 0.9533, SE ratio 0.9441 to 1.0171, paired coverage gain 0.1542 to 0.1946 | pass |
+| `clustered_inference` | `cluster_robust` | positive | five-fold derivative C-TMLE0 with cluster-robust ATE inference | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9282 to 0.9533, SE ratio 0.9441 to 1.0171, paired coverage gain 0.1542 to 0.1946 | pass |
 | `clustered_inference` | `iid_control` | control | the identical rows, point estimates, and influence curves treated as independent | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.7441 to 0.7890, SE ratio 0.5890 to 0.6341, paired coverage gain 0.1542 to 0.1946 | pass |
 | `double_robustness` | `both_wrong` | control | both nuisances are misspecified | bias interval must fall entirely outside the margin, with the reported standard error still on the scale of the empirical spread | bias 0.0142 to 0.0190, margin 0.0081, SE ratio 0.8778 | pass |
 | `double_robustness` | `cross_fitted_treatment_correct` | positive | five cross-fitting folds, a consistent lasso mechanism, and an outcome GLM that omits a confounder | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0013 to 0.0021, margin 0.0057, SE ratio 1.0047 | pass |

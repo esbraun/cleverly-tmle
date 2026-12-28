@@ -24,8 +24,10 @@ from cleverly.validation import (
 )
 from cleverly.validation._seeds import sample_seed_streams, validate_sample_seeds
 from tests.studies.evidence.inference import (
+    BOOTSTRAP_BLOCK_ELEMENTS,
     Interval,
     clopper_pearson,
+    once_per_input,
     percentile_interval,
     standardized_bias_verdict,
 )
@@ -46,12 +48,6 @@ REPLICATE_COLUMNS = (
     "covered",
     "rejected",
 )
-
-
-#: Gathered elements one bootstrap block may materialize at once.  A block of ``b``
-#: replicates over ``n`` rows of width ``w`` gathers ``b * n * w`` floats, so this caps a
-#: block near 32 MB and the index matrix that feeds it near half that.
-BOOTSTRAP_BLOCK_ELEMENTS = 4_000_000
 
 
 def bootstrap_draw_blocks(values: np.ndarray, *, replicates: int, rng: np.random.Generator) -> Any:
@@ -79,14 +75,19 @@ def bootstrap_draw_blocks(values: np.ndarray, *, replicates: int, rng: np.random
     Yields
     ------
     ndarray
-        One block of resampled draws, indexed by replicate first.
+        One block of resampled draws, indexed by replicate first. Each column of a block is
+        contiguous along the resampled rows, the axis every caller reduces, so a reduction
+        does not stride over the other columns.
     """
     rows = len(values)
     width = max(1, values.size // max(1, rows))
+    columns = np.ascontiguousarray(np.moveaxis(values, 0, -1))
     for index in bootstrap_index_blocks(rows, width, replicates=replicates, rng=rng):
-        # ``np.take`` along the first axis returns the same C-ordered array as fancy
-        # indexing, so the draws are bit-identical, and it gathers rows several times faster.
-        yield np.take(values, index, axis=0)
+        if values.ndim == 1:
+            yield np.take(columns, index)
+        else:
+            # ``(*columns, replicate, row)`` in memory, read as ``(replicate, row, *columns)``.
+            yield np.moveaxis(np.take(columns, index, axis=-1), (-2, -1), (0, 1))
 
 
 def bootstrap_index_blocks(
@@ -509,14 +510,19 @@ def mean_difference_interval(
     Interval
         The interval of the mean difference.
     """
-    rng = np.random.default_rng(seed)
-    means = np.concatenate(
-        [
-            block.mean(axis=1)
-            for block in bootstrap_draw_blocks(differences, replicates=replicates, rng=rng)
-        ]
-    )
-    return percentile_interval(means, confidence_level=confidence_level)
+
+    def interval() -> Interval:
+        rng = np.random.default_rng(seed)
+        means = np.concatenate(
+            [
+                block.mean(axis=1)
+                for block in bootstrap_draw_blocks(differences, replicates=replicates, rng=rng)
+            ]
+        )
+        return percentile_interval(means, confidence_level=confidence_level)
+
+    settings = (replicates, confidence_level, seed)
+    return once_per_input("mean difference", [differences], settings, interval)
 
 
 def replicate_row(
@@ -1108,12 +1114,28 @@ def ratio_intervals(
     the draws also costs a third of the work, which is what a ``(10,000 x 2,400)`` gather makes
     worth counting.
     """
-    return {
-        name: percentile_interval(draws, confidence_level=confidence_level)
-        for name, draws in ratio_draws(
+
+    def intervals() -> tuple[tuple[str, Interval], ...]:
+        draws = ratio_draws(
             group, replicates=replicates, seed=seed, bound=bound, truth_varies=truth_varies
-        ).items()
-    }
+        )
+        return tuple(
+            (name, percentile_interval(values, confidence_level=confidence_level))
+            for name, values in draws.items()
+        )
+
+    read = [_ratio_errors(group, truth_varies), group["std_error"].to_numpy(dtype=float)]
+    # The draws read ``n`` only to scale by the bound.
+    size = None if bound is None else int(group["n"].iloc[0])
+    settings = (replicates, confidence_level, seed, bound, size)
+    return dict(once_per_input("spread ratios", read, settings, intervals))
+
+
+def _ratio_errors(group: pd.DataFrame, truth_varies: bool) -> np.ndarray:
+    """The values whose spread :func:`ratio_draws_each` reads."""
+    if truth_varies:
+        return np.asarray(spread_values(group, truth_varies=True), dtype=float)
+    return group["estimate"].to_numpy(dtype=float)
 
 
 def ratio_intervals_each(
@@ -1211,13 +1233,8 @@ def ratio_draws_each(
         return len(columns) - 1
 
     for group in groups:
-        if truth_varies:
-            errors = spread_values(group, truth_varies=True)
-        else:
-            errors = group["estimate"].to_numpy(dtype=float)
-        pairs.append(
-            (column(np.asarray(errors, dtype=float)), column(group["std_error"].to_numpy(float)))
-        )
+        errors = _ratio_errors(group, truth_varies)
+        pairs.append((column(errors), column(group["std_error"].to_numpy(float))))
     spread_of = {pair[0] for pair in pairs}
     reported_of = {pair[1] for pair in pairs}
     rng = np.random.default_rng(seed)
@@ -1443,17 +1460,22 @@ def paired_se_ratio_interval(
     )
     if not (np.isfinite(values).all() and (values > 0.0).all()):
         raise ValueError("the paired standard errors must all be finite and positive")
-    rng = np.random.default_rng(seed)
-    means = np.concatenate(
-        [
-            draws.mean(axis=1)
-            for draws in bootstrap_draw_blocks(values, replicates=replicates, rng=rng)
-        ]
-    )
+
+    def interval() -> Interval:
+        rng = np.random.default_rng(seed)
+        means = np.concatenate(
+            [
+                draws.mean(axis=1)
+                for draws in bootstrap_draw_blocks(values, replicates=replicates, rng=rng)
+            ]
+        )
+        return percentile_interval(means[:, 0] / means[:, 1], confidence_level=confidence_level)
+
     observed = values.mean(axis=0)
+    settings = (replicates, confidence_level, seed)
     return PairedSpreadRatio(
         ratio=float(observed[0] / observed[1]),
-        interval=percentile_interval(means[:, 0] / means[:, 1], confidence_level=confidence_level),
+        interval=once_per_input("paired SE ratio", [values], settings, interval),
     )
 
 

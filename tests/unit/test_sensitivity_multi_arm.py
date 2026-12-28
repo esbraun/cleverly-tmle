@@ -780,11 +780,11 @@ class TestTheComposedDenominatorAtThreeArms:
 
     def test_its_label_names_the_bound_each_factor_met(self, missing_fit: Any) -> None:
         report = missing_fit.diagnostics.support()
-        label = report._bound_label("P(A=a,Delta=1|W)")
-        assert label == (
-            f"[{report.bounds[0]:.4g}, {report.bounds[1]:.4g}] x "
-            f"[{report.nuisance_bound:.4g}, 1], factor by factor"
-        )
+        low, high = report.bounds
+        assert (
+            "The joint probability of the treatment and a recorded outcome is capped at "
+            f"[{low:.3f}, {high:.3f}] x [{report.nuisance_bound:.3f}, 1.000], factor by factor."
+        ) in " ".join(str(report.summary(detail="full")).split())
 
 
 def _curve(result: Any, gamma: list[float], **kwargs: Any) -> dict[tuple[float, str], float]:
@@ -841,8 +841,11 @@ class TestTheTiltAtThreeArms:
 
     def test_the_tipping_point_reads_a_multi_arm_name(self, missing_fit: Any) -> None:
         name = "ate[mid vs low]"
-        tipping = tipping_gamma(missing_fit, name)
-        assert tipping is None or isinstance(tipping, float)
+        null = _curve(missing_fit, [0.5])[(0.5, name)]
+        assert abs(null - missing_fit.psi(name)) > 1e-3
+        tipping = tipping_gamma(missing_fit, name, null_hypothesis=null)
+        assert tipping is not None and tipping != 0.0
+        assert _curve(missing_fit, [tipping])[(tipping, name)] == pytest.approx(null, abs=1e-4)
 
 
 class TestTheDirectionOfTheTilt:

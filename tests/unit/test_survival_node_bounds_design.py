@@ -64,9 +64,11 @@ from __future__ import annotations
 
 import re
 import warnings
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.stats import norm
 
@@ -512,21 +514,6 @@ def test_the_root_pilot_and_the_positive_arm() -> None:
     assert norm.cdf(root * (0.25 - (bias + 2.0 * error)) - Z) >= 0.99
 
 
-def test_the_hazard_witness_reads_leaving_the_bounds_not_the_clip() -> None:
-    """``hazard_exceedance`` reads ``[l, u]``, and the fit clips into a narrower interval.
-
-    So the page and the helper describe the hazard share as leaving the bounds. Neither may
-    call it the clipped share.
-    """
-    page = (ROOT / "docs/technical-reference/method-evidence/survival-node-bounds.md").read_text()
-    prose = " ".join(page.split())
-    assert "clip the initial hazards" not in prose
-    assert "The initial hazards of the `hazard_model` leave the bounds on" in prose
-    doc = " ".join((study.hazard_exceedance.__doc__ or "").split())
-    assert "clips exactly these" not in doc
-    assert "a hazard can stay inside the bounds and still be clipped" in doc
-
-
 @pytest.mark.parametrize("replicate", [16, 37])
 def test_the_likelihood_check_accepts_the_solution_at_a_bound(
     replicate: int, monkeypatch: pytest.MonkeyPatch
@@ -589,3 +576,27 @@ def test_the_reference_convergence_counts_one_fit_per_horizon(tmp_path: Any) -> 
             output=tmp_path,
             cores=1,
         )
+
+
+@pytest.mark.parametrize(
+    ("hazard", "at_risk", "exceeds"),
+    [
+        # Inside [l, u], and so close to l that the fit's narrower interval clips it.
+        (0.1001, True, False),
+        (0.09, True, True),
+        (0.31, True, True),
+        (0.31, False, False),
+    ],
+    ids=["clipped-margin", "below", "above", "not-at-risk"],
+)
+def test_the_hazard_witness_reads_leaving_the_bounds_not_the_clip(
+    hazard: float, at_risk: bool, exceeds: bool
+) -> None:
+    """``hazard_exceedance`` reads ``[l, u]`` at node 2, on a unit at risk, at its own arm."""
+    hazards = np.full((3, 2, 2, 1), 0.2)
+    hazards[0, 1, 1, 0] = hazard
+    # The other arm of the same unit and an unbounded node leave the bounds in every case.
+    hazards[0, 1, 0, 0] = hazards[0, 0, 1, 0] = 0.9
+    frame = pd.DataFrame({"A": [1, 0, 1], "time": [2.0 if at_risk else 1.0, 2.0, 2.0]})
+    result = SimpleNamespace(initial_hazards=SimpleNamespace(hazards=hazards))
+    assert study.hazard_exceedance(result, frame, {2: (0.1, 0.3)}) is exceeds

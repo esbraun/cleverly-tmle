@@ -37,7 +37,6 @@ M1-M8  mutations, each failing the claim named in its docstring
 from __future__ import annotations
 
 import dataclasses
-from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
@@ -47,7 +46,6 @@ from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 
-import cleverly.assessment
 from cleverly._inference_status import NO_T_REFERENCE_BANDS
 from cleverly.datasets import (
     make_longitudinal,
@@ -78,8 +76,6 @@ from tests.unit.test_pooled_longitudinal_targeting import (
 )
 from tests.unit.test_sequential_design import COLUMNS as CATEGORICAL_COLUMNS
 from tests.unit.test_sequential_design import multivalue_panel
-
-ROOT = Path(__file__).resolve().parents[2]
 
 SHARED: dict[str, Any] = {
     "treatment": ("A1", "A2"),
@@ -607,10 +603,6 @@ def test_score_rows_are_one_solver_row_per_node_and_term(dose: LongitudinalResul
     report = dose.diagnostics.score_equations()
     assert [row.kind for row in report.rows] == ["solver"] * (dose.data.n_times * len(TERMS))
     assert all(row.passed for row in report.rows)
-    assert {field.name for field in dataclasses.fields(report.rows[0])}.isdisjoint({"z"})
-    assert "z" not in report.to_frame().columns
-    assert not hasattr(cleverly.assessment, "STITCHED_SCORE_Z_TOLERANCE")
-    assert not hasattr(report, "z_tolerance")
 
 
 # --------------------------------------------------------------------------------------
@@ -986,21 +978,20 @@ def test_the_ratio_view_of_a_log_link_exponentiates_the_coefficients() -> None:
         assert row.psi == pytest.approx(np.exp(result[row.estimand].psi), rel=1e-12)
 
 
+@pytest.mark.parametrize("scale", ["link", "ratio"])
+def test_the_coefficient_table_holds_a_withheld_interval(scale: str) -> None:
+    result = fit_dose(msm=dose_msm("log"))
+    first, *others = result.estimates
+    result.estimates[first] = dataclasses.replace(
+        result.estimates[first], inference="few_deciding_units_plugin"
+    )
+    table = result.coefficients(scale=scale)
+    assert table["std_err"].isna().tolist() == [True, *[False] * len(others)]
+
+
 # --------------------------------------------------------------------------------------
 # T13: what is still refused, and what no longer is.
 # --------------------------------------------------------------------------------------
-
-
-def test_the_removed_refusal_appears_nowhere() -> None:
-    message = "msm= with n_folds" + " > 1 is not supported"
-    hits = []
-    for folder in ("src", "docs", "tests"):
-        for path in (ROOT / folder).rglob("*"):
-            if "_build" in path.parts or path.suffix not in {".py", ".md", ".rst", ".ipynb"}:
-                continue
-            if message in path.read_text(encoding="utf-8", errors="replace"):
-                hits.append(path)
-    assert hits == []
 
 
 def test_a_cross_fitted_continuous_outcome_still_needs_q_bounds() -> None:

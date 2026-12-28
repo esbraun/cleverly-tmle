@@ -245,6 +245,13 @@ set it): the density's fit, whose binned hazard table is the largest array at ma
 node pass that follows it (the [refusal table](scope-and-refusals.md#doseresponsetmle-refusals)
 gives both counts).
 
+The refusal lists both phases if both exceed the limit. Reducing `density_bins`
+changes the fitted density model. It can lower both counts, because the bin edges and centres
+also split the quadrature. Fewer concurrent folds (`n_jobs`) reduce simultaneous tables and the
+node predictions that parallel folds hold, but leave the knot reading unchanged. Dropping pairs changes the requested estimates
+and lowering `nodes_per_piece` can reduce integration accuracy. These last two changes
+only help the node pass.
+
 The density's count carries the point guard's margin of 1.35, which covers the
 learner's copies of the table's records. The counts are of the arrays the fit holds: a learner's
 own working memory is not counted, so a fit that passes can still run out of memory. Where the

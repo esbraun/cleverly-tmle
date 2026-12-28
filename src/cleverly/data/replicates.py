@@ -52,6 +52,7 @@ import numpy as np
 from .._refusal import Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError
+from ..utils.frames import freeze_arrays
 
 __all__ = [
     "REPLICATE_TYPES",
@@ -423,6 +424,9 @@ class ReplicateWeights:
     fay_adjusted: bool
     indicator: BoolArray | None
     positive: BoolArray
+
+    def __post_init__(self) -> None:
+        freeze_arrays(self)
 
     @property
     def n_replicates(self) -> int:

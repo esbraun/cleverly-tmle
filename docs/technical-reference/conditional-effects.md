@@ -108,7 +108,11 @@ $J = E[\varphi\varphi^\top(\bar Q_t + \bar Q_r)\operatorname{expit}(\eta)\{1 - \
 
 Both curves enter the engine through the MSM machinery: the clever covariate carries one column
 per basis term, the fluctuation solves one score equation per coefficient, and on the log-ratio
-scale the fluctuation and the projection alternate until both equations hold.
+scale the fluctuation and the projection alternate until both equations hold. The alternation stops
+on the largest shift of $\varphi(V)^\top\beta$ over the rows of positive weight, relative to its
+size, so the last round does not depend on the units of the modifiers. The one-step walk, a step
+bound and a declared stopping rule do not read the coding of the basis either
+([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)).
 
 ## Remainders
 
@@ -409,8 +413,9 @@ Every parameter on this scale is linear in $\tau$ with features in that span, so
 targets all of them. On the log-ratio scale $c_t \ne -c_r$, so the numerators are arm specific:
 $(1, 0)$ and $(0, 1)$ for the arm means that fix $c$, $(\ell_t(s_k), \ell_r(s_k))$ for each risk,
 and the log-CRR projection's covariate for each calibration. The calibration columns read
-$\beta_k$, so the fluctuation and the projection alternate until the relative shift in $\beta$
-is within tolerance, and a fit that does not settle raises a `DataError`. Every reported value
+$\beta_k$, so the fluctuation and the projection alternate until the relative shift in the
+calibrated scores, not in $\beta$, is within tolerance, and a fit that does not settle raises a
+`DataError`. Every reported value
 is the substitution estimate from the targeted $\bar Q^*$, for example
 $\hat\psi_{12} = P_n[s_1^2 - s_2^2] - 2P_n[(s_1 - s_2)(\bar Q^*_t - \bar Q^*_r)]$.
 
@@ -438,6 +443,38 @@ at the initial fit beside the TMLE.
 With `compare=` the span grows from $\{1, s_1\}$ to $\{1, s_1, s_2\}$, so the first score's own
 rows differ in finite samples from a call without it. Both are valid TMLEs with the same
 influence curve and remainder.
+
+**Few rows and cells without information.** The risk rows and the calibration carry one joint
+[leverage correction](inference.md#leverage-of-a-projection-coefficient), with a Student $t$ when fewer
+than 40 rows or clusters decide a row. A cell is one arm at one value of a score. It is empty when no
+row received the arm there, and constant when a yes/no outcome takes one value there. In both cases no
+residual shows how far the arm's prediction is from the truth. A set of values is read only when it has
+at most 10 (`SCORE_CELL_LIMIT`).
+
+A calibration coefficient of a score with two values is withheld when it reads such a cell. With more
+values the line pools the cells and keeps its interval. A risk row reads a cell in proportion to the
+cell's share of the rows, so it is withheld only when the cell could matter. Let $\omega_a$ be the
+derivative of the row in the prediction of arm $a$, which is $\mp2(s-\mathrm{ATE})$ for one score on the
+difference scale. Let $r_a$ be the largest move of a row's own prediction that stays within the
+outcome's range. The bound is
+
+$$
+B = \sum_{\text{cells}} P_n\left[w\,1\{\text{cell}\}\,|\omega_a|\,r_a\right] + D .
+$$
+
+$D$ is the largest gap between the risk of the best constant and its tangent over the arm means that the
+cells allow. The paired row has $D = 0$, because the constant cancels, and it reads the values of
+each score and of the two together. A row with $B$ above 0.25 of its standard error has no interval. A bias
+of that size takes a 95% interval to 94.3%. The range of a continuous outcome is its declared `q_bounds`,
+so bounds much wider than the outcome withhold more rows. Without declared bounds $r_a$ is the outcome's
+standard deviation, which is a scale and not a bound.
+
+An empty cell gives `few_deciding_units_plugin` and a constant one `constant_arm_cell_plugin`. An arm
+whose yes/no outcomes are all equal withholds every row. A score with more than 10 values, such as a continuous
+one, is not checked: its risk row does not see that a group has no untreated rows. A cell with a few
+rows is not empty, and the interval can then cover far below its level
+([limits](inference.md#leverage-of-a-projection-coefficient)). `tests/unit/test_score_silent_cells.py`
+checks the bound against moved cells on both scales.
 
 **Conditions.** The remainder is the product of nuisance errors of
 [Remainders](#remainders), with $c_a$ in place of $s(a)\varphi$, so the intervals need both
@@ -640,7 +677,10 @@ Weights define the weighted law, as for every point target. With `PointTreatment
 the variance sums the influence curve within clusters, with the $G/(G - 1)$ factor of the shipped
 cluster-robust variance at equal clusters ([unequal cluster sizes](inference.md#unequal-cluster-sizes)),
 and folds are grouped by cluster. $G$ counts the clusters the estimate reads, those of the stratum for
-a stratum coefficient. With missing outcomes the clever
+a stratum coefficient. Below 40 effective clusters, a `cate_projection` or `log_crr_projection`
+coefficient reads a measured cluster floor only for a basis like the one its study ran, a constant
+and one covariate that varies within clusters, on two arms ([conditions](inference.md#few-clusters)).
+With missing outcomes the clever
 covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 [arm-indexed contract](scope-and-refusals.md#missing-outcome-arm-indexed-contract).
 
@@ -648,10 +688,10 @@ covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 follows the library's few-cluster rule: with fewer than 40 effective clusters the interval takes a
 $t$ reference on $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal masses), from 3 to 9
 effective clusters it is labelled
-`few_cluster_plugin`, and below 3 only the point estimate is reported. The calibration
-coefficients also carry the [leverage correction](inference.md#leverage-of-a-projection-coefficient)
-and its count of deciding rows or clusters. When a two-valued score has no row of one arm at one
-of its values, a coefficient that reads that value has no interval. The clustered score
+`few_cluster_plugin`, and below 3 only the point estimate is reported. Every row
+also carries the [leverage correction](inference.md#leverage-of-a-projection-coefficient) and its count of
+deciding rows or clusters, and the rule for [cells without information](#external-scores). The
+clustered score
 assessment was measured on 800 equal clusters of 5, so from 40 clusters the clustered
 composition lifts only on equal clusters: an assessment whose largest cluster is more than 1.00
 times the mean cluster size, by rows or by weight (two decimals), reads `experimental` and names
@@ -684,7 +724,8 @@ coefficients are related by $\beta = M^{-1} \sum_s p_s M_s \beta_s$. Each stratu
 covariate is the block $1\{S = s\} H_s / P_n(S = s)$, and its influence curve is the stratum's own
 curve scaled by $n / n_s$. The nuisances are fitted once on every row; each stratum gets its own
 score block. A stratum whose working-model Gram matrix is singular (a modifier constant within it, or an `Indicators` level absent from it)
-refuses before any learner, and again inside each bootstrap replicate.
+refuses before any learner, and again inside each bootstrap replicate. So does a stratum whose rows
+do not identify its [targeting update](msm-projections.md#rows-that-identify-a-point-treatment-model).
 
 On the difference scale the stratified fluctuation solves the marginal score too, since the
 marginal clever covariate is a linear combination of the blocks, so the marginal names come from
@@ -728,7 +769,9 @@ repeated longitudinal fit.
 (clusters when declared) and publishes the percentile interval of each projection coefficient.
 A cross-fitted fit's bootstrap reads experimental with the reason of
 [F2](../roadmap.md#f2-targeted-bootstrap-inference). A replicate that raises, for example one
-whose resample leaves a stratum's Gram matrix singular, is dropped and counted.
+whose resample leaves a stratum's Gram matrix singular, is dropped and counted. When more than half of
+the requested replicates fail because their rows do not identify the working model, the fit reports
+no bootstrap interval ([the rule](inference.md#bootstrap)).
 
 For both the difference and log-ratio projections, an eligible in-sample fit needs exactly
 200 requested refits with no failures for a two-sided 95% percentile interval to read
@@ -945,6 +988,7 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | a basis that needs a domain or levels that were not declared, `outside="clip"` without a domain, or a user basis not declared known | a basis read off the sample is a functional of the observed law, and the influence curve has no term for it | `invalid_declaration` |
 | `Sieve(basis)` with its size chosen by cross-validation | no reviewed result covers inference after the selection | `invalid_declaration` |
 | `scale="log_ratio"` with `q_bounds` not starting at 0 | a ratio of means is not invariant to a shift | `invalid_declaration` |
+| rows that do not identify a targeting update: every row that holds a level of the modifier has a missing outcome or received a third arm, in the sample, in a stratum, or in a validation fold under `targeting_scheme="fold"` | the update there has many solutions that fit equally well, and the estimate would depend on how the modifier is coded ([the rule](msm-projections.md#rows-that-identify-a-point-treatment-model)) | `DataError` |
 | a modifier outside the adjustment set | the contrast given $V$ is identified only when $V \subseteq W$ | `invalid_declaration` |
 | a modifier the fit dropped from the adjustment set as constant, or as an exact duplicate | a constant modifier carries no variation; a duplicate's twin is the column to declare, and the refusal names it | `invalid_declaration` |
 | a basis that names two terms alike (a modifier column named like a generated product, such as `a:b`) | each coefficient is reported under its term's name, so two terms with one name would collapse into one estimate | `invalid_declaration` |
@@ -998,6 +1042,7 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | `assess_score` with `compare=` a sequence of two or more columns | a joint interval over every pair of three or more scores is not built | `implementation_gap`, roadmap X98 |
 | `assess_score` with `repeats` above 1 | a median over splits of jointly targeted risks has no reviewed joint covariance | `inference_gap` |
 | `assess_score` with `n_bootstrap` above 0 | the refit bootstrap is not built; the influence-curve intervals are reported | `inference_gap` |
+| `assess_score` on a fit with `cluster_variance="jackknife"` or `replicate_variance="refit"` | the assessment is one fluctuation of the parent fit, and its rows are not refitted. A linearized replicate variance is supported | `inference_gap` |
 | `assess_score` with `target_weights=True`, a declared stopping rule, a non-pooled targeting scheme or `cv_evaluation=True` | every row loads several score columns, which the weighted submodel cannot carry; the fluctuation is one pooled solve under the relative stopping test | `implementation_gap`, roadmap X98 |
 | `targeting_curve` without `score_kind="external"`, with `computed_from` outside the adjustment set, or on an in-sample curve, for the score or the `compare=` column | as `assess_score` | `invalid_declaration` |
 | `curve.diagnostics.targeting_curve(split=...)` with a split that is not a fraction in $(0, 1)$ | a fold average of fold-specific curves is a property of the learning algorithm; its only source (Imai and Li 2023, Section 4) covers difference-in-means scores in a randomized experiment | `invalid_declaration` |

@@ -27,6 +27,7 @@ outcome regression.  The mutation controls are in
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import warnings
 from collections.abc import Sequence
@@ -1502,12 +1503,38 @@ def test_a_design_heavy_fit_refuses_before_any_learner(monkeypatch: pytest.Monke
 def test_parallel_workers_each_count_a_copy_of_the_designs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With two fold fits at once, each worker holds the stored columns and the values."""
-    predictions = _record_preflight(monkeypatch)["kwargs"]["predictions"]
-    for cost in predictions:
-        assert cost.shipped > 0
-        assert cost.peak(2) == cost.held + 2 * cost.shipped + 2 * cost.rows
-        assert cost.peak(1) == cost.held + cost.rows
+    """With two fold fits at once, each worker holds the stored columns and the values.
+
+    The memory below holds everything two folds need except those copies, so one fold at a time
+    fits, two are refused, and two without the copies pass.
+    """
+    from cleverly.exceptions import MethodConfigurationError
+    from cleverly.learners import density as density_module
+    from cleverly.learners.density import _grid, _table_size, preflight_conditional_densities
+
+    recorded = _record_preflight(monkeypatch)
+    learner, components, folds = recorded["args"]
+    kwargs = dict(recorded["kwargs"])
+    kwargs.pop("n_jobs", None)
+    predictions = kwargs.pop("predictions")
+    assert all(cost.shipped > 0 for cost in predictions)
+    needed, retained = [], 0
+    for (n_covariates, dose), cost in zip(components, predictions, strict=True):
+        grid = _grid(np.asarray(dose), None, 8, None, None)
+        records, columns, _ = _table_size(learner, n_covariates, grid, None)
+        needed.append(2 * records * columns * 8 + retained + cost.held + 2 * cost.rows)
+        retained += dose.size * grid.n_total * 8 + cost.kept
+    monkeypatch.setattr(density_module, "available_memory", lambda: max(needed))
+
+    def preflight(costs: Any, n_jobs: int) -> None:
+        preflight_conditional_densities(
+            learner, components, folds, predictions=costs, n_jobs=n_jobs, **kwargs
+        )
+
+    preflight(predictions, 1)
+    preflight([dataclasses.replace(cost, shipped=0) for cost in predictions], 2)
+    with pytest.raises(MethodConfigurationError, match="counterfactual designs"):
+        preflight(predictions, 2)
 
 
 # ------------------------------------------------------------------ coverage (review LOW-2)

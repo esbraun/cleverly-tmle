@@ -491,7 +491,23 @@ study covers that. The studies cover a complete-data effect from cross-fitted mo
 yes/no outcome from models fitted on all rows too, given at least 2,000 rows, few enough
 covariates and few enough terms built from them ([the exact
 limits](../technical-reference/validation-methods.md#omitted-variable-limits-and-their-coverage-evidence)).
-They checked one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` the
+With more covariates, or more such terms, for the number of rows, the limits can miss the truth more
+often than their level says, so the summary calls them descriptive.
+
+The same holds when the model of who gets treated is a tree, a random forest, boosting, a neural
+network, the default library or a model calibrated by isotonic regression. With such a model the
+limits can be too short. In [one simulation](../technical-reference/validation-methods.md#learners-with-no-column-count) with
+boosting at 2,000 rows and small trees, 95% limits for the effect on the untreated held in 85% to
+92% of samples. Boosting with scikit-learn's default settings did much worse. The error of these
+models cannot be read from their size, as it can for a regression, so the summary prints a note and
+leaves the numbers as they are.
+
+Such a model of the outcome alone does not raise this note, except for the value of the best rule,
+where it is the outcome model that counts. A model whose terms `cleverly` cannot count, such as a
+bagged or stacked one or a class of your own, does raise it, whichever model it is. You choose the
+models and [check how well they predict](assessment.md).
+
+The studies checked one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` the
 summary calls the limits descriptive. Where a study did check them, `summary(detail="full")` says how often the
 simulated limits held at worst: a 95% limit held in 93.4% to 95.1% of samples, by the kind of fit.
 The note also names a confounder stronger than the studies tried, and an outcome model with too many
@@ -573,11 +589,21 @@ mean, such as `ey1` or `ey_obs`, has no natural null, so `tipping_gamma()` asks 
 
 A [simulation study](../technical-reference/method-evidence/missingness-tilt.md) backs those
 intervals for a yes/no outcome with two arms and at least 1,000 rows. The study fitted correctly
-specified logistic regressions. Other models are covered only when they predict well enough as
-the sample grows, which no simulation checked, and a wrong outcome model moves the tilted answer
-itself. The summary and the figure call the
+specified logistic regressions. Another model of treatment or of missingness is covered only when it
+predicts well enough as the sample grows, which no simulation checked. A tree, a random forest,
+boosting, a neural network or the default library as the outcome model is not covered, because its
+error can shift the tilted answer by an amount the interval leaves out. A wrong outcome model moves
+that answer itself.
+
+The summary and the figure call the
 intervals of every other fit descriptive. That includes a continuous outcome, a declared
 `g_bounds=`, and a weighted fit that is cross-fitted.
+
+It also includes a fit with many covariates
+for its rows, or a model with many terms built from them: the study backs 2 covariates at 1,000 rows
+and 6 at 10,000 ([the exact
+limits](../technical-reference/validation-methods.md#targeted-missingness-tilt)). Beyond that the
+shifted estimate can drift by a large part of its standard error.
 
 The study checked 95% intervals at `gamma` -1, 1 and 2. An interval at any other nonzero `gamma`
 between -1 and 2 is covered only when the estimate itself is labelled `supported`. Outside that
@@ -586,6 +612,17 @@ descriptive. The default grid runs from -2 to 2, so its rows at -2 and -1.5 are 
 Giving the arms different tilts with `arm_gamma=` makes every shifted interval descriptive too.
 So does an outcome model with too many columns for the rows it was both fitted and evaluated on,
 because the shifted intervals can then be too narrow, as the main analysis's own interval can.
+
+Read the last column of `tilt.to_frame()`, `interval_status`, alongside each row's bounds.
+
+| Value | What the bounds mean |
+| --- | --- |
+| `original` | The original fit's interval at zero shift. |
+| `targeted` | The interval was calculated again for this shift and the evidence covers it. |
+| `targeted_descriptive` | The interval was calculated again, but the evidence does not cover this case. |
+| `diagnostic` | The spread uses the original fit's uncertainty and gives no confidence interval. |
+
+`tilt.descriptive` lists the pairs of estimate name and shift marked `targeted_descriptive`.
 
 `tipping_gamma(use_ci=True)` searches from -8 to 8 unless you pass `search=`, and its answer also
 says that nothing nearer zero, on either side, changes the conclusion. When that claim reaches

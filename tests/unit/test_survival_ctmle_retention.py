@@ -17,6 +17,7 @@ import itertools
 import textwrap
 import warnings
 import weakref
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -25,7 +26,14 @@ import pytest
 from cleverly.exceptions import ConvergenceWarning
 from cleverly.longitudinal import LongitudinalData
 from cleverly.longitudinal import collaborative as module
-from tests.unit.test_survival_ctmle import Pick, _frame, _instrument, _plan, _selector
+from tests.unit.test_survival_ctmle import (
+    Pick,
+    _frame,
+    _greedy_copy,
+    _instrument,
+    _plan,
+    _selector,
+)
 
 
 def _reference_path(
@@ -147,19 +155,16 @@ def test_the_witness_law_ties_and_restarts(
     assert any(p.n_steps > 0 for p in path), "the law needs a restart"
 
 
-_SOURCES = {
-    "path": textwrap.dedent(inspect.getsource(module._HazardSelector.path)),
-    "greedy_rule": textwrap.dedent(inspect.getsource(module.greedy_rule)),
-}
+_PATH_SOURCE = textwrap.dedent(inspect.getsource(module._HazardSelector.path))
 
 
-def _mutated(name: str, old: str, new: str) -> Any:
-    """The shipped ``name`` with one edit to its source, compiled in the module's namespace."""
-    source = _SOURCES[name]
+def _mutated_path(old: str, new: str) -> Any:
+    """The selector's ``path`` with one edit to its source, compiled in the module's namespace."""
+    source = _PATH_SOURCE
     assert source.count(old) == 1, old
     namespace = dict(vars(module))
     exec(compile(source.replace(old, new), module.__file__, "exec"), namespace)
-    return namespace[name]
+    return namespace["path"]
 
 
 def test_a_retention_that_keeps_the_last_of_a_tie_rebuilds(
@@ -169,7 +174,7 @@ def test_a_retention_that_keeps_the_last_of_a_tie_rebuilds(
     because the position the rule accepts is built then, but the rebuild count catches it."""
     old = "winner = keys[int(np.argmin([_finite(risks[key]) for key in keys]))]"
     new = "winner = keys[-1 - int(np.argmin([_finite(risks[key]) for key in keys[::-1]]))]"
-    path = _mutated("path", old, new)
+    path = _mutated_path(old, new)
     monkeypatch.setattr(module._HazardSelector, "path", path)
     selector = _selector(instrument, Pick((4,), 5))
     plan = _plan(selector, "a1")
@@ -178,7 +183,7 @@ def test_a_retention_that_keeps_the_last_of_a_tie_rebuilds(
     )
     assert selector.counts[("a1", 1, "full")].rebuilt > 0
     # The unmutated source compiled the same way keeps the first, so the edit is what fails.
-    monkeypatch.setattr(module._HazardSelector, "path", _mutated("path", old, old))
+    monkeypatch.setattr(module._HazardSelector, "path", _mutated_path(old, old))
     selector = _selector(instrument, Pick((4,), 5))
     selector.path(plan, 1, "full", None)
     assert selector.counts[("a1", 1, "full")].rebuilt == 0
@@ -189,12 +194,7 @@ def test_a_rule_the_retention_does_not_follow_gets_rebuilt_positions(
 ) -> None:
     """A rule that sends ties to the last minimum accepts positions its passes did not keep,
     restarted ones among them; each one built then equals the reference's by bytes."""
-    last = _mutated(
-        "greedy_rule",
-        "best = int(np.argmin(risks))",
-        "best = len(risks) - 1 - int(np.argmin(risks[::-1]))",
-    )
-    monkeypatch.setattr(module, "greedy_rule", last)
+    monkeypatch.setattr(module, "greedy_rule", partial(_greedy_copy, last_of_a_tie=True))
     selector = _selector(instrument, Pick((4,), 5))
     plan = _plan(selector, "a1")
     built: list[tuple[Any, int]] = []

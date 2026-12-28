@@ -65,7 +65,7 @@ from ..longitudinal.estimator import (
     _with_node_ratio,
 )
 from ..longitudinal.msm import MSMRegimenFit
-from ..longitudinal.regimen import Plan
+from ..longitudinal.regimen import Plan, declares_mtp, declares_policy, declares_tilt
 from ..longitudinal.sequential import (
     _FILLER,
     _REGIMEN_ARM,
@@ -87,7 +87,7 @@ from ..longitudinal.sequential import (
 from ..utils.bounds import OutcomeFloor, OutcomeScaler
 from . import _memory as riesz_memory
 from ._moments import CACHE_BYTES, cache_limit, cache_threshold
-from ._refusals import R_L1, dictionary_size_refusal
+from ._refusals import R_G3, R_G4, R_G6, R_G7, R_L1, R_X1, dictionary_size_refusal
 from .diagnostics import (
     StageDiagnostics,
     clipping,
@@ -102,6 +102,7 @@ from .direct import (
     PointHistory,
     _bind_dictionaries,
     _evaluate,
+    _plan_solves,
     stage_source,
 )
 from .min_distance import MAX_SWEEPS, DirectFit, fit_streamed
@@ -566,6 +567,19 @@ def _target_node(
     return submodel, fluctuation
 
 
+def _check_regimens(regimens: Sequence[Any]) -> None:
+    """Check the declarations even when a policy resolved to a point mass."""
+    if any(getattr(item, "learned", False) is True for item in regimens):
+        raise CapabilityError.from_refusal(R_G7)
+    if declares_tilt(regimens):
+        raise CapabilityError.from_refusal(R_X1)
+    # R-G3 before R-G6, as the catalog reads its rows.
+    if declares_policy(regimens):
+        raise CapabilityError.from_refusal(R_G3)
+    if declares_mtp(regimens):
+        raise CapabilityError.from_refusal(R_G6)
+
+
 def fit_regimen_riesz(
     data: LongitudinalData,
     plan: Plan,
@@ -593,7 +607,7 @@ def fit_regimen_riesz(
     data : LongitudinalData
         The prepared panel.
     plan : Plan
-        The resolved regimen.
+        A resolved static regimen or fixed rule on categorical treatment nodes.
     mechanism : Mechanism
         The draw's out-of-fold mechanism; it holds no number on a direct fit.
     outcome_learner : Learner
@@ -629,7 +643,13 @@ def fit_regimen_riesz(
     -------
     RieszRegimenFit
         The shipped fit assembled from the targeted nodes, with each node's record.
+
+    Raises
+    ------
+    CapabilityError
+        If the regimen is learned or declares a tilt, modified policy or stochastic policy.
     """
+    _check_regimens((plan.regimen,))
     cumulative_unbounded, cumulative = mechanism.cumulative_with_unbounded(data, plan, g_bounds)
     masks = plan.masks(data)
     direct: dict[int, DirectRepresenter] = {}
@@ -796,7 +816,9 @@ class RieszLTMLE(LTMLE):
     Parameters
     ----------
     regimens : Any
-        The regimens, as :class:`~cleverly.longitudinal.LTMLE` reads them.
+        Static regimens or fixed rules on categorical treatment nodes, as
+        :class:`~cleverly.longitudinal.LTMLE` reads them. Both representers refuse learned
+        regimens, odds tilts, modified and stochastic policies, and projections with ``msm=``.
     representer : AnalyticRepresenter or DirectRiesz
         Where each node's representer comes from.
     submodel : {"covariate", "weighted"}
@@ -826,6 +848,8 @@ class RieszLTMLE(LTMLE):
         self.submodel = submodel
         self.fluctuation = fluctuation
         super().__init__(regimens, **settings)
+
+    _fits_tuned_policies = False
 
     #: The block cache's threshold, set from the budget by the memory check and applied to
     #: every direct node fit this estimator runs (:func:`~cleverly.riesz._moments.cache_limit`).
@@ -1084,10 +1108,9 @@ class RieszLTMLE(LTMLE):
         ``LTMLE`` offers an in-sample fit beside the remedy of a refusal about one outer
         training fold (a regimen no unit follows, a level a training set lacks); a Riesz fit
         refuses one (R-L1), so the sentence names the cross-fitting the fit requires instead.
-        Before any learner it refuses what the catalog refuses on the study route: a
-        survival, competing-risk or repeated outcome (R-X4), an in-sample split (R-L1), and a
-        direct representer whose dictionary, default or declared, at some node exceeds the
-        solver's column limit (R-D4), so ``planned_fits`` refuses what the fit refuses.
+        The fit and ``planned_fits`` check the same designs and regimen declarations before
+        any learner runs. The inherited checks take precedence, including the refusal of
+        a tilt with an estimated treatment mechanism.
 
         Parameters
         ----------
@@ -1107,7 +1130,9 @@ class RieszLTMLE(LTMLE):
             Every refusal of the shipped preflight, reworded where it offered an in-sample fit.
         CapabilityError
             R-X4 on a survival, competing-risk or repeated outcome, R-L1 on an in-sample
-            split, and R-D4 on an oversized dictionary, default or declared.
+            split, R-D4 on an oversized dictionary, R-G4 on a working model, R-G7 on a
+            learned regimen, R-X1 on a tilt with declared probabilities, R-G6 on a modified
+            policy and R-G3 on a stochastic policy at any visit.
         """
         from ..exceptions import LongitudinalError
         from ..longitudinal.sequential import _CROSS_FIT_NODE_REMEDY
@@ -1164,6 +1189,9 @@ class RieszLTMLE(LTMLE):
             # No dictionary to size: the shipped check alone.
             counts, self._deferred_memory = self._deferred_memory, None
             state = state._replace(memory=super()._memory_check(prepared, **counts))
+        if self.msm is not None:
+            raise CapabilityError.from_refusal(R_G4)
+        _check_regimens(state.regimens)
         return state
 
     def _plan_draw(
@@ -1180,8 +1208,7 @@ class RieszLTMLE(LTMLE):
         """The shipped draw's fits, and a direct fit's minimum-distance solves.
 
         A direct fit learns each node's representer on every outer training fold for each
-        regimen and horizon: ``inner_folds x |grid| + |grid|`` Lasso solves under
-        ``penalty="cv"``, as the point engine counts them, at each node up to the horizon.
+        regimen and horizon. Count optimizer attempts as in the point engine.
 
         Parameters
         ----------
@@ -1206,19 +1233,15 @@ class RieszLTMLE(LTMLE):
         strategy = self.representer
         if not isinstance(strategy, DirectRiesz) or options.get("replicates", 0):
             return
-        from .._planned_fits import Count
-        from .min_distance import APPENDIX_GRID, GRID
-
-        grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
-        searched = len(grid) if strategy.penalty == "cv" else 1
-        inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0
         nodes = sum(int(horizon) for horizon in state.horizons) * (len(plans) + len(unresolved))
+        item = _plan_solves(strategy, nodes * folds.n_folds, "regimen node")
         builder.add(
-            "representer",
-            "minimum-distance Lasso solves of the direct representer: each regimen's penalty "
-            "path at every node, on every inner fold and on each outer training fold",
-            "minimum-distance Lasso",
-            Count(fits=nodes * folds.n_folds * (inner + searched)),
+            item.role,
+            f"{item.what}, per repeat",
+            item.learner,
+            item.count,
+            upper=item.upper,
+            min_fits=item.min_fits,
         )
 
     def _plan_fits_mechanism(self, prepared: LongitudinalData, plans: Sequence[Plan]) -> bool:

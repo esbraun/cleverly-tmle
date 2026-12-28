@@ -27,7 +27,7 @@ zero-row equivalence artifact records the absence.
 | --- | --- |
 | laws | `law5`, a five-node law with a repeated binary outcome and dropout, and `law5_nv`, its near-violation variant with a per-step treatment probability floor of 0.06; the truth is exact by quadrature and equal under both |
 | estimands | the `never` regimen mean at decision 5 (`never5`) and the `always` minus `never` contrast at decision 5 (`ate5`) |
-| fits | `LTMLE` and `SDR` with the default learners, in sample and with five folds, each draw under each arm of its cell |
+| fits | `LTMLE` and `SDR` in sample and with five folds use logistic regressions for outcome, treatment and censoring (`max_iter=1000`) and linear regression for pseudo-outcomes under each bound |
 | C1 | `law5` at n = 32,000, arms `auto`, `old`, `ref`, 2,000 draws: `auto` gated absolutely and against `ref` on coverage, SE ratio and bias; `old` must fail the SE-ratio line and `ref` must pass both lines |
 | C2 | `law5` at n = 128,000, arms `auto`, `ref`, 2,000 in-sample draws: `auto` gated absolutely and against `ref` on bias |
 | C4 | `law5` at n = 8,000, arms `auto`, `old`, `ref`, 3,000 draws: `auto` gated non-inferior to `old` on coverage, SE ratio and bias; the T2 selectivity reading |
@@ -52,7 +52,7 @@ interval, are in
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| law5, the X164 A1 law: five nodes of a repeated binary outcome, W ~ N(0, 1), binary L_t, treatment clipped to [0.1, 0.9], retention 1 - expit(-3 + 0.5 L_t), n = 32,000, in-sample LTMLE with the unbounded reference bound | `ey_regimen[never @ t=5]` | mean outcome under the plan treat at neither time at horizon t = 5 | `cleverly` `LTMLE` in sample with the default learners and `g_bounds=(1e-8, 1)`, the primary phase of the cumulative-bound-rate study: a sanity row on law5 at n = 32,000 | -0.0027 to 0.0034 | 0.9325 | 0.9650 | pass |
+| law5, the X164 A1 law: five nodes of a repeated binary outcome, W ~ N(0, 1), binary L_t, treatment clipped to [0.1, 0.9], retention 1 - expit(-3 + 0.5 L_t), n = 32,000, in-sample LTMLE with the unbounded reference bound | `ey_regimen[never @ t=5]` | mean outcome under the plan treat at neither time at horizon t = 5 | `cleverly` `LTMLE` in sample with logistic outcome, treatment and censoring regressions, a linear pseudo-outcome regression and `g_bounds=(1e-8, 1)`, the primary phase of the cumulative-bound-rate study: a sanity row on law5 at n = 32,000 | -0.0027 to 0.0034 | 0.9325 | 0.9650 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -278,7 +278,7 @@ the committed results and checked at the precision printed.
 | limit | what it means for use |
 | --- | --- |
 | one law family | only `law5` and its near-violation variant `law5_nv`, five binary treatment nodes with dropout; other horizons, treatment laws and outcome types are untested |
-| two estimators | only `LTMLE` and `SDR` with the default learners; the bound's behaviour under flexible learners is unread |
+| two estimators | the automatic bound was tested with the specified regressions. The Super Learner ensembles selected when learner arguments are omitted were not studied |
 | the constant is not derived | the factor 5 in the rate is extrapolated from the single-decision rule of Gruber et al. (2022), not derived from theory for several decisions; the study shows the rule works on these laws, not that the constant is optimal |
 | no comparator | no external package ships the bound, so the evidence is known truth, paired arms and the identity, never agreement with another implementation |
 | T2 selectivity read once | T2's selectivity was read only at an effective size near 8,000, where it was not refuted; an interval `auto` shows is not flagged, not validated |

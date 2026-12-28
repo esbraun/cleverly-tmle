@@ -1262,13 +1262,6 @@ def _unit_words(surface: Any) -> set[str]:
     return {item.split(", ")[1] for item in outcome}
 
 
-def test_t14i_the_sweep_runs_the_row_on_both_continuous_kinds() -> None:
-    from tests.unit._capability_sweep_support import KINDS
-
-    for kind in ("continuous_survival", "continuous_survival+restricted"):
-        assert "simulated_confounding" in KINDS[kind].must_run
-
-
 def test_the_treatment_calibration_fits_once_for_every_covariate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -1104,9 +1104,29 @@ def test_v4_runs_the_counting_step_and_the_rule_of_v2(
         f"V4 R {kind}" for kind in (rm19.REFIT, *KINDS, rm19.EXCUSED)
     ]
     assert (checks["result"] == shared.HOLDS).all()
-    # Step AV runs the same phase and the same rule.
-    source = inspect.getsource(rm19.condition_part_a) + inspect.getsource(rm19.validate_committed)
-    assert "r_phase(" in source and "compare_by_exit(" in source
+
+
+def test_step_av_runs_the_counting_step_and_the_rule_of_v2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Step AV writes Part A's validation from the rows and twins that ``r_phase`` returns."""
+    rows = shared.read_rows(shared.part_paths(rm19.HERE, "A")[0])
+    r_rows = shared.read_rows(shared.part_paths(rm19.HERE, "AV")[0])
+    twins = shared.read_rows(rm19.twin_path(rm19.HERE, "AV"))
+    reference = rows.loc[rows["arm"] == "C"]
+    calls: list[tuple[object, ...]] = []
+
+    def phase(requested: list[tuple[object, ...]], *_: object) -> tuple[pd.DataFrame, ...]:
+        calls.extend(requested)
+        return r_rows, reference, twins
+
+    monkeypatch.setattr(rm19, "r_phase", phase)
+    rm19.condition_part_a(rows, tmp_path, 1)
+    keys = ["scenario", "n", "replicate", "seed"]
+    assert calls == [("AV", *draw) for draw in reference[keys].itertuples(index=False)]
+    checks = shared.read_rows(shared.part_paths(tmp_path, "A")[1])
+    conditioned = [f"V2 drtmle-r {kind}" for kind in (rm19.REFIT, *KINDS, rm19.EXCUSED)]
+    assert {"V2 drtmle-r rerun", *conditioned} <= set(checks["check"])
 
 
 def test_the_draw_step_fits_the_refit_and_the_twin_in_one_run(
@@ -1277,11 +1297,6 @@ def test_v4_calls_the_registered_runner_with_its_hashed_files() -> None:
     }
     assert files == set(manifest["reference_sha256"])
     assert regenerate.REFERENCE.image == "cleverly-drtmle-reference:538a3a2"
-    # The hoist is result-neutral: no manifest hashes the regeneration script.
-    for path in (ROOT / "tests" / "canonical").glob("*/manifest.json"):
-        hashed = pd.read_json(path, typ="series")
-        for group in ("study_module_sha256", "reference_sha256", "sha256"):
-            assert "tests/canonical/drtmle/regenerate.py" not in dict(hashed.get(group) or {})
 
 
 # -------------------------------------------------------------------- the committed record

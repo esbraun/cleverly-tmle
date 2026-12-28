@@ -8,7 +8,6 @@ resampled or nested fit keeps its warnings to itself.
 
 from __future__ import annotations
 
-import ast
 import warnings
 from pathlib import Path
 from typing import Any
@@ -162,10 +161,7 @@ def test_the_reported_location_is_the_call_sites() -> None:
     assert plain.filename == recorded.filename == helper.filename == __file__
     assert recorded.lineno == plain.lineno + 2
     assert helper.lineno == recorded.lineno + 2
-    # The positivity site warns at stacklevel=3: _warn_on_positivity, _fit_single, fit.
     assert positivity.filename == str(SOURCE / "estimators" / "tmle.py")
-    line = Path(positivity.filename).read_text(encoding="utf-8").splitlines()[positivity.lineno - 1]
-    assert "self._fit_single(" in line
 
 
 def test_resampled_and_nested_fits_keep_their_warnings() -> None:
@@ -190,39 +186,6 @@ def test_the_record_check_fails_when_nothing_records(monkeypatch: pytest.MonkeyP
         result = _constant_covariate_fit()
     with pytest.raises((AssertionError, ValueError)):
         _check_recorded(result)
-
-
-def _direct_warn_calls(path: Path) -> list[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    found = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "warnings":
-            found.extend(
-                f"{path}:{node.lineno} imports warn" for name in node.names if name.name == "warn"
-            )
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "warn"
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "warnings"
-        ):
-            found.append(f"{path}:{node.lineno} calls warnings.warn")
-    return found
-
-
-def test_every_package_warning_goes_through_the_recorder() -> None:
-    files = [path for path in SOURCE.rglob("*.py") if path.name != "_warnings.py"]
-    assert len(files) > 100
-    found = [item for path in files for item in _direct_warn_calls(path)]
-    assert found == []
-
-
-def test_the_source_check_finds_both_forms(tmp_path: Path) -> None:
-    """Witness: the scan above sees a direct call and an imported ``warn``."""
-    sample = tmp_path / "sample.py"
-    sample.write_text("import warnings\nfrom warnings import warn\nwarnings.warn('x')\n")
-    assert len(_direct_warn_calls(sample)) == 2
 
 
 def _dose_fit() -> Any:

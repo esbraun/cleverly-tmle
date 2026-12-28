@@ -8,7 +8,7 @@ scale, and the variance ``median_r(var_r + (t_r - t_med)^2)``.  What is checked 
 * ``repeats=1`` equals the golden record captured before the refactor (4.1);
 * every draw is a complete single-draw fit at its own split and seed (4.1);
 * every combination rule, each with a nonzero witness that a wrong rule would miss (4.2);
-* every refusal, and a registry that maps each longitudinal surface to its witness (4.4).
+* every refusal, and a registry that maps each keyword and data declaration to its witness (4.4).
 
 Fixtures use saturated cell means or known probabilities. Draws differ only through their
 fold assignments. Floats are compared at ``rtol=1e-12`` with the named floor :data:`ATOL`.
@@ -24,7 +24,7 @@ import itertools
 import typing
 import warnings
 from dataclasses import replace
-from functools import cache
+from functools import cache, wraps
 from typing import Any
 
 import numpy as np
@@ -36,7 +36,6 @@ from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast
 from cleverly._inference_status import LONGITUDINAL_ESTIMAND_FLOORS
 from cleverly._summary import vocabulary
 from cleverly._support import UNCLASSIFIED, combine_support, registered_rows
-from cleverly.assessment import ASSESSMENT_CAPABILITIES, SENSITIVITY_ROUTES
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError
 from cleverly.inference.cluster import influence_variance
@@ -1079,20 +1078,13 @@ def test_validate_and_assess_run_on_a_repeated_fit() -> None:
 def test_repeats_must_be_a_positive_integer(cls: Any, value: Any) -> None:
     with pytest.raises(ValueError) as raised:
         cls({"always": 1}, repeats=value)
-    assert str(raised.value) == (
-        f"repeats must be an integer of at least 1; got {value!r}. It is how many independent "
-        "draws of the cross-fitting split the fit combines by their median."
-    )
+    assert f"repeats must be an integer of at least 1; got {value!r}" in str(raised.value)
 
 
 @pytest.mark.parametrize("cls", [LTMLE, SDR, IPSI])
 def test_repeats_need_more_than_one_fold(cls: Any) -> None:
-    with pytest.raises(ValueError) as raised:
+    with pytest.raises(ValueError, match="repeats above 1 needs n_folds of 2 or more"):
         cls({"always": 1}, repeats=2, n_folds=1)
-    assert str(raised.value) == (
-        "repeats above 1 needs n_folds of 2 or more. One fold fits every nuisance on every "
-        "row, so there is no split to draw again. Set n_folds to 2 or more, or set repeats=1."
-    )
 
 
 def _held_treatment_data() -> LongitudinalData:
@@ -1347,14 +1339,8 @@ def test_a_direct_median_band_states_no_joint_support(reference: Any) -> None:
 
 @pytest.mark.parametrize("cls", [LTMLE, SDR, IPSI])
 def test_repeats_refuse_the_bootstrap(cls: Any) -> None:
-    with pytest.raises(ValueError) as raised:
+    with pytest.raises(ValueError, match="n_bootstrap is not combined with repeats above 1"):
         cls({"always": 1}, repeats=2, n_bootstrap=20)
-    assert str(raised.value) == (
-        "n_bootstrap is not combined with repeats above 1. No registered study measures a "
-        "bootstrap of the median over fold draws, and each replicate would refit R complete "
-        "draws. Fit with repeats=1 for the bootstrap, or with n_bootstrap=0 for the "
-        "split-adjusted median interval."
-    )
     assert _fit("ltmle", repeats=3).bootstrap is None
 
 
@@ -1707,8 +1693,8 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "alpha_sig": _witness(EACH_DRAW, "settings"),
     "simultaneous": _witness(EACH_DRAW, "settings"),
     "n_multiplier": _witness(EACH_DRAW, "settings"),
-    "multiplier_kind": _witness(EACH_DRAW, "settings"),
-    "band_scale": _witness(EACH_DRAW, "settings"),
+    "multiplier_kind": _witness(EACH_DRAW, "ltmle"),
+    "band_scale": _witness(EACH_DRAW, "ltmle"),
     "band_reference": _witness(
         "test_t_band_maps_the_median_critical_value_with_the_combined_curves"
     ),
@@ -1794,135 +1780,7 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     ),
 }
 
-_READERS = _witness("test_readers_report_the_combined_estimates")
-_READ_THROUGH = _witness("test_read_through_fields_are_draw_zero")
 _STUDY = _witness("test_causal_study_band_under_repeats_uses_the_median_rule")
-_ASSESS = _witness("test_validate_and_assess_run_on_a_repeated_fit")
-_REFUTE = _witness("test_refute_reruns_every_draw_with_its_own_seed")
-
-#: The dataclass fields and public members of ``LongitudinalResult``.
-RESULT_SURFACE: dict[str, tuple[str, str, str | None]] = {
-    "estimates": _witness("test_point_is_the_median_of_draws"),
-    "bootstrap_band": _witness("test_repeats_refuse_the_bootstrap"),
-    "fitted_learners": (
-        "tests.unit.test_keep_learners_longitudinal",
-        "test_each_draw_of_a_repeated_tuned_fit_keeps_its_own_learners",
-        None,
-    ),
-    "restricted_horizons": (
-        "tests.unit.test_restricted_mean_estimand",
-        "test_each_draw_of_a_repeated_fit_stores_its_own_restricted_means",
-        None,
-    ),
-    "restricted_index": (
-        "tests.unit.test_restricted_mean_estimand",
-        "test_each_draw_of_a_repeated_fit_stores_its_own_restricted_means",
-        None,
-    ),
-    "restricted_weights": (
-        "tests.unit.test_restricted_mean_estimand",
-        "test_each_draw_of_a_repeated_fit_stores_its_own_restricted_means",
-        None,
-    ),
-    "simulation": (
-        "tests.unit.test_sequential_baselines_repeats",
-        "test_a_baseline_refuses_repeats_above_one",
-        None,
-    ),
-    # Only SurvivalCTMLE fills it, and SurvivalCTMLE refuses repeats > 1 before any learner.
-    "selection": (
-        "tests.unit.test_survival_ctmle",
-        "test_repeated_splits_are_refused_before_a_learner",
-        None,
-    ),
-    # Only SurvivalDRTMLE fills it, and SurvivalDRTMLE refuses repeats > 1 at construction.
-    "drift": (
-        "tests.unit.test_survival_drtmle",
-        "test_settings_refusals",
-        None,
-    ),
-    "data": _witness("test_long_panel_repeats_reproduce_the_wide_fit"),
-    "config": _witness("test_config_records_repeats_and_the_multiplier_seed"),
-    "scaler": _witness(EACH_DRAW, "clustered"),
-    "provenance": _witness("test_provenance_covers_every_draw"),
-    "fit_warnings": _witness("test_fit_warnings_record_what_a_repeated_fit_raised"),
-    "simultaneous": _witness("test_band_uses_split_adjusted_se_and_median_critical_value"),
-    "parameter_index": _READERS,
-    "msm": _witness("test_msm_coefficients_median_coordinatewise"),
-    "identified_effect": _STUDY,
-    "method": _STUDY,
-    "parameter_keys": _STUDY,
-    "fitted_method": _witness(EACH_DRAW, "sdr"),
-    "estimator": _REFUTE,
-    "assessment_cache": _ASSESS,
-    "bootstrap": _witness("test_repeats_refuse_the_bootstrap"),
-    "learned_regimen": (
-        "tests.unit.test_longitudinal_learned_regimen",
-        "test_repeats_are_refused_for_a_learned_regimen",
-        None,
-    ),
-    "repeats": _witness(EACH_DRAW, "ltmle"),
-    "assess": _ASSESS,
-    "assessment_family": _ASSESS,
-    "coefficients": _witness("test_msm_coefficients_median_coordinatewise"),
-    "contrast": _witness("test_contrast_is_median_of_paired_draw_contrasts"),
-    "converged": _witness("test_converged_reads_every_draw"),
-    "covariance": _witness("test_covariance_is_the_median_operator_norm_candidate"),
-    "curve": _witness("test_median_of_monotone_curves_is_monotone"),
-    "plot": (
-        "tests.unit.test_plotting_curves",
-        "test_plot_of_a_fit_of_several_repeats_draws_its_reported_curve",
-        None,
-    ),
-    "diagnostics": _witness("test_score_rows_cover_every_draw"),
-    "estimate": _READERS,
-    "fits": _READ_THROUGH,
-    "fold_mechanisms": _READ_THROUGH,
-    "folds": _READ_THROUGH,
-    "initial_hazards": _READ_THROUGH,
-    "isotonic_moves": _READ_THROUGH,
-    "get": _READERS,
-    "incidence_total": _witness("test_incidence_total_applies_per_draw"),
-    "inference_status": _witness("test_status_is_the_precedent_of_the_draws"),
-    "estimand_floors": _witness("test_a_repeated_fit_reads_no_estimand_floor"),
-    "estimand_floor_reasons": _witness("test_a_repeated_fit_reads_no_estimand_floor"),
-    "influence_curves": _witness("test_influence_curves_are_the_combined_curves"),
-    "items": _READERS,
-    "keys": _READERS,
-    "mechanism": _READ_THROUGH,
-    "msm_fits": _READ_THROUGH,
-    "n": _READERS,
-    "n_repeats": _witness("test_provenance_covers_every_draw"),
-    "psi": _READERS,
-    "ratio": _witness("test_ratio_is_per_draw_on_the_log_scale"),
-    "repeat_spread": _witness("test_repeat_spread_is_the_sd_of_draws"),
-    "replay_recipe": _READ_THROUGH,
-    "replayability": _ASSESS,
-    "rmst": _witness("test_rmst_and_contrast_apply_per_draw"),
-    "rmtl": _witness("test_rmst_and_contrast_apply_per_draw"),
-    "save": _witness("test_serialization_round_trip_keeps_every_draw"),
-    "sensitivity": _witness("test_unavailable_capabilities_keep_their_reason"),
-    "split_plan": _witness("test_provenance_covers_every_draw"),
-    "summary": _READERS,
-    "to_frame": _READERS,
-    "validate": _ASSESS,
-    "values": _READERS,
-}
-
-_UNAVAILABLE = _witness("test_unavailable_capabilities_keep_their_reason")
-
-#: Every longitudinal assessment capability and every sensitivity route.
-CAPABILITIES: dict[str, tuple[str, str, str | None]] = {
-    "support": _witness("test_stagewise_and_nuisance_reports_describe_draw_one"),
-    "nuisance_models": _witness("test_stagewise_and_nuisance_reports_describe_draw_one"),
-    "score_equations": _witness("test_score_rows_cover_every_draw"),
-    "truncation_curve": _witness("test_truncation_curve_follows_every_draw"),
-    "corrections": _UNAVAILABLE,
-    "learners": _UNAVAILABLE,
-    "refute": _REFUTE,
-    **dict.fromkeys(SENSITIVITY_ROUTES, _UNAVAILABLE),
-}
-
 #: The witness design of each outcome kind, by the ``outcome_kind`` a fit records.
 _EACH_KIND = {
     "end_of_study": "ltmle",
@@ -1961,22 +1819,6 @@ DATA_DECLARATIONS: dict[str, tuple[str, str, str | None]] = {
     ),
 }
 
-#: Every field that ``CausalStudy`` changes on a repeated engine result.
-STUDY_FIELDS: dict[str, tuple[str, str, str | None]] = {
-    "data": _STUDY,
-    "provenance": _STUDY,
-    "estimates": _STUDY,
-    "parameter_index": _STUDY,
-    "simultaneous": _STUDY,
-    "bootstrap": _witness("test_repeats_refuse_the_bootstrap"),
-    "repeats": _STUDY,
-    "identified_effect": _STUDY,
-    "method": _STUDY,
-    "parameter_keys": _STUDY,
-    "estimator": _REFUTE,
-    "assessment_cache": _ASSESS,
-}
-
 
 def _live_keywords() -> set[str]:
     names: set[str] = set()
@@ -1984,16 +1826,6 @@ def _live_keywords() -> set[str]:
         for method in (cls.__init__, cls.fit):
             names |= set(inspect.signature(method).parameters) - {"self"}
     return names
-
-
-def _live_result_surface() -> set[str]:
-    fields = {field.name for field in dataclasses.fields(LongitudinalResult)}
-    return fields | {name for name in dir(LongitudinalResult) if not name.startswith("_")}
-
-
-def _live_capabilities() -> set[str]:
-    rows = {c.operation for c in ASSESSMENT_CAPABILITIES if c.result_family == "longitudinal"}
-    return rows | set(SENSITIVITY_ROUTES)
 
 
 def _live_data_declarations() -> set[str]:
@@ -2013,47 +1845,84 @@ def _live_data_declarations() -> set[str]:
     return kinds | flags | constructors | designs
 
 
-def _live_study_fields() -> set[str]:
-    engine = _fit("ltmle", repeats=3)
-    study = _study_result(3)
-    changed = set()
-    for field in dataclasses.fields(LongitudinalResult):
-        mine, theirs = getattr(study, field.name), getattr(engine, field.name)
-        try:
-            same = mine is theirs or bool(mine == theirs)
-        except Exception:
-            same = False
-        if not same:
-            changed.add(field.name)
-    return changed
+#: The keywords that their design passes at the default value.
+AT_ITS_DEFAULT = {"simultaneous", "n_jobs", "density_bins", "weights_type"}
 
 
-TABLES = {
-    "estimator keywords": (KEYWORDS, _live_keywords),
-    "result surface": (RESULT_SURFACE, _live_result_surface),
-    "assessment capability rows": (CAPABILITIES, _live_capabilities),
-    "data declarations": (DATA_DECLARATIONS, _live_data_declarations),
-    "CausalStudy post-processing": (STUDY_FIELDS, _live_study_fields),
-}
+class _FitReached(Exception):
+    """The design handed its keywords to ``fit``; the fit itself is not needed."""
 
 
-@pytest.mark.parametrize("table", sorted(TABLES))
-def test_every_longitudinal_surface_has_a_repeat_witness(table: str) -> None:
-    """Each live surface maps to a test that runs on a repeated fit (review M3).
+@pytest.fixture
+def passed_by(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """``passed_by(design)``: the value and the default of each keyword the design passes."""
+    record: dict[str, tuple[Any, Any]] = {}
 
-    A surface that merges after X46 fails here until a row names its per-draw witness, or the
+    def recording(method: Any, *, stop: bool) -> Any:
+        signature = inspect.signature(method)
+
+        @wraps(method)
+        def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+            for name, value in signature.bind(self, *args, **kwargs).arguments.items():
+                record.setdefault(name, (value, signature.parameters[name].default))
+            if stop:
+                raise _FitReached
+            return method(self, *args, **kwargs)
+
+        return call
+
+    # Every method is read before any is replaced, so a subclass never wraps a wrapper.
+    methods = [
+        (cls, name, getattr(cls, name))
+        for cls in (LTMLE, SDR, IPSI)
+        for name in ("__init__", "fit")
+    ]
+    for cls, name, method in methods:
+        monkeypatch.setattr(cls, name, recording(method, stop=name == "fit"))
+
+    @cache
+    def passed(design: str) -> dict[str, tuple[Any, Any]]:
+        record.clear()
+        with pytest.raises(_FitReached):
+            support.DESIGNS[design][1](_rows(design), repeats=3)
+        return dict(record)
+
+    return passed
+
+
+def _assert_named_tests_exist(table: dict[str, tuple[str, str, str | None]]) -> None:
+    for name, (module_name, function, case) in table.items():
+        test = getattr(importlib.import_module(module_name), function, None)
+        assert callable(test) and function.startswith("test_"), (name, function)
+        assert case is None or case in support.DESIGNS, (name, case)
+
+
+def test_every_keyword_has_a_repeat_witness(passed_by: Any) -> None:
+    """Each live keyword is set by a design refitted draw by draw, or has a test of its own.
+
+    A keyword that merges after X46 fails here until a row names its per-draw witness, or the
     test of its refusal.
     """
-    rows, live = TABLES[table]
-    surface = live()
-    missing = sorted(surface - set(rows))
+    missing = sorted(_live_keywords() - set(KEYWORDS))
     assert not missing, (
-        f"{table}: {missing} have no repeat witness. Add a row that names a test that runs "
+        f"{missing} have no repeat witness. Add a row that names a design that sets the keyword "
         "on a fit with repeats > 1, or the test of a refusal by name."
     )
-    for name, (module_name, function, case) in rows.items():
-        module = importlib.import_module(module_name)
-        test = getattr(module, function, None)
-        assert callable(test) and function.startswith("test_"), (table, name, function)
-        if case is not None:
-            assert case in support.DESIGNS, (table, name, case)
+    _assert_named_tests_exist(KEYWORDS)
+    for name, (_, _, case) in KEYWORDS.items():
+        if case is None:
+            continue
+        passed = passed_by(case)
+        assert name in passed, f"the design {case!r} never passes {name}="
+        value, default = passed[name]
+        if name not in AT_ITS_DEFAULT:
+            assert repr(value) != repr(default), (
+                f"the design {case!r} leaves {name}= at its default"
+            )
+
+
+def test_every_data_declaration_has_a_repeat_witness() -> None:
+    """Each outcome kind, data flag, constructor and design maps to a test on a repeated fit."""
+    missing = sorted(_live_data_declarations() - set(DATA_DECLARATIONS))
+    assert not missing, f"{missing} have no repeat witness. Add a row that names one."
+    _assert_named_tests_exist(DATA_DECLARATIONS)

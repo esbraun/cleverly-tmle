@@ -180,24 +180,29 @@ _RERUN_DECISION = (
     'Eric, 2026-12-22 21:53Z, on the X151 decision card "Accept 5 slightly-too-wide readings in '
     'two re-run gated studies?": "Accept them, owners named". '
 )
+_X315_LIMIT = (
+    "On 2026-12-24 Eric accepted all twelve X315-calibrated-variance misses as a known limit "
+    "of the unchanged estimator. They stay red. In these cells the intervals were slightly "
+    "too wide, never too short, with observed coverage of 0.957 to 0.973."
+)
 _MULTI_ARM_ACCEPTED = (
     _RERUN_DECISION + "The calibrated propensity variance of 0.2.12 adds about 2% to these "
     "standard errors and moves no estimate. The four rows read SE ratios of 1.119 to 1.126, with "
     "99% upper ends of 1.200 to 1.203 against the limit of 1.2, and coverage of 0.966 to 0.971. "
-    "X315-calibrated-variance owns them."
+    + _X315_LIMIT
 )
 _TWO_PHASE_ACCEPTED = (
-    'Eric, 2026-12-23 16:01Z, on the X151 decision card "Accept 3 slightly-too-wide two-phase '
-    'rows, shown as failing?": "Accept them, X315 owns the fix". The re-run at 4940e26b moves no '
-    "estimate. The calibrated propensity variance of 0.2.12 adds 1.4% to these standard errors. "
+    "Eric, 2026-12-23 16:01Z, admitted the three two-phase failures by named exception "
+    "on the X151 decision card. The re-run at 4940e26b moves no estimate. "
+    "The calibrated propensity variance of 0.2.12 adds 1.4% to these standard errors. "
     "The three cells read SE ratios of 1.038 to 1.039, with 99% upper ends of 1.070 to 1.072 "
-    "against the band's 1.07, and coverage inside its band. X315-calibrated-variance owns them."
+    "against the band's 1.07, and coverage inside its band. " + _X315_LIMIT
 )
 #: The red verdicts of ``gated`` studies admitted by a named exception.  Each row stays red in
 #: the committed tables, and the ledger does not require the ``reporting`` policy for it.  A row
-#: :data:`OWNERS` does not list was accepted as valid; a row it lists stays owned until its ask
-#: closes.  ``tests/unit/test_red_cell_ledger.py`` ratchets each entry: it fails when the cell
-#: turns green or the study is rerun, and it admits no other row.
+#: :data:`OWNERS` does not list was accepted as valid; a row it lists stays red, including after
+#: acceptance as a known limit.  ``tests/unit/test_red_cell_ledger.py`` ratchets each entry:
+#: it fails when the cell turns green or the study is rerun, and it admits no other row.
 ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
     RedKey(
         "adaptive-tmle-selective",
@@ -211,10 +216,11 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
             "The bias leg of the cross-validated form reads 0.0291 (0.20 SD, 99% interval 0.0216 "
             "to 0.0366 against the margin of 0.0356), from a finite-sample term of order K/n_v "
             "in its targeting step. The projection truth is within 0.0035 of Psi and the "
-            "projection coverage is 0.945. The margin, count, law, seed, learner and label "
-            "are unchanged since the declaration at c6f9e51c. The study was rerun once at "
-            "65a9ed7f for the interval's degrees of freedom (X148-F11), and that rerun left the "
-            "bias reading as it was, so this entry pins the rerun's replications."
+            "projection coverage is 0.945. The margin, count, law, study seed and label "
+            "are unchanged since the declaration at c6f9e51c. At the rerun for the interval's "
+            "degrees of freedom (X148-F11, 65a9ed7f), the automatic outcome solver had changed "
+            "from NNLS to cc_ls. The bias still exceeded its margin at the upper endpoint. "
+            "This entry pins the rerun's replications."
         ),
         replicates_sha256="c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
     ),
@@ -964,6 +970,15 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "few-cluster-longitudinal-designs",
         "property",
         *_longitudinal_floor_keys(transfer=False),
+    )
+    # The LTMLE working models' floor study (X54 (l) S-l3), likewise.
+    + _keys(
+        "few-cluster-longitudinal-msm",
+        "property",
+        *moment_floor_keys(
+            ROOT / "tests" / "canonical" / "few_cluster_longitudinal_msm" / MOMENT_FLOOR_TABLE,
+            raised=False,
+        ),
     ),
     "X41-negative-control": _keys(
         "sequential-baselines",
@@ -1183,7 +1198,7 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     # The consolidated X151 re-run at 4940e26b.  The calibrated propensity adds about 2% to the
     # standard errors of the first study and about 1% to the two cells of the second, and moves no
     # estimate; refits with the calibration off return the earlier standard errors.  Every reading
-    # is over-wide, never short.
+    # is over-wide, never short. Eric closed X315 on 2026-12-24. Keep all twelve rows red.
     "X315-calibrated-variance": (
         *_keys(
             "canonical-multi-arm-tmle",

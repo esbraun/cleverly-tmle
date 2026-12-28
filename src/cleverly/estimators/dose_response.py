@@ -72,6 +72,7 @@ from ..inference.multiplier import (
 from ..learners._fitting import refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners
 from ..learners._keeping import draw as keeping_draw
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds
 from ..learners.density import (
@@ -1724,6 +1725,7 @@ class DoseResponseTMLE:
             n_jobs=self.n_jobs,
         )
 
+    @fits_a_copy
     @keeps_learners
     @records_fit
     @carries_threads
@@ -2096,15 +2098,15 @@ class DoseResponseTMLE:
         if budget is None:
             return
         cells = len(self.curve.pairs) * (1 if data.strata is None else int(data.n_strata))
-        nodes = node_memory(
-            n=data.n,
-            n_nodes=n_nodes,
-            rule_nodes=rule_nodes,
-            width=data.covariates.shape[1] + 1,
-            cells=cells,
-            n_jobs=int(self.n_jobs),
-            n_folds=int(self.n_folds) if self.cross_fit else 1,
-        )
+        node_counts = {
+            "n": data.n,
+            "n_nodes": n_nodes,
+            "rule_nodes": rule_nodes,
+            "width": data.covariates.shape[1] + 1,
+            "cells": cells,
+            "n_folds": int(self.n_folds) if self.cross_fit else 1,
+        }
+        nodes = node_memory(**node_counts, n_jobs=int(self.n_jobs))
         mechanism, reading, kept = density_fit_memory(
             treatment_learner,
             np.asarray(data.treatment, dtype=float),
@@ -2116,27 +2118,47 @@ class DoseResponseTMLE:
         )
         # Margined as the point guard margins its mechanism phase (X142 9z D2): the table's
         # learner works on copies of its records that no count holds.
-        density = math.ceil(
-            MARGIN * max(_concurrent_folds(folds, int(self.n_jobs)) * mechanism, reading + 2 * kept)
-        )
+        parallel = _concurrent_folds(folds, int(self.n_jobs))
+        tables = parallel * mechanism
+        density = math.ceil(MARGIN * max(tables, reading + 2 * kept))
         after = kept + nodes
         if max(density, after) <= budget:
             return
         source = "the budget max_memory_bytes sets" if explicit else "the memory available now"
+        failures = []
+        # Bins set the density's table and the breaks of the node rule, so they help both phases.
+        advice = ["Fewer density bins can reduce this memory but change the fitted model."]
         if density > budget:
-            what = (
-                f"the treatment density's fit needs about {density / 1024**3:.2f} GiB (its "
-                f"hazard table, {n_bins} bins at {data.n} rows)"
+            allocation = (
+                f"hazard tables and vectors, concurrent folds: {parallel}"
+                if tables >= reading + 2 * kept
+                else "knot reading plus two copies of the fitted density"
             )
-        else:
-            what = (
-                f"the quadrature nodes need about {after / 1024**3:.2f} GiB ({n_nodes} nodes at "
-                f"{data.n} rows, beside the fitted density)"
+            failures.append(
+                f"the treatment density's fit needs about {density / 1024**3:.2f} GiB "
+                f"({allocation}, {n_bins} bins at {data.n} rows)"
             )
+            if parallel > 1 and tables > reading + 2 * kept:
+                advice.append("Fewer concurrent folds (n_jobs) reduce the space for hazard tables.")
+        if after > budget:
+            failures.append(
+                f"the quadrature nodes need about {after / 1024**3:.2f} GiB "
+                f"({n_nodes} nodes at {data.n} rows, beside the fitted density)"
+            )
+            advice.append(
+                "For the node pass, fewer pairs change which estimates you request. "
+                "Fewer nodes_per_piece can reduce quadrature accuracy."
+            )
+            if node_memory(**node_counts, n_jobs=1) < nodes:
+                advice.append("Fewer concurrent folds (n_jobs) reduce the node predictions held.")
+        advice.append(
+            "Raise max_memory_bytes= (in bytes) only if enough RAM is available."
+            if explicit
+            else "Free RAM before retrying. Use max_memory_bytes= only for a budget you can supply."
+        )
         raise DataError(
-            f"{what}, above the {budget / 1024**3:.2f} GiB of {source}; declare fewer pairs "
-            "or fewer nodes_per_piece, or fewer density bins, or pass max_memory_bytes= (in "
-            f"bytes) to set the budget. {LEARNERS}"
+            f"{' and '.join(failures)}, above the {budget / 1024**3:.2f} GiB of {source}. "
+            f"{' '.join(advice)} {LEARNERS}"
         )
 
     def _target(

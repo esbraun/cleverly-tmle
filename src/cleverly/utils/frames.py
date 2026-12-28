@@ -21,6 +21,7 @@ happens to produce.
 from __future__ import annotations
 
 import math
+import pickle
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from numbers import Real
@@ -39,10 +40,13 @@ __all__ = [
     "column_array",
     "emit_frame",
     "frame_from_dict",
+    "freeze_arrays",
     "has_nulls",
     "is_dataframe",
     "matrix_from_columns",
     "numeric_column",
+    "own_frame",
+    "own_series",
     "refuse_non_numeric",
     "resolve_backend",
 ]
@@ -194,6 +198,113 @@ def _require(frame: nw.DataFrame[Any], names: Sequence[str]) -> None:
         raise KeyError(f"columns {missing} not found; available columns: {list(frame.columns)}")
 
 
+def freeze_arrays(container: Any) -> None:
+    """Hold each array of a frozen dataclass through a read-only view.
+
+    A container copies the caller's data when it is built, and its arrays then refuse an
+    ordinary write, so what a study or a result reads cannot change under it. A view costs no
+    memory and leaves the flags of the array that was passed in alone.
+
+    Parameters
+    ----------
+    container : object
+        A dataclass instance, usually from its own ``__post_init__``. Its arrays, and the
+        arrays in its tuples, are replaced by read-only views.
+    """
+
+    def frozen(value: Any) -> Any:
+        if isinstance(value, np.ndarray) and value.flags.writeable:
+            view = value.view()
+            view.flags.writeable = False
+            return view
+        if type(value) is tuple and any(isinstance(item, np.ndarray) for item in value):
+            return tuple(frozen(item) for item in value)
+        return value
+
+    for name, value in list(vars(container).items()):
+        out = frozen(value)
+        if out is not value:
+            object.__setattr__(container, name, out)
+
+
+def own_frame(frame: nw.DataFrame[Any]) -> Any:
+    """A native copy of ``frame`` that shares no array memory with it.
+
+    A polars or Arrow column, and an Arrow-backed pandas one, can be a view of a NumPy array
+    that the caller still holds. None of them copies its buffers on request (``copy`` and
+    ``clone`` are shallow), so each is written out and read back: an Arrow table through an IPC
+    stream, which also cuts a slice to its own rows, and the others through pickle. A polars
+    object column cannot be pickled and holds references to Python objects, not a view of
+    numbers, so it is kept.
+
+    Parameters
+    ----------
+    frame : narwhals.DataFrame
+        The frame.
+
+    Returns
+    -------
+    DataFrame
+        The copy, in the backend of ``frame``.
+    """
+    native = frame.to_native()
+    if nw.dependencies.is_pandas_dataframe(native):
+        native = native.copy()
+        for index, dtype in enumerate(native.dtypes):
+            if hasattr(dtype, "pyarrow_dtype"):
+                # The array alone: a Series carries the frame's ``attrs``, which need not pickle.
+                native.isetitem(index, _through_pickle(native.iloc[:, index].array))
+        return native
+    if nw.dependencies.is_polars_dataframe(native):
+        return native.with_columns(
+            [
+                _through_pickle(native[name])
+                for name, dtype in frame.schema.items()
+                if dtype != nw.Object
+            ]
+        )
+    if nw.dependencies.is_pyarrow_table(native):
+        import pyarrow as pa
+
+        sink = pa.BufferOutputStream()
+        with pa.ipc.new_stream(sink, native.schema) as writer:
+            writer.write_table(native)
+        return pa.ipc.open_stream(sink.getvalue()).read_all()
+    return _through_pickle(native)
+
+
+def own_series(native: Any) -> Any:
+    """A copy of one native column that shares no array memory with it.
+
+    Parameters
+    ----------
+    native : Series
+        A pandas or polars series, or a pyarrow chunked array.
+
+    Returns
+    -------
+    Series
+        The copy, by the rules of :func:`own_frame`.
+    """
+    if nw.dependencies.is_pandas_series(native):
+        # From its array: a copy of the series would copy its ``attrs``, which can refuse it.
+        held = native.array
+        arrow = hasattr(native.dtype, "pyarrow_dtype")
+        values = _through_pickle(held) if arrow else held.copy()
+        return type(native)(values, index=native.index, name=native.name)
+    if nw.dependencies.is_polars_series(native):
+        return own_frame(nw.from_native(native.to_frame("value"), eager_only=True))["value"].rename(
+            native.name
+        )
+    import pyarrow as pa
+
+    return own_frame(nw.from_native(pa.table({"value": native}), eager_only=True))["value"]
+
+
+def _through_pickle(value: Any) -> Any:
+    return pickle.loads(pickle.dumps(value))
+
+
 def column_array(frame: nw.DataFrame[Any], name: str, *, dtype: Any = float) -> FloatArray:
     """Extract one column as a 1-d numpy array.
 
@@ -203,7 +314,15 @@ def column_array(frame: nw.DataFrame[Any], name: str, *, dtype: Any = float) -> 
     ``object`` carrying ``pd.NA`` as soon as one of them is null -- whereas a declared
     cast to ``Float64`` maps a null to ``nan``, which is exactly what the numpy-backed
     path has always produced and what the validation layer knows how to reject.
+
+    The array is a copy, so a later edit of the frame does not reach it. ``owndata`` cannot
+    say whether the copy is needed: a nullable pandas column returns the array it stores.
     """
+    return np.array(_read_column(frame, name, dtype=dtype))
+
+
+def _read_column(frame: nw.DataFrame[Any], name: str, *, dtype: Any = float) -> FloatArray:
+    """:func:`column_array` without the copy: the array may be the frame's own memory."""
     _require(frame, [name])
     series = frame[name]
     _refuse_text(series, name, dtype)
@@ -328,7 +447,7 @@ def matrix_from_columns(
     _require(frame, names)
     if not names:
         return np.empty((frame.shape[0], 0), dtype=float)
-    columns = [column_array(frame, name, dtype=dtype).reshape(-1) for name in names]
+    columns = [_read_column(frame, name, dtype=dtype).reshape(-1) for name in names]
     return np.column_stack(columns)
 
 

@@ -15,6 +15,11 @@ cell at both versions moves each estimate by less than 0.0001 standard errors an
 standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
 stands.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 7.2e-4 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study validates the point estimate of `LTMLE(ratio_trim=q)` and `SDR(ratio_trim=q)`, which
 cap every per-node density ratio at the empirical quantile $q$ of all per-node ratios, zeros
 included, and build the clever covariates from the capped ratios. The

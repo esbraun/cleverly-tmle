@@ -24,6 +24,23 @@ outcome is continuous.
 gives both requirements and their refusals. Missing values are supported only in roles whose design
 explicitly models missingness; a missing adjustment or treatment value is not silently imputed.
 
+### Edit the data after a study is built
+
+A study copies the columns it reads, so a later edit of your frame changes neither the study nor
+its results. To analyze edited data, build a new study from the edited frame:
+
+```python
+from cleverly import CausalStudy, PointTreatment
+
+design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+study = CausalStudy(frame, design=design)
+frame.loc[frame["Y"] > 100, "Y"] = 100
+capped = CausalStudy(frame, design=design)
+```
+
+`study` still answers for the original outcomes, and `capped` for the edited ones. The arrays inside
+a study, such as `study.data.outcome`, are read-only: writing to one raises an error.
+
 ### Column names and text columns
 
 Name every column that has a role with a string. A frame built as `pd.DataFrame(array)` has integer
@@ -702,7 +719,10 @@ study = CausalStudy(
   it falls. `degf=` declares the design's degrees of freedom from the agency's documentation, and
   caps the count the package makes.
 
-Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`
+Intervals use a t distribution on the design's degrees of freedom. A coefficient or curve point that
+rests on few sampling units, such as the effect in a group that only a few hold, gets fewer degrees of
+freedom and a wider interval. With fewer than three such units it has no interval
+([how they are counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). `Inference(replicate_variance=)`
 chooses how the columns are read ([settings](settings.md)). The default applies each column to
 every row's contribution to the estimate, which costs no refit. `"refit"` fits the whole estimator
 again under each column. Its theory needs regression-model nuisances (a fixed number of

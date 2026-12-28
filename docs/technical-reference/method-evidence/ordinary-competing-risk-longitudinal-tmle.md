@@ -16,6 +16,11 @@ and a cell's average standard error by less than 0.01 percent, and changes the c
 interval; the committed rows, shifted by the probe's changes, keep every verdict, so the result
 stands.
 
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 6e-4 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study validates ordinary cumulative-incidence estimation for two competing causes. It covers
 two horizons, monotone censoring, static plans, and one dynamic plan. The comparison uses R `lmtp`
 1.5.4 with the other cause supplied through `compete=`.

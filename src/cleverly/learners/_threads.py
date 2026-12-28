@@ -6,7 +6,8 @@ how many native threads each fit's numerical libraries may use: the BLAS pools o
 models, the OpenMP pools of scikit-learn's histogram gradient boosting, and
 torch's intra-op pool. A common choice is one fit at a time over every core (``n_jobs=1`` and
 no limit); another is many single-threaded fits side by side (``n_jobs=k`` and a limit of 1).
-CatBoost (``thread_count``) and LightGBM (``n_jobs``, which it applies to OpenMP itself on every
+CatBoost (separate ``thread_count`` settings for training and prediction) and
+LightGBM (``n_jobs``, which it applies to OpenMP itself on every
 call) set their own counts, which this setting does not reach: measured at a limit of one, both
 used about 3.8 cores of 4 (audit finding X146-F4).
 

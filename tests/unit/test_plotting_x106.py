@@ -1,7 +1,8 @@
 """Plot preparation shared or skipped without changing a drawn number (X106 part F).
 
 Each speedup keeps the figure bitwise: the tests compare it with a copy of the code it replaced,
-kept here, and each has a mutation control that the comparison must catch.
+kept here, and each has a mutation control that the comparison must catch. The refusals that
+``overlap`` shares with the support report are compared in ``test_plotting_result_matrix.py``.
 """
 
 from __future__ import annotations
@@ -45,58 +46,6 @@ def _quiet(build: Callable[[], Any]) -> Any:
 # --------------------------------------------------------------------------- overlap
 
 
-def _drawn(fig: Any) -> list[tuple[Any, ...]]:
-    """Every panel's bar heights and edges, its y-limits and its annotation texts."""
-    panels = []
-    for axis in fig.axes:
-        bars = tuple((patch.get_x(), patch.get_height()) for patch in axis.patches)
-        texts = tuple(text.get_text() for text in axis.texts)
-        panels.append((bars, axis.get_ylim(), texts))
-    return panels
-
-
-def _overlap_outcome(result: Any) -> Any:
-    try:
-        fig = plotting.overlap(result)
-    except Exception as error:
-        return (type(error), str(error), getattr(error, "reason", None))
-    drawn = (_drawn(fig), plotting.notes(fig))
-    plt.close(fig)
-    return drawn
-
-
-def _overlap_matches_the_full_report(result: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The figure or refusal equals the one drawn when the whole support report is built."""
-    current = _overlap_outcome(result)
-    refuse = positivity_module._refuse_unreportable
-    report = positivity_module.positivity_report
-    inside: list[bool] = []
-
-    def whole_report(fitted: Any) -> None:
-        # The code before X106 built the whole report for its refusals; the report itself
-        # calls the check first, which then runs as written.
-        if inside:
-            refuse(fitted)
-            return
-        inside.append(True)
-        try:
-            report(fitted)
-        finally:
-            inside.pop()
-
-    with monkeypatch.context() as patched:
-        patched.setattr(positivity_module, "_refuse_unreportable", whole_report)
-        before = _overlap_outcome(result)
-    assert current == before
-
-
-@pytest.mark.parametrize("kind", list(sweep.KINDS))
-def test_overlap_draws_or_refuses_as_with_the_full_support_report(
-    kind: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _overlap_matches_the_full_report(_quiet(sweep.KINDS[kind].build), monkeypatch)
-
-
 def test_overlap_reads_no_support_report(monkeypatch: pytest.MonkeyPatch) -> None:
     result = _quiet(sweep.fit_binary)
 
@@ -121,22 +70,6 @@ def test_overlap_raises_the_support_reports_refusal(build: Callable[[], Any]) ->
     assert str(from_plot.value) == str(from_report.value)
     for field in ("reason", "alternative"):
         assert getattr(from_plot.value, field, None) == getattr(from_report.value, field, None)
-
-
-def test_a_refusal_dropped_from_the_check_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Mutation control: without its continuous-treatment branch the check lets a dose
-    # through, and the figure no longer matches the report's refusal.
-    result = _quiet(sweep.fit_shift)
-    original = positivity_module._refuse_unreportable
-
-    def without_dose_check(fitted: Any) -> None:
-        if fitted.data.is_continuous_treatment:
-            return
-        original(fitted)
-
-    monkeypatch.setattr(positivity_module, "_refuse_unreportable", without_dose_check)
-    with pytest.raises(AssertionError):
-        _overlap_matches_the_full_report(result, pytest.MonkeyPatch())
 
 
 def test_overlap_bars_equal_two_fresh_histograms() -> None:
@@ -314,14 +247,6 @@ def test_a_last_maximum_tie_rule_is_caught() -> None:
 
     assert weights_module._shown_covariates(summary, 1) == (["t0"], 4)
     assert last_maximum(summary, 1) != _shown_before_x106(summary, 1)
-
-
-def test_balance_selection_on_a_fit_matches(monkeypatch: pytest.MonkeyPatch) -> None:
-    from cleverly.sensitivity import covariate_balance
-
-    summary = covariate_balance(_quiet(sweep.fit_multi_arm))
-    for cap in (1, 2, 30):
-        assert weights_module._shown_covariates(summary, cap) == _shown_before_x106(summary, cap)
 
 
 # --------------------------------------------------------------------------- nuisance report

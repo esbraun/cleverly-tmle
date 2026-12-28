@@ -53,6 +53,7 @@ import numpy as np
 
 from .._inference_status import (
     ESTIMAND_FLOOR_STATUSES,
+    FEW_DECIDING_UNITS_STATUS,
     JACKKNIFE_REFIT_STATUS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
@@ -86,8 +87,10 @@ __all__ = [
     "jackknife_learner",
     "jackknife_learner_refusal",
     "jackknife_summary_line",
+    "keep_withheld",
     "leave_one_cluster_out",
     "positive_mass_clusters",
+    "reads_refits",
     "refit_folds",
     "refit_withheld",
     "with_jackknife",
@@ -621,8 +624,8 @@ class JackknifeVariance:
         return tuple((code, recorded.get(code, "withheld its interval")) for code in sorted(failed))
 
 
-def refit_withheld(status: str) -> bool:
-    """Whether a refit's estimate under ``status`` leaves the jackknife undefined.
+def refit_withheld(estimate: Any) -> bool:
+    """Whether a refit's ``estimate`` leaves the variance over the refits undefined.
 
     A parameter status (a constant arm cell, a constant node, a failed stack) says the point
     value of the refit is not the estimator's, so the jackknife of that estimate is undefined.
@@ -633,24 +636,72 @@ def refit_withheld(status: str) -> bool:
     shown interval, or ``"sparse_arm_plugin"``, which a refit on fewer rows takes from its arm
     counts and which only labels a shown interval too.
 
+    ``"few_deciding_units_plugin"`` says that the refit's own variance cannot be read, and the
+    variance over the refits never reads it.  Such an estimate counts unless its point value is an
+    extrapolation, because it reads a direction that no informative row of the refit sets
+    (:attr:`~cleverly.inference._projection_leverage.DecidingCombination.extrapolates`), or the
+    status it had before (:attr:`~cleverly.inference.ParameterEstimate.design_status`) does not
+    count.
+
     Parameters
     ----------
-    status : str
-        The refit estimate's inference status.
+    estimate : ParameterEstimate
+        The refit's estimate.
 
     Returns
     -------
     bool
         ``True`` for a parameter status other than ``"out_of_range_plugin"``,
         ``"few_cluster_estimand_plugin"``, ``"unmeasured_estimand_plugin"`` and
-        ``"sparse_arm_plugin"``.
+        ``"sparse_arm_plugin"``, and for a ``"few_deciding_units_plugin"`` as above.
     """
+    status = str(estimate.inference)
+    if status == FEW_DECIDING_UNITS_STATUS and estimate.deciding:
+        if any(part.extrapolates for part in estimate.deciding):
+            return True
+        status = str(estimate.design_status or "influence_curve")
     return (
         status in PARAMETER_STATUSES
         and status != OUT_OF_RANGE_STATUS
         and status not in ESTIMAND_FLOOR_STATUSES
         and status != SPARSE_ARM_STATUS
     )
+
+
+def reads_refits(estimate: Any) -> bool:
+    """Whether a full-sample estimate takes a covariance over the refits.
+
+    One that supplies inference does.  So does a coefficient that too few units decide: its own
+    interval stays withheld, but a function of it can rest on many units, and its variance then
+    comes from the refits as every other of the fit does.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The full-sample estimate.
+    """
+    return bool(estimate.supplies_inference) or (
+        estimate.inference == FEW_DECIDING_UNITS_STATUS
+        and bool(estimate.deciding)
+        and supplies_inference(estimate.design_status or "influence_curve")
+    )
+
+
+def keep_withheld(estimate: Any, read: Any, **record: Any) -> Any:
+    """A coefficient that too few units decide, with the ``record`` of its refits.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The withheld coefficient, whose interval stays withheld.
+    read : ParameterEstimate
+        The same one as it would be if enough units decided it.  A status that withholds it is what
+        a function of the coefficient takes.
+    **record : object
+        The field that holds the record of the refits.
+    """
+    status = estimate.design_status if read.supplies_inference else read.inference
+    return replace(estimate, variance=read.variance, design_status=status, **record)
 
 
 def jackknife_estimates(
@@ -678,9 +729,11 @@ def jackknife_estimates(
         The estimates. One that supplies inference and whose every refit gives a finite value
         (:func:`refit_withheld`) carries :class:`JackknifeVariance` and stores its jackknife
         variance. One whose refit failed
-        takes ``"jackknife_refit_plugin"``. One that supplies no inference is unchanged.
+        takes ``"jackknife_refit_plugin"``. A coefficient that too few units decide stays withheld
+        and carries the record, which its contrasts read (:func:`reads_refits`). Any other that
+        supplies no inference is unchanged.
     """
-    names = tuple(name for name, estimate in estimates.items() if estimate.supplies_inference)
+    names = tuple(name for name, estimate in estimates.items() if reads_refits(estimate))
     codes = np.array([code for code, _, _ in refits], dtype=np.int64)
     values = np.full((len(refits), len(names)), np.nan)
     failed: dict[str, list[int]] = {name: [] for name in names}
@@ -696,7 +749,7 @@ def jackknife_estimates(
             value = None if estimate is None else float(estimate.inference_value)
             if (
                 estimate is None
-                or refit_withheld(estimate.inference)
+                or refit_withheld(estimate)
                 or value is None
                 or not np.isfinite(value)
             ):
@@ -730,7 +783,11 @@ def jackknife_estimates(
             ),
             failed_refits=tuple(failed[name]),
         )
-        out[name] = with_jackknife(estimate, record, support_of=support_of)
+        if estimate.supplies_inference:
+            out[name] = with_jackknife(estimate, record, support_of=support_of)
+            continue
+        before = replace(estimate, inference=estimate.design_status or "influence_curve")
+        out[name] = keep_withheld(estimate, with_jackknife(before, record), jackknife=record)
     return out
 
 

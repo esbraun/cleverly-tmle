@@ -196,7 +196,7 @@ class ScoreCheckRow:
         Magnitude the score may reach and still pass.
     std_error : float
         Standard error the threshold is expressed in, read through
-        :attr:`~cleverly.ParameterEstimate.plugin_std_error`. It is a scale for the
+        :attr:`~cleverly.ParameterEstimate.curve_std_error`. It is a scale for the
         tolerance. On a fit that supplies no inference it is the plug-in diagnostic and
         not a standard error, and :meth:`ScoreCheck.to_frame` does not publish it.
     passed : bool
@@ -657,15 +657,15 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
     n = result.data.n
     rows: list[ScoreCheckRow] = []
 
-    # ``plugin_std_error`` and not ``std_error``: every use of this number here is a
+    # ``curve_std_error`` and not ``std_error``: every use of this number here is a
     # *scale* for a convergence tolerance, which is a diagnostic.  A selector-path
     # collaborative fit refuses ``std_error``, and reading it would make ``summary()``
     # raise on every such fit through ``score_verdict``.
     reference_se = max(
         (
-            estimate.plugin_std_error
+            estimate.curve_std_error
             for estimate in result.estimates.values()
-            if np.isfinite(estimate.plugin_std_error)
+            if np.isfinite(estimate.curve_std_error)
         ),
         default=1.0,
     )
@@ -673,7 +673,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
     # study auditing this package against another implementation makes -- see
     # :func:`score_threshold`.
     threshold = score_threshold(
-        (estimate.plugin_std_error for estimate in result.estimates.values()),
+        (estimate.curve_std_error for estimate in result.estimates.values()),
         n,
         tolerance=tolerance,
     )
@@ -824,7 +824,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
         if rule != "relative":
             rows.append(_estimand_diagnostic(result, name, estimate, rule))
             continue
-        threshold = tolerance * estimate.plugin_std_error / np.sqrt(n)
+        threshold = tolerance * estimate.curve_std_error / np.sqrt(n)
         score = abs(estimate.score)
         rows.append(
             ScoreCheckRow(
@@ -832,7 +832,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
                 kind="influence curve",
                 score=float(score),
                 threshold=float(threshold),
-                std_error=estimate.plugin_std_error,
+                std_error=estimate.curve_std_error,
                 passed=bool(score <= threshold),
                 converged=True,
                 n_iter=0,
@@ -970,7 +970,7 @@ def _estimand_diagnostic(
         kind="diagnostic",
         score=float(abs(estimate.score)),
         threshold=float("nan"),
-        std_error=estimate.plugin_std_error,
+        std_error=estimate.curve_std_error,
         passed=True,
         converged=True,
         n_iter=0,
@@ -1116,7 +1116,7 @@ def _rule_bound_se(result: TMLEResult, name: str, estimate: ParameterEstimate) -
     * a doubly-robust fit, whose corrected curve carries terms the outcome columns do not.
     """
     mapped = _column_weights(result, name) if len(result.repeats) == 1 else None
-    error = estimate.plugin_std_error
+    error = estimate.curve_std_error
     if mapped is None or not (np.isfinite(error) and error > 0.0):
         return float("nan")
     group, weights = mapped

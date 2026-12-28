@@ -350,6 +350,12 @@ the average does. `calibration[(intercept)]` and `calibration[risk_score]` are t
 score to the effect; an intercept of 0 and a slope of 1 mean the score is calibrated. Both carry
 intervals.
 
+A number has no interval when the data cannot support one. That happens when a value of the score has
+only treated or only untreated rows, or when everyone in one arm there had the same yes-or-no outcome,
+and the number depends enough on that group. The check covers scores with at most 10 values. For a
+continuous score, compare the number of rows in each arm across its range yourself
+([the rule](../technical-reference/conditional-effects.md#external-scores)).
+
 To choose between two scores, pass the second as `compare=`:
 
 ```python
@@ -485,7 +491,12 @@ separately for the usual interval, the bootstrap and the band over the curve.
   the fit must qualify with `cross_fit=False` at 95% confidence and all 200 refits must succeed.
   Each coefficient needs 200 finite values. A failed refit affects every coefficient, while
   a missing value affects the coefficient that lost it. Affected intervals and cross-fitted
-  intervals read `experimental` in the `bootstrap_support` column of `fit.to_frame()`.
+  intervals read `experimental` in the `bootstrap_support` column of `fit.to_frame()`. When a group is
+  so small that more than half of the resamples cannot estimate the model, the fit gives no bootstrap
+  limits and says why.
+- **A small group.** When a group has its own term and nobody in it has a recorded outcome under
+  either treatment option, the fit stops before it trains any model and names the term. Merge the
+  group with another, or drop the term.
 
 ## Hold a later variable fixed
 

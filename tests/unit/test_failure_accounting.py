@@ -1148,6 +1148,7 @@ ZERO_BOUND_STUDIES: frozenset[str] = frozenset(
         "clustered-arm-reference",
         "outcome-floor-targeting",
         "projection-thin-cells",
+        "replicate-thin-projections",
         "snmm-clustered-thin",
         "snmm-near-floor",
     }

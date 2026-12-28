@@ -22,7 +22,6 @@ import pytest
 from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 
-import cleverly
 from cleverly import (
     ATE,
     AdaptiveTMLEMethod,
@@ -392,6 +391,17 @@ ROUTES: dict[
         ),
         _dose,
         DOSE_COLUMNS,
+    ),
+    # The default plug-in rule is learned again without each pair of folds.
+    "learned_rule_plug_in": (
+        lambda: _plain(learned_rule=LearnedRule()),
+        lambda: _rule_frame(300),
+        RULE_COLUMNS,
+    ),
+    "learned_rule_plug_in_no_fold_covariance": (
+        lambda: _plain(learned_rule=LearnedRule(fold_covariance=False)),
+        lambda: _rule_frame(300),
+        RULE_COLUMNS,
     ),
     "learned_rule_blip": (
         lambda: _plain(
@@ -1247,10 +1257,6 @@ def test_the_preview_refuses_what_estimate_refuses(study: CausalStudy) -> None:
     with pytest.raises(CapabilityError) as estimated:
         effect.estimate(random_state=0)
     assert str(previewed.value) == str(estimated.value)
-
-
-def test_planned_fits_is_exported() -> None:
-    assert cleverly.PlannedFits is PlannedFits
 
 
 def test_the_record_prints_and_converts(study: CausalStudy) -> None:

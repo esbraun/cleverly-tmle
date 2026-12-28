@@ -273,13 +273,14 @@ treatment over time.
 [Few clusters](../technical-reference/inference.md#few-clusters) gives each floor and the
 estimators it covers.
 
-A `StructuralNestedMean` fit also counts the clusters behind each estimate. If only 6 of 250 clinics
+A `StructuralNestedMean` fit also counts the clusters behind each estimate, or the rows where the data have
+no clusters. If only 6 of 250 clinics
 have patients who stopped treatment, the effect of stopping rests on those 6, and its interval uses
 a t distribution sized for them. The count gives less credit when one clinic holds most of those
 patients, so three uneven clinics can count as fewer than 3. The coefficients of an effect curve or a
 working model use the same count, of rows where the data have no clusters. Below 3, that estimate reports no
-interval, and the other estimates of the fit keep theirs ([how the clusters are
-counted](../technical-reference/structural-dynamic-effects.md#clusters)).
+interval, and the other estimates of the fit keep theirs ([how the units are
+counted](../technical-reference/structural-dynamic-effects.md#deciding-rows-and-clusters)).
 
 For TMLE and `DRTMLE` (a TMLE variant whose interval aims to stay valid when one of the two models
 is wrong), these rules also apply to each reported subgroup (stratum). Below the floor, the fit's
@@ -333,6 +334,9 @@ A coefficient of an effect curve or of a marginal structural model has
 [a widening of its own](conditional-effects.md#a-modifier-value-that-few-rows-have), for the rows
 that share its modifier values. A fit with no count of those rows, such as one that estimates the
 weights directly (`DirectRiesz`), takes the label too, and its note says that the count is missing.
+
+The standard error of a learned rule's value also allows for the rule itself changing with the data
+([what the interval allows for](learned-rules.md#what-the-interval-allows-for)).
 
 TMLE also corrects for a treatment model that overstates a small chance of treatment. In a large
 part of the sample where few people were treated, a penalized model tends to do that, and the
@@ -426,28 +430,39 @@ Here `study` is the original study and `result` holds the two means. Use the tre
 group names from `result.estimates` and a positive risk in each group.
 
 ```python
+import numpy as np
 from cleverly import ATE
 from cleverly.inference import Transform
 
+
+def quotient(p):
+    return p[0] / p[1]
+
+
+def gradient(p):
+    return np.array([1 / p[1], -p[0] / p[1] ** 2])
+
+
 effect = study.estimate(ATE(reference=0), method=result.method)
-risk_ratio = result.ratio("ey[1]", "ey[0]")
-logged = result.contrast(
-    lambda values: values[0] / values[1],
-    ["ey[1]", "ey[0]"],
-    transform=Transform.log(),
-)
+names = ["ey[1]", "ey[0]"]
+risk_ratio = result.ratio(*names)
+ratio = result.contrast(quotient, names, gradient=gradient, scale="ratio")
+logged = result.contrast(quotient, names, gradient=gradient, transform=Transform.log())
+print(ratio.wald_test(null=1).pvalue, logged.wald_test(null=1).pvalue)
 for estimate in (effect["ate"], risk_ratio, logged):
     print(estimate.psi, estimate.ci, estimate.support.label)
 print(logged.support.reason)
 ```
 
-The two ratios can have the same estimate and limits. The built-in ratio can read `supported`
+The two custom calls use the same formula and its rates of change (`gradient`).
+They give the same p-value when both test a ratio of 1. The built-in ratio
+can give the same estimate and limits. The built-in ratio can read `supported`
 when both inputs qualify and a study checked that comparison and interval for your fit.
 The [in-sample](../technical-reference/method-evidence/canonical-point-treatment-tmle.md)
 and [cross-fitted](../technical-reference/method-evidence/stacked-point-treatment-cv-tmle.md)
 studies checked 95% intervals for risk and odds ratios on the log scale for binary outcomes.
 
-The custom contrast reads `experimental`. Different functions can give the same answer and
+Both custom contrasts read `experimental`. Different functions can give the same answer and
 rate of change at the two fitted risks, yet differ on another sample. Naming the result
 `rr`, supplying its derivative or choosing a log scale cannot establish which question it answers.
 For example, the fraction of the treated risk above the untreated risk is a separate question,

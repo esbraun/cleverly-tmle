@@ -649,24 +649,23 @@ def test_the_control_variate_candidates_reach_the_vertex_maximum_for_several_los
 # ---------------------------------------------------------------------------- the declaration
 
 
-def test_the_record_lists_every_study_specific_module_before_the_run() -> None:
-    """The declared run's manifest hashes exactly ``modules``, so a missing one cannot be added
-    later (as ``test_study_provenance`` checks a registered study's manifest)."""
-    from tests.unit.test_study_provenance import _required_from
-
-    record = study.STUDY
-    required = _required_from(record.runner_module, record.properties_module)
-    assert "tests/studies/riesz_sizing.py" in required
-    assert required <= set(record.modules), sorted(required - set(record.modules))
-
-
-def test_the_declared_run_form_regenerates_the_study() -> None:
+def test_the_declared_run_form_regenerates_the_study(monkeypatch: pytest.MonkeyPatch) -> None:
     """The entry point is the declared run form, and the driver reads the declared sizes."""
-    import inspect
+    import runpy
 
+    from tests.canonical import declared_run
     from tests.canonical.riesz_point import regenerate
 
-    source = inspect.getsource(regenerate)
-    assert "from tests.canonical.declared_run import run" in source
+    runs: list[tuple[str, str, Path]] = []
+    monkeypatch.setattr(
+        declared_run,
+        "run",
+        lambda subject, properties, *, here: runs.append(
+            (subject.__name__, properties.__name__, here)
+        ),
+    )
+    runpy.run_path(str(regenerate.__file__), run_name="__main__")
+    record = study.STUDY
+    assert runs == [(record.runner_module, record.properties_module, record.artifacts.resolve())]
     assert (study.PRIMARY_REPLICATES, study.PRIMARY_N) == (1_200, study.CALIBRATION_N)
     assert study.STUDY.artifacts.resolve() == Path(regenerate.__file__).resolve().parent

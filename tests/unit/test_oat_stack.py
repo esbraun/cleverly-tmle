@@ -419,7 +419,3 @@ def test_stack_refuses_other_learners() -> None:
         )
     with pytest.raises(ValueError, match="ParametricOutcome"):
         fitted_stack(result)
-
-
-def test_module_surface() -> None:
-    assert set(_oat_stack.__all__) >= {"StackProblem", "corrected_curves", "fitted_stack"}

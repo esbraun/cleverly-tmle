@@ -58,6 +58,7 @@ composite-tmle-targets
 controlled-direct-effect-tmle
 deterministic-point-treatment-regimes
 in-sample-design-width
+in-sample-design-width-clusters
 in-sample-design-width-events
 known-mechanism-sample-weights
 known-score-att
@@ -112,6 +113,7 @@ few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
 few-cluster-longitudinal-designs
+few-cluster-longitudinal-msm
 few-cluster-point-estimands
 ```
 
@@ -226,6 +228,7 @@ learned-rule-cvtmle
 learned-rule-cvtmle-boundary
 learned-rule-ep
 learned-rule-ep-declared
+learned-rule-fold-covariance
 learned-rule-in-sample
 learned-rule-intermediate
 learned-rule-learners
@@ -238,6 +241,7 @@ projection-compositions
 projection-evidence
 projection-methods
 projection-thin-cells
+replicate-thin-projections
 score-assessment
 score-assessment-compositions
 targeting-curves
@@ -269,6 +273,7 @@ replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
 snmm-clustered-thin
+snmm-few-rows
 snmm-near-floor
 structural-nested-mean
 ```
@@ -331,6 +336,7 @@ outcome-floor-targeting
 asymmetric-wald-intervals
 band-t-reference
 band-t-reference-held-out
+band-t-reference-stochastic
 default-simultaneous-bands
 full-refit-bootstrap-and-derived-contrasts
 small-sample-wald-intervals

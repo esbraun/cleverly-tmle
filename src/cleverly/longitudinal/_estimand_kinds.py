@@ -16,8 +16,9 @@ from typing import Any, Final, Literal, cast
 
 import numpy as np
 
-from .. import _inference_status
+from .. import _inference_status, _model_scope
 from .._inference_status import KIND_RANGES, MEASURED_DESIGNS, PanelDesign
+from .._model_scope import between_cluster_direction, cluster_shares, equal_weights
 from ..data.known_mechanism import divided_censoring_at, divided_treatment_at
 from ..data.weighting import MIN_EFFECTIVE_SAMPLE_SIZE
 from ..inference.cluster import follow_share
@@ -38,6 +39,7 @@ RegimenClass = Literal["always", "never", "static", "rule", "stochastic", "polic
 OUTSIDE: Final[str] = "outside the measured magnitudes"
 NO_STUDY: Final[str] = "no floor study"
 DESIGNS: Final[str] = "outside the measured designs"
+TWO_NON_STATIC: Final[str] = "two non-static regimens"
 
 #: The largest assigned probability a stochastic kind admits, past rounding.
 _PROBABILITY_CAP: Final[float] = cast(float, KIND_RANGES["stochastic_probability"]) + 1e-9
@@ -172,6 +174,114 @@ class FloorScope:
                 return None, OUTSIDE
         return kind, reason
 
+    def read_model(
+        self, kind: str, model: Any, fits: Sequence[Any], data: Any
+    ) -> list[tuple[str | None, str | None]]:
+        """The kind and reason of each coefficient of a working model on this fit.
+
+        Every coefficient pools every plan of the model, so the kind keeps its name only when the
+        study covers each of them: a static plan, a known rule or density followed at least as often
+        as the measured one, or a ``Shift`` on the measured route within the measured size
+        (:data:`~cleverly._inference_status.MEASURED_MODEL_PLANS`). Each plan is read as the fit ran
+        it (:func:`regimen_kind`). The study gave every plan and row the same projection weight, and
+        its covariates vary within clusters, so a model with unequal weights on rows that count
+        (:func:`~cleverly._model_scope.equal_weights`), or with a plan whose terms hold a
+        combination that varies only between clusters
+        (:func:`~cleverly._model_scope.between_cluster_direction`), is outside the measured
+        magnitudes. So is a coefficient that too few of the clusters decide
+        (:func:`~cleverly._model_scope.cluster_shares`).
+        A coefficient that reads two rules or densities and no static plan is their contrast, which
+        has no kind of its own (:func:`contrast_kind`), so it has none here.
+
+        Parameters
+        ----------
+        kind : str
+            ``msm_<link>``, for a model with the measured term count.
+        model : RegimenMSM
+            The evaluated working model.
+        fits : sequence of RegimenFit
+            The fit of each cell of the model.
+        data : LongitudinalData
+            The fit's prepared panel.
+
+        Returns
+        -------
+        list of tuple of (str or None, str or None)
+            For each term in order, the kind and no reason, or no kind and its reason.
+        """
+        terms = len(model.terms)
+        measured, reason = self.read(kind, None, data)
+        if measured is None or self.design is None:
+            return [(measured, reason)] * terms
+        outside: list[tuple[str | None, str | None]] = [(None, OUTSIDE)] * terms
+        rows = np.asarray(data.weights, dtype=float) > 0
+        if not equal_weights(model.weights, rows):
+            return outside
+        if any(
+            between_cluster_direction(model.design[:, cell, :], data.cluster, data.weights)
+            for cell in range(model.design.shape[1])
+        ):
+            return outside
+        static: set[str] = set()
+        moving: set[str] = set()
+        # A curve's plan has one cell per horizon, and every cell holds the same plan.
+        for fit in {fit.regimen.label: fit for fit in fits}.values():
+            klass, why, follow = regimen_kind(fit.regimen, self.design, data, fit)
+            if klass is None:
+                return [(None, why)] * terms
+            if klass in _STATIC:
+                static.add(fit.regimen.label)
+                continue
+            if klass != "policy":
+                moving.add(fit.regimen.label)
+            bound = _inference_status.MEASURED_MODEL_PLANS.get(
+                (cast(str, self.family), self.design, klass)
+            )
+            if bound is None:
+                return outside
+            if klass == "policy":
+                inside = (
+                    self.policy_route == KIND_RANGES["policy_route"]
+                    and policy_magnitude((fit.regimen,), data) <= bound
+                )
+            else:
+                inside = follow is not None and follow >= bound
+            if not inside:
+                return outside
+        reads = cells_read(model, data)
+        labels = np.array([cell.label for cell in model.cells], dtype=object)
+        shares = cluster_shares(model.design, model.weights, data.cluster, data.weights)
+        # A share of exactly the bound, which arithmetic can round down, meets it.
+        least = cast(float, KIND_RANGES["msm_cluster_share"]) * (1.0 - 1e-12)
+        out: list[tuple[str | None, str | None]] = []
+        for term in range(terms):
+            plans = set(labels[reads[:, term]])
+            if not plans & static and len(plans & moving) > 1:
+                out.append((None, TWO_NON_STATIC))
+            elif shares[term] < least:
+                out.append((None, OUTSIDE))
+            else:
+                out.append((kind, None))
+        return out
+
+
+def cells_read(model: Any, data: Any) -> np.ndarray:
+    """The cells of a working model that each coefficient reads.
+
+    Parameters
+    ----------
+    model : RegimenMSM
+        The evaluated working model.
+    data : LongitudinalData
+        The fit's prepared panel.
+
+    Returns
+    -------
+    ndarray of bool
+        ``(cells, terms)`` (:func:`cleverly._model_scope.cells_read`).
+    """
+    return _model_scope.cells_read(model.design, model.weights, data.weights)
+
 
 def measured_cumulative_bounds(data: Any, g_bounds: tuple[float, float]) -> bool:
     """Whether the floor studies cover a fit's lower bound on the cumulative probability.
@@ -179,7 +289,8 @@ def measured_cumulative_bounds(data: Any, g_bounds: tuple[float, float]) -> bool
     The studies estimated every mechanism under ``g_bounds="auto"``. A smaller fixed bound admits
     weights they never met, and on an estimated mechanism one cluster with a fitted probability
     near zero can then carry the whole standard error. A larger bound clips more rows, which
-    :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS` reads. They also ran the true
+    :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS` reads for a mean or a
+    contrast, and which takes a working-model coefficient off its entry. They also ran the true
     mechanism without truncation, so a fit whose every node factor is declared known is covered
     at any bound.
 
@@ -468,7 +579,7 @@ def contrast_kind(
     if one == "policy" and two == "policy":
         if _natural(second) or _natural(first):
             return "policy_contrast", None, None
-        return None, "two non-static regimens", None
+        return None, TWO_NON_STATIC, None
     if one in _STATIC or two in _STATIC:
         other, follow = (two, two_follow) if one in _STATIC else (one, one_follow)
         if other == "rule":
@@ -476,4 +587,4 @@ def contrast_kind(
         if other == "stochastic":
             return "stochastic_contrast", None, follow
         return None, NO_STUDY, None
-    return None, "two non-static regimens", None
+    return None, TWO_NON_STATIC, None

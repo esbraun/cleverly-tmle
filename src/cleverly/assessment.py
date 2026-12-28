@@ -5057,7 +5057,7 @@ def _augmented_trial_item(operation: str, report: Any) -> AssessmentItem:
             f"{len(report.folds)} working-model selection(s); at most {effect} effect and "
             f"{bias} bias term(s); {learners}"
         )
-        return AssessmentItem(operation, AssessmentStatus.PASSED, detail)
+        return AssessmentItem(operation, AssessmentStatus.COMPLETED, detail)
     detail = (
         f"{report.passes} trial-membership pass(es); last epsilon "
         f"{report.epsilon[-1]:.3g}; stopping rule "
@@ -5122,7 +5122,7 @@ def _continuous_survival_item(operation: str, report: Any) -> AssessmentItem:
             # Fail-only: a licensed non-rejection prints passed=None and certifies nothing; the
             # detail names where its evidence is.
             if reading.passed is False:
-                verdict = "rejected"
+                verdict = "rejected; see its scope_sentence"
             elif reading.scope_sentence is not None:
                 verdict = "not rejected; see its scope_sentence and caveats"
             else:
@@ -6090,7 +6090,12 @@ def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
         )
         return f"; {follows} descriptive: no coverage evidence covers this configuration"
     from ._summary import distinct_texts
-    from .validation._interpretation import TILT_NARROW, WIDTH_CLAUSES, level_texts
+    from .validation._interpretation import (
+        CROWDING_CLAUSES,
+        TILT_NARROW,
+        WIDTH_CLAUSES,
+        level_texts,
+    )
 
     studied, causes = claim.studied, claim.causes
     gammas = studied.gammas or ()
@@ -6105,6 +6110,8 @@ def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
         )
     if causes.width is not None:
         reasons.append(WIDTH_CLAUSES[causes.width].format(narrow=TILT_NARROW))
+    if causes.crowding is not None:
+        reasons.append(CROWDING_CLAUSES[causes.crowding])
     if causes.outside:
         reasons.append(f"it covers no gamma outside {texts[gammas[0]]} to {texts[gammas[-1]]}")
     if causes.between:
@@ -8435,7 +8442,8 @@ class SensitivityFacade(_CapabilityFacade):
         Returns
         -------
         MissingnessTilt
-            The tilt; ``to_frame()`` gives one row per tilt value and estimand.
+            The tilt. Each row of ``to_frame()`` gives one tilt value and estimand.
+            The final ``interval_status`` column tells how to read its bounds.
 
         See Also
         --------

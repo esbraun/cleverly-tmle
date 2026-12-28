@@ -277,7 +277,7 @@ def test_design_i_support_by_reported_target(design: str) -> None:
     row = classify_key(*point_key(mixed.estimator, mixed.data, tuple(mixed.estimates))).row
     assert row is not None and row.id == "T-case-control.design-i"
     assert any(
-        "X315-calibrated-variance" in limit
+        "Accepted limit (X315-calibrated-variance)" in limit
         and "conservative" in limit
         and "mean under no treatment and the risk ratio" in limit
         for limit in row.limits
@@ -592,7 +592,7 @@ def test_the_cells() -> None:
     every = [cell for design in law.DESIGNS for cell in properties._design_cells(design)]
     declared = [f"{p}/{c}" for p, cells in study.PROPERTY_CELLS.items() for c in cells]
     assert sorted(every) == sorted(declared)
-    assert study.STUDY.publication_policy == "reporting"  # X315 over-wide design-I cells
+    assert study.STUDY.publication_policy == "reporting"  # Accepted X315 limit in design I
     assert study.STUDY.bias_row_families == frozenset({study.BIAS})
 
 

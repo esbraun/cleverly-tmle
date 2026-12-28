@@ -134,10 +134,15 @@ _LEARNED_RULE_METHOD_CLAUSE = (
 #: Written here rather than beside one of its callers because four of them raise it:
 #: the engine's preflights, the collaborative fold loop, the nuisance fold loop and the
 #: reduced-regression fold loop, and none of those modules can import another.
-_POST_DRAW_REMEDY = (
-    "The split is drawn from the seed alone and reads no treatment or outcome, so trying "
+_NO_REDRAW = (
+    "reads no treatment or outcome, so trying "
     "fold counts or seeds until one fits would choose the partition by the values it must "
-    "not read. Either {remedy}, or collect more observations at the rare level."
+    "not read."
+)
+_POST_DRAW_REMEDY = (
+    "The split is drawn from the seed alone and "
+    + _NO_REDRAW
+    + " Either {remedy}, or collect more observations at the rare level."
 )
 
 #: Why a plan without a generator record is refused, and how to get one that has it.
@@ -419,6 +424,12 @@ class Folds:
     assignment: IntArray
     n_folds: int
     origin: FoldOrigin | None = field(default=None, compare=False)
+
+    def __eq__(self, other: object) -> bool:
+        """Whether two splits hold out the same rows in the same folds."""
+        if not isinstance(other, Folds):
+            return NotImplemented
+        return self.n_folds == other.n_folds and np.array_equal(self.assignment, other.assignment)
 
     def __post_init__(self) -> None:
         """Check what an assignment on its own can be wrong about.

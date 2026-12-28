@@ -33,7 +33,6 @@ from cleverly.interventions import Stochastic
 from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen, LongitudinalData
 from cleverly.longitudinal import data as data_module
 from cleverly.longitudinal import sequential as sequential_module
-from cleverly.longitudinal.data import markov_restriction
 from cleverly.longitudinal.regimen import resolve_plans
 from cleverly.longitudinal.sequential import outcome_design
 from tests.discrete_law_longitudinal import CellMeans
@@ -478,7 +477,7 @@ def test_the_study_path_fits_the_windowed_designs() -> None:
     assert estimate.psi == pytest.approx(law.truth("markov1", (1, 1, 1)), abs=EXACT)
 
 
-@pytest.mark.parametrize("order", [None, 1])
+@pytest.mark.parametrize("order", [None, 0, 1])
 def test_the_identification_states_the_restriction(order: int | None) -> None:
     design = LongitudinalTreatment(
         outcome="Y",
@@ -490,19 +489,14 @@ def test_the_identification_states_the_restriction(order: int | None) -> None:
     identified = CausalStudy(law.frame("markov1"), design=design).identify(
         RegimeMean({"always": 1})
     )
-    expected = () if order is None else (markov_restriction(order),)
-    assert identified.identification.model_restrictions == expected
-
-
-def test_the_restriction_text_is_pinned() -> None:
-    assert markov_restriction(1) == (
-        "statistical-model restriction, Markov order 1: at every node the outcome regression "
-        "and the treatment and censoring mechanisms depend on the history only through W and "
-        "the last 2 nodes. It restricts the observed-data model and does not change the "
-        "estimand. Every model the estimator fits reads the window, so the estimator's own "
-        "consistency and interval conditions apply to the models fitted on the window, and "
-        "each of them needs the restriction for the model it reads."
-    )
+    restrictions = identified.identification.model_restrictions
+    if order is None:
+        assert restrictions == ()
+        return
+    (restriction,) = restrictions
+    # An order-k design reads the current node and the k nodes before it.
+    assert f"Markov order {order}" in restriction
+    assert f"the last {order + 1} nodes" in restriction
 
 
 def test_the_parametric_g_formula_refuses_a_markov_order() -> None:

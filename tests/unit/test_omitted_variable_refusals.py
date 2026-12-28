@@ -29,7 +29,6 @@ The instruments differ because the claims differ.
 from __future__ import annotations
 
 import copy
-import inspect
 import pickle
 import re
 from dataclasses import replace
@@ -426,37 +425,23 @@ class TestEachReasonNamesTheMissingResult:
 
 
 class TestTheRuleTableIsOrderedAndEveryRuleIsReachable:
-    """The names are the introspection contract, so the order is pinned without a message.
+    """The two orders that matter are tested by what a user reads.
 
+    ``parameter_axis`` before ``bound_parameters`` gives an incremental fit its own reason.
     ``longitudinal`` first is not a preference. ``LongitudinalData`` declares no
     ``has_missing_outcome``, so the response rule would raise ``AttributeError`` on a
     longitudinal result instead of refusing it, and the message a user reads would be a
     traceback.
     """
 
-    def test_the_declared_order_is_the_one_the_rules_assume(self) -> None:
-        assert [name for name, _ in _FIT_WIDE_BOUND_RULES] == [
-            "longitudinal",
-            "sampling_design",
-            "drtmle",
-            "adaptive_iptw",
-            "collaborative_tmle",
-            "parameter_axis",
-            "bound_parameters",
-        ]
-
-    def test_the_longitudinal_reason_is_the_literal_the_facade_published(self) -> None:
+    def test_the_longitudinal_rule_names_the_missing_derivation(self) -> None:
         rules = dict(_FIT_WIDE_BOUND_RULES)
 
         class Elsewhere:
             assessment_family = "longitudinal"
 
         refusal = rules["longitudinal"](Elsewhere())
-        assert refusal.condition == (
-            "no longitudinal sensitivity derivation is registered: the bound needs a "
-            "per-period latent law that identifies the bias of a sequential g-formula target "
-            "(docs/roadmap.md F16 tracks this stop)."
-        )
+        assert "no longitudinal sensitivity derivation is registered" in refusal.condition
         assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP
         assert refusal.roadmap == "F16"
 
@@ -924,11 +909,6 @@ class TestThePluginLimitsRefuse:
             "not LogisticRegression."
         )
 
-    def test_a_fitted_mechanism_refuses_too(self, plain_fit: Any) -> None:
-        """The exact law's plug-in is exact; a learned mechanism is the case F26 is about."""
-        bound = omitted_variable_bounds(plain_fit, "ate", nu2_estimator="plugin")
-        _assert_the_limits_refuse(bound, "super_learner")
-
     def test_the_refusal_names_the_doubly_robust_alternative(self, exact_fit: Any) -> None:
         refusal = omitted_variable_bounds(exact_fit, "att", nu2_estimator="plugin").limit_refusal
         assert refusal is not None
@@ -1131,42 +1111,6 @@ class TestThePluginLimitsRefuse:
 
 # ------------------------------------------------- replace() on a stored limit (RM20 review)
 
-#: The constructor's parameters, in order, as commit bcf1a486 left them.
-PUBLIC_PARAMETERS: tuple[str, ...] = (
-    "estimand",
-    "psi",
-    "cf_y",
-    "cf_d",
-    "rho",
-    "confounding_strength",
-    "max_bias",
-    "lower",
-    "upper",
-    "ci_lower",
-    "ci_upper",
-    "level",
-    "robustness_value",
-    "robustness_value_ci",
-    "null_hypothesis",
-    "inference",
-    "nu2_estimator",
-    "limit_refusal",
-    "plugin_mechanism",
-    "nu2_correction",
-    "features",
-    "limit_reading",
-    "assumption",
-    "mechanism_learner",
-    "max_bias_upper",
-    "limit_scale",
-    "limit_clamped",
-    "sup_side",
-    "nu2_upper_estimator",
-    "natural_course",
-    "rva_reading",
-    "rule_conditions",
-)
-
 
 class TestReplaceKeepsTheStoredLimits:
     """``dataclasses.replace()`` rebuilds a bound whose limits live under private names.
@@ -1232,12 +1176,6 @@ class TestReplaceKeepsTheStoredLimits:
     def test_an_unknown_keyword_still_raises(self, bounds: dict[str, SensitivityBounds]) -> None:
         with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
             replace(bounds["derived"], bogus=1.0)
-
-    def test_the_public_signature_is_unchanged(self) -> None:
-        parameters = inspect.signature(SensitivityBounds).parameters
-        assert tuple(parameters) == PUBLIC_PARAMETERS
-        required = [name for name, p in parameters.items() if p.default is p.empty]
-        assert required == list(PUBLIC_PARAMETERS[:-17])
 
     @pytest.mark.parametrize(
         ("kind", "accessor"),

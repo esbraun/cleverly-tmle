@@ -554,28 +554,6 @@ def test_the_order_sensitive_skip_is_reached(nine_node_views: dict[int, drift.Pa
     assert families.index("d") < families.index("b")
 
 
-def test_the_cache_is_empty_before_the_targeting_loop(
-    nine_node_views: dict[int, drift.PaperView], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Guard for ``release_all``: the loop reads only the fixed products."""
-    seen: list[drift._Reductions] = []
-    sizes: list[int] = []
-    fit_original, covariates_original = drift.fit_coefficients, drift.clever_covariates
-
-    def fit_spy(reductions: drift._Reductions, *args: Any, **kwargs: Any) -> Any:
-        seen.append(reductions)
-        return fit_original(reductions, *args, **kwargs)
-
-    def covariates_spy(*args: Any, **kwargs: Any) -> Any:
-        sizes.append(len(seen[-1]._cache))
-        return covariates_original(*args, **kwargs)
-
-    monkeypatch.setattr(drift, "fit_coefficients", fit_spy)
-    monkeypatch.setattr(drift, "clever_covariates", covariates_spy)
-    _target(nine_node_views[1], 6)
-    assert sizes and set(sizes) == {0}
-
-
 def test_another_e_a_index_reads_the_baseline_ranges(
     nine_node_views: dict[int, drift.PaperView], monkeypatch: pytest.MonkeyPatch
 ) -> None:

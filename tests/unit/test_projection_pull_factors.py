@@ -246,14 +246,14 @@ def test_the_calibration_of_a_score_moves_as_its_projection(
         study = CausalStudy(rows, design=PointTreatment("Y", "A", ["V", "X"], weights="w"))
         effect = study.identify(ConditionalContrast(MODIFIERS, scale=scale, model=BASIS))
         read: list[Any] = []
-        shipped = effect_curves._corrected_calibration
+        shipped = effect_curves._corrected_scores
 
         def spy(fit: Any, data: Any, pooled: Any, *args: Any) -> Any:
             read.append(pooled)
             return shipped(fit, data, pooled, *args)
 
         with monkeypatch.context() as patch:
-            patch.setattr(effect_curves, "_corrected_calibration", spy)
+            patch.setattr(effect_curves, "_corrected_scores", spy)
             found, calls = _spied(
                 effect_curves,
                 lambda: effect.assess_score(
