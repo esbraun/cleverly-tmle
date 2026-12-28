@@ -7981,6 +7981,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
 
     def _design_methods(self, records: MethodAvailabilities) -> tuple[MethodAvailability, ...]:
         """Refine the public listing without moving engine checks ahead of option validation."""
+        from .estimators import ctmle, drtmle
         from .estimators.tmle import _adaptive_replicate_refusal
         from .estimators.two_phase import _sampling_engine_refusal
 
@@ -8030,6 +8031,12 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                             or _stratified_derivative(data, "derivative")
                         ):
                             refusal = _cluster_refusal(data, CollaborativeTMLEMethod.strategy)
+                    if refusal is None and data.has_intermediate:
+                        # A projection's own records do not read the intermediate.
+                        if row.name == "drtmle":
+                            refusal = drtmle._INTERMEDIATE_REFUSAL
+                        elif row.name == "collaborative_tmle":
+                            refusal = ctmle._INTERMEDIATE_REFUSAL
                     refusal = refusal or family_refusal
                 elif row.name in {"tmle", "sdr", "ipsi", "gcomp", "ipw"}:
                     refusal = fixed
@@ -8074,8 +8081,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         if self.functional.axis == "effect_modification":
             from .effect_modification import log_ratio_scale_refusal
 
-            assert isinstance(self.estimand, ConditionalContrast)
-            ratio = log_ratio_scale_refusal(data, str(self.estimand.scale), None)
+            projection = self.functional.effect_modification
+            assert projection is not None
+            ratio = log_ratio_scale_refusal(data, str(projection.scale), None)
             if ratio:
                 bounds = "q_bounds=(0, upper)"
             if name == "collaborative_tmle":
@@ -8086,6 +8094,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                     "(point estimate only) and "
                     + (bounds if ratio else "either " + bounds + " or " + full)
                 )
+            if _missing_off_contract(data, name, True, self.functional.axis):
+                return full + (" and " + bounds if scale and ratio else "")
             if ratio or name == "ep":
                 return bounds if scale else None
         if name == "riesz_tmle":

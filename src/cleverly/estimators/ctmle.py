@@ -1265,6 +1265,14 @@ def vector_discrete_treatment_refusal(treatment: str) -> Refusal:
     )
 
 
+#: Why CTMLE refuses a controlled direct effect; the method listing gives the same reason.
+_INTERMEDIATE_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "CTMLE does not compose either collaborative strategy with an intermediate outcome.",
+    alternative="Fit each controlled direct effect with TMLE instead.",
+    roadmap="F5",
+)
+
 #: Why CTMLE refuses ``policies=``.  Checked before the continuous-dose refusal, because a
 #: shift declares its treatment a dose even when the column holds two arms, and the dose
 #: refusal would then give the wrong reason on a binary treatment.
@@ -4624,13 +4632,7 @@ default="greedy"
         if not data.has_arms:
             raise CapabilityError.from_refusal(_DISCRETE_TREATMENT_REFUSAL)
         if data.has_intermediate:
-            raise CapabilityError(
-                "CTMLE does not compose either collaborative strategy with an intermediate "
-                "outcome.",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                alternative="Fit each controlled direct effect with TMLE instead.",
-                roadmap="F5",
-            )
+            raise CapabilityError.from_refusal(_INTERMEDIATE_REFUSAL)
         if self.effect_modification is not None:
             # The projection resolves its own target (P1 PR 3): the arm-mean estimand list
             # and its ATT and ATC refusal do not apply.

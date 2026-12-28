@@ -225,6 +225,17 @@ __all__ = [
     "projection_refusal",
 ]
 
+#: Why DRTMLE refuses a controlled direct effect; the method listing gives the same reason.
+_INTERMEDIATE_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "DRTMLE and intermediate= are not combined. Equations (9) and (10) are stated "
+    "without a controlled intermediate; its mechanism factor would sit inside "
+    "the reduced regressions' own definitions, not merely in the clever "
+    "covariate, and no theorem read here says what it is.",
+    alternative="Fit a plain TMLE, which is derived there.",
+    roadmap="F5",
+)
+
 #: The two source-defined routes through a round. ``"drtmle"`` is the canonical R
 #: package's round order and the default; ``"benkeser"`` is the published six-step recursion.
 #: The theorem's exit is a fixed point rather than a route, so the update-order comparison
@@ -1758,15 +1769,7 @@ class DRTMLE(TMLE):
         if not data.has_arms:
             refuse_unsupported("continuous")
         if data.has_intermediate:
-            raise CapabilityError(
-                "DRTMLE and intermediate= are not combined. Equations (9) and (10) are stated "
-                "without a controlled intermediate; its mechanism factor would sit inside "
-                "the reduced regressions' own definitions, not merely in the clever "
-                "covariate, and no theorem read here says what it is.",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                alternative="Fit a plain TMLE, which is derived there.",
-                roadmap="F5",
-            )
+            raise CapabilityError.from_refusal(_INTERMEDIATE_REFUSAL)
         if self.effect_modification is not None:
             # The projection resolves its own target (P1 PR 3): the arm-mean estimand list
             # and its ATT and ATC refusal do not apply.

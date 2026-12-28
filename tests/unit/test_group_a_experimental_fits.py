@@ -692,6 +692,6 @@ def test_a_clustered_collaborative_fit_with_missing_outcomes_stays_refused() -> 
         "random_state": SEED,
         **never_fit_learners(),
     }
-    with pytest.raises(CapabilityError, match="Drop id= from fit"):
+    with pytest.raises(CapabilityError, match="has no clustered result"):
         CTMLE(**settings).fit(frame, **roles_of(site))
     assert NeverFit.calls == 0

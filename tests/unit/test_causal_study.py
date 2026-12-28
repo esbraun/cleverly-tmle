@@ -2278,8 +2278,18 @@ def _point_questions(design: str, real: bool) -> Any:
     ):
         with pytest.raises(CleverlyError):
             direct.identify(natural)
+    projections = tuple(
+        cleverly.ConditionalContrast(
+            Modifiers(["u"], domains={"u": (-1.0, 1.0)}), model=Linear(["u"]), scale=scale
+        )
+        for scale in ("difference", "log_ratio")
+    )
     for contrast in (ATE(), RiskRatio(), OddsRatio()):
         yield direct, ControlledDirectEffect(intermediate=1, contrast=contrast)
+    if "strata" not in design:
+        # Identification itself refuses a projection with both strata and an intermediate.
+        for contrast in projections:
+            yield direct, ControlledDirectEffect(intermediate=1, contrast=contrast)
     # Known arm probabilities do not declare a continuous treatment density.
     if design != "known":
         yield (
@@ -2301,6 +2311,9 @@ def _advertised_plans(name: str, note: str) -> Any:
         method = cleverly.CollaborativeTMLEMethod(strategy="oat", oat_design="per_arm")
     if "reduced_crossfit='pooled'" in note:
         method = DRTMLEMethod(reduced_crossfit="pooled")
+    if note.startswith("cross_fit=False") and " and q_bounds=(0, upper)" in note:
+        yield method, {"cross_fit": False, "q_bounds": (0.0, 5.0)}
+        return
     if "q_bounds" in note:
         yield method, {"q_bounds": (0.0, 5.0) if "q_bounds=(0," in note else (-1.0, 5.0)}
     elif method != name and ("cross_fit=False" not in note or " or " in note):
@@ -2319,6 +2332,15 @@ def _check_catalog(effect: Any) -> None:
                 effect.planned_fits(row.name)
             refusal = denied.value.refusal
             assert row.only is None and row.refusal is not None
+            if (
+                refusal.reason is RefusalReason.INVALID_DECLARATION
+                and row.refusal.reason is not RefusalReason.INVALID_DECLARATION
+            ):
+                # The outcome-scale check runs first. Declare a scale to reach the reason that
+                # no setting removes.
+                with pytest.raises(CleverlyError) as denied:
+                    effect.planned_fits(row.name, q_bounds=(0.0, 5.0))
+                refusal = denied.value.refusal
             assert refusal.reason == row.refusal.reason
             assert refusal.condition.endswith(row.refusal.condition)
             assert refusal.alternative == row.refusal.alternative
