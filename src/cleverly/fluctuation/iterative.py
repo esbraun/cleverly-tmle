@@ -867,6 +867,60 @@ def _coupled_tolerance(
     return float(min(1e-12, tol, limit))
 
 
+def _finish_clipped_score(
+    x: FloatArray,
+    y: FloatArray,
+    offset: FloatArray,
+    weights: FloatArray,
+    step: FloatArray,
+    alpha: float,
+    tol: float,
+    detail: NewtonDetail,
+    entry: FloatArray,
+) -> FloatArray:
+    """Refine a final free root on its actual clipped score, or keep the original step."""
+    lower = 1.0 - alpha
+    candidate = step
+    raw = expit(offset + x @ candidate)
+    if not np.any((raw < lower) | (raw > alpha)):
+        return step
+
+    # Clipped rows still contribute residuals but have zero local slope.
+    # Work at one fixed offset. No trial updates an arm or a carry.
+    limit = tol * weights.sum()
+    for _ in range(detail.iterations, 50):
+        q = np.clip(raw, lower, alpha)
+        gradient = x.T @ (weights * (y - q))
+        norm = np.max(np.abs(gradient))
+        if norm <= limit:
+            return step
+        slope = weights * q * (1 - q) * ((raw > lower) & (raw < alpha))
+        hessian = x.T @ (slope[:, None] * x)
+        try:
+            delta = np.linalg.solve(hessian, gradient)
+        except np.linalg.LinAlgError:
+            return step
+        candidate = candidate + delta
+        if not np.isfinite(candidate).all():
+            return step
+        eta = offset + x @ candidate
+        if not np.isfinite(eta).all():
+            return step
+        raw = expit(eta)
+        q = np.clip(raw, lower, alpha)
+        residual = np.max(np.abs(x.T @ (weights * (y - q))))
+        if not residual < norm:
+            return step
+        if residual <= limit:
+            value = quasi_loglik(y, q, weights)
+            initial = quasi_loglik(y, entry, weights)
+            if np.isfinite(value) and np.isfinite(initial) and value >= initial:
+                detail.loglik = value
+                return candidate
+            return step
+    return step
+
+
 def _solve_fluctuation_ruled(
     outcome: FloatArray,
     initial: InitialFit,
@@ -962,6 +1016,32 @@ def _solve_fluctuation_ruled(
             tol=inner_tol,
             active=active,
         )
+        if (
+            coupled
+            and not declared
+            and iterations == max_iter
+            and step_converged
+            and step.any()
+            and detail.failure is None
+        ):
+            # Never replace a successful returned step. Check in the
+            # original column units before trying a different coefficient.
+            proposed = shrink_probabilities(
+                expit(logit(previous) + fit_submodel.observed @ step), alpha
+            )
+            original = score_columns(y, proposed, submodel.observed, w, mask)
+            if relative_score(original, scale) > tol:
+                step = _finish_clipped_score(
+                    fit_submodel.observed[mask],
+                    y[mask],
+                    logit(previous[mask]),
+                    fit_weights[mask],
+                    step,
+                    alpha,
+                    inner_tol,
+                    detail,
+                    shrink_probabilities(initial.observed[mask], alpha),
+                )
         epsilon = epsilon + step
         if active is not None and not active.any():
             # Preserve the identity exactly, including the carried predictions.
