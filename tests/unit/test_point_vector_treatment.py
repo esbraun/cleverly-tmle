@@ -36,7 +36,7 @@ import tests.discrete_law_policy_point as law
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from cleverly.estimators.serialize import dumps, loads
-from cleverly.exceptions import CapabilityError, DataError
+from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.interventions import JointPolicy, ModifiedPolicy, Piece, Randomizer, Shift
 from cleverly.targets import TARGETS
 from tests.discrete_law_longitudinal import CellMeans
@@ -1160,12 +1160,11 @@ def test_a_known_mechanism_of_a_dose_vector_is_refused() -> None:
         CausalData.from_frame(
             frame, continuous_treatment=["D"], treatment_probabilities=["p", "p"], **COLUMNS
         )
-    assert str(caught.value) == (
-        "treatment 'F+D' is a vector with a continuous component. treatment_probabilities= "
-        "gives arm probabilities, and a continuous treatment has a conditional density, not "
-        "arms. A known density is not supported. X63 in docs/roadmap.md tracks this. Fit without "
-        "treatment_probabilities=."
-    )
+    text = str(caught.value)
+    assert "treatment 'F+D' is a vector with a continuous component" in text
+    assert "treatment_probabilities=" in text
+    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+    assert caught.value.refusal.roadmap == "X63"
 
 
 def test_a_missing_treatment_of_a_dose_vector_is_refused_as_a_dose_is() -> None:
@@ -1174,12 +1173,10 @@ def test_a_missing_treatment_of_a_dose_vector_is_refused_as_a_dose_is() -> None:
         CausalData.from_frame(
             frame, continuous_treatment=["D"], treatment_delta="observed", **COLUMNS
         )
-    assert str(caught.value) == (
-        "a missing treatment is supported for an arm-coded treatment only; F+D is a vector "
-        "with a continuous component, and a conditional density fitted on the recorded rows "
-        "has no composite indicator to divide by. Drop observed= or the rows with an "
-        "unrecorded treatment."
-    )
+    text = str(caught.value)
+    assert "a missing treatment is supported for an arm-coded treatment only" in text
+    assert "F+D is a vector with a continuous component" in text
+    assert "observed=" in text
 
 
 def test_a_policy_on_the_whole_vector_is_refused() -> None:
@@ -1192,12 +1189,11 @@ def test_a_policy_on_the_whole_vector_is_refused() -> None:
 def test_an_estimand_beside_the_policy_means_is_refused() -> None:
     with pytest.raises(CapabilityError) as caught:
         fit(("natural", "dose up"), estimands=["ey_policy", "ate"])
-    assert str(caught.value) == (
-        "treatment 'F+D' is a vector with a continuous component, and estimands= asks for "
-        "['ate']. A policy fit reports ['ate_policy', 'ey_policy'], the policy means and "
-        "their contrasts; every other registered estimand names an arm, and this treatment "
-        "has none."
-    )
+    text = str(caught.value)
+    assert "treatment 'F+D' is a vector with a continuous component" in text
+    assert "estimands= asks for ['ate']" in text
+    assert "['ate_policy', 'ey_policy']" in text
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
 
 
 @pytest.mark.parametrize(

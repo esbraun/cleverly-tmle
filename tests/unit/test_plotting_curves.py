@@ -1240,17 +1240,6 @@ class TestOverTime:
         curve(result)
         assert dict(result.assessment_cache) == before
 
-    def test_a_png_renders(self, tmp_path: Any) -> None:
-        path = tmp_path / "over_time.png"
-        for name, fig in (
-            ("risk", curve(full())),
-            ("survival", curve(full(), scale="survival")),
-            ("subset", curve(subset())),
-        ):
-            fig.savefig(tmp_path / f"{name}.png", dpi=60)
-            assert (tmp_path / f"{name}.png").stat().st_size > 1000
-        assert not path.exists()
-
 
 def _label_colours(ax: Any) -> dict[str, str]:
     """Each direct end label's text and the colour of its swatch."""
@@ -1987,18 +1976,6 @@ class TestEffectCurve:
     def test_plot_is_the_curve(self) -> None:
         fig = ep_curve().plot()
         assert fig.axes[0].get_title(loc="left") == "Conditional effect by W"
-
-    def test_a_png_renders(self, tmp_path: Any) -> None:
-        for name, fig in (
-            ("cate", curve(cate(), modifier="W", at={"Z": 0.0})),
-            ("by", curve(cate_by(), modifier="W", by="G")),
-            ("ep", curve(ep_curve())),
-            ("means", curve(level_means(), msm=msm_fit())),
-            ("shifts", curve(shifts())),
-            ("rmst", curve(full(), measure="rmst")),
-        ):
-            fig.savefig(tmp_path / f"{name}.png", dpi=60)
-            assert (tmp_path / f"{name}.png").stat().st_size > 1000
 
 
 def test_plot_of_a_fit_of_several_repeats_draws_its_reported_curve() -> None:

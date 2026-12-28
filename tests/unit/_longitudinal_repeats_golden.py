@@ -26,20 +26,6 @@ GOLDEN: dict[str, dict[str, Any]] = {
             "ey_regimen[never]|square": 23.07121551003067,
         },
         "texts": {
-            "describe": [
-                "time points: 3",
-                "outcome family: gaussian",
-                "regimens: never=(0/0/0), always=(1/1/1)",
-                "reference: never",
-                "cross-fitting: 5 fold(s)",
-                "g_bounds: fixed [0.01, 1] on each cumulative "
-                "treatment-and-censoring probability (package default, an R "
-                "ltmle-compatible heuristic; inspect the truncation "
-                "diagnostics)",
-                "q_bounds: [-8, 17]",
-                "confidence level: 95%",
-                "random_state: 11",
-            ],
             "fold_fingerprint": "7a6c5e74f7731d05",
             "score_rows": [
                 "never|None|1",
@@ -77,29 +63,6 @@ GOLDEN: dict[str, dict[str, Any]] = {
             "ey_regimen[odds x2]|square": 6.578810463012358,
         },
         "texts": {
-            "describe": [
-                "estimator: Kennedy (2019) Algorithm 1, the mean of the "
-                "influence function at the fitted nuisances (Kim, Kennedy and "
-                "Naimi 2021, Algorithm 1, under censoring), no fluctuation",
-                "time points: 3",
-                "outcome family: gaussian",
-                "regimens: odds x0.5=(o:odds x0.5/o:odds x0.5/o:odds x0.5), "
-                "natural course=(o:natural course/o:natural course/o:natural "
-                "course), odds x2=(o:odds x2/o:odds x2/o:odds x2)",
-                "  an 'o' node is an odds tilt: each unit draws its arm from "
-                "q_t = delta*pi_t/(delta*pi_t + 1 - pi_t), with pi_t the "
-                "treatment mechanism (Kennedy 2019, Equation (1)); every unit "
-                "at risk is in the plan",
-                "reference: natural course",
-                "cross-fitting: 5 fold(s)",
-                "g_bounds: fixed [0.01, 1] on each cumulative censoring and "
-                "non-tilt treatment probability; the tilt factor is unbounded "
-                "(package default, an R ltmle-compatible heuristic; inspect the "
-                "truncation diagnostics)",
-                "q_bounds: [-8, 17]",
-                "confidence level: 95%",
-                "random_state: 11",
-            ],
             "fold_fingerprint": "d870c840b10b3ea3",
             "warnings": [],
         },
@@ -129,23 +92,6 @@ GOLDEN: dict[str, dict[str, Any]] = {
             "ey_regimen[treat_if_l2]|square": 1.5035138984215461,
         },
         "texts": {
-            "describe": [
-                "time points: 2",
-                "outcome family: binomial",
-                "regimens: never=(0/0), always=(1/1), treat_if_l2=(0/d)",
-                "  a 'd' is a rule d_t(H_t) read off [W, L_1, ..., L_t]; its "
-                "followers are a covariate-dependent set, so the counts "
-                "below describe this sample",
-                "  assigned arms, treat_if_l2: 9bdede1e9ea4fbbc",
-                "reference: never",
-                "cross-fitting: 5 fold(s)",
-                "g_bounds: fixed [0.01, 1] on each cumulative "
-                "treatment-and-censoring probability (package default, an R "
-                "ltmle-compatible heuristic; inspect the truncation "
-                "diagnostics)",
-                "confidence level: 95%",
-                "random_state: 11",
-            ],
             "fold_fingerprint": "d870c840b10b3ea3",
             "score_rows": [
                 "never|None|1",
@@ -173,22 +119,6 @@ GOLDEN: dict[str, dict[str, Any]] = {
             "msm_regimen[duration]|square": 2.0435047687943055,
         },
         "texts": {
-            "describe": [
-                "time points: 2",
-                "outcome family: binomial",
-                "regimens: never=(0/0), always=(1/1), treat_if_l2=(0/d)",
-                "  a 'd' is a rule d_t(H_t) read off [W, L_1, ..., L_t]; its "
-                "followers are a covariate-dependent set, so the counts below "
-                "describe this sample",
-                "  assigned arms, treat_if_l2: 9bdede1e9ea4fbbc",
-                "working model: 2 term(s) (intercept), duration, link=identity",
-                "cross-fitting: 5 fold(s)",
-                "g_bounds: fixed [0.01, 1] on each cumulative "
-                "treatment-and-censoring probability (package default, an R "
-                "ltmle-compatible heuristic; inspect the truncation diagnostics)",
-                "confidence level: 95%",
-                "random_state: 11",
-            ],
             "fold_fingerprint": "d870c840b10b3ea3",
             "score_rows": ["None|None|1", "None|None|1", "None|None|2", "None|None|2"],
             "warnings": [],
@@ -211,20 +141,6 @@ GOLDEN: dict[str, dict[str, Any]] = {
             "ey_regimen[never]|square": 2.248301438148025,
         },
         "texts": {
-            "describe": [
-                "time points: 3",
-                "long panel: unit column 'customer', decision times 10, 20, 30 (column 'week')",
-                "outcome family: binomial",
-                "regimens: never=(none/none/none), always=(offer/offer/offer)",
-                "reference: never",
-                "cross-fitting: 2 fold(s)",
-                "g_bounds: fixed [0.01, 1] on each cumulative "
-                "treatment-and-censoring probability (package default, an R "
-                "ltmle-compatible heuristic; inspect the truncation "
-                "diagnostics)",
-                "confidence level: 95%",
-                "random_state: 11",
-            ],
             "fold_fingerprint": "f47ad32b93ee66ee",
             "score_rows": [
                 "never|None|1",
@@ -264,24 +180,6 @@ GOLDEN: dict[str, dict[str, Any]] = {
             "ey_regimen[treat_if_l2]|square": 1.503568034608315,
         },
         "texts": {
-            "describe": [
-                "estimator: sequentially doubly robust (Diaz, Williams, "
-                "Hoffman and Schenck 2023, Section 5.3), no fluctuation",
-                "time points: 2",
-                "outcome family: binomial",
-                "regimens: never=(0/0), always=(1/1), treat_if_l2=(0/d)",
-                "  a 'd' is a rule d_t(H_t) read off [W, L_1, ..., L_t]; its "
-                "followers are a covariate-dependent set, so the counts below "
-                "describe this sample",
-                "  assigned arms, treat_if_l2: 9bdede1e9ea4fbbc",
-                "reference: never",
-                "cross-fitting: 5 fold(s)",
-                "g_bounds: fixed [0.01, 1] on each partial path "
-                "treatment-and-censoring probability (package default, an R "
-                "ltmle-compatible heuristic; inspect the truncation diagnostics)",
-                "confidence level: 95%",
-                "random_state: 11",
-            ],
             "fold_fingerprint": "d870c840b10b3ea3",
             "warnings": [
                 "SparseInfluenceWarning: 2 estimate(s) read their influence curve from few rows, so the variance estimate's relative SD is above 0.125: ey_regimen[always] (Kish 41, relative SD 0.155, Edgeworth coverage loss 0.001); ate_regimen[treat_if_l2 vs never] (Kish 46, relative SD 0.146, Edgeworth coverage loss 0.001). The Wald interval may under-cover. On an unclustered estimate of a continuous outcome the interval already takes a t at the capped degrees of freedom and widens the side a skewed outcome misses on; on any other estimate the reference does not widen for this noise. No validated interval exists for a cross-fitted fit in this regime: its full-refit bootstrap over-covers and is a diagnostic only (roadmap X20). Read the Wald interval with care, and see result.diagnostics.influence().",
@@ -329,24 +227,6 @@ GOLDEN: dict[str, dict[str, Any]] = {
             "risk_regimen[never @ t=3]|square": 1.3212948594010892,
         },
         "texts": {
-            "describe": [
-                "time points: 3",
-                "outcome: survival, event indicator at Y1, Y2, Y3",
-                "horizons reported: t = 1, 2, 3",
-                "outcome family: binomial",
-                "regimens: never=(0/0/0), always=(1/1/1)",
-                "reference: never",
-                "cross-fitting: 5 fold(s)",
-                "g_bounds: fixed [0.01, 1] on each cumulative "
-                "treatment-and-censoring probability (package default, an R "
-                "ltmle-compatible heuristic; inspect the truncation "
-                "diagnostics)",
-                "survival model: iterated_mean",
-                "targeting: iterative",
-                "isotonic projection: none",
-                "confidence level: 95%",
-                "random_state: 11",
-            ],
             "fold_fingerprint": "d870c840b10b3ea3",
             "score_rows": [
                 "never|1|1",

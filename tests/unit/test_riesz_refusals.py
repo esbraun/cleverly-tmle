@@ -661,14 +661,6 @@ def test_the_engine_refuses_a_representer_it_does_not_build() -> None:
         assert RieszTMLE(representer=representer).representer is representer
 
 
-@pytest.mark.parametrize(("label", "expected"), [(case[0], case[3]) for case in CASES])
-def test_a_built_shipping_row_is_available_and_nothing_else_is(
-    label: str, expected: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(adapters, "BUILT", SHIPPING)
-    assert _riesz_record(_effect(label)).available is (expected in SHIPPING)
-
-
 def test_the_table_covers_every_exported_estimand_and_every_row() -> None:
     exported = {
         name

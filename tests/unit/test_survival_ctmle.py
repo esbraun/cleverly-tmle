@@ -17,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import pickle
 import warnings
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -886,42 +887,57 @@ def test_check_10_the_greedy_rule_on_a_scripted_table() -> None:
     assert module.greedy_rule(((_X, _Y), (_A,)), lambda *key: table.get(key, 50.0))[1] == (_A, 0)
 
 
-def _mutant(old: str, new: str) -> Any:
-    """``greedy_rule`` with one edit to its source, compiled in the module's namespace."""
-    import inspect
-    import textwrap
-
-    source = textwrap.dedent(inspect.getsource(module.greedy_rule))
-    assert source.count(old) == 1, old
-    namespace = dict(vars(module))
-    exec(compile(source.replace(old, new), module.__file__, "exec"), namespace)
-    return namespace["greedy_rule"]
+def _greedy_copy(
+    pools: Any,
+    score: Any,
+    *,
+    ties_accepted: bool = False,
+    forced_addition: bool = True,
+    last_of_a_tie: bool = False,
+) -> list[tuple[Any, int]]:
+    """A second writing of ``greedy_rule``, each switch one mutation of it."""
+    remaining = [move for pool in pools for move in pool]
+    accepted: tuple[Any, ...] = ()
+    path: list[tuple[Any, int]] = [(None, 0)]
+    current, steps, stepped = module._finite(score((), None, 0)), 0, False
+    while remaining:
+        risks = [module._finite(score(accepted, move, steps)) for move in remaining]
+        lowest = min(risks)
+        ties = [i for i, risk in enumerate(risks) if risk == lowest]
+        improves = lowest <= current if ties_accepted else lowest < current
+        if not improves and not stepped:
+            steps, stepped = steps + 1, True
+            continue
+        if not improves and not forced_addition:
+            break
+        stepped = False
+        move = remaining.pop(ties[-1] if last_of_a_tie else ties[0])
+        accepted = (*accepted, move)
+        path.append((move, steps))
+        current = lowest
+    return path
 
 
 @pytest.mark.parametrize(
-    ("old", "new"),
+    "mutation",
     [
         # A tie accepts the move instead of restarting.
-        (
-            "if not risks[best] < current and not stepped:",
-            "if not risks[best] <= current and not stepped:",
-        ),
+        {"ties_accepted": True},
         # A pass that still finds no improvement stops instead of forcing its best move.
-        (
-            "        stepped = False\n        move = remaining.pop(best)",
-            "        if not risks[best] < current:\n            break\n"
-            "        stepped = False\n        move = remaining.pop(best)",
-        ),
+        {"forced_addition": False},
     ],
     ids=["ties-accepted", "no-forced-addition"],
 )
-def test_check_10_a_mutated_rule_fails_the_scripted_table(old: str, new: str) -> None:
-    rule = _mutant(old, new)
+def test_check_10_a_mutated_rule_fails_the_scripted_table(mutation: dict[str, bool]) -> None:
     table = _scripted_table()
-    assert rule(((_X, _Y), (_A,)), lambda *key: table.get(key, 50.0)) != _SCRIPTED_PATH
-    # The unmutated source compiled the same way passes, so the edit is what fails.
-    same = _mutant(old, old)
-    assert same(((_X, _Y), (_A,)), lambda *key: table[key]) == _SCRIPTED_PATH
+    pools = ((_X, _Y), (_A,))
+    assert _greedy_copy(pools, lambda *key: table.get(key, 50.0), **mutation) != _SCRIPTED_PATH
+    # The copy without a mutation is the shipped rule here, so the mutation is what fails.
+    assert (
+        _greedy_copy(pools, lambda *key: table[key])
+        == module.greedy_rule(pools, lambda *key: table[key])
+        == _SCRIPTED_PATH
+    )
 
 
 def test_check_10_the_fit_path_is_the_greedy_rule(
@@ -932,11 +948,6 @@ def test_check_10_the_fit_path_is_the_greedy_rule(
     plan = _plan(selector, "a1")
     calls: list[list[Any]] = []
     rule = module.greedy_rule
-    no_forced_addition = _mutant(
-        "        stepped = False\n        move = remaining.pop(best)",
-        "        if not risks[best] < current:\n            break\n"
-        "        stepped = False\n        move = remaining.pop(best)",
-    )
 
     def spy(pools: Any, score: Any) -> Any:
         path = rule(pools, score)
@@ -948,8 +959,12 @@ def test_check_10_the_fit_path_is_the_greedy_rule(
     assert len(calls) == 1
     assert [(p.move, p.n_steps) for p in path] == calls[0]
     assert any(p.n_steps > 0 for p in path), "the law needs a restart to witness the rule"
-    # The forced-addition mutant stops at the first pass with no improvement.
-    monkeypatch.setattr(module, "greedy_rule", no_forced_addition)
+    # The unmutated copy gives the same path, and the forced-addition mutant stops at the first
+    # pass with no improvement.
+    monkeypatch.setattr(module, "greedy_rule", _greedy_copy)
+    selector = _selector(instrument, Pick((4,), 5))
+    assert [(p.move, p.n_steps) for p in selector.path(plan, 2, "full", None)] == calls[0]
+    monkeypatch.setattr(module, "greedy_rule", partial(_greedy_copy, forced_addition=False))
     selector = _selector(instrument, Pick((4,), 5))
     assert len(selector.path(plan, 2, "full", None)) < len(path)
 

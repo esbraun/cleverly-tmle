@@ -22,11 +22,9 @@ import cleverly
 from cleverly import ReplicateDesign
 from cleverly._inference_status import (
     NO_REPLICATE_T_BANDS,
-    PARAMETER_STATUSES,
     REPLICATE_DF_FLOOR,
     REPLICATE_REFIT_FLOOR_STATUS,
     REPLICATE_REFIT_STATUS,
-    STATUS_RECORDS,
 )
 from cleverly._support import (
     ADAPTIVE_NUISANCE,
@@ -44,18 +42,19 @@ from cleverly.data.replicates import (
 )
 from cleverly.estimators import TMLE
 from cleverly.estimators.drtmle import DRTMLE
-from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
+from cleverly.exceptions import CapabilityError, MethodConfigurationError, Refusal, RefusalReason
 from cleverly.inference import replicate as replicate_module
 from cleverly.inference.cluster import influence_variance
 from cleverly.inference.influence import make_estimate
 from cleverly.inference.multiplier import simultaneous_bands
 from cleverly.inference.replicate import (
+    BOOTSTRAP_REFUSAL,
     CROSS_FIT_REFIT_REFUSAL,
     FOLD_EVALUATION_REFUSAL,
-    REFIT_LIMIT_REFUSAL,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     centring_bound,
     estimate_df,
+    jackknife_beside_replicates,
     refit_estimates,
     replicate_band_units,
     replicate_centring_warning,
@@ -1582,15 +1581,27 @@ def test_t14_a_split_group_refuses() -> None:
 
 
 @pytest.mark.parametrize(
-    ("estimator", "refusal_text"),
+    ("estimator", "refusal", "refusal_text"),
     [
-        (lambda: _tmle(cluster_variance="jackknife"), "both replace the influence-curve variance"),
-        (lambda: _tmle(n_bootstrap=20), "n_bootstrap resamples rows or clusters"),
-        (lambda: _tmle(cross_fit=True, cv_evaluation=True), "fold-evaluated estimate"),
+        (
+            lambda: _tmle(cluster_variance="jackknife"),
+            jackknife_beside_replicates(),
+            "both replace the influence-curve variance",
+        ),
+        (
+            lambda: _tmle(n_bootstrap=20),
+            BOOTSTRAP_REFUSAL,
+            "n_bootstrap resamples rows or clusters",
+        ),
+        (
+            lambda: _tmle(cross_fit=True, cv_evaluation=True),
+            FOLD_EVALUATION_REFUSAL,
+            "fold-evaluated estimate",
+        ),
     ],
 )
 def test_t14_fit_refusals_beside_replicates(
-    estimator: Any, refusal_text: str, monkeypatch: pytest.MonkeyPatch
+    estimator: Any, refusal: Refusal, refusal_text: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The measured family refusals refuse the jackknife on every point TMLE at construction;
     # lifted, as test_cluster_jackknife does, so the data-time order is what is checked.
@@ -1598,13 +1609,9 @@ def test_t14_fit_refusals_beside_replicates(
 
     monkeypatch.setattr(cluster_jackknife, "JACKKNIFE_FAMILY_REFUSALS", {})
     frame = _point_frame()
-    with pytest.raises(CapabilityError, match=refusal_text):
+    with pytest.raises(CapabilityError, match=refusal_text) as caught:
         _fit(estimator(), _data(frame, replicates=_jk1_design(7)))
-
-
-def test_t14_fold_evaluation_text_is_the_registered_one() -> None:
-    assert FOLD_EVALUATION_REFUSAL.reason is RefusalReason.INFERENCE_GAP
-    assert FOLD_EVALUATION_REFUSAL.roadmap is None
+    assert caught.value.refusal == refusal
 
 
 def test_t14_inherited_x6_and_f40_rows() -> None:
@@ -2021,12 +2028,28 @@ def test_t19_the_backstop_withholds_a_narrow_estimate() -> None:
     ]
     out = refit_estimates(estimates, refits, rw, support_of=None)
     assert out["narrow"].inference == REPLICATE_REFIT_FLOOR_STATUS
+    assert not out["narrow"].supplies_inference
     assert out["wide"].supplies_inference
 
 
-def test_t19_refit_limits_refuse_with_the_route() -> None:
-    assert REFIT_LIMIT_REFUSAL.roadmap == "F28"
-    assert "replicate_variance='linearized'" in (REFIT_LIMIT_REFUSAL.alternative or "")
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda result: result.diagnostics.truncation_curve(),
+        lambda result: result.sensitivity.marginal_bounds(),
+    ],
+    ids=["truncation_curve", "marginal_bounds"],
+)
+def test_t19_refit_limits_refuse_with_the_route(operation: Any) -> None:
+    """A limit that would need one refit per column at every point names the linearized route."""
+    frame, design = _brr_frame()
+    result = _fit(_tmle(replicate_variance="refit"), _data(frame, replicates=design))
+    with pytest.raises(CapabilityError) as caught:
+        operation(result)
+    refusal = caught.value.refusal
+    assert refusal.reason is RefusalReason.INFERENCE_GAP
+    assert refusal.roadmap == "F28"
+    assert "replicate_variance='linearized'" in refusal.alternative
 
 
 def _baseline_strata_frame(small: int, J: int = 32) -> pd.DataFrame:
@@ -2207,14 +2230,6 @@ def test_t20_the_dependence_readers(J: int, dependence: str) -> None:
     assert adaptive_nuisance_shortfall(classification, "point") is None
     reason = support_for(classification, "influence_curve", J - 1).reason
     assert (REPLICATE_BELOW_FLOOR_REASON in reason) == (dependence == "replicate_below_floor")
-
-
-def test_the_new_statuses_are_registered_parameter_statuses() -> None:
-    for status in (REPLICATE_REFIT_STATUS, REPLICATE_REFIT_FLOOR_STATUS):
-        assert status in PARAMETER_STATUSES
-        record = STATUS_RECORDS[status]
-        assert record.interval == "withheld"
-        assert record.reopened_by == "F28"
 
 
 def test_a_sampling_design_beside_replicates_refuses_naming_the_replicates() -> None:
