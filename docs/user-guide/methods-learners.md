@@ -1304,9 +1304,10 @@ starting predictions away from both ends. The default reads how far away from th
 outcomes: at most 0.0005, and less when events are rare or when `q_bounds` is wide against
 the outcomes. So you can declare the largest cost that could occur without moving the estimate.
 
-When fewer than about ten events support such predictions, the result reads experimental. A number
-sets a fixed limit, as the R package `tmle` does, and also makes the result experimental. The
-linear correction ignores this setting.
+When fewer than about ten events support such predictions, the result reads experimental. For
+treatments over time, only the estimates that use those predictions do. A number sets a fixed
+limit, as the R package `tmle` does, and makes the whole result experimental. The linear
+correction ignores this setting.
 Use `g_bounds` to limit treatment probabilities and `alpha` to choose the confidence level.
 
 Five of the `Targeting` settings choose how the targeting step runs or how its result is

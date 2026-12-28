@@ -303,6 +303,17 @@ algorithms apply the check, also under a fixed number. A bounded step without a 
 With a covariate after baseline, the interval of a cross-fitted pass reads the events of every follower, held
 out or not. It is one scalar per node and no learner reads it.
 
+**The few-event label.** An estimate takes the label of every solve it reads, in any draw of a repeated fit:
+
+- The backward recursion solves each regimen, cause and horizon by itself. A risk or mean reads its own
+  solves, and a contrast reads those of both regimens.
+- With `isotonic=True` a level reads every horizon of its curve, because the projection averages them.
+- A per-horizon hazard walk is one solve over every regimen and cause at that horizon, and a one-step walk is
+  one solve over all horizons too. Few events in one group label every estimate that reads the walk.
+- With a covariate after baseline, one hazard pass serves every cause and horizon of a regimen. A
+  [separable-effects](#separable-effects) fit shares one record over all its estimates.
+- A working model takes one label for all its coefficients, and a band reads every estimate of the fit.
+
 ### Targeting options at each node
 
 `LTMLE` accepts the four targeting options of [point-treatment TMLE](point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate):

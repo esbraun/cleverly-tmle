@@ -6558,14 +6558,24 @@ def _with_enough_events(
     )
 
 
-def _with_projected(
-    contributors: Mapping[str, tuple[RegimenFit, ...]], fits: Iterable[RegimenFit]
+def _label_reads(
+    contributors: Mapping[str, tuple[RegimenFit, ...]],
+    fits: Iterable[RegimenFit],
+    *,
+    model: bool,
+    isotonic: bool,
 ) -> dict[str, tuple[RegimenFit, ...]]:
-    """``contributors`` with every horizon of each curve an estimate reads.
+    """The fits whose few events label each estimate, from the fits that build it.
 
-    An isotonic projection averages the horizons of one regimen and cause, so a projected level
-    reads all of them.
+    Every coefficient of a working model reads every fit, so the model takes one label. An
+    isotonic projection averages the horizons of one regimen and cause, so a projected level
+    reads all of them. Any other estimate reads the fits that build it.
     """
+    fits = tuple(fits)
+    if model:
+        return dict.fromkeys(contributors, fits)
+    if not isotonic:
+        return dict(contributors)
     curves: dict[tuple[str, str | None], list[RegimenFit]] = {}
     for fit in fits:
         curves.setdefault((fit.regimen.label, fit.cause), []).append(fit)
@@ -8681,9 +8691,12 @@ class _SequentialEstimator:
             unprojected,
             policy=self.variance == "policy_weighted" and model is None,
             contributors=[
-                _with_projected(outcome.reported.contributors, outcome.draw.fits.values())
-                if self.isotonic
-                else outcome.reported.contributors
+                _label_reads(
+                    outcome.reported.contributors,
+                    outcome.draw.fits.values(),
+                    model=model is not None,
+                    isotonic=self.isotonic,
+                )
                 for outcome in outcomes
             ],
         )
@@ -15175,14 +15188,20 @@ def _refit_bound(
         for row in {estimate.support.row for estimate in fitted.values()}
     }
     # Each estimate reads the floors of its own solves, as the fit's label does.
-    read = _with_projected(contributors, fits.values()) if result.config.isotonic else contributors
+    read = _label_reads(
+        contributors,
+        fits.values(),
+        model=result.msm is not None,
+        isotonic=result.config.isotonic,
+    )
+    few = {name: few_event_reason(_solve_floors(own)) for name, own in read.items()}
     estimates = {
         name: _with_support_of(
             replayed[name],
             source,
             reasons[source.support.row],
             result.restricted_weights,
-            floor=few_event_reason(_solve_floors(read[name])),
+            few=few,
         )
         for name, source in fitted.items()
     }
@@ -15277,19 +15296,20 @@ def _with_support_of(
     truncation: str | None = None,
     restricted: Container[str] = (),
     *,
-    floor: str | None = None,
+    few: Mapping[str, str | None],
 ) -> ParameterEstimate:
     """``replayed`` under ``fitted``'s support record, and its components under theirs.
 
     A replay is built outside the classified fit, so its estimates and the levels a contrast
     records as :attr:`~ParameterEstimate.components` carry no classification until they take
     the fitted estimate's, with the truncation sentence of the replayed bound
-    (:func:`~cleverly._support.replay_support`) and the sentence of its own outcome floors
-    (``floor``). ``restricted`` names the restricted means.
+    (:func:`~cleverly._support.replay_support`) and the few-events sentence of its own solves,
+    which ``few`` holds by name. ``restricted`` names the restricted means.
     """
 
     def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
-        support = replay_support(source.support, truncation, floor)
+        # A component without an entry takes the sentence of the contrast that reads it.
+        support = replay_support(source.support, truncation, few.get(own.name, few[replayed.name]))
         if support.width is not None:
             # A replay can show an interval that the fit withheld, so the width is read for the
             # interval of the replay. A restricted mean keeps its kind, which the interval does

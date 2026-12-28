@@ -1174,6 +1174,47 @@ def labelled(estimates: Any) -> set[str]:
     return {name for name, item in estimates.items() if FLOOR_OPENING in str(item.support.reason)}
 
 
+def by_definition(result: Any) -> set[str]:
+    """The estimates with few events behind a solve of their own regimens, cause and horizon."""
+    return {
+        name
+        for name in result.estimates
+        if any(floor is not None and floor.few_events for floor in own_floors(result, name))
+    }
+
+
+def quiet_fit(estimator: Any, data: Any, settings: dict[str, Any], **changes: Any) -> Any:
+    estimator = copy.copy(estimator)
+    for name, value in changes.items():
+        setattr(estimator, name, value)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(data, **settings)
+
+
+def component_labels(estimates: Any) -> dict[tuple[str, str], bool]:
+    return {
+        (name, level.name): FLOOR_OPENING in str(level.support.reason)
+        for name, item in estimates.items()
+        for level in item.components or ()
+    }
+
+
+def without_labels(result: Any) -> Any:
+    """``result`` as if its fit had labelled no estimate, components included."""
+
+    def bare(item: Any) -> Any:
+        support = replace(item.support, label="supported", reason="", row_record=None)
+        parts = None if item.components is None else tuple(map(bare, item.components))
+        return replace(item, support=support, components=parts)
+
+    def stripped(items: Any) -> dict[str, Any]:
+        return {name: bare(item) for name, item in items.items()}
+
+    draws = tuple(replace(r, estimates=stripped(r.estimates)) for r in result.repeats)
+    return replace(result, estimates=stripped(result.estimates), repeats=draws)
+
+
 class TestTheLabelOfFewEventsBelongsToAnEstimate:
     @pytest.fixture(scope="class")
     def competing(self) -> tuple[Any, Any, dict[str, Any]]:
@@ -1183,17 +1224,17 @@ class TestTheLabelOfFewEventsBelongsToAnEstimate:
 
     @pytest.fixture(scope="class")
     def result(self, competing: tuple[Any, Any, dict[str, Any]]) -> Any:
-        estimator, data, settings = competing
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            return estimator.fit(data, **settings)
+        return quiet_fit(*competing)
+
+    @pytest.fixture(scope="class")
+    def isotonic(self) -> Any:
+        """A sample whose curve ``always`` has few events at visit 2 alone, and ``never`` none."""
+        case = next(case for case in CASES if case.slug == "isotonic-binding")
+        estimator, _, settings = study_fit(case)
+        return quiet_fit(estimator, isotonic_law.draw(2000, 0), settings)
 
     def test_an_estimate_reads_its_own_regimens_cause_and_horizon(self, result: Any) -> None:
-        few = {
-            name
-            for name in result.estimates
-            if any(floor is not None and floor.few_events for floor in own_floors(result, name))
-        }
+        few = by_definition(result)
         assert few and few < set(result.estimates)
         assert labelled(result.estimates) == few
         # A contrast takes the label of either risk it reads.
@@ -1201,10 +1242,63 @@ class TestTheLabelOfFewEventsBelongsToAnEstimate:
             for level in result.estimates[name].components or ():
                 assert (level.name in few) == (FLOOR_OPENING in str(level.support.reason))
 
-    def test_a_replay_at_the_fitted_bound_gives_the_same_labels(self, result: Any) -> None:
-        draw = result.repeats[0]
-        replay = estimator_module._refit_bound(result, draw, result.config.g_bounds)
-        assert labelled(replay.estimates) == labelled(result.estimates)
+    def test_a_contrast_reads_its_reference(
+        self, competing: tuple[Any, Any, dict[str, Any]]
+    ) -> None:
+        result = quiet_fit(*competing, reference="always")
+        contrast = "ate_regimen[never vs always, death @ t=2]"
+        own, base = "cif_regimen[never, death @ t=2]", "cif_regimen[always, death @ t=2]"
+        few = labelled(result.estimates)
+        assert few == by_definition(result)
+        assert base in few and contrast in few and own not in few
+        labels = component_labels(result.estimates)
+        assert labels[contrast, base] and not labels[contrast, own]
+
+    @pytest.mark.parametrize("name", ["result", "isotonic"])
+    def test_a_replay_reads_the_label_from_its_own_solves(
+        self, name: str, request: pytest.FixtureRequest
+    ) -> None:
+        """A replay of a fit without labels adds the fit's own, on each component too."""
+        fitted = request.getfixturevalue(name)
+        for given in (fitted, without_labels(fitted)):
+            replay = estimator_module._refit_bound(given, given.repeats[0], given.config.g_bounds)
+            assert labelled(replay.estimates) == labelled(fitted.estimates)
+            assert component_labels(replay.estimates) == component_labels(fitted.estimates)
+
+    def test_the_fit_reads_every_draw(
+        self, competing: tuple[Any, Any, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only the second draw has few events behind this risk."""
+        seen: list[frozenset[str]] = []
+        exact = estimator_module._with_enough_events
+
+        def spy(*args: Any) -> frozenset[str]:
+            seen.append(exact(*args))
+            return seen[-1]
+
+        monkeypatch.setattr(estimator_module, "_with_enough_events", spy)
+        result = quiet_fit(*competing, repeats=2, random_state=0)
+        few = [
+            {
+                (fit.regimen.label, fit.cause, fit.horizon)
+                for fit in draw.fits.values()
+                if any(floor.few_events for floor in estimator_module._solve_floors((fit,)))
+            }
+            for draw in result.repeats
+        ]
+        late = few[1] - few[0]
+        assert late
+        (enough,) = seen
+        for name, place in result.parameter_index.items():
+            if " vs " not in place[0]:
+                assert (name in enough) == (place not in few[0] | few[1])
+
+    def test_a_working_model_takes_one_label(self, result: Any) -> None:
+        fits = tuple(result.fits.values())
+        read = estimator_module._label_reads(
+            {"one": fits[:1], "other": fits[1:2]}, fits, model=True, isotonic=False
+        )
+        assert read == {"one": fits, "other": fits}
 
     def test_one_draw_with_few_events_labels_the_estimate(self, result: Any) -> None:
         """An estimate that a second draw labels keeps the label, and one it does not is free."""
@@ -1228,13 +1322,13 @@ class TestTheLabelOfFewEventsBelongsToAnEstimate:
         # A solve that no estimate is known to read leaves every estimate labelled.
         assert estimator_module._with_enough_events(rows, [{name: contributors[0][name]}]) == set()
 
-    def test_an_isotonic_level_reads_every_horizon_of_its_curve(self, result: Any) -> None:
-        fits = tuple(result.fits.values())
-        read = estimator_module._with_projected({"level": (fits[0],)}, fits)["level"]
-        assert {fit.horizon for fit in read} == {1, 2}
-        assert {(fit.regimen.label, fit.cause) for fit in read} == {
-            (fits[0].regimen.label, fits[0].cause)
+    def test_an_isotonic_level_reads_every_horizon_of_its_curve(self, isotonic: Any) -> None:
+        assert by_definition(isotonic) == _risk("always", 2) | {
+            "ate_regimen[always vs never @ t=2]"
         }
+        assert labelled(isotonic.estimates) == set(isotonic.estimates) - (
+            _risk("never", 1) | _risk("never", 2)
+        )
 
     def test_two_visits_with_risks_near_both_ends_label_every_estimate(self) -> None:
         """The cell ``visits_fixed`` of the registered study covers 0.80, so no estimate is free."""
