@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.special import expit, logit
+from scipy.stats import norm
 
 from tests.studies import _learned_rule_optimal_regret_law as law
 from tests.studies import learned_rule_optimal_regret as study
@@ -188,7 +189,11 @@ def test_the_gates(family: str, row: pd.Series, passes: bool) -> None:
 
 
 def _synthetic(coverage: dict[str, float], draws: int = 2_000) -> pd.DataFrame:
-    """Rows of two settings and the controls, with a stated share of covered draws."""
+    """Rows of two settings and the controls, with a stated share of covered draws.
+
+    The target lies above the estimate and inside the reported interval, so a control's miss is
+    above although the reported upper end is not.
+    """
     rows = []
     for name, share in coverage.items():
         family, cell = name.split("/")
@@ -204,7 +209,7 @@ def _synthetic(coverage: dict[str, float], draws: int = 2_000) -> pd.DataFrame:
                     n=2_000,
                     requested=draws,
                     truth=0.5,
-                    estimate=0.49 + 0.01 * np.sin(replicate),
+                    estimate=0.49 + 0.005 * np.sin(replicate),
                     standard_error=0.01,
                     critical=base.CRITICAL,
                     role=role,
@@ -216,7 +221,7 @@ def _synthetic(coverage: dict[str, float], draws: int = 2_000) -> pd.DataFrame:
                     "learned_covered": 1,
                     "curve_std_error": 0.01,
                 }
-                | {"rule_rows_checked": 2_000, "solver_warnings": 0, "ci_upper": 0.499}
+                | {"rule_rows_checked": 2_000, "solver_warnings": 0, "ci_upper": 0.515}
             )
     return pd.DataFrame(rows)
 
@@ -239,6 +244,9 @@ def test_the_summary_gives_each_family_its_own_verdict() -> None:
     ]
     found = summary.loc[f"{study.COVERAGE}/covariates_20__value"]
     assert found["missed_above"] == pytest.approx(0.10) and found["missed_below"] == 0.0
+    control = summary.loc[f"{study.NECESSITY}/covariates_20__value__no_allowance"]
+    assert control["missed_above"] == pytest.approx(0.15) and control["missed_below"] == 0.0
+    assert found["copied_share"] == 0.0
     assert found["regret_in_se"] == pytest.approx(1.0)
     assert found["allowance_in_se"] == pytest.approx(0.5)
     assert found["settled_share"] == 1.0 and found["settled_coverage"] == pytest.approx(0.90)
@@ -258,9 +266,9 @@ def test_the_manifest_takes_the_declared_configuration() -> None:
 
 
 def test_the_gated_cells_pass_together_at_the_declared_draws() -> None:
-    """The pilot gives every gated property cell together a chance of 0.90 or more to pass.
+    """The pilot gives the gated cells and the primary together a chance of 0.90 or more to pass.
 
-    A cell's misses are added over all cells, so the chance is a lower bound.
+    The misses are added over the cells and the primary's legs, so the chance is a lower bound.
     """
     assert study.DECLARATION_PENDING == ""
     read = pd.read_csv(pilot.PILOT_CSV)
@@ -276,6 +284,17 @@ def test_the_gated_cells_pass_together_at_the_declared_draws() -> None:
         1.0 - pilot.chance_to_pass(row, study.CELL_REPLICATES[str(cell).split("__")[0]])
         for (_, cell), row in rows.iterrows()
     ]
+    primary = rows.loc[(study.COVERAGE, f"{study.PRIMARY_CELL}__value")]
+    margins, draws = study.STUDY.margins, study.PRIMARY_REPLICATES
+    half = norm.ppf(0.995) / np.sqrt(draws)
+    spread = np.sqrt(1.0 / draws + 1.0 / primary["draws"])
+    misses.append(
+        norm.sf((margins.standardized_bias - half - abs(primary["standardized_bias"])) / spread)
+    )
+    # The primary's floor of 0.90 lies below the cell's 0.92, which it meets at the primary's draws.
+    misses.append(1.0 - pilot.chance_to_pass(primary, draws))
+    # Its SE ratio lies far inside the band, whose edges are 0.8 and 1.2.
+    assert abs(primary["se_ratio"] - 1.0) < 0.05
     assert 1.0 - sum(misses) >= 0.90
 
 

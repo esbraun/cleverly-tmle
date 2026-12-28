@@ -781,6 +781,30 @@ class TestPropagation:
         assert spread.squares == pytest.approx(want.squares, abs=1e-5)
         assert np.ptp(want.mean) > 0.05
 
+    def test_one_model_for_both_arms(self) -> None:
+        """The default route reads one model per fold at both arms, refitted here by hand."""
+        result = _fit()
+        data = result.data
+        covariates = np.asarray(data.covariates, dtype=float)
+        design = np.column_stack([np.asarray(data.treatment, dtype=float), covariates])
+        outcome = np.asarray(data.outcome, dtype=float)
+        effects = []
+        for train, _ in result.nuisance.folds:
+            learner = clone(result.estimator.outcome_learner).fit(design[train], outcome[train])
+            means = []
+            for arm in (0.0, 1.0):
+                given = np.column_stack([np.full(len(covariates), arm), covariates])
+                means.append(learner.predict_proba(given)[:, 1])
+            effects.append(means[1] - means[0])
+        spread = _spread_of(result)
+        want = fold_spread(np.array(effects))
+        assert spread.mean == pytest.approx(want.mean, abs=1e-5)
+        assert spread.squares == pytest.approx(want.squares, abs=1e-5)
+        # The mutations: effects that are 10% larger in every other fold, or those of the next row.
+        scale = np.where(np.arange(len(effects)) % 2, 1.1, 1.0)[:, None]
+        for wrong in (np.array(effects) * scale, np.roll(effects, 1, axis=1)):
+            assert np.abs(fold_spread(wrong).mean - want.mean).max() > 1e-3
+
     def test_weights_enter_the_average(self) -> None:
         frame = support.law_frame(400, 1).assign(w=lambda f: 1.0 + 3.0 * (f["W1"] > 0))
         result = _fit(frame, {"weights": "w"})

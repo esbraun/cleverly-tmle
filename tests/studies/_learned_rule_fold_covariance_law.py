@@ -394,7 +394,7 @@ def share_value(cell: Cell, share: Mapping[float, np.ndarray], z: float = 0.0) -
     """The value of a rule that treats ``share[w2]`` of the rows at each grid point of ``W1``.
 
     The trapezoid rule on :data:`~tests.studies._learned_rule_law.GRID`, with the known weight of
-    the ``weights`` composition, whose jump at ``W1 = 0`` costs the rule about 3e-6.
+    the ``weights`` composition, whose jump at ``W1 = 0`` costs the rule up to 1e-5.
     """
     grid = base.GRID
     weight = compositions.weight(grid) if cell.composition == "weights" else np.ones_like(grid)

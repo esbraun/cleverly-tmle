@@ -124,7 +124,8 @@ def fit_part(task: tuple[Path, str, int]) -> str:
     """Fit one part and write its rows, unless it exists.
 
     A draw whose fit or check raises writes a row for each of its cells with the error and no
-    numbers, so it counts as failed, as it does in the declared run.
+    numbers, so it counts as failed. The declared run counts a failed fit the same way, and a rule that
+    is not the fit's, or a reading without the allowance, stops it.
     """
     directory, setting, start = task
     path = part_path(directory, setting, start)

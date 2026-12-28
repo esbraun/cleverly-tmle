@@ -20,23 +20,31 @@ mechanism. No comparator computes this interval.
 
 The primary is the setting with 2 covariates. With more of them the estimate is biased by design,
 because the regret is not removed from it, so the framework's bias leg would test another claim.
-``regret_coverage`` gates those settings on their coverage alone.
+``regret_coverage`` gates those settings on their coverage alone. The primary covers about 0.95 with
+or without the allowance, so it is evidence for the interval at a small regret and never for the
+allowance.
 
 No cell sets a support label. Every fit of the optimal rule's value is experimental whatever this
 study reads (:data:`cleverly._support.OPTIMAL_RULE_REASON`).
 
-Red cells, read as declared before the run:
+Red cells, read as declared before the run. A coverage cell is red when its 99% interval does not
+meet the gate, so a cell whose estimate is above 0.92 and whose lower end is below it is red. When
+several readings apply, the first of this list holds:
 
-- The primary, ``covariates_2`` or ``covariates_20`` below the floor: the allowance does not ship,
-  and the interval states that it leaves the regret out.
-- ``covariates_30``, ``covariates_20_5_folds`` or ``covariates_10_500_rows`` below the floor: the
-  allowance ships, and the reference page says that it fails with 30 covariates at 2,000 rows, with
-  5 folds or at 500 rows.
-- ``regret_large_sample``: the allowance waits for a diagnosis, because its scaling claim is
-  wrong.
-- ``allowance_necessity``: the study cannot see the allowance, so it is void.
-- A cell of ``regret_coverage`` that is red only because its interval passes 0.98: the allowance
-  ships, and the page states the over-coverage.
+1. ``allowance_necessity``: the study cannot see the allowance, so it is void.
+2. The coverage leg of the primary, or ``covariates_2`` or ``covariates_20`` red at the floor: the
+   allowance does not ship, and the interval states that it leaves the regret out.
+3. The allowance waits for a diagnosis: ``regret_large_sample``, because the allowance is then too
+   small at 10,000 rows; the primary's bias or SE-ratio leg; and any cell or the primary with more
+   failed fits than its bound of 1%.
+4. ``covariates_30``, ``covariates_20_5_folds`` or ``covariates_10_500_rows`` red at the floor: the
+   allowance ships, and the reference page says that it fails with 30 covariates at 2,000 rows, with
+   5 folds or at 500 rows.
+5. A cell of ``regret_coverage`` that is red only because its interval passes 0.98: the allowance
+   ships, and the page states the over-coverage.
+
+A cell that ships red is diagnosed first. When the diagnosis finds no defect, the study is registered
+under ``publication_policy="reporting"`` with an owner row; a defect is fixed instead.
 """
 
 from __future__ import annotations

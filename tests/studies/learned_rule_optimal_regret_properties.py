@@ -54,9 +54,11 @@ ROW_COLUMNS = (*study.HARNESS_COLUMNS, "ci_upper")
 #: - ``learned_coverage``, ``learned_se_ratio``: the coverage of that interval and the SE ratio,
 #:   both for the value of the fit's own fold rules;
 #: - ``missed_above``, ``missed_below``: the shares of draws whose target lies above and below the
-#:   reported interval;
+#:   interval that the row's coverage reads, which always holds the estimate;
 #: - ``regret_in_se``, ``allowance_in_se``: the mean true regret and the mean allowance over the
 #:   mean standard error;
+#: - ``copied_share``: the share of draws whose standard error is 0, because every fold's rule gives
+#:   every row the comparator's arm;
 #: - ``mean_unsettled``: the mean share of unsettled rows;
 #: - ``settled_share``, ``settled_coverage``: the share of draws with at most
 #:   :data:`SETTLED_ROWS` of their rows unsettled and an allowance of at most
@@ -69,6 +71,7 @@ SUMMARY_COLUMNS = (
     "missed_below",
     "regret_in_se",
     "allowance_in_se",
+    "copied_share",
     "mean_unsettled",
     "settled_share",
     "settled_coverage",
@@ -264,7 +267,7 @@ def describe(group: pd.DataFrame) -> dict[str, float]:
     std_error, allowance = numbers["std_error"], numbers["allowance"]
     error = numbers["estimate"] - numbers["learned_truth"]
     missed = numbers["covered"] < 0.5
-    above = missed & (numbers["truth"] > numbers["ci_upper"])
+    above = missed & (numbers["truth"] > numbers["estimate"])
     settled = (numbers["unsettled"] <= SETTLED_ROWS) & (allowance <= SETTLED_ALLOWANCE * std_error)
     return {
         "coverage_without": float(numbers["covered_without"].mean()),
@@ -278,6 +281,7 @@ def describe(group: pd.DataFrame) -> dict[str, float]:
             np.mean(np.abs(numbers["truth"] - numbers["learned_truth"])) / std_error.mean()
         ),
         "allowance_in_se": float(allowance.mean() / std_error.mean()),
+        "copied_share": float(np.mean(std_error <= law.shared.COPIED_SE)),
         "mean_unsettled": float(numbers["unsettled"].mean()),
         "settled_share": float(settled.mean()),
         "settled_coverage": (
