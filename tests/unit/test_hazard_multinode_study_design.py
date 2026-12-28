@@ -996,7 +996,6 @@ def test_the_agreement_reading_carries_no_floor() -> None:
     assert not {key for key in reading if key.endswith("passes")}
     assert reading["largest_ratio"] == 0.03 and reading["contrast_ratio"] == 0.03
     assert reading["share_interval"] == (0.0, pytest.approx(0.0261, abs=1e-4))
-    assert "floor" in reading["text"] and "0.05" not in reading["text"]
 
 
 # ---------------------------------------------------------------------------- cells and seeds

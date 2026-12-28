@@ -22,8 +22,8 @@ from cleverly.datasets import make_clustered, make_longitudinal_survival
 from cleverly.estimators import CTMLE, TMLE
 from cleverly.exceptions import CapabilityError
 from cleverly.inference import Transform, make_estimate, simultaneous_bands
-from cleverly.inference.delta import log_odds_ratio_influence, log_ratio_influence
-from cleverly.inference.results import linear_functional, ratio_contrast, smooth_contrast
+from cleverly.inference.delta import log_ratio_influence
+from cleverly.inference.results import linear_functional, ratio_contrast
 from cleverly.longitudinal import LTMLE
 from tests import discrete_law_competing as competing_law
 from tests import discrete_law_longitudinal as end_law
@@ -1006,8 +1006,6 @@ def test_the_ratio_helpers_keep_their_domain_refusals() -> None:
         ratio_contrast(estimates, "a", "b", n=4, name="rr")
     with pytest.raises(ValueError, match=r"strictly inside \(0, 1\); got c=1"):
         ratio_contrast(estimates, "c", "b", kind="or", n=4, name="or")
-    assert log_odds_ratio_influence is not None
-    assert smooth_contrast is not None
 
 
 class TestHazardRmst:

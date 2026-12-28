@@ -286,14 +286,27 @@ def test_a_support_refuses_nan_and_an_empty_interval() -> None:
         Support(1.0, 1.0)
 
 
-def test_a_support_without_a_policy_is_refused() -> None:
-    with pytest.raises(DataError):
+@pytest.mark.parametrize(
+    ("kind", "refusal"),
+    [
+        ("continuous", r"they need policies="),
+        ("binary", "declare the support and the point masses of one continuous dose"),
+    ],
+)
+def test_a_support_without_a_policy_is_refused(kind: str, refusal: str) -> None:
+    frame = law.point_frame()
+    options: dict[str, Any] = {"treatment_kind": "continuous"}
+    if kind == "binary":
+        frame["A"] = (frame["A"] > frame["A"].median()).astype(int)
+        options = {}
+    with pytest.raises(DataError, match=refusal):
         TMLE(**law.point_learners()).fit(
-            law.point_frame(),
+            frame,
             outcome="Y",
             treatment="A",
             covariates=["W"],
             treatment_support=Support(0.0, 2.0),
+            **options,
         )
 
 

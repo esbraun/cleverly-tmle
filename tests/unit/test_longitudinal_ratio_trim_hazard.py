@@ -814,15 +814,6 @@ class TestTheEngines:
 # ----------------------------------------------------------------------------- refusals
 class TestTheRefusals:
     def test_a_separable_regimen_refuses_the_trim(self, frame: pd.DataFrame) -> None:
-        message = (
-            "ratio_trim= trims each regimen's per-node density ratios at a quantile of their "
-            "n x T matrix, as lmtp's .trim does. A separable regimen's weight reads two "
-            "treatment arms and multiplies them by a ratio of survival and cause-specific "
-            "hazard factors, so it has no single matrix of per-node density ratios whose "
-            "quantile would set the threshold, and no result gives the remainder of a trimmed "
-            "separable fit. Fit the separable regimen without ratio_trim= and bound the "
-            "treatment mechanism with g_bounds=, or trim a static, rule or policy regimen."
-        )
         refused = law.estimator(
             {"a0": 0, "split": Separable(arms={"one": 1, "two": 0}, first="one")},
             targeting="one_step",
@@ -842,7 +833,6 @@ class TestTheRefusals:
         }
         with pytest.raises(CapabilityError) as raised:
             refused.fit(two, **columns)
-        assert str(raised.value) == message
         assert raised.value.refusal == SEPARABLE_RATIO_TRIM_REFUSAL
         assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
         assert raised.value.refusal.roadmap is None

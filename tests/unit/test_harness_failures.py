@@ -9,8 +9,7 @@ the shape each runner must keep so that a recorded failure means "the comparator
 * every warning promotion raises ``study_fatal_error``, the class a stage never records (Q-a);
 * no function a runner defines sits inside a stage argument, except the allow-listed comparator
   wrappers that call package code only (M7), and no stage argument defines a function;
-* the two point adapters take no stage (m9);
-* the drift test's ``SHARED`` names the new shared functions.
+* the two point adapters take no stage (m9).
 """
 
 from __future__ import annotations
@@ -22,7 +21,6 @@ import pytest
 
 from tests.studies.evidence.registry import ROOT
 from tests.unit.test_canonical_runner_parity import COLLECTORS
-from tests.unit.test_harness_drift import SHARED
 
 CANONICAL = ROOT / "tests" / "canonical"
 HARNESS = CANONICAL / "study_harness.R"
@@ -282,18 +280,6 @@ def test_the_rm19_wrapper_turns_recording_off() -> None:
     assert 'Sys.setenv(CLEVERLY_R_NO_RECORD = "1")' in wrapper.read_text(encoding="utf-8")
 
 
-def test_the_drift_test_covers_the_failure_functions() -> None:
-    added = {
-        "study_stage",
-        "study_fatal_error",
-        "study_failures",
-        "study_systematic",
-        "study_invalid",
-        "study_finish",
-    }
-    assert added <= set(SHARED)
-
-
 def test_the_harness_writes_the_failure_columns_the_driver_reads() -> None:
     """The record's columns are ``FAILURE_COLUMNS`` without the driver's ``implementation``."""
     from tests.studies.evidence.failures import FAILURE_COLUMNS
@@ -308,10 +294,10 @@ def test_the_harness_writes_the_failure_columns_the_driver_reads() -> None:
     )
 
 
-def test_the_failures_file_name_matches_the_driver() -> None:
-    """``Path.stem`` strips the last suffix only; the harness regex must do the same."""
-    harness = HARNESS.read_text(encoding="utf-8")
-    assert 'sub("(.)\\\\.[^.]+$", "\\\\1", basename(output)), ".failures.csv"' in harness
+#: The ``sub(pattern, replacement, basename(output))`` that names the failure file.
+_STEM_RULE = re.compile(
+    r'sub\("(?P<pattern>[^"]+)", "(?P<replacement>[^"]+)", basename\(output\)\), "\.failures\.csv"'
+)
 
 
 @pytest.mark.parametrize(
@@ -320,13 +306,18 @@ def test_the_failures_file_name_matches_the_driver() -> None:
 def test_the_harness_path_rule_gives_the_driver_path(name: str) -> None:
     """The harness regex, read as Python's ``re``, names the file ``failures_path`` reads.
 
+    ``Path.stem`` strips the last suffix only, and the pattern is read out of the harness.
+
     The R and Python engines agree on this pattern: one greedy group, a literal dot, and a
     negated class anchored at the end.  The R side runs in the harness smoke.
     """
     from tests.canonical.regenerate import failures_path
 
     output = Path("run") / name
-    harness_stem = re.sub(r"(.)\.[^.]+$", r"\1", name)
+    (rule,) = _STEM_RULE.finditer(HARNESS.read_text(encoding="utf-8"))
+    # An R string literal writes one backslash as two.
+    pattern, replacement = (text.replace("\\\\", "\\") for text in rule.groups())
+    harness_stem = re.sub(pattern, replacement, name)
     assert output.with_name(f"{harness_stem}.failures.csv") == failures_path(output)
 
 

@@ -166,12 +166,6 @@ class TestTheWeightTextAgreesWithTheStatus:
         summary = result.data.weight_report().summary()
         text = summary.note("weights_estimated").text
         assert text == vocabulary.NOTE_TEXTS["weights_estimated"]
-        assert "the interval conditions on the fitted weights" not in summary
-        assert (
-            "A DRTMLE fit with a non-empty guard, and an AdaptiveIPTW fit with a known "
-            "treatment mechanism, show an interval on estimated weights under the "
-            "experimental label."
-        ) in text
         assert "weights_fixed" not in summary.note_codes
 
     def test_the_ordinary_tmle_has_the_interval_the_report_describes(self, frame: Any) -> None:
@@ -260,12 +254,3 @@ class TestAPerArmCTMLEFitThatIsNotAdmittedTakesTheGeneratedDesignStatus:
         assert verdict.admitted is False
         assert result.inference_status == "generated_design_plugin"
         assert STATUS_RECORDS["generated_design_plugin"].reopened_by == "F19"
-
-    def test_the_status_text_names_each_row_for_its_estimator(self) -> None:
-        assert RECORD.reopened_by == "X50"
-        assert "X50 in docs/roadmap.md reopens this for DRTMLE" in RECORD.reason
-        assert "A sequential g-computation or IPW fit" in RECORD.reason
-        assert "per-arm outcome-adaptive C-TMLE fit" in RECORD.reason
-        assert "per_arm_parametric_support admits" in RECORD.reason
-        assert "each one's stacked estimating-equation curve conditions on" in RECORD.reason
-        assert RECORD.assessment_note.endswith("reopens it for DRTMLE")

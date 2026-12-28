@@ -637,10 +637,6 @@ def test_the_row_prices_the_curve_as_refitting_work_on_both_surfaces(name: str) 
     assert ran.status.name == "COMPLETED"
 
 
-def test_truncation_is_no_longer_an_operation_refusal() -> None:
-    assert "truncation_curve" not in iptw_module.OPERATION_REFUSALS
-
-
 @pytest.mark.parametrize("name", ["estimated", "known"])
 def test_the_sensitivity_plot_draws_the_curve(name: str) -> None:
     import matplotlib

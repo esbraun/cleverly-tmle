@@ -534,6 +534,14 @@ REFUSALS: dict[str, tuple[Any, Any]] = {
 class TestRefusals:
     """The case-control rows of Section 1, before any learner."""
 
+    def test_a_ratio_hears_the_design_and_not_the_ratio(self) -> None:
+        """Another estimand would not help, so the refusal must not suggest one."""
+        design = CaseControl(prevalence=Q0)
+        fit = _estimator(estimands=("rr",)).fit(_sample(), **ROLES, case_control=design).single()
+        with pytest.raises(CapabilityError) as raised:
+            fit.sensitivity.robustness_value()
+        assert two_phase.BOUND_REFUSAL.condition in raised.value.refusal.condition
+
     @pytest.mark.parametrize("case", sorted(REFUSALS))
     @pytest.mark.parametrize("preview", [False, True])
     def test_shared_with_two_phase(self, case: str, preview: bool) -> None:

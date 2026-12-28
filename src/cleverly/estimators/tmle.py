@@ -450,7 +450,12 @@ from ._arm_leverage import (
     sparse_arm_floor,
     with_arm_leverage,
 )
-from ._estimand_kinds import point_arms_read, point_estimand_kind
+from ._estimand_kinds import (
+    PointModelScope,
+    point_arms_read,
+    point_estimand_kind,
+    point_model_scope,
+)
 from ._nuisance import (
     DrawInference,
     KnownPropensity,
@@ -10218,6 +10223,14 @@ class TMLE:
         # other estimate reads its own kind's floor, or 40 when no study sets it
         # (estimand_interval_floor, X54 (l)); the floor and its reason ride on the estimate.
         family = point_fit_floor_family(self, data)
+        # What the evaluated working model or projection says about its coefficients' floors
+        # (X339). Outside the families every estimate reads the default floor, and without
+        # clusters none is read, so there the model is not asked.
+        model_scope = (
+            PointModelScope.unread()
+            if family is None or prepared.cluster is None
+            else point_model_scope(nuisance, prepared)
+        )
         reported = tuple(
             dict.fromkeys(
                 name
@@ -10252,6 +10265,7 @@ class TMLE:
                 data=prepared,
                 regimes=regimes,
                 names=reported,
+                scope=model_scope,
                 family=family,
             )
             floor, below, why = estimand_interval_floor(
