@@ -1080,7 +1080,8 @@ n = 2,500). The study also reports an estimated-$g$ cell and a partially excepti
 claim. The interval now adds an
 [allowance for the regret](technical-reference/point-treatment-tmle.md#learned-rules), and the
 [study of that allowance](technical-reference/method-evidence/learned-rule-optimal-regret.md) measures
-it with 2 to 40 covariates, at small effects and with a model that chooses its terms.
+it. The interval covers 0.957 to 0.971 in the gated settings, as little as 0.911 for a contrast at small
+effects, and 0.324 for the value with a model that BIC picks.
 Every fit of the optimal value reads experimental, because where effects are small the interval can
 miss more often than its level allows, and no number of the fit shows whether it does.
 

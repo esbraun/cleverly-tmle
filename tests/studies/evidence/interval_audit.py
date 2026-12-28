@@ -469,7 +469,8 @@ RERUN: dict[str, str] = {}
 SCREEN_REASONS: dict[str, str] = {
     "learned-rule-optimal-regret": (
         "the committed interval adds the allowance for regret to its upper end, which this screen "
-        "leaves out, so its recomputed interval is the one of the allowance_necessity control"
+        "leaves out, so it recomputes the interval without the allowance, as the no_allowance "
+        "control does for covariates_20"
     ),
     "canonical-multi-arm-drtmle": (
         "root_n_and_efficiency/n_500 reads ate[medium vs high], a difference, which this screen "

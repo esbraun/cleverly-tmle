@@ -101,9 +101,8 @@ the regret, and the allowance moves the interval, not the estimate.
 
 The primary and all 8 cells with a verdict pass, the 2 controls included.
 
-Each row gives the coverage of the reported interval and of the same interval without the allowance.
-The fourth column is the coverage of the interval without the allowance for the learned rules' own
-value, the easier question that `LearnedRuleValue()` asks. The last two are averages in standard errors.
+"The learned rules' own value" is the easier question that `LearnedRuleValue()` asks, and its coverage is
+that of the interval without the allowance. The regret and the allowance are averages in standard errors.
 
 | setting | coverage | without the allowance | the learned rules' own value | true regret | allowance |
 | --- | --- | --- | --- | --- | --- |
@@ -116,7 +115,8 @@ value, the easier question that `LearnedRuleValue()` asks. The last two are aver
 
 **More covariates.** The regret grows from 0.09 standard errors with 2 covariates to 0.94 with 30.
 The allowance finds 81% to 85% of it with 10 to 30 covariates, and 95% with 40 covariates and 10,000
-rows. That is enough, because the regret takes up room at one end of the interval only.
+rows. That is enough here. The estimate sits low, so the lower end misses in only 0.2% to 0.7% of
+those draws, and the upper end misses in 2.5% to 3.4%.
 
 **The price.** The upper end moves by 0.47 to 0.77 standard errors with 10 or more covariates, so the
 interval is 12% to 20% longer. With 2 covariates it is 3% longer.
@@ -163,8 +163,10 @@ otherwise.
 | blip $0.1 + W_1$, 20 covariates, a ridge outcome model | 0.9410 (0.8635) | not read | not read |
 
 **Small effects.** With an outcome model that fits the law, the value covers 0.939 to 0.956 and its
-contrasts 0.911 to 0.976. The allowance runs low where the effect is about one standard error: at a
-constant blip of 0.15 it averages 0.22 standard errors for a regret of 0.36.
+contrasts 0.911 to 0.976. Two things go wrong. At a constant blip of 0.15 the allowance is too small on
+average: 0.22 standard errors for a regret of 0.36. At 0.05 it is right on average, 0.23 for both, but it
+does not follow the regret of the single draw. In the draws whose interval for the contrast with
+treating no one ends too low, the regret averages 0.43 standard errors and the allowance 0.19.
 
 **No effect.** The regret is then exactly 0, because every rule has the same value. The allowance is
 still 0.66 standard errors, so the interval is longer than it needs to be.
@@ -181,11 +183,12 @@ the contrast with treating no one in 0.2057. The value of the learned rules them
 0.48 standard errors for a regret of 0.83, a smaller share than without the penalty.
 
 **What the output shows.** The summary prints the share of rows on which the rule could go either way.
-A large share is a warning: it averages 82% with the BIC learner, because a fold that drops the effect
-leaves its rows undecided. A small share does not show that the interval is right. In the draws with at most 35% of such rows and
-an allowance of at most 0.8 standard errors, coverage at a constant blip of 0.05 is
-0.9233 for the value and 0.8779 against treating no one, below the
-0.9553 and 0.9117 of all draws.
+A large share is a warning. It averages 82% with the BIC learner: 100% in the 58% of draws in which every
+fold drops the effect, and 56% in the others, where the folds disagree. In those 58% the contrast with
+treating no one reads 0 with the interval $[0, 0]$, and the summary has a note for it. A small share does
+not show that the interval is right. Take the draws with at most 35% of such rows and an allowance of at
+most 0.8 standard errors. At a constant blip of 0.05 they cover 0.9233 for the value and 0.8779 against
+treating no one, and all draws cover 0.9553 and 0.9117.
 
 ## Fitting failures
 

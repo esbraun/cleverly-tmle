@@ -2472,12 +2472,12 @@ _AXIS_FAMILIES: Final[Mapping[str, str]] = {
 OPTIMAL_RULE_FAMILY: Final = "P12"
 
 #: Why every fit of the value of the optimal rule is experimental (X331).  The interval adds the
-#: estimated regret of the fold rules, which is right on average for a learner that fits one
-#: model and far too small for one that chooses its terms.  At small effects the study
-#: ``learned-rule-optimal-regret`` measures coverage of .91 to .98 with a correct model, and .21 to
-#: .55 with one that BIC picks.  A label that read the unsettled share, or the size of the
-#: effects, would be read from the sample whose interval it judges, and would select the samples
-#: whose interval misses.
+#: estimated regret of the fold rules.  The study ``learned-rule-optimal-regret`` finds the mean
+#: addition at 81% to 111% of the mean regret at clear effects with an unpenalized model of fixed
+#: terms, 62% to 173% at small effects, and 9% with a model that BIC picks.  At small effects it
+#: measures coverage of .91 to .98 with a correct model, and .21 to .55 with one that BIC picks.
+#: A label that read the unsettled share, or the size of the effects, would be read from the
+#: sample whose interval it judges, and would select the samples whose interval misses.
 OPTIMAL_RULE_REASON: Final = (
     "This fit targets the value of the optimal rule. Where effects are small its interval can "
     "miss that value more often than its level allows, and far more often with an outcome model "

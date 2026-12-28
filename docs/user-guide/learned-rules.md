@@ -282,13 +282,19 @@ interval held:
 | logistic, with treatment-by-covariate products | 94% to 96% | 91% to 95% | 92% to 98% |
 | picks its own terms by BIC, 5 folds | 32% | 21% | 55% |
 
-The second row is the case to avoid. The model often drops the treatment effect in every fold, so the
+The two rows come from different simulated effects, so they show the size of the problem and not an
+exact comparison. The second row is the case to avoid. The model often drops the treatment effect in every fold, so the
 folds agree on the wrong rule, and the added amount, which reads how much they disagree, is far too
 small. Give the outcome model a fixed set of terms, products of the treatment with the covariates
 included. Trees, forests and boosting also choose their own terms, and no study measured the best rule's
-interval with them.
+interval with them. A penalty that shrinks the terms also makes the added amount too small: with a ridge
+model, 20 covariates and a clear effect, the interval held the best value in 94% of samples, against
+96% without the penalty.
 
-Nothing in the output shows that the interval is wrong. The note also gives the share of unsettled
+No number in the output shows whether the interval is right. One sign of trouble is visible. A
+comparison of exactly 0 with an interval from 0 to 0 means that every learned rule copied the option it
+is compared with. That happened in 58% of the samples with the BIC model, and the interval missed the
+best rule's gain in all of them. The note under the table also gives the share of unsettled
 rows, where the rule could go either way. A large share is a reason for caution, and a small one is
 no proof that the interval is right. With many covariates or small effects, `LearnedRuleValue()` asks
 an easier question: how good are the rules these data can teach.
