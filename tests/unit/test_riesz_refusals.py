@@ -1069,6 +1069,8 @@ _RAISE = ModifiedPolicy("raise", apply=lambda a, h: np.maximum(a, 1), policy_kin
         pytest.param({"x": DynamicRegimen("x", (_HALF, 1))}, records.R_G3, id="first"),
         pytest.param({"x": DynamicRegimen("x", (1, _HALF))}, records.R_G3, id="last"),
         pytest.param({"x": DynamicRegimen("x", (_HALF, _HALF))}, records.R_G3, id="both"),
+        # The study route names R-G3 for this plan (``CATALOG`` order).
+        pytest.param({"x": DynamicRegimen("x", (_HALF, _RAISE))}, records.R_G3, id="mixed"),
     ],
 )
 def test_riesz_regimen_refused_before_learning(
@@ -1081,9 +1083,7 @@ def test_riesz_regimen_refused_before_learning(
         regimens,
         representer=representer,
         msm=MSM(
-            design=lambda label, horizon, w: np.column_stack(
-                [np.ones(len(w)), np.full(len(w), float(label == "always"))]
-            ),
+            design=lambda label, horizon, w: pytest.fail("the design ran before the refusal"),
             terms=("intercept", "always"),
             design_kind="known",
         )

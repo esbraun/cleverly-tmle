@@ -64,7 +64,7 @@ from ..longitudinal.estimator import (
     _unavailable_mechanism,
     _with_node_ratio,
 )
-from ..longitudinal.msm import MSMRegimenFit, evaluate_regimen_msm
+from ..longitudinal.msm import MSMRegimenFit
 from ..longitudinal.regimen import Plan, declares_mtp, declares_policy, declares_tilt
 from ..longitudinal.sequential import (
     _FILLER,
@@ -572,10 +572,11 @@ def _check_regimens(regimens: Sequence[Any]) -> None:
         raise CapabilityError.from_refusal(R_G7)
     if declares_tilt(regimens):
         raise CapabilityError.from_refusal(R_X1)
-    if declares_mtp(regimens):
-        raise CapabilityError.from_refusal(R_G6)
+    # R-G3 before R-G6, as the catalog reads its rows.
     if declares_policy(regimens):
         raise CapabilityError.from_refusal(R_G3)
+    if declares_mtp(regimens):
+        raise CapabilityError.from_refusal(R_G6)
 
 
 def fit_regimen_riesz(
@@ -1187,10 +1188,6 @@ class RieszLTMLE(LTMLE):
             counts, self._deferred_memory = self._deferred_memory, None
             state = state._replace(memory=super()._memory_check(prepared, **counts))
         if self.msm is not None:
-            # Preserve the design and weight errors LTMLE raises at the start of a fit.
-            # A preview never evaluates the user's working model.
-            if state.plans is not None and not declaration.get("preview", False):
-                evaluate_regimen_msm(self.msm, prepared, state.plans, state.horizons)
             raise CapabilityError.from_refusal(R_G4)
         _check_regimens(state.regimens)
         return state
