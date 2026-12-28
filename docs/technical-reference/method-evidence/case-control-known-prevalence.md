@@ -40,7 +40,7 @@ zero-row equivalence artifact records the absence of a comparator.
 | primary | 1,200 samples per design, the primary arm. The framework defaults: the 99% Student bias interval inside 0.25 SD, the lower end of the 99% Clopper-Pearson coverage interval at or above 0.90, and the SE-ratio interval inside 0.80 to 1.20 |
 | property draws | 3,600 per design, every arm of the design on each sample |
 | seeds | `seed=20271721` and `resampling_seed=20271722` |
-| policy | `reporting`: three design-I `interval_calibration` cells read too wide, owned by `X315-calibrated-variance` |
+| policy | `reporting`: three design-I `interval_calibration` cells read too wide, an accepted limit (X315) |
 
 The calibration count was sized at target from a 2,000-draw pilot per design
 (`tests/studies/case_control_known_prevalence_pilot.py`), which confirmed no departure, and stayed
@@ -51,7 +51,7 @@ checks it by Monte Carlo.
 The reading was declared before any run, in the docstring of
 [`tests/studies/case_control_known_prevalence.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/case_control_known_prevalence.py).
 The initial registration used that rule. The current reporting record retains both support
-rows with the design-I calibration limitation under `X315-calibrated-variance`.
+rows with this accepted limit on design-I calibration.
 
 ## Accuracy against known truth
 
@@ -165,8 +165,8 @@ without it on the same draw. The mean of these paired ratios was 1.0633 for the 
 mean at one control per case, 1.0345 at three controls and 1.0379 for the log risk ratio at
 one control. For the treated mean, the corresponding averages at one and three controls
 were 0.9941 and 0.9989. The
-[red-cell ledger](red-cells.md) holds the three cells under `X315-calibrated-variance`, and both
-support rows stay.
+[red-cell ledger](red-cells.md) keeps the three failures visible as a known limit of the
+calibrated variance. Both support rows stay.
 
 Calibration requires the full 99% confidence intervals to lie inside the declared bands.
 The ranges here describe point estimates.
@@ -314,7 +314,7 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | There is no cross-implementation evidence | No package fits this estimator with this variance. The rows rest on accuracy against the known truth and on the property cells |
 | The prevalence is declared exactly | Every fit declared $q_0$ or $q_0(1 \mid m)$ with `prevalence_se = 0`. An estimated prevalence adds a term to the curve that no cell measured. The rows key the exact value, so a design-I fit with `prevalence_se > 0` reads `experimental` |
-| Slightly wide intervals in design I | The SE-ratio upper bounds exceeded 1.07 for the untreated mean at one and three controls per case and the log risk ratio at one control per case (`X315-calibrated-variance`) |
+| Slightly wide intervals in design I | The SE-ratio upper bounds exceeded 1.07 for the untreated mean at one and three controls per case and the log risk ratio at one control per case (accepted limit, X315) |
 | One population and one size | The study measured the arm means, ATE and risk ratio on one logistic population at 2,000 cases. A fit on another population can match the same row. The odds ratio remains `experimental` in both designs |
 | 2,000 matched sets | The design-II row covers a matched fit only with 2,000 matched sets or more, the count its cells drew, and sets no more unequal than they drew; a smaller matched study reads `experimental` (X182-F13, F14) |
 | Correct models | The logistic models were correct for the study population. A support label does not certify your models. You [choose and validate the outcome and treatment learners](../../user-guide/methods-learners.md#choosing-and-checking-learners) on your data |

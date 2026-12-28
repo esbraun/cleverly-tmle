@@ -114,11 +114,11 @@ check for `T-two-phase-tmle`.
 the stratified variance in expectation, and the prevalence term against a Monte Carlo over the
 prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
 [two-phase study](method-evidence/two-phase-tmle.md) passes every primary row and 25 of its 28 gated
-property cells. The other three read slightly too wide (`X315-calibrated-variance`). The
+property cells. The other three read slightly too wide (an accepted limit under X315). The
 [case-control study](method-evidence/case-control-known-prevalence.md)
 reports 12 of 12 primary checks and 49 of 52 gated property cells passing for the arm means,
 ATE and risk ratio. In design I the untreated mean at one and three controls per case and the
-risk ratio at one failed calibration on the high side (`X315-calibrated-variance`). Neither case-control design measured the odds ratio, which remains experimental.
+risk ratio at one failed calibration on the high side (an accepted limit under X315). Neither case-control design measured the odds ratio, which remains experimental.
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted
