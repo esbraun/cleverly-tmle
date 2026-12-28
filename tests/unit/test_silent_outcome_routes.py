@@ -543,6 +543,13 @@ def test_a_loaded_result_withholds_the_same_contrasts(curve: Any, tmp_path: Any)
         assert one.deciding[0].silent_share == two.deciding[0].silent_share
 
 
+def test_a_replay_at_another_truncation_bound_reads_the_rule_again(curve: Any) -> None:
+    table = quiet(lambda: curve.diagnostics.truncation_curve(bounds=[0.05, 0.1]).to_frame())
+    withheld = table.set_index("estimand")["std_err"].isna()
+    assert withheld["cate_projection[V]"].all()
+    assert not withheld["cate_projection[X]"].any()
+
+
 def test_the_joint_test_and_the_band_leave_out_a_withheld_coefficient() -> None:
     result = point(frame(24, events=False, dose=True), simultaneous=True)
     assert result.estimates["cate_projection[X]"].supplies_inference
