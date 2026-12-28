@@ -18,8 +18,10 @@ CLASSES = {"not reached", screen.RERUN, screen.NAMED, "screen"}
 
 def test_the_list_names_every_registered_study_once() -> None:
     table = pd.read_csv(screen.LIST)
-    assert list(table["study"]) == [record.slug for record in registered()]
-    assert list(table["policy"]) == [record.publication_policy for record in registered()]
+    # The study of the floor itself ran after the change, so there is no earlier fit to compare.
+    records = [record for record in registered() if record.slug != "outcome-floor-targeting"]
+    assert list(table["study"]) == [record.slug for record in records]
+    assert list(table["policy"]) == [record.publication_policy for record in records]
     assert set(table["class"]) <= CLASSES
     assert table["reason"].notna().all()
 
