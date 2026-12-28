@@ -19,8 +19,10 @@ from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
-from cleverly import CausalStudy, ConditionalContrast, PointTreatment
+from cleverly import CausalStudy, ConditionalContrast, PointTreatment, plotting
 from cleverly._inference_status import CONSTANT_OUTCOME_REASON, SPARSE_ROWS_REASON
+from cleverly._summary import vocabulary
+from cleverly._summary._estimates import plain_status_reason
 from cleverly.bases import Linear, Modifiers
 from cleverly.data import CausalData
 from cleverly.effect_modification import EffectModification
@@ -31,6 +33,7 @@ from cleverly.inference._silent_outcomes import LABELLED_SHARE, WITHHELD_SHARE
 from cleverly.interventions import Incremental
 from cleverly.longitudinal import IPSI, LTMLE, SDR, BlipProjection, LongitudinalData
 from cleverly.msm import MSM
+from cleverly.plotting import _core
 
 FEW = "few_deciding_units_plugin"
 ROWS = 600
@@ -382,6 +385,168 @@ def test_a_competing_event_shows_the_outcome_of_the_later_nodes_at_its_own() -> 
 # ------------------------------------------------------------------ the reported variance
 
 
+# ------------------------------------------------------------------ the silent parts
+
+
+def by_cell(label: Any, horizon: Any, data: Any) -> np.ndarray:
+    base = by_regimen(label, horizon, data)
+    return np.column_stack([base, base[:, 1] * base[:, 2]])
+
+
+SATURATED = MSM(design=by_cell, terms=("1", "d", "v", "dv"), design_kind="known")
+
+
+def _one_cell(size: int = 48) -> pd.DataFrame:
+    """The treated rows of the group all have the event, a third of them at node 1."""
+    data = frame(size, events=True, seed=3)
+    index = np.arange(ROWS)
+    cell = (index < size) & (data["A1"] == 1.0)
+    data["Y"] = np.where(cell, 1.0, data["Y"])
+    # An outcome of the followers alone: the others of the group's treated rows vary at node 2.
+    first = np.where(cell, index % 3 == 0, data["S1"] == 1.0)
+    data["S1"] = first.astype(float)
+    data["B2"] = np.where(first, np.nan, data["A2"])
+    late = np.where(cell, data["A2"] == 1.0, index % 5 < 2)
+    data["S2"] = np.where(first, np.nan, late)
+    return data
+
+
+def _weighted_model(estimator: Any, **settings: Any) -> Callable[[pd.DataFrame], Any]:
+    columns = {"weights": "w", **settings.pop("columns", {})}
+    return lambda data: sequential(data, estimator, msm=SATURATED, columns=columns, **settings)
+
+
+def _group_projection(scale: str) -> Callable[[pd.DataFrame], Any]:
+    model = EffectModification(Linear(["V"]), Modifiers(["V"]), scale)  # type: ignore[arg-type]
+    return lambda data: point(data, effect_modification=model, weights="w")
+
+
+CELLS: dict[str, Callable[[pd.DataFrame], Any]] = {
+    "LTMLE": _weighted_model(LTMLE),
+    "SDR": _weighted_model(SDR),
+    "survival": _weighted_model(LTMLE, columns=SURVIVAL, horizons=[2]),
+    "hazard": _weighted_model(LTMLE, columns=SURVIVAL, survival_model="hazard", horizons=[2]),
+    "blip": lambda data: sequential(
+        data, BlipProjection, [2], features={2: ["V"]}, columns={"weights": "w"}
+    ),
+    "working model": lambda data: point(
+        data, msm=MSM.linear(modifiers=("V",), interaction=True), weights="w"
+    ),
+    "projection": _group_projection("difference"),
+    "log-ratio projection": _group_projection("log_ratio"),
+    "score": score,
+}
+
+
+@pytest.mark.parametrize("route", CELLS)
+def test_the_part_of_a_silent_cell_is_its_whole_loading(route: str) -> None:
+    """In a saturated model the cell alone reads its direction, so no other row has a part."""
+    data = _one_cell()
+    group, first, second = data["V"] == 1.0, data["A1"] == 1.0, data["A2"] == 1.0
+    cells = [group & first & second]
+    if route in ("survival", "hazard"):
+        # At node 1 the rows with the event, whatever they would have taken next.
+        early = data["S1"] == 1.0
+        cells = [group & first & early, group & first & second & ~early]
+    elif route == "blip":
+        data["Y"] = np.where(group, second, data["Y"]).astype(float)
+        cells = [group & second, group & ~second]
+    elif route not in ("LTMLE", "SDR"):
+        cells = [group & first]
+    estimate = list(CELLS[route](data).estimates.values())[-1]
+    blocks = estimate.deciding[0].design.outcomes
+    rows = [int(cell.sum()) for cell in cells]
+    assert [block.silent.size for block in blocks] == ([sum(rows)] if route == "blip" else rows)
+    for block in blocks:
+        whole = block.loadings[block.silent]
+        assert np.max(np.abs(whole)) > 0.1
+        assert block.parts == pytest.approx(whole, rel=1e-6, abs=1e-6 * np.max(np.abs(whole)))
+        if route == "score":
+            # The risk column has a rule of its own.
+            assert not np.any(block.loadings[:, 0])
+
+
+@pytest.mark.parametrize("route", ["LTMLE", "SDR", "projection", "log-ratio projection"])
+def test_the_plain_loading_leaves_out_both_weights_and_nothing_else(route: str) -> None:
+    """The scale is the observation weight over the chance of the treatment path."""
+    data = _one_cell()
+    (block,) = next(iter(CELLS[route](data).estimates.values())).deciding[0].design.outcomes
+    follows = np.ones(ROWS, dtype=bool)
+    chance = 0.5
+    if route in ("LTMLE", "SDR"):
+        follows, chance = (data["A1"] == data["A2"]).to_numpy(), 0.25
+    w = data["w"].to_numpy()[follows] / data["w"].mean()
+    assert block.scale * chance / w == pytest.approx(np.ones(w.size), rel=0.15)
+
+
+@pytest.mark.parametrize("route", ["LTMLE", "working model", "projection"])
+def test_the_share_does_not_change_with_the_unit_of_a_cost(route: str) -> None:
+    rng = np.random.default_rng(4)
+    amount = np.where(np.arange(ROWS) < 8, 0.0, rng.uniform(0.5, 1.5, ROWS))
+    shares = []
+    for unit in (1.0, 1_000.0):
+        data = frame(8, events=False)
+        data["Y"] *= unit * amount
+        cost = {"outcome_learner": LinearRegression(), "q_bounds": (0.0, 2.0 * unit)}
+        if route == "LTMLE":
+            result = sequential(data, **cost)
+        elif route == "projection":
+            result = point(data, **cost)
+        else:
+            result = point(data, msm=MSM.linear(modifiers=("V",), interaction=False), **cost)
+        shares.append([e.deciding[0].silent_share for e in result.estimates.values()])
+    assert max(shares[0]) > WITHHELD_SHARE
+    assert shares[1] == pytest.approx(shares[0], rel=1e-6)
+
+
+@pytest.mark.parametrize(("treated", "terms"), [(4, 6), (8, 10), (20, 25)])
+def test_an_arm_with_fewer_rows_than_the_model_has_terms_is_read(treated: int, terms: int) -> None:
+    rng = np.random.default_rng(treated)
+    names = [f"M{j}" for j in range(terms)]
+    data = pd.DataFrame(rng.normal(size=(200, terms)), columns=names)
+    data["A"] = (np.arange(200) < treated).astype(float)
+    data["Y"] = (np.arange(200) % 2).astype(float)
+    model = EffectModification(Linear(names), Modifiers(names), "difference")
+    container = CausalData.from_frame(data, outcome="Y", treatment="A", covariates=names)
+    result = quiet(
+        lambda: (
+            TMLE(
+                effect_modification=model,
+                outcome_learner=LinearRegression(),
+                treatment_learner=DummyClassifier(),
+                cross_fit=False,
+                random_state=0,
+                simultaneous=False,
+            )
+            .fit(container)
+            .single()
+        )
+    )
+    assert len(result.estimates) == terms + 1
+
+
+def test_a_regimen_of_weight_0_adds_no_row_to_a_hazard_fit() -> None:
+    def weigh(label: Any, horizon: Any, data: Any) -> np.ndarray:
+        return np.full(len(np.asarray(data["V"])), float(str(label) in ("never", "always")))
+
+    model = replace(MODEL, weights=weigh, weights_kind="known")
+    plans = {"never": 0, "always": 1, "early": [1, 0], "late": [0, 1]}
+    found = []
+    for leading in (dict(list(plans.items())[:2]), plans):
+        result = sequential(
+            frame(24, events=False), LTMLE, leading, msm=model, columns=SURVIVAL,
+            survival_model="hazard",
+        )  # fmt: skip
+        found.append(result.estimates["msm_regimen[v]"].deciding[0])
+    one, two = (part.design.outcomes for part in found)
+    assert [b.codes.size for b in one] == [b.codes.size for b in two]
+    assert one[1].codes.size < 400
+    assert found[1].silent_share == pytest.approx(found[0].silent_share, rel=0.02)
+
+
+# ------------------------------------------------------------------ the variance
+
+
 def _jk(data: pd.DataFrame, **settings: Any) -> tuple[pd.DataFrame, Any]:
     from cleverly import ReplicateDesign
     from tests.unit.test_replicate_weights import _jk1
@@ -600,7 +765,7 @@ def test_a_group_at_one_value_inside_the_range_is_found(link: str) -> None:
     rng = np.random.default_rng(3)
     data["Y"] = np.where(data["V"] == 1.0, 2.0, rng.poisson(1.0, ROWS).clip(0, 4))
     settings = {
-        "msm": replace(MODEL, link=link),
+        "msm": replace(MODEL, link=link),  # type: ignore[arg-type]
         "outcome_learner": LinearRegression(),
         "q_bounds": (0.0, 4.0),
     }
@@ -767,3 +932,27 @@ def test_a_contrast_of_two_records_takes_the_worse_status() -> None:
     assert read is not None and read.withheld == FEW
     read = derived_deciding([varying, varying], [1.0, -1.0])
     assert read is not None and read.withheld is None
+
+
+def test_a_direction_read_by_a_silent_cell_of_each_value_is_missed() -> None:
+    """Neither value alone reads the direction of the group, so its events hide its silence."""
+    data = frame(24, events=False)
+    group = data["V"] == 1.0
+    data["Y"] = np.where(group, data["A1"], data["Y"])
+    found = sequential(data).estimates["msm_regimen[v]"]
+    assert found.supplies_inference
+
+
+def test_the_reports_of_silent_estimates_say_why(curve: Any) -> None:
+    withheld = curve.estimates["cate_projection[V]"]
+    labelled = curve.contrast(
+        lambda t: t[0] + 0.06 * t[1], ["cate_projection[(intercept)]", "cate_projection[V]"]
+    )
+    assert LABELLED_SHARE < labelled.deciding[0].silent_share <= WITHHELD_SHARE
+    assert vocabulary.CONSTANT_OUTCOME in plain_status_reason(labelled)
+    # The record of the deciding rows says it too, without the text of the support label.
+    bare = replace(labelled, support=replace(labelled.support, reason=""))
+    assert vocabulary.CONSTANT_OUTCOME in plain_status_reason(bare)
+    assert vocabulary.CONSTANT_OUTCOME not in plain_status_reason(replace(bare, deciding=()))
+    drawn = _core.note_text(plotting.forest(withheld))
+    assert "one outcome value" in drawn

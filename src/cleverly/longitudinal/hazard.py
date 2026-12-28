@@ -4356,10 +4356,13 @@ class MSMTargets:
         same, every = self._walk_design(state, inputs, horizons)
         residual = np.asarray(piece.residual, dtype=float).reshape(n, times, causes)
         clever = np.zeros((n, times))
-        for fit in fits[0]:
+        # A cell of projection weight 0 has no loading, so it adds no row.
+        for cell, fit in enumerate(fits[0]):
+            read = np.asarray(self.model.weights[:, cell], dtype=float) > 0.0
             for node in fit.scored_nodes:
                 at = node.time - 1
-                clever[:, at] = np.maximum(clever[:, at], np.abs(node.clever) * node.trained_on)
+                own = np.abs(node.clever) * (node.trained_on & read)
+                clever[:, at] = np.maximum(clever[:, at], own)
         gone = np.column_stack(
             [np.asarray(data.event_by(time), dtype=float) > 0.0 for time in range(1, times + 1)]
         )

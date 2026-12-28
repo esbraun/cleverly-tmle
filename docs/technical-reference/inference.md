@@ -1136,7 +1136,7 @@ made while the rule was built. No committed artifact holds them.
 | a projection of an effect on a group of 24 | 31% to 49%, because one arm without an event is enough | 0.88 to 0.97 |
 | a hazard fit over four visits, a group of 60 with the risk of the others, 24 of them treated | 8% of the intervals of the group's product with treatment | 0.87 |
 | the same with a log odds of -0.8 in the group | 41% of them | 0.93 |
-| an average effect in a model with ten rare modifiers and 15 followers with an event | 4% to 6% | 0.72 to 1.00 |
+| the coefficients of the regimen and of a modifier, in a model with ten rare modifiers and 15 followers with an event | 4% to 6% | 0.72 to 1.00 |
 
 The cost is highest in a hazard fit over several visits. There every interval of the group's
 coefficients together covers 0.95 before the rule, and the withheld ones do not have a short standard error.
@@ -1151,7 +1151,6 @@ point estimate without an interval. The other coefficients keep theirs.
 **Known misses.** In each of these cases the interval is shown, although it can be too short.
 
 - One event among many deciding rows. The variance is then read from that event.
-- A group that the model reads only through a product, such as $V\cdot X$ without $V$.
 - A direction that a cell with no event and a cell of events alone read together.
 - High doses among doses spread evenly below them, with no gap of a factor of two, or that hold less than
   half of their side.
@@ -1163,8 +1162,9 @@ point estimate without an interval. The other coefficients keep theirs.
   inputs.
 
 After the rule, a group of 24 or more rows had shown intervals that covered 0.93 to 1.00 on most of the
-laws, and 0.90 with 80 rows over four nodes. A group of 12 covered 0.80 to 0.95 and carries the label. What is left is the
-skewness of a few rows, which [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) keeps.
+laws. The exceptions are 0.85 to 0.92 with 24 high doses and a cost, 0.90 with 80 rows over four nodes, 0.91 with 200
+of 1,000 rows at a risk of 0.5%, and 4 of 7 with 24 rows over eight nodes of a hazard fit. A group of 12 covered
+0.80 to 0.95. Those with few deciding rows carry the label. What is left is the skewness of a few rows, which [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) keeps.
 
 ## Joint test of projection coefficients
 

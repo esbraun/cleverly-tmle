@@ -140,7 +140,9 @@ def one_value_directions(
     length = np.linalg.norm(held_rows, axis=0)
     length = np.where(length > 0.0, length, 1.0)
     # The map to orthonormal columns, from the triangular factor alone to save a copy.
-    _, singular, right = np.linalg.svd(np.linalg.qr(held_rows / length, mode="r"))
+    _, singular, right = np.linalg.svd(
+        np.linalg.qr(held_rows / length, mode="r"), full_matrices=False
+    )
     full = singular > _ALONE * singular[0]
     whiten = right[full].T / singular[full] / length[:, None]
     order = np.argsort(codes, kind="stable")
@@ -389,7 +391,7 @@ def silent_variances(blocks: Sequence[OutcomeRows], coefficients: FloatArray) ->
     for at, combination in enumerate(combinations):
         whole = [np.abs(block.loadings) @ np.abs(combination) for block in blocks]
         floor = _NO_LOADING * max(float(np.max(size, initial=0.0)) for size in whole)
-        if floor == 0.0:
+        if floor == 0.0 or not any(_may_be_silent(block, combination, floor) for block in blocks):
             continue
         sums = {cause: np.zeros((2, 3)) for cause in causes}
         for block in blocks:
@@ -399,6 +401,28 @@ def silent_variances(blocks: Sequence[OutcomeRows], coefficients: FloatArray) ->
                 bound = float(np.sqrt(noise))
                 out[at] += max(0.0, missing - max(0.0, min(excess, bound) + bound))
     return out
+
+
+def _may_be_silent(block: OutcomeRows, combination: FloatArray, floor: float) -> bool:
+    """Whether a side of the block can hold a silent set, read without a sort.
+
+    A leading set and a top group both hold every row within :data:`_NEAR_LEADING` of the largest
+    loading.  When those rows vary on each side and no direction is silent, nothing is missing.
+    """
+    if block.silent.size:
+        return True
+    if block.codes.size == 0:
+        return False
+    eta = block.loadings @ combination
+    for signed in (eta, -eta):
+        rows = np.flatnonzero(signed > floor)
+        if not rows.size:
+            continue
+        size = signed[rows] / block.scale[rows]
+        codes = block.codes[rows[size >= _NEAR_LEADING * float(np.max(size))]]
+        if np.all(codes == codes[0]):
+            return True
+    return False
 
 
 def _block_sums(block: OutcomeRows, combination: FloatArray, floor: float) -> FloatArray:
