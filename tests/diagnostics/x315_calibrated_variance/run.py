@@ -3,7 +3,7 @@
 ``python -m tests.diagnostics.x315_calibrated_variance.run`` rewrites ``reading.csv``: per
 setting and target, the ratio of the standard error with the calibration to the one without it,
 over :data:`DRAWS` draws. It changes no study and no verdict. The case-control, two-phase and
-clustered-unequal evidence pages and the ``X315-calibrated-variance`` owner in
+clustered-unequal evidence pages and the standing record for ``X315-calibrated-variance`` in
 ``docs/roadmap.md`` cite it.
 """
 

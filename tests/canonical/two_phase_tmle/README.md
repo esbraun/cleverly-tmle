@@ -2,7 +2,7 @@
 
 This directory holds the gated study `two-phase-tmle` (X7 study S1). It is registered: the
 declared run is committed here, every primary row and property cell passes except three case-cohort
-calibration cells whose intervals are slightly too wide (`X315-calibrated-variance`), and the study backs
+calibration cells whose intervals are slightly too wide (an accepted limit under X315), and the study backs
 the support rows `T-two-phase-tmle`;
 `docs/technical-reference/method-evidence/two-phase-tmle.md` publishes it. The design, the sizing rule and the reading declared in advance are in
 `tests/studies/two_phase_tmle.py`; the laws and the exact-law constants are in
