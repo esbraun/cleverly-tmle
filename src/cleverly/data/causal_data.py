@@ -57,6 +57,7 @@ from ..utils.frames import (
     backend_of,
     column_array,
     frame_from_dict,
+    freeze_arrays,
     has_nulls,
     is_dataframe,
     matrix_from_columns,
@@ -459,9 +460,9 @@ class CausalData:
     """Validated inputs for a point-treatment causal estimator.
 
     Build one with :meth:`from_frame` (pandas/polars) or :meth:`from_arrays`
-    (numpy).  All attributes are plain numpy arrays; ``weights`` is normalised to
-    mean one so weighted and unweighted variances are on the same scale, with
-    :attr:`weight_spec` recording how those weights are to be read.
+    (numpy).  All attributes are plain numpy arrays, copied from the input and read-only;
+    ``weights`` is normalised to mean one so weighted and unweighted variances are on the
+    same scale, with :attr:`weight_spec` recording how those weights are to be read.
     """
 
     outcome: FloatArray
@@ -593,6 +594,9 @@ class CausalData:
     case_control: Any = None
 
     # ------------------------------------------------------------------ build
+
+    def __post_init__(self) -> None:
+        freeze_arrays(self)
 
     @classmethod
     @records_data
@@ -841,7 +845,7 @@ class CausalData:
             treatment=(
                 np.column_stack([frame[name].to_numpy() for name in components])
                 if components
-                else frame[treatment_name].to_numpy()
+                else np.array(frame[treatment_name].to_numpy())
             ),
             covariates=w_matrix,
             covariates_owned=True,
@@ -850,8 +854,10 @@ class CausalData:
             weights=column_array(frame, weights) if weights is not None else None,
             weights_type=weights_type,
             weights_estimated=weights_estimated,
-            cluster=frame[id].to_numpy() if id is not None else None,
-            intermediate=(frame[intermediate].to_numpy() if intermediate is not None else None),
+            cluster=np.array(frame[id].to_numpy()) if id is not None else None,
+            intermediate=(
+                np.array(frame[intermediate].to_numpy()) if intermediate is not None else None
+            ),
             family=family,
             treatment_kind="discrete" if treatment_kind is None else treatment_kind,
             outcome_name=outcome,
@@ -955,6 +961,7 @@ class CausalData:
                 f"treatment has {raw_treatment.shape[1]} columns. A vector treatment names "
                 "its columns with treatment_name=[...]"
             )
+        # `check_covariates` copies the matrix; every other array is copied in the call below.
         w = np.asarray(covariates, dtype=float)
         if w.ndim == 1:
             w = w.reshape(-1, 1)
@@ -963,16 +970,16 @@ class CausalData:
         else:
             names = list(covariate_names)
         return cls._build(
-            outcome=np.asarray(outcome),
-            treatment=np.asarray(treatment),
+            outcome=np.array(outcome),
+            treatment=np.array(treatment),
             covariates=w,
             covariate_names=names,
-            delta=None if delta is None else np.asarray(delta),
-            weights=None if weights is None else np.asarray(weights),
+            delta=None if delta is None else np.array(delta),
+            weights=None if weights is None else np.array(weights),
             weights_type=weights_type,
             weights_estimated=weights_estimated,
-            cluster=None if id is None else np.asarray(id),
-            intermediate=None if intermediate is None else np.asarray(intermediate),
+            cluster=None if id is None else np.array(id),
+            intermediate=None if intermediate is None else np.array(intermediate),
             family=family,
             treatment_kind="discrete" if treatment_kind is None else treatment_kind,
             outcome_name=outcome_name,
@@ -981,12 +988,12 @@ class CausalData:
             weights_name="weights" if weights is not None else None,
             cluster_name="id" if id is not None else None,
             intermediate_name="Z" if intermediate is not None else None,
-            strata=None if strata is None else np.asarray(strata),
+            strata=None if strata is None else np.array(strata),
             strata_names=tuple(strata_names or ()),
             strata_levels=(),
             encodings=(),
             backend=None,
-            treatment_delta=None if treatment_delta is None else np.asarray(treatment_delta),
+            treatment_delta=None if treatment_delta is None else np.array(treatment_delta),
             treatment_delta_name="DeltaA" if treatment_delta is not None else None,
             treatment_probabilities=treatment_probabilities,
             mechanism_law=mechanism_law,
@@ -2428,7 +2435,7 @@ class CausalData:
         """
         if self.treatment_kind == "vector":
             return self._with_components(treatment)
-        a = np.asarray(treatment, dtype=float).reshape(-1)
+        a = np.array(treatment, dtype=float).reshape(-1)
         if a.size != self.n:
             raise DataError(f"replacement treatment has length {a.size}, expected {self.n}")
         known = (
@@ -2477,7 +2484,7 @@ class CausalData:
         declaration.
         """
         assert self.treatment_components is not None
-        components = np.asarray(values, dtype=float)
+        components = np.array(values, dtype=float)
         expected = self.treatment_components.shape
         if components.shape != expected:
             raise DataError(
@@ -2526,7 +2533,7 @@ class CausalData:
         DataError
             If length, observed values, family, or family support is invalid.
         """
-        values = np.asarray(outcome)
+        values = np.array(outcome)
         if values.ndim == 0 or values.reshape(-1).size != self.n:
             actual = 1 if values.ndim == 0 else values.reshape(-1).size
             raise DataError(f"{name} has length {actual}, expected {self.n}")

@@ -177,8 +177,8 @@ class MediationData(CausalData):
         z: FloatArray | None = None
         levels: tuple[Any, ...] = ()
         if confounder is not None:
-            raw = frame[confounder].to_numpy()
-            z, levels = encode_binary(np.asarray(raw), confounder)
+            raw = np.array(frame[confounder].to_numpy())
+            z, levels = encode_binary(raw, confounder)
             if not np.all(np.isfinite(z)):
                 raise DataError(f"confounder {confounder!r} holds a missing value")
         kept = {item.name: getattr(base, item.name) for item in fields(CausalData)}
