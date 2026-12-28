@@ -467,8 +467,11 @@ def test_moving_closing_checkpoint_restates_both_outcome_equations(monkeypatch):
     assert safe["joint"] > safe["last_trace"][-1]
 
 
+@pytest.mark.parametrize("extra", [None, 0, 1])
 @pytest.mark.parametrize("start", [0.7, 0.5])
-def test_clipped_score_keeps_pinned_residual_and_checks_gain(start):
+def test_clipped_score_keeps_pinned_residual_and_checks_gain(
+    start: float, extra: int | None
+) -> None:
     from cleverly.fluctuation.iterative import InitialFit, _solve_fluctuation_ruled
     from cleverly.fluctuation.submodel import Submodel
 
@@ -477,7 +480,9 @@ def test_clipped_score_keeps_pinned_residual_and_checks_gain(start):
     p = np.array([1 - 0.9995, start, start])
     x = np.array([[50.0], [1.0], [1.0]])
     initial = InitialFit(p, {1.0: p})
-    design = Submodel(x, {1.0: x}, ("h",), "mean")
+    if extra is not None:
+        x = np.column_stack((x, extra * x))
+    design = Submodel(x, {1.0: x}, ("h", "extra")[: x.shape[1]], "mean")
     fit = _solve_fluctuation_ruled(
         np.array([0.0, 0.0, 1.0]),
         initial,
@@ -495,9 +500,26 @@ def test_clipped_score_keeps_pinned_residual_and_checks_gain(start):
         stop=None,
         coupled=True,
     )
+    assert fit.refinement_gains is not None
+    gain, bernoulli = fit.refinement_gains
+    assert gain >= 0
     if start == 0.5:
-        assert not fit.converged
-        return
+        assert bernoulli < 0
+    if extra == 0:
+        assert fit.epsilon[1] == 0
     assert fit.converged and fit.relative_score_norm <= 1e-10
     np.testing.assert_allclose(fit.targeted.observed, [0.0005, 0.4875, 0.4875], atol=1e-10, rtol=0)
     np.testing.assert_array_equal(fit.carried[0].observed, fit.targeted.observed)
+
+
+def test_clipped_objective_has_the_score_even_past_asymmetric_walls() -> None:
+    from cleverly.fluctuation.iterative import _clipped_terms
+
+    eta = np.array([-9.0, -0.8, 0.2, 8.0])
+    y = np.array([1.0, 0.35, 0.0, 1.0])
+    h = 1e-5
+    derivative = (_clipped_terms(eta + h, y, 0.1, 0.7) - _clipped_terms(eta - h, y, 0.1, 0.7)) / (
+        2 * h
+    )
+    expected = y - np.clip(1 / (1 + np.exp(-eta)), 0.1, 0.7)
+    np.testing.assert_allclose(derivative, expected, atol=1e-9, rtol=0)

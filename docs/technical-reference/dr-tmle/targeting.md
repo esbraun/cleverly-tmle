@@ -160,6 +160,20 @@ fit left are small enough to matter.
 
 ## What counts as progress
 
+When the final logistic outcome step leaves a score after clipping, the
+solver can refine it at the same offset. The objective for this refinement
+extends each Bernoulli log likelihood along its tangent beyond either
+logit limit. Its derivative is the observed response minus the clipped
+prediction. A pinned row contributes to the score even though its
+Bernoulli log likelihood stays constant until it leaves the bound.
+
+The fluctuation's `refinement_gains` records changes in the integrated
+score objective and the Bernoulli log likelihood from the refinement
+offset, in that order. The second change can be negative at a root.
+The reduction record keeps the step and equation with both changes in
+`outcome_refinements`. The outer progress check still uses the original
+reported objective.
+
 The last entry of each `reduction.trace` row is the objective at the end of that round.
 It counts the outcome once, using the final outcome update of the round. This is equation
 (10) under `"benkeser"` with guard `g` and equation (8) otherwise. The closing pass adds
@@ -472,6 +486,11 @@ The guarantee is therefore scoped rather than assumed through:
 - a **bound-active** fit is empirically supported and reported as outside it. It is not a failing
   fit: on `weak_overlap_dgp` every identity holds at `1e-17` and every score is negligible while a
   third of the `(row, arm)` pairs clip at the initial mechanism.
+
+For missing outcomes, the targeting audit records changes in group probability mass
+relative to entry. A displacement flag outside [1/3, 3] is diagnostic only.
+Correcting a misspecified mechanism can cross either boundary. The flag alone
+does not reject the update, change support or trigger a warning.
 
 **Three truncations must be inactive, not one**. A randomized missing-outcome fit has five
 truncations because it divides by two separately bounded mechanisms. The last truncation has no

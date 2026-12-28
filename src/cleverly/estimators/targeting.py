@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any, Literal, cast
 
 import numpy as np
@@ -1501,6 +1502,8 @@ class ReductionFluctuation:
     treatment_policy: TreatmentPolicy | None = None
     entry_audit: tuple[EntryAudit, ...] = ()
     treatment_audit: tuple[dict[str, object], ...] = ()
+    #: Step, equation, integrated score gain and Bernoulli gain for each refinement.
+    outcome_refinements: tuple[tuple[str, str, float, float], ...] = ()
     evaluation_failure: dict[str, object] | None = None
 
     @property
@@ -1897,7 +1900,7 @@ def _outcome_items(
             reduced = carrier.reduced[k]
             local = replace(
                 carrier,
-                outcome=(carrier.outcome[k].map_arms(lambda x, pad=padded: pad(x, 0.5)),),
+                outcome=(carrier.outcome[k].map_arms(partial(padded, fill=0.5)),),
                 mechanism=(padded(carrier.mechanism[k], 0.5),),
                 reduced=(
                     replace(
@@ -1924,7 +1927,7 @@ def _outcome_items(
             ):
                 raise ValueError("nonfinite outcome carry design or offset")
             if not rows.all():
-                along = along.map_arms(lambda x, pad=padded: pad(x, 0.0))
+                along = along.map_arms(partial(padded, fill=0.0))
             result.append((fit, along))
         except (ValueError, ArithmeticError, IndexError) as exc:
             if carrier.fitting_rows:
@@ -2056,6 +2059,10 @@ def _solve_reduction_outcome(
     )
     if transaction is not None:
         fit = transaction.outcome(fit, slabs, companion, priced=False)
+        if fit.refinement_gains is not None:
+            transaction.refinements.append(
+                (transaction.step, transaction.equation, *fit.refinement_gains)
+            )
         if fit.loglik is None or not np.isfinite(fit.loglik):
             # Linear least squares has no logistic objective. The unbounded Newton
             # solver also leaves its NaN sentinel on its zero-design/zero-mass
@@ -3071,6 +3078,7 @@ def _iterate_reduction(
         treatment_policy=tx.policy,
         entry_audit=tx.entry,
         treatment_audit=tx.audit,
+        outcome_refinements=tuple(tx.refinements),
         evaluation_failure=tx.evaluation_failure,
         rule_trace=tuple(rule_rows),
         thresholds=None if extra is None else extra.thresholds,
@@ -3462,6 +3470,7 @@ def _solve_missing_outcome_reduction(
         thresholds=extra_thresholds,
         rule_ratio=extra_ratio,
         treatment_audit=tx.audit,
+        outcome_refinements=tuple(tx.refinements),
     )
     treatment_fit = replace(treatment_fit, failure=treatment_fit.failure or unsolved)
     return standard, replace(

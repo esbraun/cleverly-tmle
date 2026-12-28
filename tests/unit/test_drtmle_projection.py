@@ -991,7 +991,7 @@ def test_each_truncation_row_equals_a_refit_at_its_bound(kind: str) -> None:
     assert float(moved.max()) > 1e-5
 
 
-@pytest.mark.parametrize("seed", [1, 33])
+@pytest.mark.parametrize("seed", [1, 33, 40, 394])
 def test_certified_extreme_proposal_is_projected_before_use(seed: int) -> None:
     frame = law_p(600, seed)
     with warnings.catch_warnings():
@@ -1006,3 +1006,9 @@ def test_certified_extreme_proposal_is_projected_before_use(seed: int) -> None:
     p = np.asarray(mechanism.propensity)
     assert np.all((p >= 0.01) & (p <= 0.99))
     assert all(e.inference == "reduced_regression_plugin" for e in result.estimates.values())
+    if seed == 394:
+        record = result.fluctuations["effect_modification"].reduction
+        assert record is not None
+        assert any(
+            gain > 0 and bernoulli < -0.05 for _, _, gain, bernoulli in record.outcome_refinements
+        )

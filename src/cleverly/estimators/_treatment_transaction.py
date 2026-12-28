@@ -55,6 +55,7 @@ class Transaction:
     route: str = "complete_q"
     group: str | None = None
     declared_rule: bool = False
+    refinements: list[tuple[str, str, float, float]] = field(default_factory=list)
 
     @property
     def component(self) -> str:

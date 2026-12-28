@@ -22,6 +22,7 @@ updated fit, which is what makes this the "iterative" TMLE.
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -165,6 +166,7 @@ class NewtonDetail:
     hessian_condition: float = float("nan")
     epsilon_std_error: FloatArray | None = None
     loglik: float = float("nan")
+    refinement_gains: tuple[float, float] | None = None
     #: The Newton steps taken, counted by :func:`_newton_logistic` only.
     iterations: int = 0
 
@@ -440,6 +442,9 @@ class Fluctuation:
         sum of squares. The Newton line search checks for decreases up to numerical
         slack within a fixed logistic solve. The reduction objective can decrease
         between rounds.
+    refinement_gains : tuple of float or None
+        Changes in the integrated clipped score objective and Bernoulli
+        log likelihood from the last offset when refinement succeeds.
     mechanism : object or None
         The treatment-mechanism half of the targeting, for a group whose parameter is
         defined through the mechanism.
@@ -504,6 +509,8 @@ class Fluctuation:
     hessian_condition: float = float("nan")
     epsilon_std_error: FloatArray | None = None
     loglik: float = float("nan")
+    #: Clipped-score objective and clipped Bernoulli gains at the last refinement.
+    refinement_gains: tuple[float, float] | None = None
     #: The treatment-mechanism half of the targeting, for a group whose parameter is
     #: defined through the mechanism (today only ``ipsi``); ``None`` for every other
     #: group, whose targeting is finished when this fluctuation converges.  Carried
@@ -864,7 +871,16 @@ def _coupled_tolerance(
     # Form one scalar ratio per split, before rounding to float. Neither the
     # intermediate product nor n/M needs to fit in floating point.
     limit = Fraction(float(tol)) * Fraction(float(scale[active].min())) * mask.size / Fraction(mass)
-    return float(min(1e-12, tol, limit))
+    return float(min(Fraction(1e-12), Fraction(float(tol)), limit))
+
+
+def _clipped_terms(eta: FloatArray, y: FloatArray, lower: float, upper: float) -> FloatArray:
+    """Extend the logistic objective by its tangent at each probability limit."""
+    left = math.log(lower) - math.log1p(-lower)
+    right = math.log(upper) - math.log1p(-upper)
+    inside = np.clip(eta, left, right)
+    slope = np.where(eta < left, y - lower, y - upper)
+    return y * inside - np.logaddexp(0.0, inside) + slope * (eta - inside)
 
 
 def _finish_clipped_score(
@@ -876,7 +892,7 @@ def _finish_clipped_score(
     alpha: float,
     tol: float,
     detail: NewtonDetail,
-    entry: FloatArray,
+    active: BoolArray,
 ) -> FloatArray:
     """Refine a final free root on its actual clipped score, or keep the original step."""
     lower = 1.0 - alpha
@@ -895,26 +911,43 @@ def _finish_clipped_score(
         if norm <= limit:
             return step
         slope = weights * q * (1 - q) * ((raw > lower) & (raw < alpha))
-        hessian = x.T @ (slope[:, None] * x)
+        design = x if active.all() else x[:, active]
+        hessian = design.T @ (slope[:, None] * design)
         try:
-            delta = np.linalg.solve(hessian, gradient)
+            direction = _solve_step(hessian, gradient[active])
         except np.linalg.LinAlgError:
             return step
-        candidate = candidate + delta
-        if not np.isfinite(candidate).all():
+        if direction is None:
             return step
-        eta = offset + x @ candidate
-        if not np.isfinite(eta).all():
-            return step
-        raw = expit(eta)
-        q = np.clip(raw, lower, alpha)
-        residual = np.max(np.abs(x.T @ (weights * (y - q))))
-        if not residual < norm:
+        # A full Newton step can cross a clipping knot and increase
+        # the score norm. Backtrack on the same fixed-offset equation.
+        for halving in range(30):
+            trial = candidate.copy()
+            trial[active] += direction * (0.5**halving)
+            if not np.isfinite(trial).all():
+                return step
+            eta = offset + x @ trial
+            if not np.isfinite(eta).all():
+                return step
+            raw = expit(eta)
+            q = np.clip(raw, lower, alpha)
+            residual = np.max(np.abs(x.T @ (weights * (y - q))))
+            if residual < norm:
+                candidate = trial
+                break
+        else:
             return step
         if residual <= limit:
             value = quasi_loglik(y, q, weights)
-            initial = quasi_loglik(y, entry, weights)
-            if np.isfinite(value) and np.isfinite(initial) and value >= initial:
+            before = _clipped_terms(offset, y, lower, alpha)
+            after = _clipped_terms(eta, y, lower, alpha)
+            gain = math.fsum(weights * (after - before))
+            # Absolute row error near zero gain scales with both predictors.
+            scale = math.fsum(weights * (1 + np.abs(offset) + np.abs(eta)))
+            slack = 32 * np.finfo(float).eps * scale
+            initial = quasi_loglik(y, np.clip(expit(offset), lower, alpha), weights)
+            if np.isfinite([value, initial, gain, slack]).all() and gain >= -slack:
+                detail.refinement_gains = (gain, value - initial)
                 detail.loglik = value
                 return candidate
             return step
@@ -1017,12 +1050,12 @@ def _solve_fluctuation_ruled(
             active=active,
         )
         if (
-            coupled
+            active is not None
             and not declared
             and iterations == max_iter
             and step_converged
             and step.any()
-            and detail.failure is None
+            and detail.failure in (None, "singular_hessian")
         ):
             # Never replace a successful returned step. Check in the
             # original column units before trying a different coefficient.
@@ -1040,7 +1073,7 @@ def _solve_fluctuation_ruled(
                     alpha,
                     inner_tol,
                     detail,
-                    shrink_probabilities(initial.observed[mask], alpha),
+                    active,
                 )
         epsilon = epsilon + step
         if active is not None and not active.any():
@@ -1123,6 +1156,7 @@ def _solve_fluctuation_ruled(
         failure=failure,
         hessian_condition=detail.hessian_condition,
         epsilon_std_error=detail.epsilon_std_error,
+        refinement_gains=detail.refinement_gains,
         loglik=detail.loglik,
         absolute_score_weights=absolute_score_weights(submodel.observed, w, mask),
         stopping=stopping,
