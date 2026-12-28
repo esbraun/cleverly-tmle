@@ -1490,7 +1490,7 @@ STUDY = StudyRecord(
 
 
 #: The commit the committed property record's shards ran at (X151 F1 + F5 regeneration).
-PROPERTY_RUN_COMMIT: Final[str] = "9029c60edcc18b29f7da62a8c22462064330eaaa"
+PROPERTY_RUN_COMMIT: Final[str] = "ffde0a0dd2e9edc1428c0ebf3fe26ae41e78031b"
 #: The declared configuration the manifest records beside the run.
 CONFIGURATION: Final[dict[str, Any]] = {
     "fits": dict(CONFIGURATIONS),
