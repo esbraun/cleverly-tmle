@@ -67,6 +67,7 @@ from .cluster import (
     stacked_second_moment_covariance,
     terms_covariance,
 )
+from .cluster_jackknife import reads_refits
 from .delta import (
     Transform,
     _delta_gradient,
@@ -624,6 +625,31 @@ def shared_replicates(estimates: Mapping[str, ParameterEstimate], names: Sequenc
     return first
 
 
+def _derived_refits(
+    estimates: Mapping[str, ParameterEstimate], names: Sequence[str]
+) -> tuple[Any, Any]:
+    """The jackknife and the replicate record that a function of the selected estimates reads.
+
+    An estimate that a status withholds has no covariance over the refits
+    (:func:`~cleverly.inference.cluster_jackknife.reads_refits`). A function of it is withheld
+    too, so its variance is only a diagnostic, and it comes from the curves. Without this a fit
+    whose restricted mean reads one withheld risk would stop.
+    """
+    outside = [estimates[name] for name in names if not reads_refits(estimates[name])]
+    if any(item.jackknife is None for item in outside):
+        jackknife = None
+    else:
+        jackknife = shared_jackknife(estimates, names)
+    if any(item.replicate is not None and item.replicate.covariance is None for item in outside):
+        estimates = {
+            name: item
+            if item.replicate is None
+            else replace(item, replicate=replace(item.replicate, covariance=None))
+            for name, item in ((name, estimates[name]) for name in names)
+        }
+    return jackknife, shared_replicates(estimates, names)
+
+
 def _reported_stack(
     estimate: ParameterEstimate,
     policy: Any = None,
@@ -1143,8 +1169,7 @@ def smooth_contrast(
     )
     policy = shared_policy(estimates, chosen) if rule == "policy_weighted" else None
     node = shared_node(estimates, chosen)
-    jackknife = shared_jackknife(estimates, chosen)
-    replicate = shared_replicates(estimates, chosen)
+    jackknife, replicate = _derived_refits(estimates, chosen)
     refit = None if replicate is None else replicate.covariance
     terms, centring = _input_terms(estimates, chosen, rule, cluster)
     n_terms = None if terms[0] is None else terms[0].variance.size
@@ -2196,8 +2221,7 @@ def ratio_contrast(
     status, floors = derived_floor(estimates, chosen, _status_before_deciding(estimates, chosen))
     policy = shared_policy(estimates, chosen) if rule == "policy_weighted" else None
     node = shared_node(estimates, chosen)
-    jackknife = shared_jackknife(estimates, chosen)
-    replicate = shared_replicates(estimates, chosen)
+    jackknife, replicate = _derived_refits(estimates, chosen)
     refit = None if replicate is None else replicate.covariance
     top, bottom = estimates[numerator], estimates[denominator]
     terms, centring = _input_terms(estimates, (numerator, denominator), rule, cluster)

@@ -12,12 +12,14 @@ artifact records the absence.
 ## What was tested
 
 Each draw is fitted twice with one seed: at the bound of its cell (`bounded`) and at `(1e-6, 1)`
-(`open`), which clips no row. So each comparison is paired. The laws are simulated, and their truths
+(`open`), which clips no row. So each comparison is paired. In two cells the arms differ by more than the
+bound, because a learner there predicts exactly 0: the `open` fit of `z1` is in sample with a tree of two
+leaves, and that of `r4` is in sample. The laws are simulated, and their truths
 are finite sums or integrals.
 
 | cells | what they are | what must hold |
 | --- | --- | --- |
-| `c1` to `c6`, `s1`, `p1`, `z1` | the clipping makes the interval too narrow | the clipped fit covers under 0.90 and at least 0.03 less than the unclipped one, and at least 0.99 of the intervals are withheld |
+| `c1` to `c6`, `s1`, `p1`, `z1` | the clipping makes the interval too narrow, or in `c5`, `s1` and `z1` mostly off centre | the clipped fit covers under 0.90 and at least 0.03 less than the unclipped one, and at least 0.99 of the intervals are withheld |
 | `k1` to `k3` | rows are clipped at little cost | at least 0.95 of the intervals are shown, and they cover at least 0.925 and at most 0.015 less than the unclipped fit |
 | `e1`, `e2` | the ratio lies near its cut | between 0.15 and 0.85 of the intervals are shown, and they cover as for `k1` to `k3` |
 | `k4` | 30 clusters, a design of [few-cluster-longitudinal-designs](few-cluster-longitudinal-designs.md) where the ratio alone withholds intervals that cover | at least 0.95 are shown and cover at least 0.90, and so do the ones that the ratio alone would withhold |
@@ -104,8 +106,10 @@ The coverage in this table is that of all intervals of a cell, as if none were w
 
 ## Result
 
-All 84 gates pass. Where the clipping does harm, the interval at the bound covers between 0.0340 (`s1`)
-and 0.8382 (`c4`) in place of 0.95, and the rule withholds every one. The former rule shows at least
+All 84 gates pass. In the nine harmful cells the interval at the bound covers between 0.0340 (`s1`)
+and 0.8382 (`c4`) in place of 0.95, and the rule withholds every one. It also withholds every interval of
+`a1_*`, where the unclipped fit covers only 0.69 to 0.84 itself, and every one of `d1` whose two means
+are both shown. The former rule shows at least
 0.999 of them in the seven cells that test it, because the bound clips under 5% of the rows. In `k1` the
 former rule withholds 0.993 of the intervals, which the new one shows.
 
@@ -209,6 +213,7 @@ the committed results and checked at the precision printed.
 | a clipped cell with hardly any follower | the ratio reads the residuals of followers, and an outcome model that fits a handful of them exactly leaves none, so the rule can show an interval that misses (`r2`). The unclipped fit misses there too |
 | one or two visits | only `a1_*` has more, five visits, and there the rule withholds every interval |
 | few kinds of plan | static plans and one random plan. Rule plans, modified treatment policies and continuous doses are not in this study. Only `k4` has three treatment levels |
+| plain fits only | no observation weights, repeated splits, jackknife or replicate variance, ratios or restricted means. Only `k4` has clusters, and only `d1` a contrast built after the fit |
 | simple learners | cell means, `GLM`, constant models and one tree. No flexible learner beyond that tree is read |
 | `SDR` in one cell | `c3` alone, in sample |
 | no comparator | no canonical implementation is compared, because no external package ships this rule. The evidence is known truth and paired arms, never agreement with another implementation |

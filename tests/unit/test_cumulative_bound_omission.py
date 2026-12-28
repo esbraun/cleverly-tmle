@@ -26,7 +26,7 @@ from scipy.special import expit
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import load
+from cleverly import ReplicateDesign, load
 from cleverly.inference import results as results_module
 from cleverly.inference.delta import Transform
 from cleverly.inference.influence import (
@@ -39,13 +39,14 @@ from cleverly.inference.influence import (
 from cleverly.inference.results import transform_estimate
 from cleverly.interventions import Stochastic
 from cleverly.learners import GLM
-from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen
+from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen, LongitudinalData
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.msm import MSM
 from tests.discrete_law_hazard_time_varying import CellMeans, CellProbabilities
 from tests.unit import _tuned_sweep_kinds as tuned_sweep
 from tests.unit import test_longitudinal_learned_regimen as learned
+from tests.unit._unseen_history_support import GROUP_COLUMNS, group_law
 from tests.unit.test_longitudinal_bounds import _fit as one_node
 from tests.unit.test_longitudinal_bounds import _law
 
@@ -747,6 +748,53 @@ def test_a_cluster_jackknife_keeps_the_status() -> None:
 
 
 # ------------------------------------------------------------------------- what a user reads
+
+
+@pytest.mark.parametrize("route", ["jackknife", "refit"])
+def test_a_function_of_a_withheld_and_a_shown_risk_keeps_a_diagnostic(route: str) -> None:
+    """The withheld risk has no covariance over the refits, and the fit must not stop at that."""
+    frame, groups = group_law(1_500), 25
+    group = np.arange(len(frame)) % groups
+    options: dict[str, Any] = {"cluster_variance": "jackknife"}
+    if route == "jackknife":
+        frame["id"] = group
+        columns: dict[str, Any] = {"id": "id"}
+    else:
+        names = tuple(f"jk{g}" for g in range(groups))
+        for g, name in enumerate(names):
+            frame[name] = np.where(group == g, 0.0, groups / (groups - 1))
+        frame["wt"] = 1.0
+        design = ReplicateDesign(columns=names, type="JK1")
+        columns, options = {"replicates": design, "weights": "wt"}, {"replicate_variance": "refit"}
+    data = LongitudinalData.from_frame(frame, **GROUP_COLUMNS, **columns)
+    result = _quiet(
+        lambda: LTMLE(
+            {"always": 1, "never": 0},
+            reference="never",
+            restricted_horizons=[2],
+            g_bounds=(0.2, 1.0),
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            pseudo_learner=LinearRegression(),
+            n_folds=1,
+            simultaneous=False,
+            random_state=0,
+            **options,
+        ).fit(data)
+    )
+    risks = [name for name in result.estimates if name.startswith("risk_regimen[")]
+    withheld = [name for name in risks if result[name].inference == TRUNCATED]
+    shown = [name for name in risks if result[name].supplies_inference]
+    assert withheld and shown
+    pair = [withheld[0], shown[0]]
+    for estimate in (result.contrast(lambda p: p[0] - p[1], pair), result.ratio(*pair)):
+        assert estimate.inference == TRUNCATED
+        assert np.isfinite(estimate.plugin_std_error) and estimate.plugin_std_error > 0.0
+    # Two shown risks still read the refits.
+    if len(shown) > 1:
+        both = result.contrast(lambda p: p[0] - p[1], shown[:2])
+        record = both.jackknife if route == "jackknife" else both.replicate.covariance
+        assert record is not None
 
 
 def test_the_status_warning_prints_the_ratio_under_five_percent_clipped() -> None:
