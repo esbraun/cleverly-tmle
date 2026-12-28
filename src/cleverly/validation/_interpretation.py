@@ -2540,8 +2540,9 @@ def _crowding_of_a_test(
         alone answer for it.
     """
     uncounted = (
-        "A tree, a forest or the default library has no such count and answers to the limit "
-        "on covariates alone. Any other model whose columns cannot be counted is not covered."
+        "A model that has no count of columns, such as a tree, nearest neighbors, a neural "
+        "network or the default library, answers to the limit on covariates alone. A model whose "
+        "columns cleverly cannot read is not covered."
         if trees
         else "One whose columns cannot be counted is not either."
     )

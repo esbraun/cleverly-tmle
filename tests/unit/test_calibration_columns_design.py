@@ -12,7 +12,6 @@ import json
 import math
 from collections.abc import Iterable, Mapping
 from functools import cache
-from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -26,6 +25,7 @@ from tests.studies import calibration_columns_properties as properties
 from tests.studies import longitudinal_calibration as path_study
 from tests.studies import survival_calibration_continuous as pit_study
 from tests.studies.evidence import property_failures as pf
+from tests.studies.evidence.failures import FAILURE_COLUMNS
 from tests.studies.evidence.seeds import replicate_seed
 
 pytestmark = pytest.mark.xdist_group("calibration_columns_design")
@@ -68,6 +68,18 @@ def test_control_a_default_library_does_not_fit_its_width() -> None:
     """It chooses one member per fold, and mostly the narrower one on a correct law."""
     assert not _fits_its_width("D1")
     assert _record("D1")["survival_columns_min"] == 8 < study.CELLS["D1"].columns == 16
+
+
+def test_the_record_tells_the_members_of_the_library_apart() -> None:
+    """The three counts of a one-member library, and a treatment-only model has no column."""
+    counts = {
+        name: tuple(_record(name)[f"survival_{terms}_models"] for terms in study.TERMS)
+        for name in ("S1", "S4")
+    }
+    assert counts == {"S1": (0.0, 0.0, 10.0), "S4": (0.0, 10.0, 0.0)}
+    for clock in study.CLOCKS:
+        only = _record("T4")[f"{clock}_treatment_models"]
+        assert (only > 0) == (_record("T4")[f"{clock}_columns_min"] == 0)
 
 
 def test_the_widths_are_those_of_the_caps() -> None:
@@ -264,36 +276,94 @@ def test_a_red_control_or_primary_outranks_a_defect_suspect() -> None:
     assert set(primary.values()) == {study.STOP}
 
 
+def _planted(rates: Mapping[str, int], lost: Mapping[str, int]) -> pd.DataFrame:
+    """``properties.csv`` of a run with these rejections by reading and lost fits by cell.
+
+    The rows go through the driver's own accounting. ``_roles`` reads the role of each reading from
+    a real key.
+    """
+    usual = {study.SIZE: 0.045, study.POWER: 0.87, study.CONTROL: 0.2, study.READING: 0.045}
+    parts, records = [], []
+    for cell in study.CELLS.values():
+        gone = lost.get(cell.name, 0)
+        for clock in cell.clocks:
+            name = f"{cell.name}__{clock}"
+            count = rates.get(name, round(usual[cell.role(clock)] * cell.replicates))
+            rejected = (np.arange(cell.replicates - gone) < count).astype(int)
+            parts.append(
+                pd.DataFrame(
+                    {
+                        "property": study.FAMILY,
+                        "cell": name,
+                        "role": _roles(cell.name)[name],
+                        "replicate": np.arange(gone, cell.replicates),
+                        "n": cell.n,
+                        "requested_replicates": cell.replicates,
+                        "failed_replicates": 0,
+                        "truth": study.LEVEL,
+                        "estimate": 0.5,
+                        "std_error": 1.0,
+                        "covered": 1 - rejected,
+                        "rejected": rejected,
+                    }
+                )
+            )
+        for index in range(gone):
+            cells = ";".join(properties._cells_of((cell.name, index, cell.replicates, "")))
+            records.append(
+                dict.fromkeys(FAILURE_COLUMNS, "")
+                | {"group_id": f"{cell.name}-{index}", "scenarios": cells, "replicates": str(index)}
+            )
+    failures = pd.DataFrame(records, columns=list(FAILURE_COLUMNS)) if records else None
+    rows = pf.stamp(pd.concat(parts, ignore_index=True), failures)
+    pf.reconcile(rows, failures)
+    summary = properties.summarize_properties(rows)
+    accounting = pf.property_accounting(
+        rows, failures, summary, record=study.STUDY, module=properties
+    )
+    return pf.correct_properties(summary, accounting, module=properties)
+
+
+@cache
+def _roles(name: str) -> dict[str, str]:
+    """The role that :func:`properties._fit_key` writes for each reading of a cell."""
+    cell = study.CELLS[name]
+    record = dict.fromkeys(study.RECORD_COLUMNS, 0.5)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(study, "key_record", lambda *_, **__: record)
+        rows = properties._fit_key((name, 0, cell.replicates, study.SMOKE_STREAM), None)
+    return {row["cell"]: row["role"] for row in rows}
+
+
 @pytest.mark.parametrize(
-    ("name", "clock", "rejections", "lost", "passed"),
+    ("rates", "lost", "red", "moved"),
     [
-        ("S1", "survival", 190, 0, True),
-        ("S1", "survival", 190, 9, False),
-        ("S1", "survival", 100, 9, True),
-        ("S1", "survival", 100, 31, False),
-        ("P1", "censoring", 60, 5, True),
-        ("P1", "censoring", 100, 0, False),
-        ("R1", "survival", 500, 5, True),
-        ("K1", "survival", 92, 0, True),
-        ("K1", "survival", 91, 3, False),
+        ({}, {}, set(), set()),
+        # A lost fit counts on either side of the gate, and of the suspect line.
+        ({"S1__survival": 190}, {}, set(), set()),
+        ({"S1__survival": 190}, {"S1": 9}, {"S1__survival"}, {("censored_pit", "survival")}),
+        ({"P1__censoring": 88}, {}, set(), set()),
+        ({"P1__censoring": 88}, {"P1": 8}, {"P1__censoring"}, {("censored_pit", "censoring")}),
+        ({}, {"T1": 5}, set(), set()),
+        # More than 1% of the fits lost turn every reading with a verdict, and no other.
+        ({}, {"R7": 200}, {"R7__survival"}, {("censored_pit", "survival")}),
+        (
+            {},
+            {"P1": 11},
+            {"P1__survival", "P1__censoring"},
+            {("censored_pit", "survival"), ("censored_pit", "censoring")},
+        ),
+        ({"K1__survival": 92}, {}, set(), set()),
+        ({"P1__censoring": 150}, {}, {"P1__censoring"}, {("censored_pit", "censoring")}),
     ],
 )
-def test_the_accounting_of_lost_fits_judges_every_reading(
-    name: str, clock: str, rejections: int, lost: int, passed: bool
+def test_lost_fits_and_suspects_reach_the_outcome(
+    rates: dict[str, int], lost: dict[str, int], red: set[str], moved: set[tuple[str, str]]
 ) -> None:
-    """A lost fit counts on either side, and more than 1% of them fail any reading."""
-    cell = study.CELLS[name]
-    kept = cell.replicates - lost
-    row = pd.Series(
-        {"cell": f"{name}__{clock}", "replicates": kept, "rejection_rate": rejections / kept}
-    )
-    (rule,) = properties.PROPERTY_RULES
-    context: Any = SimpleNamespace(k=lambda _: lost)
-    (clause,) = [clause for clause in rule.clauses if clause.applies(context, row)]
-    assert clause.candidates is not None
-    judged = [clause.read(context, row), *(item[1] for item in clause.candidates(context, row))]
-    within = lost <= pf.allowed(properties.FAILURE_BOUND, cell.replicates)
-    assert (within and all(item.passed for item in judged)) == passed
+    table = _planted(rates, lost)
+    assert set(table.loc[~table["passed"].astype(bool), "cell"]) == red
+    found = study.final_outcome(table, primary_passed=True)
+    assert {row for row, result in found.items() if result != study.NEW} == moved
 
 
 def test_the_gates_read_the_wilson_limits() -> None:

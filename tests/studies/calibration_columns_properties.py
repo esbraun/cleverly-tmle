@@ -79,11 +79,13 @@ def _fit_key(key: Key, drawn: Any) -> list[dict[str, Any]]:
     for clock in cell.clocks:
         p = float(record[f"{clock}_p"])
         rejected = study.rejects(p, cell, clock)
+        judged = cell.role(clock) != study.READING or study.suspect(cell, clock)
         rows.append(
             {
                 "property": FAMILY,
                 "cell": f"{name}__{clock}",
-                "role": "diagnostic" if cell.role(clock) == study.READING else "positive",
+                # The failure accounting leaves out a diagnostic row.
+                "role": "positive" if judged else "diagnostic",
                 "replicate": index,
                 "n": cell.n,
                 "requested_replicates": requested,
@@ -229,7 +231,6 @@ def _wilson_clause(name: str, role: str) -> pf.Clause:
             study.POWER: low - study.POWER_FLOOR,
             study.CONTROL: low - study.SIZE_CEILING,
             _SUSPECT: study.SIZE_CEILING - low,
-            study.READING: 0.0,
         }[role]
         passed = study.gate(role, low, high)
         return pf.Judged(slack, slack >= 0.0 if passed is None else passed)
@@ -262,8 +263,6 @@ PROPERTY_RULES = (
             _wilson_clause("power: Wilson lower at least 0.75", study.POWER),
             _wilson_clause("control: Wilson lower above 0.075", study.CONTROL),
             _wilson_clause("defect suspect: Wilson lower at most 0.075", _SUSPECT),
-            # Without a clause one lost fit would turn an ungated reading red.
-            _wilson_clause("no gate", study.READING),
         ),
     ),
 )

@@ -74,11 +74,12 @@ default-library cell counts although the wide cells pass, because the wide cap w
 that failed. A control with one failed reading gives those caps to both curves of its test and stops
 the change until the difference from its pilot is explained.
 
-:func:`final_outcome` reads the published tables, and three more red results have an answer there. The
-verdict of a cell is its ``passed`` after the failure accounting, so a cell with too many lost fits,
-or one that its lost fits could turn, is red. An ungated reading of a correct model whose lower limit
-is above 0.075 is a defect suspect and is red, outside the controls. It gives the row of its curve
-the committed caps until it is diagnosed. The visit clock has no global row, so a suspect there moves
+:func:`final_outcome` reads the published tables, and three more red results have an answer there.
+Outside the controls, an ungated reading of a correct model whose lower limit is above 0.075 is a
+defect suspect and is red. It gives the row of its curve the committed caps until it is diagnosed.
+The verdict of a gated reading and of a possible suspect is its ``passed`` after the failure
+accounting, so one with too many lost fits, or one that its lost fits could turn, is red. The other
+readings have no verdict to lose. The visit clock has no global row, so a suspect there moves
 no cap. A red primary row stops every change until the fit is diagnosed. The study publishes a red
 result (``publication_policy="reporting"``), and each red cell then names the row that owns it.
 
