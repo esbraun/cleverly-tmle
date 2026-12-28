@@ -989,3 +989,20 @@ def test_each_truncation_row_equals_a_refit_at_its_bound(kind: str) -> None:
     bound = curve.loc[curve["bound"] == 0.1]
     moved = np.abs(bound["psi"].to_numpy() - bound["fitted_psi"].to_numpy())
     assert float(moved.max()) > 1e-5
+
+
+@pytest.mark.parametrize("seed", [1, 33])
+def test_certified_extreme_proposal_is_projected_before_use(seed: int) -> None:
+    frame = law_p(600, seed)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = (
+            law_p_estimator()
+            .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
+            .single()
+        )
+    mechanism = result.fluctuations["effect_modification"].mechanism
+    assert mechanism is not None and mechanism.segment_valid
+    p = np.asarray(mechanism.propensity)
+    assert np.all((p >= 0.01) & (p <= 0.99))
+    assert all(e.inference == "reduced_regression_plugin" for e in result.estimates.values())

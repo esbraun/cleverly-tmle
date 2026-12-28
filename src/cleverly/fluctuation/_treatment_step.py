@@ -128,6 +128,7 @@ class TreatmentBlock:
         self._shift = max(0, -math.frexp(self.mass)[1]) if self.mass < 2.0**-512 else 0
         self._weights = np.ldexp(self.w, self._shift) if self._shift else self.w
         self._mass = math.ldexp(self.mass, self._shift)
+        self._tol = tol
         self.threshold = tol * min(n, self.mass)
         if not math.isfinite(self.threshold):
             raise ValueError("nonfinite treatment score tolerance")
@@ -221,6 +222,20 @@ class TreatmentBlock:
             miss = self._miss(s)
             if miss is None:
                 return epsilon
+        # At saturation, rounding in the other rows can decide the sign
+        # of the projected residual. Search the local floating-point
+        # neighbourhood only for a fully certified coefficient. Preserve
+        # the original rank map and the Newton likelihood comparison.
+        if np.any((s == 0) | (s == 1)) and self.certificate.max_correction <= self._tol:
+            for power in range(8):
+                for sign in (-1, 1):
+                    factor = 1 + sign * math.ldexp(1.0, power - 52)
+                    nearby = self.design.coefficient(theta * factor)
+                    delta = _increment(self.h, nearby)
+                    value = _trial_objective(self.a, x + delta, self._weights)
+                    slack = _SLACK * max(self._mass, abs(objective), abs(value))
+                    if value - objective >= -slack and self._miss(_tilt(self.p, delta)) is None:
+                        return nearby
         raise ValueError(f"treatment Newton update budget exhausted ({miss})")
 
     def finish(self, epsilon: FloatArray, bounds: _Bounds) -> TreatmentResult:
@@ -243,7 +258,10 @@ class TreatmentBlock:
         )
         if miss is not None:
             raise ValueError(miss)
-        check_probability(s)
+        # A free proposal only supplies a score and a segment destination.
+        # The segment checks both consumed probabilities against its box.
+        if bounds is not None:
+            check_probability(s)
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
                 self._check_gain(s, change)
@@ -258,7 +276,15 @@ class TreatmentBlock:
     ) -> None:
         w, a = self._weights, self.a
         lp, lq = np.log(self.p), np.log1p(-self.p)
-        ls, lt = np.log(s), np.log1p(-s)
+        # expit can round a finite free logit to an endpoint. Price those
+        # rows from the logit without taking a log of the rounded zero.
+        saturated = (s == 0) | (s == 1)
+        if saturated.any():
+            logits = _log_odds(self.p) + change
+            ls = -np.logaddexp(0.0, -logits)
+            lt = -np.logaddexp(0.0, logits)
+        else:
+            ls, lt = np.log(s), np.log1p(-s)
         initial = _sum(_product(w, np.where(a == 1, lp, lq)))
         objective = _sum(_product(w, np.where(a == 1, ls, lt)))
         gain = objective - initial

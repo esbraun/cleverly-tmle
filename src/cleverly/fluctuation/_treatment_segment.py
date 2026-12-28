@@ -261,7 +261,8 @@ def solve_segment(
     """Accept a certified free result or optimize toward its projected destination."""
     p, raw = block.p, free.prediction
     box.check(p)
-    check_probability(raw)
+    if not np.all(np.isfinite(free.increment) & (raw >= 0) & (raw <= 1)):
+        raise ValueError("invalid free treatment proposal")
     q = np.clip(raw, box.lower, box.upper)
     d = _direction(p, q)
     derivative = _Derivative(block.a, block._weights, d)

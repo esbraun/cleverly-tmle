@@ -187,3 +187,21 @@ def test_block_audit_has_fixed_footprint(repeats: int) -> None:
             assert all(isinstance(x, float) for x in value)
         else:
             assert isinstance(value, (float, int))
+
+
+def test_saturated_free_logit_still_needs_a_strict_certificate() -> None:
+    p = np.full(5, 0.5)
+    a = np.array([1.0, 1, 1, 0, 1])
+    h = np.array([[1.0], [1], [1], [1], [40]])
+    block = TreatmentBlock(a, p, h, np.ones(5), 5, 1e-10)
+    # Both nearby coefficients round the last probability to one. The
+    # correction's sign there distinguishes them despite tiny gradients.
+    with pytest.raises(ValueError, match="strict signed margin"):
+        block.finish(np.array([math.log(3) - 1e-12]), None)
+    free = block.finish(np.array([math.log(3) + 1e-12]), None)
+    assert free.prediction[-1] == 1.0
+    expected = 3 * math.log(0.75) + math.log(0.25) - math.log1p(3.0**-40)
+    assert free.diagnostics["objective"] == pytest.approx(expected, abs=1e-13, rel=0)
+    result = segment.solve_segment(block, free, segment.freeze_box(p, None, True))
+    np.testing.assert_array_equal(result.prediction, np.full(5, 0.75))
+    assert result.objective == pytest.approx(4 * math.log(0.75) + math.log(0.25))
