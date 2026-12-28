@@ -128,6 +128,7 @@ from ..inference.multiplier import (
 )
 from ..inference.replicate import baseline_refusal
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     DerivedReference,
     DerivedStamp,
     RepeatSpread,
@@ -145,6 +146,7 @@ from ..inference.results import (
 from ..learners._fitting import only_classifies, refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners, kept_as
 from ..learners._keeping import draw as keeping_draw
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
     CrossFitPlan,
@@ -2227,6 +2229,7 @@ class StructuralNestedMean:
 
     # ------------------------------------------------------------------ fit
 
+    @fits_a_copy
     @records_fit
     @keeps_learners
     @carries_threads
@@ -5043,7 +5046,7 @@ class StructuralNestedMeanResult:
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Scale = "difference",
+        scale: Scale = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
@@ -5059,6 +5062,8 @@ class StructuralNestedMeanResult:
             The name of the derived estimate.
         scale : str
             The reported scale.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             The analytic gradient.  ``None`` uses central differences.
         transform : Transform or None

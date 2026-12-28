@@ -70,7 +70,12 @@ from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
 from .estimators._arm_leverage import label_sparse_rows
 from .estimators.base import treatment_arms
-from .estimators.targeting import _STALL_FACTOR, _UNSOLVED, DEFAULT_MAX_OUTER
+from .estimators.targeting import (
+    _STALL_FACTOR,
+    _UNSOLVED,
+    DEFAULT_MAX_OUTER,
+    fitted_shift,
+)
 from .exceptions import CapabilityError, DataError, RefusalReason, refuse_inference
 from .fluctuation._score import StopContext, rule_ratio_at
 from .inference._joint_reference import JointPValue, joint_p_value
@@ -2143,8 +2148,9 @@ def _alternate_log_ratio(
     so this repeats {numerators at :math:`\beta`, fluctuate from :math:`\bar Q^0`,
     :math:`\beta \leftarrow` projection of :math:`\bar Q^*`} as
     :func:`cleverly.estimators.targeting.solve_with_projection` does: each round restarts from
-    :math:`\bar Q^0`, it stops when the relative shift in :math:`\beta` is at most the fit's
-    ``tol`` or a round no longer improves it materially, and at most
+    :math:`\bar Q^0`, it stops when the relative shift of the calibrated scores
+    :math:`\beta_0 + \beta_1 s` (:func:`~cleverly.estimators.targeting.fitted_shift`) is at most
+    the fit's ``tol`` or a round no longer improves it materially, and at most
     :data:`~cleverly.estimators.targeting.DEFAULT_MAX_OUTER` rounds run.
 
     Expanded to second order in :math:`s`, a score's numerators (the arm constants, the risk
@@ -2168,6 +2174,7 @@ def _alternate_log_ratio(
     w = w / w.mean()
     tol = float(fit.config.targeting_spec.tol)
     initial_t, initial_r, _, _ = _pseudo_outcomes(fit.nuisance, data, pair)
+    designs = [np.column_stack([np.ones(int(np.sum(w > 0.0))), s[w > 0.0]]) for s in scores]
 
     def solve(betas: Sequence[FloatArray], rank: int | None) -> tuple[PooledFit, dict[str, float]]:
         at_t, at_r = _log_ratio_numerators(scores, betas)
@@ -2188,8 +2195,7 @@ def _alternate_log_ratio(
         while rounds < DEFAULT_MAX_OUTER:
             rounds += 1
             solved = tuple(_log_ratio_projection(pooled.q_t, pooled.q_r, s, w) for s in scores)
-            old, new = np.concatenate(betas), np.concatenate(solved)
-            shift = float(np.max(np.abs(new - old))) / (1.0 + float(np.max(np.abs(old))))
+            shift = fitted_shift(designs, np.concatenate(betas), np.concatenate(solved))
             best = min(best, (shift, betas), key=lambda item: item[0])
             if shift <= tol:
                 break
@@ -2225,7 +2231,7 @@ def _alternate_log_ratio(
     if shift > _UNSOLVED:
         raise DataError(
             "the score assessment's log-ratio fluctuation and its calibration projection did "
-            f"not settle: the calibration coefficients still moved by {shift:.1e} (relative) "
+            f"not settle: the calibrated scores still moved by {shift:.1e} (relative) "
             f"after {rounds} rounds"
         )
     return _TargetedScores(pooled, betas, span)

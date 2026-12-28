@@ -83,6 +83,7 @@ from ..inference.influence import (
 )
 from ..inference.multiplier import SimultaneousBands, band_columns
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     RatioKind,
     RepeatSpread,
     as_reported,
@@ -109,7 +110,7 @@ from ..learners.crossfit import CrossFitPlan, SplitPlan
 from ..provenance import Provenance
 from ..targets import TARGETS, all_names, resolve_estimands
 from ..targets.base import arm_alias, parameter_name
-from ..utils.frames import emit_frame
+from ..utils.frames import columns_of, emit_frame
 from ..utils.memos import without_memos
 from ._nuisance import NuisanceEstimates, RepeatFit
 from .targeting import TargetingSpec
@@ -360,8 +361,8 @@ class TMLEConfig:
     #: instead of preflighting again on data that may have changed.
     support_conditions: tuple[Refusal, ...] = ()
     #: The most covariate columns that a nuisance model of the fit built
-    #: (:func:`~cleverly._design_width.fitted_columns`), read when the fit ran. The result keeps the
-    #: caller's own learners, which can change later, and the predictions do not change with them.
+    #: (:func:`~cleverly._design_width.fitted_columns`), read when the fit ran. A user may
+    #: change the result's own learners to refit it, and the predictions do not change with them.
     #: ``"unread"`` on a config that no point fit completed.
     fitted_columns: float | Literal["unread"] | None = "unread"
     #: The nuisance models of the fit that hold a part with no column count, such as a tree
@@ -1257,7 +1258,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Scale = "difference",
+        scale: Scale = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
@@ -1304,6 +1305,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         scale : str
             Reported scale of the derived estimate. With ``transform=`` it must be
             ``"level"`` or ``"difference"``.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             Analytic gradient. ``None`` uses central differences.
         transform : Transform or None
@@ -2179,7 +2182,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # convention rather than a promise.
             row["scale"] = "baseline" if _is_intercept(msm.design[..., column]) else ratio
             rows.append(row)
-        return self.data.frame_like({key: [row[key] for row in rows] for key in rows[0]})
+        return self.data.frame_like(columns_of(rows))
 
     def _projection_names(self, stratum: Any = None) -> tuple[Any, tuple[str, ...]]:
         """The evaluated projection of a conditional contrast and its reported names.
@@ -2257,7 +2260,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             else:
                 row["scale"] = "ratio per unit of the basis term"
             rows.append(row)
-        return self.data.frame_like({key: [row[key] for row in rows] for key in rows[0]})
+        return self.data.frame_like(columns_of(rows))
 
     def heterogeneity_test(self, stratum: Any = None) -> Any:
         """The joint Wald test that every non-constant coefficient of the projection is zero.

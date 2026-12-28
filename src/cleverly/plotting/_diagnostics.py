@@ -1582,6 +1582,8 @@ def bootstrap(
             f"{replicates.n_requested} refits failed (result.bootstrap_failures says why), "
             "and limits read from the replicates that fit would condition on them"
         )
+    if replicates.withheld_reason is not None:
+        raise ValueError(replicates.withheld_reason)
     if estimate is not None and estimate.bootstrap is not None:
         read = _from_summary(name, estimate)
     else:

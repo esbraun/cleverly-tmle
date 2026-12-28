@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from ..exceptions import CapabilityError, RefusalReason
+from ..learners._settled import already_settled
 from ..utils.random import generator_state, note_learner_fit
 
 if TYPE_CHECKING:
@@ -831,7 +832,9 @@ class CheckpointSession:
             The test's progress.
         """
         if self.progress is not None:
-            self.progress(record)
+            # A fit that the callback keeps does not share the copy of the loop's refits.
+            with already_settled({}):
+                self.progress(record)
 
 
 class SharedDraws:

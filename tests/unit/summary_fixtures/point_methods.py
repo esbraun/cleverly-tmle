@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -292,6 +293,18 @@ def bootstrap_interval() -> Any:
 
 
 @functools.cache
+def bootstrap_unidentified() -> Any:
+    """Two failed replicates whose resample held no row of a rare feature."""
+    return replace(bootstrap(), n_unidentified=2)
+
+
+@functools.cache
+def bootstrap_withheld() -> Any:
+    """More than half of the replicates lost that way, so there is no interval."""
+    return replace(bootstrap(), n_requested=100, n_failed=52, n_unidentified=52)
+
+
+@functools.cache
 def bands() -> Any:
     return (
         TMLE(**_learners(simultaneous=True, n_multiplier=200, estimands=("ate", "ey1", "ey0")))
@@ -430,6 +443,8 @@ FIXTURES: dict[str, Case] = {
     "estimate": Case(estimate, fidelity=read.read_estimate),
     "wald": Case(wald, fidelity=read.read_wald),
     "bootstrap": Case(bootstrap, fidelity=read.read_bootstrap),
+    "bootstrap_unidentified": Case(bootstrap_unidentified, fidelity=read.read_bootstrap),
+    "bootstrap_withheld": Case(bootstrap_withheld, fidelity=read.read_bootstrap),
     "bootstrap_interval": Case(bootstrap_interval, fidelity=read.read_bootstrap_interval),
     "bands": Case(bands, fidelity=read.read_bands),
     "spread": Case(spread, fidelity=read.read_spread),
