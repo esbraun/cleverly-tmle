@@ -24,6 +24,20 @@ outcome is continuous.
 gives both requirements and their refusals. Missing values are supported only in roles whose design
 explicitly models missingness; a missing adjustment or treatment value is not silently imputed.
 
+### Edit the data after a study is built
+
+A study copies the columns it reads, so a later edit of your frame changes neither the study nor
+its results. To analyze edited data, build a new study from the edited frame:
+
+```python
+study = CausalStudy(frame, design=design)
+frame.loc[frame["Y"] > 100, "Y"] = 100
+capped = CausalStudy(frame, design=design)
+```
+
+`study` still answers for the original outcomes, and `capped` for the edited ones. The arrays inside
+a study, such as `study.data.outcome`, are read-only: writing to one raises an error.
+
 ### Column names and text columns
 
 Name every column that has a role with a string. A frame built as `pd.DataFrame(array)` has integer

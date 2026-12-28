@@ -214,7 +214,7 @@ from .targets.population_intervention import (
     NATURAL_COURSE_TARGET,
     POPULATION_INTERVENTION_TARGETS,
 )
-from .utils.frames import as_frame, is_dataframe, numeric_column
+from .utils.frames import as_frame, is_dataframe, numeric_column, own_frame
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .assessment import AssessmentReport
@@ -7151,7 +7151,8 @@ class CausalStudy:
     ----------
     data : dataframe, CausalData, or LongitudinalData
         Observed study data: a pandas (numpy- or Arrow-backed) or polars dataframe, or a
-        pyarrow Table.
+        pyarrow Table. The study copies the columns it reads, so a later edit of the frame
+        does not change it.
     design : StudyDesign
         One of PointTreatment, MediatedTreatment, LongitudinalTreatment, TimeToEvent, LongPanel
         or TrialWithExternalData: the column roles and treatment-time structure.
@@ -9829,9 +9830,10 @@ def _unused_columns(data: Any, design: StudyDesign) -> Any:
     Only an external score (:meth:`IdentifiedEffect.assess_score`) reads them, and only a
     :class:`PointTreatment` study can assess one, so every other design keeps none.  The
     selection holds the unused columns alone, so a saved result does not store the used ones
-    twice: they are in the prepared data.  A pandas selection is copied, so it does not pin
-    the caller's whole block in memory; a polars or arrow column is its own buffer.  ``None``
-    when every column is used or ``data`` is already prepared.
+    twice: they are in the prepared data.  The selection is a copy
+    (:func:`~cleverly.utils.frames.own_frame`), so an edit of the caller's frame does not reach
+    a score, and it does not pin the caller's whole block in memory.  ``None`` when every
+    column is used or ``data`` is already prepared.
     """
     if not isinstance(design, PointTreatment) or not is_dataframe(data):
         return None
@@ -9842,8 +9844,7 @@ def _unused_columns(data: Any, design: StudyDesign) -> Any:
     unused = [index for index, name in enumerate(frame.columns) if name not in roles]
     if not unused:
         return None
-    native = frame[:, unused].to_native()
-    return native.copy() if nw.dependencies.is_pandas_dataframe(native) else native
+    return own_frame(frame[:, unused])
 
 
 def _design_score(design: StudyDesign, data: CausalData, column: str) -> FloatArray:

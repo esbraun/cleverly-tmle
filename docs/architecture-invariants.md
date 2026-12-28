@@ -182,6 +182,16 @@ and do not pin input memory. Cast numeric roles through narwhals before conversi
 treatment's logical type until treatment encoding. Detect null labels through the logical column
 type, never by branching on pandas or polars.
 
+A study owns its data. An edit of the caller's frame or arrays after a container is built must not
+move a later estimate, a refit or a refutation, and nothing would warn of it. Two mechanisms hold
+this. Every read of a caller's column or array copies it, `column_array` included, and does not
+test `owndata` first, because a nullable pandas column hands over the array it stores. Each
+container and each record inside one passes its arrays through `utils.frames.freeze_arrays`, so an
+ordinary write to them raises. A new container, record or `with_*` method follows both. The
+witnesses are `tests/unit/test_data_ownership.py` and the writable-array assertion of
+`tests/unit/test_capability_row_sweep.py`, which reads every kind of fit. A loaded result can hold
+writable arrays, which belong to that result alone.
+
 Per-arm arrays are keyed by treatment level. Use shared arm-mapping helpers and carry original arm
 labels into parameter names, tables, and errors. Do not parse user-visible names to recover arms;
 compose the known names forward and retain a structured index.

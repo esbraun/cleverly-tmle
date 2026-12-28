@@ -25,6 +25,7 @@ import numpy as np
 from .._typing import FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..exceptions import DataError, MethodConfigurationError
+from ..utils.frames import freeze_arrays
 
 __all__ = ["ContinuousLongitudinalData"]
 
@@ -180,6 +181,9 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
     #: by their mass (as X70's tests pass law (M)).  No public argument reaches it.
     _weight: FloatArray | None = field(default=None, repr=False)
 
+    def __post_init__(self) -> None:
+        freeze_arrays(self)
+
     @property
     def n(self) -> int:
         """The number of units."""
@@ -284,11 +288,11 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
                 "ContinuousLongitudinalTMLE names at least one time-varying covariate; with "
                 "none, ContinuousSurvivalTMLE fits a baseline treatment."
             )
-        ids_raw = frame[names[0]].to_numpy()
+        ids_raw = np.array(frame[names[0]].to_numpy())
         starts = numeric_column(frame, names[1], "start")
         stops = numeric_column(frame, names[2], "stop")
         codes = numeric_column(frame, names[3], "event")
-        levels = frame[names[4]].to_numpy()
+        levels = np.array(frame[names[4]].to_numpy())
         W = np.column_stack([numeric_column(frame, b, "baseline covariate") for b in baseline])
         L = np.column_stack(
             [numeric_column(frame, c, "time-varying covariate") for c in time_varying]
