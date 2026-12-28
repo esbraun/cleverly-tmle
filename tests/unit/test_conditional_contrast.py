@@ -838,6 +838,7 @@ class TestTheScoreAssessment:
         expected = law.contamination_eif(functional, mar.PROBS, mar.SUPPORT)
         np.testing.assert_allclose(reported, expected, atol=1e-11, rtol=0)
 
+    @pytest.mark.usefixtures("first_order_projection")
     def test_the_rev_1_risk_curve_misses_the_derivative(self) -> None:
         """Mutation: ``+ 2 (c - E s)(Dtilde - c)`` in place of ``+ 2 ATE (Dtilde - ATE)``."""
         assessment = assess("difference")
@@ -854,6 +855,7 @@ class TestTheScoreAssessment:
         np.testing.assert_allclose(reported, expected, atol=1e-11, rtol=0)
         assert np.max(np.abs(rev1 - expected)) > 0.1
 
+    @pytest.mark.usefixtures("first_order_projection")
     def test_dropping_the_constant_block_misses_the_log_ratio_derivative(self) -> None:
         """Mutation: the risk of the score alone, without ``- [L(c) + Dlt(c) - R(c)]``."""
         functional = score_functional(SCORE, "log_ratio")

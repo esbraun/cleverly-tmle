@@ -5856,6 +5856,18 @@ SCORE_BOOTSTRAP_REFUSAL = Refusal(
     alternative="Fit with n_bootstrap=0; the Wald intervals are reported.",
 )
 
+#: Why the assessment refuses the cluster jackknife and the replicate refit.
+SCORE_REFIT_VARIANCE_REFUSAL = Refusal(
+    RefusalReason.INFERENCE_GAP,
+    "The assessment does not refit its own fluctuation and projections with a cluster left out "
+    "or under each replicate weight column, so its intervals come from the influence curves "
+    "whatever variance the ATE fit declares.",
+    alternative=(
+        "Fit with cluster_variance='influence_curve' and replicate_variance='linearized', the "
+        "defaults."
+    ),
+)
+
 #: Why the assessment's fluctuation carries no observation weight in the covariate.
 SCORE_TARGET_WEIGHTS_REFUSAL = Refusal(
     RefusalReason.IMPLEMENTATION_GAP,
@@ -5912,6 +5924,10 @@ def _check_score_settings(estimator: Any) -> None:
     for refused, refusal in (
         (int(estimator.repeats) > 1, SCORE_REPEATS_REFUSAL),
         (int(estimator.n_bootstrap) > 0, SCORE_BOOTSTRAP_REFUSAL),
+        (
+            estimator.cluster_variance == "jackknife" or estimator.replicate_variance == "refit",
+            SCORE_REFIT_VARIANCE_REFUSAL,
+        ),
         (bool(spec.target_weights), SCORE_TARGET_WEIGHTS_REFUSAL),
         (spec.stopping != "relative", SCORE_STOPPING_REFUSAL),
         (

@@ -33,7 +33,7 @@ comparator.
 | budget | 5,600 replications, the declared count of the main study. The predicted pass probability at that count, from this study's 800-replication pilot, was 0.990 |
 | declared reading | green: the rule holds out of sample. Red with the coverage of fits that hold no constant arm cell inside $[0.92, 0.98]$: the shortfall is the refusal rate. Red with that coverage also outside: a finding against the rule |
 | primary scenario | `t_reference_fit`: the primary fit of the main study on this study's own seeds. $n = 1000$, 1,000 replications |
-| Monte Carlo inference | exact 99% intervals around every coverage rate and paired gain, and 99% intervals around every primary endpoint |
+| Monte Carlo inference | exact 99% intervals around every coverage rate, percentile-bootstrap 99% intervals around every paired gain, and 99% intervals around every primary endpoint |
 
 The module docstring of `tests/studies/band_t_reference_held_out.py` states the cell and the
 declared reading. `tests/unit/test_band_t_reference_design.py` checks its seeds and its pass

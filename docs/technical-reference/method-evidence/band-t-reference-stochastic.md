@@ -23,7 +23,7 @@ comparator.
 | budget | 5,600 replications, the declared count of the main study, checked against this study's own pilot of 2,000 draws |
 | declared reading | green: row `G08.in_sample` keeps the band for static and known stochastic plans. Red in the `t` band or in the pointwise control: the row keeps the band for static plans alone |
 | primary scenario | the same fit at $n = 2000$, 2,800 replications on its own seeds, read one estimate at a time |
-| Monte Carlo inference | exact 99% intervals around every coverage rate and paired gain, and 99% intervals around every primary endpoint |
+| Monte Carlo inference | exact 99% intervals around every coverage rate, percentile-bootstrap 99% intervals around every paired gain, and 99% intervals around every primary endpoint |
 
 The cell, the budget, the reading and the seeds were fixed before the run.
 `tests/unit/test_band_t_reference_stochastic_design.py` recomputes the truths, the plans of the fit
@@ -135,7 +135,7 @@ from the committed results and checked at the precision printed.
 | One law, one size and two stochastic plans | Another known policy takes the same label on the theory alone |
 | In-sample fits only | A cross-fitted fit keeps the `t` band for static plans. A `t` band over a stochastic plan reads `experimental` there |
 | Known policies only | A policy that is estimated from the data is not measured |
-| Joint coverage only | Over-coverage of one estimate can offset under-coverage of another |
+| Joint coverage only | Each estimate covers at least as often as the band. The gate does not show how the misses divide between estimates, so the limits of one can be too narrow for its share of the misses while those of another are wider than needed |
 | No comparator | No pinned implementation publishes a band with a per-estimate t reference |
 
 ## Reproduction

@@ -16,9 +16,9 @@ SE ratios are 1.119 to 1.126, and their 99% intervals end at 1.200 to 1.203 agai
 Their coverage is 0.966 to 0.971, so the intervals are too wide and not too short.
 
 Most of that width is common to both implementations: R `tmle3` reads 1.093 to 1.098 on the same
-contrasts and samples. The calibration adds about 2 percent. The [red-cell ledger](red-cells.md) lists the four rows under
-`X315-calibrated-variance`. The study stays `gated`: a named exception admits these four rows and no
-other.
+contrasts and samples. The calibration adds about 2 percent. The [red-cell ledger](red-cells.md) keeps
+the four failures visible as an accepted limit of the calibrated variance (X315). A named
+exception covers only these four rows, so the study stays `gated`.
 
 ## Accuracy against known truth
 

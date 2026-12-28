@@ -904,7 +904,7 @@ The
 [case-control study](method-evidence/case-control-known-prevalence.md) at 2,000 cases reports
 12 of 12 primary checks and 49 of 52 gated property cells passing. In design I the untreated mean
 at one and three controls per case and the risk ratio at one failed calibration on the high side
-(`X315-calibrated-variance`). Reporting records publish the primary
+(an accepted limit under X315). Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 [500 cases](method-evidence/case-control-known-prevalence-small.md).
 

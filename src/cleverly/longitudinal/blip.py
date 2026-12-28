@@ -67,13 +67,14 @@ import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, overload
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast, overload
 
 import numpy as np
 
 from .._assessment_cache import AssessmentCache
 from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
+    DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
     InferenceStatus,
@@ -126,6 +127,7 @@ from ..inference.multiplier import (
     check_band_reference,
     simultaneous_bands,
 )
+from ..inference.replicate import replicate_estimates
 from ..inference.results import (
     estimate_covariance,
     estimate_curves,
@@ -1772,7 +1774,8 @@ class BlipProjection:
         df = _reference_df(data, status)
         support = support_for(classification, status, df)
         estimates: dict[str, ParameterEstimate] = {}
-        corrected = supplies_inference(status)
+        # A replicate variance does not read the cluster count.
+        corrected = data.replicates is not None or supplies_inference(status)
         for node, piece in zip(nodes, pieces, strict=True):
             blocks = _blocks(node)
             causes = list(dict.fromkeys(cause for cause, _ in node.slots))
@@ -1804,6 +1807,17 @@ class BlipProjection:
                         if record is None
                         else replace(estimate, **record.coefficient(position, first_order))
                     )
+        if data.replicates is not None:
+            estimates = replicate_estimates(
+                estimates,
+                data.replicates,
+                support_of=lambda _, own, own_df: support_for(
+                    classification, cast(InferenceStatus, own), own_df
+                ),
+                weights=np.asarray(data.weights, dtype=float),
+                psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
+            )
+            return label_sparse_rows(estimates, classification)
         # The status is the strictest of the node fits', each at its own floor on its
         # sub-panel, so the restamp adds no floor of its own: it withholds a coefficient below
         # three effective clusters and labels one whose dominance condition fails.

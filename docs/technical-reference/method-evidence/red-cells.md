@@ -1,8 +1,9 @@
 # The red-cell ledger
 
-This page lists every red verdict that a registered study publishes. It names the roadmap ask that
-owns each one. `python -m tests.studies.evidence.red_cells` writes each table from the committed
-results. `tests/unit/test_red_cell_ledger.py` checks each table against those results.
+This page lists every red verdict that a registered study publishes. It names the roadmap entry for
+each verdict, including standing records of accepted limits.
+`python -m tests.studies.evidence.red_cells` writes each table from the committed results.
+`tests/unit/test_red_cell_ledger.py` checks each table against those results.
 
 ## What counts as red
 
@@ -25,11 +26,11 @@ One red row of a `gated` study is not on the ledger, accepted by a named excepti
 [Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md). The test fails if the
 cell turns green or its study is rerun, and it admits no other row.
 
-Five more red rows of `gated` studies are admitted by the same mechanism and stay on the ledger
-under their owners: four truth rows of
-[ordinary multi-arm TMLE](ordinary-multi-arm-tmle.md) and one property cell of
-[outcome-adaptive per-arm C-TMLE](outcome-adaptive-per-arm-c-tmle-parametric.md). Their intervals
-are too wide, not too short. Each table still prints them as failed.
+Other named exceptions keep red rows of `gated` studies on the ledger. These include four
+truth rows of [ordinary multi-arm TMLE](ordinary-multi-arm-tmle.md), three calibration cells of
+[two-phase TMLE](two-phase-tmle.md) and one property cell of
+[outcome-adaptive per-arm C-TMLE](outcome-adaptive-per-arm-c-tmle-parametric.md).
+All eight intervals were too wide. Each table still prints the failures.
 
 The ledger reads verdict rows and accounting rows only. Fourteen study modules also define a `scientific_failures` hook.
 The regeneration adds each hook's rows to the failures it gates or reports. These hooks audit
@@ -86,12 +87,16 @@ accounting turns them red. The package refused 32 of 10,000 replicates, all with
 `truncation_active`. The rerun at $n = 4000$ lost no replicate and reads SE ratios of 0.999 and 1.005,
 with 99% intervals that contain 1.
 
-The `X315-calibrated-variance` owner holds nine rows with over-wide intervals in release
-0.2.12. Calibrating the propensity for the variance adds about 1 to 2 percent to the standard
+All twelve red rows of `X315-calibrated-variance` from release 0.2.12 were accepted on
+2026-12-24 as a known limit of the unchanged estimator. In these cells the intervals were slightly
+too wide, never too short, with observed coverage of 0.957 to 0.973.
+
+Calibrating the propensity for the variance adds about 1 to 2 percent to the standard
 errors of four multi-arm contrasts and two plug-in bounds without changing their point estimates.
 Both bounds pass at $n = 4000$.
-The other three rows are [case-control calibration checks](case-control-known-prevalence.md#result)
-in design I for the untreated mean and the risk ratio.
+The other six rows cover three [case-control checks](case-control-known-prevalence.md#result)
+in design I for the untreated mean and the risk ratio, and three checks of the augmented
+case-cohort ATE in the [two-phase study](two-phase-tmle.md).
 
 The `X313-held-factor` owner holds one row whose labelled fits hold the leverage factor at 3.
 
