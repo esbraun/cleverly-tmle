@@ -283,8 +283,9 @@ class Submodel:
         sets one (:func:`~cleverly.estimators.targeting.build_submodel`).
     singular:
         Whether the rows the fluctuation is fitted on are known to leave the covariate columns
-        linearly dependent, as in a validation fold that holds no row of a rare feature.  The
-        Newton solvers then leave out the direction those rows do not see.
+        linearly dependent, as in a validation fold that holds no row of a rare feature.  Every
+        solver then steps in a basis built from those rows, which leaves out the direction they
+        do not see (:class:`~cleverly.fluctuation._basis.Whitening`).
     free_basis:
         Whether the columns are a basis the user codes, as the terms of a working model or of a
         conditional contrast are.  A solver then takes its steps, norms and stopping tests in a

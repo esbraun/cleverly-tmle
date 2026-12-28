@@ -139,35 +139,10 @@ def dependent_columns(fitted: FloatArray) -> bool:
     return bool(singular[-1] <= 1e-10 * singular[0])
 
 
-def independent_columns(gram: FloatArray) -> tuple[int, ...]:
-    """The first columns that span what every column of the design spans.
-
-    Parameters
-    ----------
-    gram : ndarray
-        ``(p, p)`` weighted Gram matrix of the design.
-
-    Returns
-    -------
-    tuple of int
-        Every column when the matrix identifies each one.  Otherwise each column, in order, that
-        the ones kept before it do not already span.
-    """
-    if not unidentified_terms(gram):
-        return tuple(range(gram.shape[0]))
-    kept: list[int] = []
-    for j in range(gram.shape[0]):
-        columns = [*kept, j]
-        if not unidentified_terms(gram[np.ix_(columns, columns)]):
-            kept = columns
-    return tuple(kept)
-
-
 __all__ = [
     "ProjectionRows",
     "dependent_columns",
     "folds_without_projection",
-    "independent_columns",
     "projection_rows",
     "refuse_unidentified_projection",
 ]

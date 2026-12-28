@@ -13003,10 +13003,10 @@ def _average_over_folds(
 
     if left_out:
         stems = ", ".join(repr(stem) for stem in dict.fromkeys(map(parameter_stem, dropped)))
-        where = "that fold" if len(left_out) == 1 else "those folds"
+        where = "that fold gives" if len(left_out) == 1 else "those folds give"
         _warn(
-            f"{stems} is omitted from the fold-evaluated report: {'; '.join(left_out)}, so the "
-            f"projection has no unique solution in {where}. The reported estimate reads every row "
+            f"{stems} is omitted from the fold-evaluated report: {'; '.join(left_out)}, so "
+            f"{where} no reliable coefficients. The reported estimate reads every row "
             "and does not use the coefficients of a single fold.",
             UserWarning,
             stacklevel=3,

@@ -563,18 +563,20 @@ and leaves the projection out when that draw has such a fold. A warning names th
 The same holds for a fold whose rows all have weight 0, which also keeps its initial predictions. A
 fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
 condition number must exceed $10^{-10}$, and for `msm=` on the unscaled matrix too. A log-ratio
-contrast reads the fold's fitted $\varphi^\top\beta$ in its covariate. That fold solves for it on
-columns that span the others, so the covariate is unique, and its recorded coefficients are `NaN`.
+contrast reads the fold's fitted $\varphi^\top\beta$ in its covariate. That fold solves for it in a
+basis of the directions its rows determine, so the covariate is unique, and its recorded coefficients
+are `NaN`.
 
-The covariate columns of such a fold are linearly dependent, so its Newton steps leave out the
-direction that its rows do not see. With the iterative fluctuation the estimate then does not depend
-on how the modifier is coded, beyond the solver's tolerance. This needs learners whose predictions do
+The covariate columns of such a fold are linearly dependent, so its steps are taken in a basis built
+from the weighted covariate rows, which leaves out only the directions whose singular value is below
+$10^{-10}$ of the largest. A direction that the rows barely see is still solved. The estimate then
+does not depend on how the modifier is coded, beyond the solver's tolerance and the digits that a
+shift of the modifier costs. This needs learners whose predictions do
 not depend on the coding, one split, and no separated cells of a binary outcome.
 `tests/unit/test_projection_fold_rank.py` compares codings of both scales and of `msm=` links, alone
 and beside a continuous modifier. Under `repeats=` the median is taken coefficient by coefficient, so
-an intercept that a shift of the modifier mixes with a slope can move. One-step and bounded steps
-read the units of the modifier, with or without such a fold. No registered study covers a fold-targeted projection, so its estimates read
-`experimental`.
+an intercept that a shift of the modifier mixes with a slope can move. No registered study covers a
+fold-targeted projection, so its estimates read `experimental`.
 
 ## Assessing a projection
 
