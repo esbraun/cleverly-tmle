@@ -1405,7 +1405,8 @@ def _psu_layout(
     group_live = np.zeros(labels.size, dtype=bool)
     group_live[inverse[live]] = True
     strata_codes = np.unique(layer)
-    sizes = [int(np.count_nonzero(group_live & (group_stratum == h))) for h in strata_codes]
+    live_strata = np.searchsorted(strata_codes, group_stratum[group_live])
+    sizes = np.bincount(live_strata, minlength=strata_codes.size).tolist()
     resolved = int(min(n_folds, min(sizes)))
     return codes, layer, labels, inverse, group_stratum, group_live, strata_codes, sizes, resolved
 

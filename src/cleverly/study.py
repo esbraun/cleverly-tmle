@@ -5955,7 +5955,9 @@ MODIFIER_ADJUSTMENT_REFUSAL = Refusal(
 
 #: The longitudinal baselines, which a point-treatment conditional contrast refuses with the
 #: record that names their longitudinal fit.
-_BASELINE_METHODS = ("gcomp", "ipw", "parametric_gformula")
+_BASELINE_METHODS = {
+    cls._estimator: cls for cls in (SequentialGComputation, SequentialIPW, ParametricGFormula)
+}
 
 
 def _refuse_conditional_contrast(
@@ -7963,12 +7965,13 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         -----
         The result includes unavailable methods and their refusal reasons. It checks
         declared designs, including sampling corrections and fixed continuous doses.
-        A failure that depends on a realized split or a fitted model can still occur. Selecting one
-        raises :class:`CapabilityError` before nuisance fitting starts.
+        The preview can still reject a configuration or a realized split. Failures that
+        depend on a fitted model can only be detected during fitting.
 
         ``available`` is per method name. A configuration of an available method can still
-        refuse before any learner.  For :class:`LearnedRuleValue`, the default
-        ``TMLEMethod()`` fits the stacked report, and
+        refuse before any learner. For :class:`LearnedRuleValue`, the default
+        ``TMLEMethod()`` fits the stacked report when the outcome scale is fixed.
+        Declare bounds for a continuous outcome. With the same scale,
         ``TMLEMethod(cross_fitting=CrossFitting(fold_evaluation=True))`` fits the
         fold-evaluated report; ``CrossFitting(enabled=False)`` fits the value of the one rule
         learned on every row, a different target.
@@ -7982,8 +7985,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
     def _design_methods(self, records: MethodAvailabilities) -> tuple[MethodAvailability, ...]:
         """Refine the public listing without moving engine checks ahead of option validation."""
         from .estimators import ctmle, drtmle
-        from .estimators.tmle import _adaptive_replicate_refusal
-        from .estimators.two_phase import _sampling_engine_refusal
+        from .estimators.tmle import _adaptive_replicate_refusal, _incremental_pool_refusal
+        from .estimators.two_phase import _sampling_design_refusal
+        from .longitudinal.estimator import _baseline_replicate_refusal
 
         data = getattr(self._study, "data", None)
         family_refusal = None
@@ -7994,6 +7998,15 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 resolve_estimands((self.functional.target,), data.family, data.n_arms)
             except CapabilityError as exc:
                 family_refusal = exc.refusal
+        projection = self.functional.effect_modification
+        support = None
+        if isinstance(data, CausalData) and self.functional.axis == "effect_modification":
+            from .effect_modification import _log_ratio_support_refusal
+
+            # EP can estimate the curve without a fixed projection model.
+            contrast = _unwrapped_contrast(self.estimand)
+            assert isinstance(contrast, ConditionalContrast)
+            support = _log_ratio_support_refusal(data, contrast.scale)
         fixed = None
         if (
             isinstance(data, LongitudinalData)
@@ -8017,29 +8030,51 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             refusal = None
             if row.available:
                 if isinstance(data, CausalData):
-                    refusal = _sampling_engine_refusal(
-                        data, ordinary=row.name == "tmle"
+                    refusal = _sampling_design_refusal(
+                        data,
+                        ordinary=row.name == "tmle",
+                        estimands=(self.functional.target,),
+                        axis=self.functional.axis,
                     ) or _adaptive_replicate_refusal(data, row.name)
+                    if refusal is None and row.name == "tmle" and self.functional.axis == "ipsi":
+                        refusal = _incremental_pool_refusal(data)
                     if refusal is None and row.name == "collaborative_tmle":
-                        from .estimators.ctmle import _cluster_refusal, _stratified_derivative
-
-                        # A projection requires per-arm OAT, which also refuses clusters.
-                        # The default strategy reaches the cluster guard before target resolution.
-                        if (
+                        # Projections and composite indicators require per-arm OAT.
+                        oat_only = projection is not None or data.has_missing_treatment
+                        if data.has_missing_treatment and family_refusal:
+                            # The composite preflight resolves the arm estimands first.
+                            refusal = family_refusal
+                        elif (
                             family_refusal
-                            or self.functional.axis == "effect_modification"
-                            or _stratified_derivative(data, "derivative")
+                            or oat_only
+                            or ctmle._stratified_derivative(data, "derivative")
                         ):
-                            refusal = _cluster_refusal(data, CollaborativeTMLEMethod.strategy)
+                            refusal = ctmle._cluster_refusal(
+                                data,
+                                "oat"
+                                if data.has_missing_treatment
+                                else CollaborativeTMLEMethod.strategy,
+                                (self.functional.target,),
+                                projection,
+                            )
+                        if refusal is None and oat_only:
+                            refusal = ctmle._oat_pool_refusal(data)
                     if refusal is None and data.has_intermediate:
-                        # A projection's own records do not read the intermediate.
                         if row.name == "drtmle":
                             refusal = drtmle._INTERMEDIATE_REFUSAL
                         elif row.name == "collaborative_tmle":
                             refusal = ctmle._INTERMEDIATE_REFUSAL
-                    refusal = refusal or family_refusal
-                elif row.name in {"tmle", "sdr", "ipsi", "gcomp", "ipw"}:
-                    refusal = fixed
+                    refusal = refusal or family_refusal or support
+                elif isinstance(data, LongitudinalData):
+                    if row.name in {"tmle", "sdr", "ipsi", "gcomp", "ipw"}:
+                        refusal = fixed
+                    if row.name in _BASELINE_METHODS:
+                        refusal = (
+                            _baseline_replicate_refusal(
+                                data, row.name, _BASELINE_METHODS[row.name].__name__
+                            )
+                            or refusal
+                        )
             if refusal:
                 row = MethodAvailability(row.name, False, refusal)
             elif row.available:
@@ -8062,7 +8097,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
 
     def _point_settings(self, data: CausalData, name: str) -> str | None:
         """Combine declaration checks without drawing a split or preparing a learner."""
-        from .estimators.ctmle import _cluster_conflict
+        from .estimators.composite import _composite_needs_in_sample
+        from .estimators.ctmle import _cluster_conflict, _oat_pool_refusal
         from .estimators.drtmle import _missing_crossfit, _uses_foldwise
         from .estimators.tmle import (
             _is_arm_indexed_missing_crossfit,
@@ -8078,6 +8114,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         scale = _needs_scale(data, True, None)
         bounds = "q_bounds=(lower, upper)"
         full = "cross_fit=False (this turns off cross-fitting)"
+        composite = _composite_needs_in_sample(data, name)
         if self.functional.axis == "effect_modification":
             from .effect_modification import log_ratio_scale_refusal
 
@@ -8094,10 +8131,21 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                     "(point estimate only) and "
                     + (bounds if ratio else "either " + bounds + " or " + full)
                 )
-            if _missing_off_contract(data, name, True, self.functional.axis):
+            if name == "drtmle" and self._estimated_declaration():
+                return "method=DRTMLEMethod(guard=()) (ordinary TMLE)" + (
+                    " and either " + bounds + " or " + full if scale else ""
+                )
+            if composite or _missing_off_contract(data, name, True, self.functional.axis):
                 return full + (" and " + bounds if scale and ratio else "")
             if ratio or name == "ep":
                 return bounds if scale else None
+        if composite:
+            if name == "collaborative_tmle":
+                return (
+                    "method=CollaborativeTMLEMethod(strategy='oat', oat_design='per_arm') "
+                    "(point estimate only) and " + full
+                )
+            return full
         if name == "riesz_tmle":
             if scale:
                 return (
@@ -8146,6 +8194,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             ):
                 if cluster:
                     return "method=CollaborativeTMLEMethod(strategy='derivative'), " + full
+                if _oat_pool_refusal(data):
+                    return full
                 return (
                     "method=CollaborativeTMLEMethod(strategy='oat', oat_design='per_arm')"
                     + (", " + bounds if scale else "")

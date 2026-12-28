@@ -2100,7 +2100,51 @@ def _stratified_derivative(data: CausalData, strategy: str) -> bool:
     return data.has_strata and strategy == "derivative"
 
 
-def _cluster_refusal(data: CausalData, strategy: str) -> Refusal | None:
+def _oat_pool_refusal(data: CausalData) -> Refusal | None:
+    if data.treatment_covariate_names is None:
+        return None
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        "strategy='oat' fits the treatment mechanism on the outcome predictions, so "
+        "treatment_adjustment= has no covariates to restrict.",
+        alternative="Use another strategy, or omit treatment_adjustment=.",
+    )
+
+
+def _cluster_alternative(
+    data: CausalData, estimands: Sequence[str] | str | None, projection: Any
+) -> str:
+    from ..effect_modification import _log_ratio_support_refusal
+
+    ordinary = (
+        "Keep the clusters. Use ordinary TMLE (method='tmle') with settings that fit this design."
+    )
+    if projection is not None:
+        support = _log_ratio_support_refusal(data, projection.scale)
+        return support.condition if support else ordinary
+    try:
+        names = resolve_estimands(estimands, data.family, data.n_arms)
+    except CapabilityError as exc:
+        return exc.refusal.condition
+    except ValueError:
+        return "Check the requested estimands for this outcome and treatment."
+    if (
+        data.has_missing_treatment
+        or data.known_treatment is not None
+        or _stratified_derivative(data, "derivative")
+        or data.has_intermediate
+        or not set(names).issubset(MEAN_GROUP_ESTIMANDS)
+    ):
+        return ordinary
+    return ordinary + (
+        " For C-TMLE, check method=CollaborativeTMLEMethod(strategy='derivative') "
+        "in the methods list for any additional settings."
+    )
+
+
+def _cluster_refusal(
+    data: CausalData, strategy: str, estimands: Sequence[str] | str | None, projection: Any
+) -> Refusal | None:
     """Give the selected strategy's cluster refusal without recording a fit attempt."""
     if _cluster_conflict(data, strategy):
         reason = (
@@ -2118,18 +2162,7 @@ def _cluster_refusal(data: CausalData, strategy: str) -> Refusal | None:
             "docs/roadmap.md X51 tracks the "
             "point estimate with a cluster as the unit, and docs/roadmap.md F22 the "
             "clustered interval.",
-            alternative=(
-                "Keep the clusters. Use ordinary TMLE (method='tmle') with settings "
-                "that fit this design."
-                + (
-                    ""
-                    if _stratified_derivative(data, "derivative")
-                    or data.known_treatment is not None
-                    else " For C-TMLE, check "
-                    "method=CollaborativeTMLEMethod(strategy='derivative') "
-                    "in the methods list for any additional settings."
-                )
-            ),
+            alternative=_cluster_alternative(data, estimands, projection),
             roadmap="F22",
         )
     return None
@@ -4551,7 +4584,9 @@ default="greedy"
                 ),
                 roadmap="X62",
             )
-        if clustered := _cluster_refusal(data, self.strategy):
+        if clustered := _cluster_refusal(
+            data, self.strategy, self.estimands, self.effect_modification
+        ):
             record_refusal_site(
                 "ctmle.clustered", RefusalReason.IMPLEMENTATION_GAP, "F22", flagged=True
             )
@@ -4595,13 +4630,8 @@ default="greedy"
         _refuse_bad_names(data, self.candidates, self.ordering)
         if data.treatment_covariate_names is None:
             return
-        if self.strategy == "oat":
-            raise CapabilityError(
-                "strategy='oat' fits the treatment mechanism on the outcome predictions, so "
-                "treatment_adjustment= has no covariates to restrict.",
-                reason=RefusalReason.INVALID_DECLARATION,
-                alternative="Use another strategy, or omit treatment_adjustment=.",
-            )
+        if self.strategy == "oat" and (refusal := _oat_pool_refusal(data)):
+            raise CapabilityError.from_refusal(refusal)
         if self.candidates is not None:
             _refuse_names_outside_pool(
                 data, "candidates", [name for names in self.candidates for name in names]

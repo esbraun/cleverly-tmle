@@ -1013,10 +1013,78 @@ def _python(value: Any) -> Any:
 # ------------------------------------------------------------------- estimator refusals
 
 
-def _sampling_engine_refusal(data: CausalData, *, ordinary: bool) -> Refusal | None:
-    """Decide the sampling correction refusal for engines other than ordinary TMLE."""
-    if (data.two_phase is not None or data.case_control is not None) and not ordinary:
+def _sampling_design_refusal(
+    data: CausalData,
+    *,
+    ordinary: bool,
+    estimands: Sequence[str],
+    axis: str = "arm",
+    estimator: Any = None,
+) -> Refusal | None:
+    """Check the study axis or the engine's full configuration, in preflight order."""
+    if data.two_phase is None and data.case_control is None:
+        return None
+    from .tmle import _NATURAL_COURSE_NAMES
+
+    if not ordinary:
         return ESTIMATOR_REFUSAL
+    if data.replicates is not None:
+        # The replicate PSU groups are the data's clusters, so this comes before the cluster
+        # refusal, which would misname the declaration (X2).
+        return REPLICATES_REFUSAL
+    matched = data.case_control is not None and data.case_control.design == "matched"
+    if data.cluster is not None and not matched:
+        return CLUSTER_REFUSAL if data.two_phase is not None else CASE_CONTROL_CLUSTER_REFUSAL
+    if (
+        data.delta_name is not None
+        or data.has_missing_outcome
+        or data.treatment_observed is not None
+    ):
+        return SECOND_COARSENING_REFUSAL
+    known = data.known_treatment
+    if known is not None and known.law == "sample":
+        return SAMPLE_LAW_REFUSAL
+    if estimator is not None and estimator.n_bootstrap:
+        return BOOTSTRAP_REFUSAL
+    if (
+        (
+            estimator is not None
+            and (
+                estimator.cv_evaluation
+                or estimator.repeats != 1
+                or estimator.learned_rule is not None
+                or estimator.natural_course is not None
+                or estimator.msm is not None
+                or estimator.incremental
+                or estimator.effect_modification is not None
+                or estimator.conditional_form != "arm_mean"
+            )
+        )
+        or axis in ("learned_rule", "msm", "ipsi", "effect_modification")
+        or data.has_strata
+        or data.has_intermediate
+        or bool(_NATURAL_COURSE_NAMES & set(estimands))
+    ):
+        return OPTION_REFUSAL
+    if axis == "regime" or (estimator is not None and estimator.interventions):
+        return REGIME_REFUSAL
+    if estimator is not None and (
+        estimator.targeting_scheme != "pooled" or estimator.target_weights
+    ):
+        return TARGETING_REFUSAL
+    if data.two_phase is not None:
+        route = None
+        if estimator is not None:
+            route = estimator.ratio if estimator.ratio is not None else estimator._route
+        if data.treatment_kind == "vector" or data.is_vector_treatment:
+            return CLASSIFIER_REFUSAL if route == "classifier" else VECTOR_REFUSAL
+        if (
+            estimator is not None
+            and estimator.policies
+            and not data.is_continuous_treatment
+            and route == "classifier"
+        ):
+            return CLASSIFIER_REFUSAL
     return None
 
 
@@ -1046,52 +1114,16 @@ def design_refusal(
     if data.two_phase is None and data.case_control is None:
         return None
     from ..learners._fitting import supports_sample_weight
-    from .tmle import _NATURAL_COURSE_NAMES, TMLE
+    from .tmle import TMLE
 
-    if refusal := _sampling_engine_refusal(data, ordinary=type(estimator) is TMLE):
+    refusal = _sampling_design_refusal(
+        data,
+        ordinary=type(estimator) is TMLE,
+        estimands=estimands,
+        estimator=estimator,
+    )
+    if refusal:
         return refusal
-    if data.replicates is not None:
-        # The replicate PSU groups are the data's clusters, so this comes before the cluster
-        # refusal, which would misname the declaration (X2).
-        return REPLICATES_REFUSAL
-    matched = data.case_control is not None and data.case_control.design == "matched"
-    if data.cluster is not None and not matched:
-        return CLUSTER_REFUSAL if data.two_phase is not None else CASE_CONTROL_CLUSTER_REFUSAL
-    if (
-        data.delta_name is not None
-        or data.has_missing_outcome
-        or data.treatment_observed is not None
-    ):
-        return SECOND_COARSENING_REFUSAL
-    known = data.known_treatment
-    if known is not None and known.law == "sample":
-        return SAMPLE_LAW_REFUSAL
-    if estimator.n_bootstrap:
-        return BOOTSTRAP_REFUSAL
-    if (
-        estimator.cv_evaluation
-        or estimator.repeats != 1
-        or estimator.learned_rule is not None
-        or estimator.natural_course is not None
-        or estimator.msm is not None
-        or estimator.incremental
-        or estimator.effect_modification is not None
-        or estimator.conditional_form != "arm_mean"
-        or data.has_strata
-        or data.has_intermediate
-        or bool(_NATURAL_COURSE_NAMES & set(estimands))
-    ):
-        return OPTION_REFUSAL
-    if estimator.interventions:
-        return REGIME_REFUSAL
-    if estimator.targeting_scheme != "pooled" or estimator.target_weights:
-        return TARGETING_REFUSAL
-    if data.two_phase is not None:
-        route = estimator.ratio if estimator.ratio is not None else estimator._route
-        if data.treatment_kind == "vector" or data.is_vector_treatment:
-            return CLASSIFIER_REFUSAL if route == "classifier" else VECTOR_REFUSAL
-        if estimator.policies and not data.is_continuous_treatment and route == "classifier":
-            return CLASSIFIER_REFUSAL
     for learner in (estimator.outcome_learner, estimator.treatment_learner):
         if learner is not None and not supports_sample_weight(learner):
             return SAMPLE_WEIGHT_REFUSAL

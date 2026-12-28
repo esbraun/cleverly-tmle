@@ -1591,6 +1591,18 @@ def _carry_support(result: TMLEResult) -> TMLEResult:
     return replace(result, repeats=repeats, extra=extra)
 
 
+def _incremental_pool_refusal(data: CausalData) -> Refusal | None:
+    if data.treatment_covariate_names is not None:
+        names = ", ".join(data.treatment_adjustment_sources or ())
+        return Refusal(
+            RefusalReason.DIFFERENT_ESTIMAND,
+            "incremental= shifts the fitted propensity score, so a mechanism on "
+            f"{{{names}}} defines the shift on {{{names}}} and changes the estimand.",
+            alternative="Omit treatment_adjustment=, or treatment_covariates= in TMLE.fit.",
+        )
+    return None
+
+
 def _adaptive_replicate_refusal(data: CausalData, method: str) -> Refusal | None:
     """Redirect adaptive IPTW when the design supplies replicate weights."""
     if data.replicates is not None and method == "adaptive_iptw":
@@ -8327,14 +8339,8 @@ class TMLE:
         """
         if not self.incremental:
             return
-        if data.treatment_covariate_names is not None:
-            names = ", ".join(data.treatment_adjustment_sources or ())
-            raise CapabilityError(
-                "incremental= shifts the fitted propensity score, so a mechanism on "
-                f"{{{names}}} defines the shift on {{{names}}} and changes the estimand.",
-                reason=RefusalReason.DIFFERENT_ESTIMAND,
-                alternative="Omit treatment_adjustment=, or treatment_covariates= in TMLE.fit.",
-            )
+        if refusal := _incremental_pool_refusal(data):
+            raise CapabilityError.from_refusal(refusal)
         refuse_continuous_tilt(data)
         for item in self.incremental:
             # R1 and R2 are declaration refusals: resolve every factor now, before a learner.

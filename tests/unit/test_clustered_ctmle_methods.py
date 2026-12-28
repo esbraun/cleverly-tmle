@@ -42,11 +42,14 @@ def test_a_clustered_study_lists_only_the_derivative_strategy() -> None:
         warnings.simplefilter("ignore")
         question.estimate(method="collaborative_tmle")
     assert "strategy='greedy'" in caught.value.refusal.condition
-    assert "strategy='derivative'" in caught.value.refusal.alternative
-    assert "method='tmle'" in caught.value.refusal.alternative
-    assert record.available and record.only.startswith(
+    assert caught.value.refusal.alternative == (
+        "Keep the clusters. Use ordinary TMLE (method='tmle') with settings that fit this design. "
+        "For C-TMLE, check method=CollaborativeTMLEMethod(strategy='derivative') "
+        "in the methods list for any additional settings."
+    )
+    assert record.available and record.only == (
         "method=CollaborativeTMLEMethod(strategy='derivative') and either "
-        "q_bounds=(lower, upper) or cross_fit=False"
+        "q_bounds=(lower, upper) or cross_fit=False (this turns off cross-fitting)"
     )
     assert "only with method=CollaborativeTMLEMethod(strategy='derivative')" in " ".join(
         str(question.available_methods().summary()).split()
@@ -66,4 +69,7 @@ def test_a_clustered_study_lists_only_the_derivative_strategy() -> None:
 
 def test_an_unclustered_study_names_no_strategy() -> None:
     # Only the continuous outcome's support is named (X150-F7), not a strategy.
-    assert _record(_question(None)).only.startswith("q_bounds=(lower, upper) or cross_fit=False")
+    assert (
+        _record(_question(None)).only
+        == "q_bounds=(lower, upper) or cross_fit=False (this turns off cross-fitting)"
+    )

@@ -2127,24 +2127,16 @@ def _catalog_effect(kind: str) -> Any:
     frame["w"] = rng.uniform(1, 1.5, n)
     args: dict[str, Any] = {"outcome": "Y", "treatment": "A", "adjustment": ("u", "v")}
     target: Any = ATE()
-    if kind == "fixed":
-        return CausalStudy(
-            frame,
-            design=LongitudinalTreatment(
-                outcome="Y",
-                baseline=("u", "v"),
-                time_varying=((), ("L",)),
-                treatment=("d", "d2"),
-                continuous_treatment=("d", "d2"),
-            ),
-        ).identify(RegimeContrast({"low": (1.4, 1.4), "high": (2.6, 2.6)}, reference="low"))
     if kind == "phase":
         frame["pi"] = 0.5
         frame["A"] = frame.A.where(frame.D == 1)
         args.update(phase_two="D", phase_one=("u", "v", "Y"), sampling_probability="pi")
     if kind == "case":
         args.update(case_control=cleverly.CaseControl(prevalence=0.45))
-    if kind in ("pair", "brr"):
+    panel, _, sampling = kind.partition("_")
+    if not sampling:
+        sampling = kind
+    if sampling in ("pair", "brr"):
         cols = tuple(f"rep{i}" for i in range(32))
         signs = hadamard(32)[1:17][frame.stratum.to_numpy()]
         frame[list(cols)] = ((frame.psu.to_numpy() % 2)[:, None] == (signs < 0)) * (
@@ -2154,8 +2146,28 @@ def _catalog_effect(kind: str) -> Any:
             weights="w",
             cluster="psu",
             replicates=cleverly.ReplicateDesign(
-                columns=cols, type="BRR", strata="stratum" if kind == "pair" else None, degf=16
+                columns=cols, type="BRR", strata="stratum" if sampling == "pair" else None, degf=16
             ),
+        )
+    if panel in ("fixed", "binary"):
+        fixed = panel == "fixed"
+        return CausalStudy(
+            frame,
+            design=LongitudinalTreatment(
+                outcome="Y",
+                baseline=("u", "v"),
+                time_varying=((), ("L",)),
+                treatment=("d", "d2") if fixed else ("A", "D"),
+                continuous_treatment=("d", "d2") if fixed else (),
+                **{k: args[k] for k in ("weights", "cluster", "replicates") if k in args},
+            ),
+        ).identify(
+            RegimeContrast(
+                {"low": (1.4, 1.4), "high": (2.6, 2.6)}
+                if fixed
+                else {"low": (0, 0), "high": (1, 1)},
+                reference="low",
+            )
         )
     if kind == "separable":
         frame["time"] = np.minimum(4, rng.integers(1, 9, n))
@@ -2181,32 +2193,74 @@ def _catalog_effect(kind: str) -> Any:
     return CausalStudy(frame, design=PointTreatment(**args)).identify(target)
 
 
-@pytest.mark.parametrize("kind", ["fixed", "phase", "case", "brr", "pair"])
+_FULL = "cross_fit=False (this turns off cross-fitting)"
+_BOUNDS = "q_bounds=(lower, upper)"
+_ZERO = "q_bounds=(0, upper)"
+_DERIVATIVE = "method=CollaborativeTMLEMethod(strategy='derivative')"
+_OAT = "strategy='oat', oat_design='per_arm'"
+_PER_ARM = f"method=CollaborativeTMLEMethod({_OAT})"
+_POINT = " (point estimate only)"
+_POOLED = "method=DRTMLEMethod(reduced_crossfit='pooled')"
+_DEPENDENCE = " (predictions can depend on the held-out fold)"
+_GUARD = "method=DRTMLEMethod(guard=()) (ordinary TMLE)"
+_PANEL = {"tmle", "sdr", "ipsi", "riesz_tmle"}
+_BRR = {"tmle": None, "riesz_tmle": None, "collaborative_tmle": _DERIVATIVE}
+_EXPECTED: dict[str, dict[str, str | None]] = {
+    "phase": {"tmle": None},
+    "case": {"tmle": None},
+    "fixed": {"parametric_gformula": None},
+    "fixed_pair": {},
+    "fixed_brr": {},
+    "binary": dict.fromkeys(_PANEL | {"gcomp", "ipw", "parametric_gformula"}),
+    "binary_pair": dict.fromkeys(_PANEL),
+    "binary_brr": dict.fromkeys(_PANEL),
+    "pair": {**_BRR, "drtmle": f"{_POOLED}{_DEPENDENCE} or {_FULL}"},
+    "brr": {**_BRR, "drtmle": None},
+}
+
+
+def test_fixed_dose_gformula_control() -> None:
+    assert _catalog_effect("fixed").planned_fits("parametric_gformula").total_fits == 4
+
+
+@pytest.mark.parametrize("kind", _EXPECTED)
 def test_catalog_design_exclusions(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
     effect = _catalog_effect(kind)
-    with monkeypatch.context() as patch:
+    from cleverly.learners import crossfit, library
+
+    with monkeypatch.context() as patch, warnings.catch_warnings():
+        warnings.simplefilter("error")
+        patch.setattr(
+            library, "default_library", lambda *a, **kw: pytest.fail("listing built learners")
+        )
+        patch.setattr(
+            crossfit, "psu_balanced_folds", lambda *a, **kw: pytest.fail("listing drew folds")
+        )
         patch.setattr(
             type(effect), "_counted_fits", lambda *a: pytest.fail("listing planned a fit")
         )
         patch.setattr(TMLE, "_folds", lambda *a: pytest.fail("listing drew folds"))
         rows = effect.available_methods()
-    for row in rows:
-        if row.only:
-            continue
-        try:
-            plan = effect.planned_fits(row.name)
-        except CleverlyError as exc:
-            assert not row.available and row.refusal is not None
-            assert exc.refusal.reason == row.refusal.reason
-            assert exc.refusal.condition.endswith(row.refusal.condition)
-            assert exc.refusal.alternative == row.refusal.alternative
-            assert exc.refusal.roadmap == row.refusal.roadmap
-        else:
-            assert row.available
-            if kind == "fixed":
-                assert row.name == "parametric_gformula" and plan.total_fits == 4
+    expected = _EXPECTED[kind]
+    assert {r.name: (r.available, r.only) for r in rows} == {
+        name: (name in expected, expected.get(name))
+        for name in (
+            "tmle",
+            "adaptive_iptw",
+            "collaborative_tmle",
+            "drtmle",
+            "sdr",
+            "ipsi",
+            "gcomp",
+            "ipw",
+            "parametric_gformula",
+            "riesz_tmle",
+            "ep",
+            "atmle",
+        )
+    }
+    _check_catalog(effect)
     if kind in ("brr", "pair"):
-        _check_catalog(effect)
         method = cleverly.CollaborativeTMLEMethod(strategy="derivative")
         assert effect.planned_fits(method).total_fits == (2 if kind == "pair" else 10)
         with pytest.raises(CapabilityError) as caught:
@@ -2244,12 +2298,22 @@ def _point_questions(design: str, real: bool) -> Any:
     if "missing" in design:
         frame["Y"] = frame.Y.where(frame.D == 1)
         args["missingness"] = "D"
-    if design == "weights":
+    if "negative" in design:
+        frame["Y"] = frame.u
+    if "restricted" in design:
+        args["treatment_adjustment"] = ("u",)
+    if "delta" in design:
+        frame["A"] = frame.A.where(frame.D == 1)
+        args["treatment_missingness"] = "D"
+    if "weights" in design:
         args["weights"] = "w"
-    if design == "known":
+    if "known" in design:
+        if "weights" in design:
+            args["mechanism_law"] = "sample"
         args["treatment_probabilities"] = {0: "p0", 1: "p"}
     study = CausalStudy(frame, design=PointTreatment(treatment="A", **args))
     # Declare the modifier domain so EP tests the method instead of refusing the target.
+    domain = (-6.0, 6.0) if design in ("phase", "case", "pair", "brr") else (-1.0, 1.0)
     for target in (
         ATE(),
         ATT(),
@@ -2264,12 +2328,18 @@ def _point_questions(design: str, real: bool) -> Any:
         MSMProjection(MSM.linear()),
         *(
             cleverly.ConditionalContrast(
-                Modifiers(["u"], domains={"u": (-1.0, 1.0)}), model=Linear(["u"]), scale=scale
+                Modifiers(["u"], domains={"u": domain}), model=Linear(["u"]), scale=scale
             )
             for scale in ("difference", "log_ratio")
         ),
     ):
         yield study, target
+    if (
+        "delta" in design
+        or ("known" in design and "weights" in design)
+        or design in ("phase", "case", "pair", "brr")
+    ):
+        return
     direct = CausalStudy(frame, design=PointTreatment(treatment="A", intermediate="M", **args))
     for natural in (
         NaturalCourseMean(),
@@ -2305,24 +2375,55 @@ def _advertised_plans(name: str, note: str) -> Any:
     from cleverly.riesz import AnalyticRepresenter
 
     method: Any = name
-    if "strategy='derivative'" in note:
-        method = cleverly.CollaborativeTMLEMethod(strategy="derivative")
-    if "oat_design='per_arm'" in note:
-        method = cleverly.CollaborativeTMLEMethod(strategy="oat", oat_design="per_arm")
-    if "reduced_crossfit='pooled'" in note:
-        method = DRTMLEMethod(reduced_crossfit="pooled")
-    if note.startswith("cross_fit=False") and " and q_bounds=(0, upper)" in note:
-        yield method, {"cross_fit": False, "q_bounds": (0.0, 5.0)}
+    full = {"cross_fit": False}
+    bounds = {"q_bounds": (-1.0, 5.0)}
+    zero = {"q_bounds": (0.0, 5.0)}
+    if (
+        note
+        == f"{_BOUNDS} for direct learning with cross-fitting, or representer=AnalyticRepresenter(), {_FULL}"
+    ):
+        assert name == "riesz_tmle"
+        yield name, bounds
+        yield name, dict(full, representer=AnalyticRepresenter())
         return
-    if "q_bounds" in note:
-        yield method, {"q_bounds": (0.0, 5.0) if "q_bounds=(0," in note else (-1.0, 5.0)}
-    elif method != name and ("cross_fit=False" not in note or " or " in note):
-        yield method, {}
-    if "cross_fit=False" in note:
-        options: dict[str, Any] = {"cross_fit": False}
-        if "AnalyticRepresenter()" in note:
-            options["representer"] = AnalyticRepresenter()
-        yield name if " or " in note and "either" not in note else method, options
+    for scale, options in (("", {}), (", " + _BOUNDS, bounds)):
+        if note == f"{_POOLED}{scale}{_DEPENDENCE} or {_FULL}":
+            assert name == "drtmle"
+            yield DRTMLEMethod(reduced_crossfit="pooled"), options
+            yield name, full
+            return
+        if note == f"{_PER_ARM}{scale}{_POINT} or {_FULL}":
+            assert name == "collaborative_tmle"
+            yield cleverly.CollaborativeTMLEMethod(strategy="oat", oat_design="per_arm"), options
+            yield name, full
+            return
+    if note.startswith(_GUARD):
+        assert name == "drtmle"
+        method = DRTMLEMethod(guard=())
+        note = note.removeprefix(_GUARD)
+    elif note.startswith(_DERIVATIVE):
+        assert name == "collaborative_tmle"
+        method = cleverly.CollaborativeTMLEMethod(strategy="derivative")
+        note = note.removeprefix(_DERIVATIVE)
+    elif note == _OAT or note.startswith(_PER_ARM + _POINT):
+        assert name == "collaborative_tmle"
+        method = cleverly.CollaborativeTMLEMethod(strategy="oat", oat_design="per_arm")
+        note = "" if note == _OAT else note.removeprefix(_PER_ARM + _POINT)
+    settings = {
+        "": [{}],
+        _BOUNDS: [bounds],
+        _ZERO: [zero],
+        _FULL: [full],
+        f"{_FULL} and {_ZERO}": [dict(full, **zero)],
+        f"{_BOUNDS} or {_FULL}": [bounds, full],
+        f" and either {_BOUNDS} or {_FULL}": [bounds, full],
+        " and " + _ZERO: [zero],
+        " and " + _FULL: [full],
+        ", " + _FULL: [full],
+    }
+    assert note in settings, (name, note)
+    for option in settings[note]:
+        yield method, option
 
 
 def _check_catalog(effect: Any) -> None:
@@ -2345,15 +2446,25 @@ def _check_catalog(effect: Any) -> None:
             assert refusal.condition.endswith(row.refusal.condition)
             assert refusal.alternative == row.refusal.alternative
             assert refusal.roadmap == row.refusal.roadmap
-        elif row.only is None:
-            effect.planned_fits(row.name)
         else:
-            with pytest.raises(CleverlyError):
-                effect.planned_fits(row.name)
-            plans = list(_advertised_plans(row.name, row.only))
-            assert plans, row
-            for method, options in plans:
-                effect.planned_fits(method, **options)
+            _check_offer(effect, row)
+
+
+def _check_offer(effect: Any, row: Any) -> None:
+    if row.only is None:
+        effect.planned_fits(row.name)
+        return
+    with pytest.raises(CleverlyError):
+        effect.planned_fits(row.name)
+    plans = list(_advertised_plans(row.name, row.only))
+    assert plans, row
+    for method, options in plans:
+        effect.planned_fits(method, **options)
+
+
+def test_unknown_alternative_is_not_an_advertised_plan() -> None:
+    with pytest.raises(AssertionError):
+        list(_advertised_plans("collaborative_tmle", _DERIVATIVE + " or strategy='greedy'"))
 
 
 @pytest.mark.parametrize(
@@ -2404,3 +2515,138 @@ def test_separable_preview_needs_joint_hazard_targeting() -> None:
         effect.planned_fits(row.name, survival_model="hazard", targeting="one_step").total_fits
         == 90
     )
+
+
+def test_crossed_catalog_matches_previews(monkeypatch: pytest.MonkeyPatch) -> None:
+    from functools import lru_cache
+
+    from cleverly.learners import library
+
+    monkeypatch.setattr(library, "default_library", lru_cache(maxsize=32)(library.default_library))
+    for panel in ("binary", "fixed"):
+        for suffix in ("", "_pair", "_brr"):
+            _check_catalog(_catalog_effect(panel + suffix))
+    for design in (
+        "phase",
+        "case",
+        "restricted",
+        "restricted_weights",
+        "restricted_missing",
+        "restricted_missing_weights",
+        "delta",
+        "cluster_delta",
+        "delta_strata",
+        "delta_weights",
+        "cluster_delta_strata_weights",
+        "restricted_delta",
+        "weights_known",
+        "negative",
+        "cluster_negative",
+        "cluster",
+        "cluster_missing",
+        "pair",
+        "brr",
+    ):
+        sample = design in ("phase", "case", "pair", "brr")
+        base = _catalog_effect(design)._study if sample else None
+        for real in [False] if sample else [True] if "negative" in design else [False, True]:
+            for study, target in _point_questions(design, real):
+                if isinstance(target, cleverly.OptimalRuleValue) and (
+                    "missing" in design or "delta" in design
+                ):
+                    with pytest.raises(CleverlyError):
+                        study.identify(target)
+                    continue
+                if "delta" in design and isinstance(
+                    target,
+                    (
+                        ATT,
+                        NaturalCourseMean,
+                        PopulationAttributableRisk,
+                        PopulationAttributableFraction,
+                        IncrementalMean,
+                    ),
+                ):
+                    with pytest.raises(CleverlyError):
+                        study.identify(target)
+                    continue
+                effect = (base if sample else study).identify(target)
+                for row in effect.available_methods():
+                    if row.available:
+                        _check_offer(effect, row)
+                    else:
+                        assert row.refusal and row.only is None
+                        for method, settings in _denied_plans(row.name, real):
+                            with pytest.raises(CleverlyError):
+                                effect.planned_fits(method, **settings)
+
+
+def _denied_plans(name: str, real: bool) -> Any:
+    """Try the default and routes that could remove a settings-only refusal."""
+    yield name, {}
+    yield name, {"cross_fit": False}
+    if real:
+        yield name, {"q_bounds": (-1.0, 5.0)}
+        yield name, {"q_bounds": (0.0, 5.0)}
+    if name == "collaborative_tmle":
+        yield cleverly.CollaborativeTMLEMethod(strategy="derivative"), {"cross_fit": False}
+        oat = cleverly.CollaborativeTMLEMethod(strategy="oat", oat_design="per_arm")
+        yield oat, {"cross_fit": False}
+        if real:
+            yield oat, {"q_bounds": (0.0, 5.0)}
+    if name == "drtmle":
+        yield DRTMLEMethod(guard=()), {"cross_fit": False}
+
+
+@pytest.mark.parametrize("design", ["cluster", "cluster_missing", "cluster_delta"])
+def test_cluster_alternatives_keep_the_declared_question(design: str) -> None:
+    ordinary = (
+        "Keep the clusters. Use ordinary TMLE (method='tmle') with settings that fit this design."
+    )
+    for study, target in _point_questions(design, True):
+        if not isinstance(target, (ATE, RiskRatio, cleverly.ConditionalContrast)):
+            continue
+        if isinstance(target, ATE) and design != "cluster_delta":
+            continue
+        if isinstance(target, cleverly.ConditionalContrast) and design != "cluster":
+            continue
+        effect = study.identify(target)
+        row = next(r for r in effect.available_methods() if r.name == "collaborative_tmle")
+        method = cleverly.CollaborativeTMLEMethod(strategy="oat", oat_design="per_arm")
+        with pytest.raises(CapabilityError) as caught:
+            effect.planned_fits(method, cross_fit=False)
+        assert row.refusal and row.refusal.alternative == caught.value.refusal.alternative
+        if isinstance(target, RiskRatio):
+            with pytest.raises(CapabilityError) as denied:
+                effect.planned_fits("tmle", cross_fit=False)
+            if design == "cluster_delta":
+                assert row.refusal == denied.value.refusal
+            else:
+                assert row.refusal.alternative == denied.value.refusal.condition
+        else:
+            assert row.refusal.alternative == ordinary
+            effect.planned_fits(
+                "tmle",
+                cross_fit=False,
+                **(
+                    {"q_bounds": (0.0, 5.0)}
+                    if isinstance(target, cleverly.ConditionalContrast)
+                    and target.scale == "log_ratio"
+                    else {}
+                ),
+            )
+
+
+def test_negative_outcome_precludes_log_ratio_even_in_sample() -> None:
+    for study, target in _point_questions("negative", True):
+        if isinstance(target, cleverly.ConditionalContrast) and target.scale == "log_ratio":
+            curve = study.identify(dataclasses.replace(target, model=None))
+            ep = next(r for r in curve.available_methods() if r.name == "ep")
+            assert not ep.available and "negative" in ep.refusal.condition
+            rows = {r.name: r for r in study.identify(target).available_methods()}
+            for name in ("tmle", "collaborative_tmle", "ep"):
+                assert not rows[name].available
+                assert "negative" in rows[name].refusal.condition
+                assert "different question" in rows[name].refusal.alternative
+            return
+    pytest.fail("missing log-ratio fixture")

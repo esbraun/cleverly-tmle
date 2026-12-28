@@ -579,6 +579,13 @@ NO_ISOTONIC_REPEAT_BANDS = (
 #: The engines that read a replicate design (X2); the sequential baselines are redirected.
 _REPLICATE_ENGINES: Final[frozenset[str]] = frozenset({"tmle", "sdr", "ipsi"})
 
+
+def _baseline_replicate_refusal(data: LongitudinalData, engine: str, label: str) -> Refusal | None:
+    if data.replicates is not None and engine not in _REPLICATE_ENGINES:
+        return baseline_refusal(label)
+    return None
+
+
 #: The :class:`LTMLE` settings that :class:`SDR` refuses, through
 #: :func:`~cleverly.methods.sdr_no_fluctuation_refusal`.
 SDR_REFUSED_SETTINGS: tuple[str, ...] = (
@@ -7696,8 +7703,8 @@ class _SequentialEstimator:
         """
         if data.replicates is None:
             return None
-        if self._estimator not in _REPLICATE_ENGINES:
-            return baseline_refusal(type(self).__name__)
+        if refusal := _baseline_replicate_refusal(data, self._estimator, type(self).__name__):
+            return refusal
         return self._replicate_configuration_refusal(replicates=True)
 
     @carries_threads

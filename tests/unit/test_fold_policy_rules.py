@@ -679,9 +679,14 @@ class TestTheCollaborativeRefusals:
             treatment_learner=CountingLogistic(max_iter=1000),
         )
         with pytest.raises(
-            CapabilityError, match=r"C-TMLE with strategy='[^']+' has no clustered result"
+            CapabilityError, match=r"C-TMLE with strategy='greedy' has no clustered result"
         ) as caught:
             estimator.fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"], id="cid")
+        assert caught.value.refusal.alternative == (
+            "Keep the clusters. Use ordinary TMLE (method='tmle') with settings that fit this design. "
+            "For C-TMLE, check method=CollaborativeTMLEMethod(strategy='derivative') "
+            "in the methods list for any additional settings."
+        )
         assert Counting.calls == 0, f"{Counting.calls} learner fit(s) ran before the refusal"
         assert (
             "X51 tracks the point estimate with a cluster as the unit, and docs/roadmap.md F22"

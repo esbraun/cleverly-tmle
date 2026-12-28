@@ -35,10 +35,13 @@ the class.
 A capability row carries the same record before any call. A row of
 `result.diagnostics.capabilities`, an `AssessmentItem`, and a `MethodAvailability` row of
 `study.identify(target).available_methods()` each hold it in `refusal`. For these rows `refusal` is `None` when no refusal
-applies. Read the method row for the reason and code. When the method list blocks
-a request, the exception adds the method and target to the condition. For example,
-a refusal for sequential regression on an average treatment effect starts with
-`method 'sdr' cannot estimate ATE:`.
+applies.
+
+When a method cannot estimate the identified functional, the admission check adds the
+method and target to the condition. For example, a refusal for sequential regression on
+an average treatment effect starts with `method 'sdr' cannot estimate ATE:`. The list also
+reports design restrictions checked later by the engine. Those errors can give the
+condition without a prefix.
 
 A built-in `ValueError` or `TypeError` means a malformed argument, such as a wrong type or a value
 out of range. It is an invalid declaration, and it carries no record. A misspelled keyword raises

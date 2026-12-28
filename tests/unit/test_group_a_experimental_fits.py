@@ -692,6 +692,13 @@ def test_a_clustered_collaborative_fit_with_missing_outcomes_stays_refused() -> 
         "random_state": SEED,
         **never_fit_learners(),
     }
-    with pytest.raises(CapabilityError, match="has no clustered result"):
+    with pytest.raises(
+        CapabilityError, match="strategy='greedy' has no clustered result"
+    ) as caught:
         CTMLE(**settings).fit(frame, **roles_of(site))
+    assert caught.value.refusal.alternative == (
+        "Keep the clusters. Use ordinary TMLE (method='tmle') with settings that fit this design. "
+        "For C-TMLE, check method=CollaborativeTMLEMethod(strategy='derivative') "
+        "in the methods list for any additional settings."
+    )
     assert NeverFit.calls == 0
