@@ -1,5 +1,13 @@
 # Tuned caps and their population and fold-average targets
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first eight draws of each cell at both
+versions moves an estimate by at most 0.0003 standard errors and a cell's average standard error by
+less than 0.01 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates a modified treatment policy whose cap is tuned on the data. The policy is
 `Shift(1.0, cap=c(h))` at both nodes of one law. The cap is a dose quantile (`DoseQuantile`) or a
 linear quantile regression of the dose (`SupportBoundary(LinearQuantileRegression(...))`). The

@@ -1,5 +1,13 @@
 # EP learner of the CATE
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
+versions moves an estimate by at most 0.0020 standard errors and a cell's average standard error by
+less than 0.01 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the EP learner of the conditional average treatment effect,
 `effect.estimate("ep", sieve=Sieve.default(modifiers, size=k))` on a
 `ConditionalContrast` with `model=None`, at the declared schedule

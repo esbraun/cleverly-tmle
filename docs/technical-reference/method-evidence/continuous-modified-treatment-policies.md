@@ -6,6 +6,11 @@ Carlo error, so no verdict is projected to flip and the result stands. The [reco
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first six draws of each cell
+at both versions moves an estimate by at most 0.0004 standard errors and a cell's average standard
+error by at most 0.02 percent, and changes the coverage of no interval, so the result stands.
+
 This study validates the natural course, an uncapped dose shift, and an actively capped dose
 shift. It compares `cleverly` with pinned R `lmtp` 1.5.4 on identical continuous-outcome samples
 from the same conditional-normal dose law. R receives the analytic ratio; `cleverly` evaluates
