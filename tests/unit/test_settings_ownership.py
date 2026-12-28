@@ -15,6 +15,7 @@ from collections import OrderedDict, defaultdict, deque, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass
+from threading import Lock
 from types import MappingProxyType
 from typing import Any
 
@@ -835,6 +836,32 @@ def test_refits_that_a_progress_callback_keeps_share_no_copy() -> None:
     )
     assert len(kept) > 1
     assert len({id(item) for item in kept}) == len(kept)
+
+
+def test_a_series_is_copied_without_its_metadata() -> None:
+    given = pd.Series([1, 0], index=["a", "b"], name="r")
+    given.attrs["lock"] = Lock()
+    copied = own_copy(given, {})
+    assert copied is not given
+    pd.testing.assert_series_equal(copied, given, check_flags=False)
+
+
+@pytest.mark.parametrize("family", ["point", "longitudinal"])
+def test_the_bootstrap_of_a_fit_copies_each_learner_once(
+    family: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[Any] = []
+    copy_learner = cox_module._clone
+    monkeypatch.setattr(
+        cox_module, "_clone", lambda value: made.append(value) or copy_learner(value)
+    )
+    forest = RandomForestRegressor(3, random_state=0)  # its refits run on the drawn rows
+    if family == "point":
+        _point_fit(outcome_learner=forest, n_bootstrap=3)
+        assert len(made) == 2
+    else:
+        _longitudinal_fit(pseudo_learner=forest, n_bootstrap=3)
+        assert len(made) == 4
 
 
 def test_a_fit_that_calls_its_base_class_copies_once(monkeypatch: pytest.MonkeyPatch) -> None:

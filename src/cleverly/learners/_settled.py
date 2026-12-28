@@ -221,8 +221,8 @@ _INSTALLED = frozenset({"frozen_folds", "frozen_seeds", "_frozen_folds", "_froze
 #: The copies that the caller of the next fit made already.
 _HELD: ContextVar[Memo | None] = ContextVar("cleverly_settled", default=None)
 
-#: The copy that the innermost running fit was given.
-_RUNNING: ContextVar[Any] = ContextVar("cleverly_settled_running", default=None)
+#: The copied estimator of the innermost running fit, and its copies as their own images.
+_RUNNING: ContextVar[tuple[Any, Memo]] = ContextVar("cleverly_settled_running", default=(None, {}))
 
 
 @contextmanager
@@ -299,9 +299,10 @@ def fits_a_copy(method: F) -> F:
     """Run a fit on a :func:`settled` copy of its estimator, which its result then keeps.
 
     It goes outermost, so that the cost check, the kept learners and the fit see one object.
-    A fit entry that the running fit calls on its own estimator (``super().fit``, a bootstrap
-    refit) copies nothing again. A subclass that keeps the result of such a call, made from a
-    hook of its own fit, therefore has two results that share one estimator.
+    A fit entry that the running fit calls on its own estimator (``super().fit``), or on another
+    one that holds its copies (a bootstrap refit), copies them no second time. A subclass that
+    keeps the result of such a call, made from a hook of its own fit, therefore has two results
+    that share one copy.
 
     Parameters
     ----------
@@ -316,17 +317,19 @@ def fits_a_copy(method: F) -> F:
 
     @functools.wraps(method)
     def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if self is _RUNNING.get():
+        running, copies = _RUNNING.get()
+        if self is running:
             return method(self, *args, **kwargs)
-        memo = dict(_HELD.get() or {})
+        memo = {**copies, **(_HELD.get() or {})}
         own = settled(self, memo)
         for name in _INSTALLED & kwargs.keys():
             kwargs[name] = own_copy(kwargs[name], memo)
-        released, running = _HELD.set(None), _RUNNING.set(own)
+        images = {key: entry for key, entry in memo.items() if entry[0] is entry[1]}
+        held, outer = _HELD.set(None), _RUNNING.set((own, images))
         try:
             return method(own, *args, **kwargs)
         finally:
-            _RUNNING.reset(running)
-            _HELD.reset(released)
+            _RUNNING.reset(outer)
+            _HELD.reset(held)
 
     return wrapper  # type: ignore[return-value]

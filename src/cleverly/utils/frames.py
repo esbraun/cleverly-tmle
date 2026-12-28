@@ -287,8 +287,11 @@ def own_series(native: Any) -> Any:
         The copy, by the rules of :func:`own_frame`.
     """
     if nw.dependencies.is_pandas_series(native):
-        frame = native.to_frame(name="value")
-        return own_frame(nw.from_native(frame, eager_only=True))["value"].rename(native.name)
+        # From its array: a copy of the series would copy its ``attrs``, which can refuse it.
+        held = native.array
+        arrow = hasattr(native.dtype, "pyarrow_dtype")
+        values = _through_pickle(held) if arrow else held.copy()
+        return type(native)(values, index=native.index, name=native.name)
     if nw.dependencies.is_polars_series(native):
         return own_frame(nw.from_native(native.to_frame("value"), eager_only=True))["value"].rename(
             native.name

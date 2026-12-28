@@ -106,7 +106,8 @@ This affects later refits and summaries of `result`, and no other result of the 
 A few objects cannot be copied and stay shared, so do not change them after a fit: a function you
 wrote and the values it reads, an object of a class of your own, such as a policy or a method, a
 `UserDict` or `SimpleNamespace`, a tuple or set class with a constructor of its own, an object
-stored in a cell of a frame or as the key of a dictionary, and a learner that scikit-learn's
+stored in a cell of a frame or as the key of a dictionary, an attribute that your subclass adds to
+a dict, a list or a hazard learner, and a learner that scikit-learn's
 `clone` refuses. If you subclass an estimator and store something on `self` during the fit, read it from `result.estimator`.
 
 ## Save and load a result
