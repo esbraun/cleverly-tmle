@@ -86,7 +86,7 @@ def test_an_unconverged_step_adds_the_column_and_the_warning() -> None:
     [table] = summary.tables
     assert vocabulary.STAGE_CONVERGED in table.columns
     assert summary.note("not_converged").text.startswith(
-        "The correction step did not converge at never at time 2."
+        "The correction step did not converge at always at time 2."
     )
     plain = _check("overlap_means").summary()
     assert plain.facts[vocabulary.RESULT] == "no pass or fail"
@@ -124,11 +124,10 @@ def test_a_failed_equation_names_the_time_point_and_the_reason() -> None:
     summary = _check("equations_unsolved").summary()
     assert summary.facts[vocabulary.RESULT] == "failed"
     assert summary.reading == (
-        "1 of 4 equations was not solved (never at time 2), so the standard error may be wrong."
+        "1 of 4 equations was not solved (always at time 2), so the standard error may be wrong."
     )
     assert summary.note("row_not_converged").text == (
-        "never at time 2: the correction step stopped because too many predictions sat at "
-        "the ends of the outcome range."
+        "always at time 2: the correction step stopped because it reached its iteration limit."
     )
     passed = _check("equations_means").summary()
     assert passed.facts[vocabulary.RESULT] == "passed"
@@ -139,7 +138,7 @@ def test_an_unconverged_row_without_a_reason_still_warns() -> None:
     check = _check("equations_unsolved")
     rows = tuple(dataclasses.replace(row, failure=None) for row in check.rows)
     note = dataclasses.replace(check, rows=rows).summary().note("row_not_converged")
-    assert note.text == "never at time 2: the correction step did not converge."
+    assert note.text == "always at time 2: the correction step did not converge."
 
 
 def test_working_model_and_split_rows_say_what_they_are() -> None:
