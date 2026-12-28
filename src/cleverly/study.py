@@ -106,6 +106,7 @@ from .interventions.learned import (
     natural_course_intermediate_refusal,
     refuse_learned_rule_composition,
 )
+from .learners._settled import already_settled, own_copy
 from .longitudinal import (
     IPSI,
     LTMLE,
@@ -7199,8 +7200,6 @@ class CausalStudy:
     ) -> None:
         if protocol is not None and not isinstance(protocol, StudyProtocol):
             raise MethodConfigurationError("protocol must be a StudyProtocol or None")
-        from .learners._settled import own_copy
-
         # A repeated outcome is declared as a list, which the caller could still edit.
         design = own_copy(design, {})
         self._design = design
@@ -7321,8 +7320,7 @@ class CausalStudy:
                     + "."
                 ),
             )
-        from .learners._settled import own_copy
-
+        # The effect keeps the estimand, and so does every result of it.
         estimand = own_copy(estimand, {})
         effect = (provider or ExplicitAdjustmentProvider()).identify(self, estimand)
         return replace(effect, protocol=self.protocol, _study=self)
@@ -8883,8 +8881,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         >>> sorted(result.estimates)
         ['ate']
         """
-        from .learners._settled import already_settled, own_copy
-
+        # One memo, so the result's estimator, method and effect hold the same copies, and two
+        # results of one effect share none.
         memo: dict[int, Any] = {}
         normalized = own_copy(self._checked_method(method, overrides), memo)
         effect = own_copy(self, memo)
@@ -8892,6 +8890,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             return effect._run_method(normalized)
 
     def _run_method(self, normalized: EstimationMethod) -> Any:
+        """Fit by the route of the functional. Not named ``_estimate_*``, which marks a route."""
         assert self._study is not None
         if self.functional.axis == "trial":
             return self._estimate_trial(normalized)

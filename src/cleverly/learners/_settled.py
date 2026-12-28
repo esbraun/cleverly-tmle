@@ -205,7 +205,8 @@ def already_settled(memo: Memo) -> Iterator[None]:
     Parameters
     ----------
     memo : dict
-        The memo of earlier :func:`own_copy` calls. The fits extend it.
+        The memo of earlier :func:`own_copy` calls. A fit does not extend it, so a loop does
+        not keep the fold labels of every refit.
 
     Yields
     ------
@@ -220,12 +221,13 @@ def already_settled(memo: Memo) -> Iterator[None]:
 
 
 def settles_once(loop: F) -> F:
-    """Let the refits of ``loop`` share one copy of the settings.
+    """Let the refits of ``loop`` share one copy of the settings of ``result.estimator``.
 
     Parameters
     ----------
     loop : callable
-        A function that drops its refits. Results that a caller receives must not share one.
+        A function of a result, first argument, that refits it and drops the refits. Results
+        that a caller receives must not share a copy.
 
     Returns
     -------
@@ -234,9 +236,13 @@ def settles_once(loop: F) -> F:
     """
 
     @functools.wraps(loop)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
-        with already_settled({}):
-            return loop(*args, **kwargs)
+    def wrapper(result: Any, *args: Any, **kwargs: Any) -> Any:
+        memo: Memo = {}
+        estimator = getattr(result, "estimator", None)
+        if estimator is not None:
+            settled(estimator, memo)
+        with already_settled(memo):
+            return loop(result, *args, **kwargs)
 
     return wrapper  # type: ignore[return-value]
 
@@ -284,11 +290,10 @@ def fits_a_copy(method: F) -> F:
     def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
         if self is _RUNNING.get():
             return method(self, *args, **kwargs)
-        held = _HELD.get()
-        own = settled(self, {} if held is None else held)
+        memo = dict(_HELD.get() or {})
+        own = settled(self, memo)
         for name in _INSTALLED & kwargs.keys():
-            # Not in the held memo: a loop passes new folds to each refit.
-            kwargs[name] = own_copy(kwargs[name], {})
+            kwargs[name] = own_copy(kwargs[name], memo)
         released, running = _HELD.set(None), _RUNNING.set(own)
         try:
             return method(own, *args, **kwargs)
