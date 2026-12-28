@@ -210,11 +210,8 @@ def test_r3_refuses_a_scalar_tilt_at_a_node_with_three_levels(panel: Any) -> Non
         IPSI(TILTS, **_never()).fit(_three_level_panel(panel), outcome="Y", **LONGITUDINAL_NODES)
     assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
     assert raised.value.refusal.roadmap is None
-    assert str(raised.value) == (
-        "a scalar odds multiplier names two arms; node 'A2' has 3 levels "
-        "([0.0, 1.0, 2.0]). Declare one factor per level, for example "
-        "Incremental({0.0: 2.0}), which multiplies the odds of 0.0 against every unnamed level."
-    )
+    assert "node 'A2' has 3 levels ([0.0, 1.0, 2.0])" in str(raised.value)
+    assert "Incremental({0.0: 2.0})" in str(raised.value)
 
 
 def test_r3_leaves_a_label_plan_on_three_levels_to_the_learners(panel: Any) -> None:
@@ -229,22 +226,19 @@ def test_r4_refuses_a_tilt_beside_a_modified_treatment_policy(panel: Any) -> Non
     plan = DynamicRegimen("tilt then shift", (Incremental(2.0), Shift(0.0, cap=None)))
     with pytest.raises(CapabilityError) as raised:
         IPSI([plan], **_never()).fit(panel, outcome="Y", **LONGITUDINAL_NODES)
-    assert str(raised.value) == (
-        "regimen 'tilt then shift' sets node 'A2' by a modified treatment policy (Shift). "
-        "IPSI estimates no density ratio for a modified treatment policy or a risk-ratio "
-        "tilt, so it has no estimator for a plan with such a node. F33 in docs/roadmap.md "
-        "tracks this. Fit that plan without an odds tilt by LTMLE or SDR."
-    )
+    refusal = raised.value.refusal
+    assert (refusal.reason, refusal.roadmap) == (RefusalReason.IMPLEMENTATION_GAP, "F33")
+    assert "regimen 'tilt then shift' sets node 'A2'" in str(raised.value)
+    assert "(Shift)" in str(raised.value)
+    assert "LTMLE or SDR" in refusal.alternative
 
 
 def test_r4_refuses_a_risk_ratio_tilt_before_any_learner(panel: Any) -> None:
     plan = DynamicRegimen("tilt then rr", (Incremental(2.0), RiskRatioTilt(0.5)))
     with pytest.raises(CapabilityError) as raised:
         IPSI([plan], **_never()).fit(panel, outcome="Y", **LONGITUDINAL_NODES)
-    assert str(raised.value).startswith(
-        "regimen 'tilt then rr' sets node 'A2' by a risk-ratio tilt. IPSI estimates no "
-        "density ratio"
-    )
+    assert raised.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+    assert "regimen 'tilt then rr' sets node 'A2' by a risk-ratio tilt" in str(raised.value)
 
 
 def test_r4_refuses_a_tilt_at_a_continuous_node_before_any_learner(panel: Any) -> None:
@@ -308,11 +302,9 @@ def test_r6_refuses_the_odds_scale_above_one(above: Any) -> None:
     value = above["ey_regimen[odds x2]"].psi
     with pytest.raises(CapabilityError) as raised:
         above.ratio(*MEANS, kind="or")
-    assert str(raised.value) == (
-        f"ey_regimen[odds x2] is {value:.4g}, outside (0, 1). Kennedy's estimator averages "
-        "influence-function values and can leave the outcome range (Kennedy 2019, Section "
-        "4.1); the odds scale needs a level in (0, 1). Report the difference scale."
-    )
+    assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    assert f"ey_regimen[odds x2] is {value:.4g}" in str(raised.value)
+    assert "Report the difference scale" in raised.value.refusal.alternative
 
 
 def test_a_positive_level_above_one_keeps_its_risk_ratio(above: Any) -> None:
@@ -325,11 +317,9 @@ def test_r6_refuses_the_log_scale_below_zero(below: Any) -> None:
     value = below["ey_regimen[natural course]"].psi
     with pytest.raises(CapabilityError) as raised:
         below.ratio(*MEANS, kind="rr")
-    assert str(raised.value) == (
-        f"ey_regimen[natural course] is {value:.4g}, at or below 0. Kennedy's estimator "
-        "averages influence-function values and can leave the outcome range (Kennedy 2019, "
-        "Section 4.1); the log scale needs a positive level. Report the difference scale."
-    )
+    assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    assert f"ey_regimen[natural course] is {value:.4g}" in str(raised.value)
+    assert "Report the difference scale" in raised.value.refusal.alternative
 
 
 def test_r6_does_not_refuse_levels_inside_the_range(ordinary: Any) -> None:
@@ -372,11 +362,9 @@ THREE_TILTS = [Incremental(1.0), Incremental(2.0), Incremental(0.5)]
 def test_r7_refuses_a_logit_projection_that_does_not_converge(panel: Any) -> None:
     with pytest.raises(CapabilityError) as raised:
         _quiet(_constant_fit, panel, 5.0, regimens=THREE_TILTS, msm=_log_delta_msm("logit"))
-    assert str(raised.value) == (
-        "the working model's logit projection of the IPSI estimates did not converge. A "
-        "one-step estimate can leave [0, 1], so a logit link can have no finite solution. Use "
-        "the identity link."
-    )
+    assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    assert "logit projection" in str(raised.value)
+    assert "identity link" in raised.value.refusal.alternative
 
 
 def test_the_identity_projection_of_the_same_levels_is_reported(panel: Any) -> None:

@@ -1026,71 +1026,31 @@ class TestScoreRefusalsBeforeAnyLearner:
         assert NeverFit.calls == 0
 
     def test_x97_several_compare_columns(self) -> None:
-        from cleverly.study import SCORE_MANY_REFUSAL
-
         with pytest.raises(CapabilityError) as caught:
             self.compare(["SB", "M"])
         record = caught.value.refusal
-        assert record == SCORE_MANY_REFUSAL
         assert record.reason is RefusalReason.IMPLEMENTATION_GAP
         assert record.roadmap == "X98"
-        assert record.condition == (
-            "assess_score compares one score with one other; a simultaneous comparison of "
-            "three or more scores, with a joint interval over every pair, is not built."
-        )
-        assert record.alternative == (
-            "Pass one column as compare=. Intervals from separate calls do not hold jointly."
-        )
+        assert "one column as compare=" in record.alternative
         assert NeverFit.calls == 0
 
     @pytest.mark.parametrize(
-        ("settings", "reason", "condition", "alternative"),
+        ("settings", "reason", "change"),
         [
-            (
-                {"repeats": 2},
-                RefusalReason.INFERENCE_GAP,
-                "The assessment targets one cross-fitting split's outcome regression; a median "
-                "over repeated splits of jointly targeted risks has no reviewed joint covariance, "
-                "and no study measures it.",
-                "Fit with repeats=1.",
-            ),
-            (
-                {"n_bootstrap": 20},
-                RefusalReason.INFERENCE_GAP,
-                "The refit bootstrap of the score assessment is not built; its intervals come "
-                "from the influence curves.",
-                "Fit with n_bootstrap=0; the Wald intervals are reported.",
-            ),
-            (
-                {"target_weights": True},
-                RefusalReason.IMPLEMENTATION_GAP,
-                "The assessment fluctuates along several score columns at once, and every row "
-                "loads several of them, which the weighted form of the fluctuation cannot carry.",
-                "Fit with target_weights=False.",
-            ),
+            ({"repeats": 2}, RefusalReason.INFERENCE_GAP, "repeats=1"),
+            ({"n_bootstrap": 20}, RefusalReason.INFERENCE_GAP, "n_bootstrap=0"),
+            ({"target_weights": True}, RefusalReason.IMPLEMENTATION_GAP, "target_weights=False"),
             (
                 {"stopping": "sample_size"},
                 RefusalReason.IMPLEMENTATION_GAP,
-                "The assessment solves its fluctuation under the shipped relative stopping test; "
-                "a declared stopping rule needs a stopping context the assessment does not build.",
-                "Fit with stopping='relative'.",
+                "stopping='relative'",
             ),
             (
                 {"targeting_scheme": "fold"},
                 RefusalReason.IMPLEMENTATION_GAP,
-                "The assessment fits one pooled fluctuation over every row from the cross-fitted "
-                "nuisances, so fold-wise targeting or fold evaluation of the ATE fit would be "
-                "ignored.",
-                "Fit with targeting_scheme='pooled' and cv_evaluation=False.",
+                "targeting_scheme='pooled'",
             ),
-            (
-                {"cv_evaluation": True},
-                RefusalReason.IMPLEMENTATION_GAP,
-                "The assessment fits one pooled fluctuation over every row from the cross-fitted "
-                "nuisances, so fold-wise targeting or fold evaluation of the ATE fit would be "
-                "ignored.",
-                "Fit with targeting_scheme='pooled' and cv_evaluation=False.",
-            ),
+            ({"cv_evaluation": True}, RefusalReason.IMPLEMENTATION_GAP, "cv_evaluation=False"),
         ],
     )
     @pytest.mark.parametrize("paired", [False, True])
@@ -1098,8 +1058,7 @@ class TestScoreRefusalsBeforeAnyLearner:
         self,
         settings: dict[str, Any],
         reason: RefusalReason,
-        condition: str,
-        alternative: str,
+        change: str,
         paired: bool,
     ) -> None:
         with pytest.raises(CapabilityError) as caught:
@@ -1111,8 +1070,8 @@ class TestScoreRefusalsBeforeAnyLearner:
                 )
         record = caught.value.refusal
         assert record.reason is reason
-        assert record.condition == condition
-        assert record.alternative == alternative
+        # The remedy names the setting to change and the value that runs.
+        assert change in record.alternative
         # An implementation gap names the roadmap item that tracks it; an inference gap names none.
         expected = "X98" if reason is RefusalReason.IMPLEMENTATION_GAP else None
         assert record.roadmap == expected

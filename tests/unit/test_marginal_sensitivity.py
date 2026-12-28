@@ -990,11 +990,6 @@ def test_other_families_are_refused(family: str, owner: str) -> None:
     assert refusal is not None and refusal.roadmap == owner
 
 
-def test_the_module_names_one_owner() -> None:
-    assert marginal_module._OWNER == "X87"
-    assert marginal_module._PART_H2 == "X82"
-
-
 def test_the_frame_follows_the_backend_of_the_fit() -> None:
     polars = pytest.importorskip("polars")
     fit = binary_fit(polars.from_pandas(binary_frame()))

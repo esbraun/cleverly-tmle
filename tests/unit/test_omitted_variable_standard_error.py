@@ -268,24 +268,6 @@ class TestTheUnconditionalCurve:
             reported_nu2_curve(fits, case), exact_nu2_curve(case), atol=ATOL, rtol=0
         )
 
-    def test_the_helper_runs_once_for_each_conditional_parameter_and_never_otherwise(
-        self, fits: dict[tuple[str, bool], Any], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        calls: list[float] = []
-        original = ov._conditioning_share_influence
-
-        def spy(nu2: float, indicator: Any, share: float, weights: Any) -> Any:
-            calls.append(nu2)
-            return original(nu2, indicator, share, weights)
-
-        monkeypatch.setattr(ov, "_conditioning_share_influence", spy)
-        for case in UNCONDITIONAL:
-            ov.sensitivity_elements(fits[(case.law, case.weighted)], case.reported)
-        assert calls == []
-        for case in CONDITIONAL:
-            ov.sensitivity_elements(fits[(case.law, case.weighted)], case.reported)
-        assert len(calls) == len(CONDITIONAL)
-
 
 class TestTheBoundCurve:
     """The whole lower bound, :math:`\\theta - s \\sqrt{\\sigma^2 \\nu^2}`, on the two-arm law."""

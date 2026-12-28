@@ -20,6 +20,7 @@ from .._refusal import RefusalReason
 from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData, arm_share
 from ..exceptions import CapabilityError, DataError
+from ..inference.fold_covariance import combine_folds
 from ..inference.influence import ParameterEstimate
 from ..learners._fitting import infer_task
 
@@ -927,11 +928,20 @@ def stratum_mixture(
         float(probabilities @ np.asarray(values, dtype=float))
         for values in zip(*fold_values, strict=True)
     )
+    variance = float(np.sum(np.square(curve)) / curve.size**2)
+    record = combine_folds(
+        list(zip(probabilities.tolist(), parts, strict=True)), [part.name for part in parts]
+    )
+    if record is not None:
+        # The shares do not read the rules, so the strata's records mix with the same weights.
+        record = record.at(variance)
+        variance = record.variance
     estimate = ParameterEstimate(
         name=marginal,
         psi=psi,
         influence_curve=curve,
-        variance=float(np.sum(np.square(curve)) / curve.size**2),
+        variance=variance,
+        folds=record,
         n=data.n,
         n_clusters=data.n,
         scale=parts[0].scale,

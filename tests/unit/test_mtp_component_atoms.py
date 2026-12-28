@@ -606,7 +606,7 @@ def test_a_scalar_treatment_refuses_atoms_by_component() -> None:
     data = CausalData.from_frame(
         geo.frame(), outcome="Y", treatment="D1", covariates=["W"], treatment_kind="continuous"
     )
-    with pytest.raises(DataError):
+    with pytest.raises(DataError, match="treatment 'D1' of one column is a sequence of doses"):
         data.with_dose_declarations(None, {"D1": (1.0,)})
 
 

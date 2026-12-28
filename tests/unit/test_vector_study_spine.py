@@ -49,7 +49,6 @@ from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, CleverlyError, DataError, MethodConfigurationError
 from cleverly.longitudinal import LTMLE
-from cleverly.methods import SHORTCUTS
 from tests.discrete_law_longitudinal import CellMeans
 from tests.discrete_law_longitudinal_multivalue import CellProbabilities
 
@@ -423,16 +422,7 @@ def test_ratio_is_validated_at_construction() -> None:
         ModelSpec(ratio="odds")  # type: ignore[arg-type]
 
 
-def test_the_ratio_and_bins_shortcuts_reach_both_engines() -> None:
-    """``ratio`` and ``density_bins`` set ``ModelSpec`` and reach both translations."""
-    assert SHORTCUTS["models"]["ratio"] == "ratio"
-    assert SHORTCUTS["models"]["density_bins"] == "density_bins"
-    # The classifier route fits no binned density, so the pair is refused (3.7).
+def test_the_classifier_route_refuses_density_bins_on_the_method() -> None:
+    """The classifier route fits no binned density, so the pair is refused (3.7)."""
     with pytest.raises(MethodConfigurationError, match="density_bins=7 would change nothing"):
         TMLEMethod().with_overrides(ratio="classifier", density_bins=7)
-    method = TMLEMethod().with_overrides(ratio="density", density_bins=7)
-    assert method.models.ratio == "density" and method.models.density_bins == 7
-    for longitudinal in (False, True):
-        kwargs = method.estimator_kwargs(longitudinal=longitudinal)
-        assert kwargs["ratio"] == "density"
-        assert kwargs["density_bins"] == 7

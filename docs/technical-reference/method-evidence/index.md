@@ -228,6 +228,7 @@ learned-rule-cvtmle
 learned-rule-cvtmle-boundary
 learned-rule-ep
 learned-rule-ep-declared
+learned-rule-fold-covariance
 learned-rule-in-sample
 learned-rule-intermediate
 learned-rule-learners

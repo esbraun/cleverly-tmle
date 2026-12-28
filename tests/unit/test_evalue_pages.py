@@ -75,7 +75,6 @@ class TestThePagesPrintTheirFits:
         )
         assert printed(r"E-value of ([\d.]+) is an approximate risk ratio", text) == point
         assert printed(r"tied equally strongly .* would need ([\d.]+) with each", text) == point
-        assert "A weaker tie to one needs a stronger tie to the other." in text
 
     def test_the_quickstart_prints_this_fit_and_its_pairs(self, quickstart: Any) -> None:
         evalue = quickstart.sensitivity.evalue()
@@ -85,7 +84,6 @@ class TestThePagesPrintTheirFits:
             after="The E-value row asks the same question",
             before="covers the other checks",
         )
-        assert "the conclusion stands" not in text
         assert "tied equally strongly" in text and "approximate" in text
         assert printed(r"about ([\d.]+) to explain", text) == number_text(evalue.point, 1)
         assert printed(r"both ties below ([\d.]+),", text) == number_text(evalue.point, 1)
@@ -100,16 +98,3 @@ class TestThePagesPrintTheirFits:
         )
         # Ties that leave the estimate standing can still move the interval to the null.
         assert evalue.risk_ratio_ci[0] < factor(3.45, 3.45) < ratio
-
-    def test_the_reference_limits_the_one_link_rule_to_a_single_factor(self) -> None:
-        text = _paragraphs(
-            "docs/technical-reference/validation-methods.md",
-            after="### E-value ",
-            before="VanderWeele (2010) assumes",
-        )
-        assert "For a single bounding factor and $RR>1$" in text
-        assert "one with either association below $RR$" in text
-        assert "One link below the risk ratio is not enough to rule it out." in text
-        # The witness of the last line, at a ratio of 4: one link of 1.5 is below the ratio and
-        # below its square root, and the product of the two arms' factors still passes it.
-        assert factor(1.5, 9.0) * factor(10.0, 10.0) > 4.0

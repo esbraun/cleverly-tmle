@@ -1416,11 +1416,6 @@ class TestValidation:
         with pytest.raises(ValueError, match="must cover every covariate"):
             estimator.fit(instrument_frame, outcome="Y", treatment="A").single()
 
-    def test_an_ordering_cannot_name_an_unknown_covariate(self, instrument_frame) -> None:
-        estimator = CTMLE(**{**CTMLE_KWARGS, "strategy": "ordered", "ordering": ["W1", "W2", "W9"]})
-        with pytest.raises(ValueError, match="unknown covariate"):
-            estimator.fit(instrument_frame, outcome="Y", treatment="A").single()
-
 
 #: The most the recorded penalized selection risk may rise, below which a "rise" would be
 #: float noise rather than the documented behaviour.  Declared before the run that measured

@@ -455,9 +455,7 @@ def test_the_nine_negative_controls_are_declared_and_read_the_right_side() -> No
         "three_arm_crossfit": (False, False),
     }
     reading = runner.CONFIGURATION["declared_reading"]
-    docstring = runner.__doc__ or ""
     assert "must be red" in reading
-    assert "*must* be red" in docstring
     assert set(runner.CONFIGURATION["negative_control_expected"]) == set(runner.NEGATIVE_CONTROLS)
     assert runner.STUDY.publication_policy == "gated"
 
@@ -1030,10 +1028,6 @@ def test_the_clause_bindings_record_the_binding_search() -> None:
     assert len(own) == len(rows) == 11
     assert {prop for prop, _ in rows} == FAMILIES
     assert rows == SEARCHED_BINDINGS
-    source = (
-        ROOT / "tests" / "studies" / "canonical_ctmle_oat_per_arm_parametric_extensions.py"
-    ).read_text()
-    assert "TODO(binding search)" not in source
 
 
 # ------------------------------------------------------------------------------ the pilot

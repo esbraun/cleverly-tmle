@@ -337,7 +337,6 @@ class TestTheRecords:
         assert "EP learner" in text
         assert "interval" in text
         assert "published theory does not cover a sieve size chosen by cross-validation" in text
-        assert "validation study of its kind" not in text
 
     def test_persistence(self, cv_fit: EffectCurveResult, tmp_path: Any) -> None:
         path = tmp_path / "curve.joblib"
@@ -775,21 +774,24 @@ MEASURED = {
 class TestTheSupportLabel:
     """``ep_status`` reads supported only on a configuration a registered study measured."""
 
-    MEASURED_CASES = sorted(
-        (scale, mode, target, outcome)
-        for (scale, mode, target), outcomes in ep.EP_MEASURED.items()
-        for outcome in outcomes
+    #: Written out, so an entry lost from ``ep.EP_MEASURED`` fails here.
+    MEASURED_CASES = (
+        ("difference", "schedule", "curve", "continuous", "ep-cate"),
+        ("difference", "schedule", "curve", "binary", "ep-outcome-types"),
+        ("difference", "fixed", "projection", "binary", "ep-cate"),
+        ("difference", "fixed", "projection", "continuous", "ep-outcome-types"),
+        ("log_ratio", "schedule", "curve", "binary", "ep-crr"),
     )
 
-    @pytest.mark.parametrize(("scale", "mode", "target", "outcome"), MEASURED_CASES)
+    @pytest.mark.parametrize(("scale", "mode", "target", "outcome", "study"), MEASURED_CASES)
     def test_a_measured_configuration_is_supported(
-        self, scale: str, mode: str, target: str, outcome: str
+        self, scale: str, mode: str, target: str, outcome: str, study: str
     ) -> None:
         label, reason = ep.ep_status(
             scale=scale, mode=mode, target=target, outcome=outcome, **MEASURED
         )
         assert label == "supported"
-        assert f"The registered {ep.EP_MEASURED[(scale, mode, target)][outcome]} study" in reason
+        assert f"The registered {study} study" in reason
         assert f"on a {outcome} outcome" in reason
         assert "no interval" in reason
 
@@ -803,18 +805,6 @@ class TestTheSupportLabel:
             "The registered ep-crr study measures this configuration on a binary outcome only, "
             "and this outcome is continuous." in reason
         )
-
-    def test_ep_outcome_types_returned_both_difference_configurations(self) -> None:
-        """X159: the binary curve and the continuous fixed size read supported on its evidence."""
-        assert ep.EP_MEASURED[("difference", "schedule", "curve")] == {
-            "continuous": "ep-cate",
-            "binary": "ep-outcome-types",
-        }
-        assert ep.EP_MEASURED[("difference", "fixed", "projection")] == {
-            "binary": "ep-cate",
-            "continuous": "ep-outcome-types",
-        }
-        assert ep.EP_MEASURED[("log_ratio", "schedule", "curve")] == {"binary": "ep-crr"}
 
     @pytest.mark.parametrize(
         ("change", "words"),

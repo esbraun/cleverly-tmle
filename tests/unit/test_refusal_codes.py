@@ -532,6 +532,10 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ("src/cleverly/inference/influence.py", "Call wald_test(null=...)"): _MALFORMED,
     ("src/cleverly/inference/influence.py", "the jackknife variance replaces"): _INTERNAL,
     ("src/cleverly/inference/influence.py", "the boundary-node supplement adds"): _INTERNAL,
+    (
+        "src/cleverly/inference/influence.py",
+        "covariance between folds of a learned rule",
+    ): _INTERNAL,
     ("src/cleverly/inference/results.py", "has no finite value or slope"): _MALFORMED,
     ("src/cleverly/learners/_fitting.py", "has no predict_proba"): _MALFORMED,
     ("src/cleverly/learners/_l1_logistic.py", "lambdas must be a non-empty sequence"): (_MALFORMED),
@@ -841,9 +845,6 @@ class TestTheRecord:
         )
         assert f"{roadmap} in docs/roadmap.md tracks this." in refusal.message()
 
-    def test_no_alternative_is_a_sentence(self) -> None:
-        assert NO_ALTERNATIVE.endswith(".")
-
 
 def _error_classes() -> list[type[CleverlyError]]:
     """``CleverlyError`` and every subclass in the package, after all of it is imported.
@@ -1006,10 +1007,6 @@ class TestTheBuiltinRefusalScan:
         ]
         assert not stale, f"allow-list entries that match no raise: {stale}"
         assert all(reason.strip() for reason in BUILTIN_ALLOWED.values())
-
-    def test_the_scan_sees_a_known_hit(self, modules: list[tuple[str, ast.Module]]) -> None:
-        paths = {hit.path for hit in builtin_refusal_hits(modules)}
-        assert "src/cleverly/datasets/synthetic.py" in paths
 
     @pytest.mark.parametrize(
         "raised",

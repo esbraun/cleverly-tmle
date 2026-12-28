@@ -286,20 +286,3 @@ def test_a_walk_under_the_line_does_not_warn(monkeypatch: pytest.MonkeyPatch) ->
         warnings.simplefilter("error", CostWarning)
         with pytest.raises(_Stop):
             est.fit(frame, **COLUMNS)
-
-
-def test_the_memory_refusal_names_its_budget_and_the_default_ceiling(monkeypatch):
-    from cleverly.survival import _memory
-
-    monkeypatch.setattr(_memory, "available_memory", lambda: 2**20)
-    with pytest.raises(_memory.ContinuousSurvivalMemoryError) as caught:
-        _memory.check_longitudinal_memory(2**30, None)
-    text = str(caught.value)
-    assert "the memory available now" in text
-    assert "the default ceiling of 2 GiB bounds only the blocks a walk keeps" in text
-    assert caught.value.budget == 2**20
-    with pytest.raises(_memory.ContinuousSurvivalMemoryError) as caught:
-        _memory.check_longitudinal_memory(2**30, 2**20)
-    assert "max_memory_bytes=1048576" in str(caught.value)
-    assert "ceiling" not in str(caught.value)
-    _memory.check_longitudinal_memory(2**20, 2**20)

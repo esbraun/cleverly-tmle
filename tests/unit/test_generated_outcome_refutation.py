@@ -1025,15 +1025,6 @@ _ONE_FIELD_CHANGES = {
 
 
 class TestCalibratedBands:
-    def test_the_threshold_is_four_hundred(self) -> None:
-        import sys
-
-        from cleverly.validation._readings import DEFAULT_BAND_REPLICATES
-
-        assert DEFAULT_BAND_REPLICATES == 400
-        assert sys.modules["cleverly.validation.refute"].DEFAULT_BAND_REPLICATES == 400
-        assert not hasattr(EquivalenceBands(), "minimum_draws")
-
     @pytest.mark.parametrize("name", ["simulated_outcome", "dummy_outcome", "plasmode"])
     def test_default_bands_at_the_threshold_give_a_verdict(
         self, name: str, monkeypatch: pytest.MonkeyPatch

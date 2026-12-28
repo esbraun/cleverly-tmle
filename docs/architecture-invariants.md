@@ -121,7 +121,7 @@ bagging, neural networks) draws from it. So the seed must reach every learner a 
   the caller's object. `random_state=None` is the caller asking for no seed, and stays unseeded.
 - A user learner fitted outside those two routes takes the seed in scope through `seed_unset`:
   the A-TMLE working basis (the fit's seed), the EP final learner (the TMLE seed), the learned-rule
-  EP learner (each fold's seed), the parametric g-formula learners (the estimator's
+  EP learner (each fold's seed, and one seed for each pair of folds), the parametric g-formula learners (the estimator's
   `random_state`), and the marginal sensitivity bounds' quantile and tail learners (the draw's
   seed, or 0 when the draw has none, as the default candidates take).
 - A custom learner must take its randomness from its `random_state`. A learner that draws from
@@ -184,6 +184,21 @@ backend names, not whole input frames, in data and report objects so results rem
 and do not pin input memory. Cast numeric roles through narwhals before conversion; preserve the
 treatment's logical type until treatment encoding. Detect null labels through the logical column
 type, never by branching on pandas or polars.
+
+A study owns its data. An edit of the caller's frame or arrays after a container is built must not
+move a later estimate, a refit or a refutation, and nothing would warn of it. Two mechanisms hold
+this. Every read of a caller's column or array copies it, `column_array` included, and does not
+test `owndata` first, because a nullable pandas column hands over the array it stores. Each
+container and each record inside one passes its arrays through `utils.frames.freeze_arrays`, so an
+ordinary write to them raises. A new container, record or `with_*` method follows both.
+
+`freeze_arrays` takes a view, not a copy. A container or record made by its constructor or by
+`dataclasses.replace` therefore shares the arrays it was given, and library code that does so
+hands over arrays of its own.
+
+The witnesses are `tests/unit/test_data_ownership.py` and the writable-array assertion of
+`tests/unit/test_capability_row_sweep.py`, which reads every kind of fit. A loaded result can hold
+writable arrays, which belong to that result alone.
 
 Per-arm arrays are keyed by treatment level. Use shared arm-mapping helpers and carry original arm
 labels into parameter names, tables, and errors. Do not parse user-visible names to recover arms;
@@ -509,6 +524,7 @@ axis-keyed consumer decides explicitly. The table gives the rules the fit keeps.
 | the rule of a row comes from a fit that never saw the row | the rule reads the out-of-fold outcome regression of the row's fold |
 | fold evaluation | `cv_evaluation=True`, with one pooled fluctuation or one per validation fold; every other report refuses before any learner |
 | the estimate is the `1/V` average of the fold plug-ins | the fold-evaluated report, with each fold's curve centred at its own estimate |
+| the variance holds the covariance between the folds | each split stores the rules learned without each pair of folds, and each estimate its `FoldTransfer`. Code that builds an estimate from a learned one combines those records as it combines the curves, and never adds the added variances. A check of the curve reads `curve_std_error`, and an interval reads `std_error` |
 | no row is refitted | `refute`, the full-refit bootstrap and `repeats` above 1 refuse, because a refit relearns the rules. Every sensitivity analysis refuses too, because no derivation for this target was reviewed |
 | the natural course is not a regime | `NaturalCourse()` sits on the learned-rule state (`TMLE.natural_course`), outside the regime set, the joint fluctuation and the density array. Every reader of `nuisance.regimes` and of the fluctuation sees the fit without it, and a regime fit, a regime target or a longitudinal regimen refuses it before any learner |
 

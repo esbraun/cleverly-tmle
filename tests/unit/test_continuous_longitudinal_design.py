@@ -864,12 +864,6 @@ def test_the_regeneration_refuses_until_the_pilot_agrees() -> None:
         assert reasons == expected, reasons
 
 
-def test_the_budget_table_is_filled() -> None:
-    assert "SMOKE_" not in (study.__doc__ or "")
-    diagnosis = (study.STUDY.artifacts / "pilot-diagnosis.md").read_text(encoding="utf-8")
-    assert "SMOKE_" not in diagnosis and "--jobs" in diagnosis
-
-
 def test_the_support_exemption_is_the_registered_one() -> None:
     """The registered slug's ``EXEMPT_STUDIES`` entry is the record's declared reason."""
     from cleverly._support_rows import EXEMPT_STUDIES

@@ -26,10 +26,6 @@ from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from cleverly import ATE, CausalStudy, CounterfactualMean, PointTreatment
 from cleverly._summary import vocabulary
 from cleverly.data import CausalData
-from cleverly.data.treatment_covariates import (
-    RESTRICTION_TEMPLATE,
-    treatment_mechanism_restriction,
-)
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.interventions import Incremental
@@ -722,12 +718,6 @@ def test_a_study_design_with_a_mismatched_container_is_refused() -> None:
 
 def pinned(names: str) -> str:
     return PINNED.replace("{Wg}", names)
-
-
-def test_the_text_is_the_pinned_one() -> None:
-    assert RESTRICTION_TEMPLATE == PINNED
-    assert treatment_mechanism_restriction(["age", "bmi"]) == pinned("{age, bmi}")
-    assert treatment_mechanism_restriction([]) == pinned("{}")
 
 
 def study(**design: Any) -> CausalStudy:

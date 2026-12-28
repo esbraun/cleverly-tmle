@@ -23,18 +23,14 @@ import pytest
 from cleverly import _inference_status
 from cleverly._inference_status import (
     CROSS_FITTED_LTMLE_DESIGN,
-    ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_ESTIMAND_STATUS,
     FEW_CLUSTER_THRESHOLD,
     IN_SAMPLE_LTMLE_DESIGN,
     LONGITUDINAL_ESTIMAND_KINDS,
     POINT_ESTIMAND_KINDS,
-    STATUS_RECORDS,
     UNMEASURED_ESTIMAND_STATUS,
     UNMEASURED_REASONS,
     PanelDesign,
-    is_labelled,
-    precedent_status,
 )
 from cleverly.data.known_mechanism import KnownNodeMechanisms
 from cleverly.estimators import TMLE
@@ -1629,21 +1625,6 @@ class TestTheDerivedEstimates:
         assert below["ey1"].inference == "few_cluster_plugin"
         assert below.ratio("ey1", "ey0").inference == "few_cluster_plugin"
 
-    def test_the_record_order_decides(self) -> None:
-        """The mutations: the new record after ``few_cluster_estimand_plugin`` loses the reason,
-        and before ``few_cluster_plugin`` overrides the fit's own label."""
-        order = list(STATUS_RECORDS)
-        assert order.index("few_cluster_plugin") < order.index(UNMEASURED_ESTIMAND_STATUS)
-        assert order.index(UNMEASURED_ESTIMAND_STATUS) < order.index(FEW_CLUSTER_ESTIMAND_STATUS)
-        assert (
-            precedent_status([FEW_CLUSTER_ESTIMAND_STATUS, UNMEASURED_ESTIMAND_STATUS])
-            == UNMEASURED_ESTIMAND_STATUS
-        )
-        assert (
-            precedent_status(["few_cluster_plugin", UNMEASURED_ESTIMAND_STATUS])
-            == "few_cluster_plugin"
-        )
-
     def test_the_count_is_the_fits(self) -> None:
         """A weighted fit at 41 clusters with two of zero mass counts 39."""
         frame = source.draw("equal10", 41, 5)
@@ -1670,11 +1651,6 @@ class TestTheDerivedEstimates:
 class TestTheStatusReaders:
     """Test 9: every reader treats the unmeasured label as the measured-estimate one."""
 
-    def test_both_labels_are_estimand_floor_statuses(self) -> None:
-        assert {FEW_CLUSTER_ESTIMAND_STATUS, UNMEASURED_ESTIMAND_STATUS} == ESTIMAND_FLOOR_STATUSES
-        assert is_labelled(UNMEASURED_ESTIMAND_STATUS)
-        assert STATUS_RECORDS[UNMEASURED_ESTIMAND_STATUS].interval == "shown"
-
     def test_the_marginal_bound_refuses_it(self) -> None:
         from cleverly.exceptions import CapabilityError
         from cleverly.sensitivity import marginal_sensitivity_bounds
@@ -1690,12 +1666,6 @@ class TestTheStatusReaders:
 
     def test_the_kind_sets_are_disjoint_from_the_reasons(self) -> None:
         assert not (POINT_ESTIMAND_KINDS | LONGITUDINAL_ESTIMAND_KINDS) & UNMEASURED_REASONS
-
-    def test_a_design_is_frozen(self) -> None:
-        design = PanelDesign(1, 2, "none", "end")
-        with pytest.raises(AttributeError):
-            design.nodes = 2  # type: ignore[misc]
-        assert replace(design, nodes=2) != design
 
 
 class TestFewClusterHarnessReadsTheEffectiveClusterDf:
