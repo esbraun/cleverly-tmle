@@ -1320,7 +1320,9 @@ class TestALeaveTwoOutComplementMustTrainEveryArm:
         data = causal_data()
         treated = np.asarray(data.treatment, dtype=float) == 1.0
         assignment = np.where(treated, np.arange(data.n) % 2, np.arange(data.n) % FOLDS)
-        with pytest.raises(ValueError, match="folds 0 and 1 together hold every trainable row"):
+        with pytest.raises(
+            ValueError, match=r"folds 0 and 1 together hold every trainable row.*rare level"
+        ):
             refuse_untrainable_leave_two_out(data, Folds(assignment, FOLDS))
 
     def test_a_split_that_spreads_each_arm_passes(self) -> None:
@@ -1566,3 +1568,27 @@ class TestAnAlternationThatRunsOutOfRoundsIsAFailure:
         assert reduction.exit_reason == "tolerance"
         assert reduction.failure is None
         assert not [w for w in caught if issubclass(w.category, ConvergenceWarning)]
+
+
+@pytest.mark.parametrize("per", [10, 30])
+def test_paired_brr_fold_cap(per: int) -> None:
+    from cleverly.exceptions import DataError
+    from tests.unit.test_constant_target_in_fold import _drtmle
+    from tests.unit.test_replicate_weights import ReplicateDesign, _brr_frame, _data
+
+    frame, design = _brr_frame(per=per)
+    data = _data(frame, id="psu", replicates=ReplicateDesign(design.columns, "BRR", strata="st"))
+    est = _drtmle()
+    for call in (est._planned_fits, est.fit):
+        with pytest.raises(DataError) as error:
+            call(data)
+        refusal = error.value.refusal
+        assert "BRR" in refusal.condition and "two folds" in refusal.condition
+        assert "seeds" in str(error.value) and "rare level" not in str(error.value)
+        assert (
+            refusal.alternative
+            and "pooled" in refusal.alternative
+            and "held-out" in refusal.alternative
+        )
+    assert _drtmle(reduced_crossfit="pooled")._planned_fits(data).total_fits > 0
+    assert _drtmle(n_folds=3)._planned_fits(causal_data()).total_fits > 0
