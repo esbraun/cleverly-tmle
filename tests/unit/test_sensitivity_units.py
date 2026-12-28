@@ -9,12 +9,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly._summary.vocabulary import NOTE_TEXTS
-from cleverly.assessment import _structural_sensitivity_rows
-from cleverly.datasets import make_linear_ate
 from cleverly.sensitivity import evalue_from_rr
 from cleverly.sensitivity.evalue import EValue, _evalue_for_limit
 from cleverly.sensitivity.omitted_variable import _confounding_strength
@@ -122,23 +118,6 @@ class TestEValue:
     def test_the_reading_says_when_the_ratio_is_a_conversion(self, approximate: bool) -> None:
         reading = _report(2.0, (1.5, 2.5), approximate=approximate).summary().reading
         assert ("(approximate, because the effect was converted" in reading) is approximate
-
-    def test_both_capability_rows_name_equal_strengths(self) -> None:
-        frame, _ = make_linear_ate(n=300, seed=1)
-        fitted = CausalStudy(
-            frame,
-            design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "W4")),
-        ).estimate(
-            ATE(),
-            outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(max_iter=1000),
-            cross_fit=False,
-            random_state=0,
-        )
-        (structural,) = [r for r in _structural_sensitivity_rows() if r.operation == "evalue"]
-        for row in (fitted.sensitivity.capability("evalue"), structural):
-            assert "equal-strength" in row.interpretation
-            assert "minimum" not in row.interpretation
 
 
 class TestConfoundingStrength:

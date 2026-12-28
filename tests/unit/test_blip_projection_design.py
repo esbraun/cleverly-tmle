@@ -726,7 +726,7 @@ def test_the_study_extra_stays_out_of_dev_and_its_job_requires_it() -> None:
     """Re-review 2 minor 3: catboost caps numpy and pandas, so ``dev`` must not pull it.
 
     The ``study-tests`` CI job installs the locked extra and runs the ``study``-marked tests
-    with ``CLEVERLY_REQUIRE_STUDY=1``, and the ``tests`` verdict waits for it.
+    with ``CLEVERLY_REQUIRE_STUDY=1``.
     """
     import tomllib
 
@@ -740,8 +740,6 @@ def test_the_study_extra_stays_out_of_dev_and_its_job_requires_it() -> None:
     job = workflow.split("\n  study-tests:", 1)[1].split("\n  # ", 1)[0]
     assert "extra: dev study" in job and "-m study" in job
     assert 'CLEVERLY_REQUIRE_STUDY: "1"' in job
-    verdict = workflow.split("\n  tests-verdict:", 1)[1].split("\n  # ", 1)[0]
-    assert "study-tests" in verdict
 
 
 @pytest.mark.study

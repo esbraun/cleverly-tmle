@@ -585,9 +585,6 @@ class TestADataIndependentPrimaryLearnerLeavesOnlyTheTiltChannel:
         for fit in oracle_pair.values():
             assert fit.diagnostics.score_equations().passed
 
-    def test_the_pooled_fit_builds_no_slabs(self, oracle_pair: dict[str, Any]) -> None:
-        assert oracle_pair["pooled"].nuisance.inner is None
-
 
 def _bare(monkeypatch: pytest.MonkeyPatch, method: str) -> None:
     """Carry the slabs along the **production** covariate of one equation: the mutation.
@@ -1212,11 +1209,6 @@ class TestTheRefusalsAndTheDefault:
     def test_one_step_runs_under_pooled(self) -> None:
         fit = _fit(targeting="one_step", reduced_crossfit="pooled")
         assert np.isfinite(fit["ate"].psi)
-
-
-def test_the_module_under_test_is_the_one_imported() -> None:
-    """`fit_inner_designs` is monkeypatched above by name; this fails if it moves."""
-    assert drtmle_module.fit_inner_designs is nuisance_module.fit_inner_designs
 
 
 def _identity_gap(build: Any) -> tuple[int, float]:

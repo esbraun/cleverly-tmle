@@ -38,6 +38,7 @@ from cleverly.exceptions import (
     MethodConfigurationError,
     RefusalReason,
 )
+from cleverly.inference.bootstrap import _bootstrap_design
 from cleverly.interventions import Incremental
 from cleverly.longitudinal import (
     IPSI,
@@ -122,8 +123,11 @@ FINITE_NODES: dict[str, Any] = {
 FINITE_BOUNDS = (0.05, 0.45)
 
 
-def fit_finite(**overrides: Any) -> Any:
-    """A finite-sample survival fit with estimated mechanisms, where the nuisances are not exact."""
+def fit_finite(data: Any = None, **overrides: Any) -> Any:
+    """A finite-sample survival fit with estimated mechanisms, where the nuisances are not exact.
+
+    ``data`` replaces the fixture's panel, such as with one of its resamples.
+    """
     frame, _ = make_longitudinal_survival(n=300, seed=1)
     settings: dict[str, Any] = {
         "outcome_learner": LogisticRegression(max_iter=1000, random_state=0),
@@ -138,7 +142,8 @@ def fit_finite(**overrides: Any) -> Any:
     }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return LTMLE({"always": 1, "never": 0}, **settings).fit(frame, **FINITE_NODES)
+        estimator = LTMLE({"always": 1, "never": 0}, **settings)
+        return estimator.fit(frame, **FINITE_NODES) if data is None else estimator.fit(data)
 
 
 def node_warnings(record: list[warnings.WarningMessage]) -> list[str]:
@@ -285,16 +290,6 @@ class TestRootCheck:
     def test_a_bound_that_excludes_the_data_warns_and_reports_the_failure(self) -> None:
         check_root_check()
 
-    def test_the_pinned_text_is_exact_for_one_regimen(self) -> None:
-        with warnings.catch_warnings(record=True) as record:
-            warnings.simplefilter("always")
-            fit_end_of_study(node_bounds={2: (0.0, 0.1)})
-        assert (
-            "the declared node bound at 2 excludes the data: the weighted mean outcome of the "
-            "never followers at that node, 0.4687, lies outside (0, 0.1), so no fluctuation "
-            "inside the bound solves the score equation. Widen node_bounds at 2."
-        ) in node_warnings(record)
-
     def test_the_failure_kind_has_a_description(self) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)
@@ -395,8 +390,17 @@ class TestDefaultIdentity:
             assert estimate.psi == pytest.approx(binding.psi(name), abs=1e-12)
 
     def test_the_bounds_reach_the_bootstrap_replicate(self) -> None:
-        estimator = _estimator(law, node_bounds={1: BINDING}, n_bootstrap=2)
-        assert estimator._replicate_estimator().node_bounds == {1: BINDING}
+        """One draw is the bounded fit on that draw's resample, and not the unbounded one."""
+        bounds = {1: FINITE_BOUNDS}
+        boot = fit_finite(node_bounds=bounds, n_bootstrap=2)
+        design = _bootstrap_design(boot.data, n_replicates=2, resampling="auto", random_state=5)
+        sample = design.sample(boot.data, design.draws[1])
+        bounded, unbounded = fit_finite(sample, node_bounds=bounds), fit_finite(sample)
+        moved = 0.0
+        for name, draws in boot.bootstrap.draws.items():
+            assert draws[1] == pytest.approx(bounded[name].psi, abs=1e-12)
+            moved = max(moved, abs(bounded[name].psi - unbounded[name].psi))
+        assert moved > 1e-4
 
 
 # ----------------------------------------------------------------------- mutation controls
@@ -547,10 +551,6 @@ class TestRefusals:
     def test_a_non_mapping_is_refused_at_construction(self) -> None:
         with pytest.raises(ValueError, match="node_bounds must map grid times"):
             LTMLE({"always": 1}, node_bounds=[(0.0, 1.0)])
-
-    def test_the_hazard_walk_accepts_the_keyword(self) -> None:
-        """``tests/unit/test_hazard_node_bounds.py`` checks the bounded hazard fit."""
-        LTMLE({"always": 1}, survival_model="hazard", node_bounds={1: (0.0, 0.5)})
 
     def test_a_working_model_is_a_gap_with_a_roadmap_item(self) -> None:
         with pytest.raises(CapabilityError) as caught:

@@ -7,7 +7,9 @@ repository with the file back must pass.
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -135,11 +137,38 @@ def test_a_list_of_studies_keeps_one_whose_rows_are_left_out(
         assert manifest.row_file_committed(path) is expected
 
 
-def test_the_differential_lists_its_subjects_without_the_refusing_predicate() -> None:
-    """The list is built at import, which must work in a lean checkout."""
+def test_the_differential_lists_a_study_whose_rows_are_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The list is built at import, which must work in a lean checkout and drop no study."""
     from tests.canonical import property_differential
+    from tests.studies import canonical_tmle
+    from tests.studies.evidence import checkout, manifest
 
-    assert not hasattr(property_differential, "row_file_exists")
+    record = canonical_tmle.STUDY
+    rows = record.artifact("property-replicates.parquet")
+    parts_on_disk = manifest.row_parts
+
+    def left_out(directory: Path, *, root: Path = ROOT) -> tuple[str, ...]:
+        return (rows.relative_to(ROOT).as_posix(),) if directory == rows.parent else ()
+
+    def parts(path: Path) -> list[Path]:
+        return [rows.with_name("left-out.parquet")] if path == rows else parts_on_disk(path)
+
+    for module in (checkout, manifest):
+        monkeypatch.setattr(module, "omitted", left_out)
+    monkeypatch.setattr(manifest, "row_parts", parts)
+    # The witness: the predicate for a single file refuses here, so the list cannot use it.
+    with pytest.raises(RuntimeError, match="git sparse-checkout add"):
+        manifest.row_file_exists(rows)
+    spec = importlib.util.spec_from_file_location(
+        "property_differential_in_a_lean_checkout", property_differential.__file__
+    )
+    assert spec is not None and spec.loader is not None
+    fresh = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, fresh)
+    spec.loader.exec_module(fresh)
+    assert record.slug in fresh.SUBJECTS
 
 
 def test_an_unanswered_question_is_refused(repository: Path) -> None:

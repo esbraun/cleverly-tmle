@@ -773,7 +773,7 @@ def no_learner(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("no_learner")
 def test_repeats_are_refused_for_a_learned_regimen(frame: pd.DataFrame) -> None:
-    """The repeat witness of ``learned_regimen`` (test_longitudinal_repeats.RESULT_SURFACE)."""
+    """Repeated splits are refused before any learner."""
     _refused(lambda: fit(frame, repeats=3), "median", "X11 (b2)", "Set repeats=1")
 
 

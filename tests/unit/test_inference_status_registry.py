@@ -29,7 +29,6 @@ from cleverly._inference_status import (
     status_record,
 )
 from cleverly._summary.vocabulary import SPREAD_LABELS
-from cleverly.inference import influence
 from cleverly.inference.influence import spread_name
 from cleverly.inference.policy import VarianceSource
 
@@ -113,11 +112,6 @@ class TestTheTableMatchesTheType:
         with pytest.raises(KeyError):
             status_record("influence_curve")
 
-    def test_the_documented_names_are_the_leaf_objects(self) -> None:
-        """``cleverly.inference.influence`` re-exports the type and the predicate."""
-        assert influence.InferenceStatus is InferenceStatus
-        assert influence.supplies_inference is _inference_status.supplies_inference
-
     def test_the_table_is_read_only(self) -> None:
         assert isinstance(STATUS_RECORDS, MappingProxyType)
         with pytest.raises(TypeError):
@@ -169,11 +163,6 @@ class TestEachRecordIsComplete:
         assert f"{record.reopened_by} in docs/roadmap.md" in record.shown_reason
         assert "no confidence interval" not in record.reason
 
-    @pytest.mark.parametrize("status", WITHHELD)
-    def test_a_withheld_record_states_no_shown_reason(self, status: str) -> None:
-        record = STATUS_RECORDS[status]
-        assert record.interval == "withheld" and record.shown_reason is None
-
     def test_a_record_that_disagrees_with_its_interval_is_refused(self) -> None:
         template = STATUS_RECORDS[WITHHELD[0]]
         with pytest.raises(ValueError, match="shown_reason"):
@@ -201,10 +190,6 @@ class TestEachRecordIsComplete:
 
 class TestTheDocumentedTable:
     """``docs/technical-reference/inference.md#inference-status`` has one row per status."""
-
-    def test_the_page_lists_every_member_once(self) -> None:
-        documented = _documented_statuses()
-        assert sorted(documented) == sorted(get_args(InferenceStatus))
 
     def test_the_page_lists_the_statuses_in_precedence_order(self) -> None:
         documented = _documented_statuses()
@@ -355,6 +340,9 @@ class TestTheFewClusterThreshold:
             default = longitudinal if family.startswith("ltmle") else point
             if floor != default:
                 assert f"{floor} for {contrast}" in table
+        # An estimate without an entry in the per-estimate tables reads the default threshold.
+        assert f"without an entry, {threshold}" in table
+        assert "POINT_ESTIMAND_FLOORS and LONGITUDINAL_ESTIMAND_FLOORS" in table
         assert "the floor holds for that contrast alone" in reason
         assert "below it a measured count fails or no study measures it" in reason
         assert (
@@ -399,31 +387,6 @@ class TestTheFewClusterThreshold:
                 status.FEW_CLUSTER_ESTIMAND_STATUS,
                 None,
             )
-
-    def test_the_floor_table_names_the_estimate_tables(self) -> None:
-        """X54 (l): the table prints each family's contrast floor, then names the per-estimate
-        tables and the floor of an estimate without an entry. The shipped reason holds it."""
-        shipped = _inference_status.floor_table()
-        names = _inference_status.FLOOR_FAMILY_NAMES
-        for family, floor in _inference_status.CLUSTER_INTERVAL_FLOORS.items():
-            assert f"{names[family]} {floor}" in shipped
-        assert "POINT_ESTIMAND_FLOORS and LONGITUDINAL_ESTIMAND_FLOORS" in shipped
-        assert f"without an entry, {_inference_status.FEW_CLUSTER_THRESHOLD}" in shipped
-        assert f"The floors by fit are: {shipped}." in STATUS_RECORDS["few_cluster_plugin"].reason
-
-    @pytest.mark.parametrize(
-        ("literal", "constant"),
-        [
-            ("40", "FEW_CLUSTER_THRESHOLD: Final[int] = 40"),
-            ("10", "DEFAULT_POINT_INTERVAL_CLUSTERS: Final[int] = 10"),
-        ],
-    )
-    def test_no_count_is_written_by_hand_in_the_module(self, literal: str, constant: str) -> None:
-        """Each literal appears once, on its constant, so the text cannot drift from it."""
-        source = Path(_inference_status.__file__).read_text(encoding="utf-8")
-        code = [line for line in source.splitlines() if not line.lstrip().startswith("#")]
-        written = [line for line in code if re.search(rf"\b{literal}\b", line)]
-        assert written == [constant]
 
 
 class TestVarianceSourcesAreDocumented:

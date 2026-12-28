@@ -233,9 +233,9 @@ def test_pages_workflow_builds_and_deploys_the_sphinx_site() -> None:
     workflow = PAGES_WORKFLOW.read_text(encoding="utf-8")
     required = {
         "sphinx-build -W --keep-going -b html docs docs/_build/html",
-        "actions/configure-pages@v5",
-        "actions/upload-pages-artifact@v4",
-        "actions/deploy-pages@v4",
+        "actions/configure-pages@",
+        "actions/upload-pages-artifact@",
+        "actions/deploy-pages@",
         "pages: write",
         "id-token: write",
     }

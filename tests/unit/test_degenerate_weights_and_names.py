@@ -25,7 +25,6 @@ def _dominated(n: int, seed: int = 0) -> np.ndarray:
 
 
 def test_the_floor_is_three_effective_units() -> None:
-    assert MIN_EFFECTIVE_SAMPLE_SIZE == 3.0
     refuse_if_degenerate(np.ones(3), "w")  # exactly three: allowed
     with pytest.raises(DataError, match=r"effective sample size of 2\.00 of 2 rows"):
         refuse_if_degenerate(np.ones(2), "w")

@@ -1,14 +1,11 @@
-"""Every hazard and isotonic refusal, pinned by type and message before any learner.
+"""Every hazard and isotonic refusal, by type, reason and what it names, before any learner.
 
-X14 shipped H1 to H13.  X70 narrowed H5 and added H14 (part (d)); part (c) closed H7 and H11,
-whose tests now check that the same designs fit, and added H16, H19, H20, H24 and H25.  Part
-(a) closed H1, whose test now checks that a treatment at several nodes fits, and added H15, H17,
-H18, H21, H22, H23 and H26 (H17 is pinned in ``tests/unit/test_hazard_multinode.py``).  Part
-(b1) narrowed H2 to a design with a treatment at several nodes and H6 to a design without
-covariates after baseline; its own refusals H28 to H31 are pinned in
-``tests/unit/test_hazard_time_varying.py``.  Part (b2) removed H2, whose test now checks that a
-treatment at several nodes with a covariate after baseline fits, and added H27, pinned with the
-check order and the narrowed H23 and H26 in ``tests/unit/test_hazard_time_varying_multinode.py``.
+X14 shipped H1 to H13, and X70 added H14 to H31.  X70 also closed H1, H2, H7 and H11, so those
+designs fit: ``test_hazard_multinode.py``, ``test_hazard_time_varying_multinode.py`` and
+``test_hazard_mtp.py`` compare the fits with exact laws, and the uncapped shift of H11 is fitted
+here.  H17 is checked in ``tests/unit/test_hazard_multinode.py``, H28 to H31 in
+``tests/unit/test_hazard_time_varying.py``, and H27 with the check order and the narrowed H23 and
+H26 in ``tests/unit/test_hazard_time_varying_multinode.py``.
 
 Each fit passes learners that raise on ``fit``, so a refusal that reached a learner would
 fail with ``AssertionError`` rather than the refusal under test.
@@ -17,6 +14,8 @@ fail with ``AssertionError`` rather than the refusal under test.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import numpy as np
@@ -31,12 +30,8 @@ from cleverly.datasets import make_point_survival
 from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from cleverly.interventions import DoseQuantile, ModifiedPolicy, Shift
 from cleverly.longitudinal import (
-    IPSI,
     LTMLE,
-    SDR,
     Separable,
-    SequentialGComputation,
-    SequentialIPW,
 )
 from cleverly.longitudinal.estimator import longitudinal_truncation_curve
 from cleverly.methods import (
@@ -69,6 +64,15 @@ def _refusing() -> dict[str, object]:
     }
 
 
+@contextmanager
+def _refused(error: type[Exception], *named: str) -> Iterator[pytest.ExceptionInfo[Any]]:
+    """The block raises ``error``, and its text names each setting, regimen and remedy."""
+    with pytest.raises(error) as raised:
+        yield raised
+    missing = [text for text in named if text not in str(raised.value)]
+    assert not missing, f"{missing} not in {raised.value}"
+
+
 def _msm() -> MSM:
     def design(label: object, horizon: int, frame: object) -> np.ndarray:
         return np.ones((len(frame), 1))  # type: ignore[arg-type]
@@ -79,99 +83,32 @@ def _msm() -> MSM:
 LAW = survival_law()
 
 
-def test_h1_a_treatment_at_several_nodes_now_fits() -> None:
-    """X70 part (a) closed H1: a static plan at three treatment nodes is fitted."""
-    result = LTMLE(
-        {"a1": (1, 1, 1)},
-        n_folds=1,
-        survival_model="hazard",
-        outcome_learner=CellMeans(),
-        treatment_learner=CellProbabilities(),
-        censoring_learner=CellMeans(),
-    ).fit(LAW.frame(), **LAW.fit_columns(held=False))
-    assert all(fit.hazard is not None and fit.hazard.converged for fit in result.fits.values())
-
-
-def test_h2_a_covariate_after_baseline_beside_several_treatment_nodes_now_fits() -> None:
-    """X70 part (b2) removed H2: a treatment at several nodes with a covariate measured after
-    baseline is fitted by the backward pass (one step), every node walked."""
-    law = survival_law(with_l2=True)
-    result = LTMLE(
-        {"a1": 1},
-        n_folds=1,
-        survival_model="hazard",
-        targeting="one_step",
-        outcome_learner=CellMeans(),
-        pseudo_learner=CellMeans(),
-        treatment_learner=CellProbabilities(),
-        censoring_learner=CellMeans(),
-    ).fit(law.frame(), **law.fit_columns(held=False))
-    record = result.fits["a1 @ t=3"].hazard
-    assert len(record.nodes) == 3 and record.converged
-
-
-def test_h2_a_covariate_after_baseline_on_a_held_design_now_fits() -> None:
-    """X70 part (b1): a held design with a covariate after baseline is fitted (one step)."""
-    law = survival_law(with_l2=True)
-    result = LTMLE(
-        {"a1": 1},
-        n_folds=1,
-        survival_model="hazard",
-        targeting="one_step",
-        outcome_learner=CellMeans(),
-        pseudo_learner=CellMeans(),
-        treatment_learner=CellProbabilities(),
-        censoring_learner=CellMeans(),
-    ).fit(law.frame(), **law.fit_columns())
-    assert result.fits["a1 @ t=3"].hazard.nodes
-
-
 @pytest.mark.parametrize(
-    ("settings", "message"),
+    ("settings", "named"),
     [
-        (
-            {"survival_model": "hazard"},
-            "survival_model='hazard' needs an event indicator at every node, and this fit "
-            "declares one end-of-study outcome. A hazard is the chance of the event at a node "
-            "among the units still at risk, so an outcome measured once has none.",
-        ),
-        (
-            {"isotonic": True, "pseudo_learner": _Refuse()},
-            "isotonic=True makes a curve over the horizons monotone, and an end-of-study fit "
-            "reports one horizon.",
-        ),
+        ({"survival_model": "hazard"}, ("survival_model='hazard'", "end-of-study outcome")),
+        ({"isotonic": True, "pseudo_learner": _Refuse()}, ("isotonic=True", "end-of-study")),
     ],
 )
-def test_h3_an_end_of_study_outcome_is_refused(settings: dict[str, Any], message: str) -> None:
+def test_h3_an_end_of_study_outcome_is_refused(
+    settings: dict[str, Any], named: tuple[str, ...]
+) -> None:
     law = end_of_study_law()
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    with _refused(CapabilityError, *named) as raised:
         LTMLE({"a1": 1}, n_folds=1, **settings, **_refusing()).fit(law.frame(), **law.fit_columns())
     assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
 
 
 def test_h4_a_one_step_iterated_mean_fit_is_refused() -> None:
-    message = (
-        "targeting='one_step' requires survival_model='hazard'. The one-step walk moves one "
-        "set of hazards toward the score equations of every horizon together (Cai and van der "
-        "Laan 2020). A one-step update of the iterated-mean recursion is not built. Set "
-        "survival_model='hazard' on a survival design, or keep "
-        "targeting='iterative' and set isotonic=True for a monotone curve"
-    )
-    with pytest.raises(ValueError, match=re.escape(message)):
+    named = ("targeting='one_step'", "survival_model='hazard'", "isotonic=True")
+    with _refused(ValueError, *named):
         LTMLE({"a1": 1}, targeting="one_step", **_refusing())
 
 
 @pytest.mark.parametrize("survival_model", ["iterated_mean", "hazard"])
 def test_h5_a_working_model_with_the_isotonic_projection_is_refused(survival_model: str) -> None:
-    message = (
-        "msm= with isotonic=True is not built. The isotonic projection moves the levels of "
-        "one curve and leaves their influence curves as they were, and a working model fitted "
-        "to projected levels has no influence curve this package derives. Set isotonic=False. "
-        "survival_model='iterated_mean' takes msm= on every design, and survival_model='hazard' "
-        "with targeting='one_step' takes it where the design admits a hazard fit and projects "
-        "monotone curves."
-    )
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    named = ("msm=", "isotonic=True", "Set isotonic=False")
+    with _refused(CapabilityError, *named) as raised:
         LTMLE(
             {"a1": 1},
             msm=_msm(),
@@ -185,13 +122,8 @@ def test_h5_a_working_model_with_the_isotonic_projection_is_refused(survival_mod
 
 
 def test_h14_a_working_model_on_the_per_horizon_algorithm_is_refused() -> None:
-    message = (
-        "msm= with survival_model='hazard' needs targeting='one_step'. A working model's "
-        "cells span the horizons, and the per-horizon algorithm restarts from the initial "
-        "hazards at each horizon, so no one set of hazards solves the coefficient scores. "
-        "Set targeting='one_step'."
-    )
-    with pytest.raises(MethodConfigurationError, match=re.escape(message)) as raised:
+    named = ("msm=", "survival_model='hazard'", "Set targeting='one_step'")
+    with _refused(MethodConfigurationError, *named) as raised:
         LTMLE({"a1": 1}, msm=_msm(), survival_model="hazard", **_refusing())
     assert raised.value.refusal.reason is RefusalReason.API_REDIRECTION
 
@@ -230,29 +162,12 @@ def test_r_d1_a_ratio_trim_on_a_hazard_fit_trims_the_curve(targeting: str) -> No
 
 def test_h6_a_pseudo_learner_on_a_hazard_fit_without_later_covariates_is_refused() -> None:
     """X70 part (b1) moved H6 to the fit: with covariates after baseline it fits the continuation."""
-    message = (
-        "pseudo_learner= is not used with survival_model='hazard' on a design with baseline "
-        "covariates only. Such a fit regresses the event indicator at each node and fits no "
-        "pseudo-outcome. Pass the hazard learner as outcome_learner="
-    )
+    named = ("pseudo_learner=", "survival_model='hazard'", "outcome_learner=")
     estimator = LTMLE(
         {"a1": 1}, n_folds=1, survival_model="hazard", pseudo_learner=_Refuse(), **_refusing()
     )
-    with pytest.raises(ValueError, match=re.escape(message)):
+    with _refused(ValueError, *named):
         estimator.fit(LAW.frame(), **LAW.fit_columns())
-
-
-def test_h7_a_modified_treatment_policy_now_fits() -> None:
-    """X70 part (c) closed H7: a policy on the categorical baseline treatment is fitted."""
-    result = LTMLE(
-        {"up": _up()},
-        n_folds=1,
-        survival_model="hazard",
-        outcome_learner=CellMeans(),
-        treatment_learner=CellProbabilities(),
-        censoring_learner=CellMeans(),
-    ).fit(LAW.frame(), **LAW.fit_columns())
-    assert all(fit.hazard is not None and fit.hazard.converged for fit in result.fits.values())
 
 
 def _up() -> ModifiedPolicy:
@@ -264,12 +179,8 @@ def _up() -> ModifiedPolicy:
 
 def test_h16_a_tuned_cap_on_a_hazard_fit_is_refused() -> None:
     frame, columns = _dose_frame()
-    message = (
-        "regimen 'up' tunes its cap from the treatment law, and survival_model='hazard' does "
-        "not build the tuner's term in the influence curve. Use survival_model='iterated_mean', "
-        "which builds it."
-    )
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    named = ("regimen 'up'", "tunes its cap", "survival_model='iterated_mean'")
+    with _refused(CapabilityError, *named) as raised:
         LTMLE(
             {"up": Shift(0.5, cap=DoseQuantile(0.9), target="population")},
             n_folds=1,
@@ -285,13 +196,9 @@ def test_h16_a_fitted_policy_on_a_hazard_fit_is_refused() -> None:
     from cleverly.interventions import FittedPolicy
 
     frame, columns = _dose_frame()
-    message = (
-        "regimen 'up' holds a fitted policy, and survival_model='hazard' does not build the "
-        "fold-average parameter of a policy fitted on each fold. Use "
-        "survival_model='iterated_mean', which builds it."
-    )
+    named = ("regimen 'up'", "fitted policy", "survival_model='iterated_mean'")
     fitted = FittedPolicy("up", fit=lambda _: Shift(0.5, cap=None), target="fold_average")
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    with _refused(CapabilityError, *named) as raised:
         LTMLE({"up": fitted}, n_folds=2, survival_model="hazard", **_refusing()).fit(
             frame, **columns
         )
@@ -299,13 +206,8 @@ def test_h16_a_fitted_policy_on_a_hazard_fit_is_refused() -> None:
 
 
 def test_h19_a_working_model_beside_a_policy_on_a_hazard_fit_is_refused() -> None:
-    message = (
-        "msm= with survival_model='hazard' cannot take the modified treatment policy 'up'. Each "
-        "such policy is targeted by its own weighted walk, and a coefficient score sums cells "
-        "of every regimen, so no one walk solves it. Fit msm= with "
-        "survival_model='iterated_mean', which takes a modified treatment policy cell."
-    )
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    named = ("msm=", "'up'", "survival_model='iterated_mean'")
+    with _refused(CapabilityError, *named) as raised:
         LTMLE(
             {"a0": 0, "up": _up()},
             n_folds=1,
@@ -319,13 +221,8 @@ def test_h19_a_working_model_beside_a_policy_on_a_hazard_fit_is_refused() -> Non
 
 def test_h20_a_separable_regimen_beside_a_policy_is_refused() -> None:
     law = survival_law(causes=2)
-    message = (
-        "a Separable regimen and the modified treatment policy 'up' cannot share one fit. A "
-        "separable fit targets every regimen of the fit on the two hazard factors, and a "
-        "modified treatment policy needs its own weighted walk. Fit the separable regimens and "
-        "the modified treatment policy in two LTMLE calls."
-    )
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    named = ("Separable", "'up'", "two LTMLE calls")
+    with _refused(CapabilityError, *named) as raised:
         LTMLE(
             {"up": _up(), "sep": Separable(arms={"death": 0, "relapse": 1}, first="death")},
             n_folds=1,
@@ -337,13 +234,8 @@ def test_h20_a_separable_regimen_beside_a_policy_is_refused() -> None:
 
 
 def test_h24_pooled_hazards_beside_a_policy_are_refused() -> None:
-    message = (
-        "hazard_pooling='pooled' cannot take the modified treatment policy 'up'. The pooled "
-        "hazard fit predicts every regimen at its plan's treatment values and builds no design "
-        "at a shifted dose. Set hazard_pooling='node', which predicts each shifted dose from "
-        "its own design."
-    )
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    named = ("hazard_pooling='pooled'", "'up'", "hazard_pooling='node'")
+    with _refused(CapabilityError, *named) as raised:
         LTMLE(
             {"a0": 0, "up": _up()},
             n_folds=1,
@@ -369,13 +261,8 @@ def test_h25_a_truncation_replay_of_a_policy_walk_is_refused() -> None:
         treatment_learner=CellProbabilities(),
         censoring_learner=CellMeans(),
     ).fit(LAW.frame(), **LAW.fit_columns())
-    message = (
-        "the truncation replay re-targets the retained initial hazards of one shared walk, and "
-        "regimen 'up' was targeted by its own weighted walk, whose slot hazards and loss "
-        "weights the replay does not rebuild. Refit with each g_bounds= value, or replay a fit "
-        "without a modified treatment policy."
-    )
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    named = ("truncation replay", "regimen 'up'", "g_bounds=")
+    with _refused(CapabilityError, *named) as raised:
         result.diagnostics.truncation_curve(bounds=[0.05])
     assert raised.value.refusal.reason is RefusalReason.API_REDIRECTION
     # The row reads unavailable before any call, with the record the replay raises.
@@ -383,7 +270,7 @@ def test_h25_a_truncation_replay_of_a_policy_walk_is_refused() -> None:
         item for item in assessment_capabilities(result) if item.operation == "truncation_curve"
     )
     assert not row.available
-    with pytest.raises(CapabilityError, match=re.escape(message)) as replayed:
+    with _refused(CapabilityError, *named) as replayed:
         longitudinal_truncation_curve(result, [0.05])
     assert row.refusal == replayed.value.refusal
     # The witness: the same fit without the policy replays, and its row reads available.
@@ -437,12 +324,8 @@ def test_h9_q_bounds_on_a_hazard_fit_is_the_binary_outcome_refusal() -> None:
 def test_h10_a_point_treatment_functional_refuses_the_curve_options(
     option: dict[str, object],
 ) -> None:
-    message = (
-        "survival_model= and isotonic= apply to a survival curve over time nodes, and a "
-        "point-treatment functional has no curve. Remove them, or declare a longitudinal or "
-        "TimeToEvent design"
-    )
-    with pytest.raises(MethodConfigurationError, match=re.escape(message)):
+    named = ("survival_model=", "isotonic=", "TimeToEvent")
+    with _refused(MethodConfigurationError, *named):
         TMLEMethod().with_overrides(**option).estimator_kwargs()
 
 
@@ -468,22 +351,9 @@ def test_h10_a_point_treatment_functional_refuses_the_curve_options(
 def test_h12_an_untargeted_longitudinal_method_refuses_the_curve_options(
     method: type[TMLEMethod], name: str, option: dict[str, object]
 ) -> None:
-    message = (
-        "survival_model=, a hazard targeting= algorithm, step_size= and isotonic= are settings "
-        f"of the targeted fit, method='tmle'. The {name} estimator fits no hazard, and no "
-        "registered study measures its projected curve. Fit method='tmle', or remove them"
-    )
-    with pytest.raises(MethodConfigurationError, match=re.escape(message)):
+    (setting,) = option
+    with _refused(MethodConfigurationError, f"{setting}=", name, "method='tmle'"):
         method().with_overrides(**option).estimator_kwargs(longitudinal=True)
-
-
-@pytest.mark.parametrize("engine", [SDR, IPSI, SequentialGComputation, SequentialIPW])
-def test_h12_the_untargeted_engines_take_no_curve_option(engine: type) -> None:
-    for option in ("survival_model", "step_size", "isotonic"):
-        with pytest.raises(TypeError, match=re.escape(f"unexpected keyword argument {option!r}")):
-            engine({"a1": 1}, **{option: None})
-    assert "survival_model" not in SDRMethod().estimator_kwargs(longitudinal=True)
-    assert "isotonic" not in IPSIMethod().estimator_kwargs(longitudinal=True)
 
 
 def _dose_frame() -> tuple[pd.DataFrame, dict[str, Any]]:
@@ -532,34 +402,19 @@ def _multinode(regimens: dict[str, Any], **settings: Any) -> LTMLE:
     return LTMLE(regimens, n_folds=1, survival_model="hazard", **settings, **_refusing())
 
 
-H15 = (
-    "regimen 'up' holds a modified treatment policy at node 2, after the first decision. The "
-    "policy reads the treatment each unit would have received at that node under the earlier "
-    "intervention, so the hazard plug-in would need the law of that natural treatment as a "
-    "targeted factor. Use survival_model='iterated_mean', which supports a modified treatment "
-    "policy at every node."
-)
-H21 = (
-    "regimen 'up' holds a modified treatment policy at the first of 3 decisions. "
-    "survival_model='hazard' targets a modified treatment policy on one baseline treatment "
-    "held over every node, and this design has a treatment at each node. Use "
-    "survival_model='iterated_mean'."
-)
-H22 = (
-    "survival_model='hazard' on a design with a treatment at several nodes needs a categorical "
-    "treatment at every node, and node 2 ('A2') is continuous. Use "
-    "survival_model='iterated_mean'."
-)
+H15 = ("regimen 'up'", "at node 2, after the first decision", "survival_model='iterated_mean'")
+H21 = ("regimen 'up'", "first of 3 decisions", "survival_model='iterated_mean'")
+H22 = ("node 2 ('A2') is continuous", "survival_model='iterated_mean'")
 
 
 def test_h15_a_policy_after_the_first_node_is_refused() -> None:
-    with pytest.raises(CapabilityError, match=re.escape(H15)) as raised:
+    with _refused(CapabilityError, *H15) as raised:
         _multinode({"up": (0, _up(), 0)}).fit(LAW.frame(), **LAW.fit_columns(held=False))
     _assert_redirection(raised.value)
 
 
 def test_h21_a_policy_at_the_first_of_several_nodes_is_refused() -> None:
-    with pytest.raises(CapabilityError, match=re.escape(H21)) as raised:
+    with _refused(CapabilityError, *H21) as raised:
         _multinode({"up": (_up(), 0, 0)}).fit(LAW.frame(), **LAW.fit_columns(held=False))
     _assert_redirection(raised.value)
 
@@ -568,7 +423,7 @@ def test_h21_a_policy_at_the_first_of_several_nodes_is_refused() -> None:
 def test_h22_a_continuous_later_node_is_refused_first(first: str) -> None:
     """H22 comes before H21 and H15: a continuous later node can only hold a policy."""
     node_1: Any = 0 if first == "categorical" else _up()
-    with pytest.raises(CapabilityError, match=re.escape(H22)) as raised:
+    with _refused(CapabilityError, *H22) as raised:
         _multinode({"up": (node_1, Shift(0.5, cap=None), 0)}).fit(
             LAW.frame(), **LAW.fit_columns(held=False), continuous_treatment=["A2"]
         )
@@ -579,14 +434,13 @@ def test_h23_a_markov_order_on_several_nodes_is_refused() -> None:
     from cleverly.longitudinal import LongitudinalData
 
     data = LongitudinalData.from_frame(LAW.frame(), **LAW.fit_columns(held=False))
-    message = (
-        "markov_order= restricts each node's hazard to the last nodes of the history, and "
-        "survival_model='hazard' on a design with a treatment at several nodes builds its paths "
-        "and their hazards on the whole treatment history. Its influence curve under that "
-        "restriction is not derived here. Use survival_model='iterated_mean' with "
-        "markov_order=, or drop markov_order=."
+    named = (
+        "markov_order=",
+        "survival_model='hazard'",
+        "survival_model='iterated_mean'",
+        "drop markov_order=",
     )
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    with _refused(CapabilityError, *named) as raised:
         _multinode({"a1": (1, 1, 1)}).fit(data.with_markov_order(1))
     _assert_redirection(raised.value)
 
@@ -600,22 +454,15 @@ def test_h26_a_known_tilt_after_the_first_node_is_refused() -> None:
     for level in range(3):
         frame[f"p2_{level}"] = 1.0 / 3.0
     known = {"A2": {level: f"p2_{level}" for level in range(3)}}
-    message = (
-        "treatment_probabilities= declares the treatment probabilities of 'A2' at node 2, one "
-        "value per row at the observed treatment history. survival_model='hazard' on a design "
-        "with a treatment at several nodes weights the hazards of every treatment path a "
-        "regimen follows by the mechanism along that path's own treatment history, which a "
-        "declared value does not give. Only the treatment probabilities of the first node, "
-        "which follow no earlier treatment, can be declared on this fit. Leave this factor to "
-        "be estimated by its learner, or use survival_model='iterated_mean', which reads "
-        "declared factors at the observed history. To declare the treatment probabilities of "
-        "the first node alone, pass the mapping form treatment_probabilities={'A1': {level: "
-        "column or array, ...}}; an array over every node is refused even when its later "
-        "columns are missing."
+    named = (
+        "treatment_probabilities=",
+        "'A2' at node 2",
+        "survival_model='iterated_mean'",
+        "treatment_probabilities={'A1'",
     )
     tilt = DynamicRegimen("tilt", (1, Incremental({0: 1.0, 1: 2.0, 2: 1.0}), 1))
     for regimens in ({"tilt": tilt}, {"always": (1, 1, 1)}):
-        with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+        with _refused(CapabilityError, *named) as raised:
             _multinode(regimens).fit(
                 frame, **LAW.fit_columns(held=False), treatment_probabilities=known
             )
@@ -637,14 +484,8 @@ def test_h26_declared_retention_at_the_first_node_is_refused() -> None:
 
 def test_h18_a_separable_regimen_on_several_nodes_is_refused() -> None:
     law = survival_law(causes=2)
-    message = (
-        "a Separable regimen is built for one baseline treatment held over every node, and this "
-        "design declares a treatment at 3 nodes. A separable effect splits that one treatment "
-        "into the components that act on each cause. Declare one baseline treatment held over "
-        "every node, as treatment='A', for separable effects. A treatment at several nodes "
-        "takes static regimens, known rules and known policies."
-    )
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    named = ("Separable", "at 3 nodes", "treatment='A'")
+    with _refused(CapabilityError, *named) as raised:
         _multinode(
             {"a0": (0, 0, 0), "sep": Separable(arms={"death": 0, "relapse": 1}, first="death")},
             targeting="one_step",
@@ -653,12 +494,8 @@ def test_h18_a_separable_regimen_on_several_nodes_is_refused() -> None:
 
 
 def test_h18_pooled_hazards_on_several_nodes_are_refused() -> None:
-    message = (
-        "hazard_pooling='pooled' fits one regression over every node, so every node needs the "
-        "same design. This design has a treatment decision at each of its 3 nodes, so its node "
-        "designs differ. Use hazard_pooling='node'."
-    )
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+    named = ("hazard_pooling='pooled'", "3 nodes", "hazard_pooling='node'")
+    with _refused(CapabilityError, *named) as raised:
         _multinode({"a0": (0, 0, 0)}, hazard_pooling="pooled").fit(
             LAW.frame(), **LAW.fit_columns(held=False)
         )

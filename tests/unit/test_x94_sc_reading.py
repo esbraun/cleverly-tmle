@@ -14,6 +14,8 @@ correction alone would remove the first and keep the second, so the remedy is a 
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pandas.testing as pdt
@@ -74,6 +76,32 @@ def test_the_statistics_match_independent_formulas(committed: pd.DataFrame) -> N
             assert row.shift_z == pytest.approx(ttest_1samp(paired, 0.0).statistic, rel=1e-9)
 
 
+def _reference() -> str:
+    """The technical reference's text on one line."""
+    page = Path(__file__).resolve().parents[2] / "docs/technical-reference/longitudinal-tmle.md"
+    return " ".join(page.read_text(encoding="utf-8").split())
+
+
+def test_the_technical_reference_states_the_committed_ranges(committed: pd.DataFrame) -> None:
+    page = _reference()
+    joint, declared = _arm(committed, "J"), _arm(committed, "K")
+    excess = [round(100 * (value - 1)) for value in _range(joint["se_ratio"], 2)]
+    median = [round(100 * (value - 1)) for value in _range(joint["median_se_ratio"], 2)]
+    low, high = _range(joint["coverage"], 3)
+    ratio = _range(declared["se_ratio"], 2)
+    for phrase in (
+        f"a standard error {excess[0]} to {excess[1]}% above the spread",
+        f"with coverage {low:.3f} to {high:.3f}",
+        f"median standard error is {median[0]} to {median[1]}% above",
+        f"is calibrated: SE ratio {ratio[0]:.2f} to {ratio[1]:.2f}",
+    ):
+        assert phrase in page, phrase
+
+
+def _range(values: pd.Series, digits: int) -> tuple[float, float]:
+    return round(float(values.min()), digits), round(float(values.max()), digits)
+
+
 def test_the_confirming_arm_reads_as_quoted() -> None:
     """The technical reference: a smooth fitted g leaves J's excess in place, "SE ratio 1.09
     against 1.10 on 120 of the draws", the six-target means."""
@@ -82,6 +110,7 @@ def test_the_confirming_arm_reads_as_quoted() -> None:
     assert means["JG"] == 1.09
     assert means["J"] == 1.10
     assert set(held["draws"]) == {120}
+    assert f"{means['JG']:.2f} against {means['J']:.2f} on 120 of the draws" in _reference()
 
 
 def test_every_draw_of_every_arm_fitted(committed: pd.DataFrame) -> None:

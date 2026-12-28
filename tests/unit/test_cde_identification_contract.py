@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import itertools
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-from cleverly import CausalStudy, ControlledDirectEffect, PointTreatment, study
+from cleverly import CausalStudy, ControlledDirectEffect, PointTreatment
 from cleverly.targets import TARGETS, builtin
 from cleverly.targets.builtin import (
     COMPLETE_OUTCOME_PREFIX,
@@ -116,13 +115,3 @@ def test_every_exported_prefix_constant_is_seated_in_the_ownership_table() -> No
         name: getattr(builtin, name) for name in builtin.__all__ if name.endswith("_PREFIX")
     }
     assert set(exported.values()) == {prefix for prefix, _ in PREFIX_OWNERS}
-
-
-def test_the_study_reaches_the_prefixes_through_the_module_that_owns_them() -> None:
-    """The study imports the constants; it no longer repeats the sentences as literals."""
-    source = Path(study.__file__).read_text(encoding="utf-8")
-    for prefix, _ in PREFIX_OWNERS:
-        assert f'"{prefix}"' not in source, (
-            f"{prefix!r} is spelled out in cleverly/study.py; import the constant from "
-            "cleverly.targets.builtin so a reword cannot reach one end and not the other"
-        )

@@ -389,23 +389,9 @@ def test_longitudinal_score_and_nuisance_adapters_cover_every_node(longitudinal_
     assert kinds == ["solver"] * expected
     assert all(row.score >= 0 and row.relative_score >= 0 for row in scores.rows)
     assert all(row.n > 0 and row.loss >= 0 for row in nuisances.rows)
-
-
-def test_longitudinal_nuisance_capability_names_every_retained_artifact(
-    longitudinal_result,
-) -> None:  # type: ignore[no-untyped-def]
-    capability = longitudinal_result.diagnostics.capability("nuisance_models")
-    assert capability.required_artifacts == (
-        "observed-law treatment predictions",
-        "observed-law censoring predictions",
-        "node pseudo-outcomes",
-        "initial node predictions",
-        "nuisance learner diagnostics",
-    )
-    assert capability.interpretation == (
-        "weighted treatment, censoring, outcome, and pseudo-outcome fit by node and "
-        "fitted recursion"
-    )
+    # The row tells a reader which fitted objects the check reads.
+    needed = longitudinal_result.diagnostics.capability("nuisance_models").required_artifacts
+    assert {"observed-law censoring predictions", "node pseudo-outcomes"} <= set(needed)
 
 
 @pytest.mark.parametrize("fixture_name", ["point_result", "longitudinal_result"])
@@ -708,27 +694,22 @@ def test_one_predicate_answers_the_row_and_the_substitution(multi_arm_result) ->
     the combined report invoked an operation its own capability had already decided it
     could not choose an argument for. Both now read
     :meth:`_CapabilityFacade._estimand_candidates`, so this asserts the two answers
-    against the one predicate rather than against each other.
+    against the public row and the public call.
     """
     facade = multi_arm_result.sensitivity
-    candidates = facade._estimand_candidates("omitted_confounding")
+    names = tuple(multi_arm_result.estimates)
+    assert len(names) > 1
 
-    assert len(candidates) > 1
-    assert set(candidates) == set(multi_arm_result.estimates)
-    # Ambiguous, so nothing is substituted and the row defers.
-    assert facade._with_default_parameter("omitted_confounding", (), {}) == ((), {})
-    assert facade._capability_for_arguments("omitted_confounding", {}).status is (
-        AssessmentStatus.DEFERRED
-    )
-    # The public row is the bare request's row, so it defers too.
-    assert facade.capability("omitted_confounding") == facade._capability_for_arguments(
-        "omitted_confounding", {}
-    )
-    # Named, so the row is the declared one again and the operation runs.
-    chosen = candidates[0]
-    resolved = facade._capability_for_arguments("omitted_confounding", {"estimand": chosen})
-    assert resolved == facade._gated("omitted_confounding")
-    assert resolved.available and resolved.requires_arguments == ()
+    # Ambiguous, so the row defers with every choice named, and the call guesses none.
+    row = facade.capability("omitted_confounding")
+    assert row.status is AssessmentStatus.DEFERRED
+    assert row.requires_arguments == ("estimand",)
+    assert all(name in (row.reason or "") for name in names)
+    with pytest.raises(CapabilityError, match="was not requested in this fit"):
+        facade.omitted_confounding()
+    # Named, so the operation runs, for the parameter that was named.
+    for name in names:
+        assert facade.omitted_confounding(estimand=name).estimand == name
 
 
 def test_a_keyword_only_ambiguous_default_is_gated_like_a_positional_one(  # type: ignore[no-untyped-def]
@@ -770,49 +751,33 @@ def test_a_keyword_only_ambiguous_default_is_gated_like_a_positional_one(  # typ
     multi_arm_result.assessment_cache.clear()
 
 
-def test_the_ambiguous_default_is_read_from_every_routed_signature(point_result) -> None:  # type: ignore[no-untyped-def]
-    """The set the predicate finds is the set three documents describe.
+def test_every_operation_with_an_ambiguous_default_defers(multi_arm_result) -> None:  # type: ignore[no-untyped-def]
+    """Each public row whose call defaults to an estimand this fit lacks says so.
 
-    ``_default_estimand_candidates`` names eight operations, seven of which declare the
-    ``"ate"`` default this predicate reads (``tipping_gamma`` resolves ``None`` by the same
-    rule in its call). The user guide tables seven of them beside ``evalue``, and the technical reference tables the same. A ninth
-    operation is gated by the predicate on the day it is written, and this fails until
-    the three counts are corrected with it.
+    The operations are read from the routed signatures, so an operation written later is
+    held to the same answer without being listed here.
     """
     surfaces = {
         "sensitivity": set(SENSITIVITY_ROUTES),
-        "diagnostics": {row.operation for row in point_result.diagnostics.capabilities},
+        "diagnostics": {row.operation for row in multi_arm_result.diagnostics.capabilities},
     }
-    found = {
-        name: {
-            operation
-            for operation in operations
-            if _defaults_to_ambiguous_estimand(
-                getattr(point_result, name)._routed_callable(operation)[0]
-            )
-        }
+    found = [
+        (name, operation)
         for name, operations in surfaces.items()
-    }
-
-    assert found["sensitivity"] == {
-        "omitted_confounding",
-        "robustness_value",
-        "elements",
-        "benchmark",
-        "contour",
-        "simulated_confounding",
-    }
-    assert found["diagnostics"] == {"refute"}
-    assert len(found["sensitivity"] | found["diagnostics"]) == 7
-    # ``evalue`` declares an ``estimand`` and selects for itself from a ``None`` default,
-    # which is why the predicate reads the default rather than the parameter's name.
-    assert "evalue" in surfaces["sensitivity"] - found["sensitivity"]
-    # ``marginal_bounds`` resolves its ``None`` default to the fit's reported parameter and
-    # defers through its own branch of ``_estimand_candidates`` (Fix-15), not the predicate.
-    assert "marginal_bounds" in surfaces["sensitivity"] - found["sensitivity"]
-    # ``tipping_gamma`` resolves its ``None`` default by the candidate rule inside the call
-    # and defers through its own branch too (X176-F3).
-    assert "tipping_gamma" in surfaces["sensitivity"] - found["sensitivity"]
+        for operation in sorted(operations)
+        if _defaults_to_ambiguous_estimand(
+            getattr(multi_arm_result, name)._routed_callable(operation)[0]
+        )
+    ]
+    # The scan reaches both facades.
+    assert set(_AMBIGUOUS_DEFAULT_OPERATIONS) <= set(found)
+    for name, operation in found:
+        row = getattr(multi_arm_result, name).capability(operation)
+        # simulated_confounding also needs its grid, so its row reads available and asks for
+        # both arguments.
+        assert "estimand" in row.requires_arguments, operation
+        if "grid" not in row.requires_arguments:
+            assert row.status is AssessmentStatus.DEFERRED, operation
 
 
 def test_a_sole_eligible_name_reaches_a_keyword_only_estimand_too(att_result) -> None:  # type: ignore[no-untyped-def]

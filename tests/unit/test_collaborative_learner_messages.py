@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import inspect
 import warnings
 from typing import Any
 
@@ -23,7 +22,6 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly.estimators import CTMLE, DRTMLE
 from cleverly.exceptions import CapabilityError
 from cleverly.learners import ParametricOutcome
-from cleverly.validation import BernoulliAdjustmentOutcome, BoundedAdjustmentOutcome, refute
 from tests.studies.ctmle_derivative_laws import PRIMARY
 
 COVARIATES = ["W1", "W2", "W3", "W4"]
@@ -188,11 +186,3 @@ class TestParametricOutcomeInReducedSlots:
         )
         result = estimator.fit(frame, outcome="Y", treatment="A", covariates=COVARIATES).single()
         assert np.isfinite(result["ate"].psi)
-
-
-@pytest.mark.parametrize("name", ["dummy_outcome", "simulated_outcome"])
-def test_refute_annotates_every_accepted_point_declaration(name: str) -> None:
-    # The module defers its annotations, so the annotation is the source text of the union.
-    annotation = str(inspect.signature(refute).parameters[name].annotation)
-    for process in (BernoulliAdjustmentOutcome, BoundedAdjustmentOutcome):
-        assert process.__name__ in annotation

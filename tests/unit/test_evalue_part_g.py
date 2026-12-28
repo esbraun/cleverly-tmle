@@ -32,6 +32,7 @@ import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import (
+    ATE,
     CausalStudy,
     PointTreatment,
     RegimeContrast,
@@ -43,12 +44,17 @@ from cleverly._summary import number_text
 from cleverly._summary.vocabulary import NOTE_TEXTS
 from cleverly.assessment import AssessmentStatus
 from cleverly.datasets import make_point_survival, make_shift_dose
-from cleverly.estimators import CTMLE, DRTMLE, TMLE, direct_effect
+from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.direct_effect import LEVELS, declares_intermediate
-from cleverly.exceptions import CapabilityError, PositivityWarning
+from cleverly.exceptions import CapabilityError, DataError, PositivityWarning
 from cleverly.interventions import Shift
 from cleverly.learners import ParametricMechanism, ParametricOutcome
 from cleverly.longitudinal import DynamicRegimen, Separable
+from cleverly.sensitivity import (
+    ConfounderStrengthGrid,
+    omitted_variable_bounds,
+    simulated_confounding,
+)
 from cleverly.sensitivity._outcome_moments import missing_at_random_sd
 from cleverly.sensitivity.evalue import (
     _INCOMPLETE_INTERMEDIATE_REFUSAL,
@@ -368,18 +374,28 @@ class TestAControlledDirectEffect:
         assert "per arm" in item.detail
         assert "descriptive" in item.detail
 
-    @pytest.mark.parametrize(
-        "module",
-        [
-            "cleverly.sensitivity.evalue",
-            "cleverly.sensitivity._derived",
-            "cleverly.sensitivity.omitted_variable",
-            "cleverly.sensitivity._simulated_confounding_request",
-        ],
-    )
-    def test_every_sensitivity_surface_reads_one_predicate(self, module: str) -> None:
-        surface = importlib.import_module(module)
-        assert surface.declares_intermediate is direct_effect.declares_intermediate
+    @pytest.mark.parametrize("edit", [level_only, column_only], ids=["level", "column"])
+    def test_no_other_analysis_reads_one_half_as_no_intermediate(self, edit: Any) -> None:
+        """The analyses beside the E-value run on the whole fit and stop on either half.
+
+        This checks that a user is refused, whichever rule of the analysis refuses.
+        """
+        design = PointTreatment(outcome="Y", treatment="A", adjustment=tuple(COVARIATES))
+        whole = (
+            CausalStudy(cde_frame(), design=design).identify(ATE()).estimate(**linear_in_sample())
+        )
+        half = edit(whole)
+        grid = ConfounderStrengthGrid(treatment=(0.0, 0.1), outcome=(0.0,))
+        analyses = {
+            "omitted_variable": lambda fit: omitted_variable_bounds(fit),
+            "simulated_confounding": lambda fit: simulated_confounding(
+                fit, grid=grid, random_state=1
+            ),
+        }
+        for name, run in analyses.items():
+            assert run(whole) is not None, name
+            with pytest.raises((CapabilityError, DataError), match="intermediate"):
+                run(half)
 
 
 def binary_frame() -> Any:
@@ -462,6 +478,8 @@ class TestTheDerivedRatioOnEveryMethod:
         assert report.bias_factor == "single"
         row = source.sensitivity.capability("evalue")
         assert row.available
+        # The E-value is the strength when both are equal, not a minimum over all pairs.
+        assert "equal-strength" in row.interpretation
         # A guarded DR-TMLE or AdaptiveIPTW ratio refits its reduced regressions (X178-F2).
         refits = refits_reduced_regressions(source)
         assert row.execution == ("refit" if refits else "retarget")

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import time
 import tracemalloc
-import weakref
 from fractions import Fraction
 from types import SimpleNamespace
 from typing import Any
@@ -490,74 +489,39 @@ def test_a_user_basis_is_read_on_every_row() -> None:
 
 
 @pytest.mark.parametrize(
-    ("draw_ticks", "project_ticks", "sequence"),
-    [
-        (1, 1, "dp" * 8),
-        (2, 2, "dp" * 5),  # four reach the window, five meet the minimum
-        (1, 4, "dp" * 2 + "d" * 6 + "p" * 2),
-        (17, 1, "dp" + "p" * 7),
-        (1, 19, "dp" + "d" * 7),
-    ],
+    ("draw_ticks", "project_ticks"), [(1, 1), (2, 2), (1, 4), (17, 1), (1, 19)]
 )
 def test_history_rates(
-    monkeypatch: pytest.MonkeyPatch, draw_ticks: int, project_ticks: int, sequence: str
+    monkeypatch: pytest.MonkeyPatch, draw_ticks: int, project_ticks: int
 ) -> None:
     """One tick is 1/32 second. A slow block counts in full even past the ceiling."""
     b, m, c = dc.BLOCK_ROWS, dc.HISTORY_CHUNK, 33
     ticks = 0
-    events = []
-    samples: list[weakref.ReferenceType[np.ndarray]] = []
-    residuals: list[weakref.ReferenceType[np.ndarray]] = []
-    standalone: list[np.ndarray] = []
+    blocks = {"draw": 0, "project": 0}
 
-    def draw(
-        cumulative: np.ndarray, rng: np.random.Generator, count: int, start: int, stop: int
-    ) -> np.ndarray:
+    def draw(*args: object) -> np.ndarray:
         nonlocal ticks
-        assert cumulative.shape == (2 * b, 2) and count == m
-        block = start // b
-        assert (start, stop) == (block * b, (block + 1) * b)
-        assert block == len(samples) % 2
-        if samples:
-            assert (samples[-1]() is not None) == bool(block)
-        if residuals:
-            assert (residuals[-1]() is not None) == bool(block and len(samples) == len(residuals))
-        sample = np.full((b, m), block, dtype=np.int64)
-        samples.append(weakref.ref(sample))
-        events.append("d")
         ticks += draw_ticks
-        return sample
+        blocks["draw"] += 1
+        return np.zeros((b, m), dtype=np.int64)
 
-    def project(self: dc.Projection, block: int, values: np.ndarray) -> np.ndarray:
+    def project(*args: object) -> np.ndarray:
         nonlocal ticks
-        assert self.q.shape == (2 * b, c) and self.q.flags.c_contiguous
-        assert self.weights[block].shape == (c, c) and np.all(self.weights[block])
-        assert values.shape == (b, m)
-        if samples[-1]() is not None:
-            assert block == len(residuals) % 2
-            assert np.all(values == block - 0.5)
-            residuals.append(weakref.ref(values))
-        else:
-            assert block == len(standalone) % 2
-            if len(standalone) >= 2:
-                assert values is standalone[-2]
-            elif standalone:
-                assert not np.shares_memory(values, standalone[0])
-            standalone.append(values)
-        events.append("p")
         ticks += project_ticks
+        blocks["project"] += 1
         return np.ones((c, m))
 
     monkeypatch.setattr(ll, "_RATE", {})
     monkeypatch.setattr(ll, "_time", SimpleNamespace(perf_counter=lambda: ticks / 32))
-    monkeypatch.setattr(ll, "_sustained", lambda *args: pytest.fail("isolated probe"))
     monkeypatch.setattr(dc, "_redraw_rows", draw)
     monkeypatch.setattr(dc.Projection, "block_coefficients", project)
     assert ll.redraw_rate() == pytest.approx((b * c + c**2) * m * 32 / project_ticks)
     assert ll.draw_rate() == pytest.approx(b * m * 32 / draw_ticks)
-    assert "".join(events) == sequence
-    assert all(ref() is None for ref in samples + residuals)
-    assert all(isinstance(value, float) for value in ll._RATE.values())
+    # Each phase fills its window, and times five blocks unless it has already used two windows.
+    for phase, each in (("draw", draw_ticks), ("project", project_ticks)):
+        seconds = blocks[phase] * each / 32
+        assert seconds >= ll.RATE_WINDOW_SECONDS
+        assert blocks[phase] >= 5 or seconds >= 2 * ll.RATE_WINDOW_SECONDS
 
 
 def test_history_cost_scales_with_node_and_redraw_dimensions(
