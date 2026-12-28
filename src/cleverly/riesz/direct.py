@@ -23,6 +23,7 @@ from typing import Literal
 
 import numpy as np
 
+from .._planned_fits import Count, PlanItem
 from .._typing import FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..data.causal_data import CausalData
@@ -32,7 +33,7 @@ from . import dictionary as support
 from ._moments import block_rows, row_blocks
 from ._refusals import dictionary_size_refusal
 from .dictionary import DictionaryKind, StageDictionary, fit_dictionary, history_kinds
-from .min_distance import MAX_SWEEPS, DirectFit, fit_members, low_size
+from .min_distance import APPENDIX_GRID, GRID, MAX_SWEEPS, DirectFit, fit_members, low_size
 from .representers import DirectRiesz
 from .targeting import StageName
 
@@ -46,6 +47,41 @@ __all__ = [
     "point_history",
     "stage_source",
 ]
+
+
+def _plan_solves(strategy: DirectRiesz, paths: int, unit: str) -> PlanItem:
+    """Bound coordinate-descent calls for a successful draw, across outer training sets."""
+    appendix = strategy.tuning == "appendix"
+    grid = APPENDIX_GRID if appendix else GRID
+    cv = strategy.penalty == "cv"
+    sets = 1 + strategy.inner_folds if cv else 1
+    slots = sets * (len(grid) if cv else 1)
+    passes = (strategy.max_iter or 10) if appendix else 1
+    # The selected penalty must survive on every training set. Appendix loadings
+    # cannot stop for convergence on the first pass, which has no previous iterate.
+    low = paths * sets * min(2, passes)
+    high = paths * slots * passes
+    reasons = []
+    if cv:
+        reasons.append(
+            "an unbounded loss can skip a loading pass"
+            if appendix
+            else "an unbounded loss skips that penalty and all smaller penalties"
+        )
+    if passes > 2:
+        reasons.append(f"loading updates can stop before {passes} passes")
+    scope = (
+        f"direct representer optimizer calls, {slots} penalty slot{'s' if slots != 1 else ''} "
+        f"per {unit} and outer fold"
+    )
+    return PlanItem(
+        "representer",
+        scope,
+        "minimum-distance Lasso",
+        Count(fits=high),
+        upper=" and ".join(reasons) if low < high else None,
+        min_fits=low if low < high else None,
+    )
 
 
 @dataclass(frozen=True)

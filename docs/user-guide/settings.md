@@ -20,8 +20,9 @@ by_object = TMLEMethod(
 ```
 
 Pass `**by_keyword` or `method=by_object` to `effect.estimate`, where `effect` is the object
-`study.identify(...)` returned ([quickstart](../getting-started/quickstart.md)). The five group
-objects are `ModelSpec`, `CrossFitting`, `Targeting`, `Inference` and `Runtime`.
+`study.identify(...)` returned ([quickstart](../getting-started/quickstart.md)). The usual groups
+are `ModelSpec`, `CrossFitting`, `Targeting`, `Inference` and `Runtime`.
+[Riesz TMLE](#riesz-tmle) uses `RieszTargeting` for the correction step.
 
 The "used on" column names the fits that read the setting: *point* is a single treatment decision
 (`PointTreatment`), *over time* treatments or outcomes recorded at several times, including a time
@@ -167,10 +168,33 @@ default the environment variable `CLEVERLY_THREAD_LIMIT` sets, or an enclosing
 
 ## Method options
 
-Each method object takes the five groups above and the options below. `TMLEMethod` (the default,
-targeted maximum likelihood estimation), `SDRMethod` (sequential doubly robust), `IPSIMethod`
+`TMLEMethod` (the default, targeted maximum likelihood estimation), `SDRMethod` (sequential
+doubly robust), `IPSIMethod`
 (incremental propensity scores) and `GComputationMethod` (sequential g-computation) take no options
 of their own.
+
+### Riesz TMLE
+
+`RieszTMLEMethod` requires `RieszTargeting` for its correction step. Passing `Targeting` raises
+`MethodConfigurationError` when you build the method. Both forms below limit the correction
+to 23 iterations.
+
+```python
+from cleverly import RieszTargeting, RieszTMLEMethod
+
+by_object = RieszTMLEMethod(targeting=RieszTargeting(max_iter=23))
+by_keyword = dict(method="riesz_tmle", max_iter=23)
+```
+
+Pass `method=by_object` or `**by_keyword` to `effect.planned_fits` or `effect.estimate`.
+The separate `max_iter` in `DirectRiesz(tuning="appendix", max_iter=...)` limits the
+passes used to learn the weights.
+
+The `representer` option chooses [where the correction weights come from](capabilities.md#weights-learned-without-a-treatment-model).
+The default, `DirectRiesz()`, learns them directly. `AnalyticRepresenter()` uses fitted
+treatment and, where needed, observation models. A `ProvidedRepresenter` declaration requires
+`split_plan` to match the folds used to compute the supplied weights.
+[Fitting with supplied weights](../api/methods.md#riesz-representer-tmle) is not yet implemented.
 
 ### Collaborative TMLE
 
