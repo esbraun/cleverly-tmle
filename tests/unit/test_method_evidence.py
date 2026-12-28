@@ -6627,3 +6627,244 @@ def test_a_range_logit_interval_keeps_the_identity_inference_scale() -> None:
     )
     assert ratio.interval_scale == "log"
     assert ratio.inference_value == truth_on_inference_scale("rr", 1.5, "log")
+
+
+def test_survival_absolute_tolerances_and_shift_replay() -> None:
+    from tests.studies.evidence import document
+
+    study = STUDY_BY_SLUG["point-treatment-survival"]
+    data = load(study)
+    accuracy = GENERATED["accuracy"](study, data)
+    agreement = GENERATED["agreement"](study, data)
+    target = "ate_regimen[arm1 vs arm0, relapse @ t=4]"
+    line = next(x for x in accuracy if target in x and "`cleverly`" in x)
+    assert "includes the null" in line
+    assert "+0.003378" in line and "±0.005129" in line
+    assert any(target in x and "±0.003077" in x for x in agreement)
+    assert all("includes the null" not in x for x in accuracy if "death @ t=2" in x)
+    ratio = load(STUDY_BY_SLUG["adaptive-iptw-pairing"])
+    rr = ratio["performance"].query("estimand == 'rr'").iloc[0]
+    truth = ratio["summary"].query("estimand == 'rr'").iloc[0].truth
+    assert f"{math.log(truth):+.6f}" in document._target_context(
+        "rr", truth, rr.bias_margin, rr.inference_scale
+    )
+    frame = read_rows(study.artifact("replicates.parquet"))
+    subset = frame.loc[frame.estimand.str.endswith(", relapse @ t=4]")]
+    for delta in (0.0, -0.0028, -0.010):
+        shifted = subset.copy()
+        for prefix, factor in (
+            ("ate_regimen", 1.0),
+            ("cif_regimen[arm0", -0.5),
+            ("cif_regimen[arm1", 0.5),
+        ):
+            selected = (shifted.implementation == "cleverly") & shifted.estimand.str.startswith(
+                prefix
+            )
+            shifted.loc[selected, ["estimate", "inference_estimate", "ci_lower", "ci_upper"]] += (
+                factor * delta
+            )
+        shifted["covered"] = shifted.truth.between(shifted.ci_lower, shifted.ci_upper).astype(int)
+        summary = summarize(shifted)
+        perf = independent_performance_tests(shifted, record=study, n_jobs=1)
+        pair = equivalence(shifted, summary, perf, record=study, n_jobs=1)
+        assert len(perf) == 6 and len(pair) == 3
+        assert bool(perf.passed.all() and pair.passed.all()) == (delta != -0.010)
+        mean = summary.loc[
+            (summary.implementation == "cleverly") & (summary.estimand == target), "mean_estimate"
+        ].item()
+        assert (mean > 0) == (delta == 0)
+
+
+@pytest.mark.parametrize(
+    "slug",
+    [
+        "point-treatment-survival",
+        "point-treatment-survival-crossfit",
+        "point-treatment-survival-policies",
+        "point-survival-hazard",
+    ],
+)
+def test_published_calibration_endpoints_follow_the_positive_rule(
+    slug: str, tmp_path: Path
+) -> None:
+    from dataclasses import replace
+
+    from tests.studies.evidence.document import fill
+    from tests.studies.evidence.inference import Interval
+
+    study = STUDY_BY_SLUG[slug]
+    table = load(study)["properties"]
+    positive = table.loc[
+        (table.property == "interval_calibration") & (table.role == "positive") & table.passed
+    ].iloc[[0]]
+    page = study.document_path.read_text(encoding="utf8")
+    draft = tmp_path / study.document_path.name
+    stale = re.sub(
+        r"(?m)^(\| `margin:calibration_(?:coverage|se_ratio)_(?:lower|upper)` \| [^|]+\| ).*",
+        r"\1No cell of this study reads it |",
+        page,
+    )
+    draft.write_text(stale, encoding="utf8")
+    fill(replace(study, document=str(draft)))
+    assert draft.read_text(encoding="utf8") == page
+    for metric in ("coverage", "se_ratio"):
+        for side, offset in (("lower", -0.01), ("upper", 0.01)):
+            endpoint = f"margin:calibration_{metric}_{side}"
+            line = next(x for x in page.splitlines() if endpoint in x)
+            assert "No cell" not in line
+            readers = {"interval_calibration"} | (
+                {"clustered_inference"} & set(study.property_cells)
+                if metric == "se_ratio"
+                else {"clustered_inference", "simultaneous_coverage"} & set(study.property_cells)
+            )
+            assert set(re.findall(r"`([a-z_]+)`", line.rsplit(" | ", 1)[1])) == readers
+            if "simultaneous_coverage" in readers:
+                band = table.loc[
+                    (table.property == "simultaneous_coverage") & (table.role == "positive")
+                ].copy()
+                assert band.passed.all()
+                band[f"coverage_ci_{side}"] = thresholds(study)[endpoint] + offset
+                property_verdicts.simultaneous_coverage_verdicts(band, margins=study.margins)
+                assert not band.passed.any()
+            if "clustered_inference" in readers:
+                ends = {"se_ratio": [0.98, 1.02], "coverage": [0.95, 0.96]}
+                rule = property_verdicts._clustered_positive_rule
+                assert rule(*(Interval(*pair) for pair in ends.values()), study.margins)
+                ends[metric][side == "upper"] = thresholds(study)[endpoint] + offset
+                assert not rule(*(Interval(*pair) for pair in ends.values()), study.margins)
+            changed = positive.copy()
+            changed[f"{metric}_ci_{side}"] = thresholds(study)[endpoint] + offset
+            property_verdicts.calibration_verdicts(
+                changed,
+                margins=study.margins,
+                efficiency_band=study.properties().EFFICIENCY_RATIO_BAND,
+            )
+            assert not changed.passed.item()
+    unused = STUDY_BY_SLUG["clustered-few-cluster-tmle"]
+    assert "interval_calibration" not in unused.property_cells
+    assert any(
+        "margin:calibration_coverage_lower" in line and "No cell" in line
+        for line in unused.document_path.read_text(encoding="utf8").splitlines()
+    )
+
+
+def test_clustered_captions_identify_the_scored_levels() -> None:
+    from tests.studies import longitudinal_incremental_dropout_properties as ipsi
+    from tests.studies import point_survival_properties as survival
+
+    def caption(slug: str, key: str) -> str:
+        return descriptions.cell("clustered_inference", key, slug=slug)[0]
+
+    assert survival.LABELS["clustered_t5"][2] == survival.common.risk_name("arm0", 5)
+    assert "in-sample LTMLE" in caption("point-treatment-survival", "clustered_t5__cluster_robust")
+    assert ipsi.MEAN_X2.startswith("ey_regimen") and ipsi.N_FOLDS == 5
+    assert "five-fold longitudinal IPSI" in caption(
+        "longitudinal-incremental-dropout", "mean_x2__cluster_robust"
+    )
+    assert "C-TMLE0" in caption("ctmle-derivative", "cluster_robust")
+    assert "ATE" in caption("clustered-unequal-cvtmle", "cluster_robust")
+    assert "single-fold" in caption("point-survival-curve", "clustered_t5__cluster_robust")
+
+
+def test_categorical_calibration_reports_working_regressions() -> None:
+    from tests.studies import canonical_longitudinal_mtp as mtp
+    from tests.studies.longitudinal_mtp_common import CATEGORICAL_LAW as law
+    from tests.studies.longitudinal_mtp_common import _minus_one
+
+    q = law.q[:, 0, :, 0]
+    odds = q / (1 - q)
+    assert odds[0, 0] * odds[1, 1] / (odds[0, 1] * odds[1, 0]) == pytest.approx(16 / 17)
+    continuation = (law.g2[:, :2] * law.q[:, :2, :, [_minus_one(i) for i in range(6)]]).sum(axis=-1)
+    p = law.p_l2[:, :2]
+    means = (1 - p) * continuation[:, :, 0] + p * continuation[:, :, 1]
+    assert np.diff(np.diff(means, axis=1), axis=0).item() == pytest.approx(0.001)
+    assert [
+        type(x).__name__ for x in mtp._learners(mtp.CATEGORICAL, pd.DataFrame(), "primary")
+    ] == ["QuasiBinomialGLM", "LinearRegression", "CellProbabilities"]
+    tested, required = descriptions.cell(
+        "interval_calibration",
+        "categorical_mtp__correctly_specified",
+        slug=mtp.STUDY.slug,
+        exact_efficiency=True,
+    )
+    assert "logistic" in tested and "linear" in tested and "efficiency" in required
+
+
+def test_cumulative_bound_learner_roles(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.studies import cumulative_bound_rate as bound
+
+    def capture(*args: Any, **settings: Any) -> Any:
+        return SimpleNamespace(fit=lambda *args, **kwargs: settings)
+
+    monkeypatch.setattr(bound, "_estimator", lambda name: capture)
+    page = STUDY_BY_SLUG["cumulative-bound-rate"].document_path.read_text(encoding="utf8")
+    configuration = json.loads(bound.STUDY.artifact("manifest.json").read_text(encoding="utf8"))[
+        "configuration"
+    ]
+    for model in ("ltmle", "sdr"):
+        for folds in (1, 5):
+            settings = bound.fit(model, pd.DataFrame(), "ref", folds, 0)
+            assert str(settings["g_bounds"]) == configuration["arms"]["ref"]
+            assert f"max_iter={settings['outcome_learner'].max_iter}" in configuration["fit"]
+            assert all(
+                type(settings[role + "_learner"]).__name__ == "LogisticRegression"
+                for role in ("outcome", "treatment", "censoring")
+            )
+            assert type(settings["pseudo_learner"]).__name__ == "LinearRegression"
+    for line in (
+        next(x for x in page.splitlines() if x.startswith("| fits |")),
+        descriptions.implementation("cleverly-cumulative-bound-rate"),
+    ):
+        assert "logistic" in line and "linear" in line
+
+
+def test_arm_floor_evidence_and_status() -> None:
+    from dataclasses import replace
+
+    from cleverly._inference_status import POINT_ESTIMAND_FLOORS
+    from cleverly._support import CLUSTER_COUNT, range_reason
+    from cleverly._support_rows import CLUSTER_COUNTS, POINT_ROWS
+    from cleverly.inference.cluster import effective_clusters, unmeasured_estimand_status
+
+    page = (
+        (ROOT / "docs/technical-reference/inference.md")
+        .read_text(encoding="utf8")
+        .split("### Few clusters")[1]
+        .split("### ")[0]
+    )
+    for name in ("few-cluster-arm-means", "few-cluster-point-estimands"):
+        assert f"method-evidence/{name}.md" in page
+        table = pd.read_csv(STUDY_BY_SLUG[name].artifact("properties.csv"))
+        for fit in ("in_sample", "stacked", "fold_evaluated"):
+            family = f"tmle_{fit}"
+            for arm in ("ey0", "ey1"):
+                prefix = family + "_estimated-" + ("plain-" if name.endswith("estimands") else "")
+                assert table.loc[
+                    table.cell == f"{prefix}{arm}__equal10__j30__t_reference", "passed"
+                ].item()
+            floor = POINT_ESTIMAND_FLOORS[family, "arm_mean"]
+            minimum = CLUSTER_COUNTS[f"T11.{fit}"]
+            key = next(row.key for row in POINT_ROWS if row.id == f"T11.{fit}")
+            for step in (-1, 0, 1):
+                effective = effective_clusters(np.arange(floor + step))
+                status = unmeasured_estimand_status("influence_curve", effective, floor=floor)
+                assert (status == "influence_curve") == (step >= 0)
+                reason = range_reason(replace(key, options=((CLUSTER_COUNT, minimum + step),)), key)
+                assert (reason is None) == (step >= 0)
+                if reason:
+                    assert str(minimum) in reason and str(minimum + step) in reason
+
+
+def test_cluster_ratio_examples_distinguish_variance_records() -> None:
+    page = (ROOT / "docs/technical-reference/inference.md").read_text(encoding="utf8")
+    # Cluster mass summary.json (all draws) and the fixed and conditional
+    # X151-F6 ATT summaries (raw.point by historical and public variance).
+    for commit, values in (
+        ("a8e33bfe5456", (1.073415934081993, 1.1749032920660147)),
+        (
+            "e42b72ba",
+            (1.1443454283241747, 1.2798127744588343, 1.0378796281844267, 1.3561283816892828),
+        ),
+    ):
+        (paragraph,) = (block for block in page.split("\n\n") if commit in block)
+        assert re.findall(r"\b1\.\d{3}\b", paragraph) == [f"{value:.3f}" for value in values]

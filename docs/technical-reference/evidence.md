@@ -820,12 +820,19 @@ for the measured contrast, and [`few-cluster-arm-means`](method-evidence/few-clu
 and [`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md)
 for the two arm means, and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) for every other
-point-treatment estimate kind, which also raised three point ATE floors to 9, and
-[`few-cluster-longitudinal-designs`](method-evidence/few-cluster-longitudinal-designs.md) for every
+point-treatment estimate kind.
+
+The point-estimands study also measured both point arm means and raised
+the in-sample and stacked arm floors as well as three point ATE floors. The point TMLE
+cells of the reference study measure the ATE. The [arm measurements](inference.md#few-clusters)
+inform the floors without licensing additional support rows.
+
+For longitudinal fits,
+[`few-cluster-longitudinal-designs`](method-evidence/few-cluster-longitudinal-designs.md) measures every
 other `LTMLE` mean and contrast on 30 panel designs. The eighth,
 [`few-cluster-longitudinal-msm`](method-evidence/few-cluster-longitudinal-msm.md), reads the
-coefficients of a longitudinal working model on the same designs. The
-[in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-sample `TMLE` of a
+coefficients of a longitudinal working model on the same designs.
+The [in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-sample `TMLE` of a
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
 both ratios. The [site-composition study](method-evidence/clustered-site-composition.md) measures in-sample
 `TMLE` at 26, 52 and 104 clusters and stacked `TMLE` at 26 where a tenth, half or all of the clusters respond to
