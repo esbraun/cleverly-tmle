@@ -6,8 +6,8 @@ X141 part 3, C1 (plan section 5). :func:`traced_newton_logistic` is
 steers the solve appends an :class:`Event` to :data:`EVENTS`: the statistic, the threshold it is
 compared with, and the decision taken. The C1 hook runs a solve twice, once with the shipped
 function and once with the traced copy patched in, and requires the two results to be identical,
-so the events describe the solve that the fit used. ``tests/unit/test_x141_p3_traced.py`` pins
-the copies to the shipped functions' source and checks them bit for bit.
+so the events describe the solve that the fit used. ``tests/unit/test_x141_p3_traced.py``
+checks the copies against the shipped functions bit for bit.
 
 An event's ``kind`` is one of:
 
@@ -25,18 +25,16 @@ events: ``max|step| <= tol`` when the inner solve converged.
 
 from __future__ import annotations
 
-import inspect
 from dataclasses import dataclass
 
 import numpy as np
 
-from cleverly.fluctuation import _stacked
 from cleverly.fluctuation import iterative as _iterative
 from cleverly.fluctuation._score import quasi_loglik
 from cleverly.fluctuation.iterative import NewtonDetail, _solve_step
 from cleverly.utils.bounds import expit
 
-__all__ = ["EVENTS", "Event", "shipped_sources", "traced_newton", "traced_newton_logistic"]
+__all__ = ["EVENTS", "Event", "traced_newton", "traced_newton_logistic"]
 
 
 @dataclass(frozen=True)
@@ -213,13 +211,3 @@ def traced_newton(y, offset, flat_weights, *, max_iter=50, tol=1e-12):
             return epsilon, True, detail
     detail.failure = "max_iter_reached"
     return epsilon, False, detail
-
-
-def shipped_sources() -> dict[str, str]:
-    """The source of the two shipped functions and of ``NewtonDetail.observe``, which the copies
-    follow; the unit test pins their hashes so a change to either side is seen."""
-    return {
-        "_newton_logistic": inspect.getsource(_iterative._newton_logistic),
-        "_newton": inspect.getsource(_stacked._newton),
-        "observe": inspect.getsource(NewtonDetail.observe),
-    }

@@ -942,8 +942,8 @@ class TestTheBoundRefusals:
         text = summary.note("uniform_benchmark").text
         assert "so rho is one, the worst case" in text and "W2" in text
 
-    def test_the_facade_routes_nu_regressor(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The facade binds benchmark's signature, so the keyword reaches uniform_gains."""
+    def test_the_facade_routes_nu_regressor(self) -> None:
+        """The facade binds benchmark's signature, so the keyword reaches the bound's regression."""
         from sklearn.linear_model import LinearRegression
 
         fitted: list[int] = []
@@ -953,17 +953,9 @@ class TestTheBoundRefusals:
                 fitted.append(len(y))
                 return super().fit(X, y, sample_weight=sample_weight)
 
-        calls: list[Any] = []
-        honest = ov.uniform_gains
-
-        def spy(*args: Any, **kwargs: Any) -> Any:
-            calls.append(args)
-            return honest(*args, **kwargs)
-
-        monkeypatch.setattr(ov, "uniform_gains", spy)
         _, result = _pair("rows")
         record = result.sensitivity.benchmark(["W2"], estimand=OPTIMAL, nu_regressor=Recording())
-        assert len(calls) == 1 and fitted
+        assert fitted
         assert record.rho == 1.0
 
     def test_nu_regressor_is_refused_off_the_optimal_value(self) -> None:

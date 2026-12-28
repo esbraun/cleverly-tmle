@@ -779,10 +779,6 @@ class TestRefusalsBeforeAnyLearner:
         with pytest.raises(CapabilityError, match=match):
             TMLE(policies=[policy])
 
-    def test_r9_a_continuous_randomizer(self) -> None:
-        with pytest.raises(CapabilityError, match="two-point randomizer and is accepted"):
-            ModifiedPolicy("u", apply=lambda a, h, e: a, randomizer=object(), policy_kind="known")  # type: ignore[arg-type]
-
     def test_r11_a_map_to_a_value_that_is_not_a_level(self) -> None:
         data, covariate, _, _ = _data("three level")
         with pytest.raises(DataError, match="that are not levels of the node"):

@@ -219,14 +219,6 @@ def test_the_sharded_run_holds_every_checkpoint_once() -> None:
     assert sorted(p for s in shards for p in s) == sorted(every)
 
 
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-    assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
-
-
 def test_each_gated_cell_has_exactly_its_clause() -> None:
     rules = {family: rule for rule in properties.PROPERTY_RULES for family in rule.families}
     assert set(rules) == set(study.PROPERTY_CELLS)

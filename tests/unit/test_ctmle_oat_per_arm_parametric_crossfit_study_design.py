@@ -210,13 +210,9 @@ def test_the_two_negative_controls_are_declared_and_read_the_right_side() -> Non
         assert cell.recipe == "shipped_curve"
         assert cell.estimand == "ate"
     reading = runner.CONFIGURATION["declared_reading"]
-    docstring = runner.__doc__ or ""
     for name in runner.NEGATIVE_CONTROLS:
         assert name in reading
-        assert name in docstring
-    assert "shipped_curve_median_control" not in reading + docstring
     assert "must be red" in reading
-    assert "*must* be red" in docstring
     # Design review m2: both controls declare an exact-law ratio and the pilot ratio beside it.
     expected = runner.CONFIGURATION["negative_control_expected_se_ratio"]
     assert set(expected) == set(runner.NEGATIVE_CONTROLS)

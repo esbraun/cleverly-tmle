@@ -99,6 +99,19 @@ def nuisances(g_hat: np.ndarray, q_hat: np.ndarray, *, folds: Folds | None = Non
     )
 
 
+def count_fits(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The list that records one entry for each later fit of a :class:`CellMeans` learner."""
+    fits: list[int] = []
+    original = CellMeans.fit
+
+    def counted(self: Any, X: Any, *args: Any, **kwargs: Any) -> Any:
+        fits.append(len(X))
+        return original(self, X, *args, **kwargs)
+
+    monkeypatch.setattr(CellMeans, "fit", counted)
+    return fits
+
+
 def fitted(
     g_hat: np.ndarray,
     q_hat: np.ndarray,
@@ -455,7 +468,7 @@ class TestTheRefusals:
         assert reduced.reduction == "bivariate"
 
     def test_an_unknown_reduction_is_refused_too(self) -> None:
-        with pytest.raises((NotImplementedError, ValueError)):
+        with pytest.raises(ValueError, match="reduction must be one of"):
             fit_reduced(
                 causal_data(),
                 nuisances(WRONG_G, WRONG_Q),
@@ -525,19 +538,9 @@ class TestFamilySelection:
     """A refit fits only what the next score equation consumes."""
 
     def test_qr_only_carries_the_reduced_mechanisms_forward(self, monkeypatch) -> None:
-        from cleverly.estimators import reduced as reduced_module
-
         initial = fitted(WRONG_G, WRONG_Q)
         current = replace(nuisances(TIED_G, TIED_Q), reduced=initial)
-        calls = 0
-        original = reduced_module._reduced_column
-
-        def counted(*args, **kwargs):
-            nonlocal calls
-            calls += 1
-            return original(*args, **kwargs)
-
-        monkeypatch.setattr(reduced_module, "_reduced_column", counted)
+        fits = count_fits(monkeypatch)
         refitted, diagnostics, _, _ = fit_reduced(
             causal_data(),
             current,
@@ -548,25 +551,15 @@ class TestFamilySelection:
             families=("qr",),
         )
 
-        assert calls == len(ARMS)
+        assert len(fits) == len(ARMS)
         assert set(diagnostics) == {"qr"}
         np.testing.assert_array_equal(refitted.gr1, initial.gr1)
         np.testing.assert_array_equal(refitted.gr2, initial.gr2)
 
     def test_reduced_mechanisms_only_carry_qr_forward(self, monkeypatch) -> None:
-        from cleverly.estimators import reduced as reduced_module
-
         initial = fitted(WRONG_G, WRONG_Q)
         current = replace(nuisances(TIED_G, TIED_Q), reduced=initial)
-        calls = 0
-        original = reduced_module._reduced_column
-
-        def counted(*args, **kwargs):
-            nonlocal calls
-            calls += 1
-            return original(*args, **kwargs)
-
-        monkeypatch.setattr(reduced_module, "_reduced_column", counted)
+        fits = count_fits(monkeypatch)
         refitted, diagnostics, _, _ = fit_reduced(
             causal_data(),
             current,
@@ -577,7 +570,7 @@ class TestFamilySelection:
             families=("gr1", "gr2"),
         )
 
-        assert calls == 2 * len(ARMS)
+        assert len(fits) == 2 * len(ARMS)
         assert set(diagnostics) == {"gr1", "gr2"}
         np.testing.assert_array_equal(refitted.qr, initial.qr)
 

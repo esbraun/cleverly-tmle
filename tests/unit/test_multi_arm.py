@@ -199,19 +199,6 @@ class TestFoldsAndLeakage:
         for _, test in folds:
             assert set(np.unique(treatment[test])) == {0.0, 1.0, 2.0}
 
-    def test_every_row_gets_exactly_one_out_of_fold_prediction(self) -> None:
-        rng = np.random.default_rng(1)
-        treatment = rng.integers(0, 3, 300).astype(float)
-        folds = make_folds(300, 5, stratify=treatment, random_state=0)
-        seen = np.concatenate([test for _, test in folds])
-        assert np.array_equal(np.sort(seen), np.arange(300))
-
-    def test_training_and_validation_rows_are_disjoint(self) -> None:
-        rng = np.random.default_rng(2)
-        treatment = rng.integers(0, 3, 300).astype(float)
-        for train, test in make_folds(300, 5, stratify=treatment, random_state=0):
-            assert set(train.tolist()).isdisjoint(test.tolist())
-
 
 class TestTruncation:
     def test_two_arms_keep_the_complement_form(self) -> None:

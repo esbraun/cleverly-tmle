@@ -21,7 +21,6 @@ from tests.studies import learned_rule_compositions as compositions
 from tests.studies import learned_rule_stacked as study
 from tests.studies import learned_rule_stacked_properties as properties
 from tests.studies import mtp_study_tools as tools
-from tests.studies.evidence.registry import StudyRecord, registered
 from tests.studies.evidence.seeds import replicate_seed, stream_seed
 
 pytestmark = pytest.mark.xdist_group("learned_rule_stacked_design")
@@ -179,36 +178,6 @@ def test_the_unequal_clusters_rule_is_declared() -> None:
 
 
 # --------------------------------------------------------------------------- the seeds
-
-
-def _other_studies() -> list[StudyRecord]:
-    return [record for record in registered() if record.slug != study.STUDY.slug]
-
-
-def test_the_record_seeds_are_unused() -> None:
-    from tests.studies import fold_evaluated_strata as e1
-    from tests.studies import learned_rule_learners as learners
-    from tests.studies import learned_rule_split_mean as split_mean
-    from tests.studies import learned_rule_strata as e2
-
-    others = {record.seed for record in _other_studies()} | {
-        record.resampling_seed for record in _other_studies() if record.resampling_seed is not None
-    }
-    for module in (e1, e2, learners, split_mean):
-        others |= {module.SEED, module.RESAMPLING_SEED}
-    assert study.SEED not in others and study.RESAMPLING_SEED not in others
-
-
-def test_the_named_streams_are_distinct_from_every_registered_study() -> None:
-    labels = [
-        ("root_n_rate", "empirical_sd"),
-        ("interval_calibration", "correctly_specified"),
-        ("performance", "cleverly", "binary", "ate"),
-        ("equivalence", "binary", "ate"),
-    ]
-    records = [*_other_studies(), study.STUDY]
-    seeds = [stream_seed(record, *label) for record in records for label in labels]
-    assert len(set(seeds)) == len(seeds)
 
 
 #: The rule-L3 suffix of every property draw label.

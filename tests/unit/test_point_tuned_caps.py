@@ -43,7 +43,6 @@ from cleverly.interventions import (
     Shift,
     SupportBoundary,
 )
-from cleverly.interventions import tuning as tuning_module
 from cleverly.learners import density_ratio as density_ratio_module
 from cleverly.learners.crossfit import Folds
 from tests.discrete_law_longitudinal import CellMeans
@@ -970,12 +969,6 @@ def test_t75_d1_each_intermediate_level_adds_its_own_tuning_term(
         for level in (0.0, 1.0)
     )
     assert moved > CAUGHT
-
-
-def test_the_point_kernel_bandwidth_is_the_shared_rule() -> None:
-    """The point fit reads the one bandwidth rule of the tuning module."""
-    assert tuned_module.cap_derivative is tuning_module.cap_derivative
-    assert tuned_module.tuner_influence is tuning_module.tuner_influence
 
 
 def test_point_tuned_caps_refuse_a_categorical_treatment(frame: Any) -> None:

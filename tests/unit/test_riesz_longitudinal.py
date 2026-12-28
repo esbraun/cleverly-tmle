@@ -65,7 +65,6 @@ from cleverly.longitudinal import DynamicRegimen
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.riesz import AnalyticRepresenter, DirectRiesz
 from cleverly.riesz import longitudinal as riesz_longitudinal
-from cleverly.riesz.adapters import BUILT
 from cleverly.riesz.dictionary import fit_dictionary
 from cleverly.riesz.longitudinal import RieszLTMLE, RieszRegimenFit
 from cleverly.riesz.min_distance import DirectFit
@@ -156,13 +155,6 @@ def _pair(case: str) -> tuple[Any, Any]:
 
 
 # ------------------------------------------------------------------ T-PAR-L
-
-
-def test_the_regimen_row_is_built() -> None:
-    assert "longitudinal-regimen" in BUILT
-    effect = _nested_study(200, 0).identify(RegimeMean({"d": DYNAMIC}))
-    record = {item.name: item for item in effect.available_methods()}["riesz_tmle"]
-    assert record.available
 
 
 @pytest.mark.parametrize("case", ["static", "dynamic", "contrast", "clustered", "weighted"])

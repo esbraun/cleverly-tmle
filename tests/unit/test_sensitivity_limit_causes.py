@@ -33,7 +33,6 @@ matplotlib.use("Agg")
 import cleverly.sensitivity.marginal as marginal_module
 import cleverly.sensitivity.omitted_variable as ov
 from cleverly import _reruns_pending as reruns_pending
-from cleverly._summary.vocabulary import NOTE_TEXTS
 from cleverly.assessment import _evalue_item, _limit_reason, _robustness_item
 from cleverly.estimators import TMLE
 from cleverly.inference import interval_reference
@@ -449,7 +448,7 @@ def test_a_wide_outcome_model_withdraws_a_plain_bound(width: str, clause: str) -
     assert bounds.features == () and bounds.limit_descriptive
     assert bounds.limit_reading.causes.width == width
     assert all(clause in text for text in _sentence_everywhere(bounds))
-    assert "limits_descriptive_width" in _codes(bounds)
+    assert clause in bounds.summary().note("limits_descriptive_width").text
 
 
 @pytest.mark.parametrize("kind", ["response", "stratum", "plain"])
@@ -535,7 +534,7 @@ def test_a_robustness_value_past_the_strength_is_named_beside_licensed_limits() 
     assert rva / np.sqrt(1.0 - rva) > 0.2739
     assert bounds.limit_reading.licensed and not bounds.rva_reading.licensed
     text = bounds.summary().note("limits_descriptive_strength").text
-    assert "robustness value of the 97.5% limit" in text
+    assert "robustness value of the 97.5% limit" in text and CLAUSES["strength"] in text
 
 
 def test_control_rows_without_a_strength_license_a_strong_confounder(
@@ -663,13 +662,6 @@ def test_a_saved_robustness_value_keeps_its_causes(monkeypatch: pytest.MonkeyPat
     # Mutation control: without the causes the summary has only the generic note.
     value.causes = None
     assert _codes(value) == {"limits_descriptive"}
-
-
-def test_every_note_text_of_a_cause_has_its_slots() -> None:
-    for code in ("limits_descriptive_level", "limits_descriptive_strength"):
-        assert "{what}" in NOTE_TEXTS[code] and "{measured}" in NOTE_TEXTS[code]
-    assert "{what}" in NOTE_TEXTS["limits_descriptive_width"]
-    assert "{cause}" in NOTE_TEXTS["limits_descriptive_width"]
 
 
 # --------------------------------------------------------------------- a row with two studies

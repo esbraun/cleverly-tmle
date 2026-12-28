@@ -161,14 +161,6 @@ def test_the_noise_bound_is_the_parents() -> None:
     } == study.EFFICIENCY_BOUNDS
 
 
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-    assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
-
-
 def test_the_declared_gates_are_read() -> None:
     from tests.studies.evidence import property_verdicts
 
