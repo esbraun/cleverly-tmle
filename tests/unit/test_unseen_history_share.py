@@ -666,12 +666,14 @@ def test_a_modified_policy_can_leave_the_data() -> None:
 
 
 @pytest.mark.parametrize("route", [LTMLE, SDR])
+@pytest.mark.parametrize("other_target", ["population", "fold_average"])
 def test_a_fitted_policy_reads_each_units_own_fold(
-    route: Any, monkeypatch: pytest.MonkeyPatch
+    route: Any, other_target: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each fold starts another share late, and the estimate averages the folds with equal weight.
 
-    So a unit counts by its part of its own fold's weight.
+    So a unit counts by its part of its own fold's weight, in the share, in what its last visit adds
+    and in the contrast with another policy that uses the same history.
     """
     frame = table({(0, 0): 600, (1, 0): 300, (1, 1): 300}, seed=3).sample(frac=1, random_state=0)
     frame = frame.reset_index(drop=True)
@@ -693,14 +695,19 @@ def test_a_fitted_policy_reads_each_units_own_fold(
             policy_kind="known",
         )
 
-    late = (0.1, 0.3, 0.6)
+    def by_fold(late: tuple[float, ...]) -> FittedPolicy:
+        chosen = iter(late)
+        return FittedPolicy("chosen", fit=lambda h: start(next(chosen)), target="fold_average")
+
+    late, other = (0.1, 0.3, 0.6), (0.3, 0.3, 0.3)
+    if other_target == "fold_average":
+        other = (0.5, 0.2, 0.4)
 
     def fit(eps: float) -> Any:
-        chosen = iter(late)
-        fitted = FittedPolicy("chosen", fit=lambda h: start(next(chosen)), target="fold_average")
+        second = by_fold(other) if other_target == "fold_average" else start(other[0])
         regimens = {
-            "q": DynamicRegimen("q", (natural, fitted)),
-            "same": DynamicRegimen("same", (natural, start(0.3))),
+            "q": DynamicRegimen("q", (natural, by_fold(late))),
+            "other": DynamicRegimen("other", (natural, second)),
         }
         options = {
             "n_folds": 3,
@@ -715,17 +722,36 @@ def test_a_fitted_policy_reads_each_units_own_fold(
         )
 
     result, moved = fit(0.0), fit(0.01)
-    held_back = (frame["A1"] == 0).to_numpy()
-    untreated = [np.average(held_back[owner == k], weights=weight[owner == k]) for k in range(3)]
-    share = np.mean(np.multiply(late, untreated))
-    name = next(name for name in result.estimates if name.startswith("ey_regimen[q"))
-    held = next(f for f in result.fits.values() if f.regimen.label.startswith("q")).unseen_history
-    assert held.share == pytest.approx(share, rel=1e-10)
-    assert held.last.mass.sum() == pytest.approx(share, rel=1e-10)
-    assert result[name].inference == UNSEEN
-    if route is SDR:  # the LTMLE fluctuation passes on a little less
-        move = (moved[name].psi - result[name].psi) / 0.01
-        assert held.share == pytest.approx(move, rel=1e-6)
+    names = [
+        n for key in ("q", "other") for n in result.estimates if n.startswith(f"ey_regimen[{key}")
+    ]
+    helds = [
+        next(f for f in result.fits.values() if f.regimen.label.startswith(key)).unseen_history
+        for key in ("q", "other")
+    ]
+    held_back = np.flatnonzero(frame["A1"] == 0)
+    in_fold = weight / (3 * np.bincount(owner, weights=weight)[owner])
+    in_all = in_fold if other_target == "fold_average" else weight / weight.sum()
+    masses = [
+        (np.array(shares)[owner] * part)[held_back]
+        for shares, part in ((late, in_fold), (other, in_all))
+    ]
+    for name, held, mass in zip(names, helds, masses, strict=True):
+        assert held.share == pytest.approx(mass.sum(), rel=1e-10)
+        np.testing.assert_array_equal(held.last.index, 2 * held_back + 1)
+        np.testing.assert_allclose(held.last.mass, mass, rtol=1e-10)
+        if route is SDR:  # the LTMLE fluctuation passes on a little less
+            move = (moved[name].psi - result[name].psi) / 0.01
+            assert held.share == pytest.approx(move, rel=1e-6)
+    assert result[names[0]].inference == UNSEEN
+
+    sds = [np.sqrt(result[name].psi * (1 - result[name].psi)) for name in names]
+    apart = np.abs(np.subtract(*(held.last.prediction for held in helds)))
+    lead = np.where(masses[0] >= masses[1], sds[0], sds[1])
+    net = lead * np.abs(masses[0] - masses[1]) + np.minimum(*masses) * apart
+    shift = np.minimum(net, sds[0] * masses[0] + sds[1] * masses[1]).sum()
+    contrast = result.contrast(lambda p: p[0] - p[1], names)
+    assert contrast.unseen.shift == pytest.approx(shift, rel=1e-5)
 
 
 def tilt(*odds: float) -> Incremental:
