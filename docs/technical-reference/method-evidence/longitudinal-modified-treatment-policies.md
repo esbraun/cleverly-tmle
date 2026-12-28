@@ -35,7 +35,7 @@ that this package computed (`node_ratio`) and the same policy values. The adapte
 | setting | `cleverly` | R `lmtp` |
 | --- | --- | --- |
 | datasets | 1,000 samples of 2,000 rows per scenario | the identical rows |
-| density ratio | an oracle binned density at a continuous node, with `ceil(320 (n / 2000)^(2/3))` bins (320 at n = 2,000), and estimated treatment proportions within each observed history at a categorical node | the same fitted ratio array, read from the replicate data |
+| density ratio | an oracle binned density at a continuous node, with `ceil(320 (n / 2000)^(2/3))` bins (320 at n = 2,000), and estimated treatment proportions within each observed history at a categorical node | the same ratio array, read from the replicate data |
 | node regressions | a quasibinomial GLM at the last node and least squares at the first. On the six-level law these additive working models miss interactions. The `categorical_mtp__correctly_specified` stream uses a separate finite-law efficiency bound | `SL.glm` on the same columns |
 | intervals | pointwise 95% Wald from the influence curve | the same, from `lmtp`'s influence curve |
 

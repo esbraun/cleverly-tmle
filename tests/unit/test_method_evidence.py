@@ -6690,6 +6690,7 @@ def test_published_calibration_endpoints_follow_the_positive_rule(
     from dataclasses import replace
 
     from tests.studies.evidence.document import fill
+    from tests.studies.evidence.inference import Interval
 
     study = STUDY_BY_SLUG[slug]
     table = load(study)["properties"]
@@ -6711,6 +6712,26 @@ def test_published_calibration_endpoints_follow_the_positive_rule(
             endpoint = f"margin:calibration_{metric}_{side}"
             line = next(x for x in page.splitlines() if endpoint in x)
             assert "No cell" not in line
+            readers = {"interval_calibration"} | (
+                {"clustered_inference"} & set(study.property_cells)
+                if metric == "se_ratio"
+                else {"clustered_inference", "simultaneous_coverage"} & set(study.property_cells)
+            )
+            assert set(re.findall(r"`([a-z_]+)`", line.rsplit(" | ", 1)[1])) == readers
+            if "simultaneous_coverage" in readers:
+                band = table.loc[
+                    (table.property == "simultaneous_coverage") & (table.role == "positive")
+                ].copy()
+                assert band.passed.all()
+                band[f"coverage_ci_{side}"] = thresholds(study)[endpoint] + offset
+                property_verdicts.simultaneous_coverage_verdicts(band, margins=study.margins)
+                assert not band.passed.any()
+            if "clustered_inference" in readers:
+                ends = {"se_ratio": [0.98, 1.02], "coverage": [0.95, 0.96]}
+                rule = property_verdicts._clustered_positive_rule
+                assert rule(*(Interval(*pair) for pair in ends.values()), study.margins)
+                ends[metric][side == "upper"] = thresholds(study)[endpoint] + offset
+                assert not rule(*(Interval(*pair) for pair in ends.values()), study.margins)
             changed = positive.copy()
             changed[f"{metric}_ci_{side}"] = thresholds(study)[endpoint] + offset
             property_verdicts.calibration_verdicts(

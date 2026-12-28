@@ -90,9 +90,10 @@ at each visit, even when an interval reads `supported`.
 
 ## Accuracy against known truth
 
-<!-- generated: accuracy -->
-The intervals describe Monte Carlo uncertainty. The chosen tolerances limit absolute bias and paired differences. A pass need not establish relative accuracy or the sign of a small effect.
+The intervals describe Monte Carlo uncertainty. The chosen tolerances limit absolute bias and paired
+differences. A pass need not establish relative accuracy or the sign of a small effect.
 
+<!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | four visits, two competing causes, a held binary treatment, visit dropout | `ate_regimen[arm1 vs arm0, death @ t=2]` | difference in cumulative incidence of death between the plans "assign arm 1 at baseline and hold it" against "assign arm 0 at baseline and hold it" at horizon t = 2. Target -0.074540. Bias tolerance ±0.003444 probability units. | `cleverly` | -0.000917 to 0.000859 | 0.9387 | 0.9816 | pass |
@@ -275,11 +276,11 @@ the committed results and checked at the precision printed.
 | `max_se_ratio_ci_upper` | 1.0992 | highest bootstrap primary SE-ratio endpoint |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals, and the family level of the rule |
 | `margin:bootstrap_replicates` | 10000 | resamples behind every bootstrap interval |
-| `margin:calibration_coverage_lower` | 0.9200 | lower limit for the coverage interval of positive interval-calibration cells |
-| `margin:calibration_coverage_upper` | 0.9800 | upper limit for the coverage interval of positive interval-calibration cells |
+| `margin:calibration_coverage_lower` | 0.9200 | lower limit for the coverage interval of positive `interval_calibration`, `clustered_inference` and `simultaneous_coverage` cells |
+| `margin:calibration_coverage_upper` | 0.9800 | upper limit for the coverage interval of positive `interval_calibration`, `clustered_inference` and `simultaneous_coverage` cells |
 | `margin:calibration_noninferiority` | 0.0500 | largest external-comparison calibration excess bound |
-| `margin:calibration_se_ratio_lower` | 0.9300 | lower limit for the SE ratio interval of positive interval-calibration cells |
-| `margin:calibration_se_ratio_upper` | 1.0700 | upper limit for the SE ratio interval of positive interval-calibration cells |
+| `margin:calibration_se_ratio_lower` | 0.9300 | lower limit for the SE ratio interval of positive `interval_calibration` and `clustered_inference` cells |
+| `margin:calibration_se_ratio_upper` | 1.0700 | upper limit for the SE ratio interval of positive `interval_calibration` and `clustered_inference` cells |
 | `margin:clustered_coverage_gain` | 0.0300 | paired coverage-gain floor |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:coverage_floor` | 0.9000 | validity floor the coverage lower endpoint must clear |

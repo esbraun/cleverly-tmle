@@ -18,6 +18,7 @@ result -- only how it reads.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 
 from tests.studies.evidence.property_verdicts import (
     UNION_MODEL_FAMILIES,
@@ -5404,7 +5405,7 @@ STUDY_SETUP = {
         ),
         "density ratio": (
             "an oracle binned density at a continuous node, with `ceil(320 (n / 2000)^(2/3))` bins (320 at n = 2,000), and estimated treatment proportions within each observed history at a categorical node",
-            "the same fitted ratio array, read from the replicate data",
+            "the same ratio array, read from the replicate data",
         ),
     },
     "cumulative-bound-rate": {
@@ -5418,13 +5419,22 @@ STUDY_SETUP = {
 }
 
 
-def calibration_source(quantity: str, source: str) -> str:
-    """Correct stale unused-band annotations for the positive calibration rule."""
+#: The families whose positive cells read each calibration band, in the order a page names them.
+CALIBRATION_BAND_READERS = {
+    "coverage": ("interval_calibration", "clustered_inference", "simultaneous_coverage"),
+    "SE ratio": ("interval_calibration", "clustered_inference"),
+}
+
+
+def calibration_source(quantity: str, source: str, families: Collection[str]) -> str:
+    """Correct a stale unused-band annotation, naming the ``families`` that read the band."""
     if "No cell of this study reads it" not in source:
         return source
     metric = "coverage" if "_coverage_" in quantity else "SE ratio"
     side = quantity.rsplit("_", 1)[1]
-    return f"{side} limit for the {metric} interval of positive interval-calibration cells"
+    readers = [f"`{name}`" for name in CALIBRATION_BAND_READERS[metric] if name in families]
+    named = " and ".join(filter(None, (", ".join(readers[:-1]), readers[-1])))
+    return f"{side} limit for the {metric} interval of positive {named} cells"
 
 
 def implementation(key: str) -> str:

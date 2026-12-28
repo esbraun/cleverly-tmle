@@ -2004,7 +2004,7 @@ The cluster mass concentration study at library commit `a8e33bfe5456` used stack
 clusters. For the control mean with 20 treated clusters (`ctk20_equal40`), the root mean
 square reported SE divided by the empirical SD of estimates was 1.073. For the ATE with
 12 treated clusters (`ctk12_equal40`) it was 1.175. Both readings use that commit's
-equal-mass variance, the sum of squared cluster influence totals times $J/(J-1)$
+equal-mass variance, the sum of squared centred cluster influence totals times $J/(J-1)$
 divided by the squared sample size. These are examples of the excess behind
 X151-F6.
 

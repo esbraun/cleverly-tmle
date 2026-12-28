@@ -220,7 +220,8 @@ def _tested(
     )
     if record.slug != "point-treatment-survival":
         return tested
-    summary = data["summary"]
+    # The red-cell ledger passes only the verdict tables.
+    summary = data["summary"] if "summary" in data else pd.read_csv(record.artifact("summary.csv"))
     truth = summary.loc[
         (summary.scenario == row.scenario)
         & (summary.estimand == row.estimand)
@@ -255,14 +256,7 @@ def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
         )
         for row in frame.itertuples()
     ]
-    table = _table(ACCURACY_COLUMNS, rows)
-    if record.slug == "point-treatment-survival":
-        return [
-            "The intervals describe Monte Carlo uncertainty. The chosen tolerances limit absolute bias and paired differences. A pass need not establish relative accuracy or the sign of a small effect.",
-            "",
-            *table,
-        ]
-    return table
+    return _table(ACCURACY_COLUMNS, rows)
 
 
 def agreement_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[str]:
@@ -1943,7 +1937,7 @@ def fill(record: StudyRecord) -> list[str]:
         ):
             rule = property_failures.rule_for("interval_calibration", record.properties())
             if rule is not None and rule.shared == "calibration_verdicts":
-                source = descriptions.calibration_source(quantity, source)
+                source = descriptions.calibration_source(quantity, source, record.property_cells)
         rendered_value = citation(record, quantity, data, render)
         if rendered_value != match.group("value"):
             changed.append(f"{quantity}: {match.group('value')} -> {rendered_value}")
