@@ -1,0 +1,8 @@
+{
+ "files": [
+  "python-rows.csv.gz",
+  "samples.csv.gz",
+  "truth.csv"
+ ],
+ "reference_input_from_fit": true
+}
