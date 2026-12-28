@@ -10,6 +10,12 @@ t quantile and a skew term of order 1/n, so the result stands. The [recorded-bef
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the rule that withholds an interval where a policy uses [treatment
+histories that no unit has](../longitudinal-tmle.md#histories-that-no-unit-has) (X355). Every
+committed draw of the cells that could lose an interval was drawn again. The largest loss in a cell
+with a gate is 2 of 8,000 intervals, for the mean of the random policy at five decisions. Counted
+as misses, the lost intervals leave every verdict as it is, so the result stands.
+
 This study validates `SDR` with binary and three-level treatment nodes at three, four and five decisions, in
 sample and cross-fitted over five folds. The regression at the horizon is the declared quasibinomial GLM. Every
 earlier regression is least squares on the transform, unclipped. The laws come from

@@ -220,6 +220,7 @@ from .regimen import DynamicRegimen, Plan, Regimen, RegimenSpec
 if TYPE_CHECKING:
     from ..inference.node_variance import NodeLoadings
     from .hazard import HazardFit
+    from .unseen_history import UnseenHistory
 
 __all__ = [
     "BOUND_EXCLUDES_DATA",
@@ -862,7 +863,8 @@ class AtRiskPositivity(NamedTuple):
     #: The rows at risk at the node: observed, and following the plan through ``time - 1``.
     n_at_risk: int
     #: The share of those rows whose probability of the plan's treatment at the node is
-    #: below the lower bound.
+    #: below the lower bound.  At a node that draws, the mean probability the plan gives the
+    #: levels whose own probability is below the bound.
     treatment: float
     #: The same share for the probability of staying uncensored (and, with an eliminated
     #: competing event, of not having it) at the node; ``0.0`` without censoring.
@@ -874,27 +876,38 @@ class AtRiskPositivity(NamedTuple):
     #: On a separable run, the treatment level code whose static arm the record reads;
     #: ``None`` on every other fit.
     level: int | None = None
+    #: Whether the plan draws its treatment at the node, from a policy or a modified
+    #: treatment policy over a categorical treatment.
+    drawn: bool = False
 
 
-def _skips_positivity(fit: RegimenFit, time: int) -> bool:
-    """Whether node ``time`` of ``fit`` draws from a policy, a tilt or a shift.
+def _decision_node(fit: RegimenFit, time: int) -> int:
+    """The node whose decision ``time`` carries.
 
-    Such a node's factor is a density ratio rather than the probability of one assigned
-    arm, so the probability of the plan's arm is not defined there.  A held node repeating
-    such a decision is skipped with it.
+    On a held design the plan declares the baseline decision only, and every later node
+    repeats it, so a later node is read at the decision it repeats.
+    """
+    plan = getattr(fit.regimen, "plan", None)
+    return min(time, len(plan)) if plan else time
+
+
+def _policy_density(fit: RegimenFit, time: int) -> FloatArray | None:
+    """The ``(n, K_t)`` density the plan draws from at node ``time``, or ``None``."""
+    return fit.policy[time - 1] if time <= len(fit.policy) else None
+
+
+def _skips_positivity(fit: RegimenFit, data: LongitudinalData, time: int) -> bool:
+    """Whether node ``time`` of ``fit`` is a tilt, or decides a dose.
+
+    A tilt gives a level with a small probability a small weight, and a dose has a density
+    rather than a probability, so no share of :func:`at_risk_positivity` is defined there.  A
+    held node repeating such a decision is skipped with it.
     """
     regimen = fit.regimen
-    if fit.policy and time <= len(fit.policy) and fit.policy[time - 1] is not None:
-        return True
-    plan = getattr(regimen, "plan", None)
-    # On a held design the plan declares the baseline decision only, and every later node
-    # repeats it, so a later node is read at the decision it repeats.
-    decision = min(time, len(plan)) if plan else time
-    if hasattr(regimen, "is_mtp") and regimen.is_mtp(decision):
-        return True
+    decision = _decision_node(fit, time)
     if hasattr(regimen, "is_tilt") and regimen.is_tilt(decision):
         return True
-    return bool(fit.policy) and decision <= len(fit.policy) and fit.policy[decision - 1] is not None
+    return data.node_kind(decision) != "categorical"
 
 
 def at_risk_lower(bounds: tuple[float, float], spec: object) -> float:
@@ -970,6 +983,17 @@ def at_risk_positivity(
     read off the mechanism, never divided out of the cumulative product, so an exact zero is
     counted rather than raising.
 
+    At a node where the plan draws, from a policy or from a modified treatment policy over a
+    categorical treatment, a unit has no one arm.  Its part of the share is the probability
+    that the plan gives to the levels the data hardly hold,
+
+    .. math::
+
+        \\sum_a q_t(a \\mid H_t) 1\\{g_t(a \\mid H_t) < \\text{lower}\\},
+
+    which is the indicator above when :math:`q_t` puts all its mass on one level.  The
+    probability of staying uncensored is read at the unit's own treatment there.
+
     An iterated-mean fit reads each step's ``step.at_risk``.  A hazard fit's scored rows
     (:attr:`RegimenFit.scored_nodes`) are the followers, uncensored through the node, so it
     reads the panel's rows instead, ``data.at_risk(fit.assignment, t)`` for
@@ -988,8 +1012,8 @@ def at_risk_positivity(
     :func:`~cleverly.longitudinal.separable.target_separable`.
 
     Returns ``None`` on a fit with neither a backward recursion nor a hazard fit, such as a
-    parametric g-formula cell.  A node that draws from a policy, a tilt or a shift is
-    skipped, and so is a node with no row at risk, a regimen the mechanism does not
+    parametric g-formula cell.  A tilt node and a dose node with a shift are skipped, and so
+    is a node with no row at risk, a regimen the mechanism does not
     evaluate, and a node whose plan-arm factor the mechanism does not hold (every value
     ``nan``, as on a Riesz fit that learns the weight directly).
 
@@ -1021,6 +1045,7 @@ def at_risk_positivity(
         return tuple(
             _node_records(
                 fit,
+                data,
                 mechanism,
                 lower,
                 fit.regimen.label,
@@ -1034,6 +1059,7 @@ def at_risk_positivity(
         return tuple(
             _node_records(
                 fit,
+                data,
                 mechanism,
                 lower,
                 fit.regimen.label,
@@ -1048,6 +1074,7 @@ def at_risk_positivity(
         for level in fit.at_risk_levels
         for record in _node_records(
             fit,
+            data,
             mechanism,
             lower,
             level_label(level),
@@ -1104,6 +1131,7 @@ def _hazard_rows(
 
 def _node_records(
     fit: RegimenFit,
+    data: LongitudinalData,
     mechanism: Mechanism,
     lower: float,
     label: str,
@@ -1119,7 +1147,7 @@ def _node_records(
     """
     records = []
     for time in times:
-        if _skips_positivity(fit, time):
+        if _skips_positivity(fit, data, time):
             continue
         treatment = mechanism.treatment[time - 1].get(label) if mechanism.treatment else None
         if treatment is None:
@@ -1128,10 +1156,17 @@ def _node_records(
         n_at_risk = int(rows.sum())
         if not n_at_risk:
             continue
-        factor = np.asarray(treatment, dtype=float)[rows]
+        density = _policy_density(fit, time)
+        # At a policy node every level counts, by the probability the plan gives it.
+        factor = np.asarray(
+            treatment if density is None else mechanism.treatment_observed[time - 1], dtype=float
+        )[rows]
         if np.all(np.isnan(factor)):
             continue  # no factor at the plan's arm (a direct Riesz route): not covered
-        treatment_share = float(np.mean(factor < lower))
+        below = factor < lower
+        treatment_share = float(
+            np.mean(below if density is None else np.sum(density[rows] * below, axis=1))
+        )
         censoring_share = 0.0
         if mechanism.censoring and time - 1 < len(mechanism.censoring):
             retention = mechanism.censoring[time - 1].get(label)
@@ -1146,6 +1181,7 @@ def _node_records(
                 treatment_known=time in mechanism.known_treatment_nodes,
                 censoring_known=time in mechanism.known_censoring_nodes,
                 level=level,
+                drawn=density is not None,
             )
         )
     return records
@@ -1314,6 +1350,10 @@ class RegimenFit:
     constant_terms: tuple[int, ...] | None = None
     #: On a parametric g-formula fit, the simulation behind the cell.  ``None`` on every other fit.
     simulation: FitSimulation | None = None
+    #: On a regimen that draws its treatment, the share of its population in treatment histories
+    #: that no unit following it has (:mod:`cleverly.longitudinal.unseen_history`).  ``None`` on
+    #: every other fit, and on a parametric g-formula fit, whose method is to extrapolate.
+    unseen_history: UnseenHistory | None = None
 
     @property
     def scored_nodes(self) -> tuple[ScoredNode, ...]:

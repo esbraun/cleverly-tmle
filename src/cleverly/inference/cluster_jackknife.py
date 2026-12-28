@@ -58,6 +58,7 @@ from .._inference_status import (
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
     SPARSE_ARM_STATUS,
+    UNSEEN_HISTORY_STATUS,
     supplies_inference,
 )
 from .._refusal import Refusal, RefusalReason
@@ -643,6 +644,10 @@ def refit_withheld(estimate: Any) -> bool:
     status it had before (:attr:`~cleverly.inference.ParameterEstimate.design_status`) does not
     count.
 
+    ``"unseen_history_plugin"`` says that the refit's interval leaves out an error of the outcome
+    model, and nothing against its point value.  Such an estimate counts when the status it had
+    before does.
+
     Parameters
     ----------
     estimate : ParameterEstimate
@@ -653,13 +658,16 @@ def refit_withheld(estimate: Any) -> bool:
     bool
         ``True`` for a parameter status other than ``"out_of_range_plugin"``,
         ``"few_cluster_estimand_plugin"``, ``"unmeasured_estimand_plugin"`` and
-        ``"sparse_arm_plugin"``, and for a ``"few_deciding_units_plugin"`` as above.
+        ``"sparse_arm_plugin"``, and for a ``"few_deciding_units_plugin"`` and an
+        ``"unseen_history_plugin"`` as above.
     """
-    status = str(estimate.inference)
+    status, before = str(estimate.inference), str(estimate.design_status or "influence_curve")
+    if status == UNSEEN_HISTORY_STATUS:
+        status, before = before, "influence_curve"
     if status == FEW_DECIDING_UNITS_STATUS and estimate.deciding:
         if any(part.extrapolates for part in estimate.deciding):
             return True
-        status = str(estimate.design_status or "influence_curve")
+        status = before
     return (
         status in PARAMETER_STATUSES
         and status != OUT_OF_RANGE_STATUS
@@ -673,13 +681,18 @@ def reads_refits(estimate: Any) -> bool:
 
     One that supplies inference does.  So does a coefficient that too few units decide: its own
     interval stays withheld, but a function of it can rest on many units, and its variance then
-    comes from the refits as every other of the fit does.
+    comes from the refits as every other of the fit does.  An estimate that the rule for unseen
+    treatment histories withholds is read by the status it had before, so its functions have a
+    variance too.
 
     Parameters
     ----------
     estimate : ParameterEstimate
         The full-sample estimate.
     """
+    if estimate.inference == UNSEEN_HISTORY_STATUS:
+        before = estimate.design_status or "influence_curve"
+        return reads_refits(replace(estimate, inference=before, design_status=None))
     return bool(estimate.supplies_inference) or (
         estimate.inference == FEW_DECIDING_UNITS_STATUS
         and bool(estimate.deciding)
@@ -688,15 +701,16 @@ def reads_refits(estimate: Any) -> bool:
 
 
 def keep_withheld(estimate: Any, read: Any, **record: Any) -> Any:
-    """A coefficient that too few units decide, with the ``record`` of its refits.
+    """An estimate that stays withheld, with the ``record`` of its refits.
 
     Parameters
     ----------
     estimate : ParameterEstimate
-        The withheld coefficient, whose interval stays withheld.
+        A coefficient that too few units decide, or an estimate whose policy uses unseen treatment
+        histories.  Its interval stays withheld.
     read : ParameterEstimate
-        The same one as it would be if enough units decided it.  A status that withholds it is what
-        a function of the coefficient takes.
+        The same one at the status it had before.  A status that withholds it there is what a
+        function of the estimate takes.
     **record : object
         The field that holds the record of the refits.
     """
