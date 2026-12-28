@@ -26,7 +26,7 @@ from cleverly.longitudinal import (
     SequentialGComputation,
     SequentialIPW,
 )
-from cleverly.msm import MSM
+from cleverly.longitudinal.unseen_history import _tilt_ends
 
 from ._unseen_history_support import (
     GROUP_COLUMNS,
@@ -39,6 +39,7 @@ from ._unseen_history_support import (
     drawn,
     group_law,
     group_plan,
+    interaction_model,
     late_draws,
     late_plan,
     late_start,
@@ -444,6 +445,7 @@ def test_a_treatment_model_without_a_finite_prediction_withholds() -> None:
 def test_a_fitted_probability_of_zero_makes_the_share_unknown(trim: float | None) -> None:
     """The bounded weight of the untreated units is large, so their share is not zero."""
     frame = table({(0, 0): 400, (1, 0): 200, (1, 1): 200}, seed=4)
+    frame["W"] = np.random.default_rng(0).normal(size=len(frame))
 
     def fit(late: float, **extra: Any) -> Any:
         second = drawn(
@@ -462,14 +464,23 @@ def test_a_fitted_probability_of_zero_makes_the_share_unknown(trim: float | None
     assert late["ey_regimen[q]"].unseen.shift == np.inf
     assert record(fit(0.0), "q").share == 0.0
     if trim is None:
-        model = MSM(
-            design=lambda label, h, w: np.tile([1.0, float(label == "q")], (len(w), 1)),
-            terms=("one", "q"),
-            design_kind="known",
-        )
-        coefficients = fit(0.3, msm=model)
-        assert coefficients["msm_regimen[q]"].inference == UNSEEN
-        assert coefficients["msm_regimen[one]"].inference != UNSEEN
+        # Two of the four coefficients read only the static plan, up to the rounding of a solve.
+        coefficients = fit(0.3, msm=interaction_model({"q": 1.0, "both": 0.0}))
+        withheld = {n for n, e in coefficients.estimates.items() if e.inference == UNSEEN}
+        assert withheld == {"msm_regimen[z]", "msm_regimen[z:W]"}
+
+
+def test_a_tilt_adds_nothing_at_a_level_it_never_gives() -> None:
+    """Also where the weight of the unit before the tilt is not known."""
+    ends = _tilt_ends(
+        np.array([[0.5, 0.5, 0.0]]),
+        np.ones(3),
+        np.array([0]),
+        np.array([np.nan]),
+        np.array([2.0]),
+    )
+    assert np.isnan(ends[0, 0, :2]).all()
+    assert ends[0, 0, 2] == 0.0
 
 
 def test_the_hazard_model_with_a_later_covariate_reads_its_weights() -> None:

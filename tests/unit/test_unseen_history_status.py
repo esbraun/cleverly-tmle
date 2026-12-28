@@ -29,7 +29,6 @@ from cleverly.longitudinal import (
     SurvivalCTMLE,
     SurvivalDRTMLE,
 )
-from cleverly.msm import MSM
 
 from ._unseen_history_support import (
     GROUP_COLUMNS,
@@ -41,6 +40,7 @@ from ._unseen_history_support import (
     drawn,
     group_law,
     group_plan,
+    interaction_model,
     late_plan,
     late_start,
     logistic,
@@ -239,22 +239,6 @@ def test_a_shown_contrast_can_read_a_withheld_mean(variance: str) -> None:
     # A quantity the user forms keeps the rule that a withheld input withholds it.
     own = result.contrast(lambda p: p[0] - p[1], ["ey_regimen[q]", "ey_regimen[both]"])
     assert own.inference == UNSEEN
-
-
-def interaction_model(codes: dict[str, float], link: str = "identity") -> MSM:
-    def design(label: str, time: Any, w: Any) -> np.ndarray:
-        x = np.asarray(w["W"], dtype=float)
-        z = np.full(len(x), codes[label])
-        return np.column_stack([np.ones(len(x)), z, x, z * x])
-
-    return MSM(
-        design=design,
-        terms=("one", "z", "W", "z:W"),
-        design_kind="known",
-        weights=lambda label, h, w: np.ones(len(w)),
-        weights_kind="known",
-        link=link,
-    )
 
 
 def model_moves(fit: Any, paths: list[Any]) -> np.ndarray:

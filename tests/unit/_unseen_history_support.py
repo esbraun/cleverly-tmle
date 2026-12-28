@@ -18,6 +18,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.interventions import Stochastic
 from cleverly.longitudinal import DynamicRegimen
+from cleverly.msm import MSM
 
 UNSEEN = "unseen_history_plugin"
 Draw = Callable[[Any], np.ndarray]
@@ -250,3 +251,19 @@ def share_by_hand(
         history = [(*path, a) for path, a in zip(history, level, strict=True)]
         follows = next_
     return out
+
+
+def interaction_model(codes: dict[str, float], link: str = "identity") -> MSM:
+    def design(label: str, time: Any, w: Any) -> np.ndarray:
+        x = np.asarray(w["W"], dtype=float)
+        z = np.full(len(x), codes[label])
+        return np.column_stack([np.ones(len(x)), z, x, z * x])
+
+    return MSM(
+        design=design,
+        terms=("one", "z", "W", "z:W"),
+        design_kind="known",
+        weights=lambda label, h, w: np.ones(len(w)),
+        weights_kind="known",
+        link=link,
+    )

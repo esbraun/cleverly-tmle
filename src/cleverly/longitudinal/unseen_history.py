@@ -370,6 +370,8 @@ def _coefficient_shifts(
         if not own:
             continue
         loadings = np.linalg.solve(model.projection.jacobian, weighted[:, cell, :].T)
+        # The solve leaves rounding where a coefficient does not read the plan.
+        loadings[np.abs(loadings) <= _ROUNDING * np.max(np.abs(loadings))] = 0.0
         reach = np.array(
             [sum(visit.reach(fit.obs_weights, row) for visit in own) for row in loadings]
         )
