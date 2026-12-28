@@ -398,21 +398,28 @@ class TestClusterMutationControls:
 
 
 def hand_stacked_node(result: Any, fit: Any, time: int, span: float, rule: str) -> tuple[Any, ...]:
-    """The stacked node ``time`` of a working-model fit, from the arrays its cells kept."""
+    """The stacked node ``time`` of a working-model fit, from the arrays its cells kept.
+
+    The terms are a basis the user codes, so ``sample_size`` holds a column to ``1 / n_u`` times
+    the root weighted mean square of the column.
+    """
     model = fit.model
     live = [k for k, cell in enumerate(model.cells) if cell.horizon >= time]
     design = fit.fluctuation_design
     data = result.data
-    columns = []
+    columns, squares = [], []
     for k in live:
         step = fit.fits[k].steps[time - 1]
         follower = np.asarray(step.trained_on, dtype=bool)
         residual = np.where(follower, step.pseudo_outcome - step.targeted, 0.0)
         loss = np.asarray(data.weights) * model.weights[:, k] * np.asarray(step.clever)
         columns.append(span * (loss * residual)[:, None] * design[:, k, :])
+        squares.append(np.where(follower, loss, 0.0)[:, None] * design[:, k, :] ** 2)
     stacked = np.concatenate(columns)
     subject = np.arange(data.n) if data.cluster is None else np.asarray(data.cluster)
     thresholds, n_units = hand_thresholds(stacked, np.tile(subject, len(live)), rule)
+    if rule == "sample_size":
+        thresholds = thresholds * np.sqrt(np.concatenate(squares).mean(axis=0))
     # The score is the mean of the stacked columns, and the contribution already carries the span.
     score = np.abs(stacked.mean(axis=0))
     return thresholds, float(np.max(score / thresholds)), n_units, stacked.shape[0]

@@ -534,7 +534,7 @@ class TestTheLineStep:
 NEW_EXIT = """if not met and (
             (length == 0.0 or visited.seen(current.observed[mask]))
             if visited is not None
-            else float(np.max(np.abs(step))) <= tol
+            else _moved_nothing(step, basis, tol, declared)
         ):"""
 #: The exit before the search was exact, for both modes.
 SHIPPED_EXIT = "if not met and float(np.max(np.abs(step))) <= tol:"
