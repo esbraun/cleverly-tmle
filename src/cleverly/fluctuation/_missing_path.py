@@ -185,22 +185,26 @@ class MissingPath:
                 component = comparison.component
                 p = columns[component][comparison.rows]
                 _validate(p, component, a, comparison.population, comparison.strata)
-                try:
-                    groups = comparison.path.check(p[:, None])
-                except TreatmentFailure as exc:
-                    # Keep every proposed group for this comparison, including
-                    # ties and empty strata, without consuming another update.
-                    failed = exc.detail["groups"]
-                    assert isinstance(failed, tuple)
-
-                    exc.detail.update(component=component, population=comparison.population)
-                    exc.detail["groups"] = tuple(records) + tuple(
+                # Entry can be a misspecified product. Keep exact displacement
+                # flags, including ties, without treating entry as ground truth.
+                groups = comparison.path.realized_groups(p[:, None])
+                for group in groups:
+                    flag = group["failure"]
+                    if flag in ("treatment_ratio_high", "treatment_ratio_low"):
+                        group.update(displacement=flag, failure=None)
+                    records.append(
                         dict(group, component=component, population=comparison.population)
-                        for group in failed
                     )
-                    raise
-                records.extend(
-                    dict(group, component=component, population=comparison.population)
-                    for group in groups
-                )
+                for group in groups:
+                    if group["failure"]:
+                        raise TreatmentFailure(
+                            str(group["failure"]),
+                            "path",
+                            arm=a,
+                            stratum=group["stratum"],
+                            group=group["group"],
+                            component=component,
+                            population=comparison.population,
+                            groups=tuple(records),
+                        )
         return tuple(records)
