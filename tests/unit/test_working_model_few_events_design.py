@@ -116,7 +116,6 @@ PILOT_LOSSES = {
 }
 
 
-@functools.cache
 #: The two larger hazard cells in the pilot: the covered fits, and the SE ratio with the standard error of
 #: its bootstrap.
 PILOT_THIN = {
@@ -131,6 +130,7 @@ PILOT_THIN = {
 PILOT_THIN_FITS = {"hazard_140": (20_000, 12), "competing_200": (8_250, 6)}
 
 
+@functools.cache
 def _miss(hits: int, fits: int, size: int, low: float, high: float) -> float:
     """The chance that ``size`` new fits miss a gate on a share, averaged over the pilot's error."""
     counts = np.arange(size + 1)
