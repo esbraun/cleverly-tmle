@@ -1277,6 +1277,28 @@ class TestAPlanIsBoundToTheRowsThatRealisedIt:
         with pytest.raises(DataError, match=r"labels rows by position|realised on data"):
             _effect(shuffled).estimate(method=_method(split_plan=fitted.split_plan))
 
+    def test_binding_does_not_identify_which_positions_changed(self, frame: pd.DataFrame) -> None:
+        data = _study(frame).data
+        plan = SplitPlan.from_folds(
+            [random_partition(len(frame), 2, seed=7)], source_fingerprint=data_fingerprint(data)
+        )
+        assert plan.validate(n=len(frame), source_fingerprint=data_fingerprint(data))
+        order = np.arange(len(frame))
+        order[:2] = [1, 0]
+        extra = CausalStudy(
+            frame.assign(extra=frame.W1**2),
+            design=PointTreatment(
+                outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "extra")
+            ),
+        ).data
+        for changed in (_study(frame.iloc[order]).data, extra):
+            with pytest.raises(DataError) as caught:
+                plan.validate(n=len(frame), source_fingerprint=data_fingerprint(changed))
+            assert "every label pointing at a different unit" not in str(caught.value)
+        assert plan.unbound().validate(n=len(frame), source_fingerprint=data_fingerprint(extra))
+        with pytest.raises(DataError, match="rows but"):
+            plan.validate(n=len(frame) - 1, source_fingerprint=data_fingerprint(extra))
+
     def test_an_unbound_plan_reuses_the_labels_wherever_the_caller_says(
         self, frame: pd.DataFrame, fitted: Any
     ) -> None:

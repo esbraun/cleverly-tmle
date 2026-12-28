@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import re
 import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -4929,7 +4930,16 @@ MUTATIONS: dict[str, Mutation] = {
         # The fold policy, the outcome scale, and the collaborative clustered refusal.
         _RAISED.format("refute")
         + "(stratify_folds='treatment' requests stratification|a cross-fitted fit of a continuous outcome"
-        + "|C-TMLE has no clustered result)",
+        + "|"
+        + re.escape(
+            "C-TMLE with strategy='oat' has no clustered result. No reviewed result covers "
+            "clustered inference for the outcome-adaptive mechanism. docs/roadmap.md X51 tracks "
+            "the point estimate with a cluster as the unit, and docs/roadmap.md F22 the clustered interval. "
+            "Keep the clusters. Use ordinary TMLE (method='tmle') with settings that fit this design. "
+            "For C-TMLE, check method=CollaborativeTMLEMethod(strategy='derivative') "
+            "in the methods list for any additional settings."
+        )
+        + r"\Z)",
     ),
     "M8": Mutation(
         "the benchmark row ignores the predicate",

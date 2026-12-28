@@ -389,7 +389,7 @@ def all_censored_refusal(node: int, time: float) -> Refusal:
 def survival_design_refusal(data: LongitudinalData, regimens: Any) -> Refusal | None:
     """The refusal a prepared panel and its regimens meet, or ``None`` when SurvivalCTMLE fits them.
 
-    One function for the estimator and for ``CausalStudy.available_methods()``, so the listing
+    One function for the estimator and for ``IdentifiedEffect.available_methods()``, so the listing
     and the fit name one reason.
 
     Parameters

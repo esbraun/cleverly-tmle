@@ -221,9 +221,32 @@ five codes.
 | `inference_gap` | the estimate exists, and the requested uncertainty calculation is not derived |
 | `api_redirection` | the feature exists through another argument or object |
 
-`effect.available_methods()` carries the same record for each method before any fit. Read
+Use `study.identify(target).available_methods()` to read each method’s reason before
+fitting. The exception can add the method and question to that reason. Read
 [how to read a refusal](../technical-reference/scope-and-refusals.md#how-to-read-a-refusal) for the
 action that each code asks of you.
+The list checks the design before training. For example, a fixed dose at a continuous
+treatment visit rules out methods that require a shift. A shift asks a different question.
+Two-phase and case-control corrections require ordinary point TMLE. The list cannot
+foresee a failure that depends on the drawn training splits or fitted models.
+
+Check the outcome before choosing a method. Risk ratios, odds ratios and the
+population attributable fraction require a binary outcome. The same requirement
+applies to a controlled direct effect on either ratio scale. With clusters and
+baseline strata together, no collaborative TMLE strategy fits the design.
+
+Read `only` for settings the method needs. For a separable effect, pass
+`survival_model="hazard", targeting="one_step"` together. For a continuous outcome,
+direct Riesz learning needs known outcome limits and cross-fitting. To fit in sample
+where an analytic formula applies, import `AnalyticRepresenter` from `cleverly.riesz`
+and pass `representer=AnalyticRepresenter(), cross_fit=False`.
+
+For a continuous outcome with missing values, ordinary TMLE needs known
+`q_bounds=(lower, upper)` for the natural-course mean and population attributable
+risk, even with `cross_fit=False`. For a conditional contrast on the log ratio
+scale with a continuous outcome, use `q_bounds=(0, upper)` only if the outcome
+has that support.
+
 Do not switch to a similarly named estimand to get around a refusal unless it is your question.
 
 ## What is not implemented

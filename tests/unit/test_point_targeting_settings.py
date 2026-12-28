@@ -207,7 +207,7 @@ def test_the_methods_table_names_the_setting_a_continuous_outcome_needs() -> Non
         frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=covariates)
     ).identify(ATE(reference=0))
     records = {record.name: record for record in effect.available_methods()}
-    needed = "q_bounds=(lower, upper) or cross_fit=False"
+    needed = "q_bounds=(lower, upper) or cross_fit=False (this turns off cross-fitting)"
     for name in ("tmle", "collaborative_tmle", "drtmle"):
         assert records[name].available
         assert records[name].only == needed

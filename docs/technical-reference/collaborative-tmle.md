@@ -165,13 +165,13 @@ and 40 penalties.
 canonical CV-TMLE changes the estimator and needs a separate derivation.
 
 **Two other refusals reach collaborative fits.** The first is `id=`, on every strategy except
-`"derivative"`: C-TMLE has no clustered result. No reviewed result covers clustered inference for
+`"derivative"`. The refusal names the selected strategy. No reviewed result covers clustered inference for
 the outcome-adaptive mechanism. Selector-based fits also lack a result for grouped selection and
 nested folds or candidate-selection variance. [X51](../roadmap.md#x51-c-tmle-point-estimates-for-further-targets)
 part (e) holds the clustered point estimates, and
 [F22](../roadmap.md#f22-grouped-cross-fitting-beyond-point-treatment-tmle) the clustered intervals.
-The message names two ways out: "Drop id= from fit (PointTreatment(cluster=None)), or use the
-ordinary TMLE (TMLE, or TMLEMethod), which has a clustered result." `strategy="derivative"` selects
+Keep the cluster declaration. Use ordinary TMLE or check whether the derivative strategy
+fits the design. `strategy="derivative"` selects
 nothing, and it takes the clustered result of the ordinary TMLE. So `available_methods` keeps
 `collaborative_tmle` on a design that declares `cluster=`, and every other strategy refuses `id=`
 before its first learner. The second refusal reaches every strategy, and it is inherited from
