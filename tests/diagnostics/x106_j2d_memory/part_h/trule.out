@@ -1,4 +1,0 @@
-mtp binned bins T4 75 75 T2 75 75 rise T4 173 MiB T2 177 MiB raw ratio 0.98; per-bin ratio 0.98 -> pB
-sdr_mtp binned bins T4 75 75 T2 75 75 rise T4 173 MiB T2 177 MiB raw ratio 0.98; per-bin ratio 0.98 -> pB
-mtp index bins T4 75 75 T2 75 75 rise T4 134 MiB T2 139 MiB raw ratio 0.97; per-bin ratio 0.97 -> pB
-sdr_mtp index bins T4 75 75 T2 75 75 rise T4 130 MiB T2 135 MiB raw ratio 0.96; per-bin ratio 0.96 -> pB

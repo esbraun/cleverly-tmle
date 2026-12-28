@@ -1,9 +1,0 @@
-binary_logistic                  rows  150  refused   0  zeros   0  keys equal  texts equal  worst 1.1e-13  largest kappa 1.37  pass
-binary_logistic_crossfit         rows  150  refused   0  zeros   0  keys equal  texts equal  worst 5.6e-14  largest kappa 1.44  pass
-binary_logistic_ridge            rows  150  refused   0  zeros   0  keys equal  texts equal  worst 1.4e-13  largest kappa 1.44  pass
-binary_logistic_ridge_crossfit   rows  150  refused   0  zeros   0  keys equal  texts equal  worst 8.9e-14  largest kappa 1.47  pass
-multinomial_logistic             rows  150  refused   0  zeros   0  keys equal  texts equal  worst 2.0e-14  largest kappa 4.29  pass
-multinomial_logistic_crossfit    rows  150  refused   0  zeros   0  keys equal  texts equal  worst 5.9e-15  largest kappa 4.67  pass
-binary_known                     rows  150  refused   0  zeros  50  keys equal  texts equal  worst 2.0e-14  largest kappa 0  pass
-binary_unbalanced                rows  150  refused   0  zeros   0  keys equal  texts equal  worst 3.7e-13  largest kappa 2.2  pass
-verdict: pass
