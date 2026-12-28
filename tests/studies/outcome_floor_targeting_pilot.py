@@ -40,6 +40,7 @@ import pandas as pd
 from joblib import Parallel, delayed
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import outcome_floor_targeting as study
 from tests.studies.evidence import replication
 from tests.studies.evidence.inference import Interval
@@ -223,8 +224,8 @@ def _exact(gate: str, rate: float, size: int, limits: tuple[float, float], level
     weight = stats.binom.pmf(counts, size, rate)
     near = counts[weight > 1e-12]
     tail = (1.0 - level) / 2.0
-    lower = np.where(near > 0, stats.beta.ppf(tail, near, size - near + 1), 0.0)
-    upper = np.where(near < size, stats.beta.ppf(1.0 - tail, near + 1, size - near), 1.0)
+    lower = np.where(near > 0, beta_quantile(tail, near, size - near + 1), 0.0)
+    upper = np.where(near < size, beta_quantile(1.0 - tail, near + 1, size - near), 1.0)
     passed = [
         study.verdict(gate, Interval(float(low), float(high)), limits)
         for low, high in zip(lower, upper, strict=True)
