@@ -802,13 +802,16 @@ def _align_groups(
     return tuple(groups)
 
 
-def _warn_unsettled(group: TargetGroup, settled: Sequence[bool]) -> None:
+def _warn_unsettled(group: TargetGroup, records: Sequence[ProjectionFluctuation]) -> None:
     """Warn once when an alternation of a projection with its fluctuation did not settle.
 
     Each round's fluctuation can meet its own rule while the coefficients still move from round
-    to round, so the fluctuation's own warning does not say it.  Read on ``converged``, because
-    ``failure`` is judged at a fixed size and not at the fit's ``tol``.
+    to round, so the fluctuation's own warning does not say it.  Both verdicts of the records are
+    read: ``converged`` is judged at the fit's ``tol``, and at the default one the rounding of a
+    solve can miss it by a few times 1e-10; ``failure`` is judged at a fixed size, which a fit
+    settled at a loose ``tol`` can exceed.
     """
+    settled = [record.converged or record.failure is None for record in records]
     if all(settled):
         return
     where = "" if len(settled) == 1 else f" in {settled.count(False)} of {len(settled)} fold(s)"
@@ -10934,7 +10937,7 @@ class TMLE:
             # covariate wants, so it is what the record carries, with the folds beside it.
             beta = reported_beta(nuisance, fluctuation.targeted, data.weights)
             assert beta is not None
-            _warn_unsettled(group, [record.converged for record in per_fold])
+            _warn_unsettled(group, per_fold)
             return submodel, replace(
                 fluctuation,
                 projection=ProjectionFluctuation(
@@ -10951,7 +10954,7 @@ class TMLE:
             )
         submodel, fluctuation = alternate()
         assert isinstance(fluctuation.projection, ProjectionFluctuation)
-        _warn_unsettled(group, [fluctuation.projection.converged])
+        _warn_unsettled(group, [fluctuation.projection])
         return submodel, fluctuation
 
     def _solve_rows(
