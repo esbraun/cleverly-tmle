@@ -2518,8 +2518,8 @@ STAGE_AT_RISK: Final = (
 )
 #: The same where the plan draws its treatment: the share counts draws, or units about to be lost.
 STAGE_AT_RISK_DRAWN: Final = (
-    "For {node}, {share} of the treatments the plan gives by chance, or of the units still "
-    "following it, have almost no counterpart in the data."
+    "For {node}, {share} of the treatments the plan gives, or of the units still following it, "
+    "have almost no counterpart in the data."
 )
 #: The full-detail lines of an SDR or IPSI fit's overlap over time, one per row.
 SDR_LINE: Final = (

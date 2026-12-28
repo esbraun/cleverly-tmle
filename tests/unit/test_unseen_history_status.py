@@ -563,6 +563,38 @@ def test_a_function_of_a_withheld_mean_reads_the_refits(route: str) -> None:
         assert np.isfinite(estimate.plugin_std_error)
 
 
+def test_a_withheld_mean_reads_the_refits_of_a_design_with_unequal_groups() -> None:
+    """One group holds nine of ten rows, so the count of the groups alone would show no interval.
+
+    A replicate design does not read that count, and the withheld mean must not either.
+    """
+    frame = late_start(600)
+    n, groups = len(frame), 10
+    group = np.where(np.arange(n) < 540, 0, 1 + np.arange(n) % 9)
+    names = tuple(f"jk{g}" for g in range(groups))
+    for g, name in enumerate(names):
+        frame[name] = np.where(group == g, 0.0, groups / (groups - 1))
+    frame["wt"] = 1.0
+    data = LongitudinalData.from_frame(
+        frame,
+        replicates=ReplicateDesign(columns=names, type="JK1"),
+        weights="wt",
+        **LATE_COLUMNS,
+    )
+    options = {"horizons": [1, 2, 3], "restricted_horizons": [3], **ITERATED}
+    options |= {"censoring_learner": logistic(), "replicate_variance": "refit"}
+    plans = {"late": late_plan(0.3), "never": 0}
+    result = quiet(lambda: LTMLE(plans, **settings(**options)).fit(data))
+    early, last = result[level("late", 1)], result[level("late", 3)]
+    assert early.inference == "concentrated_psu_plugin"
+    assert last.inference == UNSEEN
+    assert last.design_status == early.inference
+    assert last.replicate.covariance is early.replicate.covariance
+    contrast = result.contrast(lambda p: p[1] - p[0], [level("late", 1), level("late", 3)])
+    assert contrast.inference == UNSEEN
+    assert np.isfinite(contrast.plugin_std_error)
+
+
 @pytest.mark.parametrize("route", ["jackknife", "refit", "linearized"])
 def test_the_rule_reads_the_analytic_variance(route: str, monkeypatch: Any) -> None:
     """The cutoff is set between the two standard errors, for the mean and for a contrast."""

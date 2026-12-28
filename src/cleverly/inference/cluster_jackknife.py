@@ -682,8 +682,8 @@ def reads_refits(estimate: Any) -> bool:
     One that supplies inference does.  So does a coefficient that too few units decide: its own
     interval stays withheld, but a function of it can rest on many units, and its variance then
     comes from the refits as every other of the fit does.  An estimate that the rule for unseen
-    treatment histories withholds is read by the status it had before: a contrast of it is withheld
-    or shown by its own shift.
+    treatment histories withholds is read by the status it had before, so its functions have a
+    variance too.
 
     Parameters
     ----------

@@ -11853,8 +11853,7 @@ class _SequentialEstimator:
             details.append(
                 f"plan {label!r} at t={time}{arm}: "
                 + (
-                    f"{share:.1%} of the treatments it gives by chance there have {source} "
-                    "probability"
+                    f"{share:.1%} of the treatments it gives there have {source} probability"
                     if (label, time, level, part) in drawn
                     else f"{share:.1%} have {source} probability of {what}"
                 )

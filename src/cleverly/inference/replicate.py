@@ -742,9 +742,8 @@ def _plugin_variance(estimate: Any) -> float:
     return variance
 
 
-def _own_status(estimate: Any) -> str:
-    """The estimate's status with the cluster-count statuses mapped to the curve's."""
-    status = str(estimate.inference)
+def _own_status(status: str) -> str:
+    """A status with the cluster-count statuses mapped to the curve's."""
     return "influence_curve" if status in CLUSTER_STATUSES else status
 
 
@@ -865,11 +864,16 @@ def with_linearized(
     # So is a projection coefficient's: the units that decide it are counted through the form.
     of_curve = estimate_df(rw, curve if np.any(curve != 0.0) else None)
     df = estimate_df(rw) if estimate.deciding else of_curve
-    status = _own_status(estimate)
-    if supplies_inference(status) and df < 1.0:
-        status = _NO_DF_STATUS
-    elif supplies_inference(status) and concentrated_psus(curve, rw, weights, psu_floor):
-        status = precedent_status((status, CONCENTRATED_PSU_STATUS))
+
+    def on_design(status: str) -> str:
+        status = _own_status(status)
+        if supplies_inference(status) and df < 1.0:
+            return _NO_DF_STATUS
+        if supplies_inference(status) and concentrated_psus(curve, rw, weights, psu_floor):
+            return precedent_status((status, CONCENTRATED_PSU_STATUS))
+        return status
+
+    status = on_design(str(estimate.inference))
     variance = linearized_variance(estimate, rw)
     if estimate.node is not None:
         variance += estimate.node.node_variance
@@ -898,6 +902,9 @@ def with_linearized(
                 decided["design_status"], status = status, withheld
                 if support_of is not None:
                     support = support_of(estimate.name, status, None)
+    if status == UNSEEN_HISTORY_STATUS:
+        # A function of the estimate, and its refits, read the status it had before the rule.
+        decided["design_status"] = on_design(estimate.design_status or "influence_curve")
     linearized = replace(
         estimate,
         replicate=record,

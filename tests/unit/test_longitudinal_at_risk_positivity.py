@@ -1150,7 +1150,7 @@ def test_a_policy_node_counts_each_level_by_its_draws(engine: str) -> None:
     assert (first.treatment, first.drawn) == (0.0, True)
     assert (second.treatment, second.drawn) == (pytest.approx(0.15, abs=1e-12), True)
     assert len(messages) == 1
-    assert "15.0% of the treatments it gives by chance there have an estimated" in messages[0]
+    assert "15.0% of the treatments it gives there have an estimated" in messages[0]
     frame = result.diagnostics.support().to_frame()
     np.testing.assert_allclose(frame["share_at_risk_below_bound"], [0.0, 0.15], atol=1e-12)
     items = {item.name: item for item in result.assess().diagnostics.items}
