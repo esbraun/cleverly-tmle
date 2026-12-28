@@ -13,8 +13,7 @@ and commit, the machine, each invocation's runtime, whether every key is fitted)
 ``--output``, and copies nothing into the study directory.  A stopped shard resumes when run
 again into the same ``--output``.  ``--merge D1 ... Dk`` refuses unless every shard is
 complete, every shard ran at this commit under this run's resume key, and the shards hold every
-key exactly once.  One later commit is allowed (:func:`policy_change`): the one that moves the study
-from ``gated`` to ``reporting`` after a red cell was diagnosed, which changes no fit.  It then joins their checkpoints in the scratch the shared driver keys by the
+key exactly once; it then joins their checkpoints in the scratch the shared driver keys by the
 run and runs the declared run from them, which fits nothing and publishes as an unsharded run
 does, the manifest adding ``generated_with.shards``.  A key's seeds are a function of the key
 alone, so the split changes no row.  With no ``--shard`` or ``--merge`` the run is the plain
@@ -47,7 +46,7 @@ from tests.diagnostics.rm18_shared import refusals, run_log
 from tests.parallel import available_cores
 from tests.studies.evidence import replication
 from tests.studies.evidence.manifest import merged_shards
-from tests.studies.evidence.registry import ROOT, StudyRecord
+from tests.studies.evidence.registry import StudyRecord
 
 #: The flags a declared run takes.
 FLAGS = ("--output", "--jobs", "--fresh", "--shard", "--merge")
@@ -105,44 +104,6 @@ def _shard_record(directory: Path) -> dict[str, Any]:
     if not stamp.exists():
         raise SystemExit(f"refused: {directory} holds no {SHARD_FILE}; it is not a shard's output")
     return dict(json.loads(stamp.read_text(encoding="utf-8")))
-
-
-def _text_at(commit: str, name: str) -> str:
-    return driver._git_bytes("show", f"{commit}:{name}").decode("utf-8")
-
-
-def _unread(record: StudyRecord, name: str) -> bool:
-    """Whether no fit of the study reads the file: a document, a test, or another study's record."""
-    own = record.artifacts.relative_to(ROOT).as_posix()
-    if name in record.modules or name.startswith(f"{own}/"):
-        return False
-    if name.startswith("tests/canonical/"):
-        return not name.endswith(".py") or name == "tests/canonical/sharded_run.py"
-    return name.startswith(("docs/", "tests/unit/", "tests/diagnostics/"))
-
-
-def policy_change(record: StudyRecord, head: str, merge: str) -> list[str]:
-    """Why commit ``merge`` is not ``head`` with the study moved from ``gated`` to ``reporting``.
-
-    A red cell without a defect is published under ``reporting`` (the red-cell rule of
-    ``docs/development/method-benchmarking.md``), and the policy is part of the declaration.  The
-    policy enters no fit, so the shards stay the evidence, provided nothing that a fit reads moved
-    with it.  In the runner module only the policy's one word may differ.  Outside it, only files
-    that no fit reads may differ (:func:`_unread`).  The other direction would drop a verdict, and it
-    is refused.
-    """
-    if record.publication_policy != "reporting":
-        return [f"{record.slug} is not under the reporting policy"]
-    runner = str(record.runner_module).replace(".", "/") + ".py"
-    names = driver._git_bytes("diff", "--name-only", "--no-renames", head, merge).decode()
-    moved = [name for name in names.splitlines() if name != runner and not _unread(record, name)]
-    if moved:
-        return [f"{', '.join(moved[:5])} changed between {head} and {merge}"]
-    old, new = 'publication_policy="gated"', 'publication_policy="reporting"'
-    before, after = _text_at(head, runner), _text_at(merge, runner)
-    if before.count(old) != 1 or before.replace(old, new) != after:
-        return [f"{runner} changed by more than its policy between {head} and {merge}"]
-    return []
 
 
 @dataclass(frozen=True)
@@ -315,25 +276,13 @@ class ShardedRun:
         records = [_shard_record(directory) for directory in directories]
         out = []
         heads = sorted({record["head"] for record in records})
-        accepted, reasons = key, []
-        if len(heads) == 1 and heads[0] != key["git"]["head"]:
-            # The key that the shards have if this commit moves the policy and nothing else.
-            reasons = policy_change(self.record, heads[0], key["git"]["head"])
-            if not reasons:
-                gated = dataclasses.replace(self.run_record(replicates), publication_policy="gated")
-                accepted = {
-                    **key,
-                    "declaration": driver.declaration_hash(gated),
-                    "git": {**key["git"], "head": heads[0]},
-                }
         if len(heads) > 1:
             out.append(f"the shards ran at different commits: {heads}")
-        if accepted["git"]["head"] not in heads:
+        if key["git"]["head"] not in heads:
             out.append(f"the shards ran at {heads}, and this merge runs at {key['git']['head']}")
-            out += reasons
-        canonical = driver.canonical(accepted)
+        canonical = driver.canonical(key)
         for directory, record in zip(directories, records, strict=True):
-            if record["key"] != driver.digest(accepted):
+            if record["key"] != driver.digest(key):
                 fields = sorted(
                     name
                     for name in {*record["run_key"], *canonical}

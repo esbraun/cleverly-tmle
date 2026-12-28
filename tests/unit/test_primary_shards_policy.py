@@ -1,4 +1,4 @@
-"""A merge at the commit that moves a study from ``gated`` to ``reporting`` (:mod:`tests.canonical.sharded_run`)."""
+"""A merge at the commit that moves a study from ``gated`` to ``reporting`` (:mod:`tests.canonical.primary_shards`)."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
+from tests.canonical import primary_shards
 from tests.canonical import regenerate as driver
-from tests.canonical import sharded_run
 from tests.studies import outcome_floor_targeting as study
 
 RUNNER = "tests/studies/outcome_floor_targeting.py"
@@ -81,6 +81,7 @@ def _record(policy: str) -> Any:
             {
                 RUNNER: REPORTING,
                 "docs/page.md": "",
+                "tests/tiers.py": "",
                 "tests/diagnostics/tool.py": "",
                 "tests/canonical/other_study/rows.csv": "",
             },
@@ -103,15 +104,15 @@ def test_only_a_move_of_the_policy_is_accepted(
     repository: Repository, files: dict[str, str], policy: str, refusal: str | None
 ) -> None:
     head = repository.commit(files)
-    reasons = sharded_run.policy_change(_record(policy), repository.first, head)
+    reasons = primary_shards.policy_change(_record(policy), repository.first, head)
     assert reasons == [] if refusal is None else refusal in reasons[0]
 
 
 def test_a_move_back_to_gated_is_refused(repository: Repository) -> None:
     reporting = repository.commit({RUNNER: REPORTING})
     gated = repository.commit({RUNNER: GATED})
-    assert sharded_run.policy_change(_record("gated"), reporting, gated)
-    assert sharded_run.policy_change(_record("reporting"), reporting, gated)
+    assert primary_shards.policy_change(_record("gated"), reporting, gated)
+    assert primary_shards.policy_change(_record("reporting"), reporting, gated)
 
 
 @pytest.mark.parametrize("change", [None, "versions", "declaration", "head"])
@@ -121,17 +122,19 @@ def test_the_merge_takes_the_gated_shards_and_no_others(
     head = repository.commit({RUNNER: REPORTING})
     record = _record("reporting")
     stand_in = SimpleNamespace(STUDY=record, PRIMARY_REPLICATES=2, PRIMARY_N=record.n)
-    run = sharded_run.ShardedRun(study=stand_in, properties=SimpleNamespace(), here=tmp_path)  # type: ignore[arg-type]
+    run = primary_shards.PrimaryShards(stand_in, SimpleNamespace(), tmp_path, lambda argv: None)  # type: ignore[arg-type]
     monkeypatch.setattr(
-        sharded_run.ShardedRun, "checkpoint_files",
-        lambda self, replicates, shard: [Path(f"{i}") for i in ((1, 2) if shard is None else (shard[0],))],
+        primary_shards.PrimaryShards, "checkpoint_files",
+        lambda self, replicates, shard, *, properties: [Path(f"{i}") for i in ((1, 2) if shard is None else (shard[0],))],
     )  # fmt: skip
 
     def key(policy: str, commit: str, versions: str = "1") -> dict[str, Any]:
-        declared = dataclasses.replace(run.run_record(2), publication_policy=policy)
+        declared = dataclasses.replace(run.run_record(2, record.n), publication_policy=policy)
         return {
             "declaration": driver.declaration_hash(declared),
             "git": {"clean": True, "head": commit},
+            "n": record.n,
+            "replicates": 2,
             "versions": {"numpy": versions},
         }
 
@@ -141,15 +144,15 @@ def test_the_merge_takes_the_gated_shards_and_no_others(
     folders = []
     for index in (1, 2):
         folder = tmp_path / f"s{index}"
-        (folder / sharded_run.SHARD_CHECKPOINTS).mkdir(parents=True)
-        (folder / sharded_run.SHARD_CHECKPOINTS / f"{index}").write_text("row")
+        (folder / primary_shards.SHARD_CHECKPOINTS).mkdir(parents=True)
+        (folder / primary_shards.SHARD_CHECKPOINTS / f"{index}").write_text("row")
         other = change == "head" and index == 2
         stamp = {
             "head": head if other else repository.first,
             "key": driver.digest(ran), "run_key": driver.canonical(ran), "complete": True,
             "declared": True, "shard": f"{index}/2", "index": index, "total": 2,
         }  # fmt: skip
-        (folder / sharded_run.SHARD_FILE).write_text(json.dumps(stamp))
+        (folder / primary_shards.SHARD_FILE).write_text(json.dumps(stamp))
         folders.append(folder)
     reasons = run.merge_refusals(folders, key("reporting", head), 2, declared=True)
     if change is None:
