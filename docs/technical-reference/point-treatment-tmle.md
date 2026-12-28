@@ -1999,7 +1999,7 @@ away from 0.
 | study | laws | reading |
 | --- | --- | --- |
 | [gated study](method-evidence/learned-rule-cvtmle.md) | `non_exceptional` and `misspecified_limit`, which meet C3 | every primary test and every property cell passes. Coverage is 0.9465 and 0.9413 over 6,000 replications at n = 2,000 |
-| [boundary study](method-evidence/learned-rule-cvtmle-boundary.md) | `exceptional`, where C3 fails, and `weak_blip`, within C3 | the interval under-covers at each law. Coverage is 0.8938 and 0.8948, and the SE ratio is 0.8211 and 0.8314 |
+| [boundary study](method-evidence/learned-rule-cvtmle-boundary.md) | `exceptional`, where C3 fails, and `weak_blip`, within C3 | the interval without the covariance between the folds under-covers at each law. Coverage is 0.8938 and 0.8948, and the SE ratio is 0.8211 and 0.8314 |
 | [study of the covariance between the folds](method-evidence/learned-rule-fold-covariance.md) | the same two laws and a constant effect of 0.05 | with that covariance the value covers 0.9376, 0.9435 and 0.9393 at n = 2,000, over 20,000 to 100,000 replications |
 
 #### The covariance between the folds
@@ -2106,7 +2106,7 @@ with the 99% lower end at or above 0.92.
 | logistic, main terms only, effects of 0.05 and 0.10 | 0.893 to 0.927 | 0.862 to 0.896 | 0.923 to 0.969 |
 | terms chosen by BIC, an effect of 0.20 | 0.896 to 0.936 | 0.912 to 0.960 | 0.885 to 0.902 |
 
-The high numbers of the last two rows come from draws whose rule equals the known regime, where the
+The high contrast numbers of the last two rows come largely from draws whose rule equals the known regime, where the
 difference and its interval are 0. Without the term the second row covers 0.886 to 0.900, 0.848 to 0.868 and 0.832 to 0.862. The study also gates three rule
 learners and eight compositions where no unit has an effect, and their values cover 0.931 to 0.946. It does not measure poor
 overlap. In the package's simulations with poor overlap and no effect, on a numpy copy of the fit, the
@@ -2383,8 +2383,9 @@ and 0.9967 for the optimal value with the sieve, with coverage 0.9469 to 0.9501 
 each). At n = 2,000 the SE ratios are 0.9289 and 0.9522 for the sieve and 1.0096 and 0.9544 for
 the learner, so a declared curve at that size can give an interval up to about 7% narrow.
 
-At the RM30 `exceptional` law the effect is zero everywhere, so C3 fails, and the interval
-under-covers: coverage 0.901 (99% interval 0.885 to 0.916) and SE ratio 0.833 at n = 2,000. No
+At the RM30 `exceptional` law the effect is zero everywhere, so C3 fails. Without the covariance between the folds the interval
+under-covers: coverage 0.901 (99% interval 0.885 to 0.916) and SE ratio 0.833 at n = 2,000. With it the value covers 0.946
+([study](method-evidence/learned-rule-fold-covariance.md)). No
 check detects such a law, and the study makes no claim there. With the size chosen by
 cross-validation, each outer fold fits 5 inner and 25 inner-inner nuisance pairs, and each pair of outer
 folds fits as many again. With ten folds that is 55 curves in place of 10: a fit at n = 2,000 takes

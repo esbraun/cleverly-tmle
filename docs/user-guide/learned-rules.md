@@ -86,7 +86,7 @@ covered:
 | logistic, without such products | 89% to 93% | 86% to 90% | 92% to 97% |
 | picks its own terms by BIC, a score for choosing among models | 90% to 94% | 91% to 96% | 88% to 90% |
 
-The highest numbers are not good news: there the rule often equals the plan it is compared with, and the
+The highest numbers in the last two columns are not good news: there the rule often equals the plan it is compared with, and the
 difference is exactly 0.
 
 It can cover less when few comparable people got one of the options. The package's simulations of that case,

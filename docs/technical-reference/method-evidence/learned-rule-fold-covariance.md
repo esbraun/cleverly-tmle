@@ -224,6 +224,7 @@ and its interval are then exactly 0, which is also the truth of that draw.
 The rule equals the comparator in 45% to 71% of the main-terms draws against treating everyone, and in 56% to 57%
 of the BIC draws against treating no one. Among the other draws those contrasts cover 0.845 to 0.906 and 0.802 to 0.907.
 An SE ratio is low where many reported SEs are 0: it falls to 0.39 for main terms and 0.65 for BIC.
+Without those draws the ratios are 0.73 to 0.80 for main terms, still too low, and 0.97 to 1.08 for BIC.
 
 ## Fitting failures
 
