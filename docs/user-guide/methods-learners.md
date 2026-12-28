@@ -457,7 +457,11 @@ outcome_model = SuperLearner(
 ```
 
 The estimator clones each candidate before fitting. The objects supplied by the caller therefore
-remain unfitted and can be reused in another method configuration. A randomized candidate built without
+remain unfitted and can be reused in another method configuration. A result keeps
+[its own copy of the learners](results-assessment.md#what-a-result-keeps), so a later change to
+yours does not reach it. In a learner class of your own, let the constructor only store its
+arguments, as scikit-learn requires: one that draws a random number gets another number in each
+copy. A randomized candidate built without
 a seed of its own, such as a forest with no `random_state`, takes the ensemble's `random_state` on
 that clone, so a seeded ensemble fits the same way on every run.
 

@@ -612,7 +612,7 @@ descriptive.
 `ContinuousSurvivalResult` declares a capability row for every assessment operation, so
 `result.assess()` reports each operation as run or refused and does not raise for a refused one.
 The support, score, nuisance and influence diagnostics read the record and the influence curves
-and refit nothing. The result also stores a copy of its estimator, with the seed resolved and the
+and refit nothing. The result also stores a copy of its estimator and hazard learners, with the seed resolved and the
 outer fold labels recorded, and its data, so `result.estimator.refit(result.data,
 random_state=result.estimator.random_state)` reproduces the fit bit for bit in one process. The
 refutation, the truncation curve and the simulated common cause refit that copy.

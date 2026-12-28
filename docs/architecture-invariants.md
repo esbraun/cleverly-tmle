@@ -245,6 +245,17 @@ learning and runtime configuration.
 The protocol can describe strategies in study language, but it cannot override another object's
 contract. Do not reintroduce root engine constructors or a parallel string-driven convenience path.
 
+A result owns its settings and its question. A change that the caller makes after the fit, to a
+learner, an estimator attribute or a declared regimen, must not move what the result says or
+refits. Two mechanisms in `cleverly.learners._settled` hold this. Every engine entry that builds a
+result carries `fits_a_copy` as its outermost decorator, or passes through one that does, so what
+the fit ran is what the result holds. `IdentifiedEffect.estimate` copies the method and the
+declared question under one memo and hands it to the fit, because later operations compare the
+estimator with the question by learner identity. A second, independent copy would make them
+refuse. The witnesses are in `tests/unit/test_settings_ownership.py`: a walk of every kind of fit,
+and the check that no engine entry lacks the copy. The module's docstring lists what stays shared.
+[The data](#dataframes-and-labels) has its own rule.
+
 One public question must normalize to one evidenced engine request. *Reconsider when* a distinct
 audience has a workflow that cannot use these contracts without losing information. The
 alternative must still converge to the same structured identification and result records.

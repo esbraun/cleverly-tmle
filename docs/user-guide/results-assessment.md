@@ -79,6 +79,27 @@ which no theory or study shows to be valid for this fit. The same holds for one 
 whose other estimates have intervals. Each is a diagnostic, and neither is a
 confidence statement.
 
+### What a result keeps
+
+A result holds its own copy of the learners, the settings and the question it was fitted with. If
+you change a learner or edit a list of treatments after the fit, neither the result nor a
+refutation of it changes. To run a refit with other settings on purpose, change the copy that the
+result holds:
+
+```python
+from sklearn.linear_model import LinearRegression
+
+result.estimator.outcome_learner = LinearRegression()
+refit = result.estimator.refit(result.data)
+```
+
+This affects later refits and summaries of `result`, and no other result of the study.
+
+A few objects cannot be copied and stay shared, so do not change them after a fit: a function you
+wrote and the values it reads, an object of a class of your own, such as a policy or a method, a
+`UserDict` or `SimpleNamespace`, and a learner that scikit-learn's `clone` refuses. If you subclass
+an estimator and store something on `self` during the fit, read it from `result.estimator`.
+
 `result.parameter_keys` maps each row name to a `ParameterKey`, which holds the parts of the name as
 fields, such as the treatment level (`key.value`) and the subgroup (`key.stratum`). Select rows in
 code by those fields, as the `treated` line above does, and not by parsing the printed name. On a

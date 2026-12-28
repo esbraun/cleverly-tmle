@@ -430,7 +430,8 @@ the template requires. The fit does not refuse.
 
 Under `lasso`, `treatment_learner` remains the fallback for a missingness mechanism, and the lasso
 candidates do not use it. A scikit-learn `FrozenEstimator` passes as a learner entry and is not
-refitted, because `clone` returns it unchanged. This holds for every learner argument.
+refitted, because `clone` returns it unchanged. The fit reads a deep copy of it, so a later `fit`
+of the wrapped model does not reach the result. This holds for every learner argument.
 
 **Evidence.** `tests/unit/test_ctmle_candidate_sequences.py` holds the scripted construction rule,
 the solver residual, the path ends, the row-identity audits, the refusals, and forced selection.
