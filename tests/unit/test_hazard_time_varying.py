@@ -1176,14 +1176,7 @@ def test_cross_fitting_covers_the_truth_and_solves_every_node() -> None:
         for t in range(1, law.n_times + 1):
             value = result.estimates[f"risk_regimen[{label} @ t={t}]"]
             truth = law.truth(one_hot(level), t)
-            # Only this clipped risk loses its interval. Still check its four-SE accuracy.
-            if (label, t) == ("never", 4):
-                assert value.inference == "truncated_cumulative_plugin"
-                assert value.bound_ratio < 0.95
-                se = value.plugin_std_error
-            else:
-                se = value.std_error
-            assert abs(value.psi - truth) < 4.0 * se
+            assert abs(value.psi - truth) < 4.0 * value.std_error
         record = result.fits[f"{label} @ t=4"].hazard
         assert record.converged
         assert all(node.relative_score <= TOL for node in record.nodes)

@@ -75,19 +75,20 @@ from .delta import (
 )
 from .influence import (
     _SECOND_MOMENT_CLUSTER_REFUSAL,
-    BOUND_RATIO_CUT,
     BootstrapSummary,
     CovarianceRule,
     OutcomeFamily,
     ParameterEstimate,
     Scale,
     _median_adjusted_variance,
+    bound_hides,
     combined_omission,
     derived_deciding,
     fewest_sampled_clusters,
     make_estimate,
     median_estimates,
     minimum_reference_df,
+    omission_reach,
     omitted_ratio,
     same_centring,
     scaled_leverage,
@@ -1210,8 +1211,8 @@ def _derived_omission(
     Returns
     -------
     tuple
-        The ``omitted_curve`` and ``bound_ratio`` of the result, and its status.  Both are
-        ``None`` when the rule does not run for some input.
+        The ``omitted_curve``, ``bound_ratio``, ``omission_error`` and ``omission_reach`` of
+        the result, and its status.  All are ``None`` when the rule does not run for some input.
     """
     if any(item.bound_ratio is None for item in inputs):
         return {}, status
@@ -1222,9 +1223,23 @@ def _derived_omission(
     ]
     omitted = combined_omission(parts)
     ratio = omitted_ratio(curve, omitted, cluster, centring)
-    if ratio < BOUND_RATIO_CUT:
+    # The errors of the inputs add with the absolute slopes, and the sum is then read in the
+    # result's own standard error: a difference can have a smaller one than either level.  An
+    # input without a reach leaves the result without one, unless its slope is 0.
+    error = sum(
+        abs(slope * _reported_slope(item)) * item.omission_error
+        for slope, item in zip(slopes, inputs, strict=True)
+        if item.omission_error and slope != 0.0
+    )
+    reach = omission_reach(error, curve, cluster, centring)
+    if bound_hides(ratio, reach):
         status = precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
-    return {"omitted_curve": omitted, "bound_ratio": ratio}, status
+    return {
+        "omitted_curve": omitted,
+        "bound_ratio": ratio,
+        "omission_error": error,
+        "omission_reach": reach,
+    }, status
 
 
 def _shown_interval(status: str, rule: str) -> TargetInterval:
@@ -1429,9 +1444,13 @@ def transform_estimate(
         outcome_family=estimate.outcome_family,
         curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
-        # The ratio does not move with the scale of the curve.
+        # The ratio and the reach do not move with the scale of the curve.
         omitted_curve=None if estimate.omitted_curve is None else slope * estimate.omitted_curve,
         bound_ratio=estimate.bound_ratio,
+        omission_error=None
+        if estimate.omission_error is None
+        else abs(slope) * estimate.omission_error,
+        omission_reach=estimate.omission_reach,
         deciding=estimate.deciding,
         # The delta method carries the predictable variation by the same slope as the curve.
         predictable_variance=None

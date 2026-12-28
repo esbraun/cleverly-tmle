@@ -521,7 +521,7 @@ def test_a_zero_after_the_event_is_not_read() -> None:
 
 
 def test_a_repeated_fit_reports_its_smallest_ratio() -> None:
-    frame = _law(600, share=0.3, treated=(0.21, 0.5), mean=(0.8, 0.4), seed=4)
+    frame = _law(3_000, share=0.3, treated=(0.215, 0.5), mean=(0.8, 0.4), seed=0)
     result = one_node(frame, (0.25, 1.0), n_folds=3, repeats=3)
     draws = [draw.estimates[ALWAYS] for draw in result.repeats]
     ratios = [draw.bound_ratio for draw in draws]
@@ -763,10 +763,17 @@ def test_the_status_warning_prints_the_ratio_under_five_percent_clipped() -> Non
         ).fit(frame, outcome="Y", treatment=["A1"], baseline=["W"])
     texts = [str(item.message) for item in caught]
     assert not any(text.startswith("Cumulative mechanism truncation") for text in texts)
-    ratio = f"{ALWAYS} (bound_ratio {result[ALWAYS].bound_ratio:.2f})"
+    always = result[ALWAYS]
+    ratio = (
+        f"{ALWAYS} (bound_ratio {always.bound_ratio:.2f}, "
+        f"omission_reach {always.omission_reach:.2f})"
+    )
     assert sum(ratio in text for text in texts) == 1
     assert NEVER not in next(text for text in texts if ratio in text)
 
 
 def test_an_estimator_without_the_status_files_no_ratio() -> None:
-    assert estimator_module._bound_ratio(np.ones(3), None, one_node(_few()).data, "off") is None
+    result = one_node(_few())
+    fit = next(iter(result.fits.values()))
+    omission = estimator_module._omission(result.data, result.scaler, "off", np.ones(3), fit)
+    assert set(omission) == {None}

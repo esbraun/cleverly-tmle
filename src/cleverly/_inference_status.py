@@ -1496,8 +1496,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         "truncated_cumulative_plugin": StatusRecord(
             plain_reason=(
                 "The cumulative bound (g_bounds=) leaves too much out of the estimate or of a "
-                "level it reads (bound_ratio below 0.95), or admits weights so large that a few "
-                "rows carry the influence curve, and no result gives an interval for that fit. "
+                "level it reads (bound_ratio below 0.95 with an omission_reach of at least 0.65), "
+                "or admits weights so large that a few rows carry the influence curve, and no "
+                "result gives an interval for that fit. "
                 "Lower a bound that clips, or add data. A bound_ratio of 0 means that a learner "
                 "gave a probability of 0 to what some unit did. A lower bound does not help "
                 "there: use a smoother learner, larger leaves or fewer strata."
@@ -1506,7 +1507,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "An LTMLE or SDR estimate reports no confidence interval, no p-value and no "
                 "standard error in three cases. First, its bound_ratio is below 0.95: the "
                 "ratio of its standard error to the error that the same residuals give at the "
-                "weights before the cumulative bound (g_bounds=). Second, it is a contrast of a "
+                "weights before the cumulative bound (g_bounds=), and its omission_reach is "
+                "at least 0.65: the clipped part of the population is large enough to hide an "
+                "error of that many standard errors. Second, it is a contrast of a "
                 "level that is withheld. Third, the resolved bound lies below 0.01, "
                 "a regimen it reads admits a cumulative probability below 0.01, and a few rows "
                 "carry the influence curve (relative SD of the variance above 0.125). A binding "
@@ -2315,8 +2318,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
 #: The status of a longitudinal fit whose ``ratio_trim=`` moved a positive per-node ratio.
 #: The estimator stamps it by name, so the name lives here once.
 TRIMMED_RATIO_STATUS: Final = "trimmed_ratio_plugin"
-#: The status of an LTMLE or SDR estimate whose bound ratio is below 0.95
-#: (:func:`~cleverly.inference.influence.omitted_ratio`), or whose sub-0.01 "auto" bound admits
+#: The status of an LTMLE or SDR estimate that the cumulative bound leaves too much out of
+#: (:func:`~cleverly.inference.influence.bound_hides`), or whose sub-0.01 "auto" bound admits
 #: weights that a few rows dominate. A parameter status, which the estimator stamps by name.
 TRUNCATED_CUMULATIVE_STATUS: Final = "truncated_cumulative_plugin"
 #: The status of a sequential g-computation or IPW fit that reads a regression fitted by a
