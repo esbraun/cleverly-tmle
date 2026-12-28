@@ -38,15 +38,16 @@ _EVIDENCE = ROOT / "docs" / "technical-reference" / "method-evidence"
 _PROBE_LINES = {
     "0.0871": "in-sample score minus true value, forest: mean 0.0871",
     "0.0036": "in-sample score minus true value, logistic: mean 0.0036",
-    "0.9475": "coverage 0.9475",
-    "0.9918": "SE over SD 0.9918",
-    "0.9375": "coverage 0.9375",
+    "0.9600": "coverage 0.9600",
+    "1.0138": "SE over SD 1.0138",
+    "0.9325": "coverage 0.9325",
 }
 
 #: The registered-study coverages the readings quote, keyed by the study page that prints them.
 _STUDY_COVERAGES = {
     "learned-rule-cvtmle.md": ("0.9465", "0.9413"),
     "learned-rule-cvtmle-boundary.md": ("0.8938", "0.8948"),
+    "learned-rule-fold-covariance.md": ("0.9376", "0.9435"),
 }
 
 #: Decimals the readings quote from the committed review probe or a study page, which no cell
@@ -87,9 +88,9 @@ def _check_probe_log() -> None:
     # The learned rule's coverage and SE ratio come from the learned-rule line, and the random
     # offer's coverage from its line, which the committed probe log labels "lottery".
     rule_line = next(line for line in text.splitlines() if line.startswith("learned rule:"))
-    assert "SE over SD 0.9918" in rule_line and "coverage 0.9475" in rule_line
+    assert "SE over SD 1.0138" in rule_line and "coverage 0.9600" in rule_line
     lottery_line = next(line for line in text.splitlines() if line.startswith("lottery minus"))
-    assert "coverage 0.9375" in lottery_line
+    assert "coverage 0.9325" in lottery_line
     # "the forest's in-sample score was too high": in every draw.
     forest_line = next(line for line in text.splitlines() if "forest:" in line)
     assert "share above zero 1.0000" in forest_line
@@ -148,7 +149,7 @@ def _check_protocol(namespace: dict[str, Any]) -> None:
 def _check_learned(namespace: dict[str, Any]) -> None:
     learned, value, record = namespace["learned"], namespace["value"], namespace["record"]
     truth, true_target = namespace["truth"], namespace["true_target"]
-    assert value.support.label == "supported" and value.support.row == "T24"
+    assert value.support.label == "experimental" and value.support.row is None
     (split,) = record.splits
     assert split.n_folds == 10 and set(split.fold_sizes) == {200}
     # "no patient reached them".
@@ -230,7 +231,7 @@ def _check_compare(namespace: dict[str, Any]) -> None:
     }
     for name in compared.to_frame()["estimand"]:
         support = compared[name].support
-        assert support.label == "supported" and support.row == "T58.combined.fold_evaluated"
+        assert support.label == "experimental" and support.row is None
     gaps = {option: compared[f"ate_learned_rule[learned rule vs {option}]"] for option in truths}
     # At a glance and the reading: "4.8 per 100 more than under current practice (2.9 to 6.7)",
     # "the true gap, 4.4, lies inside"; every interval holds its true gap.
@@ -290,16 +291,16 @@ def _check_effect_curve(namespace: dict[str, Any]) -> None:
 
 def _check_rule_options(namespace: dict[str, Any]) -> None:
     rows = namespace["rows"]
-    # "options with their labels": every row reads supported.
-    assert [row["label"] for row in rows] == ["supported"] * 5
+    # "Every row reads experimental".
+    assert [row["label"] for row in rows] == ["experimental"] * 5
     need_alone = next(row for row in rows if row["rule"].startswith("need alone"))
     assert round(need_alone["value"], 4) == 0.7097
     by_group = namespace["by_group"]
     assert round(by_group["ey_learned_rule[learned rule][lives_alone=0.0]"].psi, 4) == 0.7502
     assert round(by_group["ey_learned_rule[learned rule][lives_alone=1.0]"].psi, 4) == 0.6834
-    # "both supported; the overall row, 0.7168, mixes the two groups by their shares".
+    # "The overall row, 0.7168, mixes the two groups by their shares".
     for name in by_group.to_frame()["estimand"]:
-        assert by_group[name].support.label == "supported"
+        assert by_group[name].support.label == "experimental"
     overall = by_group["ey_learned_rule[learned rule]"]
     assert round(overall.psi, 4) == 0.7168 and overall.psi != namespace["value"].psi
     # "The default `CrossFitting()` ... with ten folds of 200 it gives the same value".

@@ -11,6 +11,7 @@ Registration order is report order.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 import numpy as np
 
@@ -18,7 +19,15 @@ from .._typing import FloatArray
 from ..exceptions import DataError
 from ..fluctuation.submodel import Submodel
 from ..inference.delta import log_odds_ratio_influence, log_ratio_influence
-from ..inference.influence import ArmMean, ParameterEstimate, atc_estimate, att_estimate
+from ..inference.fold_covariance import FoldTransfer
+from ..inference.influence import (
+    ArmMean,
+    ParameterEstimate,
+    atc_estimate,
+    att_estimate,
+    influence_variance,
+    unscale,
+)
 from .base import (
     OUTCOME_REGRESSION,
     TREATMENT_MECHANISM,
@@ -767,6 +776,7 @@ def _ey_learned_rule(ctx: TargetContext) -> list[ParameterEstimate]:
             mean.influence_curve,
             "level",
             reads=(LEARNED_RULE_CODE,),
+            folds=ctx.fold_transfer,
         )
     ]
 
@@ -786,6 +796,7 @@ def _ey_optimal_rule(ctx: TargetContext) -> list[ParameterEstimate]:
             mean.influence_curve,
             "level",
             reads=(LEARNED_RULE_CODE,),
+            folds=ctx.fold_transfer,
         )
     ]
 
@@ -878,6 +889,7 @@ def _learned_column_contrasts(ctx: TargetContext, stem: str) -> list[ParameterEs
                 first.influence_curve - second.influence_curve,
                 "difference",
                 reads=(arm, versus),
+                folds=_contrast_folds(ctx, -1.0 if flip else 1.0, first, second),
             )
         )
     label = ctx.learned_natural_course
@@ -895,9 +907,28 @@ def _learned_column_contrasts(ctx: TargetContext, stem: str) -> list[ParameterEs
                 first.influence_curve - second.influence_curve,
                 "difference",
                 reads=(LEARNED_RULE_CODE,),
+                folds=_contrast_folds(ctx, -1.0 if ctx.natural_course_flip else 1.0, first, second),
             )
         )
     return out
+
+
+def _contrast_folds(
+    ctx: TargetContext, sign: float, first: ArmMean, second: ArmMean
+) -> FoldTransfer | None:
+    """The covariance between folds of the learned column's contrast, with its ``sign``.
+
+    The comparator reads no learned rule, so it adds nothing. The curve variances of the two
+    means set the scale on which the contrast's own curve variance reads as 0
+    (:attr:`~cleverly.inference.fold_covariance.FoldTransfer.dropped`).
+    """
+    if ctx.fold_transfer is None:
+        return None
+    spread = sum(
+        influence_variance(unscale(mean.psi, mean.influence_curve, ctx.scaler, "level")[1])
+        for mean in (first, second)
+    )
+    return replace(ctx.fold_transfer.scaled(sign), reference_variance=float(spread))
 
 
 def _ey_ipsi(ctx: TargetContext) -> list[ParameterEstimate]:

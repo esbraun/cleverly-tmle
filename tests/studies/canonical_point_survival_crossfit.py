@@ -149,6 +149,7 @@ TRUTH = {scenario: _truth(scenario) for scenario in SCENARIOS}
 
 def fit(scenario: str, frame: pd.DataFrame) -> Any:
     """The subject's primary fit of one scenario's sample."""
+    law = SCENARIOS[scenario]
     return LTMLE(
         REGIMENS[scenario],
         reference="arm0",
@@ -157,11 +158,11 @@ def fit(scenario: str, frame: pd.DataFrame) -> Any:
         max_iter=100,
         tol=1e-10,
         random_state=0,
-        outcome_learner=common.CellMeans(),
-        pseudo_learner=common.CellMeans(),
+        outcome_learner=common.CellMeans("static", law),
+        pseudo_learner=common.CellMeans("static", law),
         treatment_learner=common.CellProbabilities(),
-        censoring_learner=common.CellMeans(),
-    ).fit(SCENARIOS[scenario].container(frame))
+        censoring_learner=common.CellMeans("retention", law),
+    ).fit(law.container(frame))
 
 
 def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:

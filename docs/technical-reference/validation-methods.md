@@ -1722,7 +1722,9 @@ At strength $k$ the learned-rule limits use $D_\psi \pm k D_{\bar B}$, with the
 fold-norm bias scale $\bar B$. A fold-evaluated mean over splits uses the sum of
 squares of the mean curve divided by $n^2$. A known regime on the same fit uses its
 own bias scale and the variance rule of its reported estimate, as on a standalone
-regime fit. The [variance calculation](#standard-error-of-the-omitted-variable-bound)
+regime fit. Each limit's variance adds the covariance between the folds that the estimate's interval holds
+([learned rules](point-treatment-tmle.md#learned-rules)), so at strength 0 the limits start at the interval. The
+standard error of the bias itself does not hold it. The [variance calculation](#standard-error-of-the-omitted-variable-bound)
 distinguishes stacked and fold-evaluated reports.
 
 The summaries print a note that the bound keeps the rules the fit learned fixed, that each limit
@@ -2077,7 +2079,10 @@ $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, on the bound and in `robustnes
 unlicensed, and `to_dict()` adds `rva_limit_licensed` and `rva_limit_sentence`.
 
 The `learned_rule+optimal_rule` row covers a known treatment mechanism only, and a limit whose
-estimate is not `supported` stays unlicensed under every row. The `learned_rule+split_mean` row
+estimate is not `supported` stays unlicensed under every row. The learned rule's own value reads
+`experimental` at every fit ([the label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)), so
+today the other seven rows license no limit. They keep what the study measured, and the descriptive
+reading names them. The `learned_rule+split_mean` row
 covers `repeats=5` only. The law of the data and $n$ above 2,000 are not keyed;
 [the study's page](method-evidence/learned-rule-ovb-limits.md#limitations) states why.
 `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a declared fit of
@@ -2145,8 +2150,7 @@ that the covariate has in the population.
 
 **What a licensed limit covers.** The study's band for a 95% limit is 0.92 to 0.98, so a licensed
 limit can cover a little less than its level. Each row's sentence gives the lowest coverage its cells
-measured. That is 93.4% for the upper limit of the value of the optimal rule, 93.8% for that of a
-learned-rule value at a level of an intermediate variable, 93.9% for the ATC of a plain cross-fitted
+measured. That is 93.4% for the upper limit of the value of the optimal rule, 93.9% for the ATC of a plain cross-fitted
 fit with a binary outcome, and 94.1% with a continuous one. It is about 94.2% or more for every other rule.
 The pages of [the default-level study](method-evidence/ovb-limit-default-level.md#result) and of [the
 study of plain fits](method-evidence/ovb-limit-plain.md#result) name each end that falls short and say why.
@@ -6015,6 +6019,11 @@ The measurement-error draw perturbs the covariates after the resample, so each u
 Each refit then estimates the value of the fit's own rules, as the [learned-rule replay](#simulated-common-cause-stress-surface) does.
 The placebo refits as the fit did, because the placebo law gives every rule the value `E[Y]`.
 The placebo reads the learned-rule level against the weighted mean of the outcome.
+
+The covariance between the folds that learned the rules is part of the placebo's standard errors, because the placebo learns its rules again.
+The `subset` test holds the rules fixed, so its predicted spread reads the curve's standard error.
+The noise test measures its shift in units of the reported standard error, so the same shift reads smaller where that covariance is large.
+
 `tests/unit/test_refute_learned_rule.py` recomputes each refit by hand and relearns the rule as a mutation control.
 
 At a level $z$ of the intermediate the placebo permutes the treatment alone, so every rule's value

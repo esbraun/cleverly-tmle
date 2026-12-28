@@ -375,7 +375,7 @@ class PositivityReport:
         what each divides by instead.
     nuisance_bound : float
         The lower bound applied to the *fitted* mechanisms above.  A derived row has no
-        single such bound -- see :meth:`_bound_label`.
+        single such bound: each of its factors meets its own.
     simplex_deviation : float
         Largest ``|sum_a g(a | W) - 1|`` across rows *after* truncation, and ``0`` for a
         two-armed fit, where the complement form preserves the sum exactly.
@@ -458,22 +458,6 @@ class PositivityReport:
             "propensity": [row[2] for row in rows],
         }
         return emit_frame(payload, data, backend=self.backend)
-
-    def _bound_label(self, name: str) -> str:
-        """How a mechanism row was truncated, as text a message can print.
-
-        A derived row is the only kind with **more than one** bound: the estimator clips
-        each factor separately and multiplies them, so naming any one alone -- which both
-        call sites used to do, always ``nuisance_bound`` -- quotes a bound that row was
-        never held to.  How many it names comes from
-        :data:`_COMPOSED_NUISANCE_FACTORS`, so a further composition does not need a
-        second place to agree with.
-        """
-        if name in _COMPOSED_MECHANISMS:
-            nuisance_factors = _COMPOSED_NUISANCE_FACTORS[name]
-            tail = " x ".join(f"[{self.nuisance_bound:.4g}, 1]" for _ in range(nuisance_factors))
-            return f"[{self.bounds[0]:.4g}, {self.bounds[1]:.4g}] x {tail}, factor by factor"
-        return f"[{self.nuisance_bound:.4g}, 1]"
 
     def summary(self, detail: Detail = "short") -> Summary:
         """Return the printed summary of the overlap check.
