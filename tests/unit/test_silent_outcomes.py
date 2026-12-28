@@ -8,6 +8,7 @@ hold the arithmetic of :mod:`cleverly.inference._silent_outcomes`; whole fits ar
 
 from __future__ import annotations
 
+from dataclasses import fields
 from typing import Any
 
 import numpy as np
@@ -30,16 +31,22 @@ def block(
     *,
     scale: Any = None,
     variance: float = 1.0,
+    squares: Any = None,
     parts: Any = None,
     cause: int = 0,
 ) -> OutcomeRows:
-    """A block whose rows are the entries of ``loading``, one column a coefficient."""
+    """A block whose rows are the entries of ``loading``, one column a coefficient.
+
+    Without ``squares`` the residuals are too large to offset less than the outcomes do.
+    """
     eta = np.asarray(loading, dtype=float)
     eta = eta[:, None] if eta.ndim == 1 else eta
     held = None if parts is None else np.asarray(parts, dtype=float).reshape(eta.shape)
     size = np.ones(len(eta)) if scale is None else np.asarray(scale, dtype=float)
     y = np.asarray(outcome, dtype=float)
-    return outcome_block(eta, size, y, variance, held, np.ones(len(eta), bool), cause=cause)
+    far = np.full(y.size, 1e6 * (1.0 + np.ptp(y)) ** 2) if squares is None else squares
+    rows = np.ones(len(eta), bool)
+    return outcome_block(eta, size, y, np.asarray(far), variance, held, rows, cause=cause)
 
 
 def hidden(*blocks: OutcomeRows, a: Any = ONE) -> float:
@@ -244,6 +251,14 @@ def test_a_top_group_needs_three_rows_and_half_of_the_side(top: Any) -> None:
     assert hidden(block(*_doses(np.asarray(top), 0.3))) == 0.0
 
 
+@pytest.mark.parametrize(("size", "seen"), [(2, False), (3, True)])
+def test_three_rows_make_a_top_group(size: int, seen: bool) -> None:
+    eta = np.r_[np.full(size, 10.0), np.full(4 * size, 5.0)]
+    y = np.r_[np.zeros(size), np.arange(4 * size) % 2]
+    calm = np.zeros(eta.size)
+    assert (hidden(block(eta, y, squares=calm)) > 0.0) is seen
+
+
 def test_a_group_without_a_gap_below_it_is_not_seen() -> None:
     """Pinned limits: a ratio of .55 is no gap, and ten rows between can fill one."""
     top = np.linspace(0.9, 1.0, 48)
@@ -330,6 +345,34 @@ def test_a_cause_does_not_net_another() -> None:
     assert hidden(block(*varying), block(*silent)) < apart
 
 
+def test_a_fitted_difference_between_two_cells_offsets_nothing() -> None:
+    """A silent cell beside one with costs near 10: their distance is no noise."""
+    eta = np.r_[np.ones(100), np.full(100, -1.0)]
+    y = np.r_[np.zeros(50), np.tile([9.9, 10.1], 25), np.tile([9.9, 10.1], 50)]
+    parts = np.r_[np.ones(50), np.zeros(150)]
+    noise = np.r_[np.zeros(50), np.full(150, 0.01)]
+    variance = float(noise.mean())
+    settings: dict[str, Any] = {"variance": variance, "parts": parts}
+    # The residuals leave the noise of the 50 costs, whose squares fall short of the variance
+    # over the block when the silent rows are read with them.
+    excess = 50 * (0.01 - variance) - 50 * variance
+    explained = max(0.0, excess + 0.01 * np.sqrt(50))
+    found = hidden(block(eta, y, squares=noise, **settings))
+    assert found == pytest.approx(50 * variance - explained)
+    assert found > 0.8 * 50 * variance
+    assert hidden(block(eta, y, **settings)) == 0.0
+
+
+def test_the_smaller_reading_of_what_chance_explains_counts() -> None:
+    """Residuals above those of the block, with no event above the share of the group."""
+    early, late = group(40, 960, events=2), block(*group(40, 960))
+    outcomes_alone = hidden(block(*early), late)
+    squares = np.r_[np.full(40, 0.5), np.zeros(960)]
+    assert hidden(block(*early, squares=squares, variance=0.02), late) == outcomes_alone > 0.0
+    calm = block(*early, squares=np.full(1_000, 1e-6), variance=1e-6)
+    assert hidden(calm, late) == pytest.approx(3.0, abs=1e-4)
+
+
 # ------------------------------------------------------------------ combinations
 
 
@@ -359,12 +402,24 @@ def test_two_silent_rows_count_as_two_rows_whatever_cluster_holds_them(sign: flo
     assert hidden(block(eta, y, variance=0.2)) == pytest.approx(0.4)
 
 
+def test_a_record_holds_at_most_the_numbers_that_the_memory_guards_count() -> None:
+    """Two columns, 540 rows of 0 that both have a silent part, and 60 distinct costs."""
+    level = np.arange(600) % 2
+    y = np.where(np.arange(600) < 540, 0.0, 1.0 + np.arange(600))
+    held = block(np.eye(2)[level], y, parts=np.where(y[:, None] == 0.0, np.eye(2)[level], 0.0))
+    arrays = [getattr(held, item.name) for item in fields(held)]
+    numbers = sum(array.size for array in arrays if isinstance(array, np.ndarray))
+    assert 600 * (2 * 2 + 3) < numbers <= 600 * (2 * 2 + 5)
+
+
 def test_a_fit_without_a_silent_row_costs_nothing() -> None:
     assert hidden() == 0.0
     distinct = block(np.r_[np.ones(5), np.zeros(5)], np.arange(10.0))
     assert not distinct.repeats
     assert hidden(distinct) == 0.0
-    empty = outcome_block(np.zeros((3, 1)), np.ones(3), np.zeros(3), 1.0, None, np.zeros(3, bool))
+    empty = outcome_block(
+        np.zeros((3, 1)), np.ones(3), np.zeros(3), np.zeros(3), 1.0, None, np.zeros(3, bool)
+    )
     assert hidden(empty) == 0.0
 
 

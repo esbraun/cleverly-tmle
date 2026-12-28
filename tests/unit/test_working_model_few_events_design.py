@@ -130,14 +130,12 @@ def _miss(hits: int, fits: int, size: int, low: float, high: float) -> float:
 def _rule_misses(name: str) -> float:
     """The predicted misses of the decision, coverage and control gates of a cell."""
     cell = study.CELLS[name]
-    kept, silent, withheld, varying, either, covered, before = PILOT[name]
+    kept, silent, withheld, varying, _, covered, before = PILOT[name]
     assert cell.silent_limit is not None
     miss = _miss(withheld, silent, cell.silent_sample, cell.silent_limit, 1.0)
     miss += _miss(0, varying, cell.varies_sample, 0.0, study.VARIES_LIMIT)
     if cell.bystander is not None:
-        decided = silent + varying + either
-        size = decided * cell.replicates // kept
-        miss += _miss(0, decided, size, 0.0, study.VARIES_LIMIT)
+        miss += _miss(0, kept, cell.replicates, 0.0, study.VARIES_LIMIT)
     if cell.coverage:
         miss += _miss(covered, kept, study.SAMPLE, study.COVERAGE_FLOOR, 1.0)
         miss += _miss(before, kept, study.SAMPLE, 0.0, study.NOMINAL)
@@ -354,11 +352,16 @@ def test_a_key_writes_exactly_the_cells_it_names(name: str) -> None:
     pd.testing.assert_frame_equal(pd.DataFrame(rows), pd.DataFrame(properties._fit(key, None)))
 
 
+@pytest.mark.parametrize("first", ["rule", "shown"])
 def test_the_attempts_of_a_replicate_are_counted_by_what_they_lost(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, first: str
 ) -> None:
-    """A refusal, an interval the library withheld before, two that the rule withholds, then one shown."""
+    """A refusal, an interval the library withheld before, two that the rule withholds, then one shown.
+
+    The intercept is withheld where the target had no interval before, which no gate may count.
+    """
     kinds = iter(["refused", "before", "rule", "rule", "shown"])
+    aside = iter(["rule", first, "rule", "shown"])
     cases = iter([laws.VARIES, laws.SILENT, laws.VARIES, laws.VARIES])
 
     def fit(law: Any, frame: pd.DataFrame) -> str:
@@ -368,9 +371,10 @@ def test_the_attempts_of_a_replicate_are_counted_by_what_they_lost(
         return kind
 
     def estimates(law: Any, kind: str) -> dict[str, Any]:
-        return dict.fromkeys(
-            ("one", "V"), SimpleNamespace(kind=kind, supplies_inference=kind == "shown")
-        )
+        return {
+            name: SimpleNamespace(kind=own, supplies_inference=own == "shown")
+            for name, own in (("one", next(aside)), ("V", kind))
+        }
 
     monkeypatch.setattr(laws, "fit", fit)
     monkeypatch.setattr(laws, "estimates", estimates)
@@ -382,7 +386,8 @@ def test_the_attempts_of_a_replicate_are_counted_by_what_they_lost(
     )
     cell = study.CELLS["point_group"]
     item = study.replicate_of(cell, lambda attempt: _rng(cell.name, 0, attempt))["V"]
-    assert (item.attempts, item.case, item.bystander) == (5, laws.VARIES, 2)
+    assert (item.attempts, item.case) == (5, laws.VARIES)
+    assert item.bystander_today is (first == "rule")
     assert (item.today, item.withheld_today, item.kept) == (
         {"kind": "rule"},
         True,
@@ -442,7 +447,7 @@ def _rows(
                 leaked = (place >= 1.0 - events * (1.0 - silent)) & (silent < 1.0)
                 frame.loc[leaked, "case"] = study.CLASSES.index(laws.SILENT)
                 frame["withheld_varies"] = (place < varies).astype(int)
-                frame["bystander"] = (place < bystander).astype(int)
+                frame["bystander_today"] = (place < bystander).astype(int)
             frames.append(frame)
     return pd.concat(frames, ignore_index=True)
 
@@ -470,6 +475,15 @@ def test_every_gate_passes_on_the_declared_behaviour_and_fails_on_its_defect(
     # With few silent fits a sample is not filled, and an empty one decides nothing.
     assert _failed(monkeypatch, events=0.02) == {"silent", "classes"}
     assert _failed(monkeypatch, events=0.0) == {"silent", "classes"}
+
+
+def test_a_gate_whose_sample_is_not_full_does_not_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One covered fit of 10,000 is lost, so each limit is as good as before."""
+    monkeypatch.setattr(study, "THIN_CELLS", {})
+    rows = _rows()
+    table = study.gate_table(rows[rows["replicate"] != 17])
+    table = table[table["cell"].str.contains("point_group|loss_terms")].set_index("gate")["passed"]
+    assert not table.loc[["coverage", "control", "loss", "bystander"]].astype(bool).any()
 
 
 def test_a_decision_gate_reads_the_withheld_fits_of_a_replicate_before_its_kept_one() -> None:

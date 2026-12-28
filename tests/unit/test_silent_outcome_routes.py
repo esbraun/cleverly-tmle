@@ -27,6 +27,7 @@ from cleverly.bases import Linear, Modifiers
 from cleverly.data import CausalData
 from cleverly.effect_modification import EffectModification
 from cleverly.estimators import DRTMLE, TMLE
+from cleverly.exceptions import CapabilityError
 from cleverly.inference import _projection_leverage as leverage
 from cleverly.inference._projection_leverage import DecidingCombination
 from cleverly.inference._silent_outcomes import LABELLED_SHARE, WITHHELD_SHARE
@@ -695,6 +696,19 @@ def test_a_curve_withholds_labels_and_shows_its_points(curve: Any) -> None:
     assert (SPARSE_ROWS_REASON in contrast.support.reason) == bool(read.sparse[at])
 
 
+def test_a_band_refusal_names_each_point_to_leave_out() -> None:
+    """One group without an event, and one of 20 rows with events, which has a t reference."""
+    data = frame(24, events=False).assign(X=0.0)
+    data.loc[24:43, ["X", "Y"]] = np.column_stack([np.ones(20), np.arange(20) // 2 % 2])
+    model = point(data).effect_curve().model
+    grid = {"V": np.array([0.0, 0.0, 1.0]), "X": np.array([0.0, 1.0, 0.0])}
+    read = model.references(grid)
+    assert np.isfinite(read.df[1]) and read.withheld.tolist() == [False, False, True]
+    text = model.band_refusal(grid)
+    assert "at grid point 1," in text and "at grid point 2 " in text
+    assert model.band_refusal({name: value[:1] for name, value in grid.items()}) is None
+
+
 def test_a_loaded_result_withholds_the_same_contrasts(curve: Any, tmp_path: Any) -> None:
     curve.save(tmp_path / "fit.pkl")
     loaded = cleverly.load(tmp_path / "fit.pkl")
@@ -718,6 +732,8 @@ def test_a_replay_at_another_truncation_bound_reads_the_rule_again(curve: Any) -
 def test_the_joint_test_and_the_band_leave_out_a_withheld_coefficient() -> None:
     result = point(frame(24, events=False, dose=True), simultaneous=True)
     assert result.estimates["cate_projection[X]"].supplies_inference
+    with pytest.raises(CapabilityError):
+        result.heterogeneity_test()
     assert result.simultaneous is None or "cate_projection[V]" not in result.simultaneous.bands
 
 
@@ -914,6 +930,14 @@ def test_rows_that_inform_nothing_change_nothing() -> None:
             ]
 
 
+def test_a_repeated_fit_reads_each_split() -> None:
+    found = point(frame(24, events=False), cross_fit=True, repeats=3)
+    estimate = found.estimates["cate_projection[V]"]
+    assert estimate.inference == FEW
+    shares = [part.silent_share for part in estimate.deciding]
+    assert len(set(shares)) == 3 and min(shares) > WITHHELD_SHARE
+
+
 def test_one_split_that_withholds_withholds_the_estimate() -> None:
     from cleverly.inference.influence import deciding_reference
 
@@ -921,6 +945,22 @@ def test_one_split_that_withholds_withholds_the_estimate() -> None:
     varying = slope("LTMLE", frame(24, events=True, dose=True)).deciding[0]
     assert deciding_reference([varying, varying])[0] != FEW
     assert deciding_reference([varying, silent, varying])[0] == FEW
+
+
+def test_the_costs_of_other_cells_do_not_hide_a_silent_cell() -> None:
+    """Rare large costs in one of four cells, none of them seen, and costs near .1 elsewhere."""
+    data = frame(300, events=False)
+    silent = (data["V"] == 1.0) & (data["A1"] == 1.0)
+    data["Y"] = np.where(silent, 0.0, np.random.default_rng(1).uniform(0.09, 0.11, ROWS))
+    settings: dict[str, Any] = {
+        "outcome_learner": LinearRegression(),
+        "outcome_by_arm": True,
+        "q_bounds": (0.0, 15.0),
+        "effect_modification": EffectModification(Linear(["V"]), Modifiers(["V"]), "difference"),
+    }
+    assert not point(data, **settings).estimates["cate_projection[V]"].supplies_inference
+    data.loc[np.flatnonzero(silent)[0], "Y"] = 15.0
+    assert point(data, **settings).estimates["cate_projection[V]"].supplies_inference
 
 
 def test_a_contrast_of_two_records_takes_the_worse_status() -> None:

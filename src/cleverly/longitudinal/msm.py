@@ -1375,6 +1375,7 @@ def outcome_rows(
                 for step in (fits[k].steps[time - 1] for k in live)
             ]
         )
+        squares = np.where(read, residual, 0.0) ** 2
         entry = np.where(read, weights[:, None] * model.weights[:, live] * clever, 0.0)
         shows = horizons[live] == time
         if data.is_survival:
@@ -1388,7 +1389,9 @@ def outcome_rows(
                 np.einsum("ic,icp->ip", entry, model.design[:, live]),
                 weights * np.max(np.where(read, np.abs(clever), 0.0), axis=1),
                 outcome,
-                float(np.mean(residual[read] ** 2)) if read.any() else 0.0,
+                # A row that several cells read has the mean of their squares.
+                np.sum(squares, axis=1) / np.maximum(np.sum(read, axis=1), 1),
+                float(np.mean(squares[read])) if read.any() else 0.0,
                 None
                 if silent is None
                 else np.einsum("ic,icp->ip", np.where(shows, entry, 0.0), silent[:, live]),

@@ -1756,10 +1756,10 @@ def test_a_working_model_adds_exactly_its_term() -> None:
     assert (with_msm.msm, without.msm) == (True, False)
     term = 8 * with_msm.n * _memory_guard.CONSTANTS["ltmle"]["RS_msm"]
     # Two coefficients keep two corrected curves and the triangle of a 2 x 2 matrix a row.  The one
-    # node that shows an outcome keeps two loadings, two silent parts, a weight and a code a row.
+    # node that shows an outcome keeps two loadings, two silent parts and five numbers a row.
     assert (with_msm.coefficients, without.coefficients) == (2, 0)
     assert (with_msm.outcome_blocks, without.outcome_blocks) == (1, 0)
-    record = 8 * with_msm.n * (2 + 3 + 6)
+    record = 8 * with_msm.n * (2 + 3 + 9)
     assert _memory_guard.draw_bytes(with_msm) - _memory_guard.draw_bytes(without) == (
         pytest.approx(term * with_msm.plans * with_msm.steps + record, rel=1e-12)
     )

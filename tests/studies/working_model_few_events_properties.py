@@ -54,7 +54,7 @@ SIDE_COLUMNS: Final[tuple[str, ...]] = (
     "silent_share",
     "withheld",
     "case",
-    "bystander",
+    "bystander_today",
     *(f"withheld_{case}" for case in study.CLASSES),
     *(f"lost_{reason}" for reason in dict.fromkeys((*thin.LOST, *study.LOST))),
 )
@@ -160,7 +160,7 @@ def _rule_fit(key: Key, rngs: Any) -> list[dict[str, Any]]:
             row |= {
                 "fit_attempts": item.attempts,
                 "case": study.CLASSES.index(item.case),
-                "bystander": item.bystander,
+                "bystander_today": int(item.bystander_today),
                 **{f"withheld_{case}": count for case, count in item.withheld.items()},
                 **{f"lost_{reason}": count for reason, count in item.lost.items()},
             }

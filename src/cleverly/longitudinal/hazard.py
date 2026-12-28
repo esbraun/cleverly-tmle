@@ -4389,6 +4389,7 @@ class MSMTargets:
                         loading(same, every, time, cause),
                         weights * clever[:, time],
                         np.asarray(data.event_by(time + 1, fits[cause][0].cause), dtype=float),
+                        residual[:, time, cause] ** 2,
                         float(np.mean(residual[rows, time, cause] ** 2)),
                         None if silent is None else loading(*silent, time, cause),
                         rows,

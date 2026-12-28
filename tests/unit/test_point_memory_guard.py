@@ -484,7 +484,7 @@ def test_projection_wide_interactions(recorded: list[Any]) -> None:
     counts = recorded[-1].counts
     assert counts.projection.retained(10_000, 466) == (
         # Two curves and two rank-one factors, then the rows that show the outcome.
-        2 * 74_560_000 + 8 * 466**2 + 8 * 10_000 * (2 * 466 + 2) + 8 * 466**2
+        2 * 74_560_000 + 8 * 466**2 + 8 * 10_000 * (2 * 466 + 5) + 8 * 466**2
     )
 
 
@@ -708,16 +708,16 @@ def test_projection_records_and_concurrent_work(recorded: list[Any]) -> None:
     engine, data = _projection_case(4, simultaneous=False)
     engine._planned_fits(data)
     c = recorded[-1].counts
-    assert _memory.coefficient_vectors(c) == 5 * 5 + 2 * 5 + 2 + 1
+    assert _memory.coefficient_vectors(c) == 5 * 5 + 2 * 5 + 5 + 1
     clustered = dataclasses.replace(
         c, clustered=True, projection=dataclasses.replace(c.projection, clusters=100)
     )
-    assert _memory.coefficient_vectors(clustered) == 39
+    assert _memory.coefficient_vectors(clustered) == 42
     # A row record per stratum beside the pooled record, with padded curves.
     stratified = dataclasses.replace(c.projection, strata=((400, 0), (600, 0)))
-    assert stratified.retained(1000, 5) == 8 * (3 * (10_000 + 2 * 25) + 2 * 10_000 + 2 * 12_000)
+    assert stratified.retained(1000, 5) == 8 * (3 * (10_000 + 2 * 25) + 2 * 10_000 + 2 * 15_000)
     narrow = dataclasses.replace(c, terms=2, coefficients=2)
-    assert _memory.coefficient_vectors(narrow) == 16
+    assert _memory.coefficient_vectors(narrow) == 19
     base = dataclasses.replace(c, processes=False, jobs=2)
     one, two, three = (_memory.predict(dataclasses.replace(base, bootstrap=b)) for b in (1, 2, 3))
     assert two.bootstrap - one.bootstrap > 2 * 8 * 1000 * 5**2
@@ -729,7 +729,7 @@ _STRATA = tuple((500, 0) for _ in range(8))
 #: Conditional contrasts in which different storage terms are the largest: changes to the counts,
 #: changes to the projection record, and the golden validation, targeting and bootstrap phases.
 PROJECTION_GOLDEN: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[int, int, int]]] = {
-    "repeats and levels": ({"repeats": 3}, {"levels": 2}, (3_297_152, 36_659_520, 74_058_880)),
+    "repeats and levels": ({"repeats": 3}, {"levels": 2}, (3_297_152, 37_331_520, 75_402_880)),
     "no correction": ({}, {"leverage": False}, (1_697_152, 4_001_152, 10_726_144)),
     "ratio, no correction": (
         {},
@@ -741,27 +741,27 @@ PROJECTION_GOLDEN: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[int, in
         {"leverage": False, "strata": _STRATA},
         (1_697_152, 30_112_000, 67_650_560),
     ),
-    "strata": ({}, {"strata": _STRATA}, (1_697_152, 39_802_432, 93_708_160)),
+    "strata": ({}, {"strata": _STRATA}, (1_697_152, 40_090_432, 94_476_160)),
     "strata, ratio": (
         {},
         {"leverage": False, "strata": _STRATA, "log_ratio": True},
         (1_697_152, 39_712_000, 86_850_560),
     ),
-    "folds": ({}, {"folds": 10}, (1_697_152, 22_844_736, 50_399_616)),
+    "folds": ({}, {"folds": 10}, (1_697_152, 23_036_736, 50_879_616)),
     "one large cluster": (
         {"clustered": True},
         {"clusters": 101, "largest_cluster": 3_000, "root_matrices": 40},
-        (1_697_152, 32_036_784, 86_190_736),
+        (1_697_152, 32_228_784, 86_670_736),
     ),
     "many clusters": (
         {"clustered": True},
         {"clusters": 1_000, "largest_cluster": 4, "root_matrices": 20_000},
-        (1_697_152, 32_699_136, 87_873_664),
+        (1_697_152, 32_891_136, 88_353_664),
     ),
     "interactions": (
         {},
         {"components": 40, "modifier_copies": 2},
-        (3_040_000, 22_824_000, 50_358_144),
+        (3_040_000, 23_016_000, 50_838_144),
     ),
 }
 
@@ -819,13 +819,13 @@ def test_the_golden_projection_phases(name: str) -> None:
 @pytest.mark.parametrize(
     ("n", "p", "units", "columns", "sizes", "ratio", "expected"),
     [
-        (1000, 3, 80, 80, (), False, (10987, 103240, 1494016)),
-        (1000, 3, 200, 200, (), False, (51427, 240000, 2917376)),
-        (300, 3, 150, 200, (), False, (31077, 138000, 1532976)),
-        (1000, 10, 500, 20, (), False, (311800, 506500, 13142400)),
-        (3000, 8, 50, 50, (1000,) * 3, True, (88168, 447650, 15432576)),
-        (3000, 8, 50, 5, (1000,) * 3, False, (98468, 323250, 15514976)),
-        (1000, 3, 10, 200, (800, 200), True, (2091, 338980, 3658656)),
+        (1000, 3, 80, 80, (), False, (10987, 103240, 1542016)),
+        (1000, 3, 200, 200, (), False, (51427, 240000, 2965376)),
+        (300, 3, 150, 200, (), False, (31077, 138000, 1547376)),
+        (1000, 10, 500, 20, (), False, (311800, 506500, 13190400)),
+        (3000, 8, 50, 50, (1000,) * 3, True, (88168, 447650, 15648576)),
+        (3000, 8, 50, 5, (1000,) * 3, False, (98468, 323250, 15730976)),
+        (1000, 3, 10, 200, (800, 200), True, (2091, 338980, 3730656)),
     ],
     ids=["gather", "moments", "wide", "maps", "ratio", "difference", "subset"],
 )
@@ -866,7 +866,7 @@ def test_replicate_projection_with_few_units(recorded: list[Any]) -> None:
     domain = data.subset(np.flatnonzero(data.cluster < 2))
     assert engine._inference_status(domain) == "no_cluster_variance_plugin"
     engine._planned_fits(domain)
-    assert recorded[-1].projection == 58_672
+    assert recorded[-1].projection == 60_592
 
 
 def test_basis_validation_sets_the_peak() -> None:
@@ -878,17 +878,17 @@ def test_basis_validation_sets_the_peak() -> None:
 
 def test_a_working_model_counts_its_curves_and_its_record() -> None:
     """Three terms add nine vectors, a six-entry triangle per row, doubled for clusters, and the
-    eight numbers of a row that shows the outcome."""
+    eleven numbers of a row that shows the outcome."""
     counts = PointCounts(n=1_000, width=4, folds=1, keys=5, estimates=1)
     model = dataclasses.replace(counts, coefficients=3, terms=3)
     repeated = dataclasses.replace(model, repeats=2)
     assert (
         _memory.vector_count(repeated)
         - _memory.vector_count(dataclasses.replace(counts, repeats=2))
-        == 46
+        == 52
     )
     clustered = dataclasses.replace(model, clustered=True)
-    assert _memory.vector_count(clustered) - _memory.vector_count(counts) == 29
+    assert _memory.vector_count(clustered) - _memory.vector_count(counts) == 32
 
 
 def test_the_golden_predictions() -> None:

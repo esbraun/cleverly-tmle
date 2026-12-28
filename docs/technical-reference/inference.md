@@ -1097,21 +1097,32 @@ m_G = \frac{(\sum_G\ell_{it}^2)^2}{\sum_G\ell_{it}^4}.
 $$
 
 $\hat\sigma_t^2$ is the mean squared outcome residual at the node, and the average runs over the rows there with
-a value other than $y$. The factor $3/m_G$ is the rule of three, the upper 95% limit of a rate that $m_G$ equal rows
-did not show once. A silent group of 500 rows so counts for little, and one of 12 for much. For silent directions
+a value other than $y$. The factor $3/m_G$ is the rule of three, which is close to the upper 95% limit of a rate that
+$m_G$ equal and independent rows did not show once. A silent group of 500 rows so counts for little, and one of 12 for much. For silent directions
 the part of $\eta$ takes the place of $\eta$ and of $\ell$.
 
 With many nodes some are silent by chance while others show more events than their share. So the silent
-variances of a side are summed over the nodes to $S$, and what chance explains is taken off. Let $v_t$ be the
-variance of the outcome at the node. The leading sets that vary have squared deviations above $v_t$ by $E$ in
-sum, with noise $D$, the root of the sum of the $\eta^4(Y-\bar Y)^4$. The variance of the silent rows is
+variances of a side are summed over the nodes to $S$, and what chance explains is taken off. The leading sets that
+vary show it. Let $d_{it}^2$ be the squared deviation of a row there, and $v_t$ the variance of the node:
 
 $$
-\hat V^s = \frac{1}{n^2}\sum_{\text{sides}}\max\bigl(0,\ S - \max(0,\ \min(E, D) + D)\bigr), \qquad
+E = \sum\eta_{it}^2(d_{it}^2 - v_t), \qquad D = \Bigl(\sum\eta_{it}^4d_{it}^4\Bigr)^{1/2}, \qquad
+B = \max(0,\ \min(E, D) + D).
+$$
+
+$B$ is formed twice. The first time $d$ is the outcome less its mean in the leading set, and $v_t$ the variance of the
+outcome at the node. The second time $d$ is the residual, and $v_t$ is $\hat\sigma_t^2$. The smaller $B$ counts. The
+outcomes hold a fitted difference between two cells, which is no noise, and the residuals leave it out. At a node before
+the last horizon the residuals of a thin group can exceed those of the other rows although it had no more events than its share.
+There the outcomes give the smaller $B$. The variance of the silent rows is
+
+$$
+\hat V^s = \frac{1}{n^2}\sum_{\text{sides}}\max(0,\ S - B), \qquad
 s = \frac{\hat V^s}{\hat V^s + \hat V},
 $$
 
-with $\hat V$ the reported variance. $S$, $E$ and $D$ are formed for each cause of a hazard fit.
+with $\hat V$ the reported variance. Under a cluster jackknife or refitted replicates it is the linearized variance of
+the same fit. $S$ and $B$ are formed for each cause of a hazard fit.
 
 | $s$ | what is reported |
 | --- | --- |
@@ -1120,9 +1131,11 @@ with $\hat V$ the reported variance. $S$, $E$ and $D$ are formed for each cause 
 | at most 0.01 | nothing changes |
 
 If a share $s$ of the variance is missing, a nominal 95% interval covers 0.944 at $s = 0.05$ and 0.937 at
-$s = 0.10$. $\hat V^s$ is a cautious bound and no estimate, because the rate behind it is an upper limit. The rows
+$s = 0.10$. $\hat V^s$ is an allowance for what the data do not show. It is no estimate and no confidence limit: it can
+be too small when a value that no row of the node had is far from all the others, such as one very large cost. The rows
 are counted as rows on a clustered fit and under replicate weights too. A repeated fit is withheld when one of its
-splits is. `src/cleverly/inference/_silent_outcomes.py` holds the rule, and `tests/unit/test_silent_outcomes.py` and
+splits is. A contrast reads its own share, but one that reads a labelled coefficient keeps the label even when its own
+share is under 0.01, as with the label of few rows. `src/cleverly/inference/_silent_outcomes.py` holds the rule, and `tests/unit/test_silent_outcomes.py` and
 `tests/unit/test_silent_outcome_routes.py` check it on each kind of fit.
 
 **What it costs.** The rule sees that no variation was observed, and not whether the interval misses. Good
@@ -1137,6 +1150,9 @@ made while the rule was built. No committed artifact holds them.
 | a hazard fit over four visits, a group of 60 with the risk of the others, 24 of them treated | 8% of the intervals of the group's product with treatment | 0.87 |
 | the same with a log odds of -0.8 in the group | 41% of them | 0.93 |
 | the coefficients of the regimen and of a modifier, in a model with ten rare modifiers and 15 followers with an event | 4% to 6% | 0.72 to 1.00 |
+
+A group that cannot have the event is not told from one that had none by chance. With 24 such rows
+among 600 the rule withheld the coefficient of the group in all of 100 fits, and 92 of those intervals covered.
 
 The cost is highest in a hazard fit over several visits. There every interval of the group's
 coefficients together covers 0.95 before the rule, and the withheld ones do not have a short standard error.

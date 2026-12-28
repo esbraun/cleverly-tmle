@@ -1539,9 +1539,10 @@ def draw_bytes(counts: FitCounts) -> float:
     )
     # A working model keeps a corrected curve for each coefficient, and the triangle of a
     # ``p x p`` matrix a row that records which rows decide them.  Each block of rows that show it
-    # an outcome holds their loadings, the parts along silent directions, a weight and a code.
+    # an outcome holds their loadings, the parts along silent directions, a weight, a code and a
+    # squared residual, and at most one row number and one outcome value a row.
     p = counts.coefficients
-    total += 8.0 * counts.n * (p + p * (p + 1) / 2.0 + counts.outcome_blocks * (2 * p + 2))
+    total += 8.0 * counts.n * (p + p * (p + 1) / 2.0 + counts.outcome_blocks * (2 * p + 5))
     if counts.paths is not None:
         from .hazard import path_peak
 

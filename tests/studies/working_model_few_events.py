@@ -19,7 +19,7 @@ cell                   fit                                        thin rows     
 ``sdr_dose``           ``SDR(msm=)``                              40 high doses                D, C, M
 ``ipsi_dose``          ``IPSI(msm=)``                             24 high doses                D, C, M
 ``survival_dose``      ``LTMLE(msm=)``, two event nodes           40 high doses                D, C, M
-``survival_late``      the same, silent at node 2 only            24 high doses                D, C, M
+``survival_late``      the same, mostly silent at node 2          24 high doses                D, C, M
 ``survival_early``     the same, a high risk at node 1            40, a group                  D
 ``hazard_dose``        hazard ``LTMLE(msm=)``, in sample          40 high doses                D, C, M
 ``hazard_causes``      the same with two causes: a difference     40, a group                  D
@@ -49,13 +49,13 @@ interval the library showed before the rule, whatever the rule says of it. Both 
 replicates. ``today`` is the shipped fit read without the record of the outcomes, which is all that the rule
 adds, so the declared mutation is the library before X343.
 
-**Gates** (:func:`gate_table`, published as ``gates.csv``), fixed in the plan. The limits are exact 99% ones. That of *bystander*
-reads a random number of fits, so it is exact only given that number.
+**Gates** (:func:`gate_table`, published as ``gates.csv``), fixed in the plan. The limits are exact 99% ones, each on a fixed number of
+fits, and a sample that the run did not fill passes no gate.
 
 * *silent* and *varies* (D): over all attempts that the library showed before, the withheld share is at least
   :attr:`Cell.silent_limit` among the first silent ones, and at most 1% among the first that vary. *classes*: at least 5% of
   those attempts are silent and 5% vary. *bystander*: the intercept, which reads the thin rows through a
-  shared slope alone or not at all, is withheld in at most 1% of all of them.
+  shared slope alone or not at all, is withheld in at most 1% of the ``today`` fits.
 * *coverage* (C): the lower limit of the coverage of the first 10,000 kept fits is at least 0.94. There is no upper
   limit, because the kept fits are the ones with an event and run wide.
 * *control* (M): the upper limit of the coverage of the first 10,000 ``today`` fits is below 0.95.
@@ -374,8 +374,8 @@ class Target:
         The fits that the rule withheld, by the class of their sample.
     lost : dict
         The attempts with nothing for the rule to withhold, by reason.
-    bystander : int
-        The attempts whose bystander the rule withheld.
+    bystander_today : bool
+        Whether the rule withholds the bystander of the ``today`` fit.
     """
 
     today: dict[str, float] | None = None
@@ -385,7 +385,7 @@ class Target:
     case: str = VARIES
     withheld: dict[str, int] = dataclasses.field(default_factory=lambda: dict.fromkeys(CLASSES, 0))
     lost: dict[str, int] = dataclasses.field(default_factory=lambda: dict.fromkeys(LOST, 0))
-    bystander: int = 0
+    bystander_today: bool = False
 
 
 def _rule_withholds(estimate: Any) -> bool:
@@ -427,14 +427,13 @@ def replicate_of(cell: Cell, rngs: Callable[[int], Any]) -> dict[str, Target]:
         aside = cell.bystander is not None and _rule_withholds(estimates[cell.bystander])
         for name, item in open_.items():
             estimate = estimates[name]
-            item.bystander += aside
             reading = before(estimate)
             if reading is None:
                 item.lost["withheld_before"] += 1
                 continue
             shown = bool(estimate.supplies_inference)
             if item.today is None:
-                item.today, item.withheld_today = reading, not shown
+                item.today, item.withheld_today, item.bystander_today = reading, not shown, aside
             if shown:
                 item.kept, item.case = reading, case
             else:
@@ -472,34 +471,36 @@ def decisions(rows: pd.DataFrame, case: str) -> np.ndarray:
     return np.repeat(pattern, np.column_stack([withheld, shown]).ravel())
 
 
-def _limits(hits: np.ndarray) -> tuple[float, float, float]:
-    interval = clopper_pearson(int(hits.sum()), len(hits), confidence_level=LEVEL)
-    return float(hits.mean()), interval.low, interval.high
+def _share_gate(
+    gate: str, name: str, hits: Any, size: int, band: tuple[float, float]
+) -> tuple[Any, ...]:
+    """The exact 99% limits of the share of the first ``size`` fits, held to ``band``.
+
+    A sample that the run did not fill decides nothing.
+    """
+    taken = np.asarray(hits)[:size]
+    value, low, high = math.nan, 0.0, 1.0
+    if len(taken):
+        interval = clopper_pearson(int(taken.sum()), len(taken), confidence_level=LEVEL)
+        value, low, high = float(taken.mean()), interval.low, interval.high
+    passed = len(taken) == size and low >= band[0] and high <= band[1]
+    return gate, name, value, low, high, *band, passed
 
 
 def _decision_gates(cell: Cell, name: str, rows: pd.DataFrame) -> list[tuple[Any, ...]]:
     assert cell.silent_limit is not None
     found = {case: decisions(rows, case) for case in CLASSES}
-    out: list[tuple[Any, ...]] = []
-    samples = {SILENT: cell.silent_sample, VARIES: cell.varies_sample}
-    for case, size in samples.items():
-        taken = found[case][:size]
-        if len(taken):
-            value, low, high = _limits(taken)
-        else:
-            value, low, high = math.nan, 0.0, 1.0
-        band = (cell.silent_limit, 1.0) if case == SILENT else (0.0, VARIES_LIMIT)
-        # A sample that the run did not fill decides nothing.
-        passed = len(taken) == size and low >= band[0] and high <= band[1]
-        out.append((case, name, value, low, high, *band, passed))
+    out = [
+        _share_gate(SILENT, name, found[SILENT], cell.silent_sample, (cell.silent_limit, 1.0)),
+        _share_gate(VARIES, name, found[VARIES], cell.varies_sample, (0.0, VARIES_LIMIT)),
+    ]
     total = sum(map(len, found.values()))
     least = min(len(found[SILENT]), len(found[VARIES])) / total
     out.append(("classes", name, least, math.nan, math.nan, CLASS_FLOOR, 1.0, least >= CLASS_FLOOR))
     if cell.bystander is not None:
-        # The replicate order does not matter: the gate reads every decided fit.
-        value, low, high = _limits(np.arange(total) < rows["bystander"].sum())
-        passed = high <= VARIES_LIMIT
-        out.append(("bystander", name, value, low, high, 0.0, VARIES_LIMIT, passed))
+        # One fit for each replicate, the ``today`` one, so the sample is fixed.
+        read = rows["bystander_today"]
+        out.append(_share_gate("bystander", name, read, cell.replicates, (0.0, VARIES_LIMIT)))
     return out
 
 
@@ -514,17 +515,14 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
             if cell.silent_limit is not None:
                 out += _decision_gates(cell, kept, groups[kept])
             if cell.coverage:
-                own = groups[kept]["covered"].to_numpy()[:SAMPLE]
-                value, low, high = _limits(own)
-                passed = low >= COVERAGE_FLOOR
-                out.append(("coverage", kept, value, low, high, COVERAGE_FLOOR, 1.0, passed))
-                value, low, high = _limits(groups[today]["covered"].to_numpy()[:SAMPLE])
-                out.append(("control", today, value, low, high, 0.0, NOMINAL, high < NOMINAL))
+                for gate, own, band in (
+                    ("coverage", kept, (COVERAGE_FLOOR, 1.0)),
+                    ("control", today, (0.0, NOMINAL)),
+                ):
+                    out.append(_share_gate(gate, own, groups[own]["covered"], SAMPLE, band))
             if cell.loss_limit is not None:
-                taken = groups[today]["withheld"].to_numpy()[:LOSS_SAMPLE]
-                value, low, high = _limits(taken)
-                limit = cell.loss_limit
-                out.append(("loss", kept, value, low, high, 0.0, limit, high <= limit))
+                read = groups[today]["withheld"]
+                out.append(_share_gate("loss", kept, read, LOSS_SAMPLE, (0.0, cell.loss_limit)))
     table = pd.DataFrame(out, columns=list(GATE_COLUMNS))
     others = thin.gate_table(thin_rows(rows), THIN_CELLS, STUDY)
     return pd.concat([table, others], ignore_index=True)

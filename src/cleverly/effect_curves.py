@@ -691,11 +691,19 @@ class ProjectionCurve:
         silent = thin[read.silent[thin] > WITHHELD_SHARE]
         if silent.size:
             at = ", ".join(str(int(i)) for i in silent[:5]) + (", ..." if silent.size > 5 else "")
-            return (
+            text = (
                 "Rows that all have one outcome value, as with no event, decide the curve at grid "
-                f"point {at} (counted from 0), so its variance cannot be read there. Leave such "
-                "points out of the grid to get a band over the others."
+                f"point {at} (counted from 0), so its variance cannot be read there."
             )
+            others = np.setdiff1d(thin, silent)
+            if others.size:
+                at = ", ".join(map(str, others[:5].tolist())) + ", ..." * (others.size > 5)
+                text += (
+                    f" Few rows or clusters decide it at grid point {at}, which rules out a band."
+                )
+            if thin.size == read.df.size:
+                return f"{text} No other grid point is left for a band."
+            return f"{text} Leave such points out of the grid to get a band over the others."
         shown = ", ".join(str(int(i)) for i in thin[:5]) + (", ..." if thin.size > 5 else "")
         dense = thin.size < read.df.size
         if self.replicate:
@@ -2917,12 +2925,13 @@ def _score_outcomes(
                 # The numerators are the design times one factor, which the intercept shows.
                 factor = item.sign * weights[at] * inverse[at] * slopes[at, 0]
                 parts[at, own] = factor[:, None] * found
-    residual = np.where(pooled.weight_t > 0.0, pooled.y - pooled.q_t, pooled.y - pooled.q_r)
+    squares = np.where(pooled.weight_t > 0.0, pooled.y - pooled.q_t, pooled.y - pooled.q_r) ** 2
     return outcome_block(
         weights[:, None] * solved,
         weights * inverse,
         pooled.y,
-        float(np.mean(residual[rows] ** 2)),
+        squares,
+        float(np.mean(squares[rows])),
         parts,
         rows,
     )

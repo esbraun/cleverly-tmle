@@ -4,7 +4,7 @@ An estimate :math:`a^\top\hat\beta` reads the outcome residual of row :math:`i` 
 with a loading :math:`\eta_{it}`.  When the rows with the largest loadings all have one outcome
 value, the fit follows them, their residuals are near 0, and the variance estimate holds almost
 nothing for them, whatever the noise there is.  The data give no size for the missing part, so no
-factor on the standard error repairs it.  This module bounds the part, and
+factor on the standard error repairs it.  This module sizes the part, and
 :meth:`~cleverly.inference._projection_leverage.DecidingDesign.withheld` compares it with the
 reported variance.
 
@@ -223,6 +223,8 @@ class OutcomeRows:
         ``(m,)``: the code of each row's outcome.
     values : ndarray
         The outcome of each code.
+    squares : ndarray
+        ``(m,)``: the squared outcome residual of each row.
     variance : float
         The mean squared outcome residual over the block.
     silent : ndarray of int
@@ -237,6 +239,7 @@ class OutcomeRows:
     scale: FloatArray = field(repr=False)
     codes: IntArray = field(repr=False)
     values: FloatArray = field(repr=False)
+    squares: FloatArray = field(repr=False)
     variance: float
     silent: IntArray = field(repr=False)
     parts: FloatArray = field(repr=False)
@@ -260,6 +263,7 @@ def outcome_block(
     loadings: FloatArray,
     scale: FloatArray,
     outcome: FloatArray,
+    squares: FloatArray,
     variance: float,
     parts: FloatArray | None,
     rows: BoolArray,
@@ -270,8 +274,9 @@ def outcome_block(
 
     Parameters
     ----------
-    loadings, scale, outcome : ndarray
-        ``(n, p)``, ``(n,)`` and ``(n,)``, read where ``rows``.
+    loadings, scale, outcome, squares : ndarray
+        ``(n, p)`` and three of ``(n,)``, read where ``rows``.  ``squares`` holds the squared
+        outcome residuals.
     variance : float
         The mean squared outcome residual over the block.
     parts : ndarray or None
@@ -290,6 +295,7 @@ def outcome_block(
         np.asarray(scale[at], dtype=float),
         codes,
         values,
+        np.asarray(squares[at], dtype=float),
         float(variance),
         silent,
         np.asarray(held[silent], dtype=float),
@@ -349,12 +355,13 @@ def received_block(
         if found is not None:
             parts = np.zeros(design.shape) if parts is None else parts
             parts[at] = (w * inverse * factor)[at, None] * found
-    r = np.asarray(residual, dtype=float).reshape(-1)[rows]
+    squares = np.asarray(residual, dtype=float).reshape(-1) ** 2
     return outcome_block(
         w[:, None] * covariate,
         w * np.abs(inverse),
         y,
-        float(np.mean(r**2)) if r.size else 0.0,
+        squares,
+        float(np.mean(squares[rows])) if rows.any() else 0.0,
         parts,
         rows,
     )
@@ -367,8 +374,12 @@ def silent_variances(blocks: Sequence[OutcomeRows], coefficients: FloatArray) ->
     :math:`\sigma_G^2` is the rule-of-three rate of other values among :math:`m_G` equal rows,
     :math:`3 / m_G`, times their mean squared distance in the block, and at most the variance of
     the block.  On each side the sum :math:`S` over the blocks of a cause is netted against the
-    sets that vary: their squared residuals exceed the block's variance by :math:`E` in sum, with
-    noise :math:`D`, and :math:`\max(0, \min(E, D) + D)` of :math:`S` is what chance can explain.
+    sets that vary: their squared deviations exceed the variance over the block by :math:`E` in sum,
+    with noise :math:`D`, and chance can explain :math:`\max(0, \min(E, D) + D)` of :math:`S`.
+    That is read twice, and the smaller one counts.  The outcomes about their mean hold a fitted
+    difference between two cells, which is no noise, and the residuals leave it out.  At a node
+    with later horizons the residuals of a thin group can exceed those of the block with no event
+    more than its share, and the outcomes do not.
 
     Parameters
     ----------
@@ -393,13 +404,16 @@ def silent_variances(blocks: Sequence[OutcomeRows], coefficients: FloatArray) ->
         floor = _NO_LOADING * max(float(np.max(size, initial=0.0)) for size in whole)
         if floor == 0.0 or not any(_may_be_silent(block, combination, floor) for block in blocks):
             continue
-        sums = {cause: np.zeros((2, 3)) for cause in causes}
+        sums = {cause: np.zeros((2, 5)) for cause in causes}
         for block in blocks:
             sums[block.cause] += _block_sums(block, combination, floor)
         for held in sums.values():
-            for missing, excess, noise in held:
-                bound = float(np.sqrt(noise))
-                out[at] += max(0.0, missing - max(0.0, min(excess, bound) + bound))
+            for missing, *readings in held:
+                explained = np.inf
+                for excess, noise in (readings[:2], readings[2:]):
+                    bound = float(np.sqrt(noise))
+                    explained = min(explained, max(0.0, min(excess, bound) + bound))
+                out[at] += max(0.0, missing - explained)
     return out
 
 
@@ -426,8 +440,11 @@ def _may_be_silent(block: OutcomeRows, combination: FloatArray, floor: float) ->
 
 
 def _block_sums(block: OutcomeRows, combination: FloatArray, floor: float) -> FloatArray:
-    """For each side the silent variance, and the excess and the noise of the set that varies."""
-    out = np.zeros((2, 3))
+    """For each side the silent variance, and the excess and the noise of the set that varies.
+
+    The excess and the noise stand twice: of the outcomes about their mean, and of the residuals.
+    """
+    out = np.zeros((2, 5))
     if block.codes.size == 0:
         return out
     eta = block.loadings @ combination
@@ -446,12 +463,16 @@ def _block_sums(block: OutcomeRows, combination: FloatArray, floor: float) -> Fl
             used[at] = True
             share = _set_variance(block, counts, int(block.codes[at[0]]), size[silent])
             out[side, 0] += share * float(np.sum(eta[at] ** 2))
-        own = block.values[block.codes[rows[varying]]]
+        at = rows[varying]
+        own = block.values[block.codes[at]]
         if own.size and np.any(own != own[0]):
-            far = (own - own.mean()) ** 2
-            square = eta[rows[varying]] ** 2
-            out[side, 1] = float(np.sum(square * (far - spread)))
-            out[side, 2] = float(np.sum((square * far) ** 2))
+            square = eta[at] ** 2
+            deviations = (own - own.mean()) ** 2, block.squares[at]
+            for column, far, level in zip(
+                (1, 3), deviations, (spread, block.variance), strict=True
+            ):
+                out[side, column] = float(np.sum(square * (far - level)))
+                out[side, column + 1] = float(np.sum((square * far) ** 2))
     if not block.silent.size:
         return out
     part = block.parts @ combination

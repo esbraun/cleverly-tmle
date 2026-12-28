@@ -2,15 +2,17 @@ r"""The laws, fits, exact truths and deciding rows of ``working-model-few-events
 
 ``V`` is a thin feature: a *group* is 1 on :attr:`Law.thin` rows and 0 elsewhere, and a *dose* is uniform
 on 0.9 to 1 in those rows and on 0 to :attr:`Law.low` in the others. ``X ~ N(0, 1)`` has no effect. The thin
-rows are drawn apart from the outcome's noise. Every treatment is a fair coin, given to equal numbers of
-the thin rows at each node, and a fit declares that probability. A hazard fit cannot declare a treatment at
-several nodes, so those fits and *confounded* estimate it.
+rows are drawn apart from the outcome's noise. Unless a law below says otherwise, every treatment is a fair coin,
+given to equal numbers of the thin rows at each node, and a fit declares that probability. *continuous* draws a uniform
+dose. A hazard fit cannot declare a treatment at several nodes, so those fits and *confounded* estimate it.
 
 At node ``t`` the outcome is 1 with probability ``p_t(v) = e_t + (g_t - e_t) v``, with ``(g_t, e_t)`` the
 entries of :attr:`Law.risks`. A law with an effect has one such pair for each arm. A cost is that yes/no outcome times a
-uniform amount of mean 1. Every law is linear in ``V`` at each node, so an end-of-study truth is read off the law, and a
+uniform amount of mean 1. These laws are linear in ``V`` at each node, so an end-of-study truth is read off the law, and a
 survival truth is the least-squares slope of the risk under the law of ``V``, by exact quadrature.
 
+* *score*: the high scores have one risk in each arm, and all others the risk of the rest, so the risk is a step in the
+  score and the truth is the slope of its projection.
 * *confounded*: ``L = 0.5 X + N(0, 1)``, ``logit P(A1) = 2 X``, ``logit P(A2) = 2 L + A1 - 0.5``, and the risk is
   ``0.02 exp(0.5 L)``. Nothing has an effect.
 * *terms* and *average*: independent binary modifiers beside the regimen, one risk for every row. The modifiers of
