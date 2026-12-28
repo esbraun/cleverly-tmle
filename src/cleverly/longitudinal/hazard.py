@@ -4437,7 +4437,7 @@ class _TermRule:
         The rule.
     tol : float
         The fit's tolerance.  A solved equation meets every rule, and solved is a relative
-        score of at most ``min(tol, 1e-10)``.
+        score of at most ``min(tol, 1e-10)`` in every column of every coding.
     """
 
     def __init__(
@@ -4455,7 +4455,17 @@ class _TermRule:
         self._stop = stop
         self._stopping = stopping
         self._solved = min(tol, RULE_TOL)
-        covariate = combination.covariate(state, inputs, horizons)
+        self.gram, _ = self._whitened(state, inputs, horizons)
+        flat = self.gram.transform.T @ curves.reshape(-1, inputs.n)
+        spread = flat @ flat.T / inputs.n
+        ridge = SIGMA_FLOOR * float(np.trace(spread)) / (curves.shape[0] * curves.shape[1])
+        self._spread = spread + (ridge or 1.0) * np.eye(spread.shape[0])
+
+    def _whitened(
+        self, state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
+    ) -> tuple[Whitening, Callable[[IntArray], FloatArray]]:
+        """The whitened Gram matrix of the covariate at ``state``, and that covariate."""
+        covariate = self._combination.covariate(state, inputs, horizons)
         weights = np.asarray(inputs.weights, dtype=float) / inputs.n
         # The triangular factor of each row block carries its part of G.
         factors = []
@@ -4463,11 +4473,25 @@ class _TermRule:
             rows = np.sqrt(weights[start:end])[:, None, None] * covariate(np.arange(start, end))
             factors.append(np.linalg.qr(rows.reshape(-1, rows.shape[-1]), mode="r"))
         stacked = np.vstack(factors)
-        self.gram = Whitening.of(stacked, np.ones(stacked.shape[0]), 1)
-        flat = self.gram.transform.T @ curves.reshape(-1, inputs.n)
-        spread = flat @ flat.T / inputs.n
-        ridge = SIGMA_FLOOR * float(np.trace(spread)) / stacked.shape[1]
-        self._spread = spread + (ridge or 1.0) * np.eye(spread.shape[0])
+        return Whitening.of(stacked, np.ones(stacked.shape[0]), 1), covariate
+
+    def _statistic(
+        self, state: HazardState, inputs: HazardInputs, horizons: Sequence[int], flat: FloatArray
+    ) -> float:
+        r"""A bound on the relative score at ``state`` of every column of every coding.
+
+        :math:`L \sqrt{s^\top G^+ s}` with :math:`G` and the largest leverage :math:`L^2` of the
+        covariate at ``state``, as :meth:`~cleverly.fluctuation._basis.FreeBasis.state` has it for
+        a point fit.  The relative score of the columns as coded can be small only because an
+        intercept hides a rare feature.
+        """
+        gram, covariate = self._whitened(state, inputs, horizons)
+        largest = 0.0
+        for start, end in _row_blocks(inputs.n):
+            rows = covariate(np.arange(start, end)[inputs.weights[start:end] > 0.0])
+            leverage = np.square(rows @ gram.transform).sum(axis=-1)
+            largest = max(largest, float(np.max(leverage, initial=0.0)))
+        return float(np.sqrt(largest) * np.linalg.norm(gram.transform.T @ flat))
 
     def solve(self, flat: FloatArray) -> FloatArray:
         """The metric's generalized inverse times ``flat``."""
@@ -4515,10 +4539,12 @@ class _TermRule:
             span * (transform.T @ flat), contributions @ transform, self._stop, self._stopping
         )
         bar = scale.reshape(-1)
-        return (
-            np.maximum(thresholds, self._solved * span * bar),
-            min(ratio, relative_score(flat, bar) / self._solved),
-        )
+        # The relative score is at most the statistic, so it screens the steps that need one.
+        if ratio > 1.0 and relative_score(flat, bar) <= self._solved:
+            statistic = self._statistic(state, inputs, horizons, flat) / self._solved
+            if statistic <= 1.0:
+                ratio = statistic
+        return np.maximum(thresholds, self._solved * span * bar), ratio
 
 
 def _metric_solve(metric: FloatArray | _TermRule, flat: FloatArray) -> FloatArray:

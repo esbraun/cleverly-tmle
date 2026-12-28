@@ -556,6 +556,38 @@ def test_fewer_units_than_columns_run_to_the_root() -> None:
     np.testing.assert_allclose(first.targeted.observed, newton(at).targeted.observed, atol=1e-8)
 
 
+def check_newton_units() -> None:
+    """A declared rule's Newton solve ends at the root whatever the size of the columns."""
+    for kind, seed in (("binary", 0), ("lone", 4), ("lone", 15)):
+        at = law(kind, seed)
+        stop = StopContext(np.arange(at.n) % 2, 1.0)
+        root = newton(at).targeted.observed
+        for unit in (1.0, 1e-2, 1e-4, 1e-6):
+            for rule in RULES:
+                fit = newton(at, unit * np.eye(3), stopping=rule, stop=stop)
+                assert fit.converged
+                np.testing.assert_allclose(fit.targeted.observed, root, rtol=0.0, atol=1e-10)
+
+
+def test_a_declared_newton_solve_does_not_read_the_units() -> None:
+    check_newton_units()
+
+
+def test_newton_exits_on_raw_columns_are_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    mutate(
+        monkeypatch,
+        iterative,
+        iterative,
+        "_solve_fluctuation_ruled",
+        [
+            ("design @ basis.metric.transform", "design"),
+            ("basis.metric.transform @ step", "step"),
+        ],
+    )
+    with pytest.raises(AssertionError):
+        check_newton_units()
+
+
 def test_a_direction_without_spread_is_never_met() -> None:
     rng = np.random.default_rng(0)
     curves = np.column_stack([rng.normal(size=50), 1e-7 * rng.normal(size=50)])

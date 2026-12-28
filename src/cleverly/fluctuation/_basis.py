@@ -157,6 +157,8 @@ class FreeBasis:
         (:func:`~cleverly.fluctuation.submodel.walk_form`).
     metric : Whitening
         The whitened information.
+    leverage : float
+        The root of the largest leverage of a scored row in the Gram matrix.
     """
 
     def __init__(
@@ -194,7 +196,7 @@ class FreeBasis:
         whitened = x @ gram.transform
         self._gram_rows = _summand(whitened, w)
         self._gram_diagonal = np.square(gram.factor).sum(axis=0)
-        self._leverage = float(np.sqrt(np.max(np.square(whitened).sum(axis=1), initial=0.0)))
+        self.leverage = float(np.sqrt(np.max(np.square(whitened).sum(axis=1), initial=0.0)))
 
     def _mean(self, summand: FloatArray, observed: FloatArray) -> FloatArray:
         # Along contiguous memory, where numpy sums pairwise.
@@ -214,7 +216,7 @@ class FreeBasis:
         return WalkState(
             score,
             float(np.linalg.norm(score)),
-            self._leverage * float(np.linalg.norm(gram_score)),
+            self.leverage * float(np.linalg.norm(gram_score)),
         )
 
     def direction(self, state: WalkState) -> FloatArray:

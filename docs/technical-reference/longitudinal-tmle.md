@@ -1560,7 +1560,7 @@ of every combination of them, as [for a point fit](point-treatment-tmle.md#colum
 | $C$ of `scaled_var` | the covariance of the reported coefficients' influence curves before their inverse Jacobian. So each coefficient's residual is at most $1/\min(\log n_u, 10)$ of its first-order standard error. With weights other than one it is the covariance of the score parts |
 | $G$ of `sample_size` | $P_n\, w \sum_{k,l} h h^\top$ over the nodes $k$ where the unit is at risk and the causes $l$, with $h$ the coefficients' clever covariate at the initial hazards |
 | ridge of the metric | $10^{-12}\, t\, G$ with $t = \operatorname{tr}(G^+ \Sigma) / p$, in place of the $10^{-12}$ floor. It follows a recoding of the basis, so a walk that stops short of the root stops at the same hazards |
-| solved | a relative score of at most `min(tol, 1e-10)` also meets the rule |
+| solved | a relative score of at most `min(tol, 1e-10)` in every column of every coding also meets the rule. It is judged by the bound $L\sqrt{s^\top G^+ s}$ of a point fit, with $G$ and $L$ read at the current hazards |
 
 The default test and its metric are unchanged. `tests/unit/test_projection_basis_longitudinal.py`
 compares both ratios with a hand computation, from the reported influence curves and from numerical

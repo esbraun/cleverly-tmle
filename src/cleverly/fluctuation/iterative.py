@@ -874,10 +874,13 @@ def _solve_fluctuation_ruled(
     ``converged`` is judged at the reported iterate.
 
     For a submodel with a :attr:`~cleverly.fluctuation.submodel.Submodel.free_basis` the Newton
-    steps are unchanged.  A declared rule is judged over every combination of the columns, the
-    best iterate is ranked by the whitened norm, and the exit for a step that moves nothing reads
-    the step's whitened length (:class:`~cleverly.fluctuation._basis.FreeBasis`), so none of them
-    reads the coding.  Under a declared rule that exit does not read a ``tol`` above 1e-10.
+    solve runs in the whitened basis, because its two exits read the gradient and the step column
+    by column.  Its tolerance is divided by the largest leverage, so that an equation it calls
+    solved also meets the default test.  A declared rule is judged over every combination of the
+    columns, the best iterate is ranked by the whitened norm, and the exit for a step that moves
+    nothing reads the step's whitened length (:class:`~cleverly.fluctuation._basis.FreeBasis`),
+    so none of them reads the coding.  Under a declared rule that exit does not read a ``tol``
+    above 1e-10.
     """
     declared = stopping != "relative"
     if declared and stop is None:
@@ -907,6 +910,10 @@ def _solve_fluctuation_ruled(
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
     carried = tuple(fit.shrunk(alpha) for fit in carry_fits)
     epsilon = np.zeros(fit_submodel.dim)
+    design, inner_tol = fit_submodel.observed[mask], min(tol, 1e-12)
+    if basis is not None:
+        design = design @ basis.metric.transform
+        inner_tol /= max(basis.leverage, 1.0)
     scale = score_scale(submodel.observed, w, mask)
     score_before = score_columns(y, current.observed, submodel.observed, w, mask)
     trace: list[float] = [relative_score(score_before, scale)]
@@ -925,12 +932,14 @@ def _solve_fluctuation_ruled(
 
     for iterations in range(1, max_iter + 1):
         step, step_converged, detail = _newton_logistic(
-            fit_submodel.observed[mask],
+            design,
             y[mask],
             logit(current.observed[mask]),
             fit_weights[mask],
-            tol=min(tol, 1e-12),
+            tol=inner_tol,
         )
+        if basis is not None:
+            step = basis.metric.transform @ step
         epsilon = epsilon + step
         current = apply_logistic(current, fit_submodel, step, alpha)
         carried = tuple(

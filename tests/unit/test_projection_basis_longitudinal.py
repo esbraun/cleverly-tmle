@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 from scipy.special import expit
 from sklearn.dummy import DummyClassifier, DummyRegressor
+from sklearn.tree import DecisionTreeClassifier
 
 from cleverly.fluctuation._basis import Whitening
 from cleverly.longitudinal import LTMLE, estimator, hazard
@@ -42,7 +43,10 @@ def frame(n: int = 300, seed: int = 0, effect: float = 0.6) -> pd.DataFrame:
 
 
 def fit(data: pd.DataFrame, *, basis: Any = None, **settings: Any) -> Any:
-    """An LTMLE fit of the interaction model, on the design times ``basis``."""
+    """An LTMLE fit of the interaction model, on the design times ``basis``.
+
+    A column ``wt`` of the data is read as its weights.
+    """
 
     def design(label: Any, horizon: int, x: Any) -> np.ndarray:
         w = np.asarray(x["W"], dtype=float)
@@ -62,8 +66,7 @@ def fit(data: pd.DataFrame, *, basis: Any = None, **settings: Any) -> Any:
             {"treat": 1, "control": 0},
             n_folds=1,
             msm=MSM(design=design, terms=TERMS, design_kind="known", link="logit"),
-            **learners,
-            **settings,
+            **(learners | settings),
         ).fit(
             data,
             treatment="A",
@@ -71,6 +74,7 @@ def fit(data: pd.DataFrame, *, basis: Any = None, **settings: Any) -> Any:
             baseline=["W"],
             censoring=["C1", "C2"],
             time_varying=[[], []],
+            weights="wt" if "wt" in data else None,
         )
 
 
@@ -160,6 +164,53 @@ def test_a_ridge_on_the_columns_is_caught(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(hazard._TermRule, "solve", solve)
     with pytest.raises(AssertionError):
         check_coding({**HAZARD, "stopping": "scaled_var"}, "10000", 1e-5)
+
+
+def check_hidden_group() -> None:
+    """A shift of the feature does not hide a rare group's unsolved equation.
+
+    Eight light units carry the feature and have no event, so no finite coefficient solves their
+    equation, and a tight clip leaves its score tiny.  In the column ``W + 1`` the other units
+    enlarge the scale, and the relative score of the column falls below 1e-10.
+    """
+    rare = np.arange(120) < 8
+    data = frame(n=120).assign(wt=np.where(rare, 5e-4, 1.0))
+    data.loc[rare, "A"] = np.arange(8) % 2
+    data.loc[rare, ["Y1", "Y2"]] = 0
+    records: list[Any] = []
+    walk = hazard.walk_curve
+
+    def short(*args: Any, **kwargs: Any) -> Any:
+        state, record = walk(*args, **(kwargs | {"max_steps": 2}))
+        records.append(record)
+        return state, record
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(hazard, "walk_curve", short)
+        for shift in (0.0, 1.0):
+            fit(
+                data.assign(W=rare + shift),
+                **HAZARD,
+                stopping="scaled_var",
+                step_size=0.02,
+                alpha=0.9999995,
+                outcome_learner=DecisionTreeClassifier(random_state=0),
+            )
+    plain, shifted = records
+    assert shifted.relative_score <= 1e-10 < plain.relative_score
+    assert not plain.converged
+    assert not shifted.converged
+    assert shifted.n_iter == plain.n_iter
+
+
+def test_a_hidden_group_is_not_called_solved() -> None:
+    check_hidden_group()
+
+
+def test_a_solved_test_on_the_columns_as_coded_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hazard._TermRule, "_statistic", lambda *_: 0.0)
+    with pytest.raises(AssertionError):
+        check_hidden_group()
 
 
 # ---- The rule against a reference ---------------------------------------------------------------
