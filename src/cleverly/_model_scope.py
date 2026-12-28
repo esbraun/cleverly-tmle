@@ -73,7 +73,9 @@ def between_cluster_direction(
     rows = np.asarray(observation_weights, dtype=float) > 0
     codes = np.unique(np.asarray(cluster)[rows], return_inverse=True)[1]
     counted = np.asarray(values, dtype=float)[rows]
-    centred = counted - counted.mean(axis=0)
+    # One row comes off first: the mean of a shifted column rounds at the size of the shift.
+    centred = counted - counted[0]
+    centred = centred - centred.mean(axis=0)
     spread = np.sqrt(np.mean(centred**2, axis=0))
     varies = spread > _FLAT * np.abs(counted).max(axis=0)
     if not varies.any():

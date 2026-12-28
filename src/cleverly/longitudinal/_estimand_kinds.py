@@ -251,12 +251,14 @@ class FloorScope:
         reads = cells_read(model, data)
         labels = np.array([cell.label for cell in model.cells], dtype=object)
         shares = cluster_shares(model.design, model.weights, data.cluster, data.weights)
+        # A share of exactly the bound, which arithmetic can round down, meets it.
+        least = cast(float, KIND_RANGES["msm_cluster_share"]) * (1.0 - 1e-12)
         out: list[tuple[str | None, str | None]] = []
         for term in range(terms):
             plans = set(labels[reads[:, term]])
             if not plans & static and len(plans & moving) > 1:
                 out.append((None, TWO_NON_STATIC))
-            elif shares[term] < cast(float, KIND_RANGES["msm_cluster_share"]):
+            elif shares[term] < least:
                 out.append((None, OUTSIDE))
             else:
                 out.append((kind, None))

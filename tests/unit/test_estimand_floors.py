@@ -2256,6 +2256,27 @@ class TestTheSharedModelChecks:
             rtol=1e-12,
         )
 
+    @pytest.mark.parametrize("shift", [1.0, 1.1, 1.3, 1.7])
+    def test_a_shifted_and_rescaled_copy_is_no_direction(self, shift: float) -> None:
+        """The mean of a shifted column rounds at the size of the shift, and that is no site term."""
+        cluster = np.repeat(np.arange(32), 40)
+        sign = np.tile([-1.0, 1.0], 640)
+        pair = np.column_stack([shift + 2.0**-25 * sign, sign])
+        assert not _model_scope.between_cluster_direction(pair, cluster, np.ones(1280))
+
+    @pytest.mark.parametrize("clusters", [4, 12, 32])
+    def test_a_share_of_exactly_the_bound_keeps_the_entry(self, clusters: int) -> None:
+        """Three of every four clusters hold a balanced sign, which arithmetic can read below .75."""
+        cluster = np.repeat(np.arange(clusters), 40)
+        sign = np.tile([-1.0, 1.0], 20 * clusters) * (cluster < 3 * clusters // 4)
+        design = np.column_stack([np.ones(len(sign)), sign])
+        nuisance = SimpleNamespace(
+            msm=None, effect_modification=SimpleNamespace(terms=("1", "V"), design=design)
+        )
+        data = SimpleNamespace(n_arms=2, cluster=cluster, weights=np.ones(len(sign)))
+        scope = point_model_scope(nuisance, data)
+        assert scope is not None and scope.reason("V") is None
+
     def test_an_exact_copy_is_no_direction(self) -> None:
         """Two contrasts within two clusters leave only the site as a further direction, so a copy
         read as one would be a term that varies only between clusters."""

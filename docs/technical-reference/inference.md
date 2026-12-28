@@ -2229,7 +2229,8 @@ hold, and otherwise 40 with the reason `"outside the measured magnitudes"`:
   observation weight.
 - No combination of the terms, taken over both arms together, varies only between clusters. A
   site-level covariate fails this for the whole model, and so does a modifier whose difference
-  between the arms varies only by site.
+  between the arms varies only by site. A part smaller than about $10^{-8}$ of a term's spread counts
+  as rounding.
 - The clusters that decide the coefficient number at least 0.75 of those that the observation
   weights hold. This condition applies to one coefficient at a time. Both counts are
   $(\sum_g p_g)^2 / \sum_g p_g^2$, with $p_g$ the sum of a cluster's squared least-squares loadings

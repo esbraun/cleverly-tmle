@@ -343,7 +343,8 @@ def point_model_scope(nuisance: Any, data: Any) -> PointModelScope | None:
     if between_cluster_direction(design.reshape(len(design), -1), data.cluster, observation):
         return outside
     shares = cluster_shares(design, weights, data.cluster, observation)
-    least = cast(float, KIND_RANGES["msm_cluster_share"])
+    # A share of exactly the bound, which arithmetic can round down, meets it.
+    least = cast(float, KIND_RANGES["msm_cluster_share"]) * (1.0 - 1e-12)
     return PointModelScope(
         {
             term: OUTSIDE if share < least else None
