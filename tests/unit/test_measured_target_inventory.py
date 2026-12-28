@@ -1304,3 +1304,47 @@ def test_the_published_names_read_as_the_targets_a_fit_maps() -> None:
         result = law.fit(law.draw(scenario, 600, 1), law.LAWS[scenario], "tables")
         mapped = arm_targets(result.data, result.config.reference_arm).targets
         assert {name: _arm_target(name) for name in names} == {name: mapped[name] for name in names}
+
+
+def test_point_placements() -> None:
+    from tests import point_targets as point
+
+    rows = {r.id: r for r in registered_rows() if r.key.kind == "point"}
+    point.verify(rows, point.placements(POINT_SCORED))
+
+
+@pytest.mark.parametrize(
+    "plant,message",
+    [
+        ("T52-P4", "T52.scaled_var.one_step.binary unmeasured family"),
+        ("T55-ATT", "wrong citation"),
+        ("drop", "dropped pass"),
+        ("twice", "duplicate pass"),
+        ("stale", "stale or missing exception"),
+    ],
+)
+def test_point_inventory_rejects(plant: str, message: str) -> None:
+    from tests import point_targets as point
+
+    rows = {r.id: r for r in registered_rows() if r.key.kind == "point"}
+    placed = point.placements(POINT_SCORED)
+    exceptions = point.EXCEPTIONS.copy()
+    if plant == "T52-P4":
+        r = rows[point.STOP]
+        rows[r.id] = replace(r, key=replace(r.key, family=r.key.family | {"P4"}))
+    elif plant == "T55-ATT":
+        r = rows["T55.stacked"]
+        rows[r.id] = replace(
+            r,
+            cells=tuple(
+                c.replace("atc_known_score_stacked", "att_known_score_in_sample") for c in r.cells
+            ),
+        )
+    elif plant == "drop":
+        placed.pop()
+    elif plant == "twice":
+        placed.append(placed[-1])
+    else:
+        exceptions["T13"] = ("own row", {"obsolete"})
+    with pytest.raises(AssertionError, match=message):
+        point.verify(rows, placed, exceptions)
