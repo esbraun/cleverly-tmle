@@ -9,6 +9,8 @@ and ``estimate`` copies the declared question with it (``cleverly.learners._sett
 from __future__ import annotations
 
 import contextvars
+import functools
+import sys
 import warnings
 from array import array
 from collections import OrderedDict, defaultdict, deque, namedtuple
@@ -61,6 +63,7 @@ from cleverly.survival import ContinuousSurvivalTMLE
 from cleverly.survival.cox import CoxHazard
 from cleverly.survival.data import ContinuousSurvivalData
 from cleverly.validation import refute
+from tests.unit import _capability_sweep_support as sweep
 from tests.unit import _learned_rule_support as rules
 from tests.unit._capability_sweep_support import KINDS, sweep_arguments
 from tests.unit._settings_ownership_support import (
@@ -69,7 +72,6 @@ from tests.unit._settings_ownership_support import (
     share_as_before,
     walk,
 )
-from tests.unit._simulated_confounding_support import _fit_attributable
 
 # --------------------------------------------------------------------------- the sweep
 
@@ -90,16 +92,29 @@ CONTROLS = {
 }
 
 
+def _clear_test_caches() -> None:
+    """Empty the ``functools`` caches of the test modules, which keep fits between tests."""
+    for name, module in list(sys.modules.items()):
+        if name.startswith("tests."):
+            for value in list(vars(module).values()):
+                if isinstance(value, functools._lru_cache_wrapper):
+                    value.cache_clear()
+
+
 def _shared(kind: str, *, mutate: bool = False) -> tuple[Any, dict[str, str]]:
     """Fit ``kind``, and return its result with what it shares with the caller."""
     given = HandedIn()
     with pytest.MonkeyPatch.context() as patch, warnings.catch_warnings():
         warnings.simplefilter("ignore")
+        # The sweep's own cache of whole kinds is large, so it is passed by and kept.
+        patch.setattr(sweep, "_fitted", sweep._fitted.__wrapped__)
         if mutate:
             share_as_before(patch)
         given.watch(patch)
-        _fit_attributable.cache_clear()  # a fit cached by another test hands nothing in
         result = KINDS[kind].fit()
+        if not given.objects:  # another test cached this fit, so it handed nothing in
+            _clear_test_caches()
+            result = KINDS[kind].fit()
     assert given.objects  # the witness: the fit was handed something it could share
     return result, given.reached_from(result)
 
