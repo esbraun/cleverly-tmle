@@ -16,8 +16,9 @@ from typing import Any, Final, Literal, cast
 
 import numpy as np
 
-from .. import _inference_status
+from .. import _inference_status, _model_scope
 from .._inference_status import KIND_RANGES, MEASURED_DESIGNS, PanelDesign
+from .._model_scope import between_cluster_direction, cluster_shares, equal_weights
 from ..data.known_mechanism import divided_censoring_at, divided_treatment_at
 from ..data.weighting import MIN_EFFECTIVE_SAMPLE_SIZE
 from ..inference.cluster import follow_share
@@ -39,8 +40,6 @@ OUTSIDE: Final[str] = "outside the measured magnitudes"
 NO_STUDY: Final[str] = "no floor study"
 DESIGNS: Final[str] = "outside the measured designs"
 TWO_NON_STATIC: Final[str] = "two non-static regimens"
-#: The relative size below which a variance share or a projection weight is rounding error.
-_FLAT: Final[float] = 1e-9
 
 #: The largest assigned probability a stochastic kind admits, past rounding.
 _PROBABILITY_CAP: Final[float] = cast(float, KIND_RANGES["stochastic_probability"]) + 1e-9
@@ -185,9 +184,12 @@ class FloorScope:
         as the measured one, or a ``Shift`` on the measured route within the measured size
         (:data:`~cleverly._inference_status.MEASURED_MODEL_PLANS`). Each plan is read as the fit ran
         it (:func:`regimen_kind`). The study gave every plan and row the same projection weight, and
-        its covariates vary within clusters, so a model with unequal weights or a term that varies
-        only between clusters (:func:`_between_cluster_term`) is outside the measured magnitudes.
-        So is a coefficient that too few of the clusters decide (:func:`_cluster_shares`).
+        its covariates vary within clusters, so a model with unequal weights on rows that count
+        (:func:`~cleverly._model_scope.equal_weights`), or with a plan whose terms hold a
+        combination that varies only between clusters
+        (:func:`~cleverly._model_scope.between_cluster_direction`), is outside the measured
+        magnitudes. So is a coefficient that too few of the clusters decide
+        (:func:`~cleverly._model_scope.cluster_shares`).
         A coefficient that reads two rules or densities and no static plan is their contrast, which
         has no kind of its own (:func:`contrast_kind`), so it has none here.
 
@@ -212,10 +214,13 @@ class FloorScope:
         if measured is None or self.design is None:
             return [(measured, reason)] * terms
         outside: list[tuple[str | None, str | None]] = [(None, OUTSIDE)] * terms
-        weights = np.asarray(model.weights, dtype=float)
-        if not np.allclose(weights, weights.flat[0], rtol=1e-12, atol=0.0):
+        rows = np.asarray(data.weights, dtype=float) > 0
+        if not equal_weights(model.weights, rows):
             return outside
-        if _between_cluster_term(model.design, data):
+        if any(
+            between_cluster_direction(model.design[:, cell, :], data.cluster, data.weights)
+            for cell in range(model.design.shape[1])
+        ):
             return outside
         static: set[str] = set()
         moving: set[str] = set()
@@ -245,7 +250,7 @@ class FloorScope:
                 return outside
         reads = cells_read(model, data)
         labels = np.array([cell.label for cell in model.cells], dtype=object)
-        shares = _cluster_shares(model, data)
+        shares = cluster_shares(model.design, model.weights, data.cluster, data.weights)
         out: list[tuple[str | None, str | None]] = []
         for term in range(terms):
             plans = set(labels[reads[:, term]])
@@ -256,64 +261,6 @@ class FloorScope:
             else:
                 out.append((kind, None))
         return out
-
-
-def _between_cluster_term(design: Any, data: Any) -> bool:
-    """Whether some combination of a working model's terms varies only between clusters.
-
-    Such a term, like a site's size, has one value per cluster, so its coefficient is learned
-    from as many points as there are clusters. The floor study's covariates vary within clusters.
-
-    Parameters
-    ----------
-    design : ndarray
-        ``(n, cells, terms)``, the evaluated working model.
-    data : LongitudinalData
-        The fit's prepared panel.
-
-    Returns
-    -------
-    bool
-        ``True`` when, in some cell, the terms span fewer directions within clusters than over
-        the rows.
-    """
-    if data.cluster is None:
-        return False
-    rows = np.asarray(data.weights, dtype=float) > 0
-    cluster = np.unique(np.asarray(data.cluster)[rows], return_inverse=True)[1]
-    size = np.bincount(cluster).astype(float)
-    for cell in range(design.shape[1]):
-        values = np.asarray(design[rows, cell, :], dtype=float)
-        centred = values - values.mean(axis=0)
-        spread = np.sqrt(np.mean(centred**2, axis=0))
-        varies = spread > _FLAT * np.maximum(1.0, np.abs(values).max(axis=0))
-        if not varies.any():
-            continue
-        centred = centred[:, varies] / spread[varies]
-        # The share of each direction's variance that lies within clusters.
-        total = centred.T @ centred
-        sums = np.stack([np.bincount(cluster, weights=column) for column in centred.T], axis=1)
-        within = total - (sums / size[:, None]).T @ sums
-        roots, axes = np.linalg.eigh(total)
-        kept = roots > _FLAT * roots[-1]
-        white = axes[:, kept] / np.sqrt(roots[kept])
-        if np.linalg.eigvalsh(white.T @ within @ white)[0] < _FLAT:
-            return True
-    return False
-
-
-def _loadings(model: Any, data: Any) -> np.ndarray:
-    """The ``(n, cells, terms)`` weight of each row and plan in each least-squares coefficient.
-
-    A least-squares coefficient is a sum over cells and rows of the plan's mean times
-    :math:`(X^\\top W X)^{-1} w_{c,i} x_{c,i}`. Each column is scaled to a largest entry of one,
-    which changes no comparison inside a coefficient.
-    """
-    design = np.asarray(model.design, dtype=float)
-    design = design / np.maximum(np.abs(design).max(axis=(0, 1)), np.finfo(float).tiny)
-    weights = np.asarray(data.weights, dtype=float)[:, None] * np.asarray(model.weights, float)
-    gram = np.einsum("ic,icp,icq->pq", weights, design, design, optimize=True)
-    return np.asarray(weights[:, :, None] * (design @ np.linalg.pinv(gram)), dtype=float)
 
 
 def cells_read(model: Any, data: Any) -> np.ndarray:
@@ -329,33 +276,9 @@ def cells_read(model: Any, data: Any) -> np.ndarray:
     Returns
     -------
     ndarray of bool
-        ``(cells, terms)``. A cell whose every weight (:func:`_loadings`) is zero does not move the
-        coefficient.
+        ``(cells, terms)`` (:func:`cleverly._model_scope.cells_read`).
     """
-    loads = np.abs(_loadings(model, data)).max(axis=0)
-    return np.asarray(loads > _FLAT * loads.max(axis=0), dtype=bool)
-
-
-def _cluster_shares(model: Any, data: Any) -> np.ndarray:
-    """The clusters that decide each coefficient, as a share of the fit's effective count.
-
-    A cluster's part in a coefficient is the sum of its squared weights (:func:`_loadings`), and
-    the effective number of the parts is :math:`(\\sum_g p_g)^2 / \\sum_g p_g^2`. The intercept of
-    an intercept-only model reads the fit's own count, a share of one. The interaction of a plan
-    with a subgroup that two of ten clusters hold reads about 0.2.
-    """
-    loads = _loadings(model, data)
-    if data.cluster is None:
-        return np.ones(loads.shape[2])
-    weights = np.asarray(data.weights, dtype=float)
-    codes = np.unique(np.asarray(data.cluster), return_inverse=True)[1]
-
-    def count(parts: np.ndarray) -> float:
-        by_cluster = np.bincount(codes, weights=parts)
-        return float(by_cluster.sum() ** 2 / np.sum(by_cluster**2))
-
-    fit = count(weights**2)
-    return np.array([count(part) / fit for part in np.sum(loads**2, axis=1).T])
+    return _model_scope.cells_read(model.design, model.weights, data.weights)
 
 
 def measured_cumulative_bounds(data: Any, g_bounds: tuple[float, float]) -> bool:

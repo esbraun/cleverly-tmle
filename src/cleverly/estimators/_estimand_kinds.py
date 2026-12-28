@@ -3,8 +3,9 @@
 A kind is one interval floor, and it covers only estimates that a study measures together
 (:data:`~cleverly._inference_status.POINT_ESTIMAND_KINDS`). :func:`point_estimand_kind` reads
 the estimate's name, the treatment's arm count, the working model's link and term count, the
-declared regime and its treated share, an IPSI or tilt magnitude, a shift's size and route, and
-the stratum a name carries. It reads no learner: a kind keys on the estimand and the declared
+evaluated model's arms, weights and design (:class:`PointModelScope`), the declared regime and
+its treated share, an IPSI or tilt magnitude, a shift's size and route, and the stratum a name
+carries. It reads no learner: a kind keys on the estimand and the declared
 intervention, never on how a nuisance was fitted. A name it cannot place reads ``None`` with
 the reason (:data:`~cleverly._inference_status.UNMEASURED_REASONS`), and the estimate is then
 unmeasured below 40 clusters.
@@ -12,18 +13,20 @@ unmeasured below 40 clusters.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
 import numpy as np
 
 from .._inference_status import KIND_RANGES, MEASURED_SHIFT_BOUNDS
+from .._model_scope import between_cluster_direction, cluster_shares, equal_weights
 from ..inference.cluster import follow_share
 
 if TYPE_CHECKING:
     from ..inference.influence import ArmsRead
 
-__all__ = ["point_arms_read", "point_estimand_kind"]
+__all__ = ["PointModelScope", "point_arms_read", "point_estimand_kind", "point_model_scope"]
 
 #: The kinds a name's stem reads on a binary treatment, with no magnitude.
 _BINARY_STEMS: Final[dict[str, str]] = {
@@ -247,6 +250,117 @@ def point_arms_read(names: Iterable[str], data: Any, estimator: Any) -> dict[str
     return out
 
 
+@dataclass(frozen=True)
+class PointModelScope:
+    """Why the coefficients of a fit's working model or projection have no measured kind.
+
+    Parameters
+    ----------
+    reasons : Mapping or None, default None
+        For each term of the evaluated model, the reason its coefficient has no kind, or ``None``
+        inside the measured scope. ``None`` for a model that was not read (:meth:`unread`).
+    """
+
+    reasons: Mapping[str, str | None] | None = None
+
+    @classmethod
+    def unread(cls) -> PointModelScope:
+        """The scope of a model whose floor needs no reading.
+
+        A fit outside the floor families reads one default floor for every estimate, and a fit
+        without clusters reads none, so neither asks about its model.
+
+        Returns
+        -------
+        PointModelScope
+            A scope that gives no reason for any term.
+        """
+        return cls()
+
+    def reason(self, term: str) -> str | None:
+        """Why the coefficient of ``term`` has no kind.
+
+        Parameters
+        ----------
+        term : str
+            A term of the evaluated model.
+
+        Returns
+        -------
+        str or None
+            A member of :data:`~cleverly._inference_status.UNMEASURED_REASONS`, or ``None`` when
+            the study's scope covers the coefficient.
+        """
+        return None if self.reasons is None else self.reasons[term]
+
+
+def point_model_scope(nuisance: Any, data: Any) -> PointModelScope | None:
+    """Read a fit's evaluated working model or projection against what the floor study ran.
+
+    ``few-cluster-point-estimands`` ran one model of four terms and one projection of two, on two
+    arms, with equal projection weights and a covariate that varies within clusters. The whole
+    model is outside that scope with another number of terms, with another treatment, with unequal
+    weights on rows that count, or with a combination of its terms, taken over both arms together,
+    that varies only between clusters. One coefficient is outside it when too few of the clusters
+    decide it. Another choice of four or two terms is not checked, so it reads the entry as an
+    extrapolation.
+
+    Parameters
+    ----------
+    nuisance : NuisanceEstimates
+        The fit's nuisances, which hold the evaluated arrays.
+    data : CausalData
+        The prepared data those arrays were evaluated on.
+
+    Returns
+    -------
+    PointModelScope or None
+        The reason of every term, or ``None`` when the fit has no working model or projection.
+    """
+    model = nuisance.msm
+    measured = KIND_RANGES["point_msm_terms"]
+    if model is None:
+        model = nuisance.effect_modification
+        measured = KIND_RANGES["projection_terms"]
+    if model is None:
+        return None
+    outside = PointModelScope(dict.fromkeys(model.terms, OUTSIDE))
+    # The arm count comes before the arrays: a dose stores one row for every unit.
+    if len(model.terms) != measured or _n_arms(data) != 2:
+        return outside
+    design = np.asarray(model.design, dtype=float)
+    if nuisance.msm is None:
+        # A projection averages one contrast over the rows: one cell, with equal weights.
+        design = design[:, None, :]
+        weights = np.ones(design.shape[:2])
+    else:
+        weights = np.asarray(model.weights, dtype=float)
+    observation = np.asarray(data.weights, dtype=float)
+    if not equal_weights(weights, observation > 0):
+        return outside
+    # Both arms side by side: a difference between them can vary only between clusters while each
+    # arm varies within them.
+    if between_cluster_direction(design.reshape(len(design), -1), data.cluster, observation):
+        return outside
+    shares = cluster_shares(design, weights, data.cluster, observation)
+    least = cast(float, KIND_RANGES["msm_cluster_share"])
+    return PointModelScope(
+        {
+            term: OUTSIDE if share < least else None
+            for term, share in zip(model.terms, shares, strict=True)
+        }
+    )
+
+
+def _model_reason(name: str, term: str, scope: PointModelScope | None) -> str | None:
+    """The reason of one coefficient, from the scope that its fit must have built."""
+    if scope is None:
+        raise RuntimeError(
+            f"internal error: {name!r} is a coefficient of a fit that holds no evaluated model"
+        )
+    return scope.reason(term)
+
+
 def point_estimand_kind(
     name: str,
     *,
@@ -254,6 +368,7 @@ def point_estimand_kind(
     data: Any,
     regimes: Any,
     names: Sequence[str],
+    scope: PointModelScope | None,
     family: str | None = None,
 ) -> Kind:
     """The kind of one point-treatment estimate, the reason it has none, and its follow share.
@@ -270,6 +385,9 @@ def point_estimand_kind(
         The fit's evaluated regime densities, read for a regime's treated and follow shares.
     names : sequence of str
         Every name the fit reports, read for a working model's or projection's term count.
+    scope : PointModelScope or None
+        What the fit's evaluated model says about its coefficients (:func:`point_model_scope`),
+        ``None`` only for a fit without a working model or projection.
     family : str or None, default None
         The fit's floor family, read for a declared shift bound.
 
@@ -279,11 +397,22 @@ def point_estimand_kind(
         The kind (a member of :data:`~cleverly._inference_status.POINT_ESTIMAND_KINDS`, or
         ``"ate"`` for the ATE), the reason when the kind is ``None``, and the follow share of a
         non-static regime or learned rule (``None`` for every other kind).
+
+    Raises
+    ------
+    RuntimeError
+        If a coefficient comes without the scope of its model, which is an internal error.
     """
     base = _stratum(name, data)
     if base is not None:
         kind, reason, follow = point_estimand_kind(
-            base, estimator=estimator, data=data, regimes=regimes, names=names, family=family
+            base,
+            estimator=estimator,
+            data=data,
+            regimes=regimes,
+            names=names,
+            scope=scope,
+            family=family,
         )
         if kind is None:
             return None, reason, None
@@ -311,12 +440,14 @@ def point_estimand_kind(
         terms = sum(1 for other in names if other.startswith("msm["))
         if link is None or terms != KIND_RANGES["point_msm_terms"]:
             return None, OUTSIDE, None
-        return f"msm_{link}", None, None
+        reason = _model_reason(name, inside, scope)
+        return (f"msm_{link}" if reason is None else None), reason, None
     if stem in ("cate_projection", "log_crr_projection"):
         terms = sum(1 for other in names if other.startswith(f"{stem}["))
         if terms != KIND_RANGES["projection_terms"]:
             return None, OUTSIDE, None
-        return stem, None, None
+        reason = _model_reason(name, inside, scope)
+        return (stem if reason is None else None), reason, None
     if stem in ("ey_optimal_rule", "ate_optimal_rule"):
         return None, "optimal target needs C3", None
     objects = _interventions(estimator)
