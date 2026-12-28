@@ -19,8 +19,10 @@ declared grid.  The whole call is
 where ``pooled`` is the largest pooled phase of a ``hazard_pooling="pooled"`` fit
 (:func:`pooled_bytes`, 0 for a node-wise fit; X168-F6), ``band`` is the simultaneous band's
 draw buffer (:func:`band_bytes`) and, at ``j > 1``
-workers, ``workers = (m(F) - 1) draw + min(j, F) w(F) draw + j WORKER + HELPER`` when the ``F``
-outer folds fan out, and ``bootstrap = min(j, B) (draw + panel) + j WORKER + HELPER`` for ``B``
+workers, ``workers = (m(F) - 1) draw + min(j, F) w(F) draw + c(F) + j WORKER + HELPER`` when
+the ``F`` outer folds fan out (F > 1). The fixed allowance c(F) enters once in bytes, interpolated
+by :func:`share` along with w and m. The replicate term is
+``bootstrap = min(j, B) (draw + panel) + j WORKER + HELPER`` for ``B``
 parallel replicates; at one worker a replicate adds one ``draw``.  A pooled fit's worker and
 replicate terms take ``max(draw, pooled)`` for ``draw``, because each rebuilds the stacks.
 A joint learner (``joint_learner=``, X167-F1) fits its networks before the recursion, so the
@@ -480,7 +482,7 @@ RANGE_FIELDS: dict[str, Callable[[FitCounts], int]] = {
 #     the ``pB`` term (X142 part H, ``part_h/``).
 # WORKER_SHARE: per family, ``(F, w, m, c)`` at each measured fold count: the share of a draw a
 #     fold worker holds, the multiple of a draw the parent holds, and a fixed term in bytes that
-#     does not grow with the draw (X157-F7; zero for every family but ``ipsi`` and ``sdr``).
+#     does not grow with the draw (X157-F7; also used by ``sdr_continuous_tablefree``).
 # FITTED: per family, ``(low, high)`` of every field of :data:`RANGE_FIELDS` over the fitted
 #     cells.
 # EXTENSIONS: per family, one ``(fields that leave the fitted bounds, the largest value of
