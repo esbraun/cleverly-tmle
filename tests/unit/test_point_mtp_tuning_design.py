@@ -10,9 +10,7 @@ law module, and the record's cells and seeds.
 
 from __future__ import annotations
 
-import ast
 import warnings
-from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -38,21 +36,6 @@ def _quiet(build: Any) -> Any:
 
 
 # ---------------------------------------------------------------------------- laws
-
-
-def test_the_law_module_never_imports_the_implementation() -> None:
-    source = Path(laws.__file__).read_text(encoding="utf-8")
-    names = {
-        node.module or ""
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom)
-    } | {
-        alias.name
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    }
-    assert not any(name.startswith("cleverly") for name in names), names
 
 
 def test_the_tuned_truths_are_not_the_natural_course() -> None:

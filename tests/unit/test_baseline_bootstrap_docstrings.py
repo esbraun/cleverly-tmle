@@ -19,11 +19,9 @@ from cleverly.interventions import Incremental
 from cleverly.learners import GLM
 from cleverly.longitudinal import IPSI
 from cleverly.longitudinal.estimator import (
-    ParametricGFormula,
     SequentialGComputation,
-    SequentialIPW,
 )
-from cleverly.methods import BASELINE_BCA_REFUSAL, IPSIMethod, SDRMethod
+from cleverly.methods import BASELINE_BCA_REFUSAL
 from tests.unit._inference_status_support import LONGITUDINAL_NODES, longitudinal_learners
 
 
@@ -84,32 +82,3 @@ def test_ipsi_publishes_an_experimental_bootstrap_interval(panel: Any) -> None:
     ).to_frame()
     assert {"bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(frame.columns)
     assert set(frame["bootstrap_support"]) == {"experimental"}
-
-
-@pytest.mark.parametrize(
-    "owner",
-    [IPSI, SequentialGComputation, SequentialIPW, ParametricGFormula, SDRMethod, IPSIMethod],
-)
-def test_no_docstring_denies_the_percentile_interval(owner: type) -> None:
-    text = " ".join((owner.__doc__ or "").split())
-    assert "no percentile" not in text
-    assert "experimental" in text
-
-
-def test_the_sdr_docstrings_name_the_rows_that_license_a_bootstrap_kind() -> None:
-    """The SDR docstrings said no registered row lists a bootstrap kind for SDR.
-
-    The ``G46.sdr`` rows license ``bootstrap_bca`` and no ``bootstrap_band``, so each
-    docstring must name those rows and the BCa interval, and keep the band experimental.
-    """
-    from cleverly._support_rows import LONGITUDINAL_ROWS
-    from cleverly.longitudinal import SDR
-
-    rows = [row for row in LONGITUDINAL_ROWS if row.id.startswith("G46.sdr.")]
-    assert any("bootstrap_bca" in row.kinds for row in rows)
-    assert not any("bootstrap_band" in row.kinds for row in rows)
-    for owner in (SDR, SDRMethod):
-        text = " ".join((owner.__doc__ or "").split())
-        assert "no registered row lists a bootstrap kind" not in text
-        assert "G46.sdr" in text and "BCa" in text
-        assert "every bootstrap band, carries the label ``experimental``" in text

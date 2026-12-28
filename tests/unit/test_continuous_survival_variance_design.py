@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import re
 import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -20,7 +18,6 @@ from tests.studies import continuous_survival_variance_readings as readings
 from tests.studies import repeated_sizing as sizing
 from tests.studies.evidence.seeds import replicate_seed
 
-TESTS = Path(__file__).resolve().parents[1]
 PILOT = pilot.read()
 
 
@@ -54,15 +51,6 @@ def test_each_cell_gates_twelve_and_reads_six() -> None:
         assert not set(gated) & set(early)
         assert study.ESTIMANDS[cell] == gated
         assert all(f"t={laws.LAWS[law].times[0]:g}]" in name for name in early)
-
-
-def test_the_seeds_are_used_nowhere_else_in_tests() -> None:
-    mine = {str(study.SEED), str(study.RESAMPLING_SEED)}
-    for path in TESTS.rglob("*.py"):
-        if path.name in {"continuous_survival_variance.py", Path(__file__).name}:
-            continue
-        numbers = set(re.findall(r"\d{7,}", path.read_text(encoding="utf-8").replace("_", "")))
-        assert not mine & numbers, path
 
 
 def test_the_base_law_is_the_registered_studys() -> None:

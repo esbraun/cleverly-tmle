@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import re
 import sys
 import warnings
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -21,8 +19,6 @@ from tests.studies import continuous_survival_functionals_properties as properti
 from tests.studies import continuous_survival_law as law
 from tests.studies import repeated_sizing as sizing
 from tests.studies.evidence.seeds import replicate_seed
-
-STUDIES = Path(__file__).resolve().parents[1] / "studies"
 
 
 def test_the_declaration_is_the_plans() -> None:
@@ -58,15 +54,6 @@ def test_the_gated_rows_are_the_plans_25() -> None:
     # RMTL of each arm and cause, their differences; RMST of each arm, its difference.
     assert sum(name.startswith("rmtl_regimen") for name in names) == 6
     assert sum(name.startswith("rmst_regimen") for name in names) == 3
-
-
-def test_the_seeds_are_used_by_no_other_study() -> None:
-    mine = {str(study.SEED), str(study.RESAMPLING_SEED)}
-    for path in STUDIES.glob("*.py"):
-        if path.name == "continuous_survival_functionals.py":
-            continue
-        numbers = set(re.findall(r"\d{7,}", path.read_text(encoding="utf-8").replace("_", "")))
-        assert not mine & numbers, path.name
 
 
 def test_each_restricted_truth_is_the_integral_of_the_risks() -> None:

@@ -788,13 +788,19 @@ class TestTheSummary:
         """The full summary names the ``known_regimes`` qualifier in words, not its raw axis."""
         frame = support.law_frame(400, 0)
         frame["w"] = np.random.default_rng(1).uniform(0.5, 2.0, len(frame))
-        result = (
-            support.learned_tmle(interventions=[Static(1)]).fit(frame, weights="w", **FIT).single()
-        )
-        text = _flat(result.summary(detail="full"))
+        optimal = support.learned_tmle(interventions=[Static(1)], estimands=["ey_optimal_rule"])
+        text = _flat(optimal.fit(frame, weights="w", **FIT).single().summary(detail="full"))
         assert vocabulary.SUPPORT_QUALIFIERS["known_regimes"] in text
         assert vocabulary.SUPPORT_AXES["qualifiers"] not in text
+
+    def test_the_summary_says_why_a_fixed_rule_beside_a_learned_one_is_experimental(self) -> None:
+        """The fixed rule's note is its own, and not the note of a fit that no study covers."""
+        result = support.learned_tmle(interventions=[Static(1)]).fit(support.law_frame(400, 0), **FIT)
+        result = result.single()
         support.assert_reads_experimental(result.estimates)
+        text = _flat(result.summary())
+        assert "a fixed plan or current practice in a fit that also learns a rule" in text
+        assert "No validation study covers this kind of fit" not in text
 
     def test_the_repeats_note_says_a_fixed_rule_s_target_is_fixed(self) -> None:
         text = _flat(_repeated()[0].summary())

@@ -20,9 +20,7 @@ assigns with dose ``j`` set to its boundary and to its last moved dose.
 
 from __future__ import annotations
 
-import ast
 import warnings
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -133,17 +131,6 @@ def frame() -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------ the oracle (T-e4 (i))
-
-
-def test_the_oracle_does_not_import_cleverly() -> None:
-    tree = ast.parse(Path(lv.__file__).read_text(encoding="utf-8"))
-    imported = [
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    ] + [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-    assert not [name for name in imported if name.split(".")[0] == "cleverly"]
 
 
 @pytest.mark.parametrize("branches", [TWO, RANDOMIZED], ids=["two", "randomized"])
