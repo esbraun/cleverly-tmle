@@ -87,6 +87,12 @@ def test_invalid_weights_fail_before_warnings(kind, weights, weight_type, error)
     assert caught == []
 
 
+def _build_call_location(constructor) -> tuple[str, int]:
+    lines, start = inspect.getsourcelines(constructor)
+    offset = next(i for i, line in enumerate(lines) if "cls._build(" in line)
+    return str(Path(inspect.getfile(inspect.unwrap(constructor))).resolve()), start + offset
+
+
 #: Whole numbers averaging 2.9 (the counts warning) with a Kish size of 4.1 of 20 rows (the
 #: concentration warning), above the refusal floor of three effective rows.
 CONCENTRATED_COUNTS = np.array([20.0, 20.0] + [1.0] * 18)
@@ -95,7 +101,10 @@ CONCENTRATED_COUNTS = np.array([20.0, 20.0] + [1.0] * 18)
 def test_weight_warnings_keep_order_messages_and_constructor_locations() -> None:
     frame = _frame(CONCENTRATED_COUNTS)
     messages = []
-    for kind in ("point", "longitudinal"):
+    for kind, constructor in [
+        ("point", CausalData.from_frame),
+        ("longitudinal", LongitudinalData.from_frame),
+    ]:
         with pytest.warns(WeightingWarning) as caught:
             _construct(kind, frame, weights="mass")
         assert len(caught) == 2
@@ -103,8 +112,9 @@ def test_weight_warnings_keep_order_messages_and_constructor_locations() -> None
         assert current[0].startswith("mass are whole numbers averaging")
         assert current[1].startswith("mass are concentrated:")
         assert all(item.category is WeightingWarning for item in caught)
-        # Both point at the line that called the constructor, here the one in ``_construct``.
-        assert [Path(item.filename).resolve() for item in caught] == [Path(__file__).resolve()] * 2
+        assert [(str(Path(item.filename).resolve()), item.lineno) for item in caught] == [
+            _build_call_location(constructor)
+        ] * 2
         messages.append(current)
     assert messages[0] == messages[1]
 
@@ -119,7 +129,9 @@ def test_array_constructor_keeps_its_warning_location() -> None:
             weights=frame["mass"].to_numpy(),
         )
     assert len(caught) == 2
-    assert [Path(item.filename).resolve() for item in caught] == [Path(__file__).resolve()] * 2
+    assert [(str(Path(item.filename).resolve()), item.lineno) for item in caught] == [
+        _build_call_location(CausalData.from_arrays)
+    ] * 2
 
 
 def _emit_warning(emitter, **options) -> None:
@@ -146,7 +158,12 @@ def test_public_warning_helpers_keep_their_calling_convention(emitter) -> None:
 
 @pytest.mark.parametrize("emitter", [warn_if_counts, warn_if_concentrated])
 def test_one_more_stacklevel_blames_exactly_one_frame_further_out(emitter) -> None:
-    """The default blames the caller's caller, and each further level one frame more."""
+    """What ``_prepare_weights`` relies on when it passes ``4`` rather than the default.
+
+    The default blames the frame that called the helper's caller. ``_prepare_weights``
+    sits one frame deeper than a direct call, so it asks for one level more and the
+    constructor's ``_build`` call is blamed instead of ``_prepare_weights`` itself.
+    """
     with pytest.warns(WeightingWarning) as default:
         _emit_one_frame_deeper(emitter)
     with pytest.warns(WeightingWarning) as deeper:

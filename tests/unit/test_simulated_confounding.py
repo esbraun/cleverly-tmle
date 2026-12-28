@@ -2247,9 +2247,9 @@ def test_a_fit_that_breaks_two_rules_hears_the_first(changes: dict[str, Any], me
         if axis is not None:
             fields["config"] = replace(result.config, parameter_axis=axis)
         result = replace(result, **fields)
-    with pytest.raises(CapabilityError) as raised:
-        simulated_confounding(result, grid=_grid())
-    assert message in str(raised.value)
+        with pytest.raises(CapabilityError) as raised:
+            simulated_confounding(result, grid=_grid())
+        assert message in str(raised.value)
     # The capability row reads this record.
     refusal = _fit_wide_refusal(result)
     assert refusal is not None and message in refusal.message()
