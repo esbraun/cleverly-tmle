@@ -116,6 +116,7 @@ from ..exceptions import (
 )
 from ..inference.bootstrap import Resampling, _bootstrap_design
 from ..inference.influence import _INVERSION_GRID, spread_name
+from ..learners._settled import settles_once
 from ..utils.frames import emit_frame
 from ..utils.random import generator_state, note_learner_fit, replay, resolve_assessment_seed
 from . import _interpretation
@@ -6524,6 +6525,7 @@ def checkpoint_session(
     return CheckpointSession(checkpoint, parts, progress, read_only=read_only, drawn=drawn)
 
 
+@settles_once
 def refute(
     result: TMLEResult,
     *,

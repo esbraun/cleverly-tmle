@@ -320,6 +320,7 @@ from ..inference.sparse import (
     warn_sparse_influence,
 )
 from ..interventions import RiskRatioTilt
+from ..learners._settled import fits_a_copy
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
 from . import _baseline_memory, _memory_guard
@@ -8369,6 +8370,7 @@ class _SequentialEstimator:
         """
         return profile_phases()
 
+    @fits_a_copy
     @records_fit
     @keeps_learners
     @carries_threads
@@ -13416,6 +13418,7 @@ class IPSI(_SequentialEstimator):
             **refused,
         )
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()
