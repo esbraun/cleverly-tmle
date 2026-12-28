@@ -140,19 +140,21 @@ mechanisms declared, where almost nothing is withheld, because its standard erro
 
 Three entries of `stochastic_mean` are 40 in the tables above and lower in `point-floors.csv`.
 
-| design | fit | measured | shipped | newly withheld, equal sizes | coverage with a withheld interval as a miss |
-| --- | --- | --- | --- | --- | --- |
-| `k3_l3_censored_end` | in sample | 39 | 40 | 0.222 | 0.711 |
-| `k3_l3_none_end` | in sample | 10 | 40 | 0.040 to 0.061 | 0.877 to 0.905 |
-| `k3_l3_none_end` | cross-fitted | 14 | 40 | 0.081 to 0.098 | 0.852 to 0.880 |
+| design | fit | measured | shipped | newly withheld | coverage with a withheld interval as a miss | its upper end at $z = 3.29$ |
+| --- | --- | --- | --- | --- | --- | --- |
+| `k3_l3_censored_end` | in sample | 39 | 40 | 0.231 | 0.710 | 0.737 |
+| `k3_l3_none_end` | in sample | 10 | 40 | 0.063 | 0.879 | 0.898 |
+| `k3_l3_none_end` | cross-fitted | 14 | 40 | 0.104 | 0.851 | 0.871 |
 
 The replay read 100 of the run's draws per configuration at 12, 20 and 39 clusters, and 1,000 where
-the new rule withheld more than 5%. The last two columns are the readings of 1,000 draws at the
-measured floor or above it, with the mechanisms estimated. On these designs the cumulative bound
-clips part of the population that the stochastic plan reaches, and the study counts a withheld
-interval as a miss. The coverage at 39 clusters of equal size is below 0.90, so no lower count
-passes. The bound withholds these intervals, not the number of clusters: the same mean can lose its
-interval above 40 clusters too.
+the new rule withheld more than 1%. The three entries were chosen from that replay, after the run.
+Each was then read at the run's first 3,000 draws, the first look at which a cell can fail
+([looks](#how-a-cell-passes)). The last three columns are those readings, at 39 clusters
+of equal size with the mechanisms estimated. All three cells fail: the upper end is below 0.90. A
+floor needs every later count to pass, so no lower count can be one. On these designs the cumulative
+bound clips part of the population that the stochastic plan reaches, and the study counts a withheld
+interval as a miss. The bound withholds these intervals, not the number of clusters: the same mean
+can lose its interval above 40 clusters too.
 
 ### Floors set by a wide interval
 

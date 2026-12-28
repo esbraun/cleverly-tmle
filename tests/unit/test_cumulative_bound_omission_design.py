@@ -188,6 +188,13 @@ def test_every_gate_passes_on_a_cell_that_behaves(cell: str) -> None:
         ("s1", {"reach": 0.01}, "decision"),
         ("k4", {"reach": 1.0}, "decision"),
         ("b1", {"reach": 0.01}, "decision"),
+        ("d1", {"reach": 0.01}, "decision"),
+        ("d1", {"reach": 0.01}, "derived"),
+        ("d1", {"reach": math.inf}, "decision"),
+        ("k4", {"reach": math.nan}, "decision"),
+        ("k4", {"reach": -1.0}, "decision"),
+        ("k4", {"ratio": math.nan}, "decision"),
+        ("k4", {"reach": math.nan}, "added"),
     ],
 )
 def test_each_gate_turns_red_for_the_reason_it_names(
@@ -198,7 +205,7 @@ def test_each_gate_turns_red_for_the_reason_it_names(
 
 def test_the_added_gate_reads_only_the_draws_that_the_ratio_would_withhold() -> None:
     """Added draws that miss often are hidden among all shown draws, and their own gate sees them."""
-    rows = _rows("k4", covered=0.95, open=0.95)
+    rows = _rows("k4", covered=0.95, open=0.95, reach=0.3)
     late = rows["replicate"] >= 3_600
     rows.loc[late, "ratio"] = 0.9
     table = study.gate_table(rows).set_index("gate")
@@ -245,9 +252,22 @@ def test_the_pilot_never_declares_a_cell_whose_gate_reads_a_wrong_share() -> Non
         ("b1", {}, "declare"),
         ("b1", {"covered": 0.89}, "reopen the plan"),
         ("b1", {"withheld": 0.99}, "design review"),
+        # Every other gate passes, so the decision gate alone sends these back.
+        ("s1", {"reach": 0.01}, "design review"),
+        ("d1", {"reach": 0.01}, "design review"),
+        ("k4", {"reach": math.nan}, "design review"),
+        ("k4", {"reach": -1.0}, "design review"),
     ):
         rows = _rows(cell, **{**GOOD[cell], **change})
         assert pilot.decisions(rows)["decision"].tolist() == [want], (cell, change)
+
+
+def test_a_contrast_takes_the_status_of_a_level_with_a_low_ratio() -> None:
+    """``c4`` can be withheld by a level alone, and ``decision`` allows that only there."""
+    rows = _rows("c4", covered=0.8, withheld=1.0, ratio=0.97)
+    assert study.gate_table(rows).set_index("gate").loc["decision", "verdict"] == "red"
+    rows["level_ratio"] = 0.9
+    assert study.gate_table(rows).set_index("gate").loc["decision", "verdict"] == "pass"
 
 
 def _covers(draws: int, coverage: float, floor: float = study.COVERAGE_FLOOR) -> float:

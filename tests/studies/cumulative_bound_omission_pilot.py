@@ -177,7 +177,7 @@ def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.Da
             reasons.append("design review")
         least = study.PRICE_FLOOR if priced or role == "price" else SHOWN_FLOOR
         apart = priced or role == "price"
-        added = shown.loc[shown["ratio"] < study.CUT, "covered"] if apart else shown["covered"]
+        added = study.added_draws(frame)["covered"] if apart else shown["covered"]
         if apart and added.empty and "design review" not in reasons:
             # The cell exists to measure these draws.
             reasons.append("design review")

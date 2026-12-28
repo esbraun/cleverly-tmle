@@ -229,8 +229,9 @@ MODEL_FLOORS: Final[tuple[tuple[str, Design, tuple[int, int, int]], ...]] = (
 #: Entries of :data:`FLOORS` raised after the run, as ``(family, design, kind, floor)``. The run
 #: predates the bound ratio and the omission reach (X340), and it counts a withheld interval as a
 #: miss. On these designs the cumulative bound clips a true part of the population of a random plan.
-#: The rule then withholds the mean in 5% to 23% of the draws at 39 clusters, so no count under 40
-#: passes. 1,000 draws of each affected count were fitted on the shipped code.
+#: The rule then withholds the mean in 6% to 23% of the draws at 39 clusters of equal size. That
+#: cell fails the study's coverage test at 3,000 of the run's draws fitted on the shipped code, the
+#: first look at which a cell can fail, so no count under 40 is a floor.
 ENTRY_RAISES: Final[tuple[tuple[str, Design, str, int], ...]] = (
     ("ltmle_in_sample", (3, 3, "none", "end"), "stochastic_mean", 40),
     ("ltmle_in_sample", (3, 3, "censored", "end"), "stochastic_mean", 40),

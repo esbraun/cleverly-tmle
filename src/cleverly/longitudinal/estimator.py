@@ -69,6 +69,7 @@ from abc import ABCMeta, abstractmethod
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, fields, is_dataclass, replace
+from decimal import ROUND_FLOOR, Decimal
 from itertools import pairwise
 from types import MappingProxyType
 from typing import (
@@ -5913,7 +5914,8 @@ def _omission_text(estimate: ParameterEstimate) -> str:
     """
 
     def down(value: float) -> str:
-        return f"{np.floor(100.0 * value + 1e-9) / 100.0:.2f}"
+        # Of the shortest decimal of the float: 100 * 0.57 is a little under 57.
+        return str(Decimal(repr(float(value))).quantize(Decimal("0.01"), ROUND_FLOOR))
 
     assert estimate.bound_ratio is not None
     text = f"bound_ratio {down(estimate.bound_ratio)}"

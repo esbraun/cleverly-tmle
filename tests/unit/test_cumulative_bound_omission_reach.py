@@ -1024,6 +1024,8 @@ def test_a_withheld_estimate_of_a_weighted_clustered_fit_keeps_its_standard_erro
         (0.949, 0.651, "bound_ratio 0.94, omission_reach 0.65"),
         (0.95, 0.649, "bound_ratio 0.95, omission_reach 0.64"),
         (0.57, 0.65, "bound_ratio 0.57, omission_reach 0.65"),
+        (np.nextafter(0.95, 0), np.nextafter(0.65, 0), "bound_ratio 0.94, omission_reach 0.64"),
+        (np.nextafter(0.95, 1), np.nextafter(0.65, 1), "bound_ratio 0.95, omission_reach 0.65"),
     ],
 )
 def test_the_warning_prints_each_number_on_its_side_of_the_cut(

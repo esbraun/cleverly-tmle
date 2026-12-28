@@ -42,15 +42,17 @@ gate             role of the cell            statement
 ``shown``        kept, edge                  the shown intervals cover at least .925 (lower
                                              limit), or .90 on ``k4``, and at most .015 less than
                                              the open fit on the same draws (paired limit)
-``decision``     all but reported            no draw past both cuts of the rule is shown, and at a
-                                             level under a fixed bound no other is withheld
-``added``        ``k4``, price               the shown intervals whose ratio is below .95 cover
-                                             at least .90 (lower limit)
+``decision``     all but reported            both numbers of every draw are finite and not
+                                             negative, no draw past both cuts of the rule is
+                                             shown, and under a fixed bound no other is withheld,
+                                             unless a contrast reads a level with a ratio below .95
+``added``        ``k4``, price               the shown intervals whose ratio is below .95 and whose
+                                             reach is below .65 cover at least .90 (lower limit)
 ``selection``    edge, price                 between .15 and .85 of the draws are shown
 ``price``        price                       the shown intervals cover at least .90 (lower limit)
 ``derived``      derived                     where both levels have a ratio of .95 or more, the
-                                             bounded contrast covers as in ``control``, and its
-                                             own ratio withholds at least .99
+                                             bounded contrast covers as in ``control``, and at
+                                             least .99 are withheld and are past both cuts
 ===============  ==========================  ==================================================
 """
 
@@ -537,6 +539,17 @@ def _old_withheld(frame: pd.DataFrame) -> pd.Series:
     return frame["clipped"] > OLD_LINE
 
 
+def past_cuts(frame: pd.DataFrame) -> pd.Series:
+    """The draws whose ratio and reach both lie past their cuts, so that the rule withholds."""
+    return (frame["ratio"] < CUT) & (frame["reach"] >= REACH_CUT)
+
+
+def added_draws(frame: pd.DataFrame) -> pd.DataFrame:
+    """The shown draws that the ratio alone would withhold and a small reach keeps."""
+    low = (frame["ratio"] < CUT) & (frame["reach"] < REACH_CUT)
+    return frame.loc[(frame["withheld"] == 0) & low]
+
+
 def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
     """Every gate of ``cell``: the numbers it reads, its line and its verdict."""
     frame = pairs(rows, cell.name)
@@ -600,12 +613,16 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
     shown = frame.loc[frame["withheld"] == 0]
     withheld_share = float(frame["withheld"].mean())
     if role != "reported":
-        # A draw past both cuts is withheld.  A level under a fixed bound has no other reason to
-        # be: a contrast also takes the status of a level, and "auto" has the second trigger.
-        past = (frame["ratio"] < CUT) & (frame["reach"] >= REACH_CUT)
-        wrong = past & (frame["withheld"] == 0)
-        if cell.estimate != "contrast" and cell.bound != "auto":
-            wrong |= ~past & (frame["withheld"] == 1)
+        # Every plan of the study has a reach, so a draw without one is a fault of the fit.
+        numbers = frame[["ratio", "reach"]]
+        wrong = ~(np.isfinite(numbers) & (numbers >= 0.0)).all(axis=1)
+        # A draw past both cuts is withheld.  Under a fixed bound nothing else withholds one,
+        # except that a contrast takes the status of a level, whose own ratio is then low.
+        past = past_cuts(frame)
+        wrong |= past & (frame["withheld"] == 0)
+        if cell.bound != "auto":
+            own = cell.estimate != "contrast" or frame["level_ratio"] >= CUT
+            wrong |= ~past & (frame["withheld"] == 1) & own
         gate("decision", not wrong.any(), "unexplained = 0", draws, unexplained=float(wrong.sum()))
     if role in ("clipped", "kept", "edge"):
         reference = _coverage("open", frame["covered_open"])
@@ -643,7 +660,7 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
     if role in ("kept", "edge"):
         covers_alike("shown", shown)
     if cell.name == "k4" or role == "price":
-        covers_the_price("added", shown.loc[shown["ratio"] < CUT])
+        covers_the_price("added", added_draws(frame))
     if role == "price":
         covers_the_price("price", shown)
     if role in ("edge", "price"):
@@ -656,9 +673,9 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
         floor = WITHHELD_FLOOR["clipped"]
         values = {
             "withheld": float(both["withheld"].mean()) if len(both) else 0.0,
-            "below_cut": float((both["ratio"] < CUT).mean()) if len(both) else 0.0,
+            "past_cuts": float(past_cuts(both).mean()) if len(both) else 0.0,
         }
-        line = f"withheld >= {floor}, below_cut >= {floor}"
+        line = f"withheld >= {floor}, past_cuts >= {floor}"
         gate("derived", min(values.values()) >= floor, line, len(both), **values)
     return out
 
@@ -680,7 +697,7 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
             "all": frame,
             "shown": frame.loc[frame["withheld"] == 0],
             "withheld": frame.loc[frame["withheld"] == 1],
-            "added": frame.loc[(frame["withheld"] == 0) & (frame["ratio"] < CUT)],
+            "added": added_draws(frame),
             "raw 0": zero,
         }
         for part, chosen in parts.items():

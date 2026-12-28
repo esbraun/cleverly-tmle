@@ -1205,8 +1205,9 @@ def _derived_omission(
     cluster : ndarray or None
         The cluster codes of the fit.
     centring : ndarray or None
-        The mass shared by the input estimates.  A withheld input holds none, so the ratio of
-        a function of one is then read without it.  Its status is withheld either way.
+        The mass shared by the input estimates.  An input that the cumulative bound withholds
+        holds it too.  One withheld for another reason can hold none, and the ratio of a function
+        of it is then read without the mass.  Its status is withheld either way.
 
     Returns
     -------
