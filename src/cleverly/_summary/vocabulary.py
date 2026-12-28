@@ -4236,6 +4236,15 @@ DERIVATIVE_SOURCES: Final[Mapping[str, str]] = MappingProxyType(
 IPTW_FORMS: Final[Mapping[str, str]] = MappingProxyType(
     {"targeted": "targeted", "one_step": "one-step"}
 )
+#: Which treatment probabilities enter the reported estimate.
+IPTW_ESTIMATE: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "targeted": "The estimate is the weighted mean using the treatment model "
+        "after the last round.",
+        "one_step": "The one-step estimate corrects the initial weighted mean using "
+        "the initial treatment model and the initial reduced outcome regression.",
+    }
+)
 #: Why the Adaptive IPTW weight adjustment stopped, keyed by ``stop``.
 IPTW_STOPS: Final[Mapping[str, str]] = MappingProxyType(
     {"tolerance": "converged", "cap": "round limit"}
