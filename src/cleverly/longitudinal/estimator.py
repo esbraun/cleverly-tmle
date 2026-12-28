@@ -5923,7 +5923,7 @@ def _omitted_of(
     Raises
     ------
     AssertionError
-        When a fit clips a scored row and files no omitted curve.
+        When a fit clips a scored row and files no omitted curve, or files no omission error.
     """
     curves = []
     for read in (fit,) if base is None else (fit, base):
@@ -5939,10 +5939,9 @@ def _omitted_of(
                 f"({'hazard' if read.hazard is not None else 'iterated-mean'} fit), and the "
                 "engine filed no omitted curve"
             )
-        if curve is not None and read.omission_error_scaled is None:
+        if read.omission_error_scaled is None:
             raise AssertionError(
-                f"the bound clips a scored row of regimen {read.regimen.label!r}, and "
-                "with_omission_errors did not run on its fit"
+                f"with_omission_errors did not run on the fit of regimen {read.regimen.label!r}"
             )
         curves.append(curve)
     signed = [
@@ -6078,6 +6077,7 @@ def _omission(
         for read in (fit, base)
         if read is not None and read.omission_error_scaled is not None
     ]
+    # `_omitted_of` refuses a fit without one, so a contrast adds the errors of both levels.
     error = float(sum(errors)) * float(scaler.range)
     return _Omission(
         omitted,
@@ -8157,6 +8157,7 @@ class _SequentialEstimator:
             hazard_pooling=self.hazard_pooling,
             shifted_ratios=self.variance == "policy_weighted",
             supplied=supplied,
+            arm_retention=self._truncation_mode() != "off",
         )
 
     def _parametric(

@@ -418,7 +418,8 @@ class Mechanism:
     #: By node, the ``(n, K_t)`` retention at each arm of the node, after the observed earlier
     #: history, at a node where some plan draws its arm from a stochastic policy.  It is the
     #: product with the competing factor, as :attr:`censoring`.  ``None`` at every other node,
-    #: and where nothing predicts it: a declared or pooled retention.  Empty for complete data.
+    #: where nothing predicts it (a declared or pooled retention) and where the estimator has no
+    #: rule that reads it.  Empty for complete data.
     retention_by_arm: tuple[FloatArray | None, ...] = ()
     #: On data that eliminates competing causes, by node, the competing factor
     #: :math:`P(D_t = 0 \mid H_t, C_t = 1)` at each plan's arms.  :attr:`censoring` already
@@ -1321,7 +1322,7 @@ class RegimenFit:
     omitted_curve_scaled: FloatArray | None = None
     #: On the unit scale of the targeting, the error that the cumulative bound could hide in
     #: the estimate (:mod:`cleverly.longitudinal._omission`): ``inf`` where that has no
-    #: definition, and ``None`` when no scored row is clipped or the rule does not run.
+    #: definition, and ``None`` where the rule does not run.
     omission_error_scaled: float | None = None
     #: On an inverse probability weighted fit, the nodes whose term read a constant event
     #: indicator or outcome among the followers, which :func:`constant_nodes` returns.  Such
@@ -1752,6 +1753,7 @@ def fit_mechanism(
     competing_learner: Learner | None = None,
     shifted_ratios: bool = False,
     supplied: SuppliedFactors | None = None,
+    arm_retention: bool = False,
 ) -> Mechanism:
     r"""Fit the treatment and censoring mechanisms at every node, out of fold.
 
@@ -1825,6 +1827,9 @@ def fit_mechanism(
     ``shifted_ratios=True`` also evaluates, at every continuous node, each plan's fitted
     ratio at every plan's policy doses, from the same density or classifier, and keeps them
     in ``Mechanism.shifted_ratios`` for the policy-weighted variance.
+
+    ``arm_retention=True`` also predicts each fitted retention at every arm of a node where some
+    plan draws its arm, for :attr:`Mechanism.retention_by_arm`.  No model is fitted for it.
 
     ``supplied`` holds out-of-fold factors that another fit produced, the heads of the Deep
     LTMLE joint learner (:mod:`cleverly.longitudinal.joint`), at binary nodes.  A supplied node
@@ -2025,7 +2030,7 @@ def fit_mechanism(
         if not data.censoring_names:
             censoring.append({plan.label: held_ones for plan in plans})
             continue
-        arms = _policy_arms(data, plans, time)
+        arms = _policy_arms(data, plans, time) if arm_retention else 0
         retention_by_arm.append(None)
         divided = divided_censoring_at(data, time)
         tilted = tilted_censoring_at(data, time)

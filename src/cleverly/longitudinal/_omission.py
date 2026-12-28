@@ -61,13 +61,13 @@ def with_omission_errors(
     Returns
     -------
     dict
-        The same keys.  A fit that clips no scored row is unchanged.
+        The same keys.  A fit whose scored rows the bound leaves alone gets its error too: the
+        clipped group of its plan can hold no follower, and a contrast with a clipped level then
+        reads both errors.
     """
     by_label = {plan.label: plan for plan in plans}
     return {
-        key: fit
-        if fit.omitted_curve_scaled is None
-        else replace(
+        key: replace(
             fit,
             omission_error_scaled=omission_error(
                 data, fit, by_label.get(fit.regimen.label), mechanism, bounds
@@ -170,7 +170,8 @@ def clipped_mass(
         else mechanism.cumulative_with_unbounded(data, plan, bounds)
     )
     assignment = np.asarray(fit.assignment if fit.hazard is None else plan.values)
-    numerator = fit.cumulative_numerator
+    # From the plan: a hazard fit on a held design files no numerator.
+    numerator = plan.cumulative_numerator(data)
     masses = np.zeros(fit.horizon)
     before = np.ones(data.n)
     weight = np.ones(data.n)

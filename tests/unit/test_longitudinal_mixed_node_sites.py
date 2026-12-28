@@ -182,6 +182,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
 #: mixed node's entry.  The entry raises ``CapabilityError`` on any read, so a reader missed
 #: here fails closed; the list makes each one a reviewed decision (review LOW-6).
 _LEVEL_READERS: dict[tuple[str, str], str] = {
+    ("longitudinal/sequential.py", "_policy_arms"): (
+        "reads the levels only when node_kind(time) == 'categorical'"
+    ),
     ("longitudinal/_baseline_memory.py", "baseline_counts"): (
         "counts two branches at a continuous or mixed node, and the levels of a categorical one"
     ),

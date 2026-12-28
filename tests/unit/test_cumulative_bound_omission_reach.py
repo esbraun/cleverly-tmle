@@ -351,6 +351,7 @@ def _one_node(
     treatment: Any = None,
     folds: int = 1,
     upper: float = 1.0,
+    columns: dict[str, Any] | None = None,
     **settings: Any,
 ) -> Any:
     outcome = DummyRegressor() if outcome is None else outcome
@@ -366,8 +367,8 @@ def _one_node(
         random_state=1,
         **settings,
     )
-    columns = {"outcome": "Y", "treatment": ["A"], "baseline": ["W"], "time_varying": [[]]}
-    return _quiet(lambda: estimator.fit(frame, **columns))
+    roles = {"outcome": "Y", "treatment": ["A"], "baseline": ["W"], "time_varying": [[]]}
+    return _quiet(lambda: estimator.fit(frame, **roles, **(columns or {})))
 
 
 def _groups(seed: int, n: int = 20_000) -> pd.DataFrame:
@@ -558,6 +559,161 @@ def test_the_retention_of_the_observed_arm_would_show_that_plan(
     monkeypatch.setattr(omission_module, "_arm_probabilities", observed)
     (estimate,) = _rare_arm.__wrapped__("iterated").estimates.values()
     assert estimate.omission_reach < REACH_CUT and estimate.inference == SHOWN
+
+
+def _three_arms(n: int = 6_000) -> pd.DataFrame:
+    """Two visits of three arms with an event at each, for a plan that never draws arm 0."""
+    rng = np.random.default_rng(5)
+    w = rng.binomial(1, 0.4, n)
+    shares = np.array([[0.4, 0.35, 0.25], [0.6, 0.3, 0.1]])[w].cumsum(axis=1)
+    a1 = np.minimum((rng.random(n)[:, None] > shares).sum(axis=1), 2)
+    y1 = rng.binomial(1, 0.1 + 0.05 * w)
+    a2 = np.minimum((rng.random(n)[:, None] > shares).sum(axis=1), 2)
+    y2 = np.maximum(y1, rng.binomial(1, 0.15 + 0.05 * w))
+    gone = y1 == 1
+    frame = {"W": w, "A1": a1, "Y1": y1, "A2": np.where(gone, np.nan, a2), "Y2": y2}
+    return pd.DataFrame(frame).astype(float)
+
+
+def _hazard_mass(frame: pd.DataFrame, density: tuple[float, ...], bound: float) -> list[float]:
+    """The mass at each visit from cell shares, for one law of the arm at both visits."""
+    w, everyone = frame["W"].to_numpy(), np.ones(len(frame), dtype=bool)
+    before, weight, rows = np.ones(len(frame)), np.ones(len(frame)), everyone
+    top, out = np.ones(len(frame)), []
+    for arm, risk in (("A1", everyone), ("A2", (frame["Y1"] == 0).to_numpy())):
+        took = np.nan_to_num(frame[arm].to_numpy(), nan=-1.0).astype(int)
+        share = np.zeros((len(frame), 3))
+        # The model of the second arm reads the first one.
+        cells = w if arm == "A1" else w * 3 + frame["A1"].to_numpy()
+        for value in np.unique(cells):
+            cell = risk & (cells == value)
+            share[cells == value] = [np.mean(took[cell] == code) for code in range(3)]
+        raw = before[:, None] * share
+        rows = rows & risk
+        short = np.maximum(1.0 - raw / bound, 0.0) @ np.array(density)
+        out.append(float(np.sum((weight * short)[rows]) / len(frame)))
+        code = np.maximum(took, 0)
+        before = raw[np.arange(len(frame)), code]
+        top = top * np.array(density)[code]
+        rows = rows & (took >= 0) & (top > 0.0)
+        weight = top / np.maximum(before, bound)
+    return out
+
+
+@pytest.mark.parametrize("density", [(0.0, 0.7, 0.3), (0.0, 0.0, 1.0)])
+def test_the_mass_of_a_hazard_fit_is_the_one_rebuilt_from_the_frame(
+    density: tuple[float, ...],
+) -> None:
+    """A random plan reads its density at every visit, and a static one its arm on every row."""
+    frame, bound = _three_arms(), 0.2
+
+    def arms(history: pd.DataFrame) -> np.ndarray:
+        return np.tile(density, (len(history), 1))
+
+    drawn = Stochastic(arms, "drawn", density_kind="known")
+    plan = (2, 2) if density[2] == 1.0 else (drawn, drawn)
+    estimator = LTMLE(
+        {"plan": plan},
+        survival_model="hazard",
+        g_bounds=(bound, 1.0),
+        n_folds=1,
+        outcome_learner=CellProbabilities(),
+        treatment_learner=CellProbabilities(),
+        simultaneous=False,
+        random_state=1,
+    )
+    columns: dict[str, Any] = {"treatment": ["A1", "A2"], "baseline": ["W"]}
+    result = _quiet(
+        lambda: estimator.fit(frame, outcome=["Y1", "Y2"], time_varying=[[], []], **columns)
+    )
+    masses = _hazard_mass(frame, density, bound)
+    assert min(masses) > 0.05
+    errors = {f.horizon: f.omission_error_scaled for f in result.fits.values()}
+    assert errors[1] == pytest.approx(masses[0], rel=1e-9)
+    assert errors[2] == pytest.approx(sum(masses), rel=1e-9)
+
+
+def test_the_arm_predictions_run_only_where_the_rule_does() -> None:
+    from cleverly.longitudinal import SequentialIPW
+
+    estimator = SequentialIPW(
+        {"coin": PLANS["coin"]},
+        g_bounds=(0.15, 1.0),
+        treatment_learner=CellProbabilities(),
+        censoring_learner=CellProbabilities(),
+        simultaneous=False,
+    )
+    columns: dict[str, Any] = {
+        "outcome": "Y",
+        "treatment": ["A1", "A2"],
+        "censoring": ["C1", "C2"],
+        "baseline": ["W"],
+        "time_varying": [[], ["X"]],
+    }
+    result = _quiet(lambda: estimator.fit(_panel(), **columns))
+    assert result.repeats[0].mechanism.retention_by_arm == (None, None)
+
+
+# ------------------------------------------------------------------ the errors of a contrast
+
+
+def test_a_contrast_counts_a_clipped_arm_that_nobody_took() -> None:
+    """The arm ``always`` clips a group in which no row took it: its own ratio is 1."""
+    s = np.repeat([0, 1, 2], [3_878, 72, 50])
+    within = np.concatenate([np.arange(3_878), np.arange(72), np.arange(50)])
+    a = np.select([s == 0, s == 1], [within % 2 == 0, False], within >= 4).astype(int)
+    noise = np.where(within // 2 % 2 == 0, 1.0, -1.0)
+    y = noise + np.select([s == 1, s == 2], [1.5, -1.5], 0.0)
+    result = _one_node(pd.DataFrame({"W": s.astype(float), "A": a, "Y": y}), 0.2)
+    always, never, contrast = result[ALWAYS], result[NEVER], result[CONTRAST]
+    assert always.bound_ratio == 1.0 and never.bound_ratio < BOUND_RATIO_CUT
+    assert always.omission_error > 0.0 and always.inference == SHOWN
+    both = always.omission_error + never.omission_error
+    assert contrast.omission_error == pytest.approx(both, rel=1e-12)
+    spread = np.sqrt(influence_variance(contrast.influence_curve))
+    assert contrast.omission_reach == pytest.approx(both / spread, rel=1e-9)
+    # With the error of ``never`` alone the contrast would be shown.
+    assert never.omission_error / spread < REACH_CUT < contrast.omission_reach
+    assert contrast.inference == TRUNCATED
+
+
+def test_a_clustered_fit_and_its_contrasts_divide_by_the_cluster_error() -> None:
+    frame = ratio_tests._law(4_000, share=0.3, treated=(0.1, 0.5), seed=2)
+    # Rows of one cluster have the same outcome model error, so the two standard errors differ.
+    frame = frame.rename(columns={"A1": "A"}).sort_values(["W", "Y"])
+    frame["id"] = np.arange(4_000) // 8
+    result = _one_node(frame, 0.25, outcome=DummyClassifier(), columns={"id": "id"})
+    codes = result.data.cluster
+    derived = result.contrast(lambda v: v[0] - v[1], [ALWAYS, NEVER], name="d")
+    for estimate in (result[ALWAYS], result[CONTRAST], derived):
+        curve = estimate.influence_curve
+        by_cluster = np.sqrt(influence_variance(curve, codes))
+        assert by_cluster > 1.05 * np.sqrt(influence_variance(curve))
+        assert estimate.omission_reach == pytest.approx(
+            estimate.omission_error / by_cluster, rel=1e-9
+        )
+
+
+def test_an_upper_bound_that_clips_one_arm_of_a_random_plan_leaves_no_reach() -> None:
+    frame = pd.DataFrame(
+        {
+            "W": np.arange(2_000) < 1_000,
+            "A": np.arange(2_000) % 50 != 0,
+            "Y": np.arange(2_000) // 2 % 2,
+        }
+    )
+    estimator = LTMLE(
+        {"random": (_coin(0.2, "random"),)},
+        g_bounds=(0.05, 0.95),
+        n_folds=1,
+        outcome_learner=CellMeans(),
+        treatment_learner=CellProbabilities(),
+        simultaneous=False,
+    )
+    columns = {"outcome": "Y", "treatment": ["A"], "baseline": ["W"], "time_varying": [[]]}
+    result = _quiet(lambda: estimator.fit(frame.astype(float), **columns))
+    (fit,) = result.fits.values()
+    assert fit.omission_error_scaled == np.inf
 
 
 # -------------------------------------------------------- where the ratio decides alone
@@ -768,3 +924,8 @@ def test_a_change_of_scale_keeps_the_reach() -> None:
     mapped = transform_estimate(always, twice)
     assert mapped.omission_reach == always.omission_reach
     assert mapped.omission_error == pytest.approx(2.0 * always.omission_error)
+    # A falling scale has a negative slope, and the error keeps its size.
+    turned = transform_estimate(
+        always, Transform("turned", lambda x: -x, lambda x: -x, lambda x: -1.0)
+    )
+    assert turned.omission_error == pytest.approx(always.omission_error)

@@ -2544,8 +2544,8 @@ class ParameterEstimate:
         run.
     omission_reach : float or None
         :attr:`omission_error` in standard errors of the estimate (:func:`omission_reach`). It
-        is 0 when the bound clips no row that the estimate reads. ``None`` where the rule does
-        not run.
+        is 0 when the bound clips no row at risk under a plan that the estimate reads, whether
+        or not the row followed it. ``None`` where the rule does not run.
 
     Attributes
     ----------
