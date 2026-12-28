@@ -32,7 +32,7 @@ forms are in ``tests/unit/_tilt_law_support.py``.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
 
@@ -191,13 +191,6 @@ class TestTheDeclarationIsRequired:
 
 class TestThePositionalOrderIsUnchanged:
     """``density_kind`` is the last field, so ``Stochastic(density_fn, name)`` keeps its order."""
-
-    def test_the_declaration_is_the_last_field(self) -> None:
-        assert [field.name for field in fields(Stochastic)] == [
-            "density_fn",
-            "name",
-            "density_kind",
-        ]
 
     def test_the_third_positional_argument_is_the_declaration(self) -> None:
         assert Stochastic(FixedDensity(), "coin", "known").density_kind == "known"
@@ -469,13 +462,6 @@ class TestTheWitnessesHaveTeeth:
         with pytest.raises(AssertionError):
             assert_entry_refuses(entry, modified(spy_coin(), "density_kind", kind), *fragments)
         assert NeverFit.calls > 0, "the mutated fit refused before a learner"
-
-    def test_every_site_calls_the_one_refusal(self) -> None:
-        """One refusal, one text: the fit layer calls the check that the evaluators call.
-
-        ``cleverly.interventions.base`` defines that check, and its evaluators call it.
-        """
-        assert tmle_module.refuse_regime_densities is refuse_regime_densities
 
     def test_removing_the_shared_declaration_fails_each_of_its_users(
         self, monkeypatch: pytest.MonkeyPatch

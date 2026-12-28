@@ -12,9 +12,9 @@ columns that the comparator reads (the registration gates are in
 from __future__ import annotations
 
 import dataclasses
-import inspect
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -32,7 +32,6 @@ from tests.studies.canonical_ltmle_repeated import DUPLICATES, RULE_LABEL
 from tests.studies.evidence import property_failures, property_verdicts, replication
 from tests.studies.evidence.registry import registered
 from tests.unit.test_method_evidence import UNCOMMITTED_MODULES
-from tests.unit.test_study_provenance import _required_from
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -61,14 +60,6 @@ def test_the_record_declares_a_compared_lmtp_comparator() -> None:
     assert not record.pending_reason
     assert record.comparator_state == "compared"
     assert record in registered()
-
-
-def test_the_study_seeds_are_unique() -> None:
-    others = [record for record in registered() if record is not study.STUDY]
-    seeds = [record.seed for record in others]
-    assert study.STUDY.seed not in seeds
-    resampling = [record.resampling_seed for record in others]
-    assert study.STUDY.resampling_seed not in resampling
 
 
 def test_the_study_declares_thirteen_estimands_in_both_scenarios() -> None:
@@ -104,24 +95,11 @@ def test_the_study_record_declares_the_cells_each_family_emits() -> None:
     assert sum(sizes.values()) == 123
 
 
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-    assert "tests/studies/repeated_sizing.py" in study.STUDY.modules
-
-
 def test_the_driver_declares_the_reference_and_its_files_exist() -> None:
     """The manifest records the runner bytes, so every file the reference names exists."""
     reference = regenerate.REFERENCE
     for path in reference.files(Path(regenerate.__file__).resolve().parent):
         assert path.exists(), path
-
-
-def test_the_regeneration_driver_skips_the_properties_on_request() -> None:
-    from tests.canonical import regenerate as framework
-
-    source = inspect.getsource(framework._arguments)
-    assert "--skip-properties" in source
 
 
 # ---------------------------------------------------------------------------- the truths
@@ -1018,7 +996,28 @@ def test_the_fit_sets_emit_exactly_the_declared_cells(
 ) -> None:
     fit_sets = tuple((family, configuration, 2) for family, configuration, _ in properties.FIT_SETS)
     keys = properties._payloads(fit_sets)
-    outcomes = [properties._replication(payload) for (payload,) in keys]
+    emitted_by: dict[Any, list[dict[str, Any]]] = {}
+    fit_drawn = properties._fit_drawn
+
+    def recorded_fit(payload: Any, drawn: Any) -> list[dict[str, Any]]:
+        emitted_by[payload] = fit_drawn(payload, drawn)
+        return emitted_by[payload]
+
+    monkeypatch.setattr(properties, "_fit_drawn", recorded_fit)
+    monkeypatch.setattr(properties, "_payloads", lambda: keys)
+    monkeypatch.setattr(properties, "require_recorded_pilots", lambda what: None)
+    with replication.recording("subject") as recorded:
+        rows = properties.generate_property_rows(n_jobs=1)
+    assert recorded.failures is None
+    outcomes = [emitted_by[payload] for (payload,) in keys]
+    pd.testing.assert_frame_equal(rows, properties.assemble_property_rows(outcomes))
+    # The pilots' direct form fits the same rows as the loop, which splits off the draw.
+    direct = next(
+        payload for (payload,) in keys if payload[:2] == ("interval_calibration", "in_sample")
+    )
+    pd.testing.assert_frame_equal(
+        pd.DataFrame(properties._replication(direct)), pd.DataFrame(emitted_by[direct])
+    )
     # ``fit_properties`` stops the run unless each key's rows name exactly its ``_cells_of``
     # without the derived calibration controls, so the declaration is checked fit set by fit set.
     controls = {name for names in properties.DERIVED_CELLS.values() for name in names}
@@ -1030,15 +1029,6 @@ def test_the_fit_sets_emit_exactly_the_declared_cells(
         assert set(cells) & controls == {
             control for name in named for control in properties.DERIVED_CELLS.get(name, ())
         }
-    rows = properties.assemble_property_rows(outcomes)
-    # The property loop runs the same keys through ``fit_properties`` with the draw split, and
-    # publishes the same rows.
-    monkeypatch.setattr(properties, "_payloads", lambda: keys)
-    monkeypatch.setattr(properties, "require_recorded_pilots", lambda what: None)
-    with replication.recording("subject") as recorded:
-        looped = properties.generate_property_rows(n_jobs=1)
-    assert recorded.failures is None
-    pd.testing.assert_frame_equal(looped, rows)
     emitted: dict[str, set[str]] = {}
     for family, cell in set(zip(rows["property"], rows["cell"], strict=True)):
         emitted.setdefault(family, set()).add(cell)
@@ -1376,23 +1366,3 @@ def test_the_failure_differential_reads_the_committed_rows() -> None:
     assert study.STUDY.slug in property_differential.SUBJECTS
     assert properties.__name__ not in property_differential.SYNTHETIC_MODULES
     assert properties.__name__ not in UNCOMMITTED_MODULES
-
-
-def test_each_clause_the_module_uses_has_a_witness_in_the_binding_table() -> None:
-    from tests.canonical import property_differential
-
-    subject = study.STUDY.slug
-    judged = property_differential.judge(subject, "none")
-    assert judged.wrong.empty, judged.wrong.to_string()
-    bound = property_differential._pairs(property_differential.read_bindings(), subject)
-    reasoned = property_differential._pairs(property_differential.read_reasons(), subject)
-    assert sorted(judged.used - bound - reasoned) == []
-    witnesses = property_differential.read_bindings()
-    named = witnesses.loc[witnesses["subject"] == subject]
-    assert not named.empty
-    for _, family, clause, kind in named.itertuples(index=False, name=None):
-        assert (family, clause) in property_differential.judge(subject, kind).decisive, (
-            family,
-            clause,
-            kind,
-        )

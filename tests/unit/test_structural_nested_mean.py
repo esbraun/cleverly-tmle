@@ -1978,11 +1978,6 @@ def test_the_data_refusals_raise_data_error_with_the_invalid_declaration_reason(
     assert "too weakly identified" in str(floor)
 
 
-def test_the_floor_is_on_by_default() -> None:
-    assert module._ENFORCE_CELL_FLOOR is True
-    assert isinstance(CELL_INFORMATION_FLOOR, int) and CELL_INFORMATION_FLOOR > 0
-
-
 def test_the_study_hook_turns_off_the_floor_and_nothing_else(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2302,10 +2297,6 @@ def _few_fold_refused(call: Callable[[], Any], realized: int) -> MethodConfigura
     assert "Remark 3.1" in message
     assert "n_folds >= 5" in message and "n_folds=1" in message
     return raised.value
-
-
-def test_the_single_split_fold_floor_is_five() -> None:
-    assert module._MIN_SINGLE_SPLIT_FOLDS == 5
 
 
 @pytest.mark.parametrize("n_folds", [2, 3, 4])

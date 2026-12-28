@@ -65,11 +65,13 @@ from cleverly.datasets import (
     make_longitudinal_survival,
     make_point_survival,
 )
+from cleverly.estimators import TMLEResult
 from cleverly.estimators.dose_response import DoseResponse, DoseResponseTMLE
 from cleverly.exceptions import CapabilityError
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, BlipProjection, StructuralNestedMean
 from cleverly.plotting import _core
+from cleverly.sensitivity.positivity import positivity_report
 from tests.unit import _capability_sweep_support as sweep
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
 from tests.unit import _riesz_kinds as riesz_kinds
@@ -1822,12 +1824,43 @@ def test_every_public_result_class_has_a_family_or_a_reason(fits: Any) -> None:
     assert not covered & set(NOT_FITS)
 
 
+def _assert_overlap_refuses_with_the_report(result: Any) -> None:
+    """Where ``positivity_report`` refuses a point fit, ``overlap`` refuses with its words.
+
+    ``overlap`` runs the report's refusals without building the report, so a refusal that only
+    one of the two lost shows here. ``test_overlap_raises_the_support_reports_refusal`` catches
+    one that both lost.
+    """
+    if not isinstance(result, TMLEResult):
+        return
+    try:
+        positivity_report(result)
+    except (ValueError, TypeError) as refused:
+        with pytest.raises(type(refused)) as raised:
+            plotting.overlap(result)
+        assert str(raised.value) == str(refused)
+
+
+def test_an_overlap_that_loses_a_refusal_of_the_report_is_caught(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mutation control: an ``overlap`` that skips the report's check draws a dose."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = sweep.fit_shift()
+    _assert_overlap_refuses_with_the_report(result)
+    monkeypatch.setattr(plotting, "overlap", lambda fitted: None)
+    with pytest.raises(pytest.fail.Exception, match="DID NOT RAISE"):
+        _assert_overlap_refuses_with_the_report(result)
+
+
 @pytest.mark.parametrize("kind", list(sweep.KINDS))
 def test_no_plot_crashes_on_a_capability_sweep_kind(kind: str) -> None:
     """Every fit kind of the capability sweep: each plot draws or refuses, never crashes."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = sweep.KINDS[kind].build()
+        _assert_overlap_refuses_with_the_report(result)
     for plot in PLOTS:
         outcome(plot, result)
 

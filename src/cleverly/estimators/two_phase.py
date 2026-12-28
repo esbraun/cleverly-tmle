@@ -54,6 +54,7 @@ from scipy.special import expit, logit
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..learners._keeping import draw, engine_fit, keeping, kept_as
+from ..utils.frames import freeze_arrays
 
 if TYPE_CHECKING:
     from ..data import CausalData
@@ -464,6 +465,9 @@ class TwoPhaseRecord:
     treatment_in_phase_one: bool
     outcome_in_phase_one: bool
 
+    def __post_init__(self) -> None:
+        freeze_arrays(self)
+
     @property
     def n_phase_two(self) -> int:
         """The phase-two rows."""
@@ -554,6 +558,9 @@ class CaseControlRecord:
     declaration: CaseControl
     matched_on: FloatArray | None = None
     match_prevalence: FloatArray | None = None
+
+    def __post_init__(self) -> None:
+        freeze_arrays(self)
 
     @property
     def design(self) -> Literal["unmatched", "matched"]:

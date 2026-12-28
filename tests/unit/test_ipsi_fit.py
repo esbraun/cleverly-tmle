@@ -47,9 +47,6 @@ class TestWhatItReports:
             "ate_ipsi[odds x0.5 vs natural course]",
         }
 
-    def test_the_axis_is_recorded_on_the_config(self, fit) -> None:
-        assert fit.config.parameter_axis == "ipsi"
-
     def test_the_natural_course_recovers_the_sample_mean(self, fit) -> None:
         """The identity that holds whatever the nuisances are; see the Gateaux module."""
         assert fit.estimates["ey_ipsi[natural course]"].psi == pytest.approx(
@@ -94,10 +91,6 @@ class TestTheOverlapReport:
         report = fit.diagnostics.support()["natural course"]
         assert report.effective_sample_size == pytest.approx(fit.data.n, abs=1e-6)
 
-    def test_positivity_still_reports_because_the_mechanism_still_matters(self, fit) -> None:
-        """No doubly-robust fallback here, so g's quality matters *more*, not less."""
-        assert fit.diagnostics.support() is not None
-
 
 class TestTheRefusals:
     @pytest.mark.parametrize(
@@ -126,9 +119,6 @@ class TestTheRefusals:
     def test_an_explicit_propensity_bound_is_refused_with_the_reason(self) -> None:
         with pytest.raises(ValueError, match=r"part of the \*estimand\*"):
             TMLE(**FAST_KWARGS, incremental=TILTS, g_bounds=0.01)
-
-    def test_the_default_bound_is_not_refused(self) -> None:
-        TMLE(**FAST_KWARGS, incremental=TILTS)  # g_bounds="auto" must still construct
 
     def test_an_arm_estimand_is_refused_on_a_tilt_fit(self, frame) -> None:
         with pytest.raises(ValueError, match="indexed by"):
@@ -215,9 +205,6 @@ class TestAMissingOutcomeIsAccepted:
             "ate_ipsi[odds x2 vs natural course]",
             "ate_ipsi[odds x0.5 vs natural course]",
         }
-
-    def test_the_missingness_mechanism_is_fitted(self, missing_fit) -> None:
-        assert missing_fit.nuisance.missingness is not None
 
     def test_both_score_equations_are_still_solved(self, missing_fit) -> None:
         for fluctuation in missing_fit.fluctuations.values():

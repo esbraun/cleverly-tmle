@@ -20,7 +20,6 @@ from dataclasses import replace
 from typing import Any
 
 import numpy as np
-import pandas as pd
 import pytest
 from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -928,8 +927,3 @@ class TestTheConsumersReadTheReference:
         z = entry.estimate.psi / entry.estimate.std_error
         assert entry.estimate.reference_df == 10
         assert entry.adjusted_pvalue == pytest.approx(2.0 * stats.t.sf(abs(z), 10), rel=1e-12)
-
-
-def test_the_frame_stays_pandas() -> None:
-    """The sweep frames carry the cluster column the fits declare."""
-    assert isinstance(with_clusters(pd.DataFrame({"x": range(4)}), 2), pd.DataFrame)

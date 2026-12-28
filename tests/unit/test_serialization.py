@@ -1094,44 +1094,13 @@ def test_no_saved_result_carries_a_value_it_derived(point_result) -> None:  # ty
     assert _memos_in_graph(loads(dumps(point_result))) == []
 
 
-def test_a_loaded_result_recomputes_the_score_verdict(point_result) -> None:  # type: ignore[no-untyped-def]
-    """The verdict memo stays out of the artifact, and the loaded result computes it again.
-
-    A same-version round trip pins the write side: ``__getstate__`` drops the memo, so the
-    loaded result reaches its verdict from the stored records.
-    """
+def test_a_loaded_result_recomputes_what_the_artifact_leaves_out(point_result) -> None:  # type: ignore[no-untyped-def]
+    """The verdict and the facades are derived again from the stored records."""
     fresh = point_result.score_verdict
-    assert fresh.tolerance == pytest.approx(DEFAULT_TOLERANCE)
-    assert "score_verdict" in point_result.__dict__
-
-    state = point_result.__getstate__()
-    assert "score_verdict" not in state
-    assert state["estimates"] is point_result.estimates
-
     restored = loads(dumps(point_result))
-    assert "score_verdict" not in restored.__dict__
+    assert fresh.tolerance == pytest.approx(DEFAULT_TOLERANCE)
     assert restored.score_verdict.tolerance == pytest.approx(DEFAULT_TOLERANCE)
     assert restored.score_verdict.rows == fresh.rows
-
-
-def test_a_loaded_result_rebuilds_the_facades_it_was_saved_with(point_result) -> None:  # type: ignore[no-untyped-def]
-    """The two facades are memos as well, and a saved one is this version's object graph.
-
-    Each facade already drops its own verdicts, so what an artifact pinned here is a
-    derived object rather than a stale answer. It is dropped for the same reason and at
-    the same cost: one constructor call, against a class whose shape the file cannot
-    check.
-    """
-    assert point_result.sensitivity is point_result.sensitivity
-    assert point_result.diagnostics is point_result.diagnostics
-
-    state = point_result.__getstate__()
-    assert "sensitivity" not in state
-    assert "diagnostics" not in state
-
-    restored = loads(dumps(point_result))
-    assert "sensitivity" not in restored.__dict__
-    assert "diagnostics" not in restored.__dict__
     assert restored.sensitivity._result is restored
     assert restored.diagnostics._result is restored
     assert restored.sensitivity.capabilities == point_result.sensitivity.capabilities

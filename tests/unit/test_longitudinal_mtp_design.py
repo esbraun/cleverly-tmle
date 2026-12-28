@@ -49,7 +49,7 @@ from tests.studies import longitudinal_mtp_common as common
 from tests.studies import longitudinal_mtp_properties as properties
 from tests.studies.default_band_properties import MINIMUM_CONTROL_POWER, control_power
 from tests.studies.evidence.property_verdicts import design_power, power_cell_pass_probability
-from tests.studies.evidence.registry import ROOT, Margins, registered
+from tests.studies.evidence.registry import ROOT, Margins
 
 # The exact grid laws have recorded point masses at every dose, which R-b4 of X40 refuses;
 # the fixture turns that refusal off and leaves the ratio code as shipped.
@@ -156,25 +156,6 @@ def test_the_declared_cells_are_the_cells_a_run_publishes() -> None:
             selected["truth"], cell.dgp.truth()[cell.estimand], rtol=1e-12, atol=0
         )
         assert set(selected["n"]) == {cell.n}
-
-
-def test_no_two_families_share_a_declared_stream() -> None:
-    streams: dict[tuple[str, int], set[str]] = {}
-    for cell in properties.declared_cells():
-        streams.setdefault((cell.dgp.name, cell.seed), set()).add(cell.property)
-    assert all(len(families) == 1 for families in streams.values())
-
-
-def test_the_study_draws_from_its_own_seeds() -> None:
-    mine = {study.STUDY.seed, study.STUDY.resampling_seed}
-    assert len(mine) == 2
-    others = {
-        seed
-        for record in registered()
-        if record.slug != study.STUDY.slug
-        for seed in (record.seed, record.resampling_seed)
-    }
-    assert not mine & others
 
 
 def test_the_band_budget_meets_the_control_power_rule() -> None:

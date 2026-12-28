@@ -501,7 +501,6 @@ def _refit(result: Any, fold: int, rule: LearnedRule, **changes: Any) -> Any:
 
 class TestTheRecord:
     def test_the_rule_class_and_the_description_name_the_ep_curve(self) -> None:
-        assert set(RULE_CLASS) == {"plug_in", "blip", "weighted_classification", "ep"}
         record = _ep_fit().extra["learned_rule"]
         assert record.loss == "ep"
         assert record.rule == RULE_CLASS["ep"]

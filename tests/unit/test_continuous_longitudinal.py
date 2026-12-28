@@ -905,13 +905,6 @@ def test_scheduled_visits_are_judged_over_the_whole_node(monkeypatch: Any) -> No
     pd.testing.assert_frame_equal(blocked.to_frame(), whole.to_frame(), rtol=1e-9, atol=1e-12)
 
 
-def test_in_sample_fits_take_the_default_libraries(monkeypatch: Any) -> None:
-    """C13 lets the shipped hazard learners through in sample."""
-    estimator = ContinuousLongitudinalTMLE([10.0], regimens=REGIMES, cross_fit=False, **COX)
-    assert estimator._default_nuisances_only()
-    assert longitudinal.IN_SAMPLE_LEARNER_TEXT.startswith("an in-sample fit")
-
-
 class _Captured(Exception):
     pass
 

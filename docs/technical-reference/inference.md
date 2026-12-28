@@ -1272,8 +1272,15 @@ regressions of a longitudinal fit are read [separately](#width-of-a-longitudinal
 An in-sample longitudinal fit (`n_folds=1`) runs several regressions, each on its own rows, and the
 rows shrink as people leave a plan or drop out. So the [limit of .02](#width-of-an-in-sample-outcome-model)
 applies to each regression that an estimate reads, on the rows that fitted it. An estimate past the
-limit reads `experimental`, and the reason names the visit, the plan and both counts. The estimate
+limit without a matching studied design reads `experimental`, and the reason names the visit, the plan and both counts. The estimate
 and its interval do not change.
+
+**Three-arm survival.** For the visit-3 Wald risk difference between the third and first treatment
+levels (arms 2 and 0), in either direction, each separate visit-3 outcome regression for that
+horizon can have up to 31 columns with at least 348 effective plan rows and 41 effective events
+or non-events, whichever is fewer. Visit 1 has no exception. At visit 2 a regression past the
+ordinary limit still needs at most 15 columns, 448 rows and 432.61 event units (about 108.2
+effective minority events). See the [measured limits](method-evidence/point-treatment-survival.md#three-arm-width-limits).
 
 **Size of the loss.** Take least squares at each node $t$ with $d_t$ columns on the $m_t$ rows that
 still follow the plan, baseline covariates, known constant mechanisms and constant error variance

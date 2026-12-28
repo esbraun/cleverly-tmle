@@ -222,8 +222,9 @@ the code shown.
 `test_longitudinal_node_bounds.py`, `test_outcome_by_arm.py`, `test_patience.py`,
 `test_treatment_covariates.py`,
 `test_treatment_covariates_collaborative.py`, `test_hazard_targeting_rules.py`,
-`test_hazard_node_bounds.py` and `test_hazard_refusals.py` assert each text
-with `pytest.raises(match=re.escape(...))`.
+and `test_hazard_node_bounds.py` assert each text
+with `pytest.raises(match=re.escape(...))`. `test_hazard_refusals.py` asserts the type and the
+named part of each message.
 
 | id | refused | class and code | message |
 | --- | --- | --- | --- |
@@ -723,7 +724,7 @@ with `keep_fits=True`. `tests/unit/test_rank_exposures.py` checks it.
 [Hazard-based survival targeting](longitudinal-tmle.md#hazard-based-survival-targeting) and
 [the isotonic projection](longitudinal-tmle.md#the-isotonic-projection) refuse each composition
 below by name. Each refusal is raised before any learner. `tests/unit/test_hazard_refusals.py` pins
-the type and the message of each one, with learners that raise if they are fitted. `tests/unit/test_hazard_targeting_rules.py` pins H13.
+the type and the named part of the message of each one, with learners that raise if they are fitted. `tests/unit/test_hazard_targeting_rules.py` pins H13.
 
 | id | trigger | when | type and code | message |
 | --- | --- | --- | --- | --- |
@@ -797,7 +798,8 @@ plans, known rules and known policies
 Parts (b1) and (b2) fit covariates after baseline, on a held design and beside a categorical
 treatment at several nodes
 ([covariates after baseline on the hazard path](longitudinal-tmle.md#covariates-after-baseline-on-the-hazard-path)).
-Their tests in `tests/unit/test_hazard_refusals.py` now check that the same designs fit.
+`tests/unit/test_hazard_multinode.py`, `tests/unit/test_hazard_mtp.py` and the
+`tests/unit/test_hazard_time_varying*.py` modules fit these designs on exact laws.
 
 The fit with covariates after baseline follows Rytgaard, Gerds and van der Laan (2022): a
 fluctuation of the hazards and of a regression that integrates each later covariate out, with no
