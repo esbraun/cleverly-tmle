@@ -102,7 +102,8 @@ def test_the_fit_record_is_the_baseline_record(overrides: dict[str, Any]) -> Non
     assert record is not None
     stitched = plan.with_assignment(rules.stitched())
     _same_record(record, _baseline_record(data, stitched, _as_float(rules), seed=record.seed))
-    # What the fit carries through its recursion: the same codes and split, and no blips.
+    # ``codes_only``, which the fit carries through its recursion: no blips, the same codes and
+    # split. That the fit calls it saves memory only, and no test checks the call.
     assert rules.blips
     carried = rules.codes_only()
     assert carried.blips == () and carried.branch_blips == ()
