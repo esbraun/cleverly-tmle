@@ -27,6 +27,7 @@ from tests.studies import canonical_cumulative_bound_omission as declared
 from tests.studies import cumulative_bound_omission as study
 from tests.studies import cumulative_bound_omission_pilot as pilot
 from tests.studies import cumulative_bound_omission_properties as properties
+from tests.studies.evidence.manifest import read_row_columns
 from tests.unit.test_study_provenance import _required_from
 
 ONE_OF_EACH = {cell.law: cell for cell in study.CELLS.values() if cell.law in law.LAWS}
@@ -613,3 +614,17 @@ def test_the_primary_row_is_the_open_fit_of_a_cell_that_loses_nothing() -> None:
     assert row["truth"] == study.truth(study.CELLS["k1"]) and row["n"] == 2_000
     assert abs(row["estimate"] - row["truth"]) < 5.0 * row["std_error"]
     assert row["ci_lower"] < row["estimate"] < row["ci_upper"]
+
+
+def test_every_committed_truth_is_its_law_s_own() -> None:
+    """Each committed row holds the exact value of its cell's estimate, and every cell has rows."""
+    rows = read_row_columns(
+        declared.STUDY.artifact("property-replicates.parquet"), ("cell", "truth", "replicate")
+    )
+    found = rows.groupby(rows["cell"].astype(str))["truth"].agg(["min", "max", "size"])
+    assert set(found.index) == set(declared.PROPERTY_CELLS[declared.FAMILY])
+    for name, row in found.iterrows():
+        cell = study.CELLS[str(name).rsplit("__", 1)[0]]
+        assert row["size"] == cell.replicates
+        assert row["min"] == pytest.approx(study.truth(cell), rel=1e-12, abs=0.0)
+        assert row["max"] == pytest.approx(study.truth(cell), rel=1e-12, abs=0.0)
