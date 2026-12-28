@@ -27,7 +27,7 @@ from tests.studies import cumulative_bound_omission_pilot as pilot
 ONE_OF_EACH = {cell.law: cell for cell in study.CELLS.values() if cell.law in law.LAWS}
 
 
-@pytest.mark.parametrize("name", law.LAWS)
+@pytest.mark.parametrize("name", [name for name in law.LAWS if name != "random"])
 def test_the_truths_are_the_inverse_probability_means(name: str) -> None:
     """With the probabilities counted within each history, the weighted mean finds the truth."""
     parameters = ONE_OF_EACH[name].parameters
@@ -45,16 +45,27 @@ def test_the_truths_are_the_inverse_probability_means(name: str) -> None:
     for label, a in (("never", 0), ("always", 1)):
         did = (history["A1"] == a).to_numpy()
         weight = did / did_share(history, baseline, did)
-        if name != "region":
+        if "A2" in history:
             open_ = (history["Y1"] == 0).to_numpy() if name == "hazard" else np.ones(len(did), bool)
             second = (history["A2"] == a).to_numpy() | ~open_
-            keys = [*baseline, "A1", "L2", *(["Y1"] if name == "hazard" else [])]
+            keys = [*baseline, "A1", *(key for key in ("L2", "Y1") if key in history)]
             share = did_share(history, keys, second)
             weight = weight * np.where(second, 1.0 / np.where(share > 0.0, share, 1.0), 0.0)
         # The ratio form, so that the few bins with no follower cost little.
         mean = float(np.sum(weight * outcome) / np.sum(weight))
         spread = float(np.sqrt(np.sum((weight * (outcome - mean)) ** 2)) / np.sum(weight))
         assert abs(mean - truth[label]) < 4.0 * spread + (0.004 if name == "square" else 0.0), label
+
+
+def test_the_truth_of_the_random_plan_is_its_weighted_mean() -> None:
+    frame = law.draw("random", 400_000, np.random.default_rng(17))
+    took, kept = frame["A1"].to_numpy(), (frame["C1"] == 1).to_numpy()
+    density = np.where(took == 1, law.RANDOM_PLAN, 1.0 - law.RANDOM_PLAN)
+    weight = kept * density / did_share(frame, ["A1"], kept)
+    weight = weight / np.where(took == 1, took.mean(), 1.0 - took.mean())
+    mean = float(np.sum(weight * frame["Y"].fillna(0.0)) / np.sum(weight))
+    assert np.mean(kept[took == 1]) == pytest.approx(law.RANDOM_RETAINED[1], abs=0.01)
+    assert mean == pytest.approx(law.truths("random")["random"], abs=0.02)
 
 
 def did_share(frame: pd.DataFrame, keys: list[str], did: np.ndarray) -> np.ndarray:
@@ -107,6 +118,7 @@ def _rows(cell: str, draws: int = 4_000, **given: Any) -> pd.DataFrame:
         "truth": 0.0,
         "zero": 0,
         "ratio": given.get("ratio", 1.0),
+        "reach": 1.0,
         "level_ratio": 1.0,
         "seconds": 0.0,
         "withheld": (u * 7919.0 % 1.0 < given.get("withheld", 0.0)).astype(int),
@@ -129,6 +141,8 @@ GOOD: dict[str, dict[str, Any]] = {
     "e1": {"withheld": 0.5},
     "a1_8k_never": {"withheld": 1.0, "ratio": 0.5},
     "d1": {"covered": 0.8, "withheld": 1.0, "ratio": 0.5},
+    "k4": {"covered": 0.935, "open": 0.935, "ratio": 0.9},
+    "b1": {"covered": 0.92, "withheld": 0.6, "ratio": 0.8},
 }
 
 
@@ -158,12 +172,29 @@ def test_every_gate_passes_on_a_cell_that_behaves(cell: str) -> None:
         ("d1", {"ratio": 1.0}, "derived"),
         ("d1", {"covered": 0.95}, "derived_control"),
         ("d1", {"open": 0.8}, "derived_control"),
+        ("k4", {"open": 0.90}, "reference"),
+        ("k4", {"covered": 0.90, "open": 0.90}, "shown"),
+        ("k4", {"covered": 0.915}, "shown"),
+        ("k4", {"covered": 0.90, "open": 0.90}, "added"),
+        ("k4", {"withheld": 0.1}, "kept"),
+        ("b1", {"covered": 0.90}, "price"),
+        ("b1", {"withheld": 0.95}, "selection"),
     ],
 )
 def test_each_gate_turns_red_for_the_reason_it_names(
     cell: str, change: dict[str, Any], gate: str
 ) -> None:
     assert _verdicts(cell, **{**GOOD[cell], **change})[gate] == "red"
+
+
+def test_the_added_gate_reads_only_the_draws_that_the_ratio_would_withhold() -> None:
+    """Added draws that miss often are hidden among all shown draws, and their own gate sees them."""
+    rows = _rows("k4", covered=0.95, open=0.95)
+    late = rows["replicate"] >= 3_600
+    rows.loc[late, "ratio"] = 0.9
+    table = study.gate_table(rows).set_index("gate")
+    assert table.loc["shown", "verdict"] == "pass" and table.loc["added", "verdict"] == "red"
+    assert table.loc["added", "draws"] == 400
 
 
 def test_the_zero_cell_turns_red_when_a_zero_is_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -199,6 +230,12 @@ def test_the_pilot_never_declares_a_cell_whose_gate_reads_a_wrong_share() -> Non
         ("k1", {"withheld": 0.5}, "design review"),
         ("k1", {"covered": 0.90}, "reopen the plan"),
         ("e1", {"withheld": 0.99}, "design review"),
+        ("k4", {}, "declare"),
+        ("k4", {"open": 0.91, "covered": 0.91}, "more rows"),
+        ("k4", {"covered": 0.89}, "reopen the plan"),
+        ("b1", {}, "declare"),
+        ("b1", {"covered": 0.89}, "reopen the plan"),
+        ("b1", {"withheld": 0.99}, "design review"),
     ):
         rows = _rows(cell, **{**GOOD[cell], **change})
         assert pilot.decisions(rows)["decision"].tolist() == [want], (cell, change)

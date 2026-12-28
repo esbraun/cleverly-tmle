@@ -538,6 +538,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "longitudinal/estimator.py",
             S + "longitudinal/sequential.py",
+            S + "longitudinal/_omission.py",
             S + "longitudinal/regimen.py",
             S + "longitudinal/data.py",
             S + "longitudinal/panel.py",

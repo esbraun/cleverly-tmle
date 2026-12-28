@@ -2,11 +2,15 @@ r"""Evidence for the bound ratio of ``LTMLE`` and ``SDR`` (``cumulative-bound-om
 
 A cumulative bound divides a clipped row by more than its probability.  The omitted curve is what
 that removes from the influence curve, and ``bound_ratio`` compares the reported standard error
-with the error at the unclipped weights.  An estimate whose ratio is below .95 reports no interval.
+with the error at the unclipped weights.  ``omission_reach`` is the error that the bound could
+hide, in standard errors.  An estimate whose ratio is below .95 and whose reach is at least .65
+reports no interval.
 
-**The claim.** Below the cut the interval would miss because of the clipping, and it is withheld.
-At the cut or above it the interval is shown and covers as the unclipped fit does.  The former
-rule, more than 5% of a scored row set clipped, fails both.
+**The claim.** Where both numbers are past their cuts, the interval would miss because of the
+clipping, and it is withheld.  With a ratio of .95 or more the interval is shown and covers as the
+unclipped fit does.  With a lower ratio and a small reach it is shown and covers at least .90, on
+the two laws where cells ``k4`` and ``b1`` place it.  The former rule, more than 5% of a scored row
+set clipped, fails the first two.
 
 **Design.** A cell is one law, engine, fold count, bound and estimate (:data:`CELLS`).  Every key
 fits its draw twice with one seed: at the cell's bound (``bounded``) and at :data:`OPEN`
@@ -14,7 +18,9 @@ fits its draw twice with one seed: at the cell's bound (``bounded``) and at :dat
 :mod:`tests.studies._cumulative_bound_omission_law`.  Both arms read the plug-in interval, which
 is the interval that a shown estimate reports.  In cell ``z1`` a deep treatment tree reads
 probabilities of exactly 0 for rows that did follow.  No fit can divide by them, so its open arm is
-in sample with a tree of two leaves, which finds the law's two regions.
+in sample with a tree of two leaves, which finds the law's two regions.  Cell ``k4`` is a design
+of ``few-cluster-longitudinal-designs`` at 30 clusters, whose intervals the ratio alone would often
+withhold although they cover.
 
 **Gates** (:func:`gate_table`).  A limit of a coverage is an end of the two-sided 99% exact
 interval, and a limit of a difference on the same draws an end of the 99% score interval of Tango
@@ -23,7 +29,8 @@ interval, and a limit of a difference on the same draws an end of the 99% score 
 ===============  ==========================  ==================================================
 gate             role of the cell            statement
 ===============  ==========================  ==================================================
-``reference``    clipped, kept, edge         the open fit covers at least .925 (lower limit)
+``reference``    clipped, kept, edge         the open fit covers at least .925 (lower limit),
+                                             or .90 on ``k4``
 ``control``      clipped                     the bounded fit covers under .90 (upper limit) and
                                              at least .03 less than the open fit (paired limit)
 ``withheld``     clipped, auto               the share of draws withheld is at least .99, or .90
@@ -33,9 +40,12 @@ gate             role of the cell            statement
                                              and withholds at least .90 of ``k1``
 ``kept``         kept                        the share of draws shown is at least .95
 ``shown``        kept, edge                  the shown intervals cover at least .925 (lower
-                                             limit), and at most .015 less than the open fit on
-                                             the same draws (paired limit)
-``selection``    edge                        between .15 and .85 of the draws are shown
+                                             limit), or .90 on ``k4``, and at most .015 less than
+                                             the open fit on the same draws (paired limit)
+``added``        ``k4``                      the shown intervals whose ratio is below .95 cover
+                                             at least .90 (lower limit)
+``selection``    edge, price                 between .15 and .85 of the draws are shown
+``price``        price                       the shown intervals cover at least .90 (lower limit)
 ``derived``      derived                     where both levels have a ratio of .95 or more, the
                                              bounded contrast covers as in ``control``, and its
                                              own ratio withholds at least .99
@@ -60,6 +70,7 @@ from scipy.stats import norm
 from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _cumulative_bound_omission_law as law
 from tests.studies import cumulative_bound_rate as rate
+from tests.studies import few_cluster_longitudinal_designs as few
 
 #: The bound of the ``open`` arm.  It clips no row of any law.
 OPEN: Final = (1e-6, 1.0)
@@ -70,6 +81,8 @@ OLD_LINE: Final = 0.05
 
 #: The lines of the gates.
 COVERAGE_FLOOR: Final = 0.925
+#: The coverage that an interval shown for its small reach keeps.
+PRICE_FLOOR: Final = 0.90
 CONTROL_CEILING: Final = 0.90
 CONTROL_LOSS: Final = 0.03
 SHOWN_LOSS: Final = 0.015
@@ -80,7 +93,7 @@ KEPT_FLOOR: Final = 0.95
 EDGE_BAND: Final = (0.15, 0.85)
 LEVEL: Final = 0.99
 
-ROLES: Final = ("clipped", "kept", "edge", "auto", "derived", "reported")
+ROLES: Final = ("clipped", "kept", "edge", "auto", "derived", "price", "reported")
 
 
 @dataclass(frozen=True)
@@ -101,6 +114,8 @@ class Cell:
     old_line: bool = False
     #: Whether the open arm is fitted in sample because the bounded arm reads probabilities of 0.
     open_in_sample: bool = False
+    #: The floor of the open and of the shown coverage.
+    floor: float = COVERAGE_FLOOR
 
     @property
     def open_folds(self) -> int:
@@ -158,6 +173,20 @@ CELLS: Final[Mapping[str, Cell]] = {
             estimate="always",
             replicates=30_000,
         ),
+        Cell(
+            "k4",
+            "kept",
+            "few_clusters",
+            1_200,
+            "auto",
+            "contrast",
+            replicates=9_000,
+            folds=5,
+            floor=PRICE_FLOOR,
+        ),
+        Cell("s1", "clipped", "stay", 32_000, 0.2, "always", old_line=True),
+        Cell("p1", "clipped", "random", 40_000, 0.018, "random", old_line=True),
+        Cell("b1", "price", "mix", 5_000, 0.4, "always", replicates=30_000),
         *(
             Cell(f"a1_{size}k_{estimate}", "auto", "law5_nv", 1_000 * size, "auto", estimate, 2_000)
             for size in (8, 32)
@@ -221,11 +250,23 @@ def _seeds(stream: str, cell: str, index: int) -> tuple[int, int]:
     return int.from_bytes(digest[:8], "little"), int.from_bytes(digest[8:12], "little") >> 1
 
 
+#: The design of ``few-cluster-longitudinal-designs`` that ``few_clusters`` draws, and its size law.
+FEW_CLUSTERS: Final = ("k2_l3_censored_end", "equal40")
+
+
+def _clusters(n: int) -> int:
+    return n // few.law.CLUSTER_SIZE
+
+
 def draw(cell: Cell, index: int, stream: str, n: int | None = None) -> pd.DataFrame:
     """Replicate ``index`` of ``cell`` on ``stream``."""
     seed, _ = _seeds(stream, cell.name, index)
     if cell.law == "law5_nv":
         return rate.law.draw("law5_nv", n or cell.n, seed)
+    if cell.law == "few_clusters":
+        name, sizes = FEW_CLUSTERS
+        design = few.law.DESIGNS_BY_NAME[name]
+        return few.law.draw(design, _clusters(n or cell.n), sizes, seed, latent="scaled")
     return law.draw(cell.law, n or cell.n, np.random.default_rng(seed), **cell.parameters)
 
 
@@ -233,10 +274,13 @@ def truth(cell: Cell) -> float:
     """The exact value of the cell's estimate."""
     if cell.law == "law5_nv":
         return rate.law.truths()[_names(cell)[cell.estimate]]
+    if cell.law == "few_clusters":
+        return few.estimand_truths(FEW_CLUSTERS[0])[_names(cell)[cell.estimate]]
     return law.truths(cell.law, **cell.parameters)[cell.estimate]
 
 
 def _learners(cell: Cell, arm: str) -> dict[str, Any]:
+    from sklearn.dummy import DummyClassifier, DummyRegressor
     from sklearn.linear_model import LogisticRegression
     from sklearn.tree import DecisionTreeClassifier
 
@@ -245,6 +289,14 @@ def _learners(cell: Cell, arm: str) -> dict[str, Any]:
 
     if cell.law == "square":
         return dict.fromkeys(("outcome_learner", "pseudo_learner", "treatment_learner"), GLM())
+    if cell.law in ("stay", "mix"):
+        # A constant outcome model, which is wrong on purpose.
+        outcome = DummyRegressor() if cell.law == "mix" else DummyClassifier()
+        return {
+            "outcome_learner": outcome,
+            "pseudo_learner": DummyRegressor(),
+            "treatment_learner": CellProbabilities(),
+        }
     if cell.law == "region":
         # The outcome model is linear in W, which is wrong on purpose.
         size = {"min_samples_leaf": 10} if arm == "bounded" else {"max_leaf_nodes": 2}
@@ -256,7 +308,42 @@ def _learners(cell: Cell, arm: str) -> dict[str, Any]:
         "outcome_learner": CellMeans(),
         "treatment_learner": CellProbabilities(),
     }
+    if cell.law == "random":
+        out["censoring_learner"] = CellProbabilities()
     return out if cell.law == "hazard" else {**out, "pseudo_learner": CellMeans()}
+
+
+def _levels(cell: Cell) -> tuple[str, ...]:
+    """The plans of the cell's fit."""
+    return ("random",) if cell.law == "random" else ("never", "always")
+
+
+def _plans(cell: Cell) -> dict[str, Any]:
+    from cleverly.interventions import Stochastic
+
+    if cell.law == "random":
+        share = law.RANDOM_PLAN
+
+        def density(history: pd.DataFrame) -> np.ndarray:
+            return np.tile([1.0 - share, share], (len(history), 1))
+
+        return {"random": (Stochastic(density, "random", density_kind="known"),)}
+    visits = len(law.roles(cell.law)["treatment"])
+    return {"never": (0,) * visits, "always": (1,) * visits}
+
+
+def _fit_few_clusters(cell: Cell, frame: pd.DataFrame, bound: Any) -> Any:
+    """The fit of the few-cluster study with estimated nuisances, for its two static plans."""
+    design = few.law.DESIGNS_BY_NAME[FEW_CLUSTERS[0]]
+    others = tuple(r.name for r in few.law.regimens(design) if r.name not in _levels(cell))
+    nodes = few.law.columns(design)
+    subject = few.subject(
+        design, _clusters(len(frame)), "ltmle_cross_fitted", "estimated", exclude=others,
+        g_bounds=bound,
+    )  # fmt: skip
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return subject.fit(frame, id=few.law.ID, **nodes)
 
 
 def fit(cell: Cell, frame: pd.DataFrame, arm: str, seed: int) -> Any:
@@ -269,15 +356,16 @@ def fit(cell: Cell, frame: pd.DataFrame, arm: str, seed: int) -> Any:
     folds = cell.folds if arm == "bounded" else cell.open_folds
     if cell.law == "law5_nv":
         return rate.fit(cell.engine, frame, "auto", folds, seed, bound=bound)
-    visits = len(law.roles(cell.law)["treatment"])
+    if cell.law == "few_clusters":
+        return _fit_few_clusters(cell, frame, bound)
     settings: dict[str, Any] = {}
     if cell.law == "hazard":
         settings = {"survival_model": "hazard", "targeting": "one_step"}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return engine(
-            {"never": (0,) * visits, "always": (1,) * visits},
-            reference="never",
+            _plans(cell),
+            reference=_levels(cell)[0],
             g_bounds=bound,
             n_folds=folds,
             simultaneous=False,
@@ -294,7 +382,7 @@ def _names(cell: Cell) -> dict[str, str]:
         stem = "risk_regimen" if cell.law == "hazard" else "ey_regimen"
         levels = {name: f"{stem}[{name} @ t={at}]" for name in ("never", "always")}
         return {**levels, "contrast": f"ate_regimen[always vs never @ t={at}]"}
-    levels = {name: f"ey_regimen[{name}]" for name in ("never", "always")}
+    levels = {name: f"ey_regimen[{name}]" for name in _levels(cell)}
     return {**levels, "contrast": "ate_regimen[always vs never]"}
 
 
@@ -316,8 +404,8 @@ def arm_record(cell: Cell, result: Any) -> dict[str, Any]:
         estimate = result.estimates[names[cell.estimate]]
     fits = _scored(result, cell)
     low, high = estimate.plugin_interval
-    ratio = estimate.bound_ratio
-    levels = [result.estimates[names[name]].bound_ratio for name in ("never", "always")]
+    ratio, reach = estimate.bound_ratio, estimate.omission_reach
+    levels = [result.estimates[names[name]].bound_ratio for name in _levels(cell)]
     zero = any(
         bool(
             np.any(
@@ -333,6 +421,7 @@ def arm_record(cell: Cell, result: Any) -> dict[str, Any]:
         "low": float(low),
         "high": float(high),
         "ratio": math.nan if ratio is None else float(ratio),
+        "reach": math.nan if reach is None else float(reach),
         "level_ratio": min((float(r) for r in levels if r is not None), default=math.nan),
         "withheld": int(not estimate.supplies_inference),
         "status": str(estimate.inference),
@@ -483,14 +572,25 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
         difference, low, _ = _loss(chosen)
         gate(
             name,
-            len(chosen) > 0 and shown["shown_low"] >= COVERAGE_FLOOR and low >= -SHOWN_LOSS,
-            f"shown_low >= {COVERAGE_FLOOR}, difference_low >= -{SHOWN_LOSS}",
+            len(chosen) > 0 and shown["shown_low"] >= cell.floor and low >= -SHOWN_LOSS,
+            f"shown_low >= {cell.floor}, difference_low >= -{SHOWN_LOSS}",
             len(chosen),
             shown=shown["shown"],
             shown_low=shown["shown_low"],
             open=float(chosen["covered_open"].mean()),
             difference=difference,
             difference_low=low,
+        )
+
+    def covers_the_price(name: str, chosen: pd.DataFrame) -> None:
+        covered = _coverage(name, chosen["covered"])
+        gate(
+            name,
+            covered[f"{name}_low"] >= PRICE_FLOOR,
+            f"{name}_low >= {PRICE_FLOOR}",
+            len(chosen),
+            **{key: covered[key] for key in (name, f"{name}_low")},
+            open=float(chosen["covered_open"].mean()),
         )
 
     draws = len(frame)
@@ -500,8 +600,8 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
         reference = _coverage("open", frame["covered_open"])
         gate(
             "reference",
-            reference["open_low"] >= COVERAGE_FLOOR,
-            f"open_low >= {COVERAGE_FLOOR}",
+            reference["open_low"] >= cell.floor,
+            f"open_low >= {cell.floor}",
             draws,
             open=reference["open"],
             open_low=reference["open_low"],
@@ -531,7 +631,11 @@ def cell_gates(cell: Cell, rows: pd.DataFrame) -> list[dict[str, Any]]:
              shown=1.0 - withheld_share)  # fmt: skip
     if role in ("kept", "edge"):
         covers_alike("shown", shown)
-    if role == "edge":
+    if cell.name == "k4":
+        covers_the_price("added", shown.loc[shown["ratio"] < CUT])
+    if role == "price":
+        covers_the_price("price", shown)
+    if role in ("edge", "price"):
         low, high = EDGE_BAND
         gate("selection", low <= 1.0 - withheld_share <= high, f"{low} <= shown <= {high}", draws,
              shown=1.0 - withheld_share)  # fmt: skip
@@ -565,6 +669,7 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
             "all": frame,
             "shown": frame.loc[frame["withheld"] == 0],
             "withheld": frame.loc[frame["withheld"] == 1],
+            "added": frame.loc[(frame["withheld"] == 0) & (frame["ratio"] < CUT)],
             "raw 0": zero,
         }
         for part, chosen in parts.items():
@@ -578,6 +683,7 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
                 row[f"{arm}_se_ratio"] = float(chosen[f"se{suffix}"].mean()) / spread
                 row[f"{arm}_bias_sd"] = float(error.mean()) / spread
             row["median_ratio"] = float(chosen["ratio"].median())
+            row["median_reach"] = float(chosen["reach"].median())
             row["withheld"] = float(chosen["withheld"].mean())
             row["old_withheld"] = float(_old_withheld(chosen).mean())
             row["clipped"] = float(chosen["clipped"].mean())

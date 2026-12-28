@@ -6,12 +6,13 @@ so no pilot draw is a draw of the declared run, and writes each cell's gates and
 Rules declared before the pilot (:func:`decisions`).  A cell is declared when none applies:
 
 * ``more rows``: in a cell with a ``reference`` gate the open fit covers less than
-  :data:`REFERENCE_FLOOR` over all draws.  This concerns the law and not the rule.  A true coverage
+  :data:`REFERENCE_FLOOR` over all draws (cell ``k4``: :data:`FEW_CLUSTER_FLOOR`).  This concerns the law and not the rule.  A true coverage
   of .946 clears the floor with probability .99, and the declared gate passes a true .938 with .91;
 * ``design review``: a share misses the line of its gate, the control covers too well, or a fit
   raised;
 * ``reopen the plan``: the shown intervals of a ``kept`` or ``edge`` cell cover less than
-  :data:`SHOWN_FLOOR`.
+  :data:`SHOWN_FLOOR`, or those of ``k4`` or ``b1``, or the ones of ``k4`` with a ratio under the
+  cut, less than :data:`~tests.studies.cumulative_bound_omission.PRICE_FLOOR`.
 
 A changed cell gets a new pilot on a new ``--stream``.
 
@@ -45,6 +46,8 @@ BLOCK: Final = 25
 REFERENCE_FLOOR: Final = 0.938
 #: A shown coverage at the cut is .937 in theory, so a value under this one is no chance reading.
 SHOWN_FLOOR: Final = 0.92
+#: The floor of the open fit of ``k4``, which covers about .935 at 30 clusters.
+FEW_CLUSTER_FLOOR: Final = 0.915
 
 #: The draws of each cell, by its role, with the cells that take another number.
 DRAWS: Final[Mapping[str, int]] = {
@@ -53,6 +56,7 @@ DRAWS: Final[Mapping[str, int]] = {
     "edge": 6_000,
     "auto": 200,
     "derived": 1_000,
+    "price": 6_000,
     "reported": 500,
 }
 
@@ -68,9 +72,18 @@ def _code() -> str:
     root = Path(cleverly.__file__).parent
     study_files = sorted(Path(__file__).parent.glob("*cumulative_bound_*.py"))
     # The cell-mean learners of most cells live beside another law.
-    learners = Path(__file__).parents[1] / "discrete_law_hazard_time_varying.py"
+    others = [Path(__file__).parents[1] / "discrete_law_hazard_time_varying.py"]
+    # The law and the fit of k4 are those of another study.
+    others += [
+        Path(__file__).with_name(f"{name}.py")
+        for name in (
+            "few_cluster_longitudinal_designs",
+            "few_cluster_floor",
+            "clustered_panel_laws",
+        )
+    ]
     digest = hashlib.sha256()
-    for path in [*sorted(root.rglob("*.py")), *study_files, learners]:
+    for path in [*sorted(root.rglob("*.py")), *study_files, *others]:
         digest.update(path.name.encode() + path.read_bytes())
     return digest.hexdigest()
 
@@ -155,12 +168,16 @@ def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.Da
         control = frame.loc[frame["level_ratio"] >= study.CUT] if role == "derived" else frame
         gap = float((control["covered"] - control["covered_open"]).mean())
         reasons = []
-        if role in ("clipped", "kept", "edge") and frame["covered_open"].mean() < REFERENCE_FLOOR:
+        priced = study.CELLS[name].floor == study.PRICE_FLOOR
+        least = FEW_CLUSTER_FLOOR if priced else REFERENCE_FLOOR
+        if role in ("clipped", "kept", "edge") and frame["covered_open"].mean() < least:
             reasons.append("more rows")
         covers = control["covered"].mean() >= study.CONTROL_CEILING or gap >= -study.CONTROL_LOSS
         if red & SHARE_GATES or failed.get(name) or (role in ("clipped", "derived") and covers):
             reasons.append("design review")
-        if role in ("kept", "edge") and shown["covered"].mean() < SHOWN_FLOOR:
+        least = study.PRICE_FLOOR if priced or role == "price" else SHOWN_FLOOR
+        added = shown.loc[shown["ratio"] < study.CUT, "covered"] if priced else shown["covered"]
+        if role in ("kept", "edge", "price") and min(shown["covered"].mean(), added.mean()) < least:
             reasons.append("reopen the plan")
         out.append(
             {
