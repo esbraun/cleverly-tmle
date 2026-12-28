@@ -287,7 +287,7 @@ The solver applies the options at each node of each regimen.
 | item | rule |
 | --- | --- |
 | units $n_u$ | the distinct clusters of the panel when `cluster=` is set, else the rows. The solver receives every row, and a unit that does not follow the regimen adds zero. So the span and $n_u$ are those of the panel |
-| `msm=` | one stacked solve over the regimen cells. The unit codes are tiled, so a subject counts once across its cells |
+| `msm=` | one stacked solve over the regimen cells. The unit codes are tiled, so a subject counts once across its cells. The steps, norms and rules of a node are read in the scale of its own design, so they do not depend on how the basis is coded ([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)) |
 | cross-fitting | the pooled targeting pass applies the options once over every fold |
 | repeated outcomes | each horizon applies the options at its own nodes |
 | long panels | the same node solver, so each node applies them |
@@ -1513,7 +1513,7 @@ $r$ and a horizon $t$, and each cause $j$ gets its own projection. The implement
 | projection | `cleverly.msm.solve_projection` of the targeted plug-ins $\Psi^*_{c,j}(W_i)$, the solver of the iterated-mean MSM. A hazard fit has no outcome scaler, so the plug-ins enter raw |
 | metric | the full empirical covariance of the targets' cell-centred curves at the initial fit, floored at $10^{-12}$ on its diagonal and fixed for the walk. The coefficient scores of an intercept, a dose and a trend share most of their cells, and a diagonal metric then walks thousands of steps. It is fixed at the initial fit, as Remark 2 of Rytgaard and van der Laan (2024) fixes its diagonal metric. A metric changes the direction of each step, not where the walk stops: the stopping rule reads the relative score and not the metric, and the norm of a positive definite metric is zero only at a zero score |
 | remainder | each cell's hazard remainder, a sum over nodes of products of the hazard error and the error of $q/(gG)$ (Moore and van der Laan 2009, Section 4.1.2), plus the second-order term of the projection. No regression is fitted on an estimated index |
-| settings | competing causes, observation weights, clusters, cross-fitting, the declared `stopping=` rules and `iterate="best"` apply as on the cell walk. A declared rule reads the coefficient targets |
+| settings | competing causes, observation weights, clusters, cross-fitting, the declared `stopping=` rules and `iterate="best"` apply as on the cell walk. A declared rule reads every combination of the coefficient targets ([targeting rules on the hazard walk](#targeting-rules-on-the-hazard-walk)) |
 | refused | the per-horizon algorithm (H14) and `isotonic=True` (H5) ([hazard and isotonic refusals](scope-and-refusals.md#hazard-and-isotonic-survival-refusals)). `node_bounds=` beside `msm=` stays refused on either survival model (R-i3) |
 
 `result.msm_fits[j].hazard` holds the walk record, shared by every cause: its targets are
@@ -1551,6 +1551,21 @@ span is one, because a hazard lies on $[0, 1]$. The contribution of a target is 
 curve with unit weights, and its score part with other weights, as the declared difference D4
 states. Under a declared rule the inner maximum-likelihood fit of a per-horizon step stops at
 `min(tol, 1e-12)`. The shipped bar is `tol * 1e-2`.
+
+With `msm=` the targets are the coefficients of a basis the user codes, so a declared rule is asked
+of every combination of them, as [for a point fit](point-treatment-tmle.md#columns-the-user-codes).
+
+| part | the walk with `msm=` under a declared rule |
+| --- | --- |
+| $C$ of `scaled_var` | the covariance of the reported coefficients' influence curves before their inverse Jacobian. So each coefficient's residual is at most $1/\min(\log n_u, 10)$ of its first-order standard error. With weights other than one it is the covariance of the score parts |
+| $G$ of `sample_size` | $P_n\, w \sum_{k,l} h h^\top$ over the nodes $k$ where the unit is at risk and the causes $l$, with $h$ the coefficients' clever covariate at the initial hazards |
+| ridge of the metric | $10^{-12}\, t\, G$ with $t = \operatorname{tr}(G^+ \Sigma) / p$, in place of the $10^{-12}$ floor. It follows a recoding of the basis, so a walk that stops short of the root stops at the same hazards |
+| solved | a relative score of at most `min(tol, 1e-10)` also meets the rule |
+
+The default test and its metric are unchanged. `tests/unit/test_projection_basis_longitudinal.py`
+compares both ratios with a hand computation, from the reported influence curves and from numerical
+slopes of the score. It checks that a shift of the modifier by 1,000 standard deviations moves a
+coefficient by at most $10^{-6}$ standard errors, and one by 10,000 by at most $10^{-5}$.
 
 The record holds `stopping`, `thresholds`, `rule_ratio` and `best_iterate`. The fit judges
 `converged`, `failure` and the rule ratio at the reported iterate. A fit under a declared rule

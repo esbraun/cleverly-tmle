@@ -347,6 +347,7 @@ different estimates.
 | item | rule |
 | --- | --- |
 | a candidate solve | it gets the stop context of its training rows, so $n_u$ counts the units of those rows |
+| a projection from `effect_modification=` | the steps, norms and rules are read in the design's own scale, as [for `TMLE`](point-treatment-tmle.md#columns-the-user-codes) |
 | `outcome_by_arm=True` | it applies at the selection base and at the honest base of `oat` |
 | `strategy="derivative"` | it passes the stop context to its update and reads $W_g$. It raises when a step bound stops short of the derivative equation |
 

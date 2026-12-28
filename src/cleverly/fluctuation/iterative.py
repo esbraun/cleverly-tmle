@@ -458,9 +458,11 @@ class Fluctuation:
     rule_ratio : float or None
         Under a declared rule, ``max_j |P_n S_j| * span / threshold_j`` at the reported fit
         (:func:`~cleverly.fluctuation._score.rule_ratio_at`); the rule is met when it is at
-        most one.  The outer exits of the alternating engines read it.  A ratio is valid
-        only at the pair it was computed at, so an engine that moves the fit after a solve
-        restates it.  ``None`` under ``"relative"``.
+        most one.  For a basis the user codes it is the largest ratio over every combination of
+        the columns (:meth:`~cleverly.fluctuation._basis.FreeBasis.rule`).  The outer exits
+        of the alternating engines read it.  A ratio is valid only at the pair it was computed
+        at, so an engine that moves the fit after a solve restates it.  ``None`` under
+        ``"relative"``.
     best_iterate : int or None
         Under ``iterate="best"``, the index of the iterate the fit reports (``0`` is the
         initial fit, taken only when the walk took no step).  ``n_iter`` and ``trace`` describe
@@ -652,9 +654,10 @@ def solve_fluctuation(
         The units and outcome range a declared rule computes its threshold from.  A
         declared rule without one raises ``ValueError``.
     step_bound : float, optional
-        The longest step of one outer iteration, in ``epsilon`` units.  ``None`` runs the
-        shipped solver below, untouched.  A bound runs :func:`_solve_fluctuation_bounded`, which
-        replaces the Newton step by the constrained step of ``tmle3``.
+        The longest step of one outer iteration, in ``epsilon`` units, or in the design's own
+        scale for a :attr:`~cleverly.fluctuation.submodel.Submodel.free_basis`.  ``None`` runs
+        the shipped solver below, untouched.  A bound runs :func:`_solve_fluctuation_bounded`,
+        which replaces the Newton step by the constrained step of ``tmle3``.
     step_search : bool
         Under a bound, ``True`` minimises the quasi-loss along the step's direction over
         ``[0, step_bound]``, and ``False`` takes the whole bound.
@@ -663,6 +666,7 @@ def solve_fluctuation(
         untouched, unless a rule or a bound routes the call.  ``"best"`` keeps the iterate
         ``k >= 1`` whose raw score vector has the smallest 2-norm, the first of any tie
         (:class:`~cleverly.fluctuation._score.BestIterate`), and judges ``converged`` there.
+        For a ``free_basis`` the norm is the whitened one.
     """
     if step_bound is not None:
         return _solve_fluctuation_bounded(

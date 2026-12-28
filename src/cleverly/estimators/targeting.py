@@ -377,14 +377,15 @@ class TargetingSpec:
     #: test against ``tol``.  A declared rule needs a
     #: :class:`~cleverly.fluctuation._score.StopContext` at every solve.
     stopping: StoppingRule = "relative"
-    #: The longest step of one outer iteration, in ``epsilon`` units; ``None`` takes the full
-    #: Newton step.  A bound replaces the Newton step by the ``tmle3`` constrained step.
+    #: The longest step of one outer iteration, in ``epsilon`` units, or in the design's own
+    #: scale for the terms of a projection; ``None`` takes the full Newton step.
+    #: A bound replaces the Newton step by the ``tmle3`` constrained step.
     step_bound: float | None = None
     #: Under a bound, ``True`` minimises the quasi-loss along the step's direction over
     #: ``[0, step_bound]`` and ``False`` takes the whole bound.
     step_search: bool = True
     #: Which iterate of the targeting walk is reported: ``"last"``, or ``"best"``, the iterate of
-    #: smallest raw score norm.
+    #: smallest raw score norm, whitened for the terms of a projection.
     iterate: IterateChoice = "last"
 
     def __post_init__(self) -> None:

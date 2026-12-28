@@ -848,7 +848,10 @@ class Targeting:
     target_weights : bool, default=False
         Whether probability weights enter the targeting score.
     step_size : float, default=1e-3
-        Step size for compatible targeting.
+        Step size for compatible targeting. For the working model or the conditional
+        contrast of a point treatment it is the root mean square change of the logit, with
+        each row weighted by its weight times ``q (1 - q)`` at the initial fit, so it does not
+        depend on how the basis is coded.
     max_iter : int, default=20
         Maximum targeting iterations.
     tol : float, default=1e-10
@@ -868,6 +871,8 @@ class Targeting:
         coefficient. ``None`` takes the full Newton step. A positive number replaces the
         Newton step by the ``tmle3`` constrained step: the iteration moves along the
         normalised score vector ``s / ||s||`` and goes no further than ``step_bound``.
+        For a working model or a conditional contrast the direction and the length are
+        measured in the design's own scale, as ``step_size`` is.
         It needs ``algorithm="iterative"`` and ``fluctuation="logistic"``. A bounded walk
         can stop short of ``tol``. Then the fit warns, reports ``converged=False`` and
         ``failure="max_iter_reached"``, and ``score_check`` fails it. The ``tmle3`` pairing

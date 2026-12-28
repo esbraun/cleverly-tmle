@@ -110,7 +110,9 @@ Both curves enter the engine through the MSM machinery: the clever covariate car
 per basis term, the fluctuation solves one score equation per coefficient, and on the log-ratio
 scale the fluctuation and the projection alternate until both equations hold. The alternation stops
 on the largest shift of $\varphi(V)^\top\beta$ over the rows of positive weight, relative to its
-size, so the last round does not depend on the units of the modifiers.
+size, so the last round does not depend on the units of the modifiers. The one-step walk, a step
+bound and a declared stopping rule do not read the coding of the basis either
+([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)).
 
 ## Remainders
 

@@ -208,7 +208,9 @@ def iterate_norm(score: FloatArray) -> float:
     The score is on the reported scale, ``P_n S`` per column.  The outcome range that turns it
     into the outcome's units is one positive constant for the whole walk, so it moves no
     ranking and is not applied.  The relative statistic of the default stopping test is not
-    used here: it divides each column by its own scale, which ``tmle3`` does not.
+    used here: it divides each column by its own scale, which ``tmle3`` does not.  Columns that
+    are a basis the user codes are ranked by
+    :attr:`~cleverly.fluctuation._basis.WalkState.norm` instead.
     """
     return float(np.linalg.norm(score))
 
@@ -313,8 +315,9 @@ def check_step_bound(
     Parameters
     ----------
     step_bound : float or None
-        The longest step of one outer iteration, in ``epsilon`` units.  ``None`` takes the full
-        Newton step.
+        The longest step of one outer iteration, in ``epsilon`` units, or in the design's own
+        scale for a :attr:`~cleverly.fluctuation.submodel.Submodel.free_basis`.  ``None`` takes
+        the full Newton step.
     step_search : bool
         Whether a bounded step minimises the quasi-loss along its direction (``True``) or takes
         the whole bound (``False``).
