@@ -155,9 +155,9 @@ from their first floor to one count past the entry the probe gave, on the same d
 rule. It fitted 1,842 configurations, with 8,806 cells. All of these cells had passed in the first
 run. The counts above are the first run's.
 
-8,399 cells pass again and 407 fail:
+8,398 cells pass again and 408 fail:
 
-- 403 fail the coverage test. There 3% to 33% of the draws show no interval. Over all draws the
+- 404 fail the coverage test. There 3% to 33% of the draws show no interval. Over all draws the
   coverage is 0.65 to 0.91, and among the intervals shown it is 0.92 to 0.99.
 - Four fail only the second control clause, on the coefficient of $W_1 s_d$ in the cross-fitted
   `msm_identity` and `msm_logit` fits of `k2_l2_censored_survival` at 12 and 13 clusters of 40.
@@ -363,9 +363,9 @@ the second clause.
 
 ## Heavy-tailed standard errors and withheld intervals
 
-`properties.csv` marks 6,074 of the 32,385 decided cells `heavy`, by [S-l2's
+`properties.csv` marks 6,097 of the 32,385 decided cells `heavy`, by [S-l2's
 rule](few-cluster-longitudinal-designs.md#heavy-tailed-standard-errors). Such a cell could pass only
-at 8,000 draws, and the readings of its two control clauses are unreliable. 1,096 of the marked
+at 8,000 draws, and the readings of its two control clauses are unreliable. 1,447 of the marked
 cells are red, each below its key's floor.
 
 **No truncation label.** A `msm=` coefficient carries no `"truncated_cumulative_plugin"` status, so
@@ -590,10 +590,10 @@ A red interval below the floor reads as availability or as a finite-sample miss,
 control as control power. A red control that fails only an unlicensed first clause reads as `control
 unpowered by law`. Any other red at or above a floor would be a suspected defect, and there is none.
 
-Of the 32,385 decided cells, 27,129 pass and 5,256 are red, each red below its key's floor. In 8,717
+Of the 32,385 decided cells, 26,721 pass and 5,664 are red, each red below its key's floor. In 8,487
 of the passing cells the control alone reads red, because its law cannot power it. The owner holds
-19,001 red rows. 5,233 are rows of the shipped interval. 13,768 are rows of its IID control, and
-8,993 of these fail only an unlicensed first clause. In 184 of the other rows, the row showed no
+19,486 red rows. 5,637 are rows of the shipped interval. 13,849 are rows of its IID control, and
+8,882 of these fail only an unlicensed first clause. In 372 of the other rows, the row showed no
 failure of its own when the cell's other row decided it.
 
 ## Measured values
@@ -607,7 +607,7 @@ the committed results and checked at the precision printed.
 | `n` | 400 | rows per primary replication |
 | `independent_tests_passed` | 1 | truth tests passing |
 | `independent_tests_total` | 1 | truth tests reported |
-| `property_cells_passed` | 45769 | gated property cells passing |
+| `property_cells_passed` | 45284 | gated property cells passing |
 | `property_cells_total` | 64770 | gated property cells reported |
 | `max_standardized_bias` | 0.0030 | largest primary standardized bias |
 | `min_coverage` | 0.9400 | lowest primary coverage |
