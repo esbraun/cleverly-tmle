@@ -1403,6 +1403,27 @@ class TestTheWorkingModelScope:
         want = (self.ENTRY, None) if form == "row" else (FEW_CLUSTER_THRESHOLD, self.OUTSIDE)
         assert self.reads(result) == want
 
+    def test_the_terms_are_read_one_plan_at_a_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A difference between plans that varies only by cluster keeps the entry: ``LTMLE`` asks
+        about each plan's own terms, as its floor study was read."""
+        from cleverly.msm import MSM
+
+        name = "k2_l2_none_end"
+        self.ship(monkeypatch, name)
+        frame = law.draw(law.DESIGNS_BY_NAME[name], 14, "equal40", 3)
+        frame["V"] = np.where(frame[law.ID].astype("category").cat.codes % 2, 1.0, -1.0)
+
+        def design(label: Any, horizon: int, w: pd.DataFrame) -> np.ndarray:
+            treated = float(str(label) == "always")
+            term = w["W1"].to_numpy(float) + 0.1 * treated * w["V"].to_numpy(float)
+            w2 = w["W2"].to_numpy(float)
+            one = np.ones(len(w))
+            return np.column_stack([one, treated * one, term, treated * term, w2])
+
+        model = MSM(design=design, terms=("1", "s", "U", "sU", "W2"), design_kind="known")
+        result = self.fit(name, {"never": 0, "always": 1}, model, frame=frame)
+        assert self.reads(result) == (self.ENTRY, None)
+
     @pytest.mark.parametrize(("holding", "measured"), [(2, False), (14, True)])
     def test_a_subgroup_of_few_clusters_reads_no_entry(
         self, monkeypatch: pytest.MonkeyPatch, holding: int, measured: bool
@@ -2076,6 +2097,24 @@ class TestThePointModelScope:
             assert (warned["1"], warned["a"]) == (rows, plain)
         assert vocabulary.SPARSE_ROWS in " ".join(str(result.summary()).split())
 
+    def test_a_coefficient_below_its_entry_keeps_the_sparse_warning(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The same for the study's own model below its entry, and for an arm without a count."""
+        from cleverly._summary import vocabulary
+        from cleverly._summary._estimates import plain_status_reason
+
+        ship_point(monkeypatch, {("tmle_in_sample", "msm_logit"): 35})
+        result = self.fit(_model(), self.frame().groupby("id").head(10))
+        estimate = result["msm[a]"]
+        assert estimate.inference == FEW_CLUSTER_ESTIMAND_STATUS
+        assert not any(part.sparse for part in estimate.deciding)
+        plain = STATUS_RECORDS[FEW_CLUSTER_ESTIMAND_STATUS].plain_reason
+        assert plain_status_reason(estimate) == f"{vocabulary.SPARSE_ARM_PROJECTION} {plain}"
+        reason = _inference_status.ARM_COUNT_UNAVAILABLE_REASON
+        uncounted = replace(estimate, support=replace(estimate.support, reason=reason))
+        assert plain_status_reason(uncounted) == f"{vocabulary.SPARSE_ARM_UNCOUNTED} {plain}"
+
     @pytest.mark.parametrize("family", FAMILIES[:2])
     def test_the_label_moves_no_number(self, monkeypatch: pytest.MonkeyPatch, family: str) -> None:
         """Test 10: the fit with its checks patched out gives every number exactly."""
@@ -2176,6 +2215,46 @@ class TestTheSharedModelChecks:
         assert fires(one, shift + scale * site)
         assert fires(one, moved, moved + scale * site)
         assert not _model_scope.between_cluster_direction(np.column_stack([one, site]), None, one)
+
+    def test_the_share_reads_the_observation_weights(self) -> None:
+        """Seven of ten clusters hold the modifier, a share of 0.7. When the other three hold most
+        of the weight, the weights rest on about three clusters and the modifier on more."""
+        cluster = np.repeat(np.arange(10), 4)
+        held = cluster < 7
+        design = np.column_stack([np.ones(40), np.where(held, np.tile([1.0, -1.0], 20), 0.0)])
+        nuisance = SimpleNamespace(
+            msm=None, effect_modification=SimpleNamespace(terms=("1", "V"), design=design)
+        )
+        kept = []
+        for observation, count in (
+            (np.ones(40), 10.0),
+            (np.where(held, 1.0, 10.0), 307.0**2 / 30007.0),
+        ):
+            share = _model_scope.cluster_shares(
+                design[:, None, :], np.ones((40, 1)), cluster, observation
+            )[1]
+            assert share == pytest.approx(7.0 / count, rel=1e-12)
+            data = SimpleNamespace(n_arms=2, cluster=cluster, weights=observation)
+            scope = point_model_scope(nuisance, data)
+            assert scope is not None
+            kept.append(scope.reason("V") is None)
+        assert kept == [False, True]
+
+    def test_a_row_of_no_weight_sets_no_scale(self) -> None:
+        cluster = np.repeat(np.arange(4), 2)
+        design = np.column_stack([np.ones(8), np.where(cluster == 0, [1.0, -1.0] * 4, 0.0)])
+        observation = np.ones(8)
+        observation[7] = 0.0
+        design[7, 1] = 1e9
+        shares = _model_scope.cluster_shares(
+            design[:, None, :], np.ones((8, 1)), cluster, observation
+        )
+        design[7, 1] = 0.0
+        np.testing.assert_allclose(
+            shares,
+            _model_scope.cluster_shares(design[:, None, :], np.ones((8, 1)), cluster, observation),
+            rtol=1e-12,
+        )
 
     def test_an_exact_copy_is_no_direction(self) -> None:
         """Two contrasts within two clusters leave only the site as a further direction, so a copy

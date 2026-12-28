@@ -14,8 +14,8 @@ The recorded `msm_*` and `projection_*` cells also predate the
 of 10 draws a cell, the median standard error rose by 1% to 10% at 6 clusters and by 0.5% to 1.4%
 at 39. The package now also withholds 2% to 12% of these intervals at 6 clusters. The recorded
 `package_kind` of these cells predates the
-[conditions on the model](../inference.md#few-clusters) (X339), which leave the kind empty on up to 8% of
-draws, most at 9 clusters. No verdict reads that column.
+[conditions on the model](../inference.md#few-clusters) (X339), which leave the kind empty on up to
+about 9% of draws, most at the lowest counts. No verdict reads that column.
 
 This study sets the clustered interval floor of every other estimate a point-treatment fit
 reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment mean and the

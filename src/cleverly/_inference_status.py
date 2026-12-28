@@ -541,7 +541,7 @@ KIND_RANGES: Final[Mapping[str, object]] = MappingProxyType(
         "curve_msm_terms": 6,
         # The least share of the fit's clusters that decides a coefficient, read for LTMLE and
         # point working models and for point projections. LTMLE's study stays above it on about
-        # 99% of draws at every measured count. The point study does on 92% to 100%, and its own
+        # 99% of draws at every measured count. The point study does on 91% to 100%, and its own
         # lowest hundredth, about 0.65, is not used: in pilots on skewed covariates, intervals
         # between the two shares covered 0.90 to 0.92.
         "msm_cluster_share": 0.75,

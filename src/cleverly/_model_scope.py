@@ -19,7 +19,7 @@ __all__ = ["between_cluster_direction", "cells_read", "cluster_shares", "equal_w
 _FLAT: Final[float] = 1e-9
 #: The relative singular value below which a direction of the terms is a copy of the others. The
 #: fits accept a Gram matrix with a condition number of up to 1e10, so a real direction can have a
-#: relative size of 1e-5.
+#: relative size of 1e-5 within one cell. Between cells nothing bounds it.
 _COPY: Final[float] = 1e-8
 
 
@@ -94,12 +94,13 @@ def _loadings(
     """The ``(n, cells, terms)`` weight of each row and cell in each least-squares coefficient.
 
     A least-squares coefficient is a sum over cells and rows of the cell's mean times
-    :math:`(X^\\top W X)^{-1} w_{c,i} x_{c,i}`. Each column is scaled to a largest entry of one,
-    which changes no comparison inside a coefficient.
+    :math:`(X^\\top W X)^{-1} w_{c,i} x_{c,i}`. Each column is scaled to a largest entry of one over
+    the rows that count, which changes no comparison inside a coefficient.
     """
-    design = np.asarray(design, dtype=float)
+    observation = np.asarray(observation_weights, dtype=float)
+    design = np.where(observation[:, None, None] > 0, np.asarray(design, dtype=float), 0.0)
     design = design / np.maximum(np.abs(design).max(axis=(0, 1)), np.finfo(float).tiny)
-    weights = np.asarray(observation_weights, dtype=float)[:, None] * np.asarray(weights, float)
+    weights = observation[:, None] * np.asarray(weights, float)
     gram = np.einsum("ic,icp,icq->pq", weights, design, design, optimize=True)
     return np.asarray(weights[:, :, None] * (design @ np.linalg.pinv(gram)), dtype=float)
 
