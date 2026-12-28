@@ -671,11 +671,13 @@ def test_a_fitted_policy_reads_each_units_own_fold(
 ) -> None:
     """Each fold starts another share late, and the estimate averages the folds with equal weight.
 
-    So a unit of a fold with 300 units counts twice as much as one of the fold with 600.
+    So a unit counts by its part of its own fold's weight.
     """
     frame = table({(0, 0): 600, (1, 0): 300, (1, 1): 300}, seed=3).sample(frac=1, random_state=0)
     frame = frame.reset_index(drop=True)
     owner = np.repeat([0, 1, 2], [600, 300, 300])
+    weight = np.random.default_rng(5).uniform(0.5, 1.5, len(frame)) * np.array([1, 3, 2])[owner]
+    frame["weight"] = weight
     folds = Folds(assignment=owner, n_folds=3)
     monkeypatch.setattr(
         "cleverly.longitudinal.estimator._SequentialEstimator._folds",
@@ -708,12 +710,13 @@ def test_a_fitted_policy_reads_each_units_own_fold(
         }
         return quiet(
             lambda: route(regimens, **settings(**options)).fit(
-                frame, outcome="Y", treatment=["A1", "A2"], baseline=["W"]
+                frame, outcome="Y", treatment=["A1", "A2"], baseline=["W"], weights="weight"
             )
         )
 
     result, moved = fit(0.0), fit(0.01)
-    untreated = [np.mean(frame["A1"][owner == k] == 0) for k in range(3)]
+    held_back = (frame["A1"] == 0).to_numpy()
+    untreated = [np.average(held_back[owner == k], weights=weight[owner == k]) for k in range(3)]
     share = np.mean(np.multiply(late, untreated))
     name = next(name for name in result.estimates if name.startswith("ey_regimen[q"))
     held = next(f for f in result.fits.values() if f.regimen.label.startswith("q")).unseen_history
