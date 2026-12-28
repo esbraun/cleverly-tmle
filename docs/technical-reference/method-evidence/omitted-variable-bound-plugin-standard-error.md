@@ -429,8 +429,8 @@ The upper bounds of the two multinomial parameters pass, with SE ratios of 1.029
 On 40 refitted draws, the fit with the calibration off returns the standard error of the earlier run,
 and the calibration adds 1.2 percent on average. The earlier ratios were 1.035 and 1.037, inside the
 band. Under the [policy](#red-cell-policy), the lower bound reads refusal-limited (rule 7) and the upper
-bound reads conservative (rule 8). The cause is known, so the [red-cell ledger](red-cells.md) lists
-both under `X315-calibrated-variance`, the owner of that cause.
+bound reads conservative (rule 8). Both stay red in the [ledger](red-cells.md) as an
+accepted limit of the calibrated variance (X315).
 
 **Rule 2: the diagnosis.** The diagnostic `tests/diagnostics/x26_red_cells/agreement.py` compares
 the package curve of the plug-in $\hat\nu^2$ on 20 replicates of each scenario. The replicates are

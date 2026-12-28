@@ -1469,7 +1469,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "X8-drtmle-small-stratum: the paired calibration leg at stratum V=2 reads a calibration excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
         "",
     ),
-    # The consolidated X151 rerun at 4940e26b (2026-12-22).
+    # Eric accepted the X315 limits on 2026-12-24. These ten rows retain their labels.
     (
         "canonical-multi-arm-tmle",
         "truth",
@@ -1477,7 +1477,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T08",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "Accepted limit (X315-calibrated-variance): the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
         "",
     ),
     (
@@ -1487,7 +1487,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T08",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "Accepted limit (X315-calibrated-variance): the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
         "",
     ),
     (
@@ -1497,7 +1497,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T08",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "Accepted limit (X315-calibrated-variance): the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
         "",
     ),
     (
@@ -1507,7 +1507,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T08",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "Accepted limit (X315-calibrated-variance): the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
         "",
     ),
     (
@@ -1517,7 +1517,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T-case-control.design-i",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: design I's interval is conservative for the mean under no treatment and the risk ratio, with the variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, past the 1.07 bound",
+        "Accepted limit (X315-calibrated-variance): design I's interval is conservative for the mean under no treatment and the risk ratio, with the variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, past the 1.07 bound",
         "",
     ),
     (
@@ -1527,7 +1527,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T-case-control.design-i",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: design I's interval is conservative for the mean under no treatment and the risk ratio, with the variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, past the 1.07 bound",
+        "Accepted limit (X315-calibrated-variance): design I's interval is conservative for the mean under no treatment and the risk ratio, with the variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, past the 1.07 bound",
         "",
     ),
     (
@@ -1537,7 +1537,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T-case-control.design-i",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: design I's interval is conservative for the mean under no treatment and the risk ratio, with the variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, past the 1.07 bound",
+        "Accepted limit (X315-calibrated-variance): design I's interval is conservative for the mean under no treatment and the risk ratio, with the variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, past the 1.07 bound",
         "",
     ),
     (
@@ -1547,7 +1547,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T-two-phase-tmle.case-cohort.fitted",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the case-cohort ATE's interval on the fitted routes is conservative with the variance read at the calibrated propensity: coverage 0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends to 1.0715, past the 1.07 bound",
+        "Accepted limit (X315-calibrated-variance): the case-cohort ATE's interval on the fitted routes is conservative with the variance read at the calibrated propensity: coverage 0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends to 1.0715, past the 1.07 bound",
         "",
     ),
     (
@@ -1557,7 +1557,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T-two-phase-tmle.case-cohort.declared",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the case-cohort ATE's interval on the declared route is conservative with the variance read at the calibrated propensity: coverage 0.9700, SE ratio 1.0391, with a 99% upper end of 1.0722, past the 1.07 bound",
+        "Accepted limit (X315-calibrated-variance): the case-cohort ATE's interval on the declared route is conservative with the variance read at the calibrated propensity: coverage 0.9700, SE ratio 1.0391, with a 99% upper end of 1.0722, past the 1.07 bound",
         "",
     ),
     (
@@ -1567,7 +1567,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T-two-phase-tmle.case-cohort.fitted",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the case-cohort ATE's interval on the fitted routes is conservative with the variance read at the calibrated propensity: coverage 0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends to 1.0715, past the 1.07 bound",
+        "Accepted limit (X315-calibrated-variance): the case-cohort ATE's interval on the fitted routes is conservative with the variance read at the calibrated propensity: coverage 0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends to 1.0715, past the 1.07 bound",
         "",
     ),
     (
