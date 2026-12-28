@@ -7,6 +7,7 @@ constructed record that it catches a damaged one.
 
 from __future__ import annotations
 
+import json
 import re
 
 import numpy as np
@@ -277,6 +278,14 @@ def test_no_recorded_floor_exceeds_the_package() -> None:
 def _names() -> list[tuple[str, str, str]]:
     table = pd.read_csv(designs.STUDY.artifact(record.FLOORS))
     return list(table[["family", "design", "kind"]].itertuples(index=False, name=None))
+
+
+def test_the_manifests_commits_are_the_records() -> None:
+    """The property run's commit, and the rerun's, are the ones the record's stamp names."""
+    stamp = json.loads(msm.STUDY.artifact(record.RUN).read_text())
+    assert msm.PROPERTY_RUN_COMMIT == stamp["commit"]
+    assert msm.PROPERTY_RERUN_COMMIT == stamp["rerun"]["commit"]
+    assert len(stamp["rerun"]["configurations"]) == 1_842
 
 
 def test_the_moment_files_are_the_records() -> None:

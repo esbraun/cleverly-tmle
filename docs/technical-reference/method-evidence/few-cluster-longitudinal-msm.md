@@ -3,10 +3,10 @@
 **Recorded before** X319, in part. X319 changed the intervals of these coefficients and moved no
 estimate. The counts where it could turn a verdict were [run again in
 full](#the-second-run-of-the-low-counts) on the changed code, and those results replace the first
-run's. Every other property cell is the first run's, and stands. A probe refitted 15 to 100 committed
-draws of every cell at the counts just from those floors up, and found no verdict in doubt. The
-standard error grew by 0.4% at the median. A probe of that size cannot show an event as rare as one
-draw in a thousand. The [recorded-before
+run's. Every other property cell is the first run's, and stands. A probe refitted 15 to 100
+committed draws of every cell at the counts just from those floors up, and found no verdict in
+doubt. The standard error grew by 0.4% at the median. A probe of that size cannot show an event as
+rare as one draw in a thousand. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
@@ -123,8 +123,8 @@ label also needs a study of that kind of fit, and most of these fits have none.
 **Entries above the measured floor.** The study read one working model. Under the identity link, a
 model with one coefficient per plan reports the plan means and their differences themselves, with
 nearly the same standard errors. An identity entry is therefore at least the largest entry of the
-design's plan means and contrasts, and that raises three entries. On one binary node the intercept of
-the measured model is the mean under never on the link's scale. In sample
+design's plan means and contrasts, and that raises three entries. On one binary node the intercept
+of the measured model is the mean under never on the link's scale. In sample
 [`few-cluster-arm-means`](few-cluster-arm-means.md) read that mean red at 11 clusters, on a law that
 this study did not run, so all three links take its entry of 12.
 
@@ -145,8 +145,9 @@ entries cover](#what-was-fitted)).
 ### The second run of the low counts
 
 The package now withholds the interval of a coefficient that [fewer than three clusters
-decide](../inference.md#leverage-of-a-projection-coefficient). The first run counted that interval by
-its coverage. The study counts a withheld interval as a miss, so a low count that passed could fail.
+decide](../inference.md#leverage-of-a-projection-coefficient). The first run counted that interval
+by its coverage. The study counts a withheld interval as a miss, so a low count that passed could
+fail.
 
 A probe chose what to run again. On the 120 keys with a first floor below 40, it refitted 15 to 30
 committed draws of every cell at that floor and the counts just above it, and 100 draws where an
@@ -165,8 +166,8 @@ run. The counts above are the first run's.
   withheld, and there the standard error can be 30 times its mean. The clause's bound gives each
   lost draw such a value.
 
-The floors of 38 keys rose, and the other 27 did not move. Each cell reads "first floor to
-floor", or the floor alone where it did not move:
+The floors of 38 keys rose, and the other 27 did not move. Each cell reads "first floor to floor",
+or the floor alone where it did not move:
 
 | fit | design | `msm_identity` | `msm_log` | `msm_logit` |
 | --- | --- | --- | --- | --- |
@@ -200,14 +201,14 @@ floor", or the floor alone where it did not move:
 outcome, for example no event yet. The coefficients are defined over all the plans together, so the
 study could not drop the plan and refit the rest. That would estimate other coefficients. The whole
 draw is lost, a lost draw counts as a miss, and a cell with more than 1% of its draws lost is red.
-The record holds 188,023 lost fits, 187,601 of them lost this way. In the others a training fold held no follower
-of a plan, or a GLM did not converge.
+The record holds 188,023 lost fits, 187,601 of them lost this way. In the others a training fold
+held no follower of a plan, or a GLM did not converge.
 
 On 88 of the 96 keys of the survival and competing-risks designs, every red cell that decides the
 floor has more than 1% of its fits refused, and no cell with fewer refusals is red at any count that
 was decided. **These floors say where the fit starts to run reliably. They do not say that a fit
-that runs has a poor interval below them.** On six of the other keys, a red cell at the deciding count
-lost at most 1% and has a coverage of 0.901 to 0.908, which is not shown to be at least 0.90:
+that runs has a poor interval below them.** On six of the other keys, a red cell at the deciding
+count lost at most 1% and has a coverage of 0.901 to 0.908, which is not shown to be at least 0.90:
 
 | design | in-sample kinds | cross-fitted kinds |
 | --- | --- | --- |
@@ -237,8 +238,8 @@ fails: coverage at 39 clusters is 0.76 to 0.89 in the red cells.
 **Bias of a log or logit coefficient.** On five keys the cell that decides the floor fails the bias
 test and not coverage, which is 0.937 to 0.976 there. All are end-of-study designs on one node or
 three, four with the logit link and one the in-sample log link of `k1_lc_none_end`. The estimator
-targets the working model through a nonlinear link, so its error on the coefficient's scale has a mean
-of order $1/J$.
+targets the working model through a nonlinear link, so its error on the coefficient's scale has a
+mean of order $1/J$.
 
 ## What was fitted
 
@@ -311,12 +312,13 @@ probabilities](few-cluster-longitudinal-designs.md#how-a-cell-passes) applies he
 because both studies read the same critical counts.
 
 The bias test can pass at a bias of exactly 0.25 SD with probability about 0.0054 for normal errors,
-not 0.005, because its margin uses the estimated SD. In a replay of the first run's looks with each cell's own
-corrected variance, 3 of 32,066 cells turn from fail to pass. Each lies below a higher red of its
-key, so no floor moves. 93 cells pass at a neighbouring look, and 6 need a later look than their fit
-reached and pass there. With the variance that normal errors give, one cell turns from pass to fail,
-the cross-fitted `msm_logit` of `k3_l2_none_end` at 6 clusters, below that key's floor of 10. The
-replay left out 420 cells that a second run decided, and each of those fails another test.
+not 0.005, because its margin uses the estimated SD. In a replay of the first run's looks with each
+cell's own corrected variance, 3 of 32,066 cells turn from fail to pass. Each lies below a higher
+red of its key, so no floor moves. 93 cells pass at a neighbouring look, and 6 need a later look
+than their fit reached and pass there. With the variance that normal errors give, one cell turns
+from pass to fail, the cross-fitted `msm_logit` of `k3_l2_none_end` at 6 clusters, below that key's
+floor of 10. The replay left out 420 cells that a second run decided, and each of those fails
+another test.
 
 A verdict comes from the first look that decides the cell and its figures come from the
 configuration's last look, as in [S-l2](few-cluster-longitudinal-designs.md#two-replicate-counts).
@@ -610,7 +612,7 @@ the committed results and checked at the precision printed.
 | `property_cells_passed` | 45284 | gated property cells passing |
 | `property_cells_total` | 64770 | gated property cells reported |
 | `max_standardized_bias` | 0.0030 | largest primary standardized bias |
-| `min_coverage` | 0.9400 | lowest primary coverage |
+| `min_coverage` | 0.9430 | lowest primary coverage |
 | `margin:confidence_level` | 0.9900 | Monte Carlo confidence level |
 | `margin:alpha` | 0.0500 | test size |
 | `margin:nominal_coverage` | 0.9500 | nominal interval coverage |
