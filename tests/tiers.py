@@ -368,6 +368,7 @@ ONCE: frozenset[str] = frozenset(
         "sensitivity_limit_coverage_registry",
         "separable_effects_design",
         "sequential_baselines_design",
+        "sharded_run_policy",
         "sequential_baselines_stremr",
         "simulation_seeds",
         "simultaneous_cell_design",
