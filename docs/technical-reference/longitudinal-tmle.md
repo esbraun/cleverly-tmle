@@ -181,9 +181,9 @@ $$R = \frac{\widehat{SE}(D_b)}{\sqrt{\widehat{SE}(D_b + O)^2 + \bar O^2}}.$$
 
 The standard errors read cluster sums when the fit has clusters. `estimate.bound_ratio` holds $R$,
 1 where no scored row is clipped, and `estimate.omitted_curve` holds $O$. A derived contrast or
-ratio combines the omitted curves of its inputs by its gradient and gets its own $R$. The cut follows from the absolute coverage line
-of 0.935 in the study above: whether the shortfall is all variance or all bias, an interval at
-$R = 0.95$ covers 0.937 under a normal limit, and 0.94 would give 0.9346.
+ratio combines the omitted curves of its inputs by its gradient and gets its own $R$. The cut follows
+from the absolute coverage line of 0.935 in the study above: whether the shortfall is all variance or
+all bias, an interval at $R = 0.95$ covers 0.937 under a normal limit, and 0.94 would give 0.9346.
 
 **The omission reach.** The ratio is noisy where few followers are clipped: two rows with large raw
 weights can put it at 0.5 although the bound hides nearly nothing. So a low ratio withholds an
@@ -210,8 +210,9 @@ $s_t$ is the largest of four root mean squares of $e_t$:
 
 On a hazard fit $\sum_{k \ge t} s_k$ is 1, the largest error of a risk.
 
-`estimate.omission_reach` holds $C$. A derived contrast adds the errors of its inputs with the
-absolute slopes and divides by its own standard error. A repeated fit reports the ratio and the
+`estimate.omission_reach` holds $C$, and `estimate.omission_error` the sum before the division, on
+the scale of the estimate. A derived contrast adds the errors of its inputs with the absolute slopes
+and divides by its own standard error. A repeated fit reports the ratio and the
 reach of one draw: of the draws that the rule withholds, the one with the smallest ratio.
 
 An error of $x$ standard errors with a right standard error covers 0.90 at $x = 0.652$, which sets

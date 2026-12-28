@@ -139,12 +139,12 @@ def test_the_declared_cells_are_the_cells_a_run_publishes() -> None:
     assert list(rows.columns) == list(properties.ROW_COLUMNS)
     ltmle = rows["cell"].str.endswith("__ltmle")
     assert set(rows.loc[~ltmle, "inference"]) == {study.INFERENTIAL}
-    # The real fit-level path: replicate 0 withholds both contrasts under the
+    # The real fit-level path: replicate 0 of ``shared_g2`` withholds its contrast under the
     # shipped ``g_bounds="auto"``, so a change that never withholds, or withholds everywhere,
     # moves this pin.
     assert dict(zip(rows.loc[ltmle, "cell"], rows.loc[ltmle, "inference"], strict=True)) == {
         "target_g1_treat_all__ltmle": study.INFERENTIAL,
-        "target_g1_contrast__ltmle": study.WITHHELD,
+        "target_g1_contrast__ltmle": study.INFERENTIAL,
         "target_g1_rule__ltmle": study.INFERENTIAL,
         "target_g2_treat_all__ltmle": study.INFERENTIAL,
         "target_g2_contrast__ltmle": study.WITHHELD,

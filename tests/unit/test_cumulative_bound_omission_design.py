@@ -241,12 +241,12 @@ def test_the_pilot_never_declares_a_cell_whose_gate_reads_a_wrong_share() -> Non
         assert pilot.decisions(rows)["decision"].tolist() == [want], (cell, change)
 
 
-def _covers(draws: int, coverage: float) -> float:
+def _covers(draws: int, coverage: float, floor: float = study.COVERAGE_FLOOR) -> float:
     """The probability that the lower limit of a coverage reaches the floor."""
     low, high = 0, draws
     while low < high:
         middle = (low + high) // 2
-        passed = study.exact_interval(middle, draws)[0] >= study.COVERAGE_FLOOR
+        passed = study.exact_interval(middle, draws)[0] >= floor
         low, high = (low, middle) if passed else (middle + 1, high)
     return float(binom.sf(low - 1, draws, coverage))
 
@@ -264,15 +264,19 @@ def _loses_little(draws: int, loss: float, discordant: float) -> float:
 
 #: The true coverage of each open fit.  ``c1``, ``c3``, ``c4``, ``c6``, ``k1`` to ``k3`` and ``e1``
 #: come from 100,000 or more simulated draws of the cell counts, on which these fits depend
-#: alone.  ``c2`` is taken as ``c1``, and ``c5``, ``z1`` and ``e2`` come from fits (design review).
+#: alone.  ``c2`` is taken as ``c1``, and the others come from 1,000 to 20,000 fits.
 OPEN = {"c1": 0.946, "c2": 0.946, "c3": 0.946, "c4": 0.947, "c5": 0.945, "c6": 0.946, "z1": 0.95}
-OPEN |= {"k1": 0.950, "k2": 0.947, "k3": 0.950, "e1": 0.948, "e2": 0.947}
+OPEN |= {"k1": 0.950, "k2": 0.947, "k3": 0.950, "e1": 0.948, "e2": 0.952}
+OPEN |= {"s1": 0.975, "p1": 0.946, "k4": 0.936}
 #: The clipped fit's coverage, which its control reads.
 CLIPPED = {"c1": 0.57, "c2": 0.60, "c3": 0.57, "c4": 0.832, "c5": 0.39, "c6": 0.594, "z1": 0.85}
-CLIPPED |= {"d1": 0.795}
+CLIPPED |= {"d1": 0.795, "s1": 0.043, "p1": 0.467}
 #: The share shown, the coverage of the shown intervals, and what they lose to the open fit.
 SHOWN = {"k1": (0.990, 0.947, 0.003), "k2": (0.986, 0.944, 0.003), "k3": (0.996, 0.947, 0.003)}
-SHOWN |= {"e1": (0.412, 0.9373, 0.008), "e2": (0.54, 0.9373, 0.008)}
+SHOWN |= {"e1": (0.412, 0.9373, 0.008), "e2": (0.80, 0.942, 0.009), "k4": (1.0, 0.936, 0.0)}
+#: The share of the draws that the gates ``price`` and ``added`` read, and their coverage: 12,000
+#: fits of ``b1`` and 9,000 of ``k4``.
+PRICED = {"b1": (0.37, 0.916), "k4": (0.19, 0.95)}
 
 
 def _misses(draws: int, coverage: float) -> float:
@@ -281,6 +285,12 @@ def _misses(draws: int, coverage: float) -> float:
     high = beta_quantile(0.5 + study.LEVEL / 2.0, hits + 1, np.maximum(draws - hits, 1))
     last = int(np.flatnonzero(high < study.CONTROL_CEILING)[-1])
     return float(binom.cdf(last, draws, coverage))
+
+
+def _in_the_band(draws: int, share: float) -> float:
+    """The probability that the share shown of an edge cell stays in its range."""
+    low, high = (math.ceil(edge * draws) for edge in study.EDGE_BAND)
+    return float(binom.cdf(high, draws, share) - binom.cdf(low - 1, draws, share))
 
 
 def test_the_study_passes_with_probability_at_least_nine_tenths_when_its_claim_holds() -> None:
@@ -292,19 +302,26 @@ def test_the_study_passes_with_probability_at_least_nine_tenths_when_its_claim_h
     """
     probability = 1.0
     for name, open_covers in OPEN.items():
-        probability *= _covers(study.CELLS[name].replicates, open_covers)
+        cell = study.CELLS[name]
+        probability *= _covers(cell.replicates, open_covers, cell.floor)
     for name, clipped_covers in CLIPPED.items():
         assert clipped_covers < OPEN.get(name, 0.93) - 0.08
         probability *= _misses(study.CELLS[name].replicates, clipped_covers)
     for name, (share, covered, loss) in SHOWN.items():
         cell = study.CELLS[name]
         draws = round(share * cell.replicates)
-        probability *= _covers(draws, covered) * _loses_little(draws, loss, 0.02)
+        probability *= _covers(draws, covered, cell.floor)
+        probability *= _loses_little(draws, loss, 0.02)
         if cell.role == "kept":
             need = math.ceil(study.KEPT_FLOOR * cell.replicates)
             probability *= float(binom.sf(need - 1, cell.replicates, share))
         else:
-            assert study.EDGE_BAND[0] + 0.1 < share < study.EDGE_BAND[1] - 0.1
+            assert _in_the_band(cell.replicates, share) > 0.999
+    for name, (share, covered) in PRICED.items():
+        cell = study.CELLS[name]
+        probability *= _covers(round(share * cell.replicates), covered, study.PRICE_FLOOR)
+        if cell.role == "price":
+            assert _in_the_band(cell.replicates, share) > 0.999
     assert set(OPEN) == {
         cell.name for cell in study.CELLS.values() if cell.role in ("clipped", "kept", "edge")
     }

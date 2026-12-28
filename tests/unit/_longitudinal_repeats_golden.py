@@ -302,8 +302,7 @@ GOLDEN: dict[str, dict[str, Any]] = {
             "ate_regimen[always vs never @ t=3]|psi": -0.07795575171066838,
             "ate_regimen[always vs never @ t=3]|se": 0.0380141628237951,
             "ate_regimen[always vs never @ t=3]|square": 2.888708073812817,
-            # The two unsupported final-horizon targets leave the simultaneous band.
-            "band|critical": 2.635070470709619,
+            "band|critical": 2.661739808913043,
             "risk_regimen[always @ t=1]|probe": 52.14072257093162,
             "risk_regimen[always @ t=1]|psi": 0.15315685466692358,
             "risk_regimen[always @ t=1]|se": 0.014883412630084655,
@@ -364,7 +363,7 @@ GOLDEN: dict[str, dict[str, Any]] = {
                 "always|3|3",
             ],
             "warnings": [
-                "PositivityWarning: 2 reported parameter(s) take the 'truncated_cumulative_plugin' status: risk_regimen[always @ t=3] (bound_ratio 0.00), ate_regimen[always vs never @ t=3] (bound_ratio 0.00). An LTMLE or SDR estimate reports no confidence interval, no p-value and no standard error in three cases. First, its bound_ratio is below 0.95: the ratio of its standard error to the error that the same residuals give at the weights before the cumulative bound (g_bounds=). Second, it is a contrast of a level that is withheld. Third, the resolved bound lies below 0.01, a regimen it reads admits a cumulative probability below 0.01, and a few rows carry the influence curve (relative SD of the variance above 0.125). A binding bound leaves the term (1 - g/g_b)(Q* - Q0) on the clipped rows, of the size of the error of the outcome regressions, and the plug-in curve omits it; large admitted weights make the plug-in standard error run low. No result read here gives an interval for either fit. The point estimate stands. The plug-in standard error of the efficient influence curve at the bounded mechanism remains as a diagnostic under plugin_std_error and plugin_interval. F33 in docs/roadmap.md reopens this with a bound-selection rule that carries interval theory. When the bound clips, lower it (g_bounds='auto' or a smaller lower limit), unless bound_ratio is 0, where only another learner helps; when a few rows dominate, add data. The opt-in full-refit bootstrap (n_bootstrap=) is a sensitivity check, not an interval.",
+                "SparseInfluenceWarning: 1 estimate(s) read their influence curve from few rows, so the variance estimate's relative SD is above 0.125: risk_regimen[always @ t=3] (Kish 59, relative SD 0.128, Edgeworth coverage loss 0.000). The Wald interval may under-cover. On an unclustered estimate of a continuous outcome the interval already takes a t at the capped degrees of freedom and widens the side a skewed outcome misses on; on any other estimate the reference does not widen for this noise. No validated interval exists for a cross-fitted fit in this regime: its full-refit bootstrap over-covers and is a diagnostic only (roadmap X20). Read the Wald interval with care, and see result.diagnostics.influence().",
             ],
         },
     },

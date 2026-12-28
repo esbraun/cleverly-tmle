@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from cleverly.inference import influence
 from cleverly.learners.crossfit import CrossFitPlan
 from tests.canonical.longitudinal_repeated_crossfit import inherit, part
 from tests.canonical.regenerate import digest, run_key, runs_root
@@ -32,8 +33,14 @@ from tests.studies.evidence.simultaneous import TRUNCATED, plugin_family
 pytestmark = pytest.mark.xdist_group("longitudinal_repeated_crossfit_study")
 
 
-def test_the_band_cell_keeps_its_family_where_the_bound_withholds_an_estimate() -> None:
-    """Draw 2 of ``band_s``: the shipped band leaves two estimates out, and the cell does not."""
+def test_the_band_cell_keeps_its_family_where_the_bound_withholds_an_estimate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Draw 2 of ``band_s``, with the ratio alone deciding, as on a draw with a large reach.
+
+    The shipped band leaves two estimates out, and the cell does not.
+    """
+    monkeypatch.setattr(influence, "REACH_CUT", 0.0)
     n = properties.FIT_SETS["band_s"][2]
     seed = stream_seed(properties.STUDY, "property_sample", "band_s", 2)
     result = study.fit_scenario("law_s", study.sample("s", n, seed), simultaneous=True)
