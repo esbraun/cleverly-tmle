@@ -42,7 +42,7 @@ from cleverly.interventions import (
     Stochastic,
 )
 from cleverly.learners.crossfit import Folds
-from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen
+from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen, LongitudinalError
 from cleverly.longitudinal import regimen as regimen_module
 from tests.discrete_law_longitudinal import CellMeans
 from tests.discrete_law_longitudinal_multivalue import CellProbabilities
@@ -812,3 +812,49 @@ def test_dose_fold_law(
     stay, moved = plan.carry_targets(2)
     np.testing.assert_array_equal(stay, dose)
     np.testing.assert_array_equal(moved, np.where(p > 0, np.abs(dose), dose))
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+@pytest.mark.parametrize("supported", [True, False])
+def test_categorical_fold_level_support(
+    monkeypatch: pytest.MonkeyPatch, estimator: type, supported: bool
+) -> None:
+    """Each fold's training rows need the levels of that fold's policy, and no others.
+
+    Only the rows fold 1 holds out have level 2, so fold 1 trains on none.
+    """
+    from cleverly.longitudinal import estimator as module
+
+    grid = pd.MultiIndex.from_product([range(2), range(6)], names=["A", "U"]).to_frame(index=False)
+    frame = pd.concat([grid] * 20, ignore_index=True)
+    owner = np.repeat([0, 1], len(frame) // 2)
+    frame["B"] = np.where(owner == 0, frame.U % 3, frame.U % 2)
+    frame["Z"] = owner * (frame.U // 3)
+    frame["Y"] = frame.B.astype(float)
+    folds = Folds(assignment=owner, n_folds=2)
+    monkeypatch.setattr(module._SequentialEstimator, "_folds", lambda self, data, seed=None: folds)
+    capped = ModifiedPolicy("cap", apply=lambda a, h: np.minimum(a, 1), policy_kind="known")
+    two = ModifiedPolicy("two", apply=lambda a, h: np.full(len(a), 2.0), policy_kind="known")
+    # Only training rows of fold 1 have Z = 1, so no held-out row shows the missing level.
+    reach = ModifiedPolicy(
+        "reach",
+        apply=lambda a, h: np.where(np.asarray(h["Z"]) == 1, 2, np.minimum(a, 1)),
+        policy_kind="known",
+    )
+    node = _alternating(capped, two) if supported else _alternating(reach, capped)
+    g = {
+        "A": {a: np.full(len(frame), 0.5) for a in range(2)},
+        "B": {b: np.full(len(frame), 1 / 3) for b in range(3)},
+    }
+
+    def fit() -> Any:
+        return estimator(
+            [DynamicRegimen("q", (_KEEP, node))], **_long_settings(n_folds=2, q_bounds=(-1.0, 3.0))
+        ).fit(frame, treatment=["A", "B"], baseline=["Z"], outcome="Y", treatment_probabilities=g)
+
+    if not supported:
+        with pytest.raises(LongitudinalError, match="puts probability on 2 at time 2"):
+            fit()
+        return
+    # Fold 1 holds out B uniform on 0, 1, 2, capped at 1: mean 2/3. Fold 2 sets B to 2.
+    assert next(iter(fit().estimates.values())).psi == pytest.approx((2 / 3 + 2) / 2, abs=1e-8)

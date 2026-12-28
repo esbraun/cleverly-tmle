@@ -3704,8 +3704,11 @@ def preflight_policy_support(
                 _require_regimen_followers(
                     data, plan, time, at_risk, fitted_on, outer_fold=outer_fold
                 )
+                # Fold k's regression predicts only the levels fold k's own policy draws.
+                fold_plans = () if outer_fold is None else plan.fold_plans
+                own = fold_plans[outer_fold] if fold_plans else plan  # type: ignore[index]
                 _check_policy_arm_support(
-                    data, plan, time, at_risk, fitted_on, outer_fold=outer_fold
+                    data, own, time, at_risk, fitted_on, outer_fold=outer_fold
                 )
 
 
@@ -4074,7 +4077,9 @@ def _fit_node_regression(
     trained_on = masks.following(time)
     fitted_on = trained_on if fit_rows is None else trained_on & fit_rows
     _require_regimen_followers(data, plan, time, at_risk, fitted_on, outer_fold=outer_fold)
-    _check_policy_arm_support(data, plan, time, at_risk, fitted_on, outer_fold=outer_fold)
+    # ``plan`` holds every fold's policy, and this fold's rows are carried under its own.
+    own = plan if carry_plan is None else carry_plan
+    _check_policy_arm_support(data, own, time, at_risk, fitted_on, outer_fold=outer_fold)
     with phase("pseudo_outcome"):
         next_outcome = _pseudo_outcome(data, carried, time, cause)
     policy_node = plan.is_policy_node(time)
