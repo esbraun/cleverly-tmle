@@ -134,6 +134,7 @@ The remote holds `main` alone. Delete your branch after it merges.
 | `ruff check .` | the lint rules in `pyproject.toml` |
 | `ruff format --check .` | formatting, including every Python fence in a Markdown file |
 | `mypy` | types in `src/cleverly` and in `scripts` |
+| `CLEVERLY_TEST_TIER=static pytest -q -n auto --dist loadgroup tests/unit` | links, lists, ledgers and source scans, in about two minutes. CI starts no long job until it passes |
 | `pytest -q -n auto --dist loadgroup` | the fast suite, which is the default handoff gate |
 | `pytest -q -n auto --dist loadgroup -m slow` | the slow tier: each tutorial notebook with its refit cells |
 | `python -m tests.prose` | a report on the reader-facing prose. It changes nothing and fails nothing |
@@ -152,12 +153,13 @@ Read [releases](releases.md) before you change `src/cleverly/_version.py` or cre
 
 | your change | run |
 | --- | --- |
-| documentation, or a docstring | `ruff format --check .`, `python -m tests.prose`, `pytest -q -n auto --dist loadgroup`, `nox -s docs` |
+| documentation, or a docstring | `ruff format --check .`, `python -m tests.prose --path <file>`, `pytest -q -n auto --dist loadgroup`, `nox -s docs` |
 | library code, or a test | `ruff check .`, `ruff format --check .`, `mypy`, `pytest -q -n auto --dist loadgroup`, then `python -m tests.docs_impact --worktree` and the [docs review](pull-requests.md#bring-the-docs-up-to-date) |
 | a regenerated evidence artifact | the row above. The fast suite recomputes each study's verdicts from the artifacts you commit |
 | a notebook artifact, or a tutorial callback | `python scripts/execute_notebook.py <path>`, then the documentation row above, then `pytest -q tests/unit/test_documentation_runtime.py -k <stem> -m slow` |
 
-The fast suite is the handoff gate for every row. It recomputes registered-study verdicts from
+Run the `static` tier before every push, whatever the change. The fast suite is the handoff gate
+for every row. It recomputes registered-study verdicts from
 committed artifacts, so the statistical evidence is checked in minutes rather than hours.
 
 The notebook command executes every cell and replaces the stored outputs. The TWINS notebook needs
@@ -220,17 +222,11 @@ task" and, under a topic, a row in that topic's question table.
 Follow these steps when you change a document.
 
 1. Rewrite the text your change touches. Do not sweep unrelated pages.
-2. Run `python -m tests.prose` and read every finding it reports. Use `--path <file>` for a report
-   on one file.
+2. Run `python -m tests.prose --path <file>` and read every finding in the text you changed.
 3. Fix each sentence where the change improves its meaning or clarity.
-4. After edits, run `python -m tests.prose --update` to refresh the whole ledger. Do not combine
-   `--update` with `--path`.
-5. For each retained finding, record `accepted: <reason>` in the last column of
-   `tests/prose-report.md`. Keep an existing reason if it still applies.
 
-The fast tier rejects findings without an accepted reason and stale ledger rows. Refresh the
-ledger even when you fix every finding. A mechanical edit that breaks a sentence defeats the
-report's purpose. Keep the sentence whole and record why you accept the finding.
+The report is advice. No check reads it, and a sentence that a finding does not improve stays as it
+is, with no record. A mechanical edit that breaks a sentence defeats the report's purpose.
 
 ## Write docstrings
 

@@ -175,9 +175,8 @@ class StudyRecord:
     #: which is the strongest statement a study can make about an implementation it did not
     #: write.
     #:
-    #: Setting this string keeps the comparator and records the reason, in the spirit of the
-    #: ``accepted:`` lines in ``tests/prose-report.md``: the exception is allowed and the
-    #: recorded reason is the point.  It relaxes nothing about the subject.  ``passed`` still
+    #: Setting this string keeps the comparator and records the reason: the exception is
+    #: allowed and the recorded reason is the point.  It relaxes nothing about the subject.  ``passed`` still
     #: gates on similarity and non-inferiority, and ``subject_valid`` is still required.
     accepted_reference_failure: str = ""
     #: The declared comparator whose runs are pending, or ``None``.

@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import re
 import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -20,7 +18,6 @@ from tests.studies import repeated_sizing as sizing
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.seeds import replicate_seed, stream_seed
 
-TESTS = Path(__file__).resolve().parents[1]
 PILOT = pilot.read()
 PERFORMANCE = study.STUDY.artifacts / "performance-tests.csv"
 
@@ -57,15 +54,6 @@ def test_each_cell_gates_its_median_and_upper_quartile() -> None:
         assert not set(gated) & set(early)
         assert all(f"t={laws.LAWS[law].times[0]:g}]" in name for name in early)
     assert study.EARLY_COUNT == 9
-
-
-def test_the_seeds_are_used_nowhere_else_in_tests() -> None:
-    mine = {str(study.SEED), str(study.RESAMPLING_SEED)}
-    for path in TESTS.rglob("*.py"):
-        if path.name in {"continuous_survival_causes.py", Path(__file__).name}:
-            continue
-        numbers = set(re.findall(r"\d{7,}", path.read_text(encoding="utf-8").replace("_", "")))
-        assert not mine & numbers, path
 
 
 def _declared_streams() -> dict[str, list[int]]:

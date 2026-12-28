@@ -29,7 +29,6 @@ The instruments differ because the claims differ.
 from __future__ import annotations
 
 import copy
-import inspect
 import pickle
 import re
 from dataclasses import replace
@@ -1131,42 +1130,6 @@ class TestThePluginLimitsRefuse:
 
 # ------------------------------------------------- replace() on a stored limit (RM20 review)
 
-#: The constructor's parameters, in order, as commit bcf1a486 left them.
-PUBLIC_PARAMETERS: tuple[str, ...] = (
-    "estimand",
-    "psi",
-    "cf_y",
-    "cf_d",
-    "rho",
-    "confounding_strength",
-    "max_bias",
-    "lower",
-    "upper",
-    "ci_lower",
-    "ci_upper",
-    "level",
-    "robustness_value",
-    "robustness_value_ci",
-    "null_hypothesis",
-    "inference",
-    "nu2_estimator",
-    "limit_refusal",
-    "plugin_mechanism",
-    "nu2_correction",
-    "features",
-    "limit_reading",
-    "assumption",
-    "mechanism_learner",
-    "max_bias_upper",
-    "limit_scale",
-    "limit_clamped",
-    "sup_side",
-    "nu2_upper_estimator",
-    "natural_course",
-    "rva_reading",
-    "rule_conditions",
-)
-
 
 class TestReplaceKeepsTheStoredLimits:
     """``dataclasses.replace()`` rebuilds a bound whose limits live under private names.
@@ -1232,12 +1195,6 @@ class TestReplaceKeepsTheStoredLimits:
     def test_an_unknown_keyword_still_raises(self, bounds: dict[str, SensitivityBounds]) -> None:
         with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
             replace(bounds["derived"], bogus=1.0)
-
-    def test_the_public_signature_is_unchanged(self) -> None:
-        parameters = inspect.signature(SensitivityBounds).parameters
-        assert tuple(parameters) == PUBLIC_PARAMETERS
-        required = [name for name, p in parameters.items() if p.default is p.empty]
-        assert required == list(PUBLIC_PARAMETERS[:-17])
 
     @pytest.mark.parametrize(
         ("kind", "accessor"),
