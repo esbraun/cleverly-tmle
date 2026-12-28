@@ -740,3 +740,38 @@ def test_the_check_changes_no_number(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     assert [w.message for w in checked.fit_warnings] == [w.message for w in plain.fit_warnings]
     np.testing.assert_array_equal(checked_state, plain_state)
+
+
+def test_unpriced_longitudinal_examples(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    from cleverly.longitudinal import LTMLE
+    from tests.unit.test_planned_fits_longitudinal import _two_node
+
+    class Stop(Exception):
+        pass
+
+    def stop(*args: Any, **kwargs: Any) -> None:
+        raise Stop
+
+    monkeypatch.setattr(LTMLE, "_fit_preflighted", stop)
+    guide = (Path(__file__).parents[2] / "docs/user-guide/longitudinal-estimators.md").read_text(
+        encoding="utf8"
+    )
+    study = _two_node()
+    target = cleverly.RegimeContrast(regimens={"a1": 1, "a0": 0}, reference="a0")
+    reduced: dict[str, Any] = {
+        "outcome_learner": LogisticRegression(),
+        "treatment_learner": LogisticRegression(),
+        "censoring_learner": LogisticRegression(),
+        "pseudo_learner": LinearRegression(),
+    }
+    for options in ({}, reduced):
+        plan = study.planned_fits(target, random_state=0, **options)
+        assert plan.default_core_hours is None
+        status = guide.split("`plan.default_core_hours`", 1)[-1].split(".", 1)[0]
+        assert f"`{plan.default_core_hours}`" in status
+        assert plan.unpriced_fits == (0 if options else plan.total_candidate_fits)
+        with warnings.catch_warnings(), pytest.raises(Stop):
+            warnings.simplefilter("error", cleverly.CostWarning)
+            study.estimate(target, random_state=0, **options)

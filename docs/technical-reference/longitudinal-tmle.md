@@ -4181,7 +4181,7 @@ With $j$ the worker count `n_jobs` resolves to (`joblib.effective_n_jobs`) and $
 
 $$
 \begin{aligned}
-\text{workers} &= (m(F) - 1)\,\text{draw} + \min(j, F)\, w(F)\, \text{draw} + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ F > 1), \\
+\text{workers} &= (m(F) - 1)\,\text{draw} + \min(j, F)\, w(F)\, \text{draw} + c(F) + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ F > 1), \\
 \text{bootstrap} &= \text{draw} && (j = 1,\ b > 0), \\
 \text{bootstrap} &= \min(j, b)\,(\text{draw} + \text{panel}) + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ b > 0),
 \end{aligned}
@@ -4192,7 +4192,13 @@ parallel replicate copies. The 240 MiB is the resident set of a started loky wor
 measured after the light fits), and the 64 MiB covers loky's two helper processes (14 and 39 MiB
 measured). loky starts all $j$ workers on the first parallel submit, however many tasks there are,
 so the term counts $j$ workers, not $\min(j, F)$. $w(F)$ is the share of a draw a fold worker holds
-and $m(F)$ the multiple of a draw the parent holds.
+and $m(F)$ the multiple of a draw the parent holds. Add the fixed allowance $c(F)$ once,
+converting the interpolated table value from MiB to bytes by multiplying by $2^{20}$.
+For example, take IPSI with 10,000 units, five nodes, three regimens, one final horizon,
+155 design columns, one draw, the default simultaneous band, four jobs and no refits.
+At ten folds the 453 MiB allowance brings the prediction to 2,965,049,359 bytes.
+At three folds the allowance is zero and the prediction is 1,962,774,723 bytes.
+Both calculations use unrounded coefficients.
 
 With `simultaneous=True`, the default, the multiplier band reuses a buffer of $\text{block}(n)$
 replicates of $n$ doubles, where $\text{block}(n)$ is `cleverly.inference.multiplier._block_size(n,

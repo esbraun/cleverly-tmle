@@ -306,7 +306,8 @@ class EarlyStoppedCatBoost(BaseEstimator):
     A fifth of the training rows (stratified for a classifier whose every class has two
     members) is held out; the booster fits
     at most ``iterations`` trees on the rest, stops after ``patience`` rounds without a gain
-    on the held-out loss and keeps its best iteration.  One thread, as every study fit.
+    on the held-out loss and keeps its best iteration.  Training requests one thread.
+    Prediction calls omit the thread count and use the backend default.
     """
 
     def __init__(
@@ -1567,7 +1568,8 @@ CONFIGURATION: dict[str, Any] = {
         "SquaresOfContinuous + GLM gaussian interactions=2, cubic spline knots "
         "(-1, -0.5, 0, 0.5, 1) + LinearRegression, booster). The catboost booster: depth 3, "
         "at most 300 trees at learning rate 0.08, early stopping after 30 rounds on a weighted "
-        "20% held-out split (stratified for a classifier), best iteration kept, thread_count=1; "
+        "20% held-out split (stratified for a classifier), best iteration kept, thread_count=1 "
+        "for training, prediction uses the backend default; "
         "the hist booster: HistGradientBoosting(max_depth=2, learning_rate=0.05, max_iter=150, "
         "l2_regularization=1.0)",
     },

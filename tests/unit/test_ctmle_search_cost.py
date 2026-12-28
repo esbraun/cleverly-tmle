@@ -166,3 +166,34 @@ def test_a_priced_warning_and_the_search_statement_are_one_warning(
     text = str(costs[0].message)
     assert text.startswith("This C-TMLE fit (strategy='greedy') plans 200,000")
     assert text.endswith("PRICED.")
+
+
+def test_encoded_search_examples() -> None:
+    from pathlib import Path
+
+    import pandas as pd
+
+    reference = (
+        Path(__file__).parents[2] / "docs/technical-reference/collaborative-tmle.md"
+    ).read_text(encoding="utf8")
+    rng = np.random.default_rng(1)
+    for numeric, levels in [(1, [4, 2]), (90, list(range(5, 51, 5))), (87, [2]), (89, [])]:
+        frame = pd.DataFrame({f"w{i}": rng.normal(size=500) for i in range(numeric)})
+        for i, k in enumerate(levels):
+            frame[f"c{i}"] = (np.arange(500) % k).astype(str)
+        names = list(frame)
+        frame["a"], frame["y"] = rng.integers(2, size=(2, 500))
+        est = CTMLE(
+            estimands=["ate"],
+            random_state=0,
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+        )
+        plan = est._planned_fits(frame, outcome="y", treatment="a", covariates=names)
+        width = numeric + sum(k - 1 for k in levels)
+        fits = width * (width + 1) // 2 * 25
+        assert _search(plan)[3] == fits
+        assert plan.total_fits == fits + 25
+        assert (est._cost_search_statement(plan) is not None) == (fits > 100_000)
+        if len(levels) > 1:
+            assert f"{plan.total_fits:,}" in reference

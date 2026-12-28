@@ -26,10 +26,14 @@ Each node's fluctuation solves its score over every follower, as on a single-fol
 The default learners are expensive over time. Every node fits an outcome, a treatment and a
 censoring ensemble on each fold, and the history each model reads grows with the node. At 100,000
 people, 100 covariates and 5 time points, a fit with the default learners on one thread had not
-finished after 5 hours. With CatBoost it took 22 minutes. `planned_fits` prices such a fit before
-you run it, and the fit warns first when it would take more than an hour even on every core.
+finished after 5 hours. With CatBoost it took 22 minutes. These timings describe that run alone.
+
+Use `planned_fits` to count candidate fits. The shipped cost table has no prices for the
+default learners, so `plan.default_core_hours` returns `None`. Check `plan.unpriced_members`
+and budget time on your own machine. Even a long fit can start without a learner-time warning.
 [Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
-says how to read the estimate.
+explains the separate warnings for the cost of collaborative survival selection and the
+number of treatment fits in point-treatment collaborative TMLE.
 
 The [cross-fitted end-of-study study](../technical-reference/method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md)
 measured standard-error ratios from 0.9797 to 1.0130 over 1,600 replications at `n=2000`. Those
