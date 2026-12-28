@@ -633,7 +633,8 @@ A learner read in the support code takes one of three forms, none of them a cert
 condition of the estimator's theorem (the Donsker class of an in-sample fit, read from the class or
 a declared marker, with the [columns it offers](inference.md#width-of-a-longitudinal-regression)
 against the rows and the events of each regression; the parametric score a stacked variance needs, as on the `G29` parametric
-g-formula rows), a regime that no rate theorem covers (the few-cluster tier), or a part of the
+g-formula rows; the [column count](validation-methods.md#learners-with-no-column-count) of a model
+whose squared error a sensitivity limit or a tilted interval carries), a regime that no rate theorem covers (the few-cluster tier), or a part of the
 estimator itself (the binned density and its bins, the classifier ratio, a joint learner path). The
 paragraphs below state each one.
 
@@ -652,9 +653,11 @@ condition, though it still needs $L_2$ consistency. It is the default for `TMLE`
 not for every estimator: the C-TMLE selection uses its own folds, and the sequential baselines fit
 in sample.
 
-The package reads two properties of a learner. An in-sample fit also reads how many columns the
-outcome model fits, because a linear class is Donsker only at a fixed dimension
-([in-sample width](inference.md#width-of-an-in-sample-outcome-model)). Every fit reads whether the
+The package reads two properties of a learner. One is how many columns it fits. An in-sample fit
+reads it for the outcome model, because a linear class is Donsker only at a fixed dimension
+([in-sample width](inference.md#width-of-an-in-sample-outcome-model)). The label of a sensitivity
+limit or a tilted interval reads it for the models whose [squared
+error](validation-methods.md#learners-with-no-column-count) the interval carries. The other: every fit reads whether the
 class is Donsker (`nuisance_class` in `src/cleverly/_support.py`), as one of four values:
 
 | value | the learner |

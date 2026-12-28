@@ -358,6 +358,9 @@ groups. A method object makes the normalized configuration serializable and revi
 [settings reference](settings.md) lists every setting of each group with its keyword, its default
 and the fits that use it.
 
+For `RieszTMLEMethod`, use [`RieszTargeting`](settings.md#riesz-tmle) for the correction
+step. The method rejects the `Targeting` object in the `TMLEMethod` example above.
+
 The groups also hold settings that only some estimators read. `Inference` takes
 `bootstrap_interval=`, `variance=`, `cluster_variance=` and, for `TMLE`,
 `calibrate_propensity=` ([treatment groups with few effective

@@ -189,6 +189,7 @@ STEPS: list[tuple[str, Mapping[str, Any]]] = [
             {"estimand_kind": "rr"},
             {"n": 1999},
             {"fitted_columns": 11.0},
+            {"uncounted_models": frozenset({"treatment"})},
             {"level": 0.90},
             {"level": 0.99},
         )
@@ -235,7 +236,8 @@ def test_products_of_the_covariates_count_as_columns() -> None:
         fit = estimator.fit(frame, outcome="Y", treatment="A").single()
     bound = omitted_variable_bounds(fit, "ate")
     assert bound.limit_descriptive
-    assert "This fit differs on squared fitted columns per row" in bound.limit_reading.sentence
+    assert bound.limit_reading.causes == interpretation.LimitCauses(crowding="columns")
+    assert interpretation.CROWDING_CLAUSES["columns"] in bound.limit_reading.sentence
     configuration = replace(interpretation.fit_configuration(fit, "ate"), level=0.95, strength=0.03)
     scope = _row("B5").scope
     assert [part.split(" row ")[0] for part in scope.mismatches(configuration)] == [
@@ -263,7 +265,8 @@ def test_products_behind_an_unread_step_are_descriptive() -> None:
     assert fit["ate"].support.label == "supported"
     bound = omitted_variable_bounds(fit, "ate")
     assert bound.limit_descriptive
-    assert "squared fitted columns per row" in bound.limit_reading.sentence
+    assert bound.limit_reading.causes == interpretation.LimitCauses(crowding="uncounted")
+    assert interpretation.CROWDING_CLAUSES["uncounted"] in bound.limit_reading.sentence
 
 
 @pytest.mark.parametrize("cell", ["AC10", "AB10"])

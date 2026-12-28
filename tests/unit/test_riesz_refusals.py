@@ -58,6 +58,7 @@ from cleverly import (
     RieszTMLEMethod,
     RiskRatio,
     SplitPlan,
+    Targeting,
     TimeToEvent,
     TrialATE,
     TrialWithExternalData,
@@ -887,6 +888,33 @@ def test_a_setting_the_engine_never_reads_is_refused(overrides: dict[str, Any]) 
     with pytest.raises(MethodConfigurationError, match="would be ignored") as raised:
         RieszTMLEMethod().with_overrides(**overrides)
     assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+
+
+def test_riesz_requires_its_own_targeting_group_at_construction() -> None:
+    with pytest.raises(MethodConfigurationError, match=r"targeting.*RieszTargeting.*got Targeting"):
+        RieszTMLEMethod(targeting=Targeting(max_iter=23))
+
+
+@pytest.mark.parametrize("entry", ["planned_fits", "estimate"])
+def test_riesz_targeting_group_and_keyword_on_the_same_ate(entry: str) -> None:
+    effect = _point().identify(ATE(reference=0))
+    run = getattr(effect, entry)
+    options = {"outcome_learner": LogisticRegression(max_iter=1000), "random_state": 0}
+    method = RieszTMLEMethod(targeting=RieszTargeting(max_iter=23))
+    grouped = run(method=method, **options)
+    flat = run(method="riesz_tmle", max_iter=23, **options)
+    if entry == "planned_fits":
+        assert grouped.rows == flat.rows
+        assert grouped.total_fits == flat.total_fits
+        assert grouped.total_candidate_fits == flat.total_candidate_fits
+    else:
+        left, right = grouped.estimates["ate"], flat.estimates["ate"]
+        assert left.psi == pytest.approx(right.psi)
+        assert left.ci == pytest.approx(right.ci)
+        assert left.support == right.support
+
+    with pytest.raises(MethodConfigurationError, match=r"targeting.*RieszTargeting.*got Targeting"):
+        run(method=RieszTMLEMethod(targeting=Targeting(max_iter=23)), **options)
 
 
 def test_the_flat_shortcuts_route_into_the_riesz_groups() -> None:
