@@ -2097,27 +2097,47 @@ class DoseResponseTMLE:
         )
         # Margined as the point guard margins its mechanism phase (X142 9z D2): the table's
         # learner works on copies of its records that no count holds.
-        density = math.ceil(
-            MARGIN * max(_concurrent_folds(folds, int(self.n_jobs)) * mechanism, reading + 2 * kept)
-        )
+        parallel = _concurrent_folds(folds, int(self.n_jobs))
+        tables = parallel * mechanism
+        density = math.ceil(MARGIN * max(tables, reading + 2 * kept))
         after = kept + nodes
         if max(density, after) <= budget:
             return
         source = "the budget max_memory_bytes sets" if explicit else "the memory available now"
+        failures = []
+        advice = []
         if density > budget:
-            what = (
-                f"the treatment density's fit needs about {density / 1024**3:.2f} GiB (its "
-                f"hazard table, {n_bins} bins at {data.n} rows)"
+            allocation = (
+                f"hazard tables and vectors, concurrent folds: {parallel}"
+                if tables >= reading + 2 * kept
+                else "knot reading plus two copies of the fitted density"
             )
-        else:
-            what = (
-                f"the quadrature nodes need about {after / 1024**3:.2f} GiB ({n_nodes} nodes at "
-                f"{data.n} rows, beside the fitted density)"
+            failures.append(
+                f"the treatment density's fit needs about {density / 1024**3:.2f} GiB "
+                f"({allocation}, {n_bins} bins at {data.n} rows)"
             )
+            advice.append(
+                "Fewer density bins can reduce density memory but change the fitted model."
+            )
+            if parallel > 1 and tables > reading + 2 * kept:
+                advice.append("Fewer concurrent folds reduce the space for hazard tables.")
+        if after > budget:
+            failures.append(
+                f"the quadrature nodes need about {after / 1024**3:.2f} GiB "
+                f"({n_nodes} nodes at {data.n} rows, beside the fitted density)"
+            )
+            advice.append(
+                "For the node pass, fewer pairs change which estimates you request. "
+                "Fewer nodes_per_piece can reduce quadrature accuracy."
+            )
+        advice.append(
+            "Raise max_memory_bytes= (in bytes) only if enough RAM is available."
+            if explicit
+            else "Free RAM before retrying. Use max_memory_bytes= only for a budget you can supply."
+        )
         raise DataError(
-            f"{what}, above the {budget / 1024**3:.2f} GiB of {source}; declare fewer pairs "
-            "or fewer nodes_per_piece, or fewer density bins, or pass max_memory_bytes= (in "
-            f"bytes) to set the budget. {LEARNERS}"
+            f"{' and '.join(failures)}, above the {budget / 1024**3:.2f} GiB of {source}. "
+            f"{' '.join(advice)} {LEARNERS}"
         )
 
     def _target(

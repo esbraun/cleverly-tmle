@@ -904,3 +904,51 @@ def test_save_and_load_keep_the_study_record(tmp_path: Any) -> None:
     assert [(item.name, item.status) for item in checked.items] == [
         (item.name, item.status) for item in reloaded.items
     ]
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_curve_phase_remedies(monkeypatch: pytest.MonkeyPatch, explicit: bool) -> None:
+    from cleverly.estimators import dose_response as module
+    from cleverly.utils import memory
+
+    limit = 2**32
+    monkeypatch.setattr(memory, "available_memory", lambda: limit if not explicit else 2 * limit)
+    frame = _frame()
+    curve = _curve()
+    effect = _study(frame).identify(DoseResponseCurve(curve))
+    settings: dict[str, Any] = {
+        **_BASE,
+        "max_memory_bytes": limit if explicit else None,
+        "outcome_learner": counting.logistic("outcome"),
+        "treatment_learner": counting.logistic("density"),
+    }
+
+    def preview() -> Any:
+        return effect.planned_fits(**settings)
+
+    def fit() -> Any:
+        return DoseResponseTMLE(curve, **settings).fit(frame, **COLUMNS)
+
+    for density, nodes in [(True, False), (False, True), (True, True), (False, False)]:
+        monkeypatch.setattr(
+            module,
+            "density_fit_memory",
+            lambda *a, density=density, **kw: (limit if density else 1, 0, 0),
+        )
+        monkeypatch.setattr(module, "node_memory", lambda nodes=nodes, **kw: limit + int(nodes))
+        if not (density or nodes):
+            found = counting.witness(preview, fit)
+            assert found.plan.total_fits == sum(found.counts.values())
+            continue
+        counting.reset()
+        for call in (preview, fit):
+            with pytest.raises(DataError) as error:
+                call()
+            msg = str(error.value)
+            assert ("hazard tables" in msg) == density
+            assert ("change the fitted model" in msg) == density
+            assert ("quadrature nodes" in msg) == nodes
+            assert ("nodes_per_piece" in msg) == nodes
+            assert ("budget max_memory_bytes sets" in msg) == explicit
+            assert "working memory" in msg
+            assert not counting.COUNTS

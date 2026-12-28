@@ -190,6 +190,9 @@ reports an interval.
 
 ## Large runs
 
+A memory prediction covers the named candidate alone. It excludes joint adjustment
+and results accumulated across candidates, so the ranking can need more memory.
+
 `rank_exposures_plan`, called with the same arguments apart from `keep_fits`, counts the model
 fits the run would make, one row per candidate, without fitting anything.
 
