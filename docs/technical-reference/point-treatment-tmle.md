@@ -1003,6 +1003,13 @@ steps of its own regimen, cause and horizon, and a contrast reads those of both 
 walk updates all horizons at once, so one group with few events labels all of them. A band reads
 every estimate. A point-treatment fit and a working model take one label for all estimates.
 
+A registered study can therefore cover a configuration whose smaller samples read experimental. Two groups of
+registered cells take the label in more than half of the samples checked: the risk at the last of four visits
+and the restricted mean in the
+[bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) at 1,000 rows, and the first
+risk in the [isotonic study](method-evidence/isotonic-binding.md) at 2,000 rows. The isotonic fit read supported
+in the sample checked at 8,000 rows.
+
 The registered [study of the floor](method-evidence/outcome-floor-targeting.md) measures the rule on wide
 bounds, rare events and learners that memorize. It shows two limits:
 
