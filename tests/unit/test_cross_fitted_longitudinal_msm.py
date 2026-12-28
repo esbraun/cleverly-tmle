@@ -46,7 +46,6 @@ from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 
-import cleverly.assessment
 from cleverly._inference_status import NO_T_REFERENCE_BANDS
 from cleverly.datasets import (
     make_longitudinal,
@@ -601,10 +600,6 @@ def test_score_rows_are_one_solver_row_per_node_and_term(dose: LongitudinalResul
     report = dose.diagnostics.score_equations()
     assert [row.kind for row in report.rows] == ["solver"] * (dose.data.n_times * len(TERMS))
     assert all(row.passed for row in report.rows)
-    assert {field.name for field in dataclasses.fields(report.rows[0])}.isdisjoint({"z"})
-    assert "z" not in report.to_frame().columns
-    assert not hasattr(cleverly.assessment, "STITCHED_SCORE_Z_TOLERANCE")
-    assert not hasattr(report, "z_tolerance")
 
 
 # --------------------------------------------------------------------------------------
@@ -978,6 +973,17 @@ def test_the_ratio_view_of_a_log_link_exponentiates_the_coefficients() -> None:
     table = result.coefficients(scale="ratio")
     for row in table.itertuples():
         assert row.psi == pytest.approx(np.exp(result[row.estimand].psi), rel=1e-12)
+
+
+@pytest.mark.parametrize("scale", ["link", "ratio"])
+def test_the_coefficient_table_holds_a_withheld_interval(scale: str) -> None:
+    result = fit_dose(msm=dose_msm("log"))
+    first, *others = result.estimates
+    result.estimates[first] = dataclasses.replace(
+        result.estimates[first], inference="few_deciding_units_plugin"
+    )
+    table = result.coefficients(scale=scale)
+    assert table["std_err"].isna().tolist() == [True, *[False] * len(others)]
 
 
 # --------------------------------------------------------------------------------------

@@ -947,9 +947,12 @@ at the edge of the rank check, with terms whose sizes differ by about 1e8, a com
 coefficients that pass can still read the empty cell.
 
 For a modifier with two levels that is centred at its mean, the intercept reads both levels, and one
-empty cell withholds it. The curve at a level that both arms hold keeps its interval. A working model
-has an equation for each arm, so a direction that only the empty cell informs has no row, and the
-estimates that read it are withheld. The directions are read from the designs of the rows themselves,
+empty cell withholds it. The curve at a level that both arms hold keeps its interval. A longitudinal
+working model has an equation for each regimen, so a direction that only the empty cell informs has
+no row, and the estimates that read it are withheld. A point-treatment `msm=` with such a direction is
+refused before any learner
+([the rule](msm-projections.md#rows-that-identify-a-point-treatment-model)), so what follows on empty
+cells reads a longitudinal model or a projection of a contrast. The directions are read from the designs of the rows themselves,
 so a modifier far from 0, such as a temperature, does not hide one.
 
 A projection of a contrast pools the two arms in one equation. Its empty cells are found
@@ -962,8 +965,8 @@ A cell counts only the rows that inform the fluctuation:
 those with an outcome, and at its own level of the intermediate for a controlled direct effect. A fit
 that solves its equations in each stratum looks for empty cells in each of them. Under
 `targeting_scheme="fold"` a projection counts the folds together, because an arm that one random fold
-lacks is missing by chance. A working model on that scheme has equations for each arm in each fold, so
-a thin feature can be withheld there although both arms hold it.
+lacks is missing by chance. A point-treatment `msm=` on that scheme has equations for each arm in each
+fold, so a fold in which one arm lacks a thin feature is refused although both arms hold it in the sample.
 
 A longitudinal working model has a second kind of cell that shows no variance: one that is silent,
 because every outcome observed in it is the same, such as one with no event of the cause. A cell is one
@@ -1235,8 +1238,9 @@ training residuals. These uses were not measured:
 - fits of more than 8,000 rows
 
 **Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
-high, and the formula says nothing about bias. The in-sample learned-rule rows, `T43` and
-`T57.in_sample`, therefore stop at the size their studies ran: 6 columns on at least 2,000 rows. A yes-or-no outcome
+high, and the formula says nothing about bias. The in-sample value of the learned rule reads
+experimental at every size, and the row of the optimal rule's in-sample value, `T57.in_sample`, stops at
+the size its study ran: 6 columns on at least 2,000 rows. A yes-or-no outcome
 must also have the 12.5 events per column.
 
 **Other intervals.** A bootstrap interval, or a replicate variance that refits the learners, does not
@@ -1258,8 +1262,15 @@ regressions of a longitudinal fit are read [separately](#width-of-a-longitudinal
 An in-sample longitudinal fit (`n_folds=1`) runs several regressions, each on its own rows, and the
 rows shrink as people leave a plan or drop out. So the [limit of .02](#width-of-an-in-sample-outcome-model)
 applies to each regression that an estimate reads, on the rows that fitted it. An estimate past the
-limit reads `experimental`, and the reason names the visit, the plan and both counts. The estimate
+limit without a matching studied design reads `experimental`, and the reason names the visit, the plan and both counts. The estimate
 and its interval do not change.
+
+**Three-arm survival.** For the visit-3 Wald risk difference between the third and first treatment
+levels (arms 2 and 0), in either direction, each separate visit-3 outcome regression for that
+horizon can have up to 31 columns with at least 348 effective plan rows and 41 effective events
+or non-events, whichever is fewer. Visit 1 has no exception. At visit 2 a regression past the
+ordinary limit still needs at most 15 columns, 448 rows and 432.61 event units (about 108.2
+effective minority events). See the [measured limits](method-evidence/point-treatment-survival.md#three-arm-width-limits).
 
 **Size of the loss.** Take least squares at each node $t$ with $d_t$ columns on the $m_t$ rows that
 still follow the plan, baseline covariates, known constant mechanisms and constant error variance
@@ -1484,6 +1495,30 @@ the two rules ([CV-TMLE](cv-tmle.md#missing-outcome-natural-course-mean)).
 The [point-treatment reference](point-treatment-tmle.md#missing-outcomes-and-controlled-direct-effects)
 defines the curve. The estimator is scalar, so its rule applies to a one-name `covariance()` and
 to a one-input smooth contrast.
+
+A cross-fitted [learned rule](point-treatment-tmle.md#learned-rules) adds the covariance between the
+folds to each rule of the table. The joint matrix adds the positive part (negative eigenvalues set
+to 0) of
+
+$$
+C_{jk} = \sum_{u \ne v} \omega_v T^j_{vu}\,\omega_u T^k_{uv},
+$$
+
+averaged over the splits first. For one estimate, also beside known regimes, that is $\max(0, C)$,
+and the diagonal is the stored variance. With several learned values, such as two strata or two
+levels of an intermediate, a diagonal entry can exceed the stored variance and depends on which
+estimates are selected, so read `std_error` for one estimate.
+
+A variance read from the matrix is
+never below the one that `contrast()` reports, because `contrast()` combines the $T$ first and
+clips once. One selection is an exception. Where the learned rule gave every row the arm of a known
+regime, their difference is 0 and the matrix holds no covariance for it. The sum of that difference
+and the known regime's value is the learned value again, and `contrast()` reports that value's own,
+larger variance.
+
+The MOVER interval of a difference reads the full variance of both means and of the
+difference. Estimates whose rules come from different folds are refused.
+`tests/unit/test_learned_rule_fold_covariance.py` checks each statement.
 
 Result methods pass the fit's cluster codes to the helpers in `cleverly.inference.results`.
 When calling a covariance, contrast, transform, median or derived bootstrap helper directly,
@@ -2003,7 +2038,7 @@ its fewest clusters with positive weight mass, over the whole fit and each basel
 held (`CLUSTER_COUNTS` in `cleverly._support_rows`, recomputed from the draws by
 `tests/unit/test_cluster_limits.py`). This bound sits on top of the library-wide floors: 40
 effective clusters for the `clustered` tier and the few-cluster $t$ rules below it. Rows measured
-only at large counts, such as `T10.unweighted` and `T42.clustered` at 200 clusters or `T49.clustered`
+only at large counts, such as `T10.unweighted` at 200 clusters or `T49.clustered`
 and `G44.law_c` at 800, cover no fit with fewer. A fit with fewer clusters than its nearest row's
 study drew reads experimental, and the reason names both counts.
 
@@ -2211,9 +2246,37 @@ means of a binary fit read `arm_mean`, an ATT reads `att`, and the always and ne
 but below that entry, the estimate takes the parameter status `"few_cluster_estimand_plugin"`. An
 estimate whose kind has no entry, such as a four-arm mean, reads 40 and takes `"unmeasured_estimand_plugin"` below it. So does any estimate on a design no floor
 study measured, a magnitude or follow share outside the measured range (`MEASURED_FOLLOW_SHARES`,
-`MEASURED_SHIFT_BOUNDS`, `MEASURED_MODEL_PLANS`), and an estimate derived after the fit. Both labels show the interval on
+`MEASURED_SHIFT_BOUNDS`, `MEASURED_MODEL_PLANS`), a coefficient of a working model that the study did
+not cover, and an estimate derived after the fit. Both labels show the interval on
 $t_{\max(K_{df}-2,1)}$ under the experimental label, and the fit's measured contrast keeps the ordinary
 status.
+
+**Working-model and projection coefficients of a point fit.** `few-cluster-point-estimands` ran one
+working model, $(1, a, W_1, a W_1)$, and one projection of a contrast, on $(1, W_1)$. Both had two
+arms, equal projection weights and a covariate that varies within clusters. An `msm`,
+`cate_projection` or `log_crr_projection` coefficient reads its entry only when these conditions
+hold, and otherwise 40 with the reason `"outside the measured magnitudes"`:
+
+- The model has the measured number of terms, four, or two for a projection, and the fit reports no
+  stratum coefficients beside them.
+- The treatment has two arms.
+- The projection weights are equal, to a relative $10^{-12}$, over the arms and the rows of positive
+  observation weight.
+- No combination of the terms, taken over both arms together, varies only between clusters. A
+  site-level covariate fails this for the whole model, and so does a modifier whose difference
+  between the arms varies only by site. A part smaller than about $10^{-8}$ of a term's spread counts
+  as rounding.
+- The clusters that decide the coefficient number at least 0.75 of those that the observation
+  weights hold. This condition applies to one coefficient at a time. Both counts are
+  $(\sum_g p_g)^2 / \sum_g p_g^2$, with $p_g$ the sum of a cluster's squared least-squares loadings
+  or squared weights.
+
+The last condition is a screen on the design, taken from `LTMLE`. It catches a skewed covariate whose
+extreme rows sit in few clusters. It does not promise coverage above 0.75: it says nothing about
+effects that differ between clusters. The conditions name no form for the terms, so
+$(1, a, W, W^2)$ reads the entry as an extrapolation. They change the floor, its reason and the
+status, and never the estimate, its standard error or its interval. When few rows also decide the
+coefficient, the summary states both facts.
 
 `result.estimand_floors` gives each estimate's floor, and
 `result.estimand_floor_reasons` says why an estimate reads 40: one of `UNMEASURED_REASONS`, such
@@ -2327,7 +2390,7 @@ page](method-evidence/few-cluster-longitudinal-msm.md#entries-raised-after-the-r
 
 **Working-model coefficients.** An `msm_*` entry covers a model with the number of terms that the study
 ran, five on an end-of-study design and six on a curve, and with the same projection weight on every
-plan and row. Every plan of the model must be inside the measured range, because each coefficient reads
+plan and row of positive observation weight. Every plan of the model must be inside the measured range, because each coefficient reads
 all of them. A static plan always is. A known rule or stochastic plan needs a follow share of at least
 its bound in `MEASURED_MODEL_PLANS`, with the same limit on the probabilities as above, and a `Shift`
 needs the classifier ratio route and a size within its bound. Any other model reads 40 with the reason
@@ -2336,7 +2399,8 @@ needs the classifier ratio route and a size within its bound. Any other model re
 More conditions keep a coefficient off its entry:
 
 - A combination of the terms varies only between clusters, such as a site-level covariate. Its
-  coefficient is learned from one point per cluster, and its interval covers too little.
+  coefficient is learned from one point per cluster, and its interval covers too little. The check
+  reads one plan at a time, and [point fits](#few-clusters) share it.
 - Too few clusters decide the coefficient, such as one of a subgroup that two of ten clusters hold. The
   clusters that decide it must number at least 0.75 of the fit's effective clusters.
 - On a curve, the clusters that follow the plans it reads number fewer than 0.4 of the fit's.
@@ -2729,6 +2793,13 @@ former default band (Rademacher, identity scale, 2,000 draws) on its own fits, a
 0.931 (99% interval 0.926 to 0.937), in a row that states no verdict
 ([`longitudinal-sdr`](method-evidence/sequentially-doubly-robust-estimation.md)).
 
+A family that holds a cross-fitted [learned-rule value](point-treatment-tmle.md#learned-rules), such as
+its strata, takes Sidak's critical value $\Phi^{-1}\{(1 + (1 - \alpha)^{1/k})/2\}$ for $k$ estimates
+(`sidak_critical_value`). The multiplier draws read the influence curves, which do not hold the
+covariance between the folds, so their correlations are not those of the reported standard
+errors. Sidak's value is at least the critical value of jointly normal estimates under any
+correlation.
+
 ### The band scale
 
 On a binary outcome a mean of the outcome under an intervention is a probability, and the Wald
@@ -3038,6 +3109,7 @@ measures the longitudinal intervals and their derived contrasts.
 | the resampled unit | a row, or with `id=` a whole cluster (`bootstrap_resampling="auto"`; `"iid"` or `"cluster"` overrides it). Each drawn occurrence of a cluster gets its own code, so two draws of one source cluster are two clusters in the replicate |
 | weights | resampled with their rows and renormalized within the replicate. They are not derived again, so on weights from a fitted selection or calibration model the bootstrap interval conditions on that fit, as the influence-curve interval does |
 | a replicate that cannot run | dropped, not drawn again, and counted in `n_failed`. The interval is conditional on the replicates that ran. Under a rare arm the dropped replicates are those in which the arm is rarest, so the surviving spread can be narrower than the unconditional one |
+| a replicate whose rows do not identify the working model of a point-treatment `msm=` or `effect_modification=` fit | dropped as above, and also counted in `BootstrapResult.n_unidentified`. When these are more than half of the requested replicates, the standard error and limits are `nan`, `BootstrapResult.withheld_reason` and the support reason say why, and `bootstrap_band` raises. At exactly half the interval is reported. The threshold is a reporting policy: the replicates left are those whose resample held the rare feature, and no result says how many may be lost |
 | the standard error | the sample standard deviation of the finite replicate estimates |
 | the percentile interval, `bootstrap_interval="percentile"` (the default) | `np.quantile` of the finite draws at $\alpha/2$ and $1 - \alpha/2$ |
 | the BCa interval, `bootstrap_interval="bca"` | the bias-corrected and accelerated limits below. `LTMLE`, `SDR`, `IPSI` and `ContinuousSurvivalTMLE` admit it. A point-treatment fit and the sequential baselines refuse it ([engine settings on a method object](scope-and-refusals.md#engine-settings-on-a-method-object)), and `SurvivalCTMLE` and `SurvivalDRTMLE` refuse any bootstrap |
@@ -3093,16 +3165,17 @@ no study measures a band over the subset.
 
 Some inference rules belong to one method each, and each method entry states its own.
 `ParameterEstimate.variance_source` names the variance an estimate reports, and `to_frame()`
-carries it as a column when a rule other than the influence curve applies. Its six values are
+carries it as a column when a rule other than the influence curve applies. Its seven values are
 `"influence_curve"`, the curve's variance on this page; `"jackknife"`, the
 [cluster jackknife](#cluster-jackknife) above; `"replicate"`, the
-[replicate-weight variance](#replicate-weights) above; and the three method rules in the table.
+[replicate-weight variance](#replicate-weights) above; and the four method rules in the table.
 
 | rule | where it is stated |
 | --- | --- |
 | the cross-validated variance under fold evaluation, and why it is not a fold-averaged second moment | [CV-TMLE](cv-tmle.md#variations) |
 | the plug-in influence-curve variance for `LTMLE`, and what it does not absorb | [Longitudinal TMLE](longitudinal-tmle.md#validation-issues-special-to-this-method) |
 | `"policy_weighted"`: the larger of the curve's variance and a policy-weighted one, under `variance="policy_weighted"` on `LTMLE` and `SDR` | [the interval under heavy cumulative density ratios](longitudinal-tmle.md#the-interval-under-heavy-cumulative-density-ratios) |
+| `"fold_covariance"`: the curve's variance plus the covariance between the folds that learned a treatment rule | [learned rules](point-treatment-tmle.md#learned-rules) |
 | `"boundary_node"`: the curve's variance plus the node-variance supplement, at a node whose regression reads a constant, inside the supplement's reach | [a node with no event](longitudinal-tmle.md#a-node-with-no-event) |
 | `"predictable_variation"`: the larger of the curve's variance and the predictable variation of its martingale part, when the curve is sparse, under the default `variance="switched"` of `ContinuousSurvivalTMLE` | [the switched variance](continuous-time-survival.md#the-switched-variance) |
 

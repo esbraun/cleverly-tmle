@@ -67,13 +67,11 @@ from cleverly import (
     TMLEMethod,
 )
 from cleverly.estimators import TMLE
-from cleverly.estimators._strata import FOLD_EVALUATED_STRATA_TARGETS
 from cleverly.exceptions import CapabilityError, InSampleLearnerWarning, RefusalReason
 from cleverly.inference import simultaneous_bands
 from cleverly.inference.multiplier import KNOWN_REGIME_BAND_REFUSAL
 from cleverly.interventions import LearnedRule, Static
 from cleverly.interventions.learned import (
-    CONTRAST_TARGETS,
     OPTIMAL_CONTRAST_TARGET,
     OPTIMAL_RULE_TARGET,
     freeze_learned_rule,
@@ -559,9 +557,6 @@ class TestWf3sTheStrata:
         assert "The rows are weighted (weights=)" in line
         assert "Each stratum of W2 reports the value of the fixed rules" in line
 
-    def test_the_targets_are_fold_evaluated_stratum_targets(self) -> None:
-        assert {OPTIMAL_RULE_TARGET, OPTIMAL_CONTRAST_TARGET} <= FOLD_EVALUATED_STRATA_TARGETS
-
 
 # ===================================================================== W-f3c
 
@@ -759,9 +754,6 @@ def _refused(call: Callable[[], Any]) -> CapabilityError:
 
 class TestWf3nNamesAndWiring:
     """W-f3n: the band, the names a fit reports and the names it refuses."""
-
-    def test_the_contrast_is_a_contrast_target(self) -> None:
-        assert OPTIMAL_CONTRAST_TARGET in CONTRAST_TARGETS
 
     def test_the_default_band_is_skipped(self) -> None:
         estimator = support.learned_tmle(

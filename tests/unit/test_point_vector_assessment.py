@@ -170,12 +170,18 @@ def test_a_replacement_that_drops_a_level_of_a_categorical_component_is_refused(
 @pytest.mark.usefixtures("exact_grid_law")
 def test_the_placebo_refit_runs_on_a_policy_contrast() -> None:
     vector, _ = point_tests._sample_fits()
+    contrast = "ate_policy[dose up vs natural]"
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        report = vector.diagnostics.refute(
-            tests=["placebo"], estimand="ate_policy[dose up vs natural]", n_replicates=2
-        )
-    assert report is not None
+        report = vector.diagnostics.refute(tests=["placebo"], estimand=contrast, n_replicates=2)
+    assert report.estimand == contrast
+    (placebo,) = report.tests
+    assert (placebo.name, placebo.estimand) == ("placebo", contrast)
+    assert placebo.original == vector[contrast].psi
+    assert len(placebo.values) == 2 and np.isfinite(placebo.values).all()
+    # The refits permute the treatment, so they do not return the estimate they stand beside.
+    assert placebo.original not in placebo.values
+    assert placebo.failures == ()
 
 
 @pytest.mark.usefixtures("exact_grid_law")

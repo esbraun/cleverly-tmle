@@ -22,26 +22,31 @@ def test_the_reference_payload_serializes_the_fitted_predictions_and_folds() -> 
 
 
 def test_the_r_adapter_selects_the_population_mean_with_supplied_predictions() -> None:
-    runner = study.STUDY.artifacts / "run_study.R"
-    source = runner.read_text(encoding="utf-8")
+    def spaceless(text: str) -> str:
+        return "".join(text.split())
 
-    assert "Y = frame$Y" in source
-    assert "A = rep(1, n)" in source
-    assert "W = data.frame(A_original = frame$A, W = frame$W)" in source
-    assert "Delta = frame$Delta" in source
-    assert "Q = cbind(frame$qn, frame$qn)" in source
-    assert "g1W = rep(1, n)" in source
-    assert "pDelta1 = cbind(frame$pin, frame$pin)" in source
-    assert 'family = "binomial"' in source
-    assert 'fluctuation = "logistic"' in source
-    assert "Qbounds = c(0, 1)" in source
-    assert "gbound = c(0.01, 1)" in source
-    assert "alpha = 0.9995" in source
-    assert "cvQinit = FALSE" in source
-    assert "prescreenW.g = FALSE" in source
-    assert "target.gwt = FALSE" in source
-    assert "B = 1" in source
-    assert "evalATT = FALSE" in source
-    assert "fit$estimates$EY1$var.psi" in source
-    assert "fit$estimates$EY1$CI" in source
-    assert "A = frame$A" not in source
+    runner = study.STUDY.artifacts / "run_study.R"
+    source = spaceless(runner.read_text(encoding="utf-8"))
+    for argument in (
+        "Y = frame$Y",
+        "A = rep(1, n)",
+        "W = data.frame(A_original = frame$A, W = frame$W)",
+        "Delta = frame$Delta",
+        "Q = cbind(frame$qn, frame$qn)",
+        "g1W = rep(1, n)",
+        "pDelta1 = cbind(frame$pin, frame$pin)",
+        'family = "binomial"',
+        'fluctuation = "logistic"',
+        "Qbounds = c(0, 1)",
+        "gbound = c(0.01, 1)",
+        "alpha = 0.9995",
+        "cvQinit = FALSE",
+        "prescreenW.g = FALSE",
+        "target.gwt = FALSE",
+        "B = 1",
+        "evalATT = FALSE",
+        "fit$estimates$EY1$var.psi",
+        "fit$estimates$EY1$CI",
+    ):
+        assert spaceless(argument) in source, argument
+    assert spaceless("A = frame$A") not in source

@@ -653,14 +653,16 @@ def fit_regimens_msm(
     stacked row is still its subject (its cluster, when the data declare one), and a threshold
     counts each subject once.  Counting the copies as separate units would shrink the threshold
     by ``sqrt(C)``.  The score columns are contrasts of the cells in this sense, so the
-    threshold has no a priori bound as a coefficient's standard error.
+    threshold has no a priori bound as a coefficient's standard error.  The rule is asked of
+    every combination of the terms (:func:`~cleverly.fluctuation._score.joint_rule_ratio`).
 
     **A step bound** (``step_bound=``) bounds each node's stacked iteration by the constrained
-    step along the normalised score vector of the working-model terms, as for a point fit with
-    several score columns.  ``step_search`` chooses whether the step searches its length.
+    step, whose direction and length are read in a basis built from the node's own design
+    (:class:`~cleverly.fluctuation._basis.FreeBasis`), as for a point working model.
+    ``step_search`` chooses whether the step searches its length.
 
     **A best iterate** (``iterate="best"``) reports, at each node, the iterate of the stacked
-    walk whose score vector over the working-model terms has the smallest 2-norm.
+    walk whose score over the working-model terms has the smallest norm in that basis.
 
     **``keep_first``** keeps, above one fold, each fold's untargeted first-node value of every
     cell on every row (:attr:`MSMRegimenFit.fold_first`).  It changes no other output.
@@ -734,6 +736,8 @@ def fit_regimens_msm(
                         design_arms,
                         tuple(f"epsilon[{term}, t={time}]" for term in model.terms),
                         "sequential",
+                        # The columns are the terms of the basis the user codes.
+                        free_basis=True,
                     ),
                     np.concatenate(
                         [weights * model.weights[:, k] * prepared[k].counterfactual for k in live]

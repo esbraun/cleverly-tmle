@@ -119,7 +119,8 @@ def _fit(estimator: TMLE, frame: pd.DataFrame) -> Any:
 def test_the_arrays_are_built_after_the_density_returns(
     declared: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``precheck`` runs before the density is fitted and ``evaluate`` after it returns: the
+    """Both prechecks (the rank rules of the draw, then the nuisance fit's own) run before the
+    density is fitted, and ``evaluate`` after it returns: the
     witness that the eager order (the arrays beside the hazard table) is gone."""
     events: list[str] = []
     density = _nuisance.fit_conditional_density
@@ -144,7 +145,7 @@ def test_the_arrays_are_built_after_the_density_returns(
     monkeypatch.setattr(MSMSet, "precheck", classmethod(checked))
     monkeypatch.setattr(MSMSet, "evaluate", classmethod(built))
     result = _fit(_estimator(MSM.linear(doses=(-1.0, 1.0), **declared)), _frame()).single()
-    assert events == ["precheck", "density in", "density out", "evaluate"]
+    assert events == ["precheck", "precheck", "density in", "density out", "evaluate"]
     assert isinstance(result.nuisance.msm, MSMSet)
 
 

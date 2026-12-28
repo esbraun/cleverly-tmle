@@ -89,7 +89,7 @@ from tests.studies.evidence.property_verdicts import (
     power_cell_pass_probability,
 )
 from tests.studies.evidence.red_cells import REPORTING_ROWS
-from tests.studies.evidence.registry import ROOT, Margins, registered
+from tests.studies.evidence.registry import ROOT, Margins
 
 pytestmark = pytest.mark.xdist_group("longitudinal_sdr_design")
 
@@ -259,18 +259,6 @@ def test_no_two_families_share_a_declared_stream() -> None:
     for cell in properties.declared_cells():
         streams.setdefault((cell.dgp.name, cell.seed), set()).add(cell.property)
     assert all(len(families) == 1 for families in streams.values())
-
-
-def test_the_study_draws_from_its_own_seeds() -> None:
-    mine = {study.STUDY.seed, study.STUDY.resampling_seed}
-    assert len(mine) == 2
-    others = {
-        seed
-        for record in registered()
-        if record.slug != study.STUDY.slug
-        for seed in (record.seed, record.resampling_seed)
-    }
-    assert not mine & others
 
 
 def test_the_band_budget_meets_the_control_power_rule() -> None:

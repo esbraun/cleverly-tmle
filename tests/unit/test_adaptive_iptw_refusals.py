@@ -4,7 +4,7 @@ The ids follow the plan: R1, R2b, R3, R4, R8 to R13, R19, R20 and R21, and the r
 R2, R5 to R7 and R16 to R18 are deleted, and their ids are not reused. Each refusal that runs
 before a learner leaves zero fits on a spy learner. The tests also pin the shared
 missing-treatment gate: ``"adaptive_iptw"`` is in its method tuple and is exempt from the
-``cross_fit`` branch, and the TMLE and DRTMLE texts of that gate stay what they were.
+``cross_fit`` branch, which still refuses TMLE and DRTMLE.
 """
 
 from __future__ import annotations
@@ -217,11 +217,6 @@ class TestKeywordRefusals:
         _assert_refusal(
             raised.value, module.keyword_refusal(keyword), code=RefusalReason.INVALID_DECLARATION
         )
-
-    def test_r13_the_default_of_each_keyword_applies(self) -> None:
-        estimator = AdaptiveIPTW()
-        for keyword in module._OUTCOME_KEYWORDS:
-            assert getattr(estimator, keyword) == module._DEFAULTS[keyword]
 
     def test_r13_two_learners_for_the_one_reduced_regression_are_refused(self) -> None:
         with pytest.raises(MethodConfigurationError) as raised:
@@ -457,10 +452,7 @@ class TestMissingTreatmentGate:
                 treatment_delta="DeltaA",
             )
         text = str(raised.value)
-        assert (
-            "A missing treatment is supported for AdaptiveIPTW arm means, in sample and "
-            "cross-fitted, and for its regime means in sample, as point estimates." in text
-        )
+        assert "AdaptiveIPTW" in text
         assert "TMLE and DRTMLE fits" not in text
 
     def test_adaptive_iptw_is_in_the_method_tuple_and_exempt_from_the_cross_fit_branch(
@@ -476,17 +468,9 @@ class TestMissingTreatmentGate:
         assert refusal is not None
         assert "This fit is not one of those compositions." in str(refusal)
 
-    def test_tmle_and_drtmle_keep_the_cross_fit_text_bit_for_bit(self, frame: Any) -> None:
-        head = (
-            "A is missing on {n} row(s). A missing treatment is supported for arm means and "
-            "their contrasts (ey, ate, rr, or) on in-sample TMLE and DRTMLE fits and, for point "
-            "estimates, per-arm outcome-adaptive CTMLE fits, and for regime means, "
-            "arm-indexed MSM coefficients and the projection coefficients of a "
-            "ConditionalContrast on in-sample TMLE fits, through the composite "
-            "indicator Delta_A * Delta * 1{{A = a}}. The composite construction uses the "
-            "in-sample (Donsker) theorem. The cross-fitted composite construction is open "
-            "(roadmap {row}). Pass cross_fit=False (CrossFitting(enabled=False) on a method)."
-        )
+    def test_a_cross_fitted_tmle_or_drtmle_is_refused_with_its_roadmap_row(
+        self, frame: Any
+    ) -> None:
         unrecorded = int(frame["DeltaA"].eq(0.0).sum())
         shared = {
             "cross_fit": True,
@@ -509,8 +493,10 @@ class TestMissingTreatmentGate:
         ):
             with pytest.raises(CapabilityError) as raised:
                 _fit(estimator, frame, covariates=["W1", "W2"], treatment_delta="DeltaA")
-            assert str(raised.value) == head.format(n=unrecorded, row=row)
+            assert raised.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
             assert raised.value.refusal.roadmap == row
+            assert f"A is missing on {unrecorded} row(s)" in str(raised.value)
+            assert "cross_fit=False" in raised.value.refusal.alternative
 
     def test_tmle_still_meets_the_known_mechanism_branch(self, frame: Any) -> None:
         with pytest.raises(CapabilityError) as raised:

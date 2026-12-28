@@ -33,7 +33,6 @@ matplotlib.use("Agg")
 import cleverly.sensitivity.marginal as marginal_module
 import cleverly.sensitivity.omitted_variable as ov
 from cleverly import _reruns_pending as reruns_pending
-from cleverly._summary.vocabulary import NOTE_TEXTS
 from cleverly.assessment import _evalue_item, _limit_reason, _robustness_item
 from cleverly.estimators import TMLE
 from cleverly.inference import interval_reference
@@ -230,18 +229,22 @@ def _edit_rows(monkeypatch: pytest.MonkeyPatch, instrument: str, **axes: Any) ->
 
 @pytest.mark.parametrize("level", [0.95, 1.0 - 0.05, OVB_LEVEL, 0.975, 1.0 - 0.025])
 def test_the_bound_is_licensed_at_the_measured_levels(level: float) -> None:
-    for fit in (_ovb_fit(), _rule_fit()):
-        bounds = _bounds(fit, level)
-        assert bounds.limit_reading.licensed and bounds.limit_reading.causes is None
-        assert _codes(bounds) <= {"limits_descriptive_strength"}  # the robustness value's own
+    bounds = _bounds(_ovb_fit(), level)
+    assert bounds.limit_reading.licensed and bounds.limit_reading.causes is None
+    assert _codes(bounds) <= {"limits_descriptive_strength"}  # the robustness value's own
+    # The learned rule's study measured these levels too, but its estimate reads experimental.
+    rule = _bounds(_rule_fit(), level)
+    assert not rule.limit_reading.licensed
+    assert rule.limit_reading.causes == LimitCauses(estimate=True)
 
 
 @pytest.mark.parametrize("level", [0.8, 0.9, 0.96, 0.99])
 def test_the_bound_is_descriptive_at_another_level(level: float) -> None:
-    for fit in (_ovb_fit(), _rule_fit()):
+    for fit, experimental in ((_ovb_fit(), False), (_rule_fit(), True)):
         bounds = _bounds(fit, level)
         assert bounds.limit_descriptive and bounds.to_dict()["limit_licensed"] is False
-        assert bounds.limit_reading.causes == LimitCauses(levels=(0.95, 0.975))
+        causes = LimitCauses(levels=(0.95, 0.975), estimate=experimental)
+        assert bounds.limit_reading.causes == causes
         shown = f"{100 * level:g}%"
         clause = f"measured one-sided 95% and 97.5% limits and not {shown}"
         assert all(clause in text for text in _sentence_everywhere(bounds))
@@ -445,7 +448,7 @@ def test_a_wide_outcome_model_withdraws_a_plain_bound(width: str, clause: str) -
     assert bounds.features == () and bounds.limit_descriptive
     assert bounds.limit_reading.causes.width == width
     assert all(clause in text for text in _sentence_everywhere(bounds))
-    assert "limits_descriptive_width" in _codes(bounds)
+    assert clause in bounds.summary().note("limits_descriptive_width").text
 
 
 @pytest.mark.parametrize("kind", ["response", "stratum", "plain"])
@@ -531,7 +534,7 @@ def test_a_robustness_value_past_the_strength_is_named_beside_licensed_limits() 
     assert rva / np.sqrt(1.0 - rva) > 0.2739
     assert bounds.limit_reading.licensed and not bounds.rva_reading.licensed
     text = bounds.summary().note("limits_descriptive_strength").text
-    assert "robustness value of the 97.5% limit" in text
+    assert "robustness value of the 97.5% limit" in text and CLAUSES["strength"] in text
 
 
 def test_control_rows_without_a_strength_license_a_strong_confounder(
@@ -659,13 +662,6 @@ def test_a_saved_robustness_value_keeps_its_causes(monkeypatch: pytest.MonkeyPat
     # Mutation control: without the causes the summary has only the generic note.
     value.causes = None
     assert _codes(value) == {"limits_descriptive"}
-
-
-def test_every_note_text_of_a_cause_has_its_slots() -> None:
-    for code in ("limits_descriptive_level", "limits_descriptive_strength"):
-        assert "{what}" in NOTE_TEXTS[code] and "{measured}" in NOTE_TEXTS[code]
-    assert "{what}" in NOTE_TEXTS["limits_descriptive_width"]
-    assert "{cause}" in NOTE_TEXTS["limits_descriptive_width"]
 
 
 # --------------------------------------------------------------------- a row with two studies

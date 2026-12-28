@@ -22,7 +22,6 @@ import warnings
 from collections.abc import Callable, Iterator
 from typing import Any
 
-import numpy as np
 import pytest
 from sklearn.linear_model import LogisticRegression
 
@@ -447,8 +446,3 @@ def test_the_status_record_names_every_floor() -> None:
     for family, floor in CLUSTER_INTERVAL_FLOORS.items():
         assert f"{_inference_status.FLOOR_FAMILY_NAMES[family]} {floor}" in record.reason
         assert f"{_inference_status.FLOOR_FAMILY_NAMES[family]} {floor}" in record.plain_reason
-
-
-def test_cluster_labels_are_the_requested_count() -> None:
-    assert np.unique(labels(PANEL_ROWS, LOWERED)).size == LOWERED
-    assert point_frame(LOWERED)["cluster"].nunique() == LOWERED

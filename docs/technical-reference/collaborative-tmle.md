@@ -107,13 +107,18 @@ Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju e
 ### The search's cost
 
 The greedy search scores every remaining covariate at each step, so a branch scores
-$p'(p'+1)/2 + 1$ covariate sets over $p'$ encoded mechanism columns: a categorical covariate
-contributes one column per level. The empty set is the intercept and fits no learner. Each other
+$p'(p'+1)/2 + 1$ covariate sets over $p'$ encoded mechanism columns: each retained numeric
+input contributes one column and a categorical input with $L$ observed levels contributes
+$L-1$ indicators. The first sorted level is the reference. A binary category therefore
+counts once. Use the mechanism's adjustment set after constant columns are dropped. The empty set is the intercept and fits no learner. Each other
 set is cross-fitted over the $V$ outer folds on the analysis sample and over $V_{\text{inner}} + 1$
 fits in each of the $S$ selection folds, so the search fits
 $p'(p'+1)/2 \times (V + S(V_{\text{inner}} + 1))$ treatment models. At 100,000 rows and 100
-covariates with 355 encoded columns and the defaults, that is
-$63{,}190 \times 25 = 1{,}579{,}750$ fits. `strategy="ordered"` fits $p'$ sets per branch, plus
+covariates, 90 numeric inputs and ten categorical inputs with 5, 10, …, 50 levels give
+$90 + 275 - 10 = 355$ columns. With the default folds the search makes
+$63{,}190 \times 25 = 1{,}579{,}750$ treatment fits. With simple learners the 25 outcome
+fits bring the total to 1,579,775. For comparison, a four-level category, a binary
+category and a numeric input give 375 search fits and 400 total. `strategy="ordered"` fits $p'$ sets per branch, plus
 a logistic preorder of one fit per column and branch. `strategy="lasso"` fits no treatment learner
 in its search, and `patience=` stops a path once its risk stops falling.
 
@@ -347,6 +352,7 @@ different estimates.
 | item | rule |
 | --- | --- |
 | a candidate solve | it gets the stop context of its training rows, so $n_u$ counts the units of those rows |
+| a projection from `effect_modification=` | the steps, norms and rules are read in the design's own scale, as [for `TMLE`](point-treatment-tmle.md#columns-the-user-codes) |
 | `outcome_by_arm=True` | it applies at the selection base and at the honest base of `oat` |
 | `strategy="derivative"` | it passes the stop context to its update and reads $W_g$. It raises when a step bound stops short of the derivative equation |
 
@@ -938,6 +944,7 @@ the [stacked curve](#parametric-per-arm-intervals) instead.
 | the source's warnings | Section 4.1 (p. 12): "the estimated standard errors of CTMLE had poor performance, often underestimating the true variability of the estimator". The Discussion (pp. 17-18) calls the CTMLE "an irregular estimator, it may perform poorly for certain data generating distributions", and notes "the poor behavior of the confidence intervals in both simulations". The limit is pointwise at a fixed law. It is not locally uniform |
 | the diagnostic's cases | `strategy="oat"`, `oat_design="per_arm"`, complete outcomes and treatment, no `strata=`, no weights or fixed weights, and `repeats >= 1`. In sample and cross-fitted, at any arm count. Estimands `ey`, `ey1`, `ey0`, `ate`, `rr`, `or`, `ey_obs`, `par` and `paf`. The coefficients of a conditional contrast's projection on complete, unstratified data, as points, are a further case ([per-arm C-TMLE points](conditional-effects.md#per-arm-c-tmle-points)). These fits report the diagnostic curve, and they withhold their interval unless `per_arm_parametric_support` admits them |
 | withheld | every `strategy="oat"` fit of either design that `per_arm_parametric_support` refuses. [F19](../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference) holds the generated-design term of both designs. A per-arm fit with `strata=`, `delta=` or `treatment_delta=` reports a point estimate under [the contract below](#baseline-strata-and-missing-data-in-the-per-arm-design), and the predicate refuses it on the `strata`, `missing_outcome` or `missing_treatment` axis |
+| `effect_modification=` | the fit is refused when its rows do not [identify the targeting update](msm-projections.md#rows-that-identify-a-point-treatment-model) |
 | bootstrap | `n_bootstrap=` is a diagnostic on every `oat` fit. Theorem 1 does not cover the bootstrap of a superefficient estimator |
 | predicate | `per_arm_parametric_support(estimator, data)` in `cleverly.estimators.ctmle` returns a `SupportVerdict` with `admitted`, `axis` and `detail`. It admits a per-arm fit with `outcome_learner` exactly `ParametricOutcome` and `treatment_learner` exactly `ParametricMechanism`, on an arm-coded treatment of any arm count, declared with `arm_columns` equal to the number of arms minus one, with complete and unstratified data, and with fixed observation weights or none. The fit is in sample, or cross-fitted inside the fold-count cap with any `repeats`. `axis` names the first unmet requirement. The predicate reads the configuration and the prepared data, and never a fitted array. An admitted fit reports `"influence_curve"` with the stacked-equation curve of [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome). An arm whose stack fails takes `"stack_failure_plugin"` on the estimates that read it |
 

@@ -21,7 +21,6 @@ from cleverly.effect_curves import ProjectionCurve
 from cleverly.estimators import TMLE
 from cleverly.estimators.base import TMLEResult
 from cleverly.estimators.dose_response import DoseResponseTMLE
-from cleverly.inference import multiplier
 from cleverly.inference.multiplier import (
     DEFAULT_BAND_REFERENCE,
     DEFAULT_BAND_SCALE,
@@ -130,20 +129,6 @@ def test_the_curve_band_passes_rademacher_at_1000(
     curve = projection_fit.effect_curve(grid=grid, random_state=0)
     assert [(call["kind"], call["n_replicates"]) for call in calls] == [("rademacher", 1000)]
     assert (curve.band.kind, curve.band.n_replicates) == ("rademacher", 1000)
-
-
-def test_the_multiplier_module_states_the_default() -> None:
-    """The module docstring says why each default holds, which the inference page links."""
-    text = multiplier.__doc__ or ""
-    topics = (
-        "Why the transform",
-        "Why Mammen",
-        "same on either scale",
-        "Why no bootstrap-t",
-        "Why a t reference is an option",
-    )
-    for topic in topics:
-        assert topic in text, topic
 
 
 def test_the_support_tables_read_the_default_band() -> None:

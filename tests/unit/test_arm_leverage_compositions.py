@@ -1032,49 +1032,17 @@ def test_an_ipsi_history_is_labelled_below_the_floor_only() -> None:
     assert SPARSE_ARM_STATUS not in {e.inference for e in skipped.estimates.values()}
 
 
-def test_the_continuous_time_engine_is_exempt_and_reads_its_follower_floor() -> None:
-    """Review 1, M5: ``ContinuousLongitudinalTMLE``'s clever covariate is a weight on each
-    (unit, grid time) cell, ``1 / max(prod pi * S_c(u-), floor)``, which moves with the censoring
-    survival inside a node, so no one per-regime count of ``w / prod g`` is defined. The engine
-    is exempt from the label, the reference says so, and a regime with few followers already
-    reads experimental through the support rule."""
-    from pathlib import Path
+def test_a_density_ratio_estimand_has_no_arm_to_correct_or_label() -> None:
+    """A shift of a continuous dose divides by no arm's propensity, so it takes neither the
+    leverage factor nor the sparse-arm label. With the floor above every row count, the arm
+    means of a binary fit take the label and the shift does not."""
+    from cleverly.estimators import _arm_leverage
+    from tests.unit._capability_sweep_support import fit_shift
 
-    import cleverly.survival.longitudinal as engine
-    from cleverly.survival import longitudinal_result as labels
-
-    assert not hasattr(engine, "label_sparse_arms")
-    assert not hasattr(engine, "sparse_history_labels")
-    page = Path(__file__).resolve().parents[2] / "docs" / "technical-reference" / "inference.md"
-    text = " ".join(page.read_text(encoding="utf-8").split())
-    assert "`ContinuousLongitudinalTMLE` is exempt" in text
-    reason = labels.few_followers_reason("never", labels.LONGITUDINAL_FOLLOWERS - 1, 5.0)
-    support = labels.continuous_longitudinal_support(
-        scale="level",
-        n=labels.LONGITUDINAL_N,
-        causes=2,
-        cross_fitted=True,
-        settings=dict(labels.LONGITUDINAL_DEFAULTS),
-        event_share=0.3,
-        variance_rel_sd=0.0,
-        followers={"never": labels.LONGITUDINAL_FOLLOWERS - 1},
-        past_cap={"never": (3, 0.0)},
-        last=5.0,
-        bounded_share=0.0,
-        jump_bounded=False,
-        visit_bounded=False,
-    )
-    assert reason in (support.reason or "")
-
-
-def test_the_scope_sentence_names_the_continuous_treatment_exemption() -> None:
-    """The non-discrete treatment is exempt (plan 2.1): no arm, so no row count for the label or
-    the factor. The reference names it, so the exemption is a stated scope and not a silent skip."""
-    from pathlib import Path
-
-    page = Path(__file__).resolve().parents[2] / "docs" / "technical-reference" / "inference.md"
-    text = " ".join(page.read_text(encoding="utf-8").split())
-    assert (
-        "A continuous treatment has no arm and no row count, so a density-ratio estimand is "
-        "outside the correction's scope and is neither corrected nor labelled." in text
-    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 1e6)
+        shift = fit_shift().estimates["ey_policy[+0.5]"]
+        arm = _fit(_frame(400, 0.0), estimands=("ey1", "ey0")).estimates["ey1"]
+    assert arm.inference == SPARSE_ARM_STATUS and arm.leverage is not None
+    assert shift.leverage is None
+    assert shift.inference == "influence_curve"

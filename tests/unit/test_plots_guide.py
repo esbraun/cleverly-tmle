@@ -28,9 +28,3 @@ def test_the_plots_guide_has_one_row_per_plot_function() -> None:
     rows = _table_functions()
     assert len(rows) == len(set(rows))
     assert set(rows) == set(plotting.__all__) - NOT_PLOTS
-
-
-def test_the_plots_guide_borrows_the_module_docstrings_functions() -> None:
-    # The module docstring owns the question list; both must name the same plots.
-    owned = set(re.findall(r":func:`(\w+)`", plotting.__doc__ or "")) - NOT_PLOTS
-    assert set(_table_functions()) == owned

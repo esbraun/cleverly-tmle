@@ -311,86 +311,6 @@ def _t12() -> Realised:
     return _largest(parts)
 
 
-# ------------------------------------------------------------------- learned rules
-
-
-def _t37_clustered() -> Realised:
-    """T37.clustered: ``learned-rule-compositions`` ``clustered``.
-
-    The ``clustered`` law's 4,000 primary replicates and the 8,400 of its gated property cell
-    ``interval_calibration/clustered__declared``, all at n = 2,000, 200 equal clusters of 10
-    (each read at replicate 0).
-    """
-    from tests.studies import _learned_rule_compositions_law as law
-    from tests.studies import learned_rule_compositions as study
-    from tests.studies import learned_rule_compositions_properties as properties
-
-    size = law.CLUSTER_SIZES["clustered"]
-    primary, _ = study.draw_scenario("clustered", study.PRIMARY_N, 0)
-    (key,) = (
-        key
-        for key in properties._payloads(properties.STUDY, 1)
-        if key[0][1] == "clustered__declared"
-    )
-    return _largest(
-        _equal(frame["cluster"], study.PRIMARY_N // size, size)
-        for frame in (primary, properties._draw(key))
-    )
-
-
-def _t37_few_cluster() -> Realised:
-    """T37.few_cluster: ``interval_calibration/clustered_few__declared``.
-
-    8,400 replicates at n = 1,020, 30 equal clusters of 34 (read at replicate 0).
-    """
-    from tests.studies import _learned_rule_compositions_law as law
-    from tests.studies import learned_rule_compositions_properties as properties
-
-    (key,) = (
-        key
-        for key in properties._payloads(properties.STUDY, 1)
-        if key[0][1] == "clustered_few__declared"
-    )
-    size = law.CLUSTER_SIZES["clustered_few"]
-    return _equal(properties._draw(key)["cluster"], properties.FEW_CLUSTER_N // size, size)
-
-
-@cache
-def _t42() -> Realised:
-    """T42.clustered and T42.clustered_equal_sizes: ``learned-rule-stacked`` ``clustered``.
-
-    The ``clustered`` law's 2,000 primary replicates and the 8,800 of its gated property cell
-    ``interval_calibration/clustered__declared``: 200 clusters whose sizes are
-    5 + Binomial(10, expit(1.5 z_j)), drawn after the cluster effects z_j from the same
-    generator.
-    """
-    from tests.studies import _learned_rule_stacked_law as law
-    from tests.studies import learned_rule_stacked as study
-    from tests.studies import learned_rule_stacked_properties as properties
-    from tests.studies.evidence.seeds import replicate_seed
-
-    clusters = study.PRIMARY_N // law.MEAN_SIZE
-
-    def sizes_of(seed: int) -> np.ndarray:
-        rng = np.random.default_rng(seed)
-        z = rng.normal(0.0, 1.0, clusters)
-        return np.asarray(law.SIZE_FLOOR + rng.binomial(law.SIZE_TRIALS, law.size_probability(z)))
-
-    def full_draw(seed: int) -> Any:
-        return law.draw("clustered", study.PRIMARY_N, seed)
-
-    primary = [replicate_seed(study.STUDY, "clustered", r) for r in range(study.PRIMARY_REPLICATES)]
-    # A property key is (family, label, replicate, n, requested, sample seed, fold seed, law).
-    declared = [
-        key[0][5]
-        for key in properties._payloads(properties.STUDY, None)
-        if key[0][1] == "clustered__declared"
-    ]
-    return _largest(
-        _by_sizes(_sizes_checked(sizes_of, seeds, full_draw)) for seeds in (primary, declared)
-    )
-
-
 # ------------------------------------------------------------- other point rows
 
 
@@ -740,10 +660,6 @@ REALISED: dict[str, Callable[[], Realised]] = {
     "T11.stacked": _t11_stacked,
     "T11.fold_evaluated": _t11_fold_evaluated,
     "T12": _t12,
-    "T37.clustered": _t37_clustered,
-    "T37.few_cluster": _t37_few_cluster,
-    "T42.clustered": _t42,
-    "T42.clustered_equal_sizes": _t42,
     "T29.clustered": _t29_clustered,
     "D04": _d04,
     "D05": _d05,

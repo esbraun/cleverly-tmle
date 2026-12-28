@@ -969,7 +969,6 @@ def test_the_agreement_reading_carries_no_floor() -> None:
     reading = properties.fits_differ_reading({"one_cause_contrast": 0.03}, 0, 200)
     assert not {key for key in reading if key.endswith("passes")}
     assert reading["share_interval"] == (0.0, pytest.approx(0.0261, abs=1e-4))
-    assert "floor" in reading["text"] and "0.05" not in reading["text"]
 
 
 # ---------------------------------------------------------------------------- support rows

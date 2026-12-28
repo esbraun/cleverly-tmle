@@ -284,40 +284,6 @@ def test_the_pilot_tables_hold_the_declared_pilot_state() -> None:
         assert spread != pytest.approx(law_spread, rel=1e-6)
 
 
-def test_each_declared_size_is_the_rule_applied_to_the_pilot_tables() -> None:
-    derived = properties.declared_sizes()
-    assert derived["primary_replicates"] == study.PRIMARY_REPLICATES
-    assert derived["calibration_replicates"] == properties.CALIBRATION_REPLICATES
-    assert derived["calibration_budget_met"] == properties.CALIBRATION_BUDGET_MET
-    assert derived["single_robustness"] == properties.SINGLE_ROBUSTNESS_REPLICATES
-    assert derived["repeated_outcome_necessity"] == properties.ABSORBING_REPLICATES
-    assert derived["outcome_history_necessity"] == properties.HISTORY_FREE_REPLICATES
-    # No rule fires on the pinned tables, so no size has doubled.
-    assert not any(
-        derived[key] for key in ("primary_n_rule", "c6_n_rule", "n1_n_rule", "n2_n_rule")
-    )
-    assert study.PRIMARY_N == 8_000
-    assert properties.CALIBRATION_N == 8_000
-    assert study.STUDY.replicates == study.PRIMARY_REPLICATES
-    assert study.STUDY.n == study.PRIMARY_N
-    if study.PILOT_STATE == "recorded":
-        assert derived["primary_replicates"] == RECORDED_SIZES["primary_replicates"]
-        assert derived["calibration_replicates"] == RECORDED_SIZES["calibration_replicates"]
-        for key in ("single_robustness", "repeated_outcome_necessity", "outcome_history_necessity"):
-            assert derived[key] == RECORDED_SIZES[key]
-
-
-def test_the_property_sizes_cover_the_three_control_families() -> None:
-    sizes = properties.property_replicates(
-        properties.PROPERTY_PILOT_BIASES, properties.PROPERTY_PILOT_REPLICATES
-    )
-    assert sizes == {
-        "single_robustness": properties.SINGLE_ROBUSTNESS_REPLICATES,
-        "repeated_outcome_necessity": properties.ABSORBING_REPLICATES,
-        "outcome_history_necessity": properties.HISTORY_FREE_REPLICATES,
-    }
-
-
 def test_the_pilot_rules_applied_to_the_pilot_tables_give_the_declared_sizes() -> None:
     primary = (
         properties.PRIMARY_PILOT_COVERED,
@@ -344,6 +310,11 @@ def test_the_pilot_rules_applied_to_the_pilot_tables_give_the_declared_sizes() -
     }
     for rule in ("primary_n_rule_fires", "c6_n_rule_fires", "n1_n_rule_fires", "n2_n_rule_fires"):
         assert not verdicts[rule], rule
+    # No rule fires on the pinned tables, so no size has doubled.
+    assert study.PRIMARY_N == 8_000
+    assert properties.CALIBRATION_N == 8_000
+    assert study.STUDY.replicates == study.PRIMARY_REPLICATES
+    assert study.STUDY.n == study.PRIMARY_N
     if study.PILOT_STATE == "recorded":
         assert verdicts["primary_replicates"] == RECORDED_SIZES["primary_replicates"]
         assert verdicts["calibration_replicates"] == RECORDED_SIZES["calibration_replicates"]
@@ -780,26 +751,6 @@ def test_rows_at_the_wrong_size_stop_the_assembly(tmp_path: Path) -> None:
         part.write_text(json.dumps(results))
     with pytest.raises(SystemExit, match="the rows of"):
         pilot.collect("P4", [out])
-
-
-@pytest.mark.usefixtures("small_declared")
-def test_an_older_plan_is_stamped_once_and_only_without_an_n_override(tmp_path: Path) -> None:
-    out = tmp_path / "old"
-    pilot.run("P4", out, jobs=1, chunk=2, replicates=2)
-    new_plan = json.loads((out / "plan.json").read_text())
-    legacy = {"pilot": "P4", "replicates": 2, "n": None, "chunk": 2, "tasks": 4}
-    (out / "plan.json").write_text(json.dumps(legacy))
-    with pytest.raises(SystemExit, match="stamp"):
-        pilot.load_parts("P4", out)
-    stamped = pilot.stamp("P4", out)
-    assert stamped["resolved_n"] == new_plan["resolved_n"]
-    assert stamped["stamped_from_legacy"] is True
-    with pytest.raises(SystemExit, match="already stamped"):
-        pilot.stamp("P4", out)
-    assert pilot.collect("P4", [out])[1] == new_plan["resolved_n"]
-    (out / "plan.json").write_text(json.dumps({**legacy, "n": 500}))
-    with pytest.raises(SystemExit, match="override"):
-        pilot.stamp("P4", out)
 
 
 @pytest.mark.usefixtures("small_declared")

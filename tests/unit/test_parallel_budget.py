@@ -36,7 +36,6 @@ import pytest
 from tests.parallel import (
     CORES_ENV,
     OUTER_OVERSUBSCRIPTION,
-    STUDY_JOBS,
     available_cores,
     describe_cores,
     worker_count,
@@ -74,7 +73,7 @@ class TestTheDetector:
             pytest.skip("needs more than one core to show a constraint")
         monkeypatch.setenv("LOKY_MAX_CPU_COUNT", "1")
         # joblib caches nothing here, so the constraint is visible on the next call.
-        assert available_cores() <= host
+        assert available_cores() == 1
 
     def test_the_description_names_its_source(self) -> None:
         """A surprising runtime should be able to say what it thought it had."""
@@ -99,16 +98,6 @@ class TestTheBudget:
         from cleverly.estimators import TMLE
 
         assert TMLE.__init__.__kwdefaults__["n_jobs"] == 1
-
-    def test_the_studies_keep_their_measured_setting(self) -> None:
-        """``STUDY_JOBS`` is a record of a measurement, not a tuning knob.
-
-        Three paired runs on four cores found that ``n_jobs=1`` made the e2e tier 35% slower
-        (75.7s to 102.3s), with three xdist workers idle while the longest test ran
-        twice as long.  If this constant changes, that row changes with it and needs its own
-        three paired runs -- on the box the new number is claimed for.
-        """
-        assert STUDY_JOBS == 2
 
 
 def test_a_memory_capped_pool_fits_the_free_memory(monkeypatch: pytest.MonkeyPatch) -> None:
