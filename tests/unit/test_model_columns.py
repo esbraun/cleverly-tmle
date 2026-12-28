@@ -462,11 +462,11 @@ def test_each_clock_reads_the_columns_of_its_own_library() -> None:
 
 
 def test_the_record_outlives_a_changed_learner(tmp_path: Path) -> None:
-    """A result keeps the caller's own library, and its predictions are those of the fit."""
-    member = CoxHazard("main")
-    fit = _survival_fit(3, [member], [member])
+    """The predictions of a result are those of the fit, whatever happens to its learners later."""
+    fit = _survival_fit(3, [CoxHazard("main")], [CoxHazard("main")])
     before = censored_pit(fit)
-    member.terms = "interaction"
+    for library in (fit.estimator.hazard_library, fit.estimator.censoring_library):
+        library[0].terms = "interaction"
     assert hazard_columns(fit.estimator.hazard_library, 3) == 6
     path = tmp_path / "fit.cleverly"
     fit.save(path)
@@ -689,14 +689,18 @@ def test_a_joint_treatment_with_a_dose_fits_and_records_no_count() -> None:
     )
     policy = JointPolicy("up", components={"A": Shift(0.5, cap=None)}, policy_kind="known")
     fit = _quiet(
-        lambda: TMLE(
-            outcome_learner=_logistic(),
-            treatment_learner=_logistic(),
-            policies=[policy],
-            ratio="classifier",
-            n_folds=3,
-            random_state=0,
-        ).fit(data)
+        lambda: (
+            TMLE(
+                outcome_learner=_logistic(),
+                treatment_learner=_logistic(),
+                policies=[policy],
+                ratio="classifier",
+                n_folds=3,
+                random_state=0,
+            )
+            .fit(data)
+            .single()
+        )
     )
     assert fit.config.fitted_columns is None
     assert fit.config.uncounted_models == frozenset()
