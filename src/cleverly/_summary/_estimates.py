@@ -192,7 +192,9 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     jackknife or replicate-weight variance, few rows decide the coefficient, a
     part of its variance comes from cells whose outcome never varies, its estimand has no derived
     correction, or its fit has no count of the arm's rows. A contrast of a trial with external
-    data names the function its interval targets.
+    data names the function its interval targets. A projection or working-model
+    coefficient below its cluster floor takes the floor's status, which outranks that one, so its
+    sentences name the few rows or the sparse arm first.
 
     Parameters
     ----------
@@ -227,7 +229,21 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
             return vocabulary.SPARSE_ARM_UNCORRECTED
     if vocabulary.WORKING_MODEL_CONTRAST_REASON in estimate.support.reason:
         return vocabulary.WORKING_MODEL_CONTRAST
-    return status_record(estimate.inference).plain_reason
+    plain = status_record(estimate.inference).plain_reason
+    if estimate.inference in ESTIMAND_FLOOR_STATUSES and estimate.deciding:
+        return " ".join([*_sparse_coefficient(estimate), plain])
+    return plain
+
+
+def _sparse_coefficient(estimate: ParameterEstimate) -> list[str]:
+    """What the sparse-arm label says of a coefficient whose cluster-floor status outranks it."""
+    if any(part.sparse for part in estimate.deciding):
+        return [vocabulary.SPARSE_ROWS]
+    if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
+        return [vocabulary.SPARSE_ARM_UNCOUNTED]
+    if str(status_record(SPARSE_ARM_STATUS).shown_reason) in estimate.support.reason:
+        return [vocabulary.SPARSE_ARM_PROJECTION]
+    return []
 
 
 def plain_support_reason(reason: str) -> str:
