@@ -672,7 +672,10 @@ Weights define the weighted law, as for every point target. With `PointTreatment
 the variance sums the influence curve within clusters, with the $G/(G - 1)$ factor of the shipped
 cluster-robust variance at equal clusters ([unequal cluster sizes](inference.md#unequal-cluster-sizes)),
 and folds are grouped by cluster. $G$ counts the clusters the estimate reads, those of the stratum for
-a stratum coefficient. With missing outcomes the clever
+a stratum coefficient. Below 40 effective clusters, a `cate_projection` or `log_crr_projection`
+coefficient reads a measured cluster floor only for a basis like the one its study ran, a constant
+and one covariate that varies within clusters, on two arms ([conditions](inference.md#few-clusters)).
+With missing outcomes the clever
 covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 [arm-indexed contract](scope-and-refusals.md#missing-outcome-arm-indexed-contract).
 
