@@ -1,5 +1,14 @@
 # Clustered TMLE intervals on a t reference at few clusters
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired probe of 260 committed draws of each cell that the screen
+marked, at both versions, moves a cell's mean estimate by at most 0.010 standard errors, one
+estimate by 0.75, and a cell's average standard error by at most 0.42 percent, and changes whether 6
+of 3,900 intervals cover; the committed rows, shifted by the probe's changes, keep every verdict, so
+the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the Student $t$ reference that a clustered fit takes below 40 clusters with
 positive weight mass. An estimate that reads $J$ such clusters uses $J-2$ degrees of freedom, as
 Nugent et al. (2024), Section 2.2, last paragraph, recommend. A fold-evaluated estimate over $V$

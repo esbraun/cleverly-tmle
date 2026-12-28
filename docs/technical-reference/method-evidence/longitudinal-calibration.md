@@ -6,6 +6,13 @@ bit-identical, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.001 standard
+errors, one estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and
+changes the coverage of no interval; the committed rows, shifted by the probe's changes, keep every
+verdict, so the result stands.
+
 This study validates the readings that `cleverly` prints about a longitudinal or continuous-time
 longitudinal fit's own nuisance hazards, not any learner.
 `cleverly.survival.diagnostics.censored_pit(result)` reads each clock (the event, the censoring

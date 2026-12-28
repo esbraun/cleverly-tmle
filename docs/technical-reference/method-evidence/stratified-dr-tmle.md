@@ -6,6 +6,13 @@ it red (0.056 against 0.05), so a rerun would not fix it, and no passing verdict
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 100 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.029 standard
+errors, one estimate by 1.91, and a cell's average standard error by at most 0.39 percent, and
+changes the coverage of no interval; the committed rows, shifted by the probe's changes, keep every
+verdict, so the result stands.
+
 This study validates `DRTMLE(guard=("Q", "g"))` with baseline strata, `strata=["V"]`. The fit
 solves every equation of the doubly robust alternation with one block per stratum. It fits every
 reduced regression inside each stratum. Each stratum's estimate is then the DR-TMLE of the law

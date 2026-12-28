@@ -9,6 +9,13 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.020 standard
+errors, one estimate by 2.07, and a cell's average standard error by at most 0.12 percent, and
+changes whether 20 of 5,700 intervals cover; the committed rows, shifted by the probe's changes,
+keep every verdict, so the result stands.
+
 This study validates five-fold cumulative-risk estimation under absorbing failure. It covers two
 horizons, monotone censoring, static plans, and a dynamic plan. Each fold runs an untargeted
 backward regression sequence on its training rows. One pooled fluctuation per node then targets the

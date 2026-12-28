@@ -8,6 +8,13 @@ that shift leaves every verdict as it is, so the result stands. The [recorded-be
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.028 standard
+errors, one estimate by 0.71, and a cell's average standard error by at most 0.05 percent, and
+changes whether 6 of 600 intervals cover; the committed rows, shifted by the probe's changes, keep
+every verdict, so the result stands.
+
 This study validates ordinary longitudinal TMLE under known stochastic categorical policies. The
 law has two nodes and three treatment levels. A policy node draws each unit's arm from a density
 that is fixed before the fit. The
