@@ -93,7 +93,7 @@ def loop_walks() -> dict[str, Any]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(hz, "_WALK_BLOCK", ONE_BLOCK)
         patch.setattr(hz, "_scale_is_closed", _never)
-        patch.setattr(hz, "loss_limit", lambda initial: np.inf)
+        patch.setattr(hz, "loss_limit", lambda initial, **_: np.inf)
         return _walk_records(support.walks())
 
 

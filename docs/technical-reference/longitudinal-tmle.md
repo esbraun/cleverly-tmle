@@ -296,7 +296,7 @@ residuals, so the second term would move the ceiling toward one in almost every 
 overshoots finds a false root.
 
 The walks clip after every step at every setting. They also refuse a step that takes the loss above that of
-the initial hazards by more than 0.1% ([targeting the hazards](#hazard-based-survival-targeting)). Both
+the initial hazards by more than 0.1%, or 5% with a bounded node ([targeting the hazards](#hazard-based-survival-targeting)). Both
 algorithms apply the check, also under a fixed number. A bounded step without a search
 (`step_bound=`, `step_search=False`) is taken whole and has no check.
 
@@ -1508,7 +1508,7 @@ Both algorithms take the targeting rules of point-treatment TMLE.
 | --- | --- | --- |
 | source | Moore and van der Laan (2009), Section 4.1. Benkeser, Carone and Gilbert (2018), Appendix. `survtmle` `method = "hazard"` | Cai and van der Laan (2020), Section 5, Algorithm 2. Rytgaard and van der Laan (2024), Sections 3.3 and 3.4 |
 | targets | every regimen and cause at one horizon | every regimen, cause and reported horizon together |
-| one update | a finite-difference Newton step on the target scores along the current clever covariates. This step departs from the source. When the step does not reduce the scores, or takes the walk loss more than 0.1% above that of the initial hazards, the fit falls back to the maximum-likelihood fluctuation with $h$ held fixed (Moore and van der Laan 2009, (13)) | a step of length `step_size` along $\Sigma^{-1} s / \lVert s \rVert_\Sigma$, with $s = P_n D^{(1)}$. A step that raises $\lVert s \rVert_\Sigma$, or takes the walk loss more than 0.1% above that of the initial hazards, is halved |
+| one update | a finite-difference Newton step on the target scores along the current clever covariates. This step departs from the source. When the step does not reduce the scores, or takes the likelihood loss more than 0.1% above that of the initial hazards (5% with a bounded node), the fit falls back to the maximum-likelihood fluctuation with $h$ held fixed (Moore and van der Laan 2009, (13)) | a step of length `step_size` along $\Sigma^{-1} s / \lVert s \rVert_\Sigma$, with $s = P_n D^{(1)}$. A step that raises $\lVert s \rVert_\Sigma$, or takes the likelihood loss more than 0.1% above that of the initial hazards (5% with a bounded node), is halved |
 | after each update | the fit rebuilds $h$ | the fit rebuilds $h$ |
 | metric | none | $\Sigma = \operatorname{diag}(\max(P_n D_m^2, 10^{-12}))$ at the initial fit, fixed for the whole walk (Rytgaard and van der Laan 2024, Remark 2) |
 | stop | every relative score at most `tol` or the declared `stopping=` rule met, or `max_iter` outer iterations | every relative score at most `tol` or the declared `stopping=` rule met, 20,000 accepted steps, or a step below $10^{-14}$ |
@@ -1518,6 +1518,13 @@ Both algorithms take the targeting rules of point-treatment TMLE.
 The loss condition picks the root. A hazard driven to one also has a small score, at a loss far
 above that of the start. In `tests/unit/test_outcome_floor_hazard.py` a tree-learner draw without the
 condition reports a risk of one where the truth is below 0.11.
+
+The condition reads the negative log-likelihood of the hazards themselves, also at a node with
+`node_bounds=`. The quasi-binomial walk loss does not serve there: it grows without limit as a hazard nears
+its bound, although the hazard hardly moves. The step at a bounded node lowers that walk loss and not the
+likelihood, so the likelihood can rise on the way to the right solution. With a bounded node the limit is
+therefore 5% in place of 0.1%. In simulated samples the right solution raised it by at most 1.7%, and a
+hazard driven to one in the draw above raises it by 872%.
 
 A fit that stops short sets `converged` to false and raises `ConvergenceWarning`. Its record names
 the failure class. A walk that stops with a score unsolved reads experimental
