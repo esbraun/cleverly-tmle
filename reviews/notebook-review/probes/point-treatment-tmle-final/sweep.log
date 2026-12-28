@@ -1,4 +1,0 @@
-200 seeds, 6000 to 6199; 4 workers
-commit cdc5949bdfbffa34057862a130f87e442de6a863; cleverly 0.2.11
-numpy 2.5.4; pandas 3.1.1; scikit-learn 1.9.1
-median seconds per seed: 89.8
