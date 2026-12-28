@@ -42,6 +42,7 @@ from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, DataError
 from cleverly.interventions import Shift
 from cleverly.learners.crossfit import make_folds
+from cleverly.riesz._refusals import SIMULATED as RIESZ_SIMULATED
 from cleverly.sensitivity import (
     ConfounderStrengthGrid,
     SimulatedConfoundingResult,
@@ -2440,6 +2441,14 @@ def test_the_public_result_protocol_declares_a_family_and_no_data() -> None:
     assert "assessment_family" in CausalResult.__annotations__
     assert "data" not in CausalResult.__annotations__
     assert not hasattr(CausalResult, "data")
+
+
+def test_a_regimen_riesz_fit_hears_the_missing_adapter_from_the_free_function() -> None:
+    """Not the longitudinal censoring stop, which names a request that this fit cannot make."""
+    fit = SimpleNamespace(fitted_method="riesz_tmle", assessment_family="longitudinal")
+    with pytest.raises(CapabilityError) as raised:
+        simulated_confounding(fit, grid=_grid())  # type: ignore[arg-type]
+    assert str(raised.value) == RIESZ_SIMULATED.message()
 
 
 def test_a_covariate_constant_on_the_positive_weight_support_is_refused(

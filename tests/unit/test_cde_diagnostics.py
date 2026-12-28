@@ -42,7 +42,6 @@ from cleverly.estimators import TMLE
 from cleverly.estimators.direct_effect import (
     check_level,
     clever_covariate_inputs,
-    describe,
     targeted_rows,
 )
 from cleverly.exceptions import DataError, PositivityWarning
@@ -382,11 +381,12 @@ class TestTheThreeFactorDenominator:
     def test_its_label_names_a_bound_for_every_factor(self, missing_cde_fit: Any, z: float) -> None:
         """Three factors, so two nuisance bounds beside ``g``'s pair, not one."""
         report = missing_cde_fit[z].diagnostics.support()
-        assert report._bound_label("P(A=a,Delta=1,Z=z|W)") == (
-            f"[{report.bounds[0]:.4g}, {report.bounds[1]:.4g}] x "
-            f"[{report.nuisance_bound:.4g}, 1] x [{report.nuisance_bound:.4g}, 1], "
-            "factor by factor"
-        )
+        low, high = report.bounds
+        floor = f"[{report.nuisance_bound:.3f}, 1.000]"
+        assert (
+            "The joint probability of the treatment, a recorded outcome and the held intermediate "
+            f"value is capped at [{low:.3f}, {high:.3f}] x {floor} x {floor}, factor by factor."
+        ) in " ".join(str(report.summary(detail="full")).split())
 
 
 class TestTheLevelIsValidated:
@@ -425,10 +425,6 @@ class TestTheLevelIsValidated:
 
 
 class TestTheSummaryNamesTheEstimand:
-    def test_it_reports_the_level(self) -> None:
-        assert describe(0.0, "Z") == "controlled direct effect at Z = 0"
-        assert describe(1.0, "mediator") == "controlled direct effect at mediator = 1"
-
     def test_the_fit_summary_carries_it(self, fit_at_one: Any) -> None:
         question = dict(fit_at_one.summary().header)[vocabulary.QUESTION]
         assert question == vocabulary.DIRECT_EFFECT_QUESTION.format(A="A", Y="Y", Z="Z", z="1")
