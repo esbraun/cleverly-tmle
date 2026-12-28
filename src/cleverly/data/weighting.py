@@ -603,8 +603,7 @@ def warn_if_concentrated(weights: FloatArray, name: str, *, stacklevel: int = 3)
     stacklevel : int, optional
         Frames to skip when the warning is located. The default blames the caller's
         caller, which is where a diagnostic helper's user stands.
-        :func:`_prepare_weights` passes ``4`` because it sits one frame deeper, between
-        the container's ``_build`` call and this function.
+        A container's constructor passes the level of the line that called into the package.
     """
     w = np.asarray(weights, dtype=float).reshape(-1)
     if w.size == 0 or float(w.sum()) <= 0:

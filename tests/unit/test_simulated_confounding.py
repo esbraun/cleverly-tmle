@@ -27,6 +27,7 @@ from cleverly import (
     DRTMLEMethod,
     OddsRatio,
     PointTreatment,
+    RegimeContrast,
     RiskRatio,
 )
 from cleverly import study as study_module
@@ -42,7 +43,7 @@ from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, DataError
 from cleverly.interventions import Shift
 from cleverly.learners.crossfit import make_folds
-from cleverly.riesz._refusals import SIMULATED as RIESZ_SIMULATED
+from cleverly.riesz import AnalyticRepresenter
 from cleverly.sensitivity import (
     ConfounderStrengthGrid,
     SimulatedConfoundingResult,
@@ -2444,11 +2445,38 @@ def test_the_public_result_protocol_declares_a_family_and_no_data() -> None:
 
 
 def test_a_regimen_riesz_fit_hears_the_missing_adapter_from_the_free_function() -> None:
-    """Not the longitudinal censoring stop, which names a request that this fit cannot make."""
-    fit = SimpleNamespace(fitted_method="riesz_tmle", assessment_family="longitudinal")
-    with pytest.raises(CapabilityError) as raised:
-        simulated_confounding(fit, grid=_grid())  # type: ignore[arg-type]
-    assert str(raised.value) == RIESZ_SIMULATED.message()
+    """With baseline covariates alone the free function replayed the fit and gave numbers, while
+    the assessment method refused it: the adapter to a Riesz fit is not built."""
+    rng = np.random.default_rng(3)
+    n = 400
+    w = rng.normal(size=n)
+    a1 = rng.binomial(1, 1 / (1 + np.exp(-0.4 * w)))
+    a2 = rng.binomial(1, 1 / (1 + np.exp(-0.4 * w)))
+    y = w + 0.5 * a1 + 0.5 * a2 + rng.normal(size=n)
+    frame = pd.DataFrame({"W": w, "A1": a1, "A2": a2, "Y": y})
+    fit = (
+        CausalStudy(
+            frame,
+            design=LongitudinalTreatment(outcome="Y", treatment=("A1", "A2"), baseline=("W",)),
+        )
+        .identify(RegimeContrast({"always": (1, 1), "never": (0, 0)}, reference="never"))
+        .estimate(
+            "riesz_tmle",
+            representer=AnalyticRepresenter(),
+            submodel="weighted",
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            n_folds=2,
+            q_bounds=(-10.0, 10.0),
+            random_state=3,
+        )
+    )
+    for refused in (
+        lambda: simulated_confounding(fit, grid=_grid()),
+        lambda: fit.sensitivity.simulated_confounding(grid=_grid()),
+    ):
+        with pytest.raises(CapabilityError, match="its adapter to a Riesz fit is not built"):
+            refused()
 
 
 def test_a_covariate_constant_on_the_positive_weight_support_is_refused(

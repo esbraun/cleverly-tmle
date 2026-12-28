@@ -1417,8 +1417,10 @@ class TestFrozenSplitsAndCovariatePart:
     def test_the_registered_processes_carry_a_scalar_effect(self) -> None:
         # The covariate-part check reads the law, so a tau(W) process would be read
         # correctly; the catalog still declares a scalar effect only.
-        from cleverly.validation import GaussianAdjustmentOutcome
+        from cleverly.validation import BernoulliAdjustmentOutcome, GaussianAdjustmentOutcome
 
         for effect in (lambda w: w[:, 0], np.ones(3)):
             with pytest.raises(TypeError, match="effect must be one number"):
                 GaussianAdjustmentOutcome(effect=effect)  # type: ignore[arg-type]
+            with pytest.raises(TypeError, match="effect must be one number"):
+                BernoulliAdjustmentOutcome(effect=effect)  # type: ignore[arg-type]
