@@ -173,6 +173,8 @@ _WALD_CALIBRATION_FAMILIES = frozenset(
         "clustered_thin_calibration",
         "clustered_arm_calibration",
         "thin_projection_calibration",
+        # Its red row reads a normal interval of a hazard fit.
+        "outcome_floor",
     }
 )
 
@@ -1621,6 +1623,22 @@ _X313: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] 
     ),
 )
 
+#: The risk by the first visit in ``outcome-floor-targeting``: a short interval on about 13
+#: effective events. Its pooled hazard fit matches no row, and the study licenses only the two
+#: LTMLE price rows, so the entry stands on one of those.
+_X337: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
+    (
+        "outcome-floor-targeting",
+        "property",
+        "outcome_floor/hazard_fitted__ey0_t1__auto",
+        "G39.ltmle.tau5",
+        ("wald",),
+        EXPERIMENTAL,
+        "",
+        "",
+    ),
+)
+
 #: The committed decisions, one per positive red row.
 DISPOSITIONS: Mapping[RedKey, Disposition] = {
     RedKey(slug, kind, key): Disposition(row, kinds, disposition, limit, flag)
@@ -1635,6 +1653,7 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_X151_F5,
         *_X238,
         *_X313,
+        *_X337,
     )
 }
 
@@ -1697,6 +1716,12 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
         "row: the row holds the arm means and their contrasts, and a clustered ATT matches no row"
         for key in DISPOSITIONS
         if key.slug == "clustered-arm-reference"
+    },
+    **{
+        key: "the cell fits one pooled hazard over six visits, outside the configuration of the "
+        "row: the row holds a five-node price policy, and the hazard fit matches no row"
+        for key in DISPOSITIONS
+        if key.slug == "outcome-floor-targeting"
     },
     **{
         key: "the cell measures a hypothesis test, and the label has no test kind; the row's "
