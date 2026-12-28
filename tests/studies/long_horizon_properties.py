@@ -620,10 +620,11 @@ def _call(arm: Arm, data: pd.DataFrame, plans: tuple[str, ...], **extra: Any) ->
 
 @dataclass(frozen=True)
 class Fitted:
-    """One fit's estimate and Wald interval."""
+    """One fit's estimate and Wald interval, which a withheld estimate does not show."""
 
     psi: float
     std_error: float
+    shown: bool = True
 
     @property
     def ci(self) -> tuple[float, float]:
@@ -632,7 +633,9 @@ class Fitted:
 
 
 def _of(estimate: Any) -> Fitted:
-    return Fitted(float(estimate.psi), float(estimate.std_error))
+    return Fitted(
+        float(estimate.psi), float(estimate.plugin_std_error), bool(estimate.supplies_inference)
+    )
 
 
 def estimate(arm: Arm, sample: pd.DataFrame) -> tuple[Fitted, Any]:
@@ -677,6 +680,7 @@ def binding_shares(result: Any, plans: Sequence[str], K: int) -> dict[str, float
 def _row(
     family: str, cell: str, role: str, key: Key, truth: float, fitted: Fitted
 ) -> dict[str, Any]:
+    """One row. A withheld interval neither covers nor rejects."""
     low, high = fitted.ci
     _, _, replicate, requested, n = key
     z = abs(fitted.psi / fitted.std_error) if fitted.std_error > 0 else math.inf
@@ -691,8 +695,8 @@ def _row(
         "truth": truth,
         "estimate": fitted.psi,
         "std_error": fitted.std_error,
-        "covered": int(low <= truth <= high),
-        "rejected": int(z > CRITICAL),
+        "covered": int(fitted.shown and low <= truth <= high),
+        "rejected": int(fitted.shown and z > CRITICAL),
     }
 
 
@@ -825,9 +829,9 @@ def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
         rows.append(row)
         if arm.inflated:
             # The contrast's standard error from the two plan variances alone.
-            first = result[f"ey_regimen[{config.first}]"].std_error
-            second = result[f"ey_regimen[{config.second}]"].std_error
-            wide = Fitted(fitted.psi, float(math.hypot(first, second)))
+            first = result[f"ey_regimen[{config.first}]"].plugin_std_error
+            second = result[f"ey_regimen[{config.second}]"].plugin_std_error
+            wide = Fitted(fitted.psi, float(math.hypot(first, second)), fitted.shown)
             rows.append(_row(fit_set.family, arm.inflated, "control", key, truth, wide))
     return rows
 

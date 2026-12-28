@@ -350,6 +350,13 @@ class TestRowRules:
         assert broken is not None and broken.startswith(message)
         assert replication.invalid_rows(pd.DataFrame(rows)) == broken
 
+    def test_only_a_withheld_row_may_lack_both_limits(self) -> None:
+        absent = {**_ROW, "ci_lower": float("nan"), "ci_upper": float("nan"), "covered": 0}
+        assert replication.invalid_rows([{**absent, "withheld": 1}]) is None
+        for broken in (absent, {**absent, "withheld": 1, "ci_lower": 0.0}):
+            message = replication.invalid_rows([broken])
+            assert message is not None and message.startswith("ci_lower above ci_upper")
+
     def test_sound_rows_and_absent_columns_break_nothing(self) -> None:
         assert replication.invalid_rows([_ROW, _ROW]) is None
         assert replication.invalid_rows([{"estimate": 1.0}]) is None

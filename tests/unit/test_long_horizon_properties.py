@@ -39,6 +39,14 @@ def test_the_support_loss_and_learned_rows_record_the_binding_share_per_node(tag
     assert unbounded.to_numpy(float).sum() == 0
 
 
+def test_a_withheld_interval_neither_covers_nor_rejects() -> None:
+    key = ("S1", "any", 0, 1, 100)
+    for shown in (True, False):
+        inside = L._row("calibration", "c", "positive", key, 0.5, L.Fitted(0.5, 0.1, shown))
+        assert (inside["covered"], inside["rejected"]) == (int(shown), int(shown))
+        assert inside["std_error"] == 0.1
+
+
 def test_a_gated_row_records_no_binding_share() -> None:
     rows = _fit_rows("S1", "root_n_and_efficiency")
     assert not set(L.BINDING_COLUMNS) & set(rows)
