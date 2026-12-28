@@ -22,6 +22,7 @@ import pytest
 from cleverly.exceptions import ConvergenceWarning, DataError
 from cleverly.survival import CoxHazard, StratifiedNelsonAalen, cox
 from cleverly.survival.cox import _at_risk, _risk_sets, _RiskSets
+from tests.unit._source_mutation import mutate
 
 Parts = tuple[float, np.ndarray, np.ndarray]
 
@@ -276,13 +277,10 @@ def test_the_information_is_the_breslow_sum(
     np.testing.assert_allclose(got[2], got[2].T, rtol=0, atol=1e-13 * np.max(np.abs(got[2])))
 
 
-def test_the_entry_term_is_seen() -> None:
+def test_the_entry_term_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
     # Nonzero witness: dropping the entry correction from the information moves it by more than
     # three percent here, so the comparison above can see a wrong entry term. Mutation: a copy of
     # the production function without the correction fails the comparison.
-    import inspect
-    import textwrap
-
     X, sets = SETS["entry and ties"]()
     Z = cox._design(X, "main")
     beta = np.asarray(np.random.default_rng(1).normal(scale=0.2, size=Z.shape[1]))
@@ -291,14 +289,11 @@ def test_the_entry_term_is_seen() -> None:
         beta, Z, dataclasses.replace(sets, entry_order=None, entry_start=None)
     )[2]
     assert np.max(np.abs(plain - want)) > 0.03 * np.max(np.abs(want))
-    source = textwrap.dedent(inspect.getsource(cox._loglik_parts))
     correction = (
         "H_high[sets.entry_order] -= entry_high\n        H_low[sets.entry_order] -= entry_low"
     )
-    assert correction in source
-    namespace = dict(vars(cox))
-    exec(source.replace(correction, "pass"), namespace)
-    assert not _close(namespace["_loglik_parts"](beta, Z, sets)[2], want, 1e-6)
+    mutate(monkeypatch, cox, cox, "_loglik_parts", [(correction, "pass")])
+    assert not _close(cox._loglik_parts(beta, Z, sets)[2], want, 1e-6)
 
 
 def test_an_entry_after_the_follow_up_time_is_refused() -> None:
@@ -322,21 +317,15 @@ def test_an_entry_after_the_follow_up_time_is_refused() -> None:
 def test_a_block_that_is_skipped_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
     # Deliberate mutation of a copy of the production function: its product loop stops one
     # block early, which the comparison with the reference sees.
-    import inspect
-    import textwrap
-
-    source = textwrap.dedent(inspect.getsource(cox._loglik_parts))
-    loop = "for lo in range(0, n, step):"
-    assert loop in source
-    namespace = dict(vars(cox))
-    exec(source.replace(loop, "for lo in range(0, n - step, step):"), namespace)
     X, sets = SETS["plain"]()
     Z = cox._design(X, "interaction")
     beta = np.asarray(np.random.default_rng(1).normal(scale=0.1, size=Z.shape[1]))
-    namespace["_BLOCK_BYTES"] = 50 * 8 * Z.shape[1]
     want = _reference_parts(beta, Z, sets)[2]
     assert _close(cox._loglik_parts(beta, Z, sets)[2], want, 1e-13)
-    assert not _close(namespace["_loglik_parts"](beta, Z, sets)[2], want, 1e-6)
+    monkeypatch.setattr(cox, "_BLOCK_BYTES", 50 * 8 * Z.shape[1])
+    edit = ("for lo in range(0, n, step):", "for lo in range(0, n - step, step):")
+    mutate(monkeypatch, cox, cox, "_loglik_parts", [edit])
+    assert not _close(cox._loglik_parts(beta, Z, sets)[2], want, 1e-6)
 
 
 def _cancellation_data(seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -608,16 +597,15 @@ def _long_double_information(beta: np.ndarray, Z: np.ndarray, sets: _RiskSets) -
 
 
 @pytest.mark.skipif(np.finfo(np.longdouble).eps >= 1e-17, reason="no extended precision here")
-def test_calendar_entry_keeps_the_information_as_precise_as_the_per_event_sum() -> None:
+def test_calendar_entry_keeps_the_information_as_precise_as_the_per_event_sum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Under calendar-time entry a late row's ``H`` is a small difference of two large sums.
 
     The two running sums are compensated, so the information is at least as close to an
     extended-precision reference as the per-event-time construction. Mutation: plain running
     sums lose that.
     """
-    import inspect
-    import textwrap
-
     X, sets = _calendar_sets(20_000, 3, 8, span=1000.0)
     Z = (X - X.mean(axis=0)) / X.std(axis=0)
     beta = np.array([0.3, -0.2, 0.1])
@@ -629,15 +617,9 @@ def test_calendar_entry_keeps_the_information_as_precise_as_the_per_event_sum() 
 
     base = error(_reference_parts(beta, Z, sets)[2])
     assert error(cox._loglik_parts(beta, Z, sets)[2]) <= 2 * base
-    source = textwrap.dedent(inspect.getsource(cox._prefix_rows))
-    compensated = "return high, np.cumsum(error)"
-    assert compensated in source
-    namespace = dict(vars(cox))
-    exec(source.replace(compensated, "return high, np.zeros_like(high)"), namespace)
-    plain = dict(vars(cox))
-    plain["_prefix_rows"] = namespace["_prefix_rows"]
-    exec(textwrap.dedent(inspect.getsource(cox._loglik_parts)), plain)
-    assert error(plain["_loglik_parts"](beta, Z, sets)[2]) > 2 * base
+    edit = ("return high, np.cumsum(error)", "return high, np.zeros_like(high)")
+    mutate(monkeypatch, cox, cox, "_prefix_rows", [edit])
+    assert error(cox._loglik_parts(beta, Z, sets)[2]) > 2 * base
 
 
 def test_the_running_sums_hold_two_blocks(monkeypatch: pytest.MonkeyPatch) -> None:

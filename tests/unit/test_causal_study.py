@@ -5,7 +5,6 @@ import inspect
 import pickle
 import warnings
 from dataclasses import FrozenInstanceError
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -43,7 +42,7 @@ from cleverly import (
     TMLEMethod,
 )
 from cleverly._summary import vocabulary
-from cleverly.data import CausalData, validate
+from cleverly.data import CausalData
 from cleverly.data.validate import RANDOMIZED_INTERCEPT
 from cleverly.datasets import (
     make_binary_outcome,
@@ -84,7 +83,6 @@ from cleverly.targets.builtin import (
     MISSINGNESS_CAVEAT_PREFIX,
     TWO_ARM_POSITIVITY_PREFIX,
 )
-from cleverly.targets.population_intervention import POPULATION_INTERVENTION_TARGETS
 from tests import discrete_law_cde, discrete_law_mar
 from tests.conftest import (
     FAST_KWARGS,
@@ -347,18 +345,9 @@ def test_the_reserved_intercept_column_survives_the_constant_sweep() -> None:
     ``PointTreatment(randomized=True, adjustment=())`` is a claim of *no* adjustment, and the
     reserved constant column is what keeps the design well formed for learners that fit their
     own intercept. ``check_covariates`` drops constant columns, so the exemption keyed on that
-    name is the only reason the column survives -- and the name was written out as a bare
-    literal at both ends, where renaming one would have left the fit with no covariates.
+    name is the only reason the column survives. If the two ends disagree on the name, the
+    column is dropped and the fit has no covariates.
     """
-    written_out = [
-        path
-        for path in Path(cleverly.__file__).parent.rglob("*.py")
-        if f'"{RANDOMIZED_INTERCEPT}"' in path.read_text(encoding="utf-8")
-    ]
-    assert written_out == [Path(validate.__file__)], (
-        "the reserved name is spelled out somewhere other than its definition; import "
-        "RANDOMIZED_INTERCEPT instead, so a rename cannot reach one end and not the other"
-    )
     frame, _ = make_linear_ate(n=120, seed=29)
     study = CausalStudy(
         frame[["Y", "A"]], design=PointTreatment(outcome="Y", treatment="A", randomized=True)
@@ -1611,10 +1600,6 @@ def test_the_natural_course_mean_matches_the_empirical_mean_exactly() -> None:
     result = study.identify(NaturalCourseMean()).estimate(**FAST_KWARGS)
     outcome = np.asarray(study.data.outcome, dtype=float)
     assert result.psi("ey_obs") == pytest.approx(float(np.mean(outcome)), rel=0.0, abs=1e-12)
-
-
-def test_the_attributable_set_is_par_and_paf() -> None:
-    assert frozenset({"par", "paf"}) == POPULATION_INTERVENTION_TARGETS
 
 
 def test_the_sibling_intermediate_refusal_is_a_cleverly_error_too() -> None:

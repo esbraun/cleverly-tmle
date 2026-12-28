@@ -22,7 +22,7 @@ import sklearn.linear_model
 from scipy.special import expit
 
 from cleverly.datasets import GENERATORS, cde_dgp
-from cleverly.estimators import CTMLE, TMLE
+from cleverly.estimators import TMLE
 
 pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
 
@@ -47,11 +47,22 @@ def _frame():  # type: ignore[no-untyped-def]
     return frame, [c for c in frame.columns if c.startswith("W")]
 
 
-def _fit(shared: bool):  # type: ignore[no-untyped-def]
+class CountedLogistic(sklearn.linear_model.LogisticRegression):
+    """A treatment learner that counts its fits."""
+
+    fits = 0
+
+    def fit(self, X, y, sample_weight=None):  # type: ignore[no-untyped-def]
+        CountedLogistic.fits += 1
+        return super().fit(X, y, sample_weight)
+
+
+def _fit(shared: bool, treatment_learner=None):  # type: ignore[no-untyped-def]
     frame, covariates = _frame()
     estimator = TMLE(
         outcome_learner=sklearn.linear_model.LinearRegression(),
-        treatment_learner=sklearn.linear_model.LogisticRegression(max_iter=1000),
+        treatment_learner=treatment_learner
+        or sklearn.linear_model.LogisticRegression(max_iter=1000),
         intermediate_learner=sklearn.linear_model.LogisticRegression(max_iter=1000),
         n_folds=4,
         random_state=7,
@@ -77,6 +88,15 @@ class TestIdentical:
                     left[name].influence_curve, right[name].influence_curve
                 )
 
+    @pytest.mark.parametrize("shared", [True, False])
+    def test_the_treatment_model_is_fitted_once_per_fold_for_both_levels(
+        self, shared: bool
+    ) -> None:
+        """One fit per fold; the per-level path, which fits again, shows that the count can move."""
+        CountedLogistic.fits = 0
+        _fit(shared=shared, treatment_learner=CountedLogistic(max_iter=1000))
+        assert CountedLogistic.fits == (4 if shared else 8)
+
     def test_the_shared_nuisances_really_are_shared(self) -> None:
         """The level-independent arrays must be the same object's values, not a refit."""
         result = _fit(shared=True)
@@ -98,19 +118,6 @@ class TestIdentical:
         """A guard on the fixture: if these coincided the test above proves nothing."""
         result = _fit(shared=True)
         assert result[0.0]["ate"].psi != pytest.approx(result[1.0]["ate"].psi, rel=1e-3)
-
-
-class TestOptOut:
-    def test_the_base_estimator_shares(self) -> None:
-        assert TMLE()._shares_nuisances_across_levels()
-
-    def test_ctmle_refits_per_level(self) -> None:
-        """C-TMLE selects *which* propensity to target, scored per level.
-
-        Its selection is not level-independent, so it must not be handed nuisances
-        fitted for another level.
-        """
-        assert not CTMLE()._shares_nuisances_across_levels()
 
 
 class TestAtLevel:

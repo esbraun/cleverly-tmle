@@ -1106,7 +1106,7 @@ class ContinuousSurvivalTMLE:
         container = ContinuousSurvivalData(
             T,
             D_raw.astype(int),
-            frame[treatment].to_numpy(),
+            np.array(frame[treatment].to_numpy()),
             L,
             (str(time), str(event), str(treatment), *(str(name) for name in baseline)),
             None,
@@ -1636,7 +1636,8 @@ class ContinuousSurvivalTMLE:
 
         The walk visits every unit at every walk-grid time for each cause on each pass, so it
         costs about ``n G J`` per pass with ``G`` about the observed event times before the last
-        target: about :math:`n^2`.  ``G`` is known only once the hazards are fitted (the walk
+        target. At fixed cause count this is quadratic only when G grows proportionally
+        to n.  ``G`` is known only once the hazards are fitted (the walk
         keeps every time where an initial hazard jumps, :func:`walk_grid`), so the price runs
         from the event-support grid, which the default Cox library walks, to the full grid of
         distinct times, which a hazard learner that jumps everywhere walks.  The fit's own walk
@@ -1662,8 +1663,9 @@ class ContinuousSurvivalTMLE:
         why = (
             f"It visits each of the {n:,} units at about {low_times:,} grid times for {causes} "
             f"on every pass ({high_times:,} times with a hazard learner that jumps at every "
-            f"time){extrapolated}, so it grows about as the square of the units: the observed "
-            "event times grow with them."
+            f"time){extrapolated}. With the same causes, work per pass grows linearly in the "
+            "units on a fixed grid and quadratically if the number of grid times grows in "
+            "proportion to the units. The number of passes can vary."
         )
         options = (
             "A binned-time fit (TimeToEvent(grid=...) on the study route) costs about linearly "

@@ -25,8 +25,6 @@ from tests.unit import test_stopping_rule_engines as engines
 from tests.unit import test_stopping_rule_longitudinal as longitudinal
 from tests.unit.test_outcome_tail import BINARY, UNBOUNDED
 
-#: No condition names the option-study roadmap item any more (X76 parts (a) to (f) are done).
-OPTION_STUDIES_ROADMAP = "X76"
 #: The sparse-arm label would mask the option's own reason on the small in-sample fixtures.
 pytestmark = pytest.mark.usefixtures("without_sparse_arm_label")
 REGISTERED_ROWS = support_module.registered_rows()
@@ -93,7 +91,6 @@ def test_a_declared_stopping_rule_lands_on_its_t52_row(
     assert rows(binary) == {f"T52.{rule}.{walk}.binary"}
     assert labels(binary) == {"supported"}
     assert BINARY in binary["ate"].support.reason
-    assert OPTION_STUDIES_ROADMAP not in evidence(result)
     # The witness: without the T52 rows the same fit matches no row.
     _without_rows(monkeypatch, "T52.")
     stripped = point(stopping=rule, targeting=targeting, estimands=RULE_ESTIMANDS)
@@ -116,7 +113,6 @@ def test_a_step_bound_or_best_iterate_under_a_rule_matches_no_row(
 ) -> None:
     result = point(stopping="scaled_var", estimands=RULE_ESTIMANDS, **settings)
     assert labels(result) == {"experimental"} and rows(result) == {None}
-    assert OPTION_STUDIES_ROADMAP not in evidence(result)
 
 
 @pytest.mark.parametrize("rule", ["scaled_var", "sample_size"])
@@ -124,7 +120,6 @@ def test_a_rule_fit_outside_the_t52_family_matches_no_row(rule: str) -> None:
     # The fixture asks for the ATT and ATC too (family P3), which T52 does not cover.
     result = point(stopping=rule)
     assert labels(result) == {"experimental"} and rows(result) == {None}
-    assert OPTION_STUDIES_ROADMAP not in evidence(result)
 
 
 def test_outcome_by_arm_carries_no_condition() -> None:
@@ -133,7 +128,6 @@ def test_outcome_by_arm_carries_no_condition() -> None:
     # (tests/unit/test_option_outcome_by_arm_witness.py).
     result = point(outcome_by_arm=True)
     assert labels(result) == {"experimental"}
-    assert OPTION_STUDIES_ROADMAP not in evidence(result)
     assert {estimate.support.row for estimate in result.estimates.values()} == {None}
 
 
@@ -157,7 +151,6 @@ def test_a_treatment_restriction_carries_no_condition() -> None:
     # As above: the ATT and ATC leave T54, whose study fits land on it
     # (tests/unit/test_option_adjustment_witness.py).
     assert labels(result) == {"experimental"}
-    assert OPTION_STUDIES_ROADMAP not in evidence(result)
     assert {estimate.support.row for estimate in result.estimates.values()} == {None}
 
 
@@ -168,7 +161,6 @@ def test_patience_on_a_pre_ordered_path_carries_the_permanent_condition() -> Non
     assert all(
         "stops a pre-ordered candidate path" in e.support.reason for e in patient.estimates.values()
     )
-    assert OPTION_STUDIES_ROADMAP not in evidence(patient)
     whole = patience_module.fit(**ordered)
     assert all("patience" not in e.support.reason for e in whole.estimates.values())
 
@@ -244,6 +236,3 @@ def test_a_longitudinal_stopping_rule_sets_the_label(rule: str, label: str) -> N
     assert {e.support.label for e in result.estimates.values()} == {label}
     if label == "experimental":
         assert {e.support.row for e in result.estimates.values()} == {None}
-        assert OPTION_STUDIES_ROADMAP not in {
-            i for e in result.estimates.values() for i in e.support.evidence
-        }

@@ -1375,54 +1375,42 @@ class TestTheReducedRegressionRefusalNamesNoRedraw:
 # ------------------------------------------- M7: the balancing policies reach no split
 
 
-def test_no_fit_reaches_the_strata_decision_under_a_balancing_policy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The refusal precedes every split, so ``_fold_strata`` sees ``"none"`` only.
+@pytest.mark.parametrize("policy", ["treatment", "treatment+outcome"])
+def test_no_cross_fitted_fit_runs_under_a_balancing_policy(policy: str) -> None:
+    """The refusal precedes every split and learner, and an in-sample fit draws no split.
 
-    This is what lets the two ``"treatment+outcome"`` refusals that stood inside that
-    method be deleted rather than kept for a caller who cannot reach them. The policy is
-    smuggled onto a constructed estimator as well as declared, because a copied or
-    modified estimator arrives that way. An in-sample fit accepts the declaration and
-    reaches no split: the fit trains on every row.
+    The policy is smuggled onto a constructed estimator as well as declared, because a copied
+    or modified estimator arrives that way. An in-sample fit accepts the declaration: it
+    trains on every row.
     """
-    seen: list[str] = []
-    original = TMLE._fold_strata
-
-    def recording(self: TMLE, data: Any) -> Any:
-        seen.append(self.stratify_folds)
-        return original(self, data)
-
-    monkeypatch.setattr(TMLE, "_fold_strata", recording)
+    named = re.escape(f"stratify_folds={policy!r}")
     frame, _ = make_nonlinear_bounded(n=120, seed=1)
-    columns: dict[str, Any] = {
-        "outcome": "Y",
-        "treatment": "A",
-        "covariates": BOUNDED_COVARIATES,
-    }
 
-    for policy in ("treatment", "treatment+outcome"):
-        named = re.escape(f"stratify_folds={policy!r}")
+    def smuggled(cross_fit: bool) -> Any:
+        estimator = bounded_fit(
+            cross_fit=cross_fit,
+            n_folds=3,
+            outcome_learner=CountingLinear(),
+            treatment_learner=CountingLogistic(max_iter=1000),
+        )
+        estimator.stratify_folds = policy
+        return estimator.fit(frame, outcome="Y", treatment="A", covariates=BOUNDED_COVARIATES)
+
+    with pytest.raises(ValueError, match=named):
+        bounded_fit(stratify_folds=policy, n_folds=3)
+    Counting.calls = 0
+    with pytest.raises(ValueError, match=named):
+        smuggled(cross_fit=True)
+    assert Counting.calls == 0, f"{Counting.calls} learner fit(s) ran before the refusal"
+    in_sample = smuggled(cross_fit=False).single()
+    assert Counting.calls > 0, "the counter is not installed"
+    ((_, test),) = in_sample.nuisance.folds
+    assert len(test) == len(frame)
+    # Selector-based collaborative fits draw selection folds at every setting, so
+    # they are refused at both, before the declaration reaches a partition.
+    for cross_fit in (True, False):
         with pytest.raises(ValueError, match=named):
-            bounded_fit(stratify_folds=policy, n_folds=3)
-        for cross_fit in (True, False):
-            smuggled = bounded_fit(cross_fit=cross_fit, n_folds=3)
-            smuggled.stratify_folds = policy
-            if cross_fit:
-                with pytest.raises(ValueError, match=named):
-                    smuggled.fit(frame, **columns)
-            else:
-                smuggled.fit(frame, **columns)
-        # Selector-based collaborative fits draw selection folds at every setting, so
-        # they are refused at both, before the declaration reaches a partition.
-        for cross_fit in (True, False):
-            with pytest.raises(ValueError, match=named):
-                collaborative(stratify_folds=policy, cross_fit=cross_fit)
-    assert seen == [], f"a fit reached _fold_strata under {sorted(set(seen))}"
-
-    # The control: the recorder is installed, and an ordinary cross-fitted fit reaches it.
-    bounded_fit(n_folds=3).fit(frame, **columns)
-    assert seen == ["none"]
+            collaborative(stratify_folds=policy, cross_fit=cross_fit)
 
 
 # --------------------------------- the study seam: every layer one policy has to reach
@@ -1746,22 +1734,6 @@ class TestTheFoldPolicySeamReachesEverySplitLayer:
             frame,
         )
         np.testing.assert_array_equal(shipped, mutated)
-
-    def test_the_recorded_plan_still_names_no_strata(self) -> None:
-        """The caveat ``FoldPolicyMixin`` records, pinned so that a reader is not surprised.
-
-        :meth:`~cleverly.estimators.TMLE.crossfit_plan` reads ``self.stratify_folds``
-        rather than the method this seam replaces, so the plan on the stratified arm's
-        result describes a split that arm did not draw. Nothing on the property path reads
-        it. The assertion is here so the mismatch is a recorded fact rather than a
-        discovery.
-        """
-        result = (
-            multi_arm_properties.FoldPolicyDRTMLE("treatment_stratified", **drtmle_settings())
-            .fit(multi_arm_frame(), outcome="Y", treatment="A", covariates=MULTI_ARM_COVARIATES)
-            .single()
-        )
-        assert result.config.crossfit.stratify_by == ()
 
     @pytest.mark.parametrize("seam", ["FoldPolicyCTMLE", "FoldPolicyDRTMLE"])
     def test_an_undeclared_policy_is_refused_before_the_estimator_is_built(self, seam: str) -> None:

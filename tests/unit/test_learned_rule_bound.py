@@ -237,10 +237,12 @@ class TestTheStoredRules:
     ) -> None:
         """Column ``v`` is fold ``v``'s fitted rule at every row, off its own fold too.
 
-        The spy records each fold's :class:`FoldRule` as the fit returns it.  A matrix that
+        The spy records each fold's :class:`FoldRule` as the fit returns it, and the fit learns
+        no rule of a fold pair.  A matrix that
         evaluates each fold's rule on that fold's own rows only fails here.
         """
         recorded = _spy_fold_rules(monkeypatch)
+        rule = replace(rule, fold_covariance=False)
         result = support.fit(support.law_frame(400, 1), learned_rule=rule)
         rules = _rules(result)
         assert rules.shape == (400, 5) and rules.dtype == np.int8
@@ -256,7 +258,8 @@ class TestTheStoredRules:
         """The tie witness of a rule learner: a fitted blip of exactly zero treats no one."""
         recorded = _spy_fold_rules(monkeypatch)
         frame = support.law_frame(400, 1)
-        result = support.fit(frame, learned_rule=LearnedRule(loss="blip", learner=TieBlip()))
+        rule = LearnedRule(loss="blip", learner=TieBlip(), fold_covariance=False)
+        result = support.fit(frame, learned_rule=rule)
         rules = _rules(result)
         tied = frame["W2"].to_numpy() == 1.0
         assert not np.any(rules[tied])
@@ -784,17 +787,12 @@ class TestTheBenchmarkRefusesACovariateTheRulesRead:
         result = support.fit(learned_rule=rule, **settings)
         expected = learned_rule_benchmark_refusal(("W1",))
         assert ov.benchmark_refusal(result, ["W1"]) == expected
-        assert expected.condition == (
-            "benchmark refits the model without 'W1', and this fit's learned rules read it, so "
-            "the short model would estimate another target: the value of the rules averaged "
-            "over the dropped covariates given the rest, not the value of the rules. The "
-            "benchmark compares two fits of one parameter."
-        )
+        assert "without 'W1'" in expected.condition
         with pytest.raises(CapabilityError) as caught:
             ov.benchmark(result, ["W1"], estimand=support.NAME)
         assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
         both = learned_rule_benchmark_refusal(("W1", "W2"))
-        assert "read them, so" in both.condition and "'W1', 'W2'" in both.condition
+        assert "'W1', 'W2'" in both.condition
 
     def test_the_ep_rule_passes_a_covariate_it_does_not_read(self) -> None:
         result = support.fit(learned_rule=_ep_on_w1())

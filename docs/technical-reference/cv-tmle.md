@@ -227,7 +227,9 @@ The learned-rule value of
 [learned rules](point-treatment-tmle.md#learned-rules) reports the mean of the split
 estimates, with the variance $n^{-2}\sum_i \bar\phi_i^2$ of the mean of the split curves. Under the
 stacked report each split curve is centred at its own pooled estimate, and the variance is the
-centred rule $\{n(n-1)\}^{-1}\sum_i (\bar\phi_i - \bar\phi)^2$ of the mean curve. Each
+centred rule $\{n(n-1)\}^{-1}\sum_i (\bar\phi_i - \bar\phi)^2$ of the mean curve. Each variance
+adds the clipped mean of the splits' covariances between the folds that learned the rules
+([learned rules](point-treatment-tmle.md#learned-rules)). Each
 split of that fit learns its own rules and so defines its own target, and the median of the
 split estimates estimates no defined parameter. The mean is linear, so that fit's
 `covariance()`, `contrast()` and `ratio()` read the mean curve as on one split.
@@ -488,6 +490,7 @@ Each row gives the shipped remedy in the message's own words.
 | `cv_evaluation=True` with `id=` and no learned rule, when the clusters differ in a requested estimand's denominator mass | `CapabilityError` with code `api_redirection` before any learner | "Use the default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). It estimates the same effect from all folds at once, avoids this amplification, and its interval still accounts for the clustering." For a binary fit with `conditional_form="arm_mean"` and equal total masses it can add "Or leave out att: estimands=("ate", "ey1", "ey0") can use cv_evaluation=True with these clusters.", naming `att and atc` when both differ. A `"known_score"` fit gets only the stacked alternative. The message names the estimand, the range of the mass and the cluster count ([clusters of unequal mass](#clusters-of-unequal-mass)) |
 | `cv_evaluation=True` with `strata=` and a target outside the arm and regime means and their contrasts and the learned-rule value, a missing outcome, an intermediate variable, or `id=` | `CapabilityError` before any learner | for a target, "Request the arm or regime means and their contrasts (estimands=('ate', 'ey') on the arm axis), or use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False))." For the others, "Use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False))." The message names [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata). A cross-fitted missing treatment meets the composite refusal of X53 first, and a ratio or an MSM coefficient meets the `cv_evaluation=True` refusal of X61 first |
 | `cv_evaluation=True` with `strata=` and a drawn split whose validation fold holds no row of a stratum, or no row of an arm inside a stratum | `DataError` before the first learner | "Either use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False)), declare fewer baseline strata, or collect more observations at the rare level." A learned-rule fit reads the same remedy, because its stacked report runs. The message names the fold, the stratum and the arm |
+| `msm=` or `effect_modification=` under `targeting_scheme="fold"`, and a validation fold whose rows do not [identify its update](msm-projections.md#rows-that-identify-a-point-treatment-model) | `DataError` before the first learner | "Use one pooled fluctuation (targeting_scheme='pooled'), merge the rare level of the modifier into another, or drop the term." The message names the fold, the arm and the terms |
 | `learned_rule=` with `strata=` and `id=` | `CapabilityError` before any learner | "Fit the clustered learned-rule value without strata=, or the stratified learned-rule value without id=." The message names [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata) |
 | a `split_plan=` with no generator record | `MethodConfigurationError` at construction, `DataError` at fit time | "Pass result.split_plan from a fit with unstratified folds (stratify_by='none'), or build the plan with SplitPlan.from_folds over random_partition draws" |
 | a `split_plan=` whose labels the record does not draw | `DataError` before the first learner | "A fit accepts only the labels the recorded fold count and seed draw, because other labels could have been chosen by reading the outcome". The message names the repeat and the number of differing rows |
@@ -738,6 +741,13 @@ A weighted unclustered fit or an unclustered `att` or `atc` can also have a rand
 denominator. Under the same expansion for iid rows with about $n/V$ rows per fold,
 the leading bias is of order $V/n$ when nonzero. The package keeps the equal average
 for independent rows and applies the mass check only to clusters.
+
+A learned-rule fit also learns the rule without each pair of folds, $V(V-1)/2$ more fits, because its
+folds are correlated through the rules they learn from each other's rows. Its variance adds that
+covariance ([learned rules](point-treatment-tmle.md#learned-rules)). Two folds leave no rows outside a pair, so a
+2-fold fit reports the curve's variance. `LearnedRule(fold_covariance=False)`
+does the same at any number of folds. Every learned-rule value reads experimental ([the label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and in
+these two cases the reason names the missing covariance.
 
 A learned-rule fit keeps the equal average even when ratio bias is possible.
 Its target, $V^{-1}\sum_v \Psi_{d_{nv}}(P_0)$, weights the

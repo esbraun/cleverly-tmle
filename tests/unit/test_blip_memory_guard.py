@@ -28,7 +28,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from cleverly.exceptions import MethodConfigurationError
+from cleverly.exceptions import CapabilityError, MethodConfigurationError
 from cleverly.longitudinal import BlipProjection, blip
 from cleverly.longitudinal import _blip_memory as guard
 from cleverly.longitudinal._memory_guard import LongitudinalMemoryError
@@ -133,7 +133,10 @@ def test_a_refit_checks_the_figure_its_preview_reports() -> None:
 def test_the_kept_node_fits_guard_their_own_refits() -> None:
     result = _fit(_estimator(max_memory_bytes=2**40))
     for index in range(len(result.node_fits)):
-        assert result.node_fits[index].estimator._check_memory is True
+        fit = result.node_fits[index]
+        fit.estimator.max_memory_bytes = 1
+        with pytest.raises(LongitudinalMemoryError):
+            fit.estimator.refit(fit.data, random_state=3)
 
 
 def test_with_workers_the_fit_checks_the_figure_its_preview_reports() -> None:
@@ -217,12 +220,15 @@ def test_the_band_phase_drops_with_the_band_off() -> None:
     assert guard.final_terms(off)["F_band"] == 0.0 < guard.final_terms(on)["F_band"]
 
 
-def test_the_guard_runs_after_the_refusals_and_before_the_first_learner() -> None:
-    source = Path(blip.__file__).read_text()
-    fit = source[source.index("    def fit(") : source.index("    def _declare(")]
-    assert fit.index("classify_blip_fit(") < fit.index("check_blip(")
-    assert fit.index("check_blip(") < fit.index("fit_prefix_retention(")
-    assert fit.index("check_blip(") < fit.index("self._fit_node(")
+def test_a_refused_declaration_is_refused_before_the_guard_reads_the_budget() -> None:
+    """The guard comes after the refusals; that it precedes every learner is shown by
+    ``test_the_fit_refuses_below_its_prediction_before_any_learner``."""
+    negative = _estimator(
+        max_memory_bytes=1, weights=lambda t, frame: -np.ones(len(frame)), weights_kind="known"
+    )
+    with pytest.raises(CapabilityError, match="negative or non-finite") as caught:
+        _fit(negative)
+    assert not isinstance(caught.value, LongitudinalMemoryError)
 
 
 # ------------------------------------------------------------------ the calibration

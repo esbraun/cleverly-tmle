@@ -191,6 +191,10 @@ def test_the_preview_counts_every_fit_of_the_run(
     assert found.plan.exact == (case != "a DR-TMLE template")
     support.check(found, plain=PLAIN_ROLES)
     _check_candidates(found.plan, seen)
+    assert {entry.candidate for entry in found.result} == set(seen)
+    for entry in found.result:
+        others = set() if case == "one at a time" else set(seen) - {entry.candidate}
+        assert set(entry.adjustment_set) == {"W"} | others
     assert dict(found.plan.multipliers)["candidate exposures"] == 3
 
 
@@ -354,3 +358,22 @@ def test_the_preview_refuses_as_the_run_does_and_fits_nothing(case: str) -> None
         assert sum(support.CLASS_WIDE.values()) == 0
         messages.append((type(raised.value), str(raised.value)))
     assert messages[0] == messages[1]
+
+
+@pytest.mark.parametrize("levels,count", [(2, 1), (2, 2), (3, 2)])
+def test_candidate_memory_scope(levels: int, count: int) -> None:
+    frame = _frame(levels=levels)
+    names = ["X1", "X2"][:count]
+    est = _tmle(estimands=["ate"])
+    plan = rank_exposures_plan(
+        frame, outcome="Y", candidates=names, covariates=["W"], estimator=est
+    )
+    assert plan.peak_bytes is None
+    full = " ".join(str(plan.summary(detail="full")).split())
+    for name in names:
+        others = ["W", *(x for x in names if x != name)]
+        point = est._planned_fits(frame, outcome="Y", treatment=name, covariates=others)
+        note = next(n for n in point.notes if "predicted to need" in n)
+        scoped = f"Candidate {name!r}. {note}"
+        assert scoped in plan.notes and scoped in full
+    assert "joint adjustment" in full and "accumulated results" in full

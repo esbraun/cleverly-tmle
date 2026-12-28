@@ -287,7 +287,7 @@ The solver applies the options at each node of each regimen.
 | item | rule |
 | --- | --- |
 | units $n_u$ | the distinct clusters of the panel when `cluster=` is set, else the rows. The solver receives every row, and a unit that does not follow the regimen adds zero. So the span and $n_u$ are those of the panel |
-| `msm=` | one stacked solve over the regimen cells. The unit codes are tiled, so a subject counts once across its cells |
+| `msm=` | one stacked solve over the regimen cells. The unit codes are tiled, so a subject counts once across its cells. The steps, norms and rules of a node are read in the scale of its own design, so they do not depend on how the basis is coded ([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)) |
 | cross-fitting | the pooled targeting pass applies the options once over every fold |
 | repeated outcomes | each horizon applies the options at its own nodes |
 | long panels | the same node solver, so each node applies them |
@@ -744,12 +744,11 @@ that horizon. `LTMLE` has no per-horizon range check. A fit with `msm=` runs no 
 declared `q_bounds` replaces the derived range (`tests/unit/test_repeated_outcome_container.py`,
 W16).
 
-`tests/unit/test_repeated_outcome.py` checks the reduction at every horizon for 13 compositions
-of `LTMLE` and 13 of `SDR`, and for 11 of those 13 compositions of `IPSI` plus six incremental
-ones: the estimate, the influence curve, every node regression and the cumulative mechanism, at
+`tests/unit/test_repeated_outcome.py` checks the reduction at every horizon for each composition
+of `LTMLE`, `SDR` and `IPSI` that the end-of-study fit admits: the estimate, the influence curve, every node regression and the cumulative mechanism, at
 `rtol=1e-12`. A plan with an odds tilt refuses in `SDR`, and the repeated fit raises the same
-message as the end-of-study fit. The other two `IPSI` compositions refuse with the end-of-study
-message. `tests/unit/test_influence_gateaux_repeated.py` checks the influence curve against
+message as the end-of-study fit. An `IPSI` composition that the end-of-study fit
+refuses raises the same message. `tests/unit/test_influence_gateaux_repeated.py` checks the influence curve against
 the complex-step Gateaux derivative of the g-formula on two exact laws in
 `tests/discrete_law_repeated.py`. One law is binary. The other has three values per node. Ten
 mutation controls fail these tests, among them the absorbing seed $\max_{s \le h} Y_s$, a history
@@ -1513,7 +1512,7 @@ $r$ and a horizon $t$, and each cause $j$ gets its own projection. The implement
 | projection | `cleverly.msm.solve_projection` of the targeted plug-ins $\Psi^*_{c,j}(W_i)$, the solver of the iterated-mean MSM. A hazard fit has no outcome scaler, so the plug-ins enter raw |
 | metric | the full empirical covariance of the targets' cell-centred curves at the initial fit, floored at $10^{-12}$ on its diagonal and fixed for the walk. The coefficient scores of an intercept, a dose and a trend share most of their cells, and a diagonal metric then walks thousands of steps. It is fixed at the initial fit, as Remark 2 of Rytgaard and van der Laan (2024) fixes its diagonal metric. A metric changes the direction of each step, not where the walk stops: the stopping rule reads the relative score and not the metric, and the norm of a positive definite metric is zero only at a zero score |
 | remainder | each cell's hazard remainder, a sum over nodes of products of the hazard error and the error of $q/(gG)$ (Moore and van der Laan 2009, Section 4.1.2), plus the second-order term of the projection. No regression is fitted on an estimated index |
-| settings | competing causes, observation weights, clusters, cross-fitting, the declared `stopping=` rules and `iterate="best"` apply as on the cell walk. A declared rule reads the coefficient targets |
+| settings | competing causes, observation weights, clusters, cross-fitting, the declared `stopping=` rules and `iterate="best"` apply as on the cell walk. A declared rule reads every combination of the coefficient targets ([targeting rules on the hazard walk](#targeting-rules-on-the-hazard-walk)) |
 | refused | the per-horizon algorithm (H14) and `isotonic=True` (H5) ([hazard and isotonic refusals](scope-and-refusals.md#hazard-and-isotonic-survival-refusals)). `node_bounds=` beside `msm=` stays refused on either survival model (R-i3) |
 
 `result.msm_fits[j].hazard` holds the walk record, shared by every cause: its targets are
@@ -1552,6 +1551,28 @@ curve with unit weights, and its score part with other weights, as the declared 
 states. Under a declared rule the inner maximum-likelihood fit of a per-horizon step stops at
 `min(tol, 1e-12)`. The shipped bar is `tol * 1e-2`.
 
+With `msm=` the targets are the coefficients of a basis the user codes, so a declared rule is asked
+of every combination of them, as [for a point fit](point-treatment-tmle.md#columns-the-user-codes).
+
+| part | the walk with `msm=` under a declared rule |
+| --- | --- |
+| $C$ of `scaled_var` | the covariance of the reported coefficients' influence curves before their inverse Jacobian. So each coefficient's residual is at most $1/\min(\log n_u, 10)$ of its first-order standard error, when the joint inequality itself holds. A fit accepted as solved has a residual at the solver's tolerance instead. With weights other than one it is the covariance of the score parts |
+| $G$ of `sample_size` | $P_n\, w \sum_{k,l} h h^\top$ over the nodes $k$ where the unit is at risk and the causes $l$, with $h$ the coefficients' clever covariate at the initial hazards |
+| ridge of the metric | $10^{-12}\, t\, G$ with $t = \operatorname{tr}(G^+ \Sigma) / p$, in place of the $10^{-12}$ floor. It follows a recoding of the basis, so a walk that stops short of the root stops at the same hazards. With a cause that has very few events, $\Sigma$ is nearly singular and rounding is larger: with one event in 300 rows, a coefficient of that cause moved by $2.4\times10^{-3}$ standard errors between two codings, and as much when the rows were reordered |
+| solved | a relative score of at most `min(tol, 1e-10)` in every column of every coding also meets the rule. It is judged by the bound $L\sqrt{s^\top G^+ s}$ of a point fit, with $G$ and $L$ read at the current hazards |
+
+The default test and its metric are unchanged, and they read the columns as they are coded. The
+default test can therefore call an equation solved that is not: in a column such as $W + 1$ the other
+units enlarge the scale, which hides the unsolved score of a rare group. With 120
+units, eight of them in a group with no event and weight 0.001, and `alpha=0.9999995`, a thousand
+times closer to 1 than the default, the walk read converged at `W + 1` and unconverged at `W`. The
+estimates were 0.006 and 0.217. A declared rule reads the bound of the last row above and does not have this fault.
+
+`tests/unit/test_projection_basis_longitudinal.py`
+compares both ratios with a hand computation, from the reported influence curves and from numerical
+slopes of the score, with one and two causes, uneven weights and clusters. It checks that a shift of the modifier by 1,000 standard deviations moves a
+coefficient by at most $10^{-6}$ standard errors, and one by 10,000 by at most $10^{-5}$.
+
 The record holds `stopping`, `thresholds`, `rule_ratio` and `best_iterate`. The fit judges
 `converged`, `failure` and the rule ratio at the reported iterate. A fit under a declared rule
 prints the `stopping_rule` note in `res.summary()`, and a missed rule prints the `score_unsolved`
@@ -1567,7 +1588,7 @@ hazard learner.
 | a per-horizon best iterate equals the fit capped at that iterate | `test_best_on_the_per_horizon_fit_is_the_fit_capped_at_its_iterate` |
 | a one-step best iterate is the last accepted step | `test_best_on_the_one_step_walk_is_the_last_accepted_step` |
 | a step bound changes the per-horizon walk, and with a search it reaches the truth | `test_a_step_bound_changes_the_per_horizon_walk` |
-| the defaults written out are bit-identical, and no point-treatment solver runs | `test_the_written_out_defaults_are_bit_identical_to_the_omitted_ones`, `test_the_hazard_walk_calls_no_point_treatment_solver` |
+| the defaults written out are bit-identical | `test_the_written_out_defaults_are_bit_identical_to_the_omitted_ones` |
 
 #### Monotonicity
 
@@ -1718,7 +1739,7 @@ one cause only, because with two causes `survtmle` uses a different scale.
 | `tests/unit/test_survival_monotone.py` | the W1 witness of the monotonicity table |
 | `tests/unit/test_hazard_empty_cells.py` | the hold, its mutation, and the status |
 | `tests/unit/test_hazard_full_cells.py` | the hold of a full cell at one, its mutation, the status, and per-horizon convergence. With two and three causes, a full cell keeps the fitted shares, the maximum-likelihood fallback reads it over the causes alone, and a correct split survives a wrong treatment model. The upper clip keeps the cause ratios of a unit outside a full cell, and with one cause it equals the plain clip. Each has a deliberate mutation |
-| `tests/unit/test_hazard_refusals.py` | each refusal H3 to H6, H8 to H10, H12, H14 to H16, H18 to H24 and H26 by type and message, before any learner, and H25 before any targeting. Also fits of the designs H1, H2, H7 and H11 refused |
+| `tests/unit/test_hazard_refusals.py` | each refusal H3 to H6, H8 to H10, H12, H14 to H16, H18 to H24 and H26 by type and the named part of its message, before any learner, and H25 before any targeting. Also a fit of the design H11 refused |
 | `tests/unit/test_hazard_targeting_rules.py` | the targeting rules on both algorithms, and H13 |
 | `tests/unit/test_hazard_node_bounds.py` | bounded hazards: the refusals, the identities, the exact checks, the finite-sample witness, the held cells and the mutation controls |
 | `tests/e2e/test_hazard_survival.py` | the `TimeToEvent` study path with three arms, two causes, a policy, weights, clusters and two folds. Also the replay, the bootstrap diagnostic, the summary, the nuisance report, and `save` and `load` |
@@ -1824,7 +1845,7 @@ hazard learner at the observed treatment.
 | evidence | what it shows |
 | --- | --- |
 | `tests/unit/test_hazard_mtp.py` | on finite grid laws realised exactly, with censoring, a wrong hazard learner with the true mechanism gives the exact $\psi_{d,j}(t)$ within `1e-8` on both algorithms, at a categorical node, and at a continuous and a mixed node on the density and the classifier routes, for a deterministic policy and a randomizer, while its plug-in misses. The held-cell checks give the same for each of two competing causes. Mutations: dropping $r$ or $1/G$ from $\omega$ misses; an unweighted loss breaks the derivative identity; predicting the mixed slots at the observed components misses; reading the first branch of a randomizer misses; one walk shared by two policies misses; an unheld empty or full dose cell leaves a score the walk cannot solve; with observation weights that are not one, dropping $w$ from $\omega$ breaks the derivative identity; dropping the plug-in term from the influence curve misses. Also $\omega / w$ equals the iterated-mean clever covariate of the same plan at every node, each slot is predicted at its own design, the held cells hold every slot or level they key, the cross-fitted slot hazards equal a manual refit, and each one-step curve never decreases. The same exactness holds for the law as weighted data, for a vector of two doses (where it also equals the iterated-mean estimate), and for a mixed policy that sets the categorical component. With saturated hazards and the true mechanism the influence curve equals the iterated-mean curve within `1e-10` row by row, at each node kind, for a randomizer, and for contrasts with another policy walk and with a static arm. Bounded nodes with a zero and a positive floor, `iterate="best"` and `step_bound=` keep the estimate exact; a floored empty slot cell is excluded; `stopping="scaled_var"` stops at its rule; with `id=` the variance is that of the cluster-summed curve |
-| `tests/unit/test_hazard_refusals.py` | H16, H19, H20 and H24 by type and message, before any learner, H25 before any targeting, and fits of the designs that H7 and H11 refused |
+| `tests/unit/test_hazard_refusals.py` | H16, H19, H20 and H24 by type and the named part of the message, before any learner, H25 before any targeting, and a fit of the design that H11 refused |
 
 The [hazard modified-treatment-policy study](method-evidence/hazard-mtp.md) covers one-step fits of
 a deterministic policy beside the natural course, with correctly specified low-dimensional learners
@@ -1973,7 +1994,7 @@ through node $k$.
 | evidence | what it shows |
 | --- | --- |
 | `tests/unit/test_hazard_multinode.py` | on an exact law with two and three binary nodes, realised exactly as weighted data, a wrong hazard learner with the true mechanism gives the exact $\psi_{r,j}(t)$ within `1e-8` on both algorithms for a static arm, a rule of $W$, a policy that reads the earlier arm, and a regimen that draws at node 1 and then stays, while its plug-in misses. The same holds for each of two competing causes and for a working model over four two-node paths. The copies of one hazard are bit-equal after the walk, and with saturated hazards the influence curve equals the iterated-mean curve within `1e-10`. Declared first-node treatment probabilities give the same exactness, and the true mechanism declared at every node, or the true retention declared, is refused before any learner (H26). Mutations: dropping the plug-in term, slots read from the observed plan values, each slot's later treatment factor read at the unit's observed history (the walk converges and the estimate misses), copies updated apart, slot mass counted twice, a wrong node-1 weight, a residual kept for a deviated unit, and a working model targeting the cells, each miss or break an identity. Also an empty prefix cell holds every copy, a treatment that never changes reduces to the held fit, the settings above carry over, the cluster variance is that of the summed curve, the cross-fitted path hazards equal a manual refit, the replay at the fitted bound is bit-identical, H17 fires before any learner when a policy draws, and static arms past the same predicted peak reach the learners |
-| `tests/unit/test_hazard_refusals.py` | H15, H18, H21, H22, H23 and H26 by type and message, before any learner |
+| `tests/unit/test_hazard_refusals.py` | H15, H18, H21, H22, H23 and H26 by type and the named part of the message, before any learner |
 
 The registered study [treatment at several nodes on the hazard path](method-evidence/hazard-multinode.md)
 measures this fit on a three-node and a four-node law with a binary treatment, one cause and
@@ -2318,7 +2339,7 @@ remainder common to two regimens cancels in the difference and stays in each lev
 | interval | the kind the cell measured: Wald, percentile, BCa, or the Wald interval of `variance="policy_weighted"`. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
 | ratio | at the visit and regimens where a ratio cell measured it, whatever the labels of its two levels |
 | simultaneous band | a band needs the row's `band` kind and every member supported, or the exact set of targets that a passing band cell scored, on `G23.cross_fitted`, `G46.tmle.binary_k5` and `G46.tmle.categorical_k5` |
-| width of the in-sample regressions | matched apart from the target. A regression past the limit needs a [studied design](inference.md#width-of-a-longitudinal-regression) of the row for the same kind of interval |
+| width of the in-sample regressions | the 31-column exception is specific to the visit-3 three-arm difference between arms 2 and 0 in either direction. A regression past the limit needs a [studied design](inference.md#width-of-a-longitudinal-regression) of the row for the same kind of interval |
 | `contrast(function, names)` | never supported on a row that states its targets, since the label cannot read a user's function. For a difference of two plans, name one as `reference=` in the fit |
 
 The bracketing of visits is an interpolation: a cell that passes at two visits bounds no remainder
@@ -3124,8 +3145,7 @@ record captured before the change. It checks that each draw of every design in
 `tests/unit/_longitudinal_repeats_support.py` equals a single-draw fit. It gives a nonzero witness
 for every rule in the tables above.
 
-A registry test maps every estimator keyword, result member, assessment
-capability, data declaration and `CausalStudy` step to a repeated-fit witness. The
+A registry test maps every estimator keyword and data declaration to a repeated-fit witness. The
 [repeated cross-fitted longitudinal study](method-evidence/repeated-cross-fitted-longitudinal.md)
 measures the coverage of the median over draws.
 
@@ -3749,7 +3769,7 @@ The registered study [SDR on a repeated outcome](method-evidence/repeated-outcom
 measures the coverage of this curve. In its 28 positive interval cells, the coverage intervals span
 0.9357 to 0.9549 and the SE-ratio intervals span 0.9459 to 1.0169. The study pairs with R `lmtp`
 1.5.4 on the same draws, and the paired estimates agree to 1.2e-15. The exact-law witnesses E1 to E3, E2b
-and E8, and the eleven mutation controls in `tests/unit/test_repeated_outcome_sdr_mutations.py`,
+and E8, and the mutation controls in `tests/unit/test_repeated_outcome_sdr_mutations.py`,
 stand behind the point estimate and the curve.
 
 ## Incremental interventions over time
@@ -4182,7 +4202,7 @@ With $j$ the worker count `n_jobs` resolves to (`joblib.effective_n_jobs`) and $
 
 $$
 \begin{aligned}
-\text{workers} &= (m(F) - 1)\,\text{draw} + \min(j, F)\, w(F)\, \text{draw} + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ F > 1), \\
+\text{workers} &= (m(F) - 1)\,\text{draw} + \min(j, F)\, w(F)\, \text{draw} + c(F) + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ F > 1), \\
 \text{bootstrap} &= \text{draw} && (j = 1,\ b > 0), \\
 \text{bootstrap} &= \min(j, b)\,(\text{draw} + \text{panel}) + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ b > 0),
 \end{aligned}
@@ -4193,7 +4213,13 @@ parallel replicate copies. The 240 MiB is the resident set of a started loky wor
 measured after the light fits), and the 64 MiB covers loky's two helper processes (14 and 39 MiB
 measured). loky starts all $j$ workers on the first parallel submit, however many tasks there are,
 so the term counts $j$ workers, not $\min(j, F)$. $w(F)$ is the share of a draw a fold worker holds
-and $m(F)$ the multiple of a draw the parent holds.
+and $m(F)$ the multiple of a draw the parent holds. Add the fixed allowance $c(F)$ once,
+converting the interpolated table value from MiB to bytes by multiplying by $2^{20}$.
+For example, take IPSI with 10,000 units, five nodes, three regimens, one final horizon,
+155 design columns, one draw, the default simultaneous band, four jobs and no refits.
+At ten folds the 453 MiB allowance brings the prediction to 2,965,049,359 bytes.
+At three folds the allowance is zero and the prediction is 1,962,774,723 bytes.
+Both calculations use unrounded coefficients.
 
 With `simultaneous=True`, the default, the multiplier band reuses a buffer of $\text{block}(n)$
 replicates of $n$ doubles, where $\text{block}(n)$ is `cleverly.inference.multiplier._block_size(n,

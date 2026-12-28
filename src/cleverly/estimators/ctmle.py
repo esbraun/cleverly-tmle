@@ -2364,6 +2364,7 @@ default="greedy"
         cell_rows: IntArray | None = None,
         raw_submodel: Submodel | None = None,
         align_folds: Sequence[IntArray] | None = None,
+        fold_transfer: Any = None,
     ) -> dict[str, Any]:
         """Every estimand, with the stack-failure status on an estimate that reads a failed arm.
 
@@ -2394,6 +2395,7 @@ default="greedy"
                 align_folds=align_folds,
                 natural_course=natural_course,
                 cell_rows=cell_rows,
+                fold_transfer=fold_transfer,
             )
             # Only the first build records: the shipped rebuild below reads the same targets.
             READS_SINK.reset(reads_token)
@@ -3114,6 +3116,7 @@ default="greedy"
         *,
         force_treatment: bool = False,
         warn_unweighted: bool = False,
+        levels: Sequence[float] = (),
     ) -> tuple[tuple[Folds, int], ...]:
         """Realize every outer draw, then check each one against the per-arm design.
 
@@ -3129,6 +3132,8 @@ default="greedy"
             The prepared data.
         estimands : tuple of str
             The resolved estimands.
+        levels : sequence of float
+            The levels of the intermediate the draws serve.
 
         Returns
         -------
@@ -3136,7 +3141,11 @@ default="greedy"
             One ``(folds, seed)`` pair per draw.
         """
         draws = super()._repeat_draws(
-            data, estimands, force_treatment=force_treatment, warn_unweighted=warn_unweighted
+            data,
+            estimands,
+            force_treatment=force_treatment,
+            warn_unweighted=warn_unweighted,
+            levels=levels,
         )
         if is_per_arm_oat(self) and (
             data.has_strata or data.has_missing_outcome or data.has_missing_treatment

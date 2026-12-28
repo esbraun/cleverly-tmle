@@ -21,9 +21,8 @@ rev 2.1, section 3), with W-a3 and W-a4 as rev 2 replaced them:
   unsolved by more than 1e-3 and moves the point by more than 0.01 on a fixed draw.
 
 The label is option C: under the in-sample scheme only, the support key reads the learner
-families, and an adaptive learner makes the fit warn.  A wave-1 study fit keeps its row, a fit
-whose outcome and treatment learners both read ``donsker`` reads T43, and a rule learner keeps
-such a fit off that row.
+families, and an adaptive learner makes the fit warn.  Every in-sample fit reads
+experimental whatever its learners.
 """
 
 from __future__ import annotations
@@ -628,7 +627,6 @@ class TestTheLabel:
     def test_parametric_learners_key_donsker_and_do_not_warn(self) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("error", UserWarning)
-            # The label goes no further down than the 2,000 rows its study ran.
             result = support.fit(
                 support.law_frame(2000, 0), outcome_learner=InteractionLogistic(), **IN_SAMPLE
             )
@@ -636,9 +634,7 @@ class TestTheLabel:
         assert options["outcome_learner_family"] == "donsker"
         assert options["treatment_learner_family"] == "donsker"
         assert in_sample_learner_condition(result.estimator, result.data) is None
-        # The learned-rule-in-sample study registers T43 for these two families.
-        assert result.estimates[support.NAME].support.label == "supported"
-        assert result.estimates[support.NAME].support.row == "T43"
+        support.assert_reads_experimental(result.estimates)
 
     def test_a_rule_learner_keys_its_family(self) -> None:
         rule = LearnedRule(loss="blip", learner=LinearRegression())
@@ -649,8 +645,6 @@ class TestTheLabel:
             )
         options = dict(result.config.support_key.options)
         assert options["rule_learner_family"] == "donsker"
-        # The mutation of T43's match: every learner is Donsker, but no study measured a
-        # rule learner in sample, so the extra family keeps the fit off the row.
         assert result.estimates[support.NAME].support.label == "experimental"
 
     @staticmethod
@@ -713,13 +707,11 @@ class TestTheLabel:
             assert not {name for name in options if name.endswith("_learner_family")}
             assert in_sample_learner_condition(support.learned_tmle(**settings), None) is None
 
-    def test_a_wave_1_study_fit_keeps_its_row(self) -> None:
-        """R2: the T24 configuration (``learned-rule-cvtmle``, a Pipeline learner) reads T24."""
+    def test_a_wave_1_study_fit_reads_experimental(self) -> None:
+        """The ``learned-rule-cvtmle`` configuration has no support row since X332."""
         frame = law.draw("non_exceptional", 2000, 5)
         result = law.fit(frame, law.outcome_learner(), 7)
-        support_record = result.estimates[support.NAME].support
-        assert support_record.row == "T24"
-        assert support_record.label == "supported"
+        support.assert_reads_experimental(result.estimates)
 
     def test_the_summary_prints_the_warning_and_no_generic_in_sample_note(self) -> None:
         with warnings.catch_warnings():

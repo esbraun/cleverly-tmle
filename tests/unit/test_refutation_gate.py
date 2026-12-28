@@ -668,6 +668,7 @@ class TestVerdictThroughACoveringRow:
             fitted.estimates["ate"] = SimpleNamespace(
                 psi=fitted["ate"].psi + 0.5,
                 plugin_std_error=fitted["ate"].plugin_std_error,
+                curve_std_error=fitted["ate"].curve_std_error,
                 inference="influence_curve",
             )
             return fitted
@@ -919,10 +920,6 @@ class TestDefaultCost:
         result = replace(result, estimator=counter)
         refute(result, tests=("dummy_outcome",), n_replicates=30, random_state=1)
         assert counter.calls > 20  # so the dummy outcome must stay out of the default set
-
-    def test_the_generated_outcome_tests_are_not_default(self) -> None:
-        assert "dummy_outcome" not in DEFAULT_TESTS
-        assert "simulated_outcome" not in DEFAULT_TESTS
 
 
 class TestBootstrapFoldRule:

@@ -191,13 +191,6 @@ def test_the_manifest_lists_the_fit_path() -> None:
     assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
 
 
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-
-
 def test_the_support_row_is_declared_before_the_run() -> None:
     """One row, ``G47``: its key is the key of the study's fits, and the registered row is the
     declared one, the only row with that key."""

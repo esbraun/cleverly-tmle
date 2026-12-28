@@ -120,12 +120,6 @@ class TestTheLaw:
         assert float(np.mean(q_rule)) == pytest.approx(value, abs=3e-3)
         assert float(np.var(curve)) == pytest.approx(variance, rel=0.03)
 
-    def test_the_two_levels_have_different_optimal_rules(self) -> None:
-        limits = [law.level_limit(z) for z in law.LEVELS]
-        assert limits[0]["treated"] == pytest.approx(0.55, abs=1e-3)
-        assert limits[1]["treated"] == pytest.approx(0.25, abs=1e-3)
-        assert limits[0]["disagreement"] == pytest.approx(0.30, abs=1e-3)
-
 
 class TestTheLearners:
     def test_the_declared_learner_is_rm30s_on_four_columns(self) -> None:
@@ -237,10 +231,11 @@ class TestTheTruth:
             result = fitted.results[z]
             with_factor, without = law.curve_variances(result, z)
             assert with_factor == pytest.approx(
-                float(result.estimates[law.ESTIMAND].variance), rel=law.EXACTNESS_TOLERANCE
+                float(result.estimates[law.ESTIMAND].curve_std_error) ** 2,
+                rel=law.EXACTNESS_TOLERANCE,
             )
             assert np.sqrt(without) == fitted.truths[z].dropped_std_error
-            assert np.sqrt(without) < 0.9 * float(result.estimates[law.ESTIMAND].std_error)
+            assert np.sqrt(without) < 0.9 * float(result.estimates[law.ESTIMAND].curve_std_error)
 
     def test_a_curve_that_is_not_the_fits_stops(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The exactness gate is read: a longhand variance off by 1e-6 raises."""

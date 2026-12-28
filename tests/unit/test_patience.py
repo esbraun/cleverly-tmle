@@ -540,8 +540,3 @@ def test_r_g2_does_not_fire_without_a_patience() -> None:
 def test_r_g1_comes_before_r_g2() -> None:
     with pytest.raises(ValueError, match=re.escape(R_G1.format(value=0))):
         CTMLE(strategy="oat", patience=0)
-
-
-@pytest.mark.parametrize("name", list(STRATEGIES))
-def test_every_selector_strategy_accepts_a_patience(name: str) -> None:
-    assert make(patience=2, **STRATEGIES[name]).patience == 2

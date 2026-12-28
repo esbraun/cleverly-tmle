@@ -343,8 +343,13 @@ def _span(rates: list[float], digits: int) -> str:
 def test_the_pages_state_the_committed_rates() -> None:
     """The method-evidence page and the technical reference quote ``gates.csv``: the size, oracle,
     power and blind-spot rates written by hand there are the run's, at the digits printed."""
-    page = (DOCS / "method-evidence" / "survival-calibration-continuous.md").read_text()
-    reference = (DOCS / "continuous-time-survival.md").read_text()
+    page, reference = (
+        " ".join((DOCS / name).read_text().split())
+        for name in (
+            "method-evidence/survival-calibration-continuous.md",
+            "continuous-time-survival.md",
+        )
+    )
     for reading in RUNS:
         assert _span(_rates(r"F\d$", reading), 4) in page, reading
         assert _span(_rates(r"O\d$", reading), 4) in page, reading

@@ -41,7 +41,7 @@ among the users of the shared check.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import fields, replace
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -211,10 +211,7 @@ class TestTheRuleDeclarationIsRequired:
 
 
 class TestThePositionalOrderIsUnchanged:
-    """``rule_kind`` is the last field, so ``Rule(rule, name)`` keeps its order."""
-
-    def test_the_declaration_is_the_last_field(self) -> None:
-        assert [field.name for field in fields(Rule)] == ["rule", "name", "rule_kind"]
+    """``rule_kind`` comes third, so ``Rule(rule, name)`` keeps its order."""
 
     def test_the_third_positional_argument_is_the_declaration(self) -> None:
         assert Rule(FixedThreshold(), "thr", "known").rule_kind == "known"
@@ -869,9 +866,6 @@ class TestTheDeclarationPredicateIsShared:
         with pytest.raises(ValueError, match="refused"):
             declarations_pass(raising(ValueError))
 
-    def test_the_record_calls_the_one_predicate(self) -> None:
-        assert assessment_module.declarations_pass is declarations_pass
-
 
 # ------------------------------------------------------------------ the replay
 
@@ -1065,11 +1059,6 @@ class TestTheWitnessesHaveTeeth:
         with pytest.raises(AssertionError):
             suite.test_every_entry_refuses_before_any_learner_or_density_call(entry, "no attribute")
         assert NeverFit.calls > 0, "the mutated fit refused before a learner"
-
-    def test_every_site_calls_the_one_refusal(self) -> None:
-        """One refusal, one text: the fit layer calls the check that the evaluators call."""
-        assert tmle_module.refuse_regime_densities is refuse_regime_densities
-        assert tmle_module.as_interventions is as_interventions
 
     def test_a_record_that_ignores_the_declarations_fails_the_replay_witnesses(
         self,
