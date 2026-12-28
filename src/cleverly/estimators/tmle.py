@@ -9690,6 +9690,7 @@ class TMLE:
         nuisance_bound: float | None = None,
         alpha_sig: float | None = None,
         classification: Classification | None = None,
+        fold_report: bool = True,
         repeat: int | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation], CVTargeting | None]:
         """:meth:`retarget`, plus the fold-level report when targeting went fold by fold.
@@ -9699,7 +9700,9 @@ class TMLE:
         with the default support, which a bootstrap replicate wants because it reports
         point estimates only.
 
-        ``repeat`` is the index of the
+        ``fold_report=False`` leaves out the report of each validation fold and returns ``None``
+        for it, unless ``cv_evaluation=True`` makes that report the headline.  A bootstrap
+        replicate passes it, because it reads the headline alone.  ``repeat`` is the index of the
         draw among several, which a warning about one of its folds names.
 
         The extra return value is what :meth:`fit` puts on ``result.cv_targeting``.  It
@@ -9735,6 +9738,7 @@ class TMLE:
                 nuisance_bound=nuisance_bound,
                 alpha_sig=alpha_sig,
                 classification=classification,
+                fold_report=fold_report,
                 repeat=repeat,
             )
         self._refuse_undeclared_functions()
@@ -10124,7 +10128,7 @@ class TMLE:
                 pooled_report.update(stratified)
             group_indices = (
                 [record.index for record in fluctuation.folds]
-                if fluctuation.folds
+                if fluctuation.folds and (fold_report or self.cv_evaluation)
                 else (validation_indices if self.cv_evaluation else [])
             )
             if not group_indices:
@@ -12231,6 +12235,7 @@ class TMLE:
                 nuisance,
                 estimands=estimands,
                 intermediate_value=intermediate_value,
+                fold_report=False,
             )
             per_repeat.append(estimates)
         combined = self._combine_repeats(per_repeat)

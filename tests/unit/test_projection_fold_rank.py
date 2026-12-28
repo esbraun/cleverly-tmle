@@ -881,3 +881,36 @@ def test_a_dose_model_leaves_the_fold_out() -> None:
     assert not result.cv_targeting.fold_evaluated
     assert not next(iter(result.fluctuations.values())).folds[1].epsilon.any()
     assert np.isfinite([e.psi for e in result.estimates.values()]).all()
+
+
+# ---- R4: a bootstrap replicate builds no fold report --------------------------------------------
+
+
+@pytest.mark.parametrize("scale", ["difference", "log_ratio"])
+def test_a_replicate_with_a_singular_fold_is_kept(scale: str) -> None:
+    data = frame([test[0] for test in FOLDS], treated=[0.0, 1.0, 0.0, 1.0, 0.0])
+    draws = []
+    for coding in CODINGS[:2]:
+        settings = {"targeting_scheme": "fold", "n_bootstrap": 40, **contrast(scale)}
+        result = fit(coded(data, coding), **settings).single()
+        lost = result.bootstrap.n_failed
+        assert lost == result.bootstrap.n_unidentified < 5
+        draws.append(list(result.bootstrap.draws.values())[-1] * (coding[1] - coding[0]))
+    assert draws[1] == pytest.approx(draws[0], rel=1e-6)
+
+
+def test_a_replicate_builds_no_fold_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    build = TMLE._fold_estimates
+
+    def counted(self: Any, *args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return build(self, *args, **kwargs)
+
+    monkeypatch.setattr(TMLE, "_fold_estimates", counted)
+    rare = np.concatenate([test[:4] for test in FOLDS])
+    data = frame(rare, treated=np.tile([0.0, 1.0], 10))
+    result = fit(data, targeting_scheme="fold", n_bootstrap=4, **contrast()).single()
+    assert result.bootstrap.n_failed == 0
+    assert len(calls) == len(FOLDS)
+    assert result.cv_targeting.fold_evaluated
