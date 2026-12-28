@@ -1228,7 +1228,9 @@ are refused for a third reason, which the fold and outcome-scale rules give.
 
 By default the correction step runs once over the stacked held-out predictions of every fold
 (`targeting_scheme="pooled"`). `targeting_scheme="fold"` runs it inside each validation fold, so
-no fold's correction reads another fold's rows. `fold_evaluation=True` (keyword
+no fold's correction reads another fold's rows. Every fold then needs its own rows for each term of a
+model of how the effect varies, so a fit with a rare group can stop before it trains any model; the
+message suggests `"pooled"`. `fold_evaluation=True` (keyword
 `cv_evaluation=True`) reports the fold-evaluated estimate: each fold's estimate on its own rows,
 averaged over the folds, with a variance computed the same way. A learned-rule value can be
 scored this way too ([learned treatment rules](estimands.md)). Both are point-treatment settings. Under
