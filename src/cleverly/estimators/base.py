@@ -109,7 +109,7 @@ from ..learners.crossfit import CrossFitPlan, SplitPlan
 from ..provenance import Provenance
 from ..targets import TARGETS, all_names, resolve_estimands
 from ..targets.base import arm_alias, parameter_name
-from ..utils.frames import emit_frame
+from ..utils.frames import columns_of, emit_frame
 from ..utils.memos import without_memos
 from ._nuisance import NuisanceEstimates, RepeatFit
 from .targeting import TargetingSpec
@@ -2179,7 +2179,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # convention rather than a promise.
             row["scale"] = "baseline" if _is_intercept(msm.design[..., column]) else ratio
             rows.append(row)
-        return self.data.frame_like({key: [row[key] for row in rows] for key in rows[0]})
+        return self.data.frame_like(columns_of(rows))
 
     def _projection_names(self, stratum: Any = None) -> tuple[Any, tuple[str, ...]]:
         """The evaluated projection of a conditional contrast and its reported names.
@@ -2257,7 +2257,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             else:
                 row["scale"] = "ratio per unit of the basis term"
             rows.append(row)
-        return self.data.frame_like({key: [row[key] for row in rows] for key in rows[0]})
+        return self.data.frame_like(columns_of(rows))
 
     def heterogeneity_test(self, stratum: Any = None) -> Any:
         """The joint Wald test that every non-constant coefficient of the projection is zero.

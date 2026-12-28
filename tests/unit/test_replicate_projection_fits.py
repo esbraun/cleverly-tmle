@@ -28,7 +28,7 @@ from cleverly.bases import Linear, Modifiers, UserBasis
 from cleverly.data import CausalData
 from cleverly.effect_modification import EffectModification
 from cleverly.estimators import DRTMLE, TMLE
-from cleverly.exceptions import CapabilityError
+from cleverly.exceptions import CapabilityError, DataError
 from cleverly.inference import cluster_jackknife, simultaneous_bands
 from cleverly.inference.influence import make_estimate
 from cleverly.inference.multiplier import median_bands
@@ -325,9 +325,8 @@ def test_a_level_in_one_unit_of_each_pair_keeps_every_interval() -> None:
     result = point(frame, rep, msm=coded, estimands=["msm"])
     assert all(e.supplies_inference for e in result.estimates.values())
     frame.loc[frame["V"] == 1.0, "A"] = 1.0
-    emptied = point(frame, rep, msm=coded, estimands=["msm"])
-    shown = {name: named(emptied, name).supplies_inference for name in ("z", "v", "az", "av")}
-    assert shown == {"z": True, "v": False, "az": True, "av": False}
+    with pytest.raises(DataError, match=r"do not identify the terms \['v', 'av'\]"):
+        point(frame, rep, msm=coded, estimands=["msm"])
 
 
 # ---- Each variance ------------------------------------------------------------------------------
@@ -359,9 +358,8 @@ def test_each_variance_reads_a_t_and_withholds(variance: str) -> None:
     withheld = spread((0, 3), variance)
     assert named(withheld, "V").inference == FEW
     assert named(withheld, "X").supplies_inference
-    emptied = spread(THIN, variance, empty=True)
-    assert named(emptied, "V").inference == FEW
-    assert named(emptied, "(intercept)").supplies_inference
+    with pytest.raises(DataError, match=r"do not identify the terms \['V', 'a:V'\]"):
+        spread(THIN, variance, empty=True)
 
 
 @pytest.mark.parametrize("variance", ["refit", "jackknife"])
@@ -456,7 +454,9 @@ def test_a_half_sample_refit_with_thin_units_shows_its_interval() -> None:
 def test_a_refit_fails_when_its_point_is_no_estimate() -> None:
     """An empty cell is an extrapolation, and a status before the count can be a failure too."""
     shown = named(spread((0, 3), "linearized"), "V")
-    emptied = named(spread(THIN, "linearized", empty=True), "V")
+    frame, rep = design(units(), "JK1")
+    frame.loc[frame["V"] == 1.0, "A"] = 1.0
+    emptied = named(point(frame, rep, terms=("V",)), "V")
     assert shown.inference == emptied.inference == FEW
     failed = cluster_jackknife.refit_withheld
     assert not failed(shown) and failed(emptied)

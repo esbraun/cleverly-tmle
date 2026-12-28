@@ -108,7 +108,11 @@ $J = E[\varphi\varphi^\top(\bar Q_t + \bar Q_r)\operatorname{expit}(\eta)\{1 - \
 
 Both curves enter the engine through the MSM machinery: the clever covariate carries one column
 per basis term, the fluctuation solves one score equation per coefficient, and on the log-ratio
-scale the fluctuation and the projection alternate until both equations hold.
+scale the fluctuation and the projection alternate until both equations hold. The alternation stops
+on the largest shift of $\varphi(V)^\top\beta$ over the rows of positive weight, relative to its
+size, so the last round does not depend on the units of the modifiers. The one-step walk, a step
+bound and a declared stopping rule do not read the coding of the basis either
+([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)).
 
 ## Remainders
 
@@ -409,8 +413,9 @@ Every parameter on this scale is linear in $\tau$ with features in that span, so
 targets all of them. On the log-ratio scale $c_t \ne -c_r$, so the numerators are arm specific:
 $(1, 0)$ and $(0, 1)$ for the arm means that fix $c$, $(\ell_t(s_k), \ell_r(s_k))$ for each risk,
 and the log-CRR projection's covariate for each calibration. The calibration columns read
-$\beta_k$, so the fluctuation and the projection alternate until the relative shift in $\beta$
-is within tolerance, and a fit that does not settle raises a `DataError`. Every reported value
+$\beta_k$, so the fluctuation and the projection alternate until the relative shift in the
+calibrated scores, not in $\beta$, is within tolerance, and a fit that does not settle raises a
+`DataError`. Every reported value
 is the substitution estimate from the targeted $\bar Q^*$, for example
 $\hat\psi_{12} = P_n[s_1^2 - s_2^2] - 2P_n[(s_1 - s_2)(\bar Q^*_t - \bar Q^*_r)]$.
 
@@ -719,7 +724,8 @@ coefficients are related by $\beta = M^{-1} \sum_s p_s M_s \beta_s$. Each stratu
 covariate is the block $1\{S = s\} H_s / P_n(S = s)$, and its influence curve is the stratum's own
 curve scaled by $n / n_s$. The nuisances are fitted once on every row; each stratum gets its own
 score block. A stratum whose working-model Gram matrix is singular (a modifier constant within it, or an `Indicators` level absent from it)
-refuses before any learner, and again inside each bootstrap replicate.
+refuses before any learner, and again inside each bootstrap replicate. So does a stratum whose rows
+do not identify its [targeting update](msm-projections.md#rows-that-identify-a-point-treatment-model).
 
 On the difference scale the stratified fluctuation solves the marginal score too, since the
 marginal clever covariate is a linear combination of the blocks, so the marginal names come from
@@ -763,7 +769,9 @@ repeated longitudinal fit.
 (clusters when declared) and publishes the percentile interval of each projection coefficient.
 A cross-fitted fit's bootstrap reads experimental with the reason of
 [F2](../roadmap.md#f2-targeted-bootstrap-inference). A replicate that raises, for example one
-whose resample leaves a stratum's Gram matrix singular, is dropped and counted.
+whose resample leaves a stratum's Gram matrix singular, is dropped and counted. When more than half of
+the requested replicates fail because their rows do not identify the working model, the fit reports
+no bootstrap interval ([the rule](inference.md#bootstrap)).
 
 For both the difference and log-ratio projections, an eligible in-sample fit needs exactly
 200 requested refits with no failures for a two-sided 95% percentile interval to read
@@ -980,6 +988,7 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | a basis that needs a domain or levels that were not declared, `outside="clip"` without a domain, or a user basis not declared known | a basis read off the sample is a functional of the observed law, and the influence curve has no term for it | `invalid_declaration` |
 | `Sieve(basis)` with its size chosen by cross-validation | no reviewed result covers inference after the selection | `invalid_declaration` |
 | `scale="log_ratio"` with `q_bounds` not starting at 0 | a ratio of means is not invariant to a shift | `invalid_declaration` |
+| rows that do not identify a targeting update: every row that holds a level of the modifier has a missing outcome or received a third arm, in the sample, in a stratum, or in a validation fold under `targeting_scheme="fold"` | the update there has many solutions that fit equally well, and the estimate would depend on how the modifier is coded ([the rule](msm-projections.md#rows-that-identify-a-point-treatment-model)) | `DataError` |
 | a modifier outside the adjustment set | the contrast given $V$ is identified only when $V \subseteq W$ | `invalid_declaration` |
 | a modifier the fit dropped from the adjustment set as constant, or as an exact duplicate | a constant modifier carries no variation; a duplicate's twin is the column to declare, and the refusal names it | `invalid_declaration` |
 | a basis that names two terms alike (a modifier column named like a generated product, such as `a:b`) | each coefficient is reported under its term's name, so two terms with one name would collapse into one estimate | `invalid_declaration` |

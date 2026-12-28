@@ -216,6 +216,8 @@ roadmap item when one tracks the gap. A row marked `invalid_declaration` or
 | a fixed-baseline E-value on a reference-arm mean that its own standard error does not separate from zero | the code of the exact risk-ratio refusal it falls back from: `implementation_gap` or `invalid_declaration` | [the E-value paths](validation-methods.md#e-value). The conversion divides by that mean, so the ratio has no stable denominator. The refusal adds this reason to the exact route's, whose alternative stays the remedy |
 | a fixed-baseline E-value whose risk difference is at or below the negative of the reference-arm mean | as the row above | [the E-value paths](validation-methods.md#e-value). The difference implies a nonpositive risk in the contrast arm, and no risk ratio describes one |
 | a cached-nuisance risk ratio after CV evaluation | `implementation_gap` | the estimator refuses nonlinear ratio targets on this evaluation path. Post-fit retargeting keeps that boundary |
+| a point-treatment `msm=` or `effect_modification=` fit whose rows do not identify a targeting update, or an `msm=` whose terms vary only among rows of weight 0 | `DataError` before any learner | [the rows that identify the model](msm-projections.md#rows-that-identify-a-point-treatment-model). The estimate would depend on how the modifier is coded. The message names the arm and the terms |
+| a bootstrap interval of such a fit, when more than half of the requested replicates fail because their rows do not identify the model | the limits are `nan`, with a reason | [the bootstrap rules](inference.md#bootstrap). The replicates left are a selected set |
 
 ### Targeting and fitting option refusals
 

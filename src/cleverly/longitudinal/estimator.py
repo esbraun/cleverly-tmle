@@ -4216,7 +4216,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     "baseline" if bool(np.all(self.msm.design[:, :, column] == 1.0)) else ratio
                 )
                 rows.append(row)
-        return self.data.frame_like({key: [row[key] for row in rows] for key in rows[0]})
+        return self.data.frame_like(columns_of(rows))
 
     def plot(self, **kwargs: Any) -> Any:
         """Plot the fit: its curve over time, or its estimates when it has no curve.
@@ -12610,13 +12610,15 @@ class LTMLE(_SequentialEstimator):
         ``n_iter`` and the warning, and it moves the estimate by the part of the last Newton
         step it skips.  Under ``survival_model="hazard"`` the rule judges the score vector of
         each horizon (``targeting="iterative"``) or of every target (``"one_step"``), with
-        each target's influence curve as its contribution.
+        each target's influence curve as its contribution.  Under ``msm=`` a rule is asked of
+        every combination of the coefficients' scores at once.
     step_bound : float or None
         The longest step of one iteration of a node's targeting, in the units of the
         fluctuation coefficient.  ``None`` takes the full Newton step.  A positive number takes
         the ``tmle3`` constrained step: the node's single coefficient moves by ``sign(s)`` times
         a length in ``(0, step_bound]``, where ``s`` is the node's score.  A bounded node may
         stop short of ``tol``, and then it warns and reports ``converged=False``.  Under
+        ``msm=`` the direction and the length are measured in the design's own scale.  Under
         ``survival_model="hazard"`` and ``targeting="iterative"`` each horizon steps along
         ``s / ||s||``, with ``s`` its score vector.  The one-step hazard walk takes its steps
         in ``step_size``, so a step bound beside it raises

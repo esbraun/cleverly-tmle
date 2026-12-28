@@ -384,6 +384,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "estimators/tmle.py",
             S + "estimators/_strata.py",
+            S + "estimators/_projection_rank.py",
             S + "estimators/composite.py",
             S + "estimators/direct_effect.py",
             S + "estimators/two_phase.py",

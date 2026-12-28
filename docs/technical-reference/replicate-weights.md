@@ -66,7 +66,10 @@ curve point reads the smaller of the design's degrees of freedom and those of th
 Fewer than 3 such units withhold that estimate alone.
 
 A refit counts as failed for a coefficient when it
-has an empty cell that the coefficient reads, because its value is then an extrapolation. A refit whose
+has an empty cell that the coefficient reads, because its value is then an extrapolation. A
+point-treatment refit whose rows do not
+[identify the working model](msm-projections.md#rows-that-identify-a-point-treatment-model) fails for
+every coefficient. A refit whose
 own variance alone cannot be read still counts, because the refit variance reads only its value.
 
 ### When to choose the refit
