@@ -30,6 +30,9 @@ A study copies the columns it reads, so a later edit of your frame changes neith
 its results. To analyze edited data, build a new study from the edited frame:
 
 ```python
+from cleverly import CausalStudy, PointTreatment
+
+design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
 study = CausalStudy(frame, design=design)
 frame.loc[frame["Y"] > 100, "Y"] = 100
 capped = CausalStudy(frame, design=design)
