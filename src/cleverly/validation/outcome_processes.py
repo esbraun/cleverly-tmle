@@ -373,8 +373,7 @@ class GaussianAdjustmentOutcome:
     family: str = field(default="gaussian", init=False)
 
     def __post_init__(self) -> None:
-        if not np.isfinite(self.effect):
-            raise ValueError("Gaussian adjustment outcome effect must be finite")
+        _finite(self.effect, "Gaussian adjustment outcome effect")
         if not np.isfinite(self.adjustment_scale):
             raise ValueError("Gaussian adjustment outcome adjustment_scale must be finite")
         if not np.isfinite(self.history_effect):
@@ -790,6 +789,8 @@ def _expit(values: np.ndarray) -> np.ndarray:
 
 
 def _finite(value: float, label: str) -> None:
+    if callable(value) or np.ndim(value) != 0:
+        raise TypeError(f"{label} must be one number, not a function or an array")
     if not np.isfinite(value):
         raise ValueError(f"{label} must be finite")
 
