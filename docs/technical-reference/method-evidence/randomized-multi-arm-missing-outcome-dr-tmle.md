@@ -101,28 +101,18 @@ two-arm study does. The grid also tests root-n contraction, interval calibration
 controls, the size and power of the Wald test, the five-reduction score reduction, and the joint
 coverage of the band over all nine estimates.
 
-One positive cell is red. The SE-ratio interval of `ate__correctly_specified` ends at 0.9294
-against a floor of 0.93, and the study publishes it red under the `reporting` policy.
+<!-- generated: result -->
+18 of 18 primary checks passed. 22 of 22 scored property checks passed both individually and within their family. 15 of 15 positive checks passed. 7 of 7 control checks passed.
 
-The owner `F4-calibration-draws` in the [roadmap](../../roadmap.md#red-cell-owners) records the
-diagnosis. The spread of that draw set is
-1.037 times its mean standard error. Two independent cells of the same configuration read 0.997
-and 0.989. Pooled over all three cells, the ratio is 1.020, with a 99% interval of 0.991 to 1.047. A
-Bartlett test across the cells gives p = 0.20, so the draw set differs by no more than chance.
+On 2,400 draws the low versus high ATE passes calibration.
+The 99% SE-ratio interval runs from 0.9334 to 1.0043.
+The simultaneous band passes its joint coverage check.
+The proportion of draws covering all arm means together is 0.9392 (99% interval 0.9255 to 0.9511).
+<!-- /generated -->
 
-The band reads the same 2,400 fits. The study fixes `n_multiplier=1_000` by design, so its band is
-the Mammen multiplier on the logit scale at 1,000 draws rather than the default 10,000. The band
-rows are those of the band-finite-sample rerun: the default band moved from the Rademacher
-multiplier on the identity scale. A targeted rerun of the band fits alone missed the replay rule
-(tolerance 1e-9): one estimate of the pointwise control at replication r75 moved by 5.7e-9, with the
-baseline run under Python 3.13.7 and NumPy 2.5.3 and the rerun under 3.13.16 and 2.5.4. So the
-study was rerun whole on its own seeds with the new band
-(`tests/canonical/band-rerun-decision.json` records the readings). The X151 regeneration
-later refit the study in full, so no separate rerun record remains.
-
-Under the former band `arms__simultaneous_band` was
-red, with a joint-coverage interval ending at 0.9196 against 0.92. With the new band it covers
-0.9367, with a 99% interval from 0.9228 to 0.9488, and passes.
+The study used 1,000 Mammen multiplier draws on the logit scale. The earlier run
+at commit `1fcb07ee059` preceded the full X151 rerun at `46be711f33b`.
+The [band decision](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/band-rerun-decision.json) records the change of band.
 
 ## Measured values and declared margins
 
