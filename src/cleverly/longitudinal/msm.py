@@ -115,6 +115,7 @@ from ..inference._projection_leverage import (
     pooled_covariance,
     working_model_piece,
 )
+from ..inference._silent_outcomes import OutcomeRows, one_value_parts, outcome_block
 from ..learners.crossfit import Folds
 from ..msm import (
     MSM,
@@ -160,9 +161,11 @@ __all__ = [
     "evaluate_regimen_msm",
     "fit_regimens_msm",
     "node_pieces",
+    "outcome_rows",
     "project_sdr_cells",
     "read_constant_cells",
     "refuse_evaluated_msm_functions",
+    "silent_cell_parts",
 ]
 
 
@@ -887,6 +890,7 @@ def fit_regimens_msm(
         data,
         fixed=_tuner_curve(model, projection, scaler.unscale_influence(_tuner_matrix(data, tuned))),
         unread=read_constant_cells(data, model, fits),
+        outcomes=outcome_rows(data, model, fits, scaler),
         cross_fitted=not folds.is_single,
     )
     return MSMRegimenFit(
@@ -1298,6 +1302,102 @@ def read_constant_cells(
     return constant_cells(model.design, weights, *cell_outcomes(data, fits), limits)
 
 
+def silent_cell_parts(
+    data: LongitudinalData, model: RegimenMSM, fits: Sequence[RegimenFit]
+) -> FloatArray | None:
+    """The part of each cell's design along directions that its outcome value alone reads.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container.
+    model : RegimenMSM
+        The evaluated working model.
+    fits : sequence of RegimenFit
+        One fit per cell of ``model``, in cell order.
+
+    Returns
+    -------
+    ndarray or None
+        The ``(n, C, p)`` parts (:func:`~cleverly.inference._silent_outcomes.one_value_parts`), 0
+        in a cell that shows no outcome, or ``None`` when no cell has one.
+    """
+    observed, values = cell_outcomes(data, fits)
+    held = observed & (np.asarray(data.weights, dtype=float)[:, None] * model.weights > 0.0)
+    parts = one_value_parts(model.design[held], values[held])
+    if parts is None:
+        return None
+    out = np.zeros(model.design.shape)
+    out[held] = parts
+    return out
+
+
+def outcome_rows(
+    data: LongitudinalData, model: RegimenMSM, fits: Sequence[RegimenFit], scaler: OutcomeScaler
+) -> tuple[OutcomeRows, ...]:
+    r"""The rows that show each node of a working model their outcome.
+
+    The entries of node :math:`t` are the rows with a nonzero clever weight there.  On a survival
+    panel they are read over the cells whose horizon is not earlier, with the event of the fit's
+    cause at the node as the outcome.  On another panel a node shows an outcome to the cells of
+    that horizon alone.  A row's score is :math:`w_i \sum_c h_{ic} H^c_{it} \varphi_{ic}`.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container.
+    model : RegimenMSM
+        The evaluated working model.
+    fits : sequence of RegimenFit
+        One fit per cell of ``model``, in cell order.
+    scaler : OutcomeScaler
+        The outcome's scale.
+    """
+    weights = np.asarray(data.weights, dtype=float)
+    silent = silent_cell_parts(data, model, fits)
+    horizons = np.array([fit.horizon for fit in fits])
+    blocks = []
+    for time in range(1, int(horizons.max()) + 1):
+        live = [
+            k
+            for k, last in enumerate(horizons.tolist())
+            if last == time or (data.is_survival and last > time)
+        ]
+        if not live:
+            continue
+        nodes = [fits[k].scored_nodes[time - 1] for k in live]
+        clever = np.column_stack([node.clever for node in nodes])
+        read = (weights[:, None] * model.weights[:, live] > 0.0) & (clever != 0.0)
+        read &= np.column_stack([node.trained_on for node in nodes])
+        residual = np.column_stack(
+            [
+                scaler.unscale_influence(step.pseudo_outcome - step.targeted)
+                for step in (fits[k].steps[time - 1] for k in live)
+            ]
+        )
+        entry = np.where(read, weights[:, None] * model.weights[:, live] * clever, 0.0)
+        shows = horizons[live] == time
+        if data.is_survival:
+            outcome = np.asarray(data.event_by(time, fits[0].cause), dtype=float)
+            # A row whose event of any cause comes first shows its outcome at that node.
+            shows = shows | (np.asarray(data.event_by(time), dtype=float) > 0.0)[:, None]
+        else:
+            outcome = np.asarray(data.outcome_at(time), dtype=float)
+        blocks.append(
+            outcome_block(
+                np.einsum("ic,icp->ip", entry, model.design[:, live]),
+                weights * np.max(np.where(read, np.abs(clever), 0.0), axis=1),
+                outcome,
+                float(np.mean(residual[read] ** 2)) if read.any() else 0.0,
+                None
+                if silent is None
+                else np.einsum("ic,icp->ip", np.where(shows, entry, 0.0), silent[:, live]),
+                read.any(axis=1),
+            )
+        )
+    return tuple(blocks)
+
+
 def _cell_fit(
     data: LongitudinalData,
     model: RegimenMSM,
@@ -1452,6 +1552,7 @@ def project_sdr_cells(
         data,
         fixed=_tuner_curve(model, projection, tuner_terms),
         unread=read_constant_cells(data, model, fits),
+        outcomes=outcome_rows(data, model, fits, scaler),
         cross_fitted=cross_fitted,
     )
     return MSMRegimenFit(

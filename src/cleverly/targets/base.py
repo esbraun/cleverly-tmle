@@ -530,6 +530,9 @@ class TargetContext:
     #: (:func:`~cleverly.inference.influence.msm_coefficients`, ``initial``).  ``None`` on
     #: an arm MSM, which keeps the targeted residual.
     msm_initial: FloatArray | None = None
+    #: The ``(n, p)`` design and ``(n,)`` weights at the treatment each row received
+    #: (:meth:`~cleverly.msm.MSMSet.received`), for the ``msm`` fluctuation.
+    msm_received: tuple[FloatArray, FloatArray] | None = None
     #: The working model's link, by name.  ``"identity"`` makes the projection least
     #: squares; another link makes it the link's quasi-likelihood (cumulant) loss.  The
     #: clever covariate ``h * phi / g`` is free of ``beta`` under every link.
@@ -675,6 +678,7 @@ class TargetContext:
                 arms=self.msm_arms,
                 initial=self.msm_initial,
                 leverage=self.leverage,
+                received=self.msm_received,
             )
         if self.incremental is not None:
             return ipsi_means(

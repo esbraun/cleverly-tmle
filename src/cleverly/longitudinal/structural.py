@@ -88,6 +88,7 @@ from ..exceptions import (
     refuse_after_repeats,
 )
 from ..inference._projection_leverage import combination_df
+from ..inference._silent_outcomes import LABELLED_SHARE, WITHHELD_SHARE
 from ..inference.cluster import (
     _centring_shares,
     cleared_sum,
@@ -976,12 +977,6 @@ def _level_curve(
 #: at most at .41, and every other fit at least at .78, except where one heavy row decides.
 _MINIMUM_EVENTS = 0.5
 
-#: The share of an estimate's working variance in cells whose outcome never varies above which
-#: its interval is withheld, and the share above which it is labelled.  A missing share ``s``
-#: shortens the standard error by ``sqrt(1 - s)``, so a nominal 95% interval covers .937 at .10.
-_WITHHELD_SHARE = 0.10
-_LABELLED_SHARE = 0.01
-
 
 class _Decided(NamedTuple):
     """What decides one linear combination of the estimates of a split.
@@ -1000,7 +995,7 @@ class _Decided(NamedTuple):
     @property
     def withheld(self) -> bool:
         """Whether the outcomes of the deciding rows cannot show the variance."""
-        return self.events < _MINIMUM_EVENTS or self.silent > _WITHHELD_SHARE
+        return self.events < _MINIMUM_EVENTS or self.silent > WITHHELD_SHARE
 
     @property
     def sparse(self) -> bool:
@@ -1021,7 +1016,7 @@ def _label_note(decided: Sequence[_Decided]) -> str | None:
         fewest = min(sparse, key=lambda part: part.rows)
         held, floor = distinct_texts(fewest.rows, fewest.floor, spec=".0f")
         notes.append(f"{SPARSE_ROWS_REASON} About {held} rows decide it (floor {floor}).")
-    if any(part.silent > _LABELLED_SHARE for part in decided):
+    if any(part.silent > LABELLED_SHARE for part in decided):
         notes.append(CONSTANT_OUTCOME_REASON)
     return " ".join(notes) or None
 

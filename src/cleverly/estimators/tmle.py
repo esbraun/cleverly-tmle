@@ -11265,6 +11265,7 @@ class TMLE:
             msm_weights=None if msm is None else msm.coarse_weights,
             msm_arms=None if msm is None else msm.coarse_arms,
             msm_initial=msm_initial,
+            msm_received=None if msm is None else msm.received(treatment),
             msm_link="identity" if msm is None else str(msm.link),
             effect_modification=contrast,
             always_label=(

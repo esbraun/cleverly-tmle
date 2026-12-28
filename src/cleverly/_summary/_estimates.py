@@ -204,8 +204,11 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
             few = SPARSE_ROWS_REASON in estimate.support.reason
             return " ".join([vocabulary.SPARSE_ROWS] * few + [vocabulary.CONSTANT_OUTCOME])
         if estimate.deciding:
-            sparse = any(part.sparse for part in estimate.deciding)
-            return vocabulary.SPARSE_ROWS if sparse else vocabulary.SPARSE_ARM_PROJECTION
+            words = [vocabulary.SPARSE_ROWS] * any(part.sparse for part in estimate.deciding)
+            words += [vocabulary.CONSTANT_OUTCOME] * any(
+                part.silent_label for part in estimate.deciding
+            )
+            return " ".join(words) or vocabulary.SPARSE_ARM_PROJECTION
         if SPARSE_ROWS_REASON in estimate.support.reason:
             return vocabulary.SPARSE_ROWS
         if estimate.jackknife is not None or estimate.replicate is not None:

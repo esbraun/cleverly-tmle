@@ -1614,9 +1614,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "clusters) decide this estimate, although the fit holds more, or one of them "
                 "alone sets a coefficient that it reads, or no row of one treatment group holds a "
                 "feature that it reads, or every outcome of such a group is the same, as with no "
-                "event, or nearly all of its variance rests on rows with one outcome value. "
-                "The variance of the estimate cannot be "
-                "read from so few, so no interval is reported. "
+                "event, or the rows that decide it, or that could hold over a tenth of its "
+                "variance, have one outcome value. The variance of the estimate cannot be "
+                "read from such rows, so no interval is reported. "
                 "Dropping the feature that rests on them, or merging its levels with others, can "
                 "give an estimate that more of the data decide."
             ),
@@ -1650,6 +1650,10 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "variance. The second is that more than a tenth of the working variance lies "
                 "where "
                 "only rows of one outcome value read a direction of the model. "
+                "An estimate of a projection, a marginal structural model or a score's "
+                "calibration is withheld when the rows with the largest loadings on one side of "
+                "it share one outcome value, or cells of one outcome value carry it, and more "
+                "than a tenth of its variance could lie in such rows. "
                 "The point "
                 "estimate "
                 "stands, and so do the intervals of the fit's other estimates. The plug-in "
@@ -2335,9 +2339,9 @@ SPARSE_ROWS_REASON: Final[str] = (
     "laws at most. F44 in docs/roadmap.md holds the open question."
 )
 
-#: What the experimental label of :data:`SPARSE_ARM_STATUS` says when a part of the variance of a
-#: structural nested mean estimate comes from cells whose outcome never varies. Such an estimate
-#: can rest on thousands of rows. A reader of ``support.reason`` recognizes the case by this text.
+#: What the experimental label of :data:`SPARSE_ARM_STATUS` says when a part of the variance of an
+#: estimate comes from cells whose outcome never varies. Such an estimate can rest on thousands of
+#: rows. A reader of ``support.reason`` recognizes the case by this text.
 CONSTANT_OUTCOME_REASON: Final[str] = (
     "Up to a tenth of the variance of this estimate comes from cells of the data whose "
     "outcome never varies, such as cells with no event. The data cannot show the variance there, "
