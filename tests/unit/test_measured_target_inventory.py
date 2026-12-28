@@ -1345,6 +1345,26 @@ def test_point_inventory_rejects(plant: str, message: str) -> None:
     elif plant == "twice":
         placed.append(placed[-1])
     else:
-        exceptions["T13"] = ("own row", {"obsolete"})
+        exceptions["T13"] = ("X364", {"obsolete"})
     with pytest.raises(AssertionError, match=message):
         point.verify(rows, placed, exceptions)
+
+
+@pytest.mark.parametrize(
+    "key,row",
+    [
+        (("fold-targeted-cvtmle", "correctly_specified"), "T04"),
+        (("policy-point-mtp", "classifier_route__correctly_specified"), "T22"),
+        (("canonical-ctmle-selector", "correctly_specified"), "C01.greedy"),
+    ],
+)
+def test_point_inventory_rejects_a_row_the_cells_fit_does_not_reach(
+    key: tuple[str, str], row: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests import point_targets as point
+
+    rows = {r.id: r for r in registered_rows() if r.key.kind == "point"}
+    placed = [*point.placements(POINT_SCORED), (key, row, False)]
+    monkeypatch.delitem(point.UNLICENSED, key)
+    with pytest.raises(AssertionError, match="wrong row"):
+        point.verify(rows, placed)
