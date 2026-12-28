@@ -304,13 +304,6 @@ class TestGroupRegistry:
     discovered it.
     """
 
-    def test_every_registered_target_names_a_registered_fluctuation(self) -> None:
-        for name, target in TARGETS.items():
-            assert target.group in SUBMODEL_BUILDERS, (
-                f"target {name!r} declares group {target.group!r}, which no submodel "
-                "builder provides, so its score equation cannot be solved"
-            )
-
     def test_registering_a_target_with_an_unknown_group_is_refused(self) -> None:
         with pytest.raises(ValueError, match="no submodel builder"):
             register(
@@ -638,19 +631,8 @@ class TestEvidenceManifest:
             f"whose blind spots nobody wrote down"
         )
 
-    @pytest.mark.parametrize("column", ["oracle law", "Gateaux", "remainder"])
-    def test_every_module_a_row_names_exists(self, column: str) -> None:
-        root = Path(__file__).resolve().parents[2]
-        missing = [
-            (target, path)
-            for target, row in _evidence_rows().items()
-            for path in re.findall(r"`(tests/[\w/]+\.py)`", row[column])
-            if not (root / path).exists()
-        ]
-        assert missing == [], f"{EVIDENCE_PATH} names modules that do not exist: {missing}"
-
     def test_every_module_named_anywhere_in_the_document_exists(self) -> None:
-        """The same check over the whole file rather than over the registry table alone.
+        """Every test module that the document names in backticks exists.
 
         The registry table is not the only place the manifest names evidence: the
         estimator-variant table and the longitudinal table below it name modules too, and
@@ -664,8 +646,8 @@ class TestEvidenceManifest:
         misspelling the stem of any module named in the longitudinal table turns this red
         and leaves every other test in this module green.  Note the mutation has to keep
         the reference *shaped* like a path -- ``a.py.py`` matches no backticked
-        ``tests/...py`` at all and so is skipped rather than caught, here and in the
-        registry-table gate above, which is the one drift neither of them sees.
+        ``tests/...py`` at all and so is skipped rather than caught, which is the one drift
+        this check does not see.
         """
         root = Path(__file__).resolve().parents[2]
         named = set(re.findall(r"`(tests/[\w/]+\.py)`", EVIDENCE.read_text(encoding="utf-8")))

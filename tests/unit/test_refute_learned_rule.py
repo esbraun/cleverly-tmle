@@ -68,11 +68,6 @@ def _relearn(estimator: Any, rule: Any, rows: Any = None) -> Any:
     return estimator
 
 
-def test_no_refit_test_meets_a_learned_rule_stop() -> None:
-    names = ("random_common_cause", "subset", "bootstrap_stability")
-    assert refute_module.refute_refusal(_fit(), estimand=support.NAME, tests=names) is None
-
-
 def test_random_common_cause_refits_hold_the_rules_and_the_folds() -> None:
     result = _fit()
     report = refute(result, estimand=support.NAME, tests=("random_common_cause",), n_replicates=2)

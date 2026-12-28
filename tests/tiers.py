@@ -63,6 +63,7 @@ STATIC: frozenset[str] = frozenset(
         "recorded_before",
         "red_cell_ledger",
         "refusal_test_names",
+        "render_for_reader_review",
         "reruns_pending",
         "roadmap_layout",
         "sharding",

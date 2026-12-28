@@ -397,15 +397,14 @@ def test_the_declared_numbers() -> None:
     assert study.CONFIGURATION["ladder"] == list(study.LADDER)
 
 
-def test_the_seeds_are_the_studys_own() -> None:
+def test_the_large_sample_seed_is_the_studys_own() -> None:
+    """``test_study_seed_roots`` holds the two registered seeds, and reads no seed of a test."""
     others = {
         seed
         for record in registered()
         if record.slug != study.STUDY.slug
         for seed in (record.seed, record.resampling_seed)
     }
-    assert study.SEED not in others
-    assert study.RESAMPLING_SEED not in others
     assert LARGE_SEED not in others | {study.SEED, study.RESAMPLING_SEED}
 
 

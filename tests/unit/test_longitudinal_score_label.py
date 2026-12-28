@@ -22,9 +22,10 @@ import cleverly
 from cleverly import _support
 from cleverly._support import SCORE_OPENING, longitudinal_score_reason
 from cleverly.learners import GLM
-from cleverly.longitudinal import LTMLE
+from cleverly.longitudinal import LTMLE, SDR
 from tests import discrete_law_longitudinal_horizon as law
 from tests import longitudinal_horizon_plans as plans
+from tests.unit import _longitudinal_repeats_support as repeats_support
 
 estimator_module = importlib.import_module("cleverly.longitudinal.estimator")
 
@@ -32,8 +33,8 @@ K, M, N = 3, 2, 1200
 BOUND = 1e-4
 
 
-def fit(**settings: Any) -> Any:
-    model = LTMLE(
+def fit(cls: type = LTMLE, **settings: Any) -> Any:
+    model = cls(
         plans.regimens(("low", "high"), K, M),
         **{
             "reference": "low",
@@ -128,11 +129,11 @@ def test_a_saved_fit_keeps_the_label(bounded: Any, tmp_path: Path) -> None:
 
 
 def test_a_method_without_targeting_steps_is_left_alone() -> None:
-    sentinel = object()
-    out = estimator_module._with_score_verdict(
-        sentinel, "sdr", None, None, None, (), None, policy=False
-    )
-    assert out == (sentinel, (), None)
+    # SDR fluctuates nothing, so a walk's step bound cannot leave it a score to solve.
+    frame = fit(SDR).to_frame()
+    assert len(frame) > 0
+    reasons = frame.get("support_reason")
+    assert reasons is None or not reasons.fillna("").str.contains(SCORE_OPENING).any()
 
 
 def test_contrast_components_carry_the_verdict(bounded: Any) -> None:
@@ -143,17 +144,36 @@ def test_contrast_components_carry_the_verdict(bounded: Any) -> None:
 
 
 def test_the_verdict_reads_every_draw(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The median over draws takes the first draw's record, so the verdict must see them all.
-    seen: list[set[Any]] = []
-    real = estimator_module.longitudinal_score_reason
+    # The median over draws takes the first draw's record, so the verdict must see them all:
+    # here the bound stops a walk of the second draw only.
+    rows = repeats_support.frame(400)
 
-    def spy(check: Any) -> Any:
-        seen.append({row.draw for row in check.rows})
-        return real(check)
+    def repeated() -> Any:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return repeats_support.ltmle(
+                rows, n_folds=2, repeats=2, random_state=2, step_bound=0.015, max_iter=100
+            )
 
-    monkeypatch.setattr(estimator_module, "longitudinal_score_reason", spy)
-    fit(n_folds=2, repeats=2)
-    assert seen == [{1, 2}]
+    def unlabelled(result: Any) -> bool:
+        reasons = result.to_frame().get("support_reason")
+        return reasons is None or not reasons.fillna("").str.contains(SCORE_OPENING).any()
+
+    result = repeated()
+    report = result.diagnostics.score_equations()
+    assert {row.draw for row in report.rows if row.relative_score > report.tolerance} == {2}
+    frame = result.to_frame()
+    assert (frame["support"] == "experimental").all()
+    assert frame["support_reason"].str.startswith(SCORE_OPENING).all()
+    assert frame["support_reason"].str.contains("split 2").all()
+
+    # Deliberate mutation: a verdict on the first draw alone misses the unsolved score.
+    def first_draw(check: Any) -> Any:
+        rows = tuple(row for row in check.rows if row.draw == 1)
+        return longitudinal_score_reason(SimpleNamespace(rows=rows, tolerance=check.tolerance))
+
+    monkeypatch.setattr(estimator_module, "longitudinal_score_reason", first_draw)
+    assert unlabelled(repeated())
 
 
 def row(**fields: Any) -> Any:

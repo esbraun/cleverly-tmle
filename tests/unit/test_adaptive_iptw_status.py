@@ -94,6 +94,8 @@ def assert_reports_inference(result: Any, status: str = CURVE) -> None:
 def assert_withholds_inference(result: Any) -> None:
     assert result.inference_status == PLUGIN
     record = STATUS_RECORDS[PLUGIN]
+    # The condition under which the diagnostic interval would be valid.
+    assert "function of the true g" in record.reason
     for estimate in result.estimates.values():
         values = _accessors(estimate)
         for name in ("std_error", "ci", "pvalue"):
@@ -347,11 +349,6 @@ class TestW19ValidityIdentity:
         # that tends to zero and doubles with delta.
         assert ratios[0] == pytest.approx(limit, abs=5e-3)
         assert ratios[1] == pytest.approx(limit, abs=1e-2)
-
-    def test_the_status_text_states_the_condition_the_identity_pins(self) -> None:
-        reason = STATUS_RECORDS[PLUGIN].reason
-        assert "linear" in reason
-        assert "function of the true g" in reason
 
 
 class TestRankExposuresReadsTheFittedEstimand:

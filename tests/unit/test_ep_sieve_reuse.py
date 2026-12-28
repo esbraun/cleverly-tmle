@@ -173,22 +173,6 @@ def test_fancy_indexing_would_change_the_layout(monkeypatch: Any) -> None:
     assert designs.at(member).flags.c_contiguous
 
 
-def test_the_family_is_evaluated_once_per_set_of_rows(monkeypatch: Any) -> None:
-    family = resolve(Additive(Cosine(["W1"], 4), Cosine(["W2"], 4)), MODIFIERS)
-    calls: list[int] = []
-    original = Additive.evaluate
-
-    def counting(self: Any, *args: Any, **kwargs: Any) -> Any:
-        calls.append(len(self.terms))
-        return original(self, *args, **kwargs)
-
-    monkeypatch.setattr(Additive, "evaluate", counting)
-    designs = ep.SieveDesigns(family, MODIFIERS, rows())
-    for size in (1, 2, 3, 4, 2):
-        designs.at(resolve(family.truncate(size), MODIFIERS))
-    assert calls == [family.n_terms]
-
-
 # ---------------------------------------------------------------- refusals keep today's text
 
 

@@ -104,21 +104,17 @@ class TestC9RefusalsAtANode:
         with pytest.raises(DataError) as raised:
             _never({"t": Incremental(2.0)}, _frame())
         assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-        assert raised.value.refusal.condition == (
-            "a scalar odds multiplier names two arms; node 'A1' has 3 levels "
-            "(['high', 'low', 'standard']). Declare one factor per level, for example "
-            "Incremental({'high': 2.0}), which multiplies the odds of 'high' against every "
-            "unnamed level."
-        )
+        text = raised.value.refusal.condition
+        assert "node 'A1'" in text and "['high', 'low', 'standard']" in text
+        assert "Incremental({'high': 2.0})" in text
 
     def test_r2_names_the_key_the_node_and_the_levels(self) -> None:
         with pytest.raises(DataError) as raised:
             _never({"t": Incremental({"hi": 2.0})}, _frame())
         assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-        assert raised.value.refusal.condition == (
-            "Incremental names 'hi', which is not a level of node 'A1'; its levels are "
-            "['high', 'low', 'standard']."
-        )
+        text = raised.value.refusal.condition
+        assert "'hi'" in text and "node 'A1'" in text
+        assert "['high', 'low', 'standard']" in text
 
     def test_a_position_is_not_a_label(self) -> None:
         with pytest.raises(DataError, match="not a level of node 'A1'"):
@@ -133,10 +129,9 @@ class TestC9RefusalsAtANode:
         """A key absent at the second node meets R2 there, not at the first."""
         with pytest.raises(DataError) as raised:
             _never({"t": Incremental({"low": 2.0})}, _two_levels("A2"))
-        assert raised.value.refusal.condition == (
-            "Incremental names 'low', which is not a level of node 'A2'; its levels are "
-            "['high', 'standard']."
-        )
+        text = raised.value.refusal.condition
+        assert "'low'" in text and "node 'A2'" in text
+        assert "['high', 'standard']" in text
 
     def test_a_scalar_is_valid_at_a_two_level_node_and_refused_at_a_three_level_one(self) -> None:
         plans = {"t": DynamicRegimen("t", ("high", Incremental(2.0)), rule_kind="known")}

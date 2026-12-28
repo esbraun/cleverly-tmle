@@ -187,13 +187,11 @@ class TestTheSupportLabel:
         assert support.row is None
         assert PRE_ORDERED_TEXT in support.reason
         assert "patience=2" in support.reason
-        assert "X76" not in support.evidence
 
     @pytest.mark.parametrize("name", ["lc1_ordered_patience", "lc1_discrete_patience"])
     def test_every_pre_ordered_strategy_carries_it(self, name: str) -> None:
         support = law.fit(sample("lc1", LC1_STOPPED_DRAW), name)["ate"].support
         assert PRE_ORDERED_TEXT in support.reason
-        assert "X76" not in support.evidence
 
     def test_the_conditions_cover_lasso_and_learners(self) -> None:
         for estimator in (

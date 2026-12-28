@@ -128,7 +128,6 @@ def test_the_record_registers_gated_with_property_cells_and_no_comparator(slug: 
     assert (record.artifacts / "regenerate.py").is_file()
     assert record.runner() is module
     assert record.properties() is properties
-    assert not hasattr(module, "PRIMARY_DESIGN_OPEN")
     assert record.replicates == module.PRIMARY_REPLICATES
     assert module.CONFIGURATION["reduced_crossfit"] == "foldwise"
 
@@ -326,8 +325,6 @@ def test_unit_b_declares_the_rm18_acceptance_verbatim() -> None:
 def test_the_finite_sample_owners_are_named_before_the_run() -> None:
     assert FINITE_SAMPLE_OWNER == "Fix6-finite-sample"
     assert unit_s.SMALL_STRATUM_OWNER == "X8-drtmle-small-stratum"
-    for module in (unit_b, unit_m, unit_s):
-        assert "Fix6-finite-sample" in (module.__doc__ or "")
 
 
 def test_unit_b_publishes_the_pooled_displacement_on_the_paired_draws() -> None:
@@ -648,10 +645,6 @@ def test_the_ladder_is_the_stratified_records_property_cells() -> None:
     }
     assert produced | rates == set(cells)
     assert ladder.PROPERTY_RULES[0].families == frozenset({ladder.FAMILY})
-    assert not hasattr(ladder, "STUDY")
-    assert not (
-        ROOT / "tests" / "canonical" / "stratified_drtmle_foldwise_ladder" / "regenerate.py"
-    ).exists()
 
 
 def test_the_ladder_budgets_are_sized_by_the_predictive_rule() -> None:

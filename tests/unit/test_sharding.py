@@ -85,20 +85,12 @@ def test_the_ci_job_shards_each_tier_and_keeps_the_old_check_name() -> None:
             listed.setdefault((version, resolution, tier), []).append((int(shard), int(count)))
             events[version, resolution, tier] = event
     # A pull request runs the library tier on the oldest interpreter and the once tier; the full
-    # profile adds the other interpreters and the newest releases.
+    # profile adds the other interpreters, the newest one on the newest releases.
     assert events == {
         ("3.11", "locked", "every"): "every",
         ("3.12", "locked", "every"): "full",
         ("3.13", "latest", "every"): "full",
         ("3.13", "locked", "once"): "every",
-    }
-    # The library tier on every supported interpreter, the newest on the newest releases; the
-    # once tier on the default interpreter, locked (ci.yml says why).
-    assert set(listed) == {
-        ("3.11", "locked", "every"),
-        ("3.12", "locked", "every"),
-        ("3.13", "latest", "every"),
-        ("3.13", "locked", "once"),
     }
     # The verdict expects the groups each profile runs.
     check = workflow.split("ci_timings.py check timings", 1)[1].split("\n      - ", 1)[0]

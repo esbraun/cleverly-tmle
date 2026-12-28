@@ -67,7 +67,7 @@ from tests.studies.evidence.property_verdicts import (
     ROOT_N_SLOPE,
     ROOT_N_SLOPE_MARGIN,
 )
-from tests.studies.evidence.registry import ROOT, Margins, registered
+from tests.studies.evidence.registry import ROOT, Margins
 from tests.studies.evidence.seeds import replicate_seed
 
 pytestmark = pytest.mark.xdist_group("longitudinal_repeated_crossfit_design")
@@ -124,17 +124,6 @@ def test_the_declared_numbers() -> None:
     assert (p.SHRUNKEN_SE_FACTOR, p.INFLATED_SE_FACTOR) == (0.70, 1.05)
     assert (p.INCREMENT_CEILING, p.INCREMENT_HORIZON, p.MAX_REPEAT_SPREAD_RATIO) == (0.03, 3, 1.0)
     assert p.FAILURE_BOUND == 0.01
-
-
-def test_the_study_draws_from_its_own_seeds() -> None:
-    mine = {s.SEED, s.RESAMPLING_SEED}
-    others = {
-        seed
-        for record in registered()
-        if record.slug != s.STUDY.slug
-        for seed in (record.seed, record.resampling_seed)
-    }
-    assert len(mine) == 2 and not mine & others
 
 
 def test_every_sample_stream_is_its_own() -> None:

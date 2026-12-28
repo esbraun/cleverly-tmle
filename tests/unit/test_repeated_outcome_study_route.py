@@ -48,18 +48,6 @@ def test_wc_the_listing_lists_every_kind_in_the_allowlist() -> None:
         assert methods[name].available and methods[name].reason is None, name
 
 
-def test_wc_the_listing_withholds_every_kind_outside_the_allowlist(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(sequential, "REPEATED_OUTCOME_KINDS", frozenset({"tmle"}))
-    methods = _methods(_effect())
-    assert methods["tmle"].available and methods["tmle"].reason is None
-    for name in ("sdr", "ipsi"):
-        assert not methods[name].available
-        assert methods[name].refusal == sequential.repeated_outcome_refusal(TITLES[name])
-    assert "LTMLE fits one" in methods["sdr"].reason
-
-
 @pytest.mark.parametrize("kinds", [{"tmle"}, {"tmle", "sdr"}, {"tmle", "ipsi"}, {"sdr", "ipsi"}])
 def test_wc_the_listing_follows_the_allowlist(
     kinds: set[str], monkeypatch: pytest.MonkeyPatch

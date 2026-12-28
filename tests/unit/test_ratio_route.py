@@ -30,7 +30,12 @@ from cleverly import (
 from cleverly import _ratio_route as route_module
 from cleverly.data import CausalData
 from cleverly.estimators import CTMLE, DRTMLE, TMLE, AdaptiveIPTW
-from cleverly.exceptions import DataWarning, MethodConfigurationError, PositivityWarning
+from cleverly.exceptions import (
+    CapabilityError,
+    DataWarning,
+    MethodConfigurationError,
+    PositivityWarning,
+)
 from cleverly.interventions import PolicySet, Shift
 from cleverly.learners import density as density_module
 from cleverly.learners import isolated_dose_clusters
@@ -286,7 +291,7 @@ def test_w13_a_density_only_estimator_takes_none_and_refuses_the_classifier(
     estimator: type,
 ) -> None:
     estimator(STATIC)
-    with pytest.raises(Exception, match="ratio='classifier'"):
+    with pytest.raises(CapabilityError, match="ratio='classifier'"):
         estimator(STATIC, ratio=CLASSIFIER)
 
 
@@ -298,7 +303,7 @@ def test_w13_the_study_route_refuses_only_an_explicit_classifier(method: type) -
     refuses only ``ratio="classifier"``."""
     assert method().models.ratio is None
     method().with_overrides(ratio=DENSITY)
-    with pytest.raises(MethodConfigurationError):
+    with pytest.raises(MethodConfigurationError, match="ratio="):
         method().with_overrides(ratio=CLASSIFIER)
 
 

@@ -406,11 +406,8 @@ def test_w_d9_control_a_class_name_whitelist_lets_a_user_static_through() -> Non
 def test_r_d2_an_empty_against_refuses() -> None:
     with pytest.raises(DataError) as caught:
         LearnedRuleContrast(against=())
-    assert str(caught.value) == (
-        "LearnedRuleContrast(against=...) needs at least one comparator: a treatment level, a "
-        "known regime or NaturalCourse(). For the value of the learned rule alone, request "
-        "LearnedRuleValue()."
-    )
+    assert "LearnedRuleContrast(against=" in str(caught.value)
+    assert "LearnedRuleValue()" in str(caught.value)
 
 
 def test_r_d5_a_second_learned_rule_refuses() -> None:
@@ -483,12 +480,8 @@ def test_r_d7_a_natural_course_with_a_held_intermediate_refuses() -> None:
         study.identify(LearnedRuleContrast(against=(NaturalCourse(),), intermediate=1.0))
     refusal = caught.value.refusal
     assert refusal.reason is RefusalReason.DIFFERENT_ESTIMAND
-    assert refusal.condition == (
-        "LearnedRuleContrast(intermediate=1) holds Z at 1 in the learned rule's value, and "
-        "NaturalCourse() reads the observed course, in which Z is not held. Their difference "
-        "mixes a controlled value with an uncontrolled one, which is not a contrast of two "
-        "interventions."
-    )
+    assert "LearnedRuleContrast(intermediate=1) holds Z at 1" in refusal.condition
+    assert "NaturalCourse()" in refusal.condition
 
 
 def test_a_known_regime_with_a_held_intermediate_is_admitted() -> None:

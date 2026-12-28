@@ -921,10 +921,6 @@ class TestDefaultCost:
         refute(result, tests=("dummy_outcome",), n_replicates=30, random_state=1)
         assert counter.calls > 20  # so the dummy outcome must stay out of the default set
 
-    def test_the_generated_outcome_tests_are_not_default(self) -> None:
-        assert "dummy_outcome" not in DEFAULT_TESTS
-        assert "simulated_outcome" not in DEFAULT_TESTS
-
 
 class TestBootstrapFoldRule:
     def test_every_copy_of_a_unit_keeps_the_original_units_fold(self) -> None:

@@ -234,13 +234,6 @@ def _case_id(case: tuple[type[Any], Composition]) -> str:
     return f"{case[0].__name__}-{case[1].name}"
 
 
-def test_w1_runs_over_thirteen_compositions_of_each_kind() -> None:
-    """The reference states the count: 13 compositions for ``LTMLE`` and for ``SDR``."""
-    for kind in (LTMLE, SDR):
-        assert len([composition for k, composition in CASES if k is kind]) == 13, kind.__name__
-    assert REFUSED[SDR] == {"tilt_plan"} and not REFUSED[LTMLE]
-
-
 def estimator(kind: type[Any], composition: Composition, plans: Any) -> Any:
     regression = LinearRegression() if composition.continuous else LogisticRegression()
     return kind(

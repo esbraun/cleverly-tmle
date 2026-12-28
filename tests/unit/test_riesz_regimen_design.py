@@ -280,23 +280,24 @@ def test_the_seeds_are_the_study_s_own() -> None:
     assert [r.slug for r in registered()].count(study.SLUG) == 1
 
 
-def test_the_record_lists_every_study_specific_module() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    record = study.STUDY
-    required = _required_from(record.runner_module, record.properties_module)
-    assert "tests/studies/_riesz_regimen_law.py" in required
-    assert required <= set(record.modules), sorted(required - set(record.modules))
-
-
-def test_the_declared_run_form_regenerates_the_study() -> None:
+def test_the_declared_run_form_regenerates_the_study(monkeypatch: pytest.MonkeyPatch) -> None:
     """The entry point is the declared run form, and the driver reads the declared sizes."""
-    import inspect
+    import runpy
 
+    from tests.canonical import declared_run
     from tests.canonical.riesz_regimen import regenerate
 
-    source = inspect.getsource(regenerate)
-    assert "from tests.canonical.declared_run import run" in source
+    runs: list[tuple[str, str, Path]] = []
+    monkeypatch.setattr(
+        declared_run,
+        "run",
+        lambda subject, properties, *, here: runs.append(
+            (subject.__name__, properties.__name__, here)
+        ),
+    )
+    runpy.run_path(str(regenerate.__file__), run_name="__main__")
+    record = study.STUDY
+    assert runs == [(record.runner_module, record.properties_module, record.artifacts.resolve())]
     assert study.STUDY.reference is None
 
     assert study.STUDY.artifacts.resolve() == Path(regenerate.__file__).resolve().parent
