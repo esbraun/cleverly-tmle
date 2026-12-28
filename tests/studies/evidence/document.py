@@ -1499,6 +1499,13 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
         )
+    if family in _REGRET_FAMILIES:
+        # ``learned-rule-optimal-regret`` (X331): the coverage its gates read, and the coverage of
+        # the same fits without the allowance.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"without the allowance {render(float(row.coverage_without))}"
+        )
     projections = ("thin_projection_calibration", "replicate_projection_calibration")
     if family in projections and str(row.cell).split("__")[1] == "joint":
         # X319, X336: a joint test has no interval, so its row prints the rate it is gated on.
@@ -1529,6 +1536,17 @@ def measured(row: Any) -> str:
         )
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
 
+
+#: The families of ``learned-rule-optimal-regret`` (X331).
+_REGRET_FAMILIES = frozenset(
+    {
+        "regret_coverage",
+        "regret_large_sample",
+        "allowance_necessity",
+        "regret_compositions",
+        "regret_limits",
+    }
+)
 
 #: The families of ``learned-rule-fold-covariance`` (X332).
 _FOLD_COVARIANCE_FAMILIES = frozenset(

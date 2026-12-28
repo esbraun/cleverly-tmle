@@ -261,19 +261,40 @@ covariates the rule can read and shrinks as the data grow. With two treatment op
 cross-fitting, `cleverly` estimates the gap from how much the folds disagree about each unit's
 benefit, and adds it to the upper end of the interval. A note under the table gives the amount.
 
-The amount is far too small when the outcome model chooses its own variables, because the folds then
-tend to make the same choice. With many covariates, `LearnedRuleValue()` asks an easier question:
-how good are the rules these data can teach.
+A registered study, [regret allowance of the optimal
+rule](../technical-reference/method-evidence/learned-rule-optimal-regret.md), measures the 95%
+interval on 2,000 rows with ten folds, where the effect is clear and the outcome model fits the
+data. The table gives the share of samples in which the interval holds the best value.
+
+| covariates | with the added amount | without it |
+| --- | --- | --- |
+| 2 | 0.957 | 0.949 |
+| 20 | 0.963 | 0.889 |
+| 30 | 0.964 | 0.840 |
 
 `cleverly` always marks the value of the best rule experimental
-([its label](../technical-reference/point-treatment-tmle.md#learned-rules)). When the treatment
-changes the outcome by about as much as the standard error or less, the interval can miss the best
-value more often than 5% of the time, and nothing in the output shows that this is so. The note also
-gives the share of unsettled rows, where the rule could go either way. A large share is a reason for
-caution, and a small one is no proof that the interval is right.
+([its label](../technical-reference/point-treatment-tmle.md#the-value-of-the-optimal-rule)), because the
+interval does not always do this well. In the same study with small effects and two covariates, a 95%
+interval held:
+
+| outcome model | best rule's value | compared with treating no one | compared with treating everyone |
+| --- | --- | --- | --- |
+| logistic, with treatment-by-covariate products | 94% to 96% | 91% to 95% | 92% to 98% |
+| picks its own terms by BIC, 5 folds | 32% | 21% | 55% |
+
+The second row is the case to avoid. The model often drops the treatment effect in every fold, so the
+folds agree on the wrong rule, and the added amount, which reads how much they disagree, is far too
+small. Give the outcome model a fixed set of terms, products of the treatment with the covariates
+included. Trees, forests and boosting also choose their own terms, and no study measured the best rule's
+interval with them.
+
+Nothing in the output shows that the interval is wrong. The note also gives the share of unsettled
+rows, where the rule could go either way. A large share is a reason for caution, and a small one is
+no proof that the interval is right. With many covariates or small effects, `LearnedRuleValue()` asks
+an easier question: how good are the rules these data can teach.
 
 No setting tells cleverly whether the outcome model learned the true pattern of benefit, or whether
-the benefit is zero for many people. In the study, an outcome model that missed the pattern gave
+the benefit is zero for many people. In the optimal-value study, an outcome model that missed the pattern gave
 an interval that contained the best value in 9% of samples, and a setting where the benefit was
 zero for 60% of people gave 91%. The fit takes `weights=` (then the answer is the best rule's
 value in the population the weights describe), `strata=` (the best rule's value inside each

@@ -646,8 +646,9 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "optimal_rule": (
             "When treatment effects are small, an interval for the value of the best rule can "
-            "miss it more often than its level says, and nothing in the fit shows when, so "
-            "cleverly marks {names} experimental."
+            "miss it more often than its level says, and much more often with an outcome model "
+            "that picks its own terms. Nothing in the fit shows when, so cleverly marks {names} "
+            "experimental."
         ),
         "theory": (
             "The method's published theory does not cover a sieve size chosen by "

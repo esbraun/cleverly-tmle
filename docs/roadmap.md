@@ -1078,7 +1078,9 @@ of $\Psi_{d_0}$ by the regret, which is $O_P(1/n)$ there (mean 0.00138, about 0.
 and a learner whose limit rule is not the optimal rule misses $\Psi_{d_0}$ (coverage 0.09 at
 n = 2,500). The study also reports an estimated-$g$ cell and a partially exceptional law, with no
 claim. The interval now adds an
-[allowance for the regret](technical-reference/point-treatment-tmle.md#learned-rules).
+[allowance for the regret](technical-reference/point-treatment-tmle.md#learned-rules), and the
+[study of that allowance](technical-reference/method-evidence/learned-rule-optimal-regret.md) measures
+it with 2 to 40 covariates, at small effects and with a model that chooses its terms.
 Every fit of the optimal value reads experimental, because where effects are small the interval can
 miss more often than its level allows, and no number of the fit shows whether it does.
 

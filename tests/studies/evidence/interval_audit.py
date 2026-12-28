@@ -467,6 +467,10 @@ RERUN: dict[str, str] = {}
 #: estimates and truths in ``[0, 1]`` as a bounded mean, a superset, so a flip names a group to
 #: explain rather than a moved verdict.
 SCREEN_REASONS: dict[str, str] = {
+    "learned-rule-optimal-regret": (
+        "the committed interval adds the allowance for regret to its upper end, which this screen "
+        "leaves out, so its recomputed interval is the one of the allowance_necessity control"
+    ),
     "canonical-multi-arm-drtmle": (
         "root_n_and_efficiency/n_500 reads ate[medium vs high], a difference, which this screen "
         "does not model; asymmetric_audit reads it under MOVER"

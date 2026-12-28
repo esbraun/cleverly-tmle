@@ -2960,13 +2960,20 @@ share of rows on which a fold's rule could go either way
 
 **The label.** Every fit of the optimal value reads experimental, its contrasts, compositions and the
 in-sample fit included. Where the effects are about one standard error or smaller, the interval can
-miss more often than its level allows, because $\hat R$ is itself an estimate and runs low there. A
+miss more often than its level allows, because $\hat R$ is itself an estimate and can run low there. The
+[study of the allowance](method-evidence/learned-rule-optimal-regret.md) measures 0.939 to 0.956 for
+the value and 0.911 to 0.976 for its contrasts, at four small effects with a correct model. A
 learner that selects variables, or that gives every row the
 same effect, gives folds that agree, and then both $\hat R$ and the [covariance between the
-folds](#the-covariance-between-the-folds) can be too small. No number of the fit tells a
+folds](#the-covariance-between-the-folds) can be too small. A model that BIC picks covers 0.324 for the
+value in that study. No number of the fit tells a
 user that they are in this case. A label that read $U$, $\hat R$ or the size of the effects would be
-read from the sample whose interval it judges, and would pick samples whose interval misses. The
-two studies below measured laws with clear effects.
+read from the sample whose interval it judges, and would pick samples whose interval misses.
+
+**Measured coverage.** The same study gates the interval where the effects are clear and a model with
+fixed terms fits the law. It covers 0.957 to 0.971 with 2 to 40 covariates, 5 or 10 folds and 500 to
+10,000 rows, and as little as 0.840 without the allowance. The two studies in the table below measured
+the interval without the allowance.
 
 With `repeats` above 1 the fit reports the mean of $R$ estimators of this one fixed parameter.
 Luedtke and van der Laan (2016), *Annals of Statistics*, Section 5.1, warn that averaging
@@ -2977,8 +2984,8 @@ estimator, which is valid there, is a different estimator, and
 
 | composition | result |
 | --- | --- |
-| the fold-evaluated report on rows with known $g$ (`treatment_probabilities=`), the plug-in rule, two arms, `repeats=1` and pooled targeting | admitted. The [optimal-value study](method-evidence/learned-rule-optimal-value.md) measured it. The key's family reads `P12` in place of `P11`, with the qualifier `known_mechanism`. The study measures one law with a correct parametric outcome model at n = 2,000 |
-| the stacked report, fold targeting, `id=`, `repeats` above 1 on rows, a rule learner, an estimated $g$, more than two arms | admitted. No study measured these. More than two arms have no allowance for regret |
+| the fold-evaluated report on rows with known $g$ (`treatment_probabilities=`), the plug-in rule, two arms, `repeats=1` and pooled targeting | admitted. The [optimal-value study](method-evidence/learned-rule-optimal-value.md) measured it without the allowance, and the [study of the allowance](method-evidence/learned-rule-optimal-regret.md) with it. The key's family reads `P12` in place of `P11`, with the qualifier `known_mechanism`. The first measures one law with a correct parametric outcome model at n = 2,000 |
+| the stacked report, fold targeting, `id=`, `repeats` above 1 on rows, a rule learner other than `loss="ep"`, an estimated $g$, more than two arms | admitted. No study measured these. More than two arms have no allowance for regret |
 | `weights=`, fixed, with known $g$ supplied as the weighted population's $g_w$ | admitted, and measured by the [optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md). The target is the optimal value of the weighted population, $\Psi^w_{d_0^w}(P_w)$ below. The key cannot tell $g_w$ from the design $g_0$, the Fix-16 case below |
 | `weights=`, estimated, or with an estimated $g$ | admitted, not measured |
 | `strata=` | admitted, and measured with known $g$ under the fold-evaluated report. Each stratum targets its own optimal value, and the marginal estimate $\Psi_{d_0}$ |

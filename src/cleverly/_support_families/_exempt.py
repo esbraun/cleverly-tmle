@@ -250,6 +250,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "effects, and no fit of the optimal value has a row, for the reason given at "
         "learned-rule-optimal-value."
     ),
+    "learned-rule-optimal-regret": (
+        "It measured the value of the optimal rule with the allowance for the learned rules' "
+        "regret. The interval kept its coverage at laws with clear effects and an outcome model "
+        "with fixed terms, and it missed far more often with a model that chose its terms. No "
+        "number of a fit shows which case holds, so no fit of the optimal value has a row."
+    ),
     "learned-rule-ep": (
         "It measured the value of the rule of an EP curve and the value of the optimal rule, and "
         "no fit of either value has a row, for the reasons given at learned-rule-cvtmle and "
