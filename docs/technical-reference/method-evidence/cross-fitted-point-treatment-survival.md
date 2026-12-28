@@ -119,11 +119,11 @@ the committed results and checked at the precision printed.
 | `max_se_ratio_ci_upper` | 1.0956 | highest bootstrap primary SE-ratio endpoint |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals, and the family level of the rule |
 | `margin:bootstrap_replicates` | 10000 | resamples behind every bootstrap interval |
-| `margin:calibration_coverage_lower` | 0.9200 | calibration-cell coverage band, lower limit. No cell of this study reads it |
-| `margin:calibration_coverage_upper` | 0.9800 | calibration-cell coverage band, upper limit. No cell of this study reads it |
+| `margin:calibration_coverage_lower` | 0.9200 | lower limit for the coverage interval of positive interval-calibration cells |
+| `margin:calibration_coverage_upper` | 0.9800 | upper limit for the coverage interval of positive interval-calibration cells |
 | `margin:calibration_noninferiority` | 0.0500 | largest external-comparison calibration excess bound |
-| `margin:calibration_se_ratio_lower` | 0.9300 | calibration-cell SE-ratio band, lower limit. No cell of this study reads it |
-| `margin:calibration_se_ratio_upper` | 1.0700 | calibration-cell SE-ratio band, upper limit. No cell of this study reads it |
+| `margin:calibration_se_ratio_lower` | 0.9300 | lower limit for the SE ratio interval of positive interval-calibration cells |
+| `margin:calibration_se_ratio_upper` | 1.0700 | upper limit for the SE ratio interval of positive interval-calibration cells |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:coverage_floor` | 0.9000 | validity floor the coverage lower endpoint must clear |
 | `margin:coverage_noninferiority` | -0.0250 | smallest external-comparison coverage difference bound |

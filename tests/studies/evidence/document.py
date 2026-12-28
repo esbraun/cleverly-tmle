@@ -24,13 +24,14 @@ from typing import Any
 
 import pandas as pd
 
-from tests.studies.evidence import descriptions, property_verdicts
+from tests.studies.evidence import descriptions, property_failures, property_verdicts
 from tests.studies.evidence.checkout import refuse_partial
 from tests.studies.evidence.claims import citation, load
 from tests.studies.evidence.comparison import DESCRIPTIVE_CONCLUSION
 from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.manifest import write_lines
 from tests.studies.evidence.registry import StudyRecord, registered
+from tests.studies.evidence.schema import truth_on_inference_scale
 
 MEASURED_COLUMNS = ("quantity", "value", "source")
 
@@ -192,6 +193,52 @@ def _accuracy_verdict(record: StudyRecord, row: Any) -> str:
     return _verdict(row.passed)
 
 
+def _target_context(
+    estimand: str, truth: float, margin: float, scale: str, *, paired: bool = False
+) -> str:
+    """Express the tolerance on the scale used by its decision."""
+    ratio = estimand.split("[")[0] in {"rr", "or", "rr_regimen", "or_regimen"}
+    unit = "ratio units" if ratio else "probability units"
+    if paired:
+        return f"Target {truth:+.6f}. Paired tolerance ±{margin:.6f} {unit}."
+    target = truth_on_inference_scale(estimand, truth, scale)
+    if scale != "identity":
+        unit = f"{scale} {unit}"
+    note = ""
+    if ratio or estimand.startswith("ate_regimen["):
+        null = truth_on_inference_scale(estimand, float(ratio), scale)
+        if abs(target - null) <= margin:
+            note = " The bias tolerance includes the null."
+    return f"Target {target:+.6f}. Bias tolerance ±{margin:.6f} {unit}.{note}"
+
+
+def _tested(
+    record: StudyRecord, data: dict[str, pd.DataFrame], row: Any, *, paired: bool = False
+) -> str:
+    tested = descriptions.estimand(
+        str(row.estimand), outcome_kind=record.outcome_kind, slug=record.slug
+    )
+    if record.slug != "point-treatment-survival":
+        return tested
+    summary = data["summary"]
+    truth = summary.loc[
+        (summary.scenario == row.scenario)
+        & (summary.estimand == row.estimand)
+        & (summary.implementation == (row.subject if paired else row.implementation)),
+        "truth",
+    ].item()
+    context = _target_context(
+        row.estimand,
+        truth,
+        row.mean_margin if paired else row.bias_margin,
+        "identity" if paired else row.inference_scale,
+        paired=paired,
+    )
+    if paired:
+        context += f" Monte Carlo interval {_interval(row.paired_ci_lower, row.paired_ci_upper)}."
+    return f"{tested}. {context}"
+
+
 def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[str]:
     """One row per implementation-estimand test against the law's known truth."""
     frame = data["performance"].sort_values(["scenario", "estimand", "implementation"])
@@ -199,9 +246,7 @@ def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
         (
             descriptions.scenario(str(row.scenario), slug=record.slug),
             f"`{row.estimand}`",
-            descriptions.estimand(
-                str(row.estimand), outcome_kind=record.outcome_kind, slug=record.slug
-            ),
+            _tested(record, data, row),
             descriptions.implementation(str(row.implementation)),
             _interval(row.bias_ci_lower, row.bias_ci_upper),
             render(float(row.coverage)),
@@ -210,7 +255,14 @@ def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
         )
         for row in frame.itertuples()
     ]
-    return _table(ACCURACY_COLUMNS, rows)
+    table = _table(ACCURACY_COLUMNS, rows)
+    if record.slug == "point-treatment-survival":
+        return [
+            "The intervals describe Monte Carlo uncertainty. The chosen tolerances limit absolute bias and paired differences. A pass need not establish relative accuracy or the sign of a small effect.",
+            "",
+            *table,
+        ]
+    return table
 
 
 def agreement_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[str]:
@@ -220,9 +272,7 @@ def agreement_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[
         (
             descriptions.scenario(str(row.scenario), slug=record.slug),
             f"`{row.estimand}`",
-            descriptions.estimand(
-                str(row.estimand), outcome_kind=record.outcome_kind, slug=record.slug
-            ),
+            _tested(record, data, row, paired=True),
             render(float(row.mean_difference)),
             render(float(row.margin_utilization)),
             render(float(row.rmse_ratio_upper)),
@@ -1886,13 +1936,24 @@ def fill(record: StudyRecord) -> list[str]:
         if match is None:
             break
         quantity = match.group("quantity").strip("`")
+        source = match.group("source")
+        if (
+            quantity.startswith(("margin:calibration_coverage_", "margin:calibration_se_ratio_"))
+            and "interval_calibration" in record.property_cells
+        ):
+            rule = property_failures.rule_for("interval_calibration", record.properties())
+            if rule is not None and rule.shared == "calibration_verdicts":
+                source = descriptions.calibration_source(quantity, source)
         rendered_value = citation(record, quantity, data, render)
         if rendered_value != match.group("value"):
             changed.append(f"{quantity}: {match.group('value')} -> {rendered_value}")
-        lines[index] = (
-            f"| {match.group('quantity')} | {rendered_value} | {match.group('source')} |"
-            + ("\n" if lines[index].endswith("\n") else "")
+        lines[index] = f"| {match.group('quantity')} | {rendered_value} | {source} |" + (
+            "\n" if lines[index].endswith("\n") else ""
         )
+    for label, cells in descriptions.STUDY_SETUP.get(record.slug, {}).items():
+        prefix = f"| {label} | "
+        (index,) = (i for i in range(bounds[0], bounds[1]) if lines[i].startswith(prefix))
+        lines[index] = prefix + " | ".join(cells) + " |\n"
     write_lines(document, "".join(lines))
     return changed
 
