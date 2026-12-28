@@ -755,6 +755,13 @@ def _raised(rows: pd.DataFrame) -> pd.DataFrame:
     return rows.assign(estimate=rows["estimate"] + 1.0)
 
 
+def test_shards_that_ran_without_the_rule_are_refused() -> None:
+    rerun._acted("rows_hazard", [3], 2_000)
+    rerun._acted("rows_hazard", [], 4)
+    with pytest.raises(rerun.ReplayMiss):
+        rerun._acted("rows_hazard", [], 2_000)
+
+
 def test_a_moved_primary_fit_is_held_to_both_runs() -> None:
     index = ["scenario", "replicate", "estimand"]
     fits = [(study.primary_rows, "rows_hazard", replicate) for replicate in range(2)]

@@ -525,28 +525,37 @@ def test_a_gate_whose_sample_is_not_full_does_not_pass(monkeypatch: pytest.Monke
     assert not table.loc[["coverage", "control", "loss", "bystander"]].astype(bool).any()
 
 
-def test_a_larger_hazard_cell_that_lost_fits_passes_no_gate(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("name", list(study.THIN_CELLS))
+def test_a_larger_hazard_cell_passes_its_gates_only_with_every_fit(
+    name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every gate of ``projection-thin-cells`` is set to pass, and one fit of one cell is left out."""
-    names = [study.property_cell("hazard_140", t, thin.SHIPPED) for t in ("V", "a_V")]
-    whole = study.THIN_CELLS["hazard_140"].kept
-
-    def table(rows: pd.DataFrame, *_: object) -> pd.DataFrame:
-        passing = dict.fromkeys(study.GATE_COLUMNS, 0.0) | {"passed": True}
-        return pd.DataFrame([passing | {"gate": "coverage", "cell": name} for name in names])
-
+    """Calibrated rows of every reading, at the declared size and with one fit left out."""
+    cell = study.THIN_CELLS[name]
     monkeypatch.setattr(study, "CELLS", {})
-    monkeypatch.setattr(thin, "gate_table", table)
-    rows = pd.DataFrame(
-        {
-            "property": study.THIN_FAMILY,
-            "cell": np.repeat(names, whole),
-            "replicate": np.tile(np.arange(whole), 2),
-        }
-    )
-    assert study.gate_table(rows)["passed"].tolist() == [True, True]
-    assert study.gate_table(rows.iloc[1:])["passed"].tolist() == [False, True]
+    monkeypatch.setattr(study, "THIN_CELLS", {name: cell})
+    draws = np.random.default_rng(0).normal(size=cell.kept)
+    frames = [
+        pd.DataFrame(
+            dict.fromkeys(properties.COLUMNS, 0)
+            | {
+                "property": study.THIN_FAMILY,
+                "cell": study.property_cell(name, *pair),
+                "replicate": np.arange(cell.kept),
+                "estimate": draws,
+                "std_error": 1.0,
+                "width": 1.0,
+                "covered": (np.abs(draws) < 1.99).astype(int),
+                "fit_attempts": 1,
+            }
+        )
+        for pair in cell.pairs
+    ]
+    rows = pd.concat(frames, ignore_index=True)
+    table = study.gate_table(rows)
+    assert {"coverage", "se_ratio", "width", "withheld"} == set(table["gate"])
+    assert table["passed"].astype(bool).all()
+    short = study.gate_table(rows[rows["replicate"] != 17])
+    assert not short["passed"].astype(bool).any()
 
 
 def test_a_decision_gate_reads_the_withheld_fits_of_a_replicate_before_its_kept_one() -> None:

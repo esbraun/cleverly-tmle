@@ -12,7 +12,8 @@ carries the committed rows of every other cell. The design, the sizes, the gates
 * each selected fit equals its committed rows, or is one that the rule moved (:func:`replay`);
 * each moved primary fit, and the first :data:`REPLAYED` moved property fits of each cell, are fitted again twice. With
   the rule on they equal the rows of the shards, and with the rule off the committed ones, so nothing but the rule moved
-  them (:func:`confirmed`);
+  them (:func:`confirmed`). The moved property fits after those are not fitted again. A selected cell in which the rule
+  moved nothing is refused;
 * no kept sample of a carried cell with a discrete outcome has a set of deciding rows with one outcome value
   (:func:`silent_samples`). The outcomes of the other carried cells are continuous, and the rule reads nothing there;
 * the first :data:`WITNESSES` replicates of every carried cell, fitted again, equal their committed rows;
@@ -186,6 +187,12 @@ def _with_rule(fit: Callable[..., list[dict[str, Any]]], *arguments: Any) -> lis
     return fit(*arguments)
 
 
+def _acted(name: str, moved: list[int], keys: int) -> None:
+    """Refuse a cell in which the rule moved nothing.  A smoke run has too few keys to tell."""
+    if not moved and keys >= 1_000:
+        raise ReplayMiss(f"the rule moved no fit of {name}, so the shards did not run it")
+
+
 def confirmed(
     fits: list[tuple[Any, ...]],
     new: pd.DataFrame,
@@ -323,6 +330,7 @@ class Rerun:
             own = old.loc[old["scenario"] == name, list(result.rows)]
             new = result.rows[result.rows["scenario"] == name]
             moved = replay(new, own, index, moves=True)
+            _acted(name, moved, new["replicate"].nunique())
             refits = [(study.primary_rows, name, replicate) for replicate in moved]
             self.record["primary"][name] = {
                 "keys": new["replicate"].nunique(),
@@ -359,6 +367,7 @@ class Rerun:
             own = old[(names == name).to_numpy()]
             fitted = new[(_fit_set(new["cell"]) == name).to_numpy()]
             moved = replay(fitted, own, index, moves=True)
+            _acted(name, moved, fitted["replicate"].nunique())
             refits = [
                 (
                     properties._fit,

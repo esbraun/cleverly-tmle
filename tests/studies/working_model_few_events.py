@@ -527,8 +527,7 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
     others = thin.gate_table(thin_rows(rows), THIN_CELLS, STUDY)
     held = thin_rows(rows).groupby("cell").size()
     for at, name in enumerate(others["cell"]):
-        cell, target, _ = cell_of(name)
-        if held[name] != cell.replicates(target):
+        if held[name] != cell_of(name)[0].kept:
             others.loc[at, "passed"] = False
     return pd.concat([table, others], ignore_index=True)
 
