@@ -478,6 +478,8 @@ class TestTheDerivedRatioOnEveryMethod:
         assert report.bias_factor == "single"
         row = source.sensitivity.capability("evalue")
         assert row.available
+        # The E-value is the strength when both are equal, not a minimum over all pairs.
+        assert "equal-strength" in row.interpretation
         # A guarded DR-TMLE or AdaptiveIPTW ratio refits its reduced regressions (X178-F2).
         refits = refits_reduced_regressions(source)
         assert row.execution == ("refit" if refits else "retarget")

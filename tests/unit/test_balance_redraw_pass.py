@@ -385,6 +385,12 @@ def test_the_gemm_width_of_each_estimand(arms: int, columns: int) -> None:
         assert bb.gemm_columns(_law(20, arms, estimand, columns=columns)) == width
 
 
+def test_the_price_of_one_layout() -> None:
+    """The price in operations that decides when a default call leaves randomization, which
+    changes its p-values: three arms, four columns and 5,000 rows."""
+    assert bb.draw_price(_law(5000, 3, "att", columns=4)) == 98_832_458
+
+
 def test_the_default_draws_follow_the_price(monkeypatch: pytest.MonkeyPatch) -> None:
     lay = _law(1000, 2, "ate")
     family = lay.rows

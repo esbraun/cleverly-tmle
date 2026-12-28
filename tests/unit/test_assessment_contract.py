@@ -389,6 +389,9 @@ def test_longitudinal_score_and_nuisance_adapters_cover_every_node(longitudinal_
     assert kinds == ["solver"] * expected
     assert all(row.score >= 0 and row.relative_score >= 0 for row in scores.rows)
     assert all(row.n > 0 and row.loss >= 0 for row in nuisances.rows)
+    # The row tells a reader which fitted objects the check reads.
+    needed = longitudinal_result.diagnostics.capability("nuisance_models").required_artifacts
+    assert {"observed-law censoring predictions", "node pseudo-outcomes"} <= set(needed)
 
 
 @pytest.mark.parametrize("fixture_name", ["point_result", "longitudinal_result"])

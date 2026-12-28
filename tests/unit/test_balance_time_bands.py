@@ -391,6 +391,31 @@ def test_above_the_work_cap_the_band_is_normal(
     assert any("work cap" in note and "draws=" in note for note in bands.notes)
 
 
+@pytest.mark.parametrize("above", [False, True])
+def test_the_shipped_work_cap_reduces_the_default_draws(
+    panel: dict[str, Any], monkeypatch: pytest.MonkeyPatch, above: bool
+) -> None:
+    """Up to 6e10 multiply-adds a default call keeps every draw; past that it takes fewer."""
+    _, every, _ = tb._sources(panel["exposures"], panel["rows"], panel["base"], None, {})
+    cells = sum(layer.n * max(layer.rows, 1) for layer, _ in every)
+    chosen: list[tuple[int, int]] = []
+
+    def record(sources: Any, observed: Any, family: int, draws: int, seed: int) -> Any:
+        chosen.append((family, draws))
+        return tb._empty_columns()
+
+    monkeypatch.setattr(tb, "_redraws", record)
+    call: dict[str, Any] = {"cluster": None, "draws": None, "seed_of": lambda: 1, "omitted": {}}
+    tb.time_bands(panel["exposures"], panel["rows"], base=panel["base"], **call)
+    ((family, wanted),) = chosen
+    assert wanted == max(2000, 800 * family)
+    price = 6 * 10**10 // (wanted * cells) + above
+    monkeypatch.setattr(tb, "_WORK_PER_DRAW", price)
+    tb.time_bands(panel["exposures"], panel["rows"], base=panel["base"], **call)
+    assert chosen[1] == (family, 6 * 10**10 // (price * cells) if above else wanted)
+    assert (chosen[1][1] < wanted) is above
+
+
 # ------------------------------------------------------------------ on a fit
 
 

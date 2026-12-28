@@ -342,6 +342,7 @@ class TestTheFewClusterThreshold:
                 assert f"{floor} for {contrast}" in table
         # An estimate without an entry in the per-estimate tables reads the default threshold.
         assert f"without an entry, {threshold}" in table
+        assert "POINT_ESTIMAND_FLOORS and LONGITUDINAL_ESTIMAND_FLOORS" in table
         assert "the floor holds for that contrast alone" in reason
         assert "below it a measured count fails or no study measures it" in reason
         assert (

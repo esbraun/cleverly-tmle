@@ -142,9 +142,13 @@ def test_a_cell_of_one_outcome_value_withholds_the_estimates_that_read_it(
     rare: int, value: float
 ) -> None:
     result = _fit(_panel(_binary(value), rare=rare))
+    assert "equal-strength" in result.sensitivity.capability("evalue").interpretation
     thin = [MODIFIER, "blip[A1:1:intercept]" if rare == 0 else CONTRAST]
     for name in thin:
         assert result[name].inference == FEW_DECIDING_UNITS_STATUS, name
+        # The reason names this rule, which only a structural nested mean model has.
+        with pytest.raises(CapabilityError, match="withheld in two more cases"):
+            _ = result[name].std_error
         assert result[name].design_status == "influence_curve"
         assert result[name].deciding_df is None and result[name].reference_df is None
         assert result.repeats[0].reference_design.deciding_df({name: 1.0}) > 8, "not the d rule"

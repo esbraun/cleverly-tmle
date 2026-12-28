@@ -64,9 +64,11 @@ from cleverly.inference.replicate import (
 )
 from cleverly.inference.results import (
     estimate_covariance,
+    inference_status,
     leverage_scaled,
     linear_functional,
     median_covariance,
+    reported_status,
 )
 from cleverly.learners.crossfit import psu_balanced_folds
 
@@ -2030,6 +2032,15 @@ def test_t19_the_backstop_withholds_a_narrow_estimate() -> None:
     assert out["narrow"].inference == REPLICATE_REFIT_FLOOR_STATUS
     assert not out["narrow"].supplies_inference
     assert out["wide"].supplies_inference
+    # A result reads one status over estimates that differ, and a contrast takes the withheld one.
+    assert reported_status(out) == "influence_curve"
+    assert inference_status(out, ("wide", "narrow")) == REPLICATE_REFIT_FLOOR_STATUS
+    failed = [(r, estimates, "") for r, estimates, _ in refits[1:]]
+    failed.insert(0, (0, {"wide": refits[0][1]["wide"]}, "the refit failed"))
+    out = refit_estimates(estimates, failed, rw, support_of=None)
+    assert out["narrow"].inference == REPLICATE_REFIT_STATUS
+    assert reported_status(out) == "influence_curve"
+    assert inference_status(out, ("wide", "narrow")) == REPLICATE_REFIT_STATUS
 
 
 @pytest.mark.parametrize(

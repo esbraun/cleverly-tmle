@@ -94,6 +94,8 @@ def assert_reports_inference(result: Any, status: str = CURVE) -> None:
 def assert_withholds_inference(result: Any) -> None:
     assert result.inference_status == PLUGIN
     record = STATUS_RECORDS[PLUGIN]
+    # The condition under which the diagnostic interval would be valid.
+    assert "function of the true g" in record.reason
     for estimate in result.estimates.values():
         values = _accessors(estimate)
         for name in ("std_error", "ci", "pvalue"):

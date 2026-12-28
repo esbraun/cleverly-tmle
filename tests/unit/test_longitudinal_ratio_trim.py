@@ -31,7 +31,7 @@ from cleverly import (
     Targeting,
     TMLEMethod,
 )
-from cleverly._inference_status import TRIMMED_RATIO_STATUS
+from cleverly._inference_status import STATUS_RECORDS, TRIMMED_RATIO_STATUS
 from cleverly.datasets import make_linear_ate
 from cleverly.exceptions import CapabilityError, DataError
 from cleverly.interventions import Incremental
@@ -244,6 +244,9 @@ class TestTheWitness:
             assert np.isfinite(estimate.plugin_std_error)
             with pytest.raises(CapabilityError, match="ratio_trim="):
                 _ = estimate.std_error
+        # The name a report prints beside the plug-in number.
+        noun = STATUS_RECORDS[TRIMMED_RATIO_STATUS].diagnostic_noun
+        assert noun == "trimmed-ratio plug-in diagnostic"
 
     def test_a_trim_that_moves_no_ratio_keeps_the_interval_and_the_numbers(
         self, frame: pd.DataFrame
