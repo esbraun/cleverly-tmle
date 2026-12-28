@@ -29,11 +29,13 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.utils.memory as memory_module
-from cleverly import CausalStudy, PointTreatment
+from cleverly import CausalStudy, ConditionalContrast, PointTreatment
+from cleverly.bases import Additive, Linear, Modifiers, interactions
 from cleverly.data import CausalData
+from cleverly.effect_modification import EffectModification
 from cleverly.estimators import CTMLE, DRTMLE, TMLE, AdaptiveIPTW, _memory
 from cleverly.estimators._memory import PointCounts, PointMemoryError
-from cleverly.exceptions import MethodConfigurationError, RefusalReason
+from cleverly.exceptions import DataError, MethodConfigurationError, RefusalReason
 from cleverly.interventions import LearnedRule
 from cleverly.longitudinal import _memory_guard
 from cleverly.methods import CollaborativeTMLEMethod, TMLEMethod
@@ -100,6 +102,9 @@ def test_every_checked_record_lies_in_the_stated_bound() -> None:
 @pytest.mark.parametrize(("name", "n", "p"), generate.SHAPES)
 def test_the_traced_peak_lies_in_the_bound(name: str, n: int, p: int) -> None:
     peak, counts = generate.trace_cell(name, n, p)
+    # trace_cell uses dataclasses.asdict, which also unpacks the nested record.
+    if counts.get("projection") is not None:
+        counts["projection"] = _memory._Projection(**counts["projection"])
     predicted = _memory.predict(PointCounts(**counts)).predicted
     assert peak <= predicted <= _memory.FACTOR * peak
 
@@ -338,18 +343,237 @@ def _bounds_hold() -> bool:
     )
 
 
-def test_a_projection_counts_its_curves_and_its_record() -> None:
-    """Three coefficients keep nine curves, and six doubles a row, twice on a clustered fit."""
+def _projection_case(
+    modifiers: int = 2,
+    *,
+    pairs: bool = False,
+    levels: bool = False,
+    singular: bool = False,
+    **settings: Any,
+) -> tuple[TMLE, CausalData]:
+    n, width = (10_000, 100) if modifiers == 30 else (1000, max(3, modifiers))
+    rng = np.random.default_rng(0)
+    columns = [f"x{i}" for i in range(width)]
+    frame = pd.DataFrame(rng.uniform(-1, 1, (n, width)), columns=columns)
+    if singular:
+        frame["x1"] = 0.5 * frame["x0"]
+    frame["A"] = rng.binomial(1, 0.5, n)
+    frame["Y"] = rng.binomial(1, 0.4 + 0.1 * frame.A + 0.1 * frame.x0)
+    if levels:
+        frame["Z"] = rng.binomial(1, 0.5, n)
+    data = CausalData.from_frame(
+        frame, outcome="Y", treatment="A", covariates=columns, intermediate="Z" if levels else None
+    )
+    names = columns[:modifiers]
+    basis = (
+        interactions(Additive(*(Linear([name]) for name in names)), order=2)
+        if pairs
+        else Linear(names)
+    )
+    spec = EffectModification(basis, Modifiers(names, domains=dict.fromkeys(names, (-1.0, 1.0))))
+    engine = TMLE(
+        effect_modification=spec,
+        outcome_learner=_Counting(),
+        treatment_learner=_Counting(),
+        intermediate_learner=_Counting() if levels else None,
+        outcome_by_arm=True,
+        n_folds=10 if modifiers == 30 else 2,
+        n_jobs=1,
+        random_state=0,
+        **settings,
+    )
+    return engine, data
+
+
+@pytest.mark.parametrize(
+    ("modifiers", "repeats", "budget"), [(2, 1, 496801), (2, 2, 799200), (9, 1, 1285200)]
+)
+def test_projection_rejects_old_limits_before_learning(
+    modifiers: int, repeats: int, budget: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, data = _projection_case(
+        modifiers,
+        repeats=repeats,
+        simultaneous=False if modifiers == 9 else None,
+        max_memory_bytes=budget,
+    )
+    _Counting.fits = 0
+    with pytest.raises(PointMemoryError) as raised:
+        engine.fit(data)
+    assert _Counting.fits == 0
+    # Either the multiplier buffer or own and spread alone exceed the old budget.
+    assert raised.value.predicted >= (2 * 1000 * 10**2 * 8 if modifiers == 9 else 256 * 1000 * 8)
+    if modifiers == 9:
+        from cleverly.inference import _projection_leverage as leverage
+
+        block = leverage._piece_block
+        sizes = []
+
+        def measure(*args: Any) -> Any:
+            result = block(*args)
+            _, root, own, _ = result
+            # _totals forms this product while own is still live.
+            spread = np.swapaxes(root, 1, 2) @ root
+            assert not np.shares_memory(own, spread)
+            sizes.append(own.nbytes + spread.nbytes)
+            return result
+
+        monkeypatch.setattr(leverage, "_piece_block", measure)
+        engine.max_memory_bytes = raised.value.predicted
+        assert engine.fit(data).single().simultaneous is None
+        assert max(sizes) == 1_600_000
+
+
+@pytest.mark.parametrize(
+    ("pairs", "repeats", "levels"),
+    [(False, 1, False), (False, 2, False), (True, 1, False), (True, 2, False), (False, 1, True)],
+)
+def test_projection_boundary(recorded: list[Any], pairs: bool, repeats: int, levels: bool) -> None:
+    engine, data = _projection_case(pairs=pairs, repeats=repeats, levels=levels)
+    plan = engine._planned_fits(data)
+    preview = recorded[-1]
+    budget = preview.predicted
+    _Counting.fits = 0
+    engine.max_memory_bytes = budget - 1
+    with pytest.raises(PointMemoryError) as raised:
+        engine.fit(data)
+    assert raised.value.predicted == budget and not _Counting.fits
+    p = 4 if pairs else 3
+    # Just one Mammen workspace even when the fit keeps two draws or levels.
+    assert 3_328_000 < preview.band < 2 * 3_328_000
+    for text in (str(raised.value), " ".join(plan.notes)):
+        assert f"{budget:,} bytes" in text and f"{p} projection terms" in text
+        assert "simultaneous band" in text
+        if levels:
+            assert "2 intermediate levels" in text
+    engine.max_memory_bytes = budget
+    result = engine.fit(data)
+    assert _Counting.fits == plan.total_fits
+    engine.max_memory_bytes = 10**9
+    ample = engine.fit(data)
+    assert len(result) == (2 if levels else 1)
+    for level, fit in result.items():
+        other = ample[level]
+        assert fit.simultaneous is not None
+        assert fit.simultaneous.critical_value == other.simultaneous.critical_value
+        assert fit.simultaneous.bands == other.simultaneous.bands
+        assert len(fit.estimates) == p
+        for key, estimate in fit.estimates.items():
+            control = other.estimates[key]
+            assert (estimate.psi, estimate.ci, estimate.inference, estimate.support) == (
+                control.psi,
+                control.ci,
+                control.inference,
+                control.support,
+            )
+
+
+def test_projection_wide_interactions(recorded: list[Any]) -> None:
+    engine, data = _projection_case(30, pairs=True)
+    plan = engine._planned_fits(data)
+    assert plan.total_fits == 30
+    _Counting.fits = 0
+    for budget in (37735199, 37735200):
+        engine.max_memory_bytes = budget
+        with pytest.raises(PointMemoryError):
+            engine.fit(data)
+    assert not _Counting.fits
+    # The two rank-one pieces use factors, not a triangle per row.
+    assert 74_560_000 < recorded[-1].predicted < 8_704_880_000
+    counts = recorded[-1].counts
+    assert counts.projection.retained(10_000, 466) == 2 * 74_560_000 + 8 * 466**2
+
+
+def test_projection_validation_precedes_budget() -> None:
+    engine, data = _projection_case(singular=True, max_memory_bytes=1)
+    with pytest.raises(DataError):
+        engine.fit(data)
+    spec = engine.effect_modification
+    frame = pd.DataFrame(data.covariates, columns=["x0", "x1", "x2"]).assign(
+        A=data.treatment, Y=data.outcome
+    )
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("x0", "x1", "x2"))
+    )
+    with pytest.raises(DataError):
+        study.identify(ConditionalContrast(spec.modifiers, model=spec.basis)).estimate(
+            max_memory_bytes=1
+        )
+    valid, prepared = _projection_case(max_memory_bytes=1)
+    with pytest.raises(PointMemoryError, match="3 projection terms"):
+        valid.fit(prepared)
+
+
+def test_projection_band_workspace(recorded: list[Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.inference import multiplier
+
+    seen = []
+    fill = multiplier._fill_multipliers
+
+    def observe(rng: Any, out: np.ndarray, kind: str) -> None:
+        seen.append(out.nbytes)
+        fill(rng, out, kind)
+
+    monkeypatch.setattr(multiplier, "_fill_multipliers", observe)
+    engine, data = _projection_case()
+    fit = engine.fit(data).single()
+    arrays = [
+        fit.nuisance.effect_modification.design,
+        *(e.influence_curve for e in fit.estimates.values()),
+    ]
+    assert all(not np.shares_memory(a, b) for i, a in enumerate(arrays) for b in arrays[:i])
+    assert sum(a.nbytes for a in arrays) == 48000
+    assert max(seen) == 2048000
+    prediction = recorded[-1]
+    assert prediction.band >= max(seen) + 1280000 + 48000
+    for kind in ("normal", "rademacher"):
+        engine.multiplier_kind = kind
+        engine._planned_fits(data)
+    normal, rademacher = recorded[-2:]
+    assert normal.band >= 720000 + 48000 and normal.band < 2048000
+    assert prediction.band - rademacher.band == 1280000 - 256 * (1000 + 125)
+    engine.simultaneous = False
+    engine._planned_fits(data)
+    assert recorded[-1].band == 0
+    single = dataclasses.replace(engine.effect_modification, basis=Linear(["x0"], intercept=False))
+    engine.effect_modification = single
+    engine.simultaneous = None
+    engine._planned_fits(data)
+    assert recorded[-1].band == 0
+
+
+def test_projection_records_and_concurrent_work(recorded: list[Any]) -> None:
+    engine, data = _projection_case(4, simultaneous=False)
+    engine._planned_fits(data)
+    c = recorded[-1].counts
+    assert _memory.coefficient_vectors(c) == 5 * 5 + 1
+    clustered = dataclasses.replace(
+        c, clustered=True, projection=dataclasses.replace(c.projection, clusters=100)
+    )
+    assert _memory.coefficient_vectors(clustered) == 27
+    # A row record per stratum beside the pooled record, with padded curves.
+    stratified = dataclasses.replace(c.projection, strata=((400, 0), (600, 0)))
+    assert stratified.retained(1000, 5) == 8 * (3 * (10_000 + 25) + 2 * 10_000)
+    narrow = dataclasses.replace(c, terms=2, coefficients=2)
+    assert _memory.coefficient_vectors(narrow) == 10
+    base = dataclasses.replace(c, processes=False, jobs=2)
+    one, two, three = (_memory.predict(dataclasses.replace(base, bootstrap=b)) for b in (1, 2, 3))
+    assert two.bootstrap - one.bootstrap > 2 * 8 * 1000 * 5**2
+    assert three.bootstrap - two.bootstrap == 2 * 8 * 5
+
+
+def test_a_working_model_counts_its_curves_and_its_record() -> None:
+    """Three terms add nine vectors and a six-entry triangle per row, doubled for clusters."""
     counts = PointCounts(n=1_000, width=4, folds=1, keys=5, estimates=1)
-    base = _memory.vector_count(counts)
-    projection = dataclasses.replace(counts, coefficients=3, terms=3, repeats=2)
+    model = dataclasses.replace(counts, coefficients=3, terms=3)
+    repeated = dataclasses.replace(model, repeats=2)
     assert (
-        _memory.vector_count(projection)
+        _memory.vector_count(repeated)
         - _memory.vector_count(dataclasses.replace(counts, repeats=2))
         == 30
     )
-    clustered = dataclasses.replace(counts, coefficients=3, terms=3, clustered=True)
-    assert _memory.vector_count(clustered) - base == 21
+    clustered = dataclasses.replace(model, clustered=True)
+    assert _memory.vector_count(clustered) - _memory.vector_count(counts) == 21
 
 
 def test_the_golden_predictions() -> None:

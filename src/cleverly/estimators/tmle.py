@@ -3194,7 +3194,13 @@ class TMLE:
             return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
         scaler = self._scaler(data)
         draws = self._repeat_draws(data, estimands, force_treatment=True)
-        self._plan_memory_note(data, estimands, draws, builder)
+        self._plan_memory_note(
+            data,
+            estimands,
+            draws,
+            builder,
+            levels=len(levels) if self.effect_modification is not None else 1,
+        )
         self._plan_multipliers(data, draws, builder)
         shared = self._config(data, estimands, scaler, draws[0][0])
         for folds, seed in draws:
@@ -3265,6 +3271,8 @@ class TMLE:
         estimands: Sequence[str],
         draws: Sequence[tuple[Folds, int]],
         builder: PlanBuilder,
+        *,
+        levels: int = 1,
     ) -> None:
         """Note the memory check's prediction on the preview; a preview never refuses.
 
@@ -3278,8 +3286,10 @@ class TMLE:
             The realized outer draws.
         builder : PlanBuilder
             The preview being built.
+        levels : int
+            Projection results sharing this set of nuisance fits.
         """
-        prediction = self._point_memory_prediction(data, estimands, draws)
+        prediction = self._point_memory_prediction(data, estimands, draws, levels)
         if prediction is not None:
             builder.note(point_memory.preview_note(prediction))
 
@@ -6226,6 +6236,43 @@ class TMLE:
             and not self.interventions
         )
 
+    def _projection_memory(
+        self, data: CausalData, levels: int, folds: int, arms: int, leverage: bool
+    ) -> point_memory._Projection:
+        """Resolve the projection's storage dimensions without retaining its design."""
+        from ..bases import Interactions
+
+        spec = self.effect_modification
+        assert spec is not None
+        clusters = largest = components = 0
+        if data.cluster is not None:
+            counts = np.unique(data.cluster, return_counts=True)[1]
+            clusters, largest = len(counts), int(counts.max())
+        blocks = []
+        if data.strata is not None:
+            for code in range(data.n_strata):
+                mask = data.strata == code
+                units = 0 if data.cluster is None else len(np.unique(data.cluster[mask]))
+                blocks.append((int(mask.sum()), units))
+        if isinstance(spec.basis, Interactions):
+            components = sum(b.n_terms for b in spec.basis.basis.bases)
+        return point_memory._Projection(
+            levels=levels,
+            arms=arms,
+            clusters=clusters,
+            largest_cluster=largest,
+            strata=tuple(blocks),
+            folds=(folds if self.targeting_scheme == "fold" else 1) * max(1, len(blocks)),
+            leverage=leverage,
+            multiplier=self.multiplier_kind,
+            replicates=0 if data.replicates is None else int(data.replicates.n_replicates),
+            weighted=data.is_weighted,
+            components=components,
+            modifier_copies=sum(
+                name not in data.covariate_names for name in spec.modifiers.columns
+            ),
+        )
+
     def _point_memory_prediction(
         self,
         data: CausalData,
@@ -6277,11 +6324,21 @@ class TMLE:
             keys += 2 * arms * (1 + designs)
         strata = int(data.n_strata) + 1 if data.has_strata else 1
         estimates = max(1, len(estimands)) * strata * max(1, int(levels))
+        projection = None
         terms = 0
         if self.msm is not None:
             terms = len(self.msm.terms)
         elif self.effect_modification is not None:
+            # Preserve rank and modifier refusals before comparing the budget.
             terms = EffectModificationSet.evaluate(self.effect_modification, data).n_terms
+            inference = supplies_inference(self._inference_status(data))
+            projection = self._projection_memory(
+                data,
+                levels,
+                n_folds,
+                arms,
+                inference and self.cluster_variance != "jackknife" and data.replicates is None,
+            )
         jobs = max(1, int(effective_n_jobs(resolve_n_jobs(self.n_jobs))))
         bootstrap = int(self.n_bootstrap or 0)
         msm = 0
@@ -6301,13 +6358,20 @@ class TMLE:
         refits = 0
         if data.replicates is not None and self.replicate_variance == "refit":
             refits = int(data.replicates.n_replicates)
-        band = (
-            self.simultaneous is not False
-            and estimates > 1
-            and not (
-                self.simultaneous is None and len(draws) > 1 and self.effect_modification is None
+        if projection is not None:
+            # Levels run separate bands, including median bands across repeats.
+            band = (
+                self.simultaneous is not False
+                and terms * strata > 1
+                and inference
+                and not jackknife
             )
-        )
+        else:
+            band = (
+                self.simultaneous is not False
+                and estimates > 1
+                and not (self.simultaneous is None and len(draws) > 1)
+            )
         mechanism, reading, kept_density, kept_ratio = self._mechanism_memory(
             data, estimands, [folds for folds, _ in draws], draws[0][1]
         )
@@ -6319,6 +6383,7 @@ class TMLE:
             estimates=estimates,
             coefficients=terms * strata * max(1, int(levels)),
             terms=terms,
+            projection=projection,
             repeats=len(draws),
             # A missing treatment's own mechanism reads the covariates alone, so it holds no
             # ``[A | W]`` design (traced: the margined prediction of an in-sample fit is 1.28

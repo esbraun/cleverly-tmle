@@ -262,6 +262,13 @@ only a limit you set is checked. Some systems report less free memory than they 
 a fit can be refused that would have run; a limit you set overrides the reading. The limit changes
 how a fit runs, never the number it returns.
 
+For a single-treatment effect curve, check the number of projection terms in
+`planned_fits`. Adding interactions can turn a few columns into hundreds of coefficients.
+The [memory estimate](../technical-reference/point-treatment-tmle.md#memory) includes the
+arrays for those coefficients and their uncertainty. It also allows for a simultaneous
+band when the fit could report one. Repeated fits keep each draw's results but build
+one band at a time.
+
 A single-treatment fit refuses the keyword where it runs no check: collaborative TMLE, DR-TMLE,
 adaptive IPTW, the EP learner, a treatment of several columns, a
 continuous treatment whose policy is tuned on the data or fitted by your own function, a

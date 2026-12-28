@@ -3730,9 +3730,9 @@ before the first learner. A refit, a bootstrap replicate, a cluster-jackknife or
 refit, a refuter's or a learner check's refit and the replay slot of `assessment.replayability`
 never run it, so no refusal can turn into a failed refit. The targeting curve's own ATE fit does
 not run it either: the curve's `max_memory_bytes=` sets that diagnostic's budget, and its own
-check reads it. It sits outside the configuration preflight, reads only counts, and draws no random
-number, so an admitted fit returns what it returned before the check existed. `planned_fits`
-carries the prediction as a note and never refuses.
+check reads it. For a conditional contrast the check evaluates the basis and checks its rank
+before comparing the budget. The budget cannot prevent this first allocation. The check
+draws no random number. `planned_fits` shows the prediction without enforcing the budget.
 
 ### What the prediction counts
 
@@ -3741,7 +3741,7 @@ design $[A \mid (Z) \mid W]$ and the treatment-mechanism covariates), $r$ the ro
 training fold ($n(F-1)/F$ with $F$ folds, $n$ in sample or with clusters, whose folds are unequal),
 $k = \min(j, F)$ the fold fits running at once on $j$ workers (1 in sample), and $c$ the kept
 vectors of $n$ doubles (twice each predicted key, three times each reported estimate, per draw,
-plus 16, and for $p$ coefficients of a projection or a working model on $q$ terms
+plus 16, and for $p$ coefficients of a marginal structural model on $q$ terms
 $3p + \lceil p(q+1)/2 \rceil$ more, or $3p + p(q+1)$ with clusters, for the design, both curves and the
 record of the rows that decide each coefficient), the prediction is $\text{MARGIN}$ times the largest phase less $m$, plus $m$:
 
@@ -3790,13 +3790,34 @@ workers already alive in loky's reusable executor are outside the available memo
 they are not counted again, and neither is the helper while they run. Both $s$ and $\omega$ are 0
 under `joblib.parallel_config(backend="threading")`.
 
-The band is the multiplier buffer, twice `block x n` doubles (about 64 MiB from 16,000 to a
+Outside conditional contrasts the band is the multiplier buffer, twice `block x n` doubles (about 64 MiB from 16,000 to a
 million rows), counted whenever the fit may build a band. $m$ is a continuous-dose MSM's quadrature arrays
 ([memory](msm-projections.md#the-algorithm-as-implemented)) times the draws and the bootstrap
 replicates running at once, added to every phase because the fit keeps them to the end. It is an
 upper bound of its own (it counts the held arrays and one 64 MiB row tile above them), so the margin
 does not multiply it.
 A controlled direct effect that shares its nuisances across levels counts both levels' estimates.
+
+**Conditional contrasts.** The forecast uses the resolved basis width $p$ for coefficient
+storage and counts the target itself once per stratum and level in the generic vectors.
+Each draw keeps one $n \times p$ design across intermediate levels. With leverage correction,
+each reported block adds two curves per coefficient and a $p \times p$ matrix of coefficient
+directions. Each row in the block stores the smaller of two factors of length $p$ and
+the $p(p+1)/2$ entries of a triangle. A clustered fit also keeps one triangle per cluster.
+Without leverage correction the block needs one curve per coefficient and no such record.
+
+The check compares basis construction and rank testing, fold fits, targeting, blocked
+coefficient solves, leverage correction, bands and concurrent refits. It includes earlier
+draws and levels while the next one runs.
+
+A band spans the coefficients and strata of one level. Repeated fits build bands in
+sequence. Normal multipliers use the covariance and
+Gaussian draws. Mammen and Rademacher multipliers use a block of draws over rows or clusters
+and temporary arrays for generating and scoring them. A disabled band costs nothing.
+
+The same 1.35 margin applies to the largest phase. These projection estimates have no
+calibrated upper ratio to observed memory. A band reserved before fitting can turn out
+to be unavailable once the fit checks individual coefficients.
 
 `MARGIN` = 1.35, the longitudinal guard's ratio of the cold resident set to the traced peak, which
 covers every reading below. `FACTOR` = 2.0, the largest margined prediction over a reading rounded
