@@ -221,6 +221,7 @@ if TYPE_CHECKING:
     from ..inference.node_variance import NodeLoadings
     from .hazard import HazardFit
     from .separable import _FactorRecord
+    from .unseen_history import UnseenHistory
 
 __all__ = [
     "BOUND_EXCLUDES_DATA",
@@ -863,7 +864,8 @@ class AtRiskPositivity(NamedTuple):
     #: The rows at risk at the node: observed, and following the plan through ``time - 1``.
     n_at_risk: int
     #: The share of those rows whose probability of the plan's treatment at the node is
-    #: below the lower bound.
+    #: below the lower bound.  At a node that draws, the mean probability the plan gives the
+    #: levels whose own probability is below the bound.
     treatment: float
     #: The same share for the probability of staying uncensored (and, with an eliminated
     #: competing event, of not having it) at the node; ``0.0`` without censoring.
@@ -875,27 +877,38 @@ class AtRiskPositivity(NamedTuple):
     #: On a separable run, the treatment level code whose static arm the record reads;
     #: ``None`` on every other fit.
     level: int | None = None
+    #: Whether the plan draws its treatment at the node, from a policy or a modified
+    #: treatment policy over a categorical treatment.
+    drawn: bool = False
 
 
-def _skips_positivity(fit: RegimenFit, time: int) -> bool:
-    """Whether node ``time`` of ``fit`` draws from a policy, a tilt or a shift.
+def _decision_node(fit: RegimenFit, time: int) -> int:
+    """The node whose decision ``time`` carries.
 
-    Such a node's factor is a density ratio rather than the probability of one assigned
-    arm, so the probability of the plan's arm is not defined there.  A held node repeating
-    such a decision is skipped with it.
+    On a held design the plan declares the baseline decision only, and every later node
+    repeats it, so a later node is read at the decision it repeats.
+    """
+    plan = getattr(fit.regimen, "plan", None)
+    return min(time, len(plan)) if plan else time
+
+
+def _policy_density(fit: RegimenFit, time: int) -> FloatArray | None:
+    """The ``(n, K_t)`` density the plan draws from at node ``time``, or ``None``."""
+    return fit.policy[time - 1] if time <= len(fit.policy) else None
+
+
+def _skips_positivity(fit: RegimenFit, data: LongitudinalData, time: int) -> bool:
+    """Whether node ``time`` of ``fit`` is a tilt, or decides a dose.
+
+    A tilt gives a level with a small probability a small weight, and a dose has a density
+    rather than a probability, so no share of :func:`at_risk_positivity` is defined there.  A
+    held node repeating such a decision is skipped with it.
     """
     regimen = fit.regimen
-    if fit.policy and time <= len(fit.policy) and fit.policy[time - 1] is not None:
-        return True
-    plan = getattr(regimen, "plan", None)
-    # On a held design the plan declares the baseline decision only, and every later node
-    # repeats it, so a later node is read at the decision it repeats.
-    decision = min(time, len(plan)) if plan else time
-    if hasattr(regimen, "is_mtp") and regimen.is_mtp(decision):
-        return True
+    decision = _decision_node(fit, time)
     if hasattr(regimen, "is_tilt") and regimen.is_tilt(decision):
         return True
-    return bool(fit.policy) and decision <= len(fit.policy) and fit.policy[decision - 1] is not None
+    return data.node_kind(decision) != "categorical"
 
 
 def at_risk_lower(bounds: tuple[float, float], spec: object) -> float:
@@ -971,6 +984,17 @@ def at_risk_positivity(
     read off the mechanism, never divided out of the cumulative product, so an exact zero is
     counted rather than raising.
 
+    At a node where the plan draws, from a policy or from a modified treatment policy over a
+    categorical treatment, a unit has no one arm.  Its part of the share is the probability
+    that the plan gives to the levels the data hardly hold,
+
+    .. math::
+
+        \\sum_a q_t(a \\mid H_t) 1\\{g_t(a \\mid H_t) < \\text{lower}\\},
+
+    which is the indicator above when :math:`q_t` puts all its mass on one level.  The
+    probability of staying uncensored is read at the unit's own treatment there.
+
     An iterated-mean fit reads each step's ``step.at_risk``.  A hazard fit's scored rows
     (:attr:`RegimenFit.scored_nodes`) are the followers, uncensored through the node, so it
     reads the panel's rows instead, ``data.at_risk(fit.assignment, t)`` for
@@ -989,8 +1013,8 @@ def at_risk_positivity(
     :func:`~cleverly.longitudinal.separable.target_separable`.
 
     Returns ``None`` on a fit with neither a backward recursion nor a hazard fit, such as a
-    parametric g-formula cell.  A node that draws from a policy, a tilt or a shift is
-    skipped, and so is a node with no row at risk, a regimen the mechanism does not
+    parametric g-formula cell.  A tilt node and a dose node with a shift are skipped, and so
+    is a node with no row at risk, a regimen the mechanism does not
     evaluate, and a node whose plan-arm factor the mechanism does not hold (every value
     ``nan``, as on a Riesz fit that learns the weight directly).
 
@@ -1022,6 +1046,7 @@ def at_risk_positivity(
         return tuple(
             _node_records(
                 fit,
+                data,
                 mechanism,
                 lower,
                 fit.regimen.label,
@@ -1035,6 +1060,7 @@ def at_risk_positivity(
         return tuple(
             _node_records(
                 fit,
+                data,
                 mechanism,
                 lower,
                 fit.regimen.label,
@@ -1049,6 +1075,7 @@ def at_risk_positivity(
         for level in fit.at_risk_levels
         for record in _node_records(
             fit,
+            data,
             mechanism,
             lower,
             level_label(level),
@@ -1105,6 +1132,7 @@ def _hazard_rows(
 
 def _node_records(
     fit: RegimenFit,
+    data: LongitudinalData,
     mechanism: Mechanism,
     lower: float,
     label: str,
@@ -1120,7 +1148,7 @@ def _node_records(
     """
     records = []
     for time in times:
-        if _skips_positivity(fit, time):
+        if _skips_positivity(fit, data, time):
             continue
         treatment = mechanism.treatment[time - 1].get(label) if mechanism.treatment else None
         if treatment is None:
@@ -1129,10 +1157,17 @@ def _node_records(
         n_at_risk = int(rows.sum())
         if not n_at_risk:
             continue
-        factor = np.asarray(treatment, dtype=float)[rows]
+        density = _policy_density(fit, time)
+        # At a policy node every level counts, by the probability the plan gives it.
+        factor = np.asarray(
+            treatment if density is None else mechanism.treatment_observed[time - 1], dtype=float
+        )[rows]
         if np.all(np.isnan(factor)):
             continue  # no factor at the plan's arm (a direct Riesz route): not covered
-        treatment_share = float(np.mean(factor < lower))
+        below = factor < lower
+        treatment_share = float(
+            np.mean(below if density is None else np.sum(density[rows] * below, axis=1))
+        )
         censoring_share = 0.0
         if mechanism.censoring and time - 1 < len(mechanism.censoring):
             retention = mechanism.censoring[time - 1].get(label)
@@ -1147,6 +1182,7 @@ def _node_records(
                 treatment_known=time in mechanism.known_treatment_nodes,
                 censoring_known=time in mechanism.known_censoring_nodes,
                 level=level,
+                drawn=density is not None,
             )
         )
     return records
@@ -1319,6 +1355,10 @@ class RegimenFit:
     constant_terms: tuple[int, ...] | None = None
     #: On a parametric g-formula fit, the simulation behind the cell.  ``None`` on every other fit.
     simulation: FitSimulation | None = None
+    #: On a regimen that draws its treatment, the share of its population in treatment histories
+    #: that no unit following it has (:mod:`cleverly.longitudinal.unseen_history`).  ``None`` on
+    #: every other fit, and on a parametric g-formula fit, whose method is to extrapolate.
+    unseen_history: UnseenHistory | None = None
 
     @property
     def scored_nodes(self) -> tuple[ScoredNode, ...]:
@@ -2898,7 +2938,9 @@ def _refuse_unidentified_regimens(data: LongitudinalData, plans: Sequence[Plan])
                     assert branches is not None
                     induced = np.zeros_like(filled)
                     for probability, level_map in branches:
-                        induced = induced + probability * induced_probabilities(level_map, filled)
+                        induced = induced + np.asarray(probability).reshape(
+                            -1, 1
+                        ) * induced_probabilities(level_map, filled)
                     unsupported = at_risk & np.any((induced > 0.0) & (filled <= 0.0), axis=1)
                     reason = "sends a unit to a level the declared mechanism gives probability 0"
                 elif plan.is_policy_node(time):
@@ -3310,6 +3352,28 @@ def _node_steps(
     return _policy_steps(branch_sets, frame, dose.size, support, dose, atoms)
 
 
+def _classifier_assignments(
+    plan: Plan, time: int, targets: tuple[FloatArray, ...], folds: Folds
+) -> tuple[tuple[tuple[float, FloatArray], ...], list[tuple[tuple[float, FloatArray], ...]] | None]:
+    """Pair each fold's assigned doses with that same fold's branch probabilities."""
+
+    def pairs(source: Plan, doses: tuple[FloatArray, ...]) -> tuple[tuple[float, FloatArray], ...]:
+        return tuple(
+            (probability, target)
+            for (probability, _), target in zip(_node_branches(source, time), doses, strict=True)
+        )
+
+    if not plan.fold_plans or folds.is_single:
+        return pairs(plan, targets), None
+    by_fold = []
+    for source in plan.fold_plans:
+        own = source.carry_targets(time)
+        assert own is not None
+        by_fold.append(pairs(source, own))
+    # classifier_ratio uses the per-fold blocks for every cross-fitted model.
+    return by_fold[0], by_fold
+
+
 def _classifier_numerator(
     plan: Plan,
     time: int,
@@ -3329,30 +3393,11 @@ def _classifier_numerator(
 ) -> FloatArray:
     """The classifier-route ratio of one plan at a continuous node, at the observed doses.
 
-    On a plan with fold plans, a cross-fitted tuned plan of either target, outer fold
-    ``k``'s classifier stacks the doses of fold ``k``'s map, :math:`d_{\\theta^{(-k)}}`, so no
-    held-out row enters the map a classifier is trained on.
+    For a tuned or fitted policy, each classifier stacks the doses assigned by
+    the map learned on its training rows. Each branch contributes its probability
+    under that map, even when other folds have different numbers of branches.
     """
-    if plan.fold_plans and not folds.is_single:
-        branches = _node_branches(plan.fold_plans[0], time)
-        by_fold = []
-        for fold_plan in plan.fold_plans:
-            own = fold_plan.carry_targets(time)
-            assert own is not None
-            by_fold.append(
-                tuple(
-                    (probability, target)
-                    for (probability, _), target in zip(branches, own, strict=True)
-                )
-            )
-        assigned: tuple[tuple[float, FloatArray], ...] = by_fold[0]
-    else:
-        branches = _node_branches(plan, time)
-        by_fold = None
-        assigned = tuple(
-            (probability, target)
-            for (probability, _), target in zip(branches, targets, strict=True)
-        )
+    assigned, by_fold = _classifier_assignments(plan, time, targets, folds)
     steps = _node_steps(plan, time, folds, frame, support, dose, tuple(atoms))
     (numerator,) = classifier_ratio(
         treatment_learner,
@@ -3393,32 +3438,12 @@ def _classifier_numerators(
 ) -> list[FloatArray]:
     """:func:`_classifier_numerator`, and the same classifier's ratio at each dose of ``extra``.
 
-    Only ``variance="policy_weighted"`` calls it.  The plan's branches are assigned as in
-    :func:`_classifier_numerator`, which keeps its own body so the default fit runs the
-    shipped code.
+    Only ``variance="policy_weighted"`` calls it. It shares the branch assignments of
+    :func:`_classifier_numerator`.
 
     Returns the ratio at the observed doses, then the ratio at each dose of ``extra``.
     """
-    if plan.fold_plans and not folds.is_single:
-        branches = _node_branches(plan.fold_plans[0], time)
-        by_fold = []
-        for fold_plan in plan.fold_plans:
-            own = fold_plan.carry_targets(time)
-            assert own is not None
-            by_fold.append(
-                tuple(
-                    (probability, target)
-                    for (probability, _), target in zip(branches, own, strict=True)
-                )
-            )
-        assigned: tuple[tuple[float, FloatArray], ...] = by_fold[0]
-    else:
-        branches = _node_branches(plan, time)
-        by_fold = None
-        assigned = tuple(
-            (probability, target)
-            for (probability, _), target in zip(branches, targets, strict=True)
-        )
+    assigned, by_fold = _classifier_assignments(plan, time, targets, folds)
     steps = _node_steps(plan, time, folds, frame, support, dose, tuple(atoms))
     return classifier_ratio(
         treatment_learner,
@@ -3465,36 +3490,28 @@ def _mixed_node_ratios(
     dose_columns, atom_columns = component_dose_layout(
         data.component_levels[time - 1], data.component_names(time), data.component_atoms(time)
     )
-    for plan in plans:
-        targets = plan.carry_targets(time)
+
+    def stacked(source: Plan) -> tuple[tuple[float, FloatArray], ...]:
+        targets = source.carry_targets(time)
         assert targets is not None
-        node = plan.regimen.plan[time - 1]  # type: ignore[union-attr]
+        node = source.regimen.plan[time - 1]  # type: ignore[union-attr]
         assert isinstance(node, JointPolicy)
-        branches = [probability for probability, _ in joint_branches(node)]
+        return tuple(
+            (probability, data.component_design(time, target))
+            for (probability, _), target in zip(joint_branches(node), targets, strict=True)
+        )
 
-        def stacked(
-            values: tuple[FloatArray, ...], branches: list[float] = branches
-        ) -> tuple[tuple[float, FloatArray], ...]:
-            return tuple(
-                (probability, data.component_design(time, target))
-                for probability, target in zip(branches, values, strict=True)
-            )
-
-        # A cross-fitted tuned plan: outer fold k's classifier stacks fold k's map, at its
-        # training tuner, as at a node of one dose (``_classifier_numerator``).
+    for plan in plans:
+        # Only the resolved fold knows both its branch law and its assigned components.
         by_fold = None
         if plan.fold_plans and not folds.is_single:
-            by_fold = []
-            for fold_plan in plan.fold_plans:
-                own = fold_plan.carry_targets(time)
-                assert own is not None
-                by_fold.append(stacked(own))
+            by_fold = [stacked(source) for source in plan.fold_plans]
         with kept_as(nuisance="ratio", regimen=plan.label):
             (numerator,) = classifier_ratio(
                 treatment_learner,
                 history,
                 observed,
-                stacked(targets) if by_fold is None else by_fold[0],
+                stacked(plan) if by_fold is None else by_fold[0],
                 data.weights,
                 folds,
                 evaluate_at=[observed],
@@ -3732,8 +3749,11 @@ def preflight_policy_support(
                 _require_regimen_followers(
                     data, plan, time, at_risk, fitted_on, outer_fold=outer_fold
                 )
+                # Fold k's regression predicts only the levels fold k's own policy draws.
+                fold_plans = () if outer_fold is None else plan.fold_plans
+                own = fold_plans[outer_fold] if fold_plans else plan  # type: ignore[index]
                 _check_policy_arm_support(
-                    data, plan, time, at_risk, fitted_on, outer_fold=outer_fold
+                    data, own, time, at_risk, fitted_on, outer_fold=outer_fold
                 )
 
 
@@ -4102,7 +4122,9 @@ def _fit_node_regression(
     trained_on = masks.following(time)
     fitted_on = trained_on if fit_rows is None else trained_on & fit_rows
     _require_regimen_followers(data, plan, time, at_risk, fitted_on, outer_fold=outer_fold)
-    _check_policy_arm_support(data, plan, time, at_risk, fitted_on, outer_fold=outer_fold)
+    # ``plan`` holds every fold's policy, and this fold's rows are carried under its own.
+    own = plan if carry_plan is None else carry_plan
+    _check_policy_arm_support(data, own, time, at_risk, fitted_on, outer_fold=outer_fold)
     with phase("pseudo_outcome"):
         next_outcome = _pseudo_outcome(data, carried, time, cause)
     policy_node = plan.is_policy_node(time)
@@ -4142,7 +4164,8 @@ def _fit_node_regression(
             )
     carry = carry_plan if carry_plan is not None and policy_node else None
     if carry is not None:
-        for code in levels:
+        carry_levels = range(carry.policy_at(time).shape[1])
+        for code in carry_levels:
             predict_designs[f"carry_{code}"] = outcome_design(data, carry, time, arm=code)
     learner = outcome_learner if time == horizon and bound is None else pseudo_learner
     task = (
@@ -4265,7 +4288,7 @@ def _fit_node_regression(
     carry_marginal = None
     if carry is not None:
         carried_by_arm = np.column_stack(
-            [np.where(at_risk, predictions[f"carry_{code}"], _FILLER) for code in levels]
+            [np.where(at_risk, predictions[f"carry_{code}"], _FILLER) for code in carry_levels]
         )
         carry_marginal = np.where(at_risk, _carried(carry.policy_at(time), carried_by_arm), _FILLER)
     return _NodeRegression(

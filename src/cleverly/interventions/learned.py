@@ -47,7 +47,7 @@ import copy
 import itertools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -60,6 +60,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..data.causal_data import CausalData
     from ..estimators._nuisance import NuisanceEstimates, PairFitError
     from ..inference.influence import ParameterEstimate
+    from ..inference.regret import FoldSpread
     from ..learners.crossfit import Folds
 
 __all__ = [
@@ -90,7 +91,6 @@ __all__ = [
     "check_ep_rule_sieve",
     "check_fold_rules",
     "check_pair_rules",
-    "ep_rule_condition",
     "fold_rules",
     "freeze_learned_rule",
     "frozen_data_refusal",
@@ -183,7 +183,8 @@ TARGET_KIND: dict[str, str] = {
 
 #: The target that names the value of the optimal rule (X11 (f)).  A learned-rule fit reports
 #: it in place of ``ey_learned_rule`` when ``estimands=`` names it, and then reports nothing
-#: else.  The arithmetic is the learned-rule fit's, so the point and interval are equal.
+#: else.  The arithmetic is the learned-rule fit's, so the point and standard error are equal;
+#: the interval adds the allowance for regret (:mod:`cleverly.inference.regret`).
 OPTIMAL_RULE_TARGET = "ey_optimal_rule"
 
 #: What the reported value is when the fit targets the value of the optimal rule.  It is
@@ -1093,7 +1094,7 @@ def learned_rule_treat(
     g_bounds: tuple[float, float],
     seed: int,
     alpha: float | None = None,
-) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None]:
+) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None, FoldSpread | None]:
     """Return the rule of every row of a learned-rule fit, its margin, and every fold's rule.
 
     A frozen rule returns its values.  The plug-in rule reads the out-of-fold predictions of
@@ -1141,6 +1142,13 @@ def learned_rule_treat(
     fold_rules : numpy.ndarray or None
         ``(n, V)`` ``int8`` arm codes: column ``v`` is fold ``v``'s rule at every row.
         ``None`` for a frozen rule, which holds one realized rule per row and no fold rule.
+    spread : FoldSpread or None
+        The spread between the folds of the effect their rules read, on the outcome's own
+        scale: the outcome regression's for the plug-in rule, when the nuisance fit kept it
+        (:attr:`~cleverly.estimators._nuisance.NuisanceEstimates.fold_effect_spread`), the
+        regression of the pseudo-outcome for ``loss="blip"`` and the EP curve for
+        ``loss="ep"``.  ``None`` for a frozen rule, one fold and a classifier, whose score is
+        no effect.
 
     Raises
     ------
@@ -1166,13 +1174,13 @@ def learned_rule_treat(
                 "would name other arms"
             )
         if rule.fold_rules is not None:
-            return _frozen_fold_rules(data, nuisance, rule)
+            return (*_frozen_fold_rules(data, nuisance, rule), None)
         if int(np.max(rule.treat, initial=0)) >= data.n_arms:
             raise DataError(
                 f"the frozen learned rule assigns an arm code above {data.n_arms - 1}, the "
                 f"last code of the refit's {data.n_arms} arms"
             )
-        return rule.treat, None, None
+        return rule.treat, None, None, None
     if rule.loss == "plug_in":
         if nuisance.fold_plug_in_rules is None:
             raise RuntimeError(
@@ -1180,7 +1188,14 @@ def learned_rule_treat(
                 "every row. This is a defect in cleverly: TMLE asks the nuisance fit for them."
             )
         realized, _ = _plug_in_rule(nuisance)
-        return realized, None, np.asarray(nuisance.fold_plug_in_rules, dtype=np.int8)
+        spread = nuisance.fold_effect_spread
+        return (
+            realized,
+            None,
+            np.asarray(nuisance.fold_plug_in_rules, dtype=np.int8),
+            # The regression predicts the outcome scaled to [0, 1].
+            None if spread is None else spread.scaled(nuisance.scaler.range),
+        )
     return rule_learner_treat(
         data,
         nuisance.folds,
@@ -1704,7 +1719,8 @@ class LearnedRuleRecord:
                 "Target: a replay of the frozen fold rules of a fit of the value of the "
                 f"optimal rule. The rules are held fixed and learn nothing, so the estimate "
                 f"is the value of those fixed rules, {report}{splits}. "
-                f"{self._shares(over)}{self._describe_level()}{self._replay_composition()}"
+                f"{self._shares(over)}{self._describe_level()}{self._replay_composition()} The "
+                "interval does not allow for the gap between those rules and the best rule."
             )
         shown = ""
         if self.scheme != "in_sample":
@@ -1734,7 +1750,30 @@ class LearnedRuleRecord:
             f"optimal value only when the learned {learned} to the optimal rule, {tie}, and "
             f"{fast} its limit fast enough (van der Laan and Luedtke 2015, "
             f"Section 7.2). Where {zero} the interval can "
-            f"under-cover.{self._optimal_composition()}{shown} {self._shares(over)}"
+            f"under-cover. {self._regret_sentence()}{self._optimal_composition()}{shown} "
+            f"{self._shares(over)}"
+        )
+
+    def _regret_sentence(self) -> str:
+        """Whether the interval allows for the regret of the learned rules, in words."""
+        why = (
+            "one rule learned on every row shows no difference between folds"
+            if self.scheme == "in_sample"
+            else "the package has no estimate of it at more than two arms"
+            if len(self.arms) != 2
+            else "a classifier's score is not an effect"
+            if self.loss == "weighted_classification"
+            else None
+        )
+        if why is not None:
+            return (
+                "The interval does not allow for the gap between the learned rules and the best "
+                f"rule: {why}."
+            )
+        return (
+            "The interval adds an estimate of the gap between the learned rules and the best "
+            "rule, read from how much the folds' effects differ. That estimate can be far too "
+            "low when the learner selects variables, and is unreliable with fewer than 5 folds."
         )
 
     def _optimal_target(self) -> str:
@@ -1795,8 +1834,9 @@ class LearnedRuleRecord:
         )
         if comparators:
             out += (
-                " Each contrast ate_optimal_rule[...] targets the optimal value minus the "
-                f"value of a comparator ({', '.join(comparators)}), and it inherits "
+                " Each contrast ate_optimal_rule[...] targets the difference, in the order its "
+                "name gives, between the optimal value and the value of a comparator "
+                f"({', '.join(comparators)}), and it inherits "
                 "the regret of the learned rules, while the comparator's value carries "
                 "none."
             )
@@ -1880,8 +1920,9 @@ def mean_over_splits(
     Returns
     -------
     dict
-        The mean estimate of each name, with the averaged curve, its variance and the averaged
-        two means of a bounded difference. Every other field is the first split's.
+        The mean estimate of each name, with the averaged curve, its variance, the averaged two
+        means of a bounded difference and the average of the splits' allowances for regret. Every
+        other field is the first split's.
 
     Raises
     ------
@@ -1892,6 +1933,7 @@ def mean_over_splits(
     """
     from ..inference.fold_covariance import mean_folds
     from ..inference.influence import restamp_parameter_statuses, with_components
+    from ..inference.regret import mean_regret
 
     per_repeat = restamp_parameter_statuses(per_repeat)
     names = list(per_repeat[0])
@@ -1943,6 +1985,8 @@ def mean_over_splits(
             folds=folds,
             _record=split_record([part._record for part in parts]),
             components=None,
+            # The gap of the mean is the mean gap of the splits.
+            regret=mean_regret([part.regret for part in parts]),
         )
         means = [part.components for part in parts if part.components is not None]
         if len(means) == len(parts):
@@ -2035,6 +2079,10 @@ class _LearnedRuleRegimes(RegimeSet):
         ``None`` for a frozen rule.  Row ``i``'s entry at its own fold is its realized rule,
         the arm of the 1 in ``values[i, :, 0]``.  The omitted-variable bound reads every
         column (:func:`fold_rules`).
+    spread : FoldSpread or None
+        The spread between the folds of the effect each row's rules read, on the outcome's own
+        scale, for the value of the optimal rule of a cross-fitted two-arm fit, or ``None``.
+        The allowance for regret reads it (:mod:`cleverly.inference.regret`).
     pair_rules : numpy.ndarray or None
         ``(n, V)`` ``int8`` arm codes: entry ``[i, u]`` of a row of fold ``v`` is the rule
         learned without ``u`` and ``v`` (:func:`learned_rule_pairs`), or ``None`` when the
@@ -2043,7 +2091,14 @@ class _LearnedRuleRegimes(RegimeSet):
 
     margin: np.ndarray | None = None
     fold_rules: np.ndarray | None = None
+    spread: FoldSpread | None = None
     pair_rules: np.ndarray | None = None
+
+    def subset(self, index: Any) -> RegimeSet:
+        """The set on a row subset, with the spread of those rows."""
+        out = cast("_LearnedRuleRegimes", super().subset(index))
+        idx = np.asarray(index)
+        return out if self.spread is None else replace(out, spread=self.spread.subset(idx))
 
 
 def fold_rules(nuisance: NuisanceEstimates) -> np.ndarray | None:
@@ -2249,6 +2304,7 @@ def _learned_rule_regimes(
     reference: float = 0.0,
     *,
     n_arms: int = 2,
+    spread: FoldSpread | None = None,
     pair_rules: np.ndarray | None = None,
 ) -> RegimeSet:
     """The fold-local rule of every row, then any known regimes, as a :class:`RegimeSet`.
@@ -2280,6 +2336,8 @@ def _learned_rule_regimes(
         reads as "the learned rule minus each known regime".
     n_arms : int
         The number of arms of the treatment.
+    spread : FoldSpread or None
+        The spread of the folds' effects at every row, or ``None``.
     pair_rules : numpy.ndarray or None
         The rules learned without each pair of folds (:func:`learned_rule_pairs`), or
         ``None``.
@@ -2304,6 +2362,7 @@ def _learned_rule_regimes(
         float(reference),
         None if margin is None else np.asarray(margin, dtype=float),
         None if fold_rules is None else np.asarray(fold_rules, dtype=np.int8),
+        spread,
         pair_rules,
     )
 
@@ -3437,50 +3496,6 @@ def in_sample_learner_condition(estimator: Any, data: CausalData) -> Refusal | N
             "LassoCV or RidgeCV, a pipeline of a fixed basis and such a model, or a class that "
             "declares cleverly_learner_family = 'donsker'."
         ),
-    )
-
-
-def ep_rule_condition(estimator: Any) -> Refusal | None:
-    """Return the support condition of a cross-fitted EP rule fit that no study measured.
-
-    The registered ``learned-rule-ep`` study fits ``LearnedRule(loss="ep", modifiers=...)``
-    with the default sieve and the least-squares final stage. The registered
-    ``learned-rule-ep-declared`` study fits a declared fixed-size sieve and a declared final
-    learner, for the learned-rule value at both laws and, with the declared sieve, for the value
-    of the optimal rule. Its optimal-value cell with the declared learner states no verdict:
-    its truth is the value of the optimal rule, and no limit is claimed for a final learner, so
-    it measures that learner's regret, which no claim covers. That fit runs, labelled
-    experimental. The support key holds neither the sieve nor the learner, so the row
-    ``T51.optimal`` would otherwise cover it.
-
-    Parameters
-    ----------
-    estimator : TMLE
-        The estimator.
-
-    Returns
-    -------
-    Refusal or None
-        An ``INFERENCE_GAP`` condition for a cross-fitted EP rule fit of the optimal value with a
-        declared final learner, or ``None`` for every other fit.
-    """
-    rule = getattr(estimator, "learned_rule", None)
-    if rule is None or rule.loss != "ep" or not estimator.cross_fit:
-        return None
-    if rule.learner is None or not optimal_rule_requested(estimator):
-        return None
-    return Refusal(
-        RefusalReason.INFERENCE_GAP,
-        "This EP rule fit of the value of the optimal rule uses a declared final learner "
-        "(learner=). The interval covers the optimal value only up to the regret of the rules "
-        "the learner sets, and no limit is claimed for a final learner. The registered "
-        "learned-rule-ep-declared study measured this fit without a verdict.",
-        alternative=(
-            "learner=None, the least-squares final stage, with the default or a declared "
-            "sieve= is the measured fit of the optimal value; a declared final learner is "
-            "measured for the learned-rule value (LearnedRuleValue)."
-        ),
-        roadmap="F42",
     )
 
 

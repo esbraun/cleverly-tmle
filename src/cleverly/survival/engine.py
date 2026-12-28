@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._cost_check import cost_checked
+from .._design_width import hazard_columns
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._support import Support, donsker
 from .._survival_time import time_token as _time_text
@@ -387,6 +388,12 @@ class ContinuousSurvivalRecord:
     grid_end : float
         :math:`u_M`, the grid's last time: the largest observed time at or before the last
         target time, or the last restricted horizon when that is later.
+    hazard_columns : float
+        The most columns beside the treatment's that a member of the hazard library fits
+        (:func:`~cleverly._design_width.hazard_columns`), counted when the nuisances were fitted.
+        Infinite where they cannot be read.
+    censoring_columns : float
+        The same for the censoring library.
     censoring_steps : CensoringSteps
         Each row's censoring steps at the arm it received, streamed per bin of the weight
         they reach, which the cumulative inverse-weight member reads
@@ -423,6 +430,8 @@ class ContinuousSurvivalRecord:
     retention_through_time: FloatArray
     risk_at_targets: FloatArray
     grid_end: float
+    hazard_columns: float
+    censoring_columns: float
     censoring_steps: CensoringSteps = field(repr=False, compare=False)
 
 
@@ -2265,6 +2274,8 @@ class ContinuousSurvivalTMLE:
             kept=kept,
             block=block,
             censoring_steps=steps.build(),
+            hazard_columns=hazard_columns(self.hazard_library, L.shape[1]),
+            censoring_columns=hazard_columns(self.censoring_library, L.shape[1]),
             lowest=lowest,
             jump_bounded=bounded_pairs if bounded_pairs.any() else None,
             jump_bound_at_risk=int(bounded_at_risk.sum()),
@@ -2387,6 +2398,8 @@ class ContinuousSurvivalTMLE:
             risk_at_targets=initial.risk_at_targets.copy(),
             grid_end=float(grid[-1]),
             censoring_steps=initial.censoring_steps,
+            hazard_columns=initial.hazard_columns,
+            censoring_columns=initial.censoring_columns,
         )
         J = len(initial.causes)
         restricted = self.restricted_horizons
@@ -2493,6 +2506,8 @@ class _Initial:
     rng_state: Mapping[str, Any]
     plan: FoldPlan
     censoring_steps: CensoringSteps
+    hazard_columns: float
+    censoring_columns: float
 
 
 class _FitPlan:

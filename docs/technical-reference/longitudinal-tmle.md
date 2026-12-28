@@ -182,6 +182,12 @@ or of staying uncensored after it, whichever share is larger. Neither factor is 
 cumulative product, so an exact zero is counted. A depth-driven cumulative below the bound does not
 raise it.
 
+At a categorical node with a [known policy](#known-stochastic-policies) or a modified treatment
+policy the plan has no single arm. There the treatment share is the mean over the units at risk of
+$\sum_a q_t(a \mid H_t)\, 1\{g_t(a \mid H_t) < \text{threshold}\}$, the part of the policy's draws that
+go to a level with a small probability. It is the share above when $q_t$ puts all its mass on one
+level. Odds tilts, continuous nodes and mixed nodes are not read.
+
 The threshold is the larger of a lower limit and $5/(\sqrt{n}\log n)$, the automatic bound the
 point family's warning reads, with $n$ the Kish effective sample size, the number of units when the
 weights are constant. The lower limit is 0.01 under `g_bounds="auto"`, so the warning does not
@@ -214,8 +220,8 @@ deterministic node of 2,000 units. The limit alone would miss it.
 Above 5% at any node the fit raises one `PositivityWarning`
 naming the plan, the node and whether the factor was estimated or declared, and `assess()` marks
 the support check for attention. On a repeated fit the share is the largest over the draws. The
-share is unweighted and noisy on a small at-risk set. It is `nan` at a policy, tilt or shift node,
-and on a fit with neither a backward recursion nor a hazard fit, which the check does not cover.
+share is unweighted and noisy on a small at-risk set. It is `nan` at a tilt node, at a continuous or
+mixed node, and on a fit with neither a backward recursion nor a hazard fit, which the check does not cover.
 
 A bound narrower than `(0.01, 1.0)` makes a fit experimental when its cumulative product holds an estimated
 factor that the bound reaches: no longitudinal study ran a narrower bound, and a bound inside the
@@ -858,6 +864,10 @@ fitted on. Otherwise its design column is all zero, and the regression extrapola
 residual of the curve can see it. `LTMLE.fit` refuses that sample before any learner, per outer
 training fold.
 
+A level that is present at the node can still be missing after one treatment history that the policy
+uses. That fit runs, and [Histories that no unit has](#histories-that-no-unit-has) says when it
+reports no interval.
+
 A deterministic rule receives the history frame, which holds no earlier treatment. A rule that
 must read an arm drawn at an earlier policy node, such as "continue the arm drawn at the first
 node", is a one-hot `Stochastic` node that reads the policy frame. It resolves as that rule.
@@ -893,6 +903,129 @@ $6.3 \times 10^{-10}$. The `low` mean and the two contrasts are not exactness pa
 `lmtp` pools label nodes over every arm. Their mean absolute paired difference is about
 $9 \times 10^{-3}$, and the largest is 0.042. The
 [study page](method-evidence/stochastic-categorical-longitudinal-tmle.md) gives every verdict.
+
+### Histories that no unit has
+
+A policy, or an odds tilt, can send units with treatment history $h$ to a level that no unit
+following the plan received after $h$. Every node can hold every level and this can still happen: at
+node 3 of a late start, treated units exist, but all of them started earlier. The outcome regression
+then extrapolates to the pair of history and level. The influence curve sums residuals over units,
+and this pair has none, so the standard error does not measure an error there, which moves the
+estimate.
+
+An estimate therefore takes the withheld status `"unseen_history_plugin"` when such an error could
+move it by at least half its standard error. The error counted is one standard deviation of the
+outcome. The point estimate stands, `plugin_std_error` and `plugin_interval` keep the plug-in values
+as a diagnostic, and the fit emits a `PositivityWarning` that names the plan, the node and the
+history that carries most of the share.
+
+**The share.** Let $h_i$ be the treatments of unit $i$ before node $k$, $q_k$ the plan's density, $w_i$
+the observation weight scaled to mean 1, and $W_{i,k-1}$ the fit's cumulative weight through node
+$k-1$, before `g_bounds` and `ratio_trim`. A follower is a unit that follows the plan through $k$ and is
+uncensored there. The policy's share in empty histories through node $t$ is
+
+$$
+U(t) = \frac1n \sum_i w_i \sum_{k \le t} W_{i,k-1} \sum_a q_k(a \mid H_i)\,
+1\{\text{no follower holds } (h_i, a)\},
+$$
+
+where node $k$ counts the units at risk there. The weights turn the units that hold a history into the
+policy's own population. A history that was counted has no holders at the next node, so nothing counts
+twice. Holders are read from the whole sample, also on a cross-fitted fit. Continuous nodes, mixed
+nodes and held visits do not enter the history.
+
+**The rule.** Let $\sigma$ be the standard deviation of the outcome: $\sqrt{\hat\psi(1 - \hat\psi)}$ for
+a risk or a binary outcome, and otherwise the weighted standard deviation of the observed outcome. An
+estimate with gradient $\lambda$ over the regimen means $c$ is withheld when
+
+$$
+\sum_c |\lambda_c|\, U_c\, \sigma_c \ge 0.5 \times \text{SE}.
+$$
+
+The gradient is the one of its variance: 1 and $-1$ for a contrast, $1 / \hat\psi$ for a log risk
+ratio, the time weights for a restricted mean. Each estimate is judged by its own shift and its own
+standard error, so a difference of two policies can lose its interval while both means keep theirs. A
+share of zero withholds nothing. A positive share with $\sigma = 0$ or a standard error of zero
+withholds. So does a share that cannot be computed, because a treatment or censoring model gave a
+unit on the plan a probability that is zero or not finite. The next paragraph lowers the sum for some contrasts.
+
+**Policies that share an empty history.** At the last node of a horizon, the outcome regressions of all
+policies predict one quantity: the outcome given the unit's history and level. At a unit and an empty
+level there, let $m_c$ be how far the estimate moves per unit of error of mean $c$, and $p_c$ the
+prediction of its own regression. The errors of two means then differ by $p_c - p_o$, which the fit
+knows, so with $o$ the mean of the largest $|m_c|$ the unit and level add the smaller of
+
+$$
+\sigma_o \Bigl|\sum_c m_c\Bigr| + \sum_{c \ne o} |m_c|\,|p_c - p_o|
+\quad\text{and}\quad \sum_c \sigma_c |m_c| .
+$$
+
+Two policies that send the same share to the same empty history can therefore keep the interval of
+their difference. Absolute values are still added over units, over earlier nodes, over horizons and
+over causes. These keep the plain sum:
+
+- sequential IPW, where a weighted mean predicts its own value in an empty history, so the errors of two
+  policies differ;
+- every hazard fit, and a working-model coefficient;
+- a last node that is a held visit, is continuous, or has a tilt of a fitted treatment model;
+- a level that `isotonic=True` pooled over horizons.
+
+| fit | what the share reads |
+| --- | --- |
+| iterated means, `SDR`, the hazard fit with later covariates, sequential IPW and g-computation | the formula above |
+| a tilt of a fitted treatment model | two terms per unit, because the influence function also reads the received level: $W q_a + W^b r(1\{A = a\} - q_a)$ and $W^b[q_a + r(1\{A = a\} - q_a)]$, with $r = \delta_A / \sum_b \delta_b \hat\pi_b$ and $W^b$ the bounded weight. They are averaged within a node, history and level, the larger absolute mean counts, and the absolute means are added |
+| the hazard fit [at several nodes](#a-treatment-at-several-nodes-on-the-hazard-path) | the policy's probability of the paths that lose their last holder at $k$, times the unit's own probability of no event before $k$ on that path under the initial hazards |
+| `msm=` | each coefficient multiplies the unit's terms by its own loading before the mean. Units with positive and with negative loadings have one error each |
+| `repeats=` | each draw's own weights and plan. One draw with the status gives it to the combined estimate |
+| a policy with the fold-average target | each unit has the policy of its own fold, and each fold counts the same in the mean |
+| `isotonic=True`, truncation replay | the shifts averaged over the pooled horizons, and the shares again from the replay's weights |
+
+With a normal estimate and a right standard error, a bias of half a standard error leaves a 95%
+interval with 92% coverage, and a bias of one standard error with 83%. The cutoff is a chosen
+tolerance. It says nothing about the coverage of the intervals that remain. An error of more than
+one standard deviation of the outcome is outside the rule, for a mean and for a difference. In a law
+with a risk of .03 to .05 and a true risk of .60 in the empty history, two policies with the same late
+start had shifts just below the cutoff. The interval of one mean covered .73 and the interval of the
+difference .77 (n = 1,000, 300 samples).
+
+The cutoff reads the shift in standard errors, so it also selects samples by their standard error.
+Where the outcome is skewed, an estimate and its standard error rise together, and the samples that
+keep the interval are those with the larger estimates. In a law with a rare large outcome (n = 1,000),
+the intervals shown for policies just past the cutoff covered .77 of 115 for a mean and .89 of 278 for
+a difference, with no error in the empty history. Over all samples the coverage was .93 and .96.
+
+[F46](../roadmap.md#f46-inference-for-histories-that-no-unit-has) names the result that reopens the
+interval.
+
+`res.diagnostics.support().to_frame()["unseen_history_share"]` reports $U(t)$ per plan and node,
+also where the interval stays. The column is present when some plan draws or tilts. It is missing for a
+plan that does neither, and where the share cannot be computed. At a tilt of a fitted treatment model
+it is the move of the estimate per unit of error, which can be smaller than the part of the population
+in empty histories.
+
+The rule has limits.
+
+- One holder of a history sets its share to zero, and the interval can still be short. The
+  `share_at_risk_below_bound` warning covers that case when the treatment model sees the low
+  probability.
+- A combination of *covariates* and treatment that no unit has is not counted. That is the
+  ordinary positivity question, and the same warning reads it.
+- $U$ is an estimate. It reads the fitted treatment and censoring models and is wrong when they are.
+- An outcome model can be off by more than one standard deviation of the outcome.
+- At a tilt of a fitted treatment model, units of one history and level are added with their signs.
+  An error that differs between covariate groups there can move the estimate by more than the share
+  says.
+- An error at a visit after a tilt of a fitted treatment model also passes through the tilt's own
+  terms. That part averages to zero only when the treatment and censoring models fit.
+- The hazard fit at several nodes reads the initial hazards. Targeting can move them where a few
+  followers carry very large weights.
+- A bound that cuts, beside an earlier regression without the needed interactions, can carry the
+  error into units that had little of it.
+
+`tests/unit/test_unseen_history_share.py` compares the share with a second implementation and with
+the move of a refit whose prediction is changed in the empty history, for each row of the table.
+`tests/unit/test_unseen_history_status.py` holds the rule for means, contrasts, ratios, restricted
+means and coefficients.
 
 ### Modified treatment policies at a node
 
@@ -1071,6 +1204,20 @@ $L_2(P_0)$. The second condition fails when a discrete choice has a tied best va
 check can see. `fit` must return a fixed known policy (R75-6). The population target is refused
 (R75-1), because a callable declares no pathwise derivative of its fitting rule, and a fitted
 policy meets every refusal of the fold-average target (R75-5).
+
+At a categorical visit, both the regression and the treatment ratio use the held-out
+row's fold policy. If branch $b$ of fold $v$ maps level $a$ to $d_{vb}(a,H)$ with probability
+$p_{vb}$, the regression averages its predictions at $d_{vb}(A,H)$ with weights $p_{vb}$.
+The numerator at the observed level $A$ is
+$\sum_b p_{vb}\sum_a g(a\mid H) 1\{d_{vb}(a,H)=A\}$. The number of branches can vary by
+fold.
+
+At a dose or mixed visit, the regression averages the predictions at the doses or component
+vectors assigned by that fold, with its branch probabilities. The density route sums the
+same fold's branch contributions to the ratio. The classifier trains on observed and mapped
+treatments under the policy learned on its training rows, weighting each mapped block by
+its branch probability. The finite-law checks in `tests/unit/test_fitted_policy.py` cover
+both routes.
 
 The [Riesz estimator](riesz-tmle.md#catalog-refusals-and-evidence) refuses a fitted policy
 before calling its fitting function (R-G6).
@@ -1771,7 +1918,13 @@ a step of the censoring clock. The registered study
 [`longitudinal-calibration`](method-evidence/longitudinal-calibration.md) licenses a verdict on
 both clocks of a ten-fold cross-fitted `LTMLE` hazard fit with $n \ge 2000$ on a six-node survival
 panel whose treatment is decided at baseline, with unit weights, no clusters and no declared
-censoring node, inside the burden its size cells ran. Every other reading, a competing-risk,
+censoring node, inside the burden its size cells ran. The global reading also needs at most 7
+covariates and models of at most 7 columns beside the treatment at 2,000 rows, and more only as the
+square root of $n$, because [a correct model with many columns can
+fail](validation-methods.md#covariates-and-columns-against-the-rows). The count is that of the clock's
+own learner at its widest node, and a rejection past the cap is no verdict. A learner with no column
+count, such as a tree or the default library, answers to the covariate cap alone. One whose columns
+`cleverly` cannot read is outside the row. Every other reading, a competing-risk,
 `SurvivalCTMLE`, SDR or IPSI fit's included, prints its p-value with `passed=None` and a reason:
 no power cell ran them.
 
@@ -1989,7 +2142,7 @@ through node $k$.
 | at risk | the risk set at node $k$ is the units at risk whose observed history through $k$ matches some slot's prefix. A unit that left every slot keeps no residual, and its own hazard on a path that no slot follows is never moved |
 | mechanism | the weight of slot $u$ needs $g_s(u_s \mid \bar u_{s-1}, W)$ and $c_s(\bar u_s, W)$ at the slot's own history, also where it differs from the unit's observed history. Each slot is filed as an internal static plan with the slot's codes, so an estimated mechanism is predicted at that history and the cumulative $\prod_{s \le k} g_s c_s$ is the iterated-mean cumulative of that plan, with `g_bounds` on the product. A declared factor is one value per row at the observed history, so it can stand only where every history agrees: the treatment probabilities of the first node, declared in the mapping form `treatment_probabilities={first column: {level: column or array}}` (an array over every node is refused even with missing later columns). A declared treatment factor at a later node, or declared retention at any node, is refused (H26); with it the copies of one hazard drift apart across units and the estimate misses the truth while the walk converges. The cumulative diagnostics read the mechanism at the observed history |
 | cap (H17) | when a regimen draws from a known policy, the fit refuses before any learner if the predicted traced (`tracemalloc`, not resident) peak $(a + bJ)\,nTU + c\,nUp$ passes 2 GiB, where $U$ counts the slots over every regimen and $p$ the design columns. The walk state and its copies hold $(n, T, U, J)$ arrays, and the curves, weights and copy structure hold $(n, T, U)$ arrays that do not grow with the causes. Eight whole one-step fits at `iterate="best"` gave $a \approx 145$ and $b \approx 132$ bytes by least squares, raised to `PATH_SLOT_BYTES` $a = 165$ and `PATH_STATE_BYTES` $b = 150$. Re-measured on the eight fixtures with both `targeting` values, and on two of them at ten folds with both `iterate` values (24 fits, `PEAKS` in `tests/unit/test_hazard_multinode.py`), the prediction with the design floor sits 18 to 53 per cent above every measured peak (18 to 31 per cent except at the 44-column fixture, where the floor adds), with no growth of the bytes per value in $T$ or $U$ up to $U = 128$ and no higher peak at ten folds. A design with 44 columns peaked no higher than one with 5, and `PATH_DESIGN_BYTES` $c = 8$ is a floor. A fit with `ratio_trim=` also holds the trimmed weight, its implied cumulative and bound, the moved cells and each regimen's own walk state, so `path_peak(trimmed=True)` adds 33 bytes per $(n, T, U)$ value and 8 per $(n, T, U, J)$ value, counted from the array sizes. A static arm or rule adds one slot per regimen, as an arm adds one level on the held design, which has no cap, so a fit without a policy draw is never capped. `LTMLE(max_memory_bytes=...)` replaces the 2 GiB limit, higher or lower; the targeting and its replays rebuild the slots without checking the cap again |
-| held cells | a cell is (node $k$, prefix value $\bar a_k$, cause), and its followers are the units at risk at $k$, of positive weight, whose observed history through $k$ is $\bar a_k$. When followers exist and none has an event of that cause, every copy of that hazard is held at zero; a full cell holds every copy at all-cause one. A prefix with no follower holds nothing |
+| held cells | a cell is (node $k$, prefix value $\bar a_k$, cause), and its followers are the units at risk at $k$, of positive weight, whose observed history through $k$ is $\bar a_k$. When followers exist and none has an event of that cause, every copy of that hazard is held at zero; a full cell holds every copy at all-cause one. A prefix with no follower holds nothing, and [the policy's share in it](#histories-that-no-unit-has) can withhold the interval |
 | remainder | a sum over nodes of products of the hazard error and the error of the cumulative path weight $q_r / \overline{gc}$ (Rytgaard, Gerds and van der Laan 2022, display (13) and Remark 1), so the estimate is consistent when either every hazard or every treatment and censoring factor is consistent. Asymptotic linearity follows under a remainder of $o_P(n^{-1/2})$ and a Donsker condition (their Theorem 2) |
 | settings | competing causes, observation weights, clusters, cross-fitting, `node_bounds=`, `stopping=`, `step_bound=`, `iterate=`, `msm=` and `truncation_curve()` act on the walk as on a held design |
 | refused | `markov_order=` (H23), a continuous or mixed node (H22), a modified treatment policy at the first node (H21) or after it (H15), a declared treatment factor after the first node or declared retention at any node, which also covers a tilt of a declared mechanism there (H26), and `hazard_pooling="pooled"`, a `Separable` regimen, `SurvivalCTMLE` and `SurvivalDRTMLE` (H18) ([hazard and isotonic refusals](scope-and-refusals.md#hazard-and-isotonic-survival-refusals)) |

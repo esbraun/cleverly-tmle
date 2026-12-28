@@ -39,6 +39,14 @@ def test_the_support_loss_and_learned_rows_record_the_binding_share_per_node(tag
     assert unbounded.to_numpy(float).sum() == 0
 
 
+def test_a_withheld_interval_neither_covers_nor_rejects() -> None:
+    key = ("S1", "any", 0, 1, 100)
+    for shown in (True, False):
+        inside = L._row("calibration", "c", "positive", key, 0.5, L.Fitted(0.5, 0.1, shown))
+        assert (inside["covered"], inside["rejected"]) == (int(shown), int(shown))
+        assert inside["std_error"] == 0.1
+
+
 def test_a_gated_row_records_no_binding_share() -> None:
     rows = _fit_rows("S1", "root_n_and_efficiency")
     assert not set(L.BINDING_COLUMNS) & set(rows)
@@ -121,3 +129,19 @@ def test_the_declared_s1_band_cells_carry_no_diagnostic_row() -> None:
 def test_an_s1_band_fit_writes_the_wald_curve_band_without_a_bootstrap() -> None:
     rows = _fit_rows("S1", "simultaneous_coverage")
     assert set(rows["cell"]) == {"k5__simultaneous_band", "k5__pointwise_joint_control"}
+
+
+def test_a_joint_draw_with_a_withheld_member_is_a_miss(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fit leaves the member out of its band, and the band of the others covers here."""
+    fit_set = next(f for f in L.fit_sets("S1") if f.family == L.JOINT)
+    key = ("S1", fit_set.name, 1, 12, 400)
+    sample = L.draw(key)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rows = L.fit_key(key, sample)
+        monkeypatch.setattr(L, "missed_joint_rows", lambda result, rows: rows)
+        others = L.fit_key(key, sample)
+    assert [row["covered"] for row in others] == [1, 1]
+    for row in rows:
+        assert (row["covered"], row["rejected"]) == (0, 1)
+        assert row["estimate"] > row["std_error"]

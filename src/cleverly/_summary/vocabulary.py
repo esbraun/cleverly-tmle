@@ -477,6 +477,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "skew_widened": "note",
         "curve_t": "note",
         "mover": "note",
+        "regret_allowance": "note",
+        "regret_copied": "note",
         "copied_comparator": "note",
         "fold_covariance": "note",
         "repeated_splits": "note",
@@ -652,6 +654,12 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
         "condition": (
             "This fit has a feature the validation study of its kind does not cover, so "
             "cleverly marks {names} experimental."
+        ),
+        "optimal_rule": (
+            "When treatment effects are small, an interval for the value of the best rule can "
+            "miss it more often than its level says, and much more often with an outcome model "
+            "that picks its own terms. Nothing in the fit shows when, so cleverly marks {names} "
+            "experimental."
         ),
         "theory": (
             "The method's published theory does not cover a sieve size chosen by "
@@ -848,6 +856,16 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "and it is widened further on the side where {cause} makes misses more "
             "likely, so it need not be centred on the estimate. The p-value is the level at "
             "which the interval would just reach the null value."
+        ),
+        "regret_allowance": (
+            "Some intervals include an estimate of the gap between the learned rules and the "
+            "best rule: {rows}. Unsettled means that the folds disagree so much that the rule "
+            "could go either way."
+        ),
+        "regret_copied": (
+            "{names}: every learned rule gave the comparator's treatment to every row, so the "
+            "estimate, its std. error and its interval are zero. That says nothing about how much "
+            "a better rule could gain."
         ),
         "skew_widened_large_df": (
             "The interval of {names} is widened on the side where {cause} makes misses "
@@ -2526,6 +2544,11 @@ STAGE_READING_NONE: Final = "This fit reports no time point with weights."
 STAGE_AT_RISK: Final = (
     "For {node}, {share} of the units still following the plan have almost no chance of doing "
     "what it asks there."
+)
+#: The same where the plan draws its treatment: the share counts draws, or units about to be lost.
+STAGE_AT_RISK_DRAWN: Final = (
+    "For {node}, {share} of the treatments the plan gives, or of the units still following it, "
+    "have almost no counterpart in the data."
 )
 #: The full-detail lines of an SDR or IPSI fit's overlap over time, one per row.
 SDR_LINE: Final = (

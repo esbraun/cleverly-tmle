@@ -120,20 +120,13 @@ The accuracy table reads the primary rows at n = 2,000.
 
 ## Result
 
-Nine of the ten primary rows pass. All 32 ladder rows pass, and the `X8-drtmle-one-sided-bias`
-acceptance holds.
+<!-- generated: result -->
+10 of 10 primary checks passed. 32 of 32 scored property checks passed both individually and within their family. 16 of 16 positive checks passed. 16 of 16 control checks passed.
 
-| claim | measured | verdict |
-| --- | --- | --- |
-| the default recovers the truth for every row | largest absolute standardized bias 0.0665, every coverage lower endpoint above 0.90 | 10/10 pass |
-| the smallest stratum's treated mean covers | `ey[1][V=2]` coverage 0.93975 (99% lower endpoint 0.9294), SE ratio 0.9106 (99% interval 0.8862 to 0.9373), bias inside the margin | pass |
-| the marginal `treatment_correct` bias contracts faster than n^-1/2, consistent with second order | slope -1.0666, 99% interval -1.2198 to -0.9314 | pass |
-| the `v1` `treatment_correct` bias contracts faster than n^-1/2, consistent with second order | slope -1.0693, 99% interval -1.2873 to -0.8833 | pass |
-| the `both_wrong` controls fail to contract | marginal slope 0.0062 (99% interval -0.0041 to 0.0169) | pass |
-
-The smallest stratum holds about 400 rows. Its treated mean passes the declared rule and
-has left the red-cell ledger. Its SE ratio still lies below 1. The pooled fit covers 0.940
-with an SE ratio of 0.969 on that stratum.
+The lowest primary coverage is 0.9397 and the largest absolute standardized bias is 0.0665 SD.
+The ladder tests whether bias contracts as the sample grows. The primary checks assess accuracy at one size.
+For the marginal ATE the log-bias slope is -1.0666 with only the treatment model correct.
+<!-- /generated -->
 
 ### The ladder
 
@@ -143,8 +136,7 @@ within 0.021 of its implied coverage, so the shortfall from 0.95 is mostly the b
 reads. The marginal bias falls from 0.40 SD at n = 2,000 to 0.27 and 0.20 SD at 4,000 and 8,000.
 
 The `v0` and `v2` slopes are published at the width they reach and are not read: -1.05 (99%
-interval -1.40 to -0.78) and -1.09 (-1.35 to -0.87). The pooled cells read the marginal bias at
-0.56 of its spread at n = 2,000; the default reads 0.40.
+interval -1.40 to -0.78) and -1.09 (-1.35 to -0.87). Compare the [pooled results](stratified-dr-tmle.md#repeated-sampling-properties) at the same sample size.
 
 ## Measured values
 

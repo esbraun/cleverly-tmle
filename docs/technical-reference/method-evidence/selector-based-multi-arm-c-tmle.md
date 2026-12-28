@@ -125,9 +125,22 @@ therefore intentionally empty.
 
 ## Limitations
 
-This row has reporting policy because multi-arm repeated-sampling evidence was absent when the
-study was declared. Six cells fail their own rule, and `selector_necessity/empty_control` is red
-through the family's joint clause. Each one measures a different thing.
+<!-- generated: result -->
+27 of 27 primary checks passed. 7 of 12 scored property checks passed both individually and within their family. 7 of 11 positive checks passed. The control check failed under the joint rule. The other 2 rows are diagnostics without a verdict.
+
+On 400 draws the n = 500 check passes with lower coverage bound 0.9118.
+On 400 draws the sharp-null check passes with rejection rate 0.0575 and upper bound 0.0943.
+Calibration fails. The lower bounds are
+0.9119 (0.0081 below 0.9200) for coverage and 0.8987 (0.0313 below 0.9300) for the SE ratio.
+
+Across properties, 4 checks fail individually. Of the 3 selector paths, 3 fail the necessity test.
+The empty control passes individually. Its family fails the joint rule.
+
+These checks assess diagnostic intervals. Selection can change the fitted model,
+so the fixed-model calculation does not establish inference after selection.
+[F18](../../roadmap.md#f18-selector-path-c-tmle-inference) records that limitation.
+<!-- /generated -->
+
 The [red-cell ledger](red-cells.md) lists each red cell of this study with the roadmap ask that
 owns it.
 
@@ -148,19 +161,7 @@ this study read those two accessors. The numbers are the ones the committed arti
 two accessors call the same body the refused ones call, so the reframing changed no arithmetic and
 no regeneration was run.
 
-The interval-calibration and null-size cells are red on the registered law, where the selector
-reaches the empty candidate under a correct outcome regression. The reported covariance treats the
-selected candidate as fixed and makes no conditional-coverage claim, so this row shows no
-calibrated diagnostic interval while selection is load-bearing.
-[F18](../../roadmap.md#f18-selector-path-c-tmle-inference) records the missing result.
-
-The n = 500 size cell is red as well. Its exact 99% coverage endpoint falls below the 0.90 floor
-by a few thousandths at 400 replications. Every other declared quantity in that cell is green:
-the bias sits well inside the margin and the SE ratio sits inside the sanity band. The cell was
-green on a treatment-stratified split and is red on the unstratified one this row now declares.
-The budget, the size, the seed and the margins did not move, so the comparison is between two
-splits at one Monte Carlo resolution. The two larger sizes stay green, and both root-n rates
-stay inside their band, so the row records no departure from the rate the theory predicts.
+The n = 500 check and the independent diagnostic below use separate draws.
 
 RM18 design BD re-read the n = 500 cell on 6,000 fresh replicates, under a declaration written
 before its run. The coverage interval runs 0.9318 to 0.9478 and clears the floor. The bias and SE
@@ -169,13 +170,13 @@ coverage interval lies wholly below 0.95. The re-read does not move the cell's v
 [What design BD found](https://github.com/esbraun/cleverly-tmle/blob/985849c668a18cf800094714ddae3fea0675cb91/docs/roadmap.md#what-design-bd-found) at commit `985849c6` gives the numbers, and
 [`tests/diagnostics/rm18_boundary/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/rm18_boundary) holds the rows.
 
-The `fold_policy` family now measures that comparison. It runs the two split policies on one
-binary law and on one set of draws. It reports and it does not gate. Neither cell declares a
-margin, so the pass counts above leave both out.
+The `fold_policy` family compares two ways to draw folds: with and without balancing on the
+treatment. It runs both on one binary law and on one set of draws. It reports and it does not
+gate. Neither cell declares a margin, so the pass counts above leave both out.
 
 The measured table above gives the paired coverage difference and its two endpoints. That
-interval covers zero. The fold policy therefore does not explain the endpoint move on this law
-at this size.
+interval covers zero. The comparison therefore detects no effect of the fold policy on coverage
+on this law at this size.
 
 The diagnostic reads its own coverage over 8,000 draws. That coverage does not re-read the
 `n_500` cell. The gated cell keeps its own 400-replication budget. RM18 at commit `dea3297e`

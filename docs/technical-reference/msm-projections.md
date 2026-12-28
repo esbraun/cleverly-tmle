@@ -358,7 +358,7 @@ pattern.
 | `link="log"`, `link="logit"` | the quasi-Poisson or quasi-binomial projection, with the same clever covariate and one fluctuation. `res.coefficients(scale="ratio")` exponentiates them |
 | `MSM.linear` | a model linear in the arm. **Refused on non-numeric labels**, because it would read the sort order as a dose scale nobody chose. The tuple levels of an all-categorical vector treatment are not numbers either, so `CausalStudy.identify` refuses `MSMProjection(MSM.linear(...))` on such a design with `CapabilityError` (`invalid_declaration`) before any learner (`tests/unit/test_vector_treatment_refusals.py`) |
 | longitudinal `msm=` | the same projection over regimen, horizon, and cause cells, with rank checked on the actual realized design. Above one fold, the fold recursions stay untargeted and one stacked fluctuation per node pools the update |
-| `targeting_scheme="fold"` | each fold solves its own fluctuation along the same covariate, under every link. The pooled score is exactly zero because each fold's is zero. Each fold needs its own [rows that identify the update](#rows-that-identify-a-point-treatment-model). This is a package extension and not the common-update CV-TMLE of Zheng and van der Laan |
+| `targeting_scheme="fold"` | each fold solves its own fluctuation along the same covariate, under every link. The pooled score is exactly zero because each fold's is zero. Each fold needs its own [rows that identify the update](#rows-that-identify-a-point-treatment-model), and a fold without a rare feature [reports no coefficients](#a-validation-fold-without-the-feature). This is a package extension and not the common-update CV-TMLE of Zheng and van der Laan |
 | point-treatment `"fold"` against longitudinal `n_folds` | point-treatment fold targeting is supported. A longitudinal fit never targets inside a fold: above one fold it pools the update over every follower |
 
 ### Baseline strata
@@ -506,6 +506,10 @@ with another, drop its term, or use cross-fitting. [Leverage of a projection
 coefficient](inference.md#leverage-of-a-projection-coefficient) gives the correction for each estimator and each variance, replicate
 weights and the jackknife included, and its limits.
 
+A coefficient of a longitudinal model over policies can also lose its interval because a policy uses
+treatment histories that no unit has (`unseen_history_plugin`). Each coefficient is judged by its own
+shift ([histories that no unit has](longitudinal-tmle.md#histories-that-no-unit-has)).
+
 A contrast of two coefficients is read on the rows that decide the contrast, which can be more or
 fewer than for either coefficient.
 
@@ -548,6 +552,35 @@ in those units.
 
 A few rows in the cell satisfy the rule, and the interval can still cover below its level there
 ([limits](inference.md#leverage-of-a-projection-coefficient)).
+
+### A validation fold without the feature
+
+Under `targeting_scheme="fold"` a validation fold can hold no row of a rare level. Its projection
+then has no unique solution, although its update is identified: every row it predicts lies in the
+span of its fitted rows. The fit reports the coefficients, their influence curves and their standard
+errors, because each one projects the stitched targeted predictions of the whole sample and reads no
+fold's coefficients. It leaves the projection out of the fold-evaluated report
+(`result.cv_targeting.fold_evaluated` and `variance`), as it leaves out an ATT that some fold cannot
+evaluate. Under `repeats=` one such draw is enough for that. `fold_estimates` describes the first draw
+and leaves the projection out when that draw has such a fold. A warning names the fold and the terms.
+
+The same holds for a fold whose rows all have weight 0, which also keeps its initial predictions. A
+fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
+condition number must exceed $10^{-10}$, and for `msm=` on the unscaled matrix too. A log-ratio
+contrast reads the fold's fitted $\varphi^\top\beta$ in its covariate. That fold solves for it in a
+basis of the directions its rows determine, so the covariate is unique, and its recorded coefficients
+are `NaN`.
+
+The covariate columns of such a fold are linearly dependent, so its steps are taken in a basis built
+from the weighted covariate rows, which leaves out only the directions whose singular value is below
+$10^{-10}$ of the largest. A direction that the rows barely see is still solved. The estimate then
+does not depend on how the modifier is coded, beyond the solver's tolerance and the digits that a
+shift of the modifier costs. This needs learners whose predictions do
+not depend on the coding, one split, and no separated cells of a binary outcome.
+`tests/unit/test_projection_fold_rank.py` compares codings of both scales and of `msm=` links, alone
+and beside a continuous modifier. Under `repeats=` the median is taken coefficient by coefficient, so
+an intercept that a shift of the modifier mixes with a slope can move. No registered study covers a
+fold-targeted projection, so its estimates read `experimental`.
 
 ## Assessing a projection
 

@@ -570,8 +570,18 @@ follow the plan and are still observed ([how to count them](longitudinal-plans.m
 
 Past the limit, cross-fit, or choose fewer covariates before you look at the outcomes. A class of your own
 that builds its own terms should state how many: define `cleverly_design_columns(self, inputs)`,
-which returns the number of fitted columns for a given number of input columns. `cleverly` also asks it
-about the inputs without the treatment columns, so it must answer for smaller numbers too.
+which returns the number of fitted columns for a given number of input columns. Count one column for
+the treatment, or one for each group beyond the first, also when your class fits products of the
+treatment and leaves the treatment itself out. `cleverly` also asks it about the inputs without the
+treatment columns, so it must answer for smaller numbers too.
+
+The same method serves a class of your own that models the event or dropout rate in
+[a fit with exact event times](survival-exact-times.md). There the
+[test of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)
+reports a failure only when it can count the columns of your model. Your class must also set the class
+attribute `cleverly_learner_family`, for example to `"parametric"`
+([which value to declare](../technical-reference/nuisance-learners.md)). Without both, the test
+prints its p-value and no verdict.
 
 Before you report, check your learners on your data with these tools:
 
@@ -1241,13 +1251,17 @@ are refused for a third reason, which the fold and outcome-scale rules give.
 
 By default the correction step runs once over the stacked held-out predictions of every fold
 (`targeting_scheme="pooled"`). `targeting_scheme="fold"` runs it inside each validation fold, so
-no fold's correction reads another fold's rows. Every fold then needs its own rows for each term of a
-model of how the effect varies, so a fit with a rare group can stop before it trains any model; the
-message suggests `"pooled"`. `fold_evaluation=True` (keyword
-`cv_evaluation=True`) reports the fold-evaluated estimate: each fold's estimate on its own rows,
-averaged over the folds, with a variance computed the same way. A learned-rule value can be
-scored this way too, and its variance also counts how the folds move together
-([what the interval allows for](learned-rules.md#what-the-interval-allows-for)). Both are point-treatment settings. Under
+no fold's correction reads another fold's rows. A model of how the effect varies can then meet a fold
+with too few people from a rare group. If the fold holds some of them but only under one treatment,
+the fit can stop before it trains any model, and the message suggests `"pooled"`. If the fold holds
+none of them, you still get the overall estimate, and a warning says that the fold-by-fold report
+leaves the model out.
+
+`fold_evaluation=True` (keyword `cv_evaluation=True`) reports the fold-evaluated estimate: each
+fold's estimate on its own rows, averaged over the folds, with a variance computed the same way. A
+learned-rule value can be scored this way too, and its variance also counts how the folds move
+together ([what the interval allows for](learned-rules.md#what-the-interval-allows-for)). Both are
+point-treatment settings. Under
 `fold_evaluation=True` the risk ratio, odds ratio and MSM coefficients are refused;
 [variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals. With both
 settings together, the validation study measured the average treatment effect alone, so the average

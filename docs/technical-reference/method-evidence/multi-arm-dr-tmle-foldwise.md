@@ -79,14 +79,13 @@ The cell fits the medium-versus-high ATE under the shared `double_robustness` ru
 
 ## Result
 
-All 9 primary rows pass, and the property cell passes. The table gives the endpoints that each
-claim reads.
+<!-- generated: result -->
+9 of 9 primary checks passed. 1 of 1 scored property check passed both individually and within their family.
 
-| claim | measured | verdict |
-| --- | --- | --- |
-| the default recovers the truth for every arm mean and contrast | largest absolute standardized bias 0.0331; lowest coverage 0.9475 | 9/9 pass |
-| the reported standard errors match the spread | SE-ratio 99% intervals from 0.9334 to 1.1028 | inside 0.8 to 1.2 |
-| the default stays inside the margin when only the outcome regression is correct | standardized bias 0.0368, coverage 0.9400 at n = 1,000 | pass |
+The lowest primary coverage is 0.9475 and the largest absolute standardized bias is 0.0331 SD.
+The primary SE-ratio intervals span 0.9355 to 1.1053.
+With only the outcome model correct, the ATE passes the bias check with standardized bias 0.0368 SD and coverage 0.9487.
+<!-- /generated -->
 
 ## Measured values
 

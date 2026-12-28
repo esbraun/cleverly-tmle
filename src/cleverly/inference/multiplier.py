@@ -1809,6 +1809,8 @@ def _band_endpoints(
     declared stopping rule adds its
     :attr:`~cleverly.inference.ParameterEstimate.residual_margin` to the half-width on its
     inference scale, which the range-logit map carries by the same slope.
+    An estimate with an allowance for regret
+    (:attr:`~cleverly.inference.ParameterEstimate.regret`) then moves its ends by it.
     """
     bands: dict[str, tuple[float, float]] = {}
     scales: dict[str, str] = {}
@@ -1851,7 +1853,9 @@ def _band_endpoints(
         else:
             scales[name] = "identity"
             bands[name] = (estimate.psi - half_width, estimate.psi + half_width)
-    return bands, scales
+    # The allowance for regret goes on last, on the reported scale, as in the interval.
+    moved = {name: estimate._with_allowance(*bands[name]) for name, estimate in items}
+    return moved, scales
 
 
 def median_bands(

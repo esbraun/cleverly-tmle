@@ -221,6 +221,19 @@ $\max(\nu, 5)$ (`to_frame()` and `to_dict()` carry it as `effective_df`), `inter
 above that. A working-model coefficient, the working model's level means and an effect-curve row
 of a continuous outcome take it too, from the curve of each.
 
+**The allowance for regret.** An estimate that reads the
+[value of the optimal rule](point-treatment-tmle.md#learned-rules) moves one end of its interval
+out by an estimate of the regret of its fold rules, after the rules above and on the reported scale.
+The end stays in the parameter's range. `ParameterEstimate.regret` holds the amounts, and
+`interval_scale`, `std_error` and `effective_df` do not change. The p-value is the one without the
+allowance at the value of $[h - \hat R_{\rm above},\ h + \hat R_{\rm below}]$ nearest
+$\hat\psi$, with $h$ the null, so it is below $\alpha$ exactly when $h$ lies outside the interval,
+wherever the interval without the allowance grows with its level. With an allowance above 0, a null
+outside the parameter's range has p-value 0.
+The statistic is the one at that value, and 0 when the range holds $\hat\psi$. `to_dict()` and
+`to_frame()` add `regret_below`, `regret_above` and `unsettled_share`. The median over repeated
+splits refuses such an estimate, because a learned-rule fit combines its splits by the mean.
+
 What the evidence covers differs by target. The containment of the t interval holds for every one of them, on every sample. The tail
 clause below was measured on stratified TMLE level means and stratum effects, with one
 identity-MSM coefficient reported, and $K$ is the polynomial of a studentized mean; for a
@@ -1260,9 +1273,10 @@ candidate.
 
 A class that declares its own family states its width with a
 `cleverly_design_columns(self, inputs)` method, which is also called with the count of the inputs
-without the treatment columns. If it raises, the label reads experimental and names the error.
-Without one the package counts the input columns as
-a lower bound, and it cannot see terms that the class adds itself. The mechanisms are not counted:
+without the treatment columns. Its number holds one column for the treatment, or one for each group
+beyond the first, also when the class fits products of the treatment and leaves the treatment itself
+out. If it raises, the label reads experimental and names the error. Without one the package counts
+the input columns as a lower bound, and it cannot see terms that the class adds itself. The mechanisms are not counted:
 a wide mechanism spreads the weights, which the standard error and the
 [sparse-arm floor](#arm-leverage-correction) already read.
 
@@ -1307,9 +1321,9 @@ training residuals. These uses were not measured:
 - fits of more than 8,000 rows
 
 **Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
-high, and the formula says nothing about bias. The in-sample value of the learned rule reads
-experimental at every size, and the row of the optimal rule's in-sample value, `T57.in_sample`, stops at
-the size its study ran: 6 columns on at least 2,000 rows. A yes-or-no outcome
+high, and the formula says nothing about bias. Every such fit, and the in-sample value of the optimal
+rule, reads experimental at every size. A fit past the size that the studies ran, 6 columns on at
+least 2,000 rows, says so beside that label. A yes-or-no outcome
 must also have the 12.5 events per column.
 
 **Other intervals.** A bootstrap interval, or a replicate variance that refits the learners, does not
@@ -1681,6 +1695,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"estimated_mechanism_plugin"` | an `AdaptiveIPTW` fit with an estimated treatment or missingness mechanism in any reported key. A key has a known mechanism only on complete data that declares the treatment probabilities. A complete-data natural-course mean alone reads no key and keeps `"influence_curve"`. Theorem 1 of van der Laan (2012), WP302, then needs a term that is linear in the mechanism error to vanish, and no fit can check it. [When an interval is reported](adaptive-iptw.md#when-an-interval-is-reported) gives the derivation, and a user fits the known-mechanism keys on their own to get their intervals | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X36](../roadmap.md#x36-projected-variance-for-adaptiveiptw-with-a-declared-parametric-mechanism) |
 | `"reduced_regression_plugin"` | a `DRTMLE` fit of a conditional contrast's projection, or of any target of a replicate design (`replicates=`), with a non-empty `guard` and an estimated treatment mechanism. For each basis term the remainder keeps the conditioning term of the reduced regressions, which is linear in the mechanism error and which no fit can check. A declared mechanism (`treatment_probabilities=`) removes it, and that fit keeps `"influence_curve"`. [The conditioning terms are linear in one error](dr-tmle/theorem.md#the-conditioning-terms-are-linear-in-one-error) gives the scalar term, which holds per basis term with the weight inside | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F5](../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) |
 | `"estimated_weight_plugin"` | a `DRTMLE` fit with a non-empty `guard` and varying weights declared estimated (`weights_estimated=True`). A fit with `guard=()` keeps `"influence_curve"`. Constant weights fit the unweighted estimator, so they keep it too. A per-arm `CTMLE` fit that `per_arm_parametric_support` admits takes it too with weights declared estimated, because its stacked curve conditions on the weights. That curve equals the fixed-weight curve, and no registered cell measures estimated weights. A `SequentialGComputation` or `SequentialIPW` fit with weights declared estimated takes it too, for the same reason. A `StructuralNestedMean` fit with weights declared estimated takes it too. An `AdaptiveIPTW` fit with a known treatment mechanism and weights declared estimated takes it too, because its curve rests on the reduced regression of the weighted law and holds the weights fixed. [DR-TMLE supported estimands](dr-tmle/supported-estimands.md#refused-by-name) gives the reason | shown: return the plug-in values under the experimental label. The interval conditions on the weights | `std. error` |  [X50](../roadmap.md#x50-further-dr-tmle-compositions) |
+| `"unseen_history_plugin"` | a longitudinal estimate whose policy or odds tilt sends units to a treatment level that no unit following the plan received after the same earlier treatments, where an error of one outcome standard deviation in those histories could move it by at least half its standard error. Each mean, contrast, ratio, restricted mean and working-model coefficient is judged by its own shift. The other parameters of the fit keep their status. [Histories that no unit has](longitudinal-tmle.md#histories-that-no-unit-has) gives the rule | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F46](../roadmap.md#f46-inference-for-histories-that-no-unit-has) |
 | `"trimmed_ratio_plugin"` | an `LTMLE` or `SDR` fit with `ratio_trim=`, on either survival model, whose trim moves a positive per-node density ratio of any regimen. A trim that moves no ratio keeps the fit status. [Ratio trimming](longitudinal-tmle.md#ratio-trimming) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F30](../roadmap.md#f30-inference-after-quantile-ratio-trimming) |
 | `"truncated_cumulative_plugin"` | an `LTMLE` or `SDR` fit, on either survival model, or a `SurvivalDRTMLE(guard=())` fit, whose resolved cumulative bound (`g_bounds=`) clips more than 5% of a scored node's rows of a regimen, or, under `g_bounds="auto"`, admits a cumulative probability below 0.01 while a few rows carry the influence curve (relative SD of the variance above 0.125). The status reaches every estimate that reads the regimen. [Finite-sample choices](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F33](../roadmap.md#f33-other-intervention-and-design-compositions) |
 | `"adaptive_baseline_plugin"` | a `SequentialGComputation`, `SequentialIPW` or `ParametricGFormula` fit that reads a model fitted by a learner other than `GLM`. A g-computation fit reads its outcome regressions, an IPW fit reads its treatment and censoring models, and a parametric g-formula fit reads its covariate, outcome, hazard and natural-treatment models. [Sequential baselines](sequential-baselines.md#inference) and [parametric g-formula](parametric-gformula.md#status) give the reason. A `StructuralNestedMean` fit with `n_folds=1` and a learner other than `GLM` takes it too. [Structural dynamic effects](structural-dynamic-effects.md#status) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | none; fit `LTMLE` or `SDR` |
@@ -3212,6 +3227,7 @@ measures the longitudinal intervals and their derived contrasts.
 | the resampled unit | a row, or with `id=` a whole cluster (`bootstrap_resampling="auto"`; `"iid"` or `"cluster"` overrides it). Each drawn occurrence of a cluster gets its own code, so two draws of one source cluster are two clusters in the replicate |
 | weights | resampled with their rows and renormalized within the replicate. They are not derived again, so on weights from a fitted selection or calibration model the bootstrap interval conditions on that fit, as the influence-curve interval does |
 | a replicate that cannot run | dropped, not drawn again, and counted in `n_failed`. The interval is conditional on the replicates that ran. Under a rare arm the dropped replicates are those in which the arm is rarest, so the surviving spread can be narrower than the unconditional one |
+| a replicate of a `targeting_scheme="fold"` fit | computes the reported estimate alone and no fold-level report, so a validation fold that [cannot evaluate a target on its own rows](msm-projections.md#a-validation-fold-without-the-feature) does not drop the replicate. The other checks of the fit run in each replicate |
 | a replicate whose rows do not identify the working model of a point-treatment `msm=` or `effect_modification=` fit | dropped as above, and also counted in `BootstrapResult.n_unidentified`. When these are more than half of the requested replicates, the standard error and limits are `nan`, `BootstrapResult.withheld_reason` and the support reason say why, and `bootstrap_band` raises. At exactly half the interval is reported. The threshold is a reporting policy: the replicates left are those whose resample held the rare feature, and no result says how many may be lost |
 | the standard error | the sample standard deviation of the finite replicate estimates |
 | the percentile interval, `bootstrap_interval="percentile"` (the default) | `np.quantile` of the finite draws at $\alpha/2$ and $1 - \alpha/2$ |

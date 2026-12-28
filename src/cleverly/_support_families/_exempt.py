@@ -239,6 +239,33 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "no Target and no fit of a point row. cleverly.effect_curves.SCORE_COMPOSITIONS_MEASURED, "
         "not a support row, records the compositions the study licenses."
     ),
+    "learned-rule-optimal-value": (
+        "It measured the interval of the value of the optimal rule at one law with clear effects, "
+        "before the interval counted the covariance between folds and the learned rules' regret. "
+        "Where effects are small the interval can miss more often than its level allows, and no "
+        "number of a fit shows it, so no fit of the optimal value has a row."
+    ),
+    "learned-rule-optimal-compositions": (
+        "It measured compositions of the value of the optimal rule at one law each with clear "
+        "effects, and no fit of the optimal value has a row, for the reason given at "
+        "learned-rule-optimal-value."
+    ),
+    "learned-rule-optimal-regret": (
+        "It measured the value of the optimal rule with the allowance for the learned rules' "
+        "regret. The interval kept its coverage at laws with clear effects and an outcome model "
+        "with fixed terms, and it missed far more often with a model that chose its terms. No "
+        "number of a fit shows which case holds, so no fit of the optimal value has a row."
+    ),
+    "learned-rule-ep": (
+        "It measured the value of the rule of an EP curve and the value of the optimal rule, and "
+        "no fit of either value has a row, for the reasons given at learned-rule-cvtmle and "
+        "learned-rule-optimal-value."
+    ),
+    "learned-rule-ep-declared": (
+        "It measured the values of learned-rule-ep with a declared sieve or final learner, and no "
+        "fit of either value has a row, for the reasons given at learned-rule-cvtmle and "
+        "learned-rule-optimal-value."
+    ),
     "learned-rule-cvtmle": (
         "It measured the interval of the value of a learned rule, before the interval counted the "
         "covariance between folds. Where effects are small the interval can miss more often than "
@@ -423,6 +450,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures the size and power of the censored PIT of a continuous-time survival "
         "fit's survival and censoring curves. A verdict on a nuisance curve is no estimate, and "
         "VERDICT_EVIDENCE, not a support row, records what the study licenses."
+    ),
+    "calibration-columns": (
+        "It measures the size and power of the global calibration tests of a continuous-time "
+        "survival or longitudinal fit's hazards under models with many columns. A verdict on a "
+        "nuisance hazard is no estimate, and VERDICT_EVIDENCE, not a support row, records what "
+        "the study licenses."
     ),
     "survival-calibration-local": (
         "It measures the size and power of the local calibration test of a continuous-time "

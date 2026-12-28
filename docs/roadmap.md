@@ -218,10 +218,11 @@ It moved each part that an established method or a natural extension carries to 
 | Unsmoothed dose-response curve | an interval for the curve $\theta(a_0) = E\{\bar Q(a_0, W)\}$ at a fixed dose of a continuous treatment, by an undersmoothed or adaptively smoothed CV-TMLE with an estimated treatment density, and a band over a continuum of doses | adaptive-optimum inference; asymptotic | `DoseResponseTMLE` reports the kernel-smoothed curve at declared bandwidths, with pointwise intervals and a band over the declared pairs | [F39](#f39-unsmoothed-dose-response-curve) |
 | Adaptive TMLE for a trial with external data | an interval for the trial effect itself rather than its working-model projection; a treatment with more than two levels; a ratio scale; use of the trial's known randomization probability | adaptive-optimum inference for the interval; regularity for the next two; efficiency for the known probability | `AdaptiveTMLEMethod` reports the projection interval under the `working_model_projection` status, for a binary treatment on the difference scale. Every other treatment and scale refuses before any learner | [F40](#f40-adaptive-tmle-the-oracle-approximation-condition-and-the-underived-scope) |
 | Intervals for a constant arm cell or an estimate on its bound | an interval for a mean of a yes/no outcome whose treatment arm holds one observed outcome value in its stratum, or whose estimate lies on its bound, and for every contrast that reads it | asymptotic | the point estimate stands under the `constant_arm_cell_plugin` or `out_of_range_plugin` status, with no interval, p-value or band ([small-sample scale](technical-reference/inference.md#small-sample-scale)) | [F41](#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
-| EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared schedule reads supported where `ep-cate` (continuous outcomes, difference scale), `ep-outcome-types` (binary outcomes, difference scale) and `ep-crr` (binary outcomes, log ratio) measured it; the log ratio on a continuous outcome reads experimental. A declared model at a fixed size on the difference scale reads supported on a binary outcome, where `ep-cate` measured it, and on a continuous one, where `ep-outcome-types` measured it. A CV-chosen size and a declared final learner read experimental. The EP rule's learned value reads experimental, as every learned rule's value does. Row `T51.optimal` labels the optimal value with a declared sieve supported. The optimal value with a declared final learner keeps its interval, labelled experimental | [F42](#f42-ep-learner-theory) |
+| EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared schedule reads supported where `ep-cate` (continuous outcomes, difference scale), `ep-outcome-types` (binary outcomes, difference scale) and `ep-crr` (binary outcomes, log ratio) measured it; the log ratio on a continuous outcome reads experimental. A declared model at a fixed size on the difference scale reads supported on a binary outcome, where `ep-cate` measured it, and on a continuous one, where `ep-outcome-types` measured it. A CV-chosen size and a declared final learner read experimental. The EP rule's learned value reads experimental, as every learned rule's value does. The optimal value keeps its interval, always labelled experimental | [F42](#f42-ep-learner-theory) |
 | Mediation with a non-binary intermediate confounder | an interventional direct or indirect effect whose mediator-outcome confounder `Z` takes more than two values | algorithm definition | `MediatedTreatment` refuses a confounder with more than two values before any learner | [F43](#f43-mediation-with-a-non-binary-intermediate-confounder) |
 | Inverse-propensity arm intervals below the support floor | an interval for a `TMLE` arm mean or contrast whose arm-variance count is below `ARM_SUPPORT_FLOOR` (20 cross-fitted, 160 in sample), and a validated interval for the clustered ATT | asymptotic | the leverage-corrected interval of [Arm leverage correction](technical-reference/inference.md#arm-leverage-correction), shown under the `sparse_arm_plugin` status below the floor. The clustered ATT stays experimental | [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | A softer hold at the arm count floor | a rule for the degrees of freedom of independent rows that does not jump where one row holds half of an arm's variance share | asymptotic | the interval at 5 degrees of freedom and a factor of 3 for that arm, shown under the `sparse_arm_plugin` status | [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
+| Inference for histories that no unit has | an interval for a longitudinal policy estimate whose policy uses treatment histories that no unit following the plan has | identification | the point estimate, with the interval withheld under `unseen_history_plugin` where an error of one outcome standard deviation there could move it by half its standard error | [F46](#f46-inference-for-histories-that-no-unit-has) |
 
 ## Eligibility
 
@@ -1073,20 +1074,24 @@ depends on $g_n$. Its key's family is `P12`.
 The
 [optimal-value study](technical-reference/method-evidence/learned-rule-optimal-value.md)
 calibrates the fold-evaluated report on rows with known $g$ at n = 2,000 with ten folds, on one
-law where a correct parametric outcome model meets the three conditions, so such a fit reads
-supported (row `T46`). The interval covers $\Psi_{d_0}$ only up to the regret, which is
-$O_P(1/n)$ there (mean 0.00138, about 0.09 estimate SDs), and a learner whose limit rule is not
-the optimal rule misses $\Psi_{d_0}$ (coverage 0.09 at n = 2,500). An estimated $g$, a rule
-learner, clusters, several splits, fold targeting, the stacked report and more than two arms
-read experimental, and the study reports the estimated-$g$ cell and a partially exceptional law
-with no claim.
+law where a correct parametric outcome model meets the three conditions. The estimate falls short
+of $\Psi_{d_0}$ by the regret, which is $O_P(1/n)$ there (mean 0.00138, about 0.09 estimate SDs),
+and a learner whose limit rule is not the optimal rule misses $\Psi_{d_0}$ (coverage 0.09 at
+n = 2,500). The study also reports an estimated-$g$ cell and a partially exceptional law, with no
+claim. The interval now adds an
+[allowance for the regret](technical-reference/point-treatment-tmle.md#learned-rules), and the
+[study of that allowance](technical-reference/method-evidence/learned-rule-optimal-regret.md) measures
+it. The interval covers 0.957 to 0.971 in the gated settings, as little as 0.911 for a contrast at small
+effects, and 0.324 for the value with a model that BIC picks.
+Every fit of the optimal value reads experimental, because where effects are small the interval can
+miss more often than its level allows, and no number of the fit shows whether it does.
 
 Weights (the optimal value of the weighted population), strata (each stratum's
 optimal value), known regimes (the contrasts `ate_optimal_rule`), the in-sample fit and an
 intermediate held at a level run too. The
 [optimal-compositions study](technical-reference/method-evidence/learned-rule-optimal-compositions.md)
-calibrates each with known $g$ at n = 2,000, so those fits read supported (rows `T57`); the
-weighted row needs the weighted population's own mechanism supplied. The
+calibrates each with known $g$ at n = 2,000, under weights with the weighted population's own
+mechanism supplied. The
 [omitted-variable bound](technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 of the optimal value is an asymmetric point bound, whose lower side is the learned-rule bound and
 whose upper side adds the bound over every rule, and its `simulated_confounding` relearns the rule
@@ -2958,3 +2963,21 @@ continuous at the count floor and do not hold
 Acceptance: a derived rule for the degrees of freedom of independent rows that is continuous at the
 count floor, and a registered study on fresh draws that reads both sides of the floor and includes a
 mutation that drops the count-floor label.
+
+### F46. Inference for histories that no unit has
+
+A known policy, a categorical modified treatment policy or an odds tilt can use a treatment history
+that no unit following the plan has. The estimate then rests on the outcome model's extrapolation,
+and the influence curve has no term for its error.
+[Histories that no unit has](technical-reference/longitudinal-tmle.md#histories-that-no-unit-has)
+gives the share, the rule and its limits.
+
+| request | what is missing |
+| --- | --- |
+| an interval where the share is large | a declared bound on the outcome model's error in a history that no unit has. The data hold nothing about it. With such a bound the interval would add the largest shift to each limit |
+| an interval where a history has one or a few holders | a rule for the variance and the extrapolation error at a small count. The share is zero from the first holder on, and only the at-risk warning reads the case |
+| a tilt of a fitted treatment model whose error differs between covariate groups | a share that adds the groups' errors without cancellation and does not overstate the ordinary case |
+
+Acceptance: a derivation of the interval under the declared bound, and a registered study in which it
+covers where the history is empty by design, where it is empty by chance, and where the error reaches
+the bound.

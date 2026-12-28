@@ -1790,7 +1790,8 @@ estimator.
   $\hat\sigma\hat{\bar\nu}$ and of the wide side's scale equal their Gateaux derivatives in one
   row's weight, the fitted nuisances held fixed. Dropping the $\sigma^2$ term of the delta method
   or the stratum share term of the upper curve misses them.
-- At zero strength and matched levels the limits recover the interval on fold-evaluated fits with
+- At zero strength and matched levels the limits recover the interval, with its allowance for the
+  regret on the optimal value, on fold-evaluated fits with
   equal and unequal folds, and on stacked, repeated and clustered fits; the row rule in place of
   the cluster rule misses the clustered interval. The in-sample fit reads the point scale.
 - A fold rule that treats every row, beside the comparator that treats everyone, refuses the
@@ -2078,11 +2079,12 @@ $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, on the bound and in `robustnes
 `SensitivityBounds.rva_reading` holds that resolution, `rva_descriptive` is true when it is
 unlicensed, and `to_dict()` adds `rva_limit_licensed` and `rva_limit_sentence`.
 
-The `learned_rule+optimal_rule` row covers a known treatment mechanism only, and a limit whose
-estimate is not `supported` stays unlicensed under every row. The learned rule's own value reads
-`experimental` at every fit ([the label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)), so
-today the other seven rows license no limit. They keep what the study measured, and the descriptive
-reading names them. The `learned_rule+split_mean` row
+A limit whose estimate is not `supported` stays unlicensed under every row. The learned rule's own
+value ([its label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and the value of the
+optimal rule ([its label](point-treatment-tmle.md#the-value-of-the-optimal-rule)) read `experimental`
+at every fit, so today none of the eight rows licenses a limit. They keep what the study measured,
+and the descriptive reading names the estimate as the cause. The `learned_rule+optimal_rule` row
+covers a known treatment mechanism only, and the `learned_rule+split_mean` row
 covers `repeats=5` only. The law of the data and $n$ above 2,000 are not keyed;
 [the study's page](method-evidence/learned-rule-ovb-limits.md#limitations) states why.
 `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a declared fit of
@@ -2115,7 +2117,10 @@ these rows below about 112,000 rows.
 
 Every learner whose columns `cleverly` cannot count is outside them too: a linear model behind a
 `ColumnTransformer` or a kernel approximation, a search over a pipeline that ends in one, and a
-class that `cleverly` does not know. A class of your own that declares its family can state its
+class that `cleverly` does not know. So is a product step that leaves out the first degree, such as
+`PolynomialFeatures((2, 2))`, on a model that reads the treatment, and a `QuantileTransformer`, a
+`PowerTransformer` or a spline behind products or a spline. Use `PolynomialFeatures(2)`, which is
+counted. A class of your own that declares its family can state its
 columns with `cleverly_design_columns`.
 
 A tree, a forest, boosting, nearest neighbors, a neural network and the default library have no such
@@ -2150,8 +2155,8 @@ that the covariate has in the population.
 
 **What a licensed limit covers.** The study's band for a 95% limit is 0.92 to 0.98, so a licensed
 limit can cover a little less than its level. Each row's sentence gives the lowest coverage its cells
-measured. That is 93.4% for the upper limit of the value of the optimal rule, 93.9% for the ATC of a plain cross-fitted
-fit with a binary outcome, and 94.1% with a continuous one. It is about 94.2% or more for every other rule.
+measured. That is 93.9% for the ATC of a plain cross-fitted fit with a binary outcome, and 94.1% with
+a continuous one. It is about 94.2% or more for every other rule.
 The pages of [the default-level study](method-evidence/ovb-limit-default-level.md#result) and of [the
 study of plain fits](method-evidence/ovb-limit-plain.md#result) name each end that falls short and say why.
 
@@ -2282,16 +2287,42 @@ to 0.967.
   on $p/n$, the one-sided 95% upper limit covered 0.88.
 
 A model whose columns cannot be counted is outside these rows. The columns are counted
-when the fit runs, so a learner that you change later does not move them. The caps were checked by
-simulation up to 100,000 rows, with main terms and with all pairwise products in the outcome model.
+when the fit runs, so a learner that you change later does not move them. The caps of the bounds, the
+tilted intervals and the optimal rule were checked by simulation up to 100,000 rows, with main terms and with all pairwise products in the outcome model.
 There the bias was about that of the cells or smaller.
 
-Two kinds of row cap $p^2/n$ and count no columns, because the count covers only the models of a
-point-treatment fit with arms. They are the bound of a dose shift and the global calibration tests. There a model with many
-columns for its rows can still bring the bias back. In simulations with 3 covariates at
-$n = 2{,}000$, correct Cox models with 45 columns failed the global test in 15% (survival) and 18%
-(censoring) of 387 fits, against a nominal 5%. So a failed global test beside a wide hazard model does
-not show that the model is wrong.
+The count $d$ is of the widest model behind the reading, without the treatment's own columns:
+
+| row | models counted | $p^2/n$ at most | $d^2/n$ at most |
+| --- | --- | --- | --- |
+| a bound, a tilted interval or the optimal rule, on treatment arms | the outcome model and the mechanisms | the row's own table | the row's own table |
+| `ovb_limit`, the bound of a dose shift | the outcome model and the dose density. The dose's declared atoms count as arms. A dose with a continuous part, or a classifier ratio, has no count | 0.002 | 0.0405 (9 at 2,000 rows) |
+| `censored_pit`, survival and censoring | the Cox models of that curve, over every member of the library | 0.032 (8 at 2,000 rows) | 0.128 (16 at 2,000 rows, 32 at 8,000) |
+| `path_pit` in continuous time, survival | the Cox models of the deaths, which also read four columns of the visits | 0.00225 (3 at 4,000 rows) | 0.049 (14 at 4,000 rows) |
+| `path_pit` in continuous time, censoring | the Cox model of the censoring, likewise | 0.001125 (3 at 8,000 rows) | 0.0245 (14 at 8,000 rows) |
+| `path_pit` of an `LTMLE` hazard fit | the models of that clock, over every node | 0.0245 (7 at 2,000 rows) | 0.0245 (7 at 2,000 rows) |
+
+The point fits of the Cox rows were measured up to 8,000 rows. The size of wide longitudinal models was
+gated at 2,000 rows only. Above those sizes these caps rest on the $d^2/n$ scaling.
+
+Each curve of a global calibration test reads its own library, so a wide censoring model withdraws the
+censoring verdict alone. The [local tests](continuous-time-survival.md#local-calibration-of-the-fitted-curves)
+cap $p/n$ alone: estimation noise on held-out rows gives them nothing to predict.
+
+A global calibration test reads the fitted curve as known, so the error of a correct model with $d$
+columns moves its statistic by a noncentrality of order $d^2/n$. The
+[study of models with many columns](method-evidence/calibration-columns.md) measured the consequence.
+At $n = 2{,}000$, correct Cox models with 45 columns failed the test in 14% (survival) and 19%
+(censoring) of point fits, and in 27% and 35% of longitudinal ones, against a nominal 5%. So a failed
+global test past the cap does not show that the model is wrong, and it prints no verdict.
+
+The panel keeps the 7 columns at 2,000 rows that its own study fitted. Each of its six nodes fits its
+own $d$ coefficients on a risk set that shrinks, and the errors add over the nodes, so false alarms can
+grow faster with $d$ than in one Cox fit. In
+[pilot fits](method-evidence/longitudinal-calibration.md#limitations) with 16 columns at
+$n = 2{,}000$ its censoring test rejected 5.8% of correct models, with a Monte Carlo error of 1.0
+point. That is too close to the 7.5% ceiling to widen the cap. A model of a panel with
+no count, such as a tree or the default library, answers to the cap on covariates alone.
 
 ### Learners with no column count
 

@@ -56,6 +56,7 @@ from .._inference_status import (
     REPLICATE_DF_FLOOR,
     REPLICATE_REFIT_FLOOR_STATUS,
     REPLICATE_REFIT_STATUS,
+    UNSEEN_HISTORY_STATUS,
     precedent_status,
     supplies_inference,
 )
@@ -741,9 +742,8 @@ def _plugin_variance(estimate: Any) -> float:
     return variance
 
 
-def _own_status(estimate: Any) -> str:
-    """The estimate's status with the cluster-count statuses mapped to the curve's."""
-    status = str(estimate.inference)
+def _own_status(status: str) -> str:
+    """A status with the cluster-count statuses mapped to the curve's."""
     return "influence_curve" if status in CLUSTER_STATUSES else status
 
 
@@ -789,11 +789,23 @@ def concentrated_psus(
     return effective_clusters(groups, weights=w, rows=rows).rounded < floor
 
 
-def _linearized(estimate: Any, rw: ReplicateWeights) -> float:
+def linearized_variance(estimate: Any, rw: ReplicateWeights) -> float:
     """The linearized variance of an estimate, on the corrected curve of a projection coefficient.
 
     A refit fit's coefficients keep the first-order curve, and their record holds the covariance of
     the corrected ones.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        An estimate of a fit with replicate weights.
+    rw : ReplicateWeights
+        The design.
+
+    Returns
+    -------
+    float
+        The variance, without the boundary-node supplement.
     """
     records = [(part.coefficients, part.design.linearized) for part in estimate.deciding]
     if len(records) == 1 and records[0][1] is not None:
@@ -852,12 +864,17 @@ def with_linearized(
     # So is a projection coefficient's: the units that decide it are counted through the form.
     of_curve = estimate_df(rw, curve if np.any(curve != 0.0) else None)
     df = estimate_df(rw) if estimate.deciding else of_curve
-    status = _own_status(estimate)
-    if supplies_inference(status) and df < 1.0:
-        status = _NO_DF_STATUS
-    elif supplies_inference(status) and concentrated_psus(curve, rw, weights, psu_floor):
-        status = precedent_status((status, CONCENTRATED_PSU_STATUS))
-    variance = _linearized(estimate, rw)
+
+    def on_design(status: str) -> str:
+        status = _own_status(status)
+        if supplies_inference(status) and df < 1.0:
+            return _NO_DF_STATUS
+        if supplies_inference(status) and concentrated_psus(curve, rw, weights, psu_floor):
+            return precedent_status((status, CONCENTRATED_PSU_STATUS))
+        return status
+
+    status = on_design(str(estimate.inference))
+    variance = linearized_variance(estimate, rw)
     if estimate.node is not None:
         variance += estimate.node.node_variance
     record = ReplicateVariance(
@@ -876,13 +893,18 @@ def with_linearized(
         support = support_of(estimate.name, status, read)
     decided: dict[str, Any] = {}
     if estimate.deciding:
-        decided = {"design_df": reference, "design_status": None, "deciding_df": None}
+        decided = {"design_df": reference, "deciding_df": None}
+        if status != UNSEEN_HISTORY_STATUS:
+            decided["design_status"] = None
         if reference is not None:
             withheld, reference = replicate_reference(estimate.deciding, df)
             if withheld is not None:
                 decided["design_status"], status = status, withheld
                 if support_of is not None:
                     support = support_of(estimate.name, status, None)
+    if status == UNSEEN_HISTORY_STATUS:
+        # A function of the estimate, and its refits, read the status it had before the rule.
+        decided["design_status"] = on_design(estimate.design_status or "influence_curve")
     linearized = replace(
         estimate,
         replicate=record,

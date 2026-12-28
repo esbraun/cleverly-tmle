@@ -370,10 +370,12 @@ was not tuned on these laws. `variance="influence_curve"` reports the influence-
 alone. Each estimate keeps both variances in `estimate.switched` and names the one it reports in
 `estimate.variance_source`.
 
-`contrast()`, `ratio()`, `rmtl()` and `rmst()` take the switched variance of a derived estimate
-from the stored matrix, with the switch read on that estimate's own influence curve. A generic
-`cleverly.inference.smooth_contrast` or `ratio_contrast` of switched estimates refuses, because it
-holds no matrix; the refusal names `ContinuousSurvivalResult.contrast` and
+Use `ContinuousSurvivalResult.contrast`, `ContinuousSurvivalResult.ratio`,
+`ContinuousSurvivalResult.rmtl` or `ContinuousSurvivalResult.rmst`. Each method uses the stored
+matrix and applies the switch to the derived estimate's own influence curve.
+The lower-level helpers `cleverly.inference.results.smooth_contrast` and
+`cleverly.inference.results.ratio_contrast` refuse switched estimates because they lack that
+matrix. The refusal names `ContinuousSurvivalResult.contrast` and
 `variance="influence_curve"`. The sup-t band takes its critical value from the curves
 standardized by their influence-curve standard errors and its half-widths from the reported ones.
 
@@ -749,12 +751,25 @@ with `passed=None`.
 The registered study [`survival-calibration-continuous`](method-evidence/survival-calibration-continuous.md)
 licenses the rules `censored_pit/survival` and `censored_pit/censoring`. It is Python property
 evidence only: no maintained package computes a censored PIT Wald test, so it has no comparator.
-Each rule covers ten-fold cross-fitted fits with one or two causes, $n \ge 2000$, at most 0.0015
-covariates per row, a squared covariate count over $n$ of at most 0.0045 (3 covariates at 2,000 rows
-and 6 at 8,000), and a censoring burden inside its size cells' range: the run's observed
+Each rule covers ten-fold cross-fitted fits with one or two causes, $n \ge 2000$, and a censoring
+burden inside its size cells' range: the run's observed
 occurrences at or before $u_M$ over $n$ lie in 0.1725 to 0.5705 for the survival run and in 0.236
-to 0.6375 for the censoring run. The columns of a hazard model are not counted, and [a correct model
-with many of them can fail](validation-methods.md#covariates-and-columns-against-the-rows). A covered reading prints `passed=False` on a rejection at 5%. Otherwise
+to 0.6375 for the censoring run.
+
+Each rule also caps the covariates and the columns of the run's Cox models, because
+[a correct model with many of them can fail](validation-methods.md#covariates-and-columns-against-the-rows).
+It covers at most 0.004 covariates per row and a squared covariate count over $n$ of at most 0.032,
+which is 8 covariates at 2,000 rows and 16 at 8,000. The columns beside the treatment, squared over
+$n$, may not exceed 0.128: 16 columns at 2,000 rows and 32 at 8,000. A `CoxHazard` has none with
+`"treatment"`, one for each covariate with `"main"` and two with `"interaction"`. The count is that of
+the widest member of the library, whichever member the folds choose. A `StratifiedNelsonAalen`
+by treatment alone has none, and one with strata of a covariate is outside the rules. So is a class of
+your own, unless it declares both `cleverly_learner_family` and
+[`cleverly_design_columns`](../user-guide/methods-learners.md#choosing-and-checking-learners).
+The caps come from the study
+[`calibration-columns`](method-evidence/calibration-columns.md). A rejection past a cap is no verdict.
+
+A covered reading prints `passed=False` on a rejection at 5%. Otherwise
 it prints `passed=None` with the row's sentence in `scope_sentence`, since a non-rejection certifies
 nothing; every other reading prints its p-value with `passed=None`, and `reason` names how the fit
 differs.
@@ -765,6 +780,11 @@ each cell's Wilson upper limit at 0.075. It detected a covariate effect that cha
 in 0.879 to 0.943 of fits. It rejected an event model that omits an interaction between covariates
 in 0.020 to 0.046 of fits. That rate is at about the nominal 5% and far below the power. At
 0.046 it is still about three times the 0.016 of a correctly specified fit of the same law.
+
+With 8 to 16 covariates the [second study](method-evidence/calibration-columns.md) measured 0.011 to
+0.036 on correct models, at up to 8,000 rows. Larger fits rest on the $d^2/n$ scaling. With 8 covariates
+the default library detects a changing censoring effect of the first study's size in 0.614 to 0.627 of
+fits, against 0.879 to 0.881 with three.
 
 A rejection is the only verdict read; a non-rejection never certifies a curve. What
 the reading cannot show is printed with every reading:

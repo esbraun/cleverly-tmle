@@ -1,0 +1,2 @@
+implementation,scenario,estimand,n,replicates,truth,mean_estimate,bias,bias_se,root_n_bias,rmse,empirical_se,mean_std_error,se_ratio,coverage,coverage_se,inference_bias,standardized_bias
+cleverly-learned-rule-optimal-regret,non_exceptional,ey_optimal_rule[learned rule],2000,2000,0.577114914094861,0.5757095669290145,-0.0014053471658463934,0.0003399508453689902,-0.06284903589638413,0.01526409475250556,0.015203063985071633,0.015153387592188258,0.99673247491873,0.957,0.004536022486716751,-0.0014053471658465044,-0.0924384168366626
