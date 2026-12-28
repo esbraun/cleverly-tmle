@@ -222,6 +222,7 @@ It moved each part that an established method or a natural extension carries to 
 | Mediation with a non-binary intermediate confounder | an interventional direct or indirect effect whose mediator-outcome confounder `Z` takes more than two values | algorithm definition | `MediatedTreatment` refuses a confounder with more than two values before any learner | [F43](#f43-mediation-with-a-non-binary-intermediate-confounder) |
 | Inverse-propensity arm intervals below the support floor | an interval for a `TMLE` arm mean or contrast whose arm-variance count is below `ARM_SUPPORT_FLOOR` (20 cross-fitted, 160 in sample), and a validated interval for the clustered ATT | asymptotic | the leverage-corrected interval of [Arm leverage correction](technical-reference/inference.md#arm-leverage-correction), shown under the `sparse_arm_plugin` status below the floor. The clustered ATT stays experimental | [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | A softer hold at the arm count floor | a rule for the degrees of freedom of independent rows that does not jump where one row holds half of an arm's variance share | asymptotic | the interval at 5 degrees of freedom and a factor of 3 for that arm, shown under the `sparse_arm_plugin` status | [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
+| Inference for histories that no unit has | an interval for a longitudinal policy estimate whose policy uses treatment histories that no unit following the plan has | identification | the point estimate, with the interval withheld under `unseen_history_plugin` where an error of one outcome standard deviation there could move it by half its standard error | [F46](#f46-inference-for-histories-that-no-unit-has) |
 
 ## Eligibility
 
@@ -2959,3 +2960,21 @@ continuous at the count floor and do not hold
 Acceptance: a derived rule for the degrees of freedom of independent rows that is continuous at the
 count floor, and a registered study on fresh draws that reads both sides of the floor and includes a
 mutation that drops the count-floor label.
+
+### F46. Inference for histories that no unit has
+
+A known policy, a categorical modified treatment policy or an odds tilt can use a treatment history
+that no unit following the plan has. The estimate then rests on the outcome model's extrapolation,
+and the influence curve has no term for its error.
+[Histories that no unit has](technical-reference/longitudinal-tmle.md#histories-that-no-unit-has)
+gives the share, the rule and its limits.
+
+| request | what is missing |
+| --- | --- |
+| an interval where the share is large | a declared bound on the outcome model's error in a history that no unit has. The data hold nothing about it. With such a bound the interval would add the largest shift to each limit |
+| an interval where a history has one or a few holders | a rule for the variance and the extrapolation error at a small count. The share is zero from the first holder on, and only the at-risk warning reads the case |
+| a tilt of a fitted treatment model whose error differs between covariate groups | a share that adds the groups' errors without cancellation and does not overstate the ordinary case |
+
+Acceptance: a derivation of the interval under the declared bound, and a registered study in which it
+covers where the history is empty by design, where it is empty by chance, and where the error reaches
+the bound.

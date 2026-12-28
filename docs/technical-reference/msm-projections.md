@@ -506,6 +506,10 @@ with another, drop its term, or use cross-fitting. [Leverage of a projection
 coefficient](inference.md#leverage-of-a-projection-coefficient) gives the correction for each estimator and each variance, replicate
 weights and the jackknife included, and its limits.
 
+A coefficient of a longitudinal model over policies can also lose its interval because a policy uses
+treatment histories that no unit has (`unseen_history_plugin`). Each coefficient is judged by its own
+shift ([histories that no unit has](longitudinal-tmle.md#histories-that-no-unit-has)).
+
 A contrast of two coefficients is read on the rows that decide the contrast, which can be more or
 fewer than for either coefficient.
 
