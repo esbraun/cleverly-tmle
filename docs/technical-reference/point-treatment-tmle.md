@@ -1284,7 +1284,22 @@ judged at the reported iterate. `Fluctuation.best_iterate` holds the index.
 compares the result. Four mutation controls fail it. They report $k^*+1$, rank by the relative
 statistic, include iterate 0, or take the first of ties on the one-step path.
 
-#### Columns the user codes
+#### Declared differences from `tmle3`
+
+| difference | what `cleverly` does |
+| --- | --- |
+| D4 | a column that is not one unit-weight arm mean uses the score column as its contribution, not the full curve |
+| D5 | the columns of a working model or a conditional contrast take their steps, step lengths, norms and rules in the design's own scale ([columns the user codes](#columns-the-user-codes)). `tmle3` reads the raw columns |
+| first step | `tmle3_Update$update` takes a step before it first tests the rule. The Newton path of `solve_fluctuation` under a declared rule also steps first. The bounded walk (`step_bound=`) and the one-step walk test first, so a fit whose initial score meets the rule takes no step there |
+| unconstrained update | `tmle3` takes one maximum-likelihood step. `cleverly` solves the Newton equation, not a walk |
+| ranking | `use_best` ranks by the raw score vector, which is what `cleverly` does outside D5. The relative statistic of the default test is not used |
+| weights | a weighted fit uses the weighted loss in the line search, which `tmle3` does not define |
+
+The R fixture `tmle3_updater.json` compares the updater steps, epsilons and estimates at the
+default `alpha`. All ten updater runs agree with R at the tolerances of the fixture README. See the
+[evidence manifest](evidence.md#targeting-and-fitting-options).
+
+### Columns the user codes
 
 The columns of `msm=` and `effect_modification=` are the terms of a basis, and the user chooses its
 coding: age in years or centred, a feature as 0/1 or 1/0. Recoding the basis by an invertible
@@ -1349,21 +1364,6 @@ fit then warns once and names the number of folds that did not settle.
 estimates, errors, intervals and verdicts within $10^{-6}$ of a standard error. Its mutation controls
 replace the metric by the identity or by a scaling of each column, drop $q(1-q)$, accept steps on the
 raw norm, sum the score in the raw columns, and let a declared rule read `tol`.
-
-#### Declared differences from `tmle3`
-
-| difference | what `cleverly` does |
-| --- | --- |
-| D4 | a column that is not one unit-weight arm mean uses the score column as its contribution, not the full curve |
-| D5 | the columns of a working model or a conditional contrast take their steps, step lengths, norms and rules in the design's own scale ([columns the user codes](#columns-the-user-codes)). `tmle3` reads the raw columns |
-| first step | `tmle3_Update$update` takes a step before it first tests the rule. The Newton path of `solve_fluctuation` under a declared rule also steps first. The bounded walk (`step_bound=`) and the one-step walk test first, so a fit whose initial score meets the rule takes no step there |
-| unconstrained update | `tmle3` takes one maximum-likelihood step. `cleverly` solves the Newton equation, not a walk |
-| ranking | `use_best` ranks by the raw score vector, which is what `cleverly` does outside D5. The relative statistic of the default test is not used |
-| weights | a weighted fit uses the weighted loss in the line search, which `tmle3` does not define |
-
-The R fixture `tmle3_updater.json` compares the updater steps, epsilons and estimates at the
-default `alpha`. All ten updater runs agree with R at the tolerances of the fixture README. See the
-[evidence manifest](evidence.md#targeting-and-fitting-options).
 
 ### Per-arm outcome regression
 
