@@ -155,6 +155,107 @@ class TestTheLikelihoodCheckWithDeclaredBounds:
         monkeypatch.setattr(hz, "loss_limit", lambda initial, **_: exact(initial))
         assert any(not self.record(self.bounded_fit(seed)).converged for seed in range(8))
 
+    @staticmethod
+    def capped_fit(seed: int, **settings: Any) -> Any:
+        """The law of :meth:`bounded_fit` with the true hazard of visit 2 cut at its bound."""
+        rng = np.random.default_rng(seed)
+        n = 500
+        w = rng.normal(size=n)
+        a = rng.binomial(1, expit(w))
+        frame = {"W": w, "A": a.astype(float)}
+        y = np.zeros(n)
+        for visit in range(1, 4):
+            hazard = expit(-2.3 + 0.8 * w + 0.5 * a + 0.1 * visit)
+            y = np.maximum(y, rng.random(n) < np.minimum(hazard, 0.12 if visit == 2 else 1.0))
+            frame[f"Y{visit}"] = y.copy()
+        return survival(
+            pd.DataFrame(frame),
+            3,
+            n_folds=1,
+            outcome_learner=LogisticRegression(C=100),
+            treatment_learner=LogisticRegression(C=100),
+            node_bounds={2: (0.0, 0.12)},
+            **settings,
+        )
+
+    @pytest.mark.parametrize("targeting", ["iterative", "one_step"])
+    def test_it_reads_the_likelihood_and_not_the_walk_loss(
+        self, targeting: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A draw whose walk loss rises past 5% while its likelihood falls by under 1%."""
+        settings: dict[str, Any] = {"targeting": targeting}
+        if targeting == "one_step":
+            settings["step_size"] = 0.1
+        states: list[tuple[Any, Any]] = []
+        exact = hz._start_limit
+
+        def spy(state: Any, inputs: Any) -> float:
+            states.append((state, inputs))
+            return exact(state, inputs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(hz, "_start_limit", spy)
+            record = self.record(self.capped_fit(1074, **settings))
+        assert record.converged
+        ((state, inputs),) = states
+        if targeting == "one_step":
+            # The trace keeps the walk loss, which the check no longer reads.
+            trace = record.walk_loss_trace
+            assert trace[0] == pytest.approx(hz.walk_loss(state, inputs))
+            assert 0.05 < (trace[-1] - trace[0]) / abs(trace[0]) < 0.5
+        monkeypatch.setattr(hz, "event_loss", hz.walk_loss)
+        assert not self.record(self.capped_fit(1074, **settings)).converged
+
+    def test_a_one_step_walk_never_passes_the_limit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Without slack, the walk of a draw whose solution lies above the start stops short."""
+        ends: list[tuple[float, float]] = []
+        exact = hz.walk_curve
+
+        def spy(state: Any, inputs: Any, *args: Any, **kwargs: Any) -> Any:
+            end, record = exact(state, inputs, *args, **kwargs)
+            ends.append((hz.event_loss(state, inputs), hz.event_loss(end, inputs)))
+            return end, record
+
+        monkeypatch.setattr(hz, "walk_curve", spy)
+        monkeypatch.setattr(hz, "loss_limit", lambda initial, **_: initial)
+        self.capped_fit(1074, targeting="one_step", step_size=0.1)
+        ((start, end),) = ends
+        assert end <= start
+
+    def test_the_fallback_can_pass_the_limit_at_the_right_solution(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The limit reads the Newton step alone: a refused fallback would lose this solution."""
+        frame = pd.DataFrame(
+            {
+                "W": np.tile(np.repeat([0.0, 1.0], 20), 2),
+                "A": np.repeat([0.0, 1.0], 40),
+                # Fourteen events of 20 in the upper stratum, over its bound of one half.
+                "Y1": np.tile(np.r_[np.zeros(26), np.ones(14)], 2),
+            }
+        )
+        losses: list[float] = []
+        exact = hz.solve_per_horizon
+
+        def spy(state: Any, inputs: Any, *args: Any, **kwargs: Any) -> Any:
+            end, record = exact(state, inputs, *args, **kwargs)
+            losses.extend([hz.event_loss(state, inputs), hz.event_loss(end, inputs)])
+            return end, record
+
+        monkeypatch.setattr(hz, "solve_per_horizon", spy)
+        result = survival(
+            frame,
+            1,
+            n_folds=1,
+            outcome_learner=KnownClass(lambda x: 0.08 + 0.38 * x[:, 0]),
+            treatment_learner=half(),
+            node_bounds={1: (0.0, 0.5)},
+        )
+        assert self.record(result).converged
+        assert losses[1] > 1.05 * losses[0]
+        for arm in ("treated", "control"):
+            assert result[f"risk_regimen[{arm} @ t=1]"].psi == pytest.approx(14 / 40)
+
     def test_it_refuses_hazards_driven_to_a_high_bound(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

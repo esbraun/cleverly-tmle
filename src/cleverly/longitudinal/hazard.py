@@ -387,7 +387,8 @@ _LOSS_SLACK = 1e-3
 
 #: The same rise when a node is bounded.  The fluctuation there follows the quasi-binomial loss,
 #: so the likelihood can rise on the way to the right root: by up to 1.7% in simulated samples
-#: under tight bounds, against several times its start for a run to a hazard of one.
+#: under tight bounds, against several times its start for a run to a hazard of one.  The
+#: maximum-likelihood fallback of :func:`solve_per_horizon` is not held to it.
 _BOUNDED_LOSS_SLACK = 5e-2
 
 #: The shortest one-step step before the walk gives up, as in ``solve_one_step``.
@@ -3509,9 +3510,10 @@ def event_loss(state: HazardState, inputs: HazardInputs) -> float:
     """The loss that :func:`loss_limit` bounds: minus the log-likelihood of the hazards.
 
     It is :func:`walk_loss` without a bounded node.  At a bounded node the walk loss is
-    quasi-binomial on the scale of the bounds, and it grows without limit as a hazard nears its
-    bound, although the hazard itself hardly moves.  A right step that puts more units on the
-    bound then raises it past the limit.  This loss reads the hazard :math:`l + s p` itself.
+    quasi-binomial on the scale of the bounds.  It can take either sign, and it can change by
+    much as a hazard nears its bound, although the hazard itself hardly moves.  A right step that
+    puts more units on the bound can then raise it past the limit.  This loss reads the hazard
+    :math:`l + s p` itself.
 
     Parameters
     ----------
@@ -3869,8 +3871,9 @@ def solve_per_horizon(
     Newton step on the scores themselves (:func:`_secant_step`).  When that step does not
     reduce the scores, or takes the loss past :func:`loss_limit`, the iteration takes the
     maximum-likelihood fluctuation with :math:`h` held fixed instead (Moore and van der Laan
-    2009, (13)).  It stops when every target's relative score is at most ``tol``, or after
-    ``max_iter`` iterations.
+    2009, (13)).  That fluctuation has no limit of its own.  Without a bounded node it cannot raise
+    the loss.  With one it can take the loss past the limit, also at a solution.  The loop stops
+    when every target's relative score is at most ``tol``, or after ``max_iter`` iterations.
 
     Under a declared ``stopping`` rule the loop stops when the largest score over its
     threshold is at most one (:func:`~cleverly.fluctuation._score.rule_ratio_at`), and the

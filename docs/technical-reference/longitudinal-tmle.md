@@ -298,7 +298,8 @@ overshoots finds a false root.
 The walks clip after every step at every setting. They also refuse a step that takes the loss above that of
 the initial hazards by more than 0.1%, or 5% with a bounded node ([targeting the hazards](#hazard-based-survival-targeting)). Both
 algorithms apply the check, also under a fixed number. A bounded step without a search
-(`step_bound=`, `step_search=False`) is taken whole and has no check.
+(`step_bound=`, `step_search=False`) is taken whole and has no check. With a bounded node, the maximum-likelihood
+fallback of the per-horizon walk has no check either.
 
 With a covariate after baseline, the interval of a cross-fitted pass reads the events of every follower, held
 out or not. It is one scalar per node and no learner reads it.
@@ -1520,11 +1521,16 @@ above that of the start. In `tests/unit/test_outcome_floor_hazard.py` a tree-lea
 condition reports a risk of one where the truth is below 0.11.
 
 The condition reads the negative log-likelihood of the hazards themselves, also at a node with
-`node_bounds=`. The quasi-binomial walk loss does not serve there: it grows without limit as a hazard nears
-its bound, although the hazard hardly moves. The step at a bounded node lowers that walk loss and not the
-likelihood, so the likelihood can rise on the way to the right solution. With a bounded node the limit is
-therefore 5% in place of 0.1%. In simulated samples the right solution raised it by at most 1.7%, and a
+`node_bounds=`. The quasi-binomial walk loss does not serve there: it can take either sign, and it can change
+by much as a hazard nears its bound, although the hazard hardly moves. The update at a bounded node solves
+the score of that loss and not of the likelihood, so the likelihood can rise on the way to the right
+solution. With a bounded node the limit is therefore 5% in place of 0.1%. In simulated samples the right solution raised it by at most 1.7%, and a
 hazard driven to one in the draw above raises it by 872%.
+
+The limit holds for the Newton step and the one-step walk. The maximum-likelihood fallback of the per-horizon
+walk has no limit. Without a bounded node it cannot raise the loss. With a bounded node it can pass 5% and
+converge. In simulated samples these fits had the bias and coverage of the Newton step without the limit,
+so refusing them would lose a solved score equation.
 
 The limit is a share of the loss over all nodes and rows. A much larger group at a bounded node can therefore
 hide a false solution in a small group at a free node. That took a bounded group of 10,000 rows beside 25
