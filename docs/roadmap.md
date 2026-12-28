@@ -2799,15 +2799,16 @@ logit intervals, so it has none when either mean is withheld.
 The check reads the arm means, these regime-type means and the
 working-model and projection coefficients of a point-treatment TMLE-family fit; a coefficient reads
 every arm, and a coefficient of a model saturated over its arm-by-modifier cells also reads each
-cell it is a function of. A model with more cells than terms pools them, as a continuous modifier
-always does: a constant cell at one modifier level then leaves part of that cell's variance out of
-a coefficient's standard error, as it does for a whole-sample arm mean over a constant stratum, and
-no check reads it.
+cell it is a function of. A coefficient of a model with more cells than terms is
+read by the rule for [rows of one outcome
+value](technical-reference/inference.md#rows-of-one-outcome-value): it is withheld when such rows would hold more
+than a tenth of its variance. No check reads a whole-sample arm mean over a constant stratum, whose standard
+error leaves out the variance of that stratum.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |
 | an interval for a mean whose arm cell holds one observed outcome value, and for its contrasts | asymptotic | an interval that does not rest on the influence curve of the constant arm, such as a score or exact construction for that arm combined with the TMLE of the others, with a limit law at a fixed law and a registered study. No source read gives one for a TMLE |
-| an interval for a pooled working-model or projection coefficient, or a whole-sample mean, when one modifier level or stratum holds one outcome value in an arm | asymptotic | a bound on the share of the variance such a cell leaves out before the plug-in interval loses its level, with a registered study. The check withholds only a coefficient of a saturated model that is a function of the cell |
+| an interval for a whole-sample mean when one stratum holds one outcome value in an arm | asymptotic | a bound on the share of the variance such a cell leaves out before the plug-in interval loses its level, with a registered study |
 | an interval for an estimate on or outside its range | asymptotic | the same construction, or an interval on a scale defined at the bound, with its coverage |
 
 ### F42. EP learner theory
@@ -2855,7 +2856,10 @@ An estimate whose count is below `ARM_SUPPORT_FLOOR` (20), or below
 working-model coefficient has [its own correction and
 count](technical-reference/inference.md#leverage-of-a-projection-coefficient) and takes the same
 status when fewer than `ATT_ARM_FLOOR` (24) rows decide it on a cross-fitted fit, or a count that
-rounds below 40 on an in-sample one.
+rounds below 40 on an in-sample one. Where such an estimate has events but few of them, its interval can still
+run short, because the outcome is skewed. In simulations it covered 0.80 to 0.95 with 12 deciding rows and 0.85 to 0.92 with 24
+high doses and a cost. [Rows of one outcome value](technical-reference/inference.md#rows-of-one-outcome-value) lists the
+inputs that the check for rows without an event misses.
 
 The development selection of X151-F5 chose the allowance $b = 0$ and both floors, and a second
 development selection chose the clustered term $\kappa = (z^2 + 1)/2$ for fits whose treatment varies

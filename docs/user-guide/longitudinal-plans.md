@@ -505,6 +505,11 @@ trait that few people have, that coefficient's interval widens to match, and wit
 people it has none ([the rows behind a
 coefficient](conditional-effects.md#a-modifier-value-that-few-rows-have)).
 
+It also has no interval when too few of those people have an event to show how uncertain the
+coefficient is. In a survival fit one visit without an event in the group can be enough. You can use
+fewer visits or longer time intervals, join the group with a similar one, or report the estimate
+without an interval.
+
 ```python
 import numpy as np
 from sklearn.linear_model import LinearRegression, LogisticRegression

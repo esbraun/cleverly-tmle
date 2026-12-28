@@ -924,6 +924,9 @@ to 2% of the width of an interval.
 | 3 or more, and rounding below 40 | a Student $t$ at $K-1$ degrees of freedom, or at the fit's own degrees of freedom when those are fewer. It can go below the floor of 5 of the [small-sample scale](#small-sample-scale), which guards a noisy moment that $K$ does not read |
 | otherwise | the reference of the fit |
 
+An estimate whose deciding rows all show one outcome value is withheld as well, whatever $K$ is
+([rows of one outcome value](#rows-of-one-outcome-value)).
+
 A direction that one unit alone sets, such as a factor level with one row, has a fitted residual
 of 0 whatever the outcome was, so its variance cannot be read. An estimate with more than 1% of
 its working variance in such directions is withheld under the same status. A smaller share is
@@ -1056,6 +1059,112 @@ fit, which keep their own floors. A status of the whole design, such as a count 
 
 If a coefficient is withheld or labelled, merge the rare level of its feature with another, drop
 the feature, or turn cross-fitting on where the fit is in sample.
+
+### Rows of one outcome value
+
+A group of 24 rows without an event sets the coefficient of its indicator as firmly as a group with
+events does. The fit follows the group to 0, its residuals nearly vanish, and the variance leaves the
+group out. The interval is then short, and nothing in the data shows by how much. So no factor on
+the standard error repairs it. The same happens with a few high doses, with a cost that is 0 in
+the whole group, and with any other outcome value that all deciding rows share.
+
+An estimate therefore loses its interval when more than a tenth of its variance would lie in such rows.
+The rule covers every fit in the table at the head of [this section](#leverage-of-a-projection-coefficient),
+every link and outcome type, and contrasts, curve points and groups of the coefficients.
+
+**The loading.** At a node $t$ the influence curve of an estimate holds $\eta_{it}r_{it}$, with $r_{it}$ the
+outcome residual of row $i$. The *loading* $\eta_{it}$ holds the row's weights, its clever covariate and the
+estimate's combination of the coefficients. For the hazard walk it is a linear map of all causes'
+coefficients, and each cause at each node has residuals of its own. The *plain loading*
+$\ell_{it}$ is $\eta_{it}$ without the observation weight and the inverse probabilities. An event shows
+that the outcome varies whatever its weight is. Rows with $\ell > 0$ and rows with $\ell < 0$ are read
+apart, as two *sides*.
+
+**Silent rows.** At each node, and for each cause of a hazard fit, the rows of a side that share one outcome
+value are found in three ways:
+
+| set | definition |
+| --- | --- |
+| leading set | the fewest largest $\lvert\ell\rvert$ that hold 0.9 of the side's $\sum\ell^2$, and every row with at least 0.8 of the smallest of them. It has one value, and at least three rows. One or two rows count when two or more rows of the node, and at least 5% of them, hold that value |
+| separated top group | when the leading set varies: the rows above the first gap at which $\lvert\ell\rvert$ falls to half or less, where at least three rows lie above the gap and hold half of $\sum\ell^2$. They have one value |
+| silent directions | the part of $\eta$ along the directions of the design that only rows of one outcome value read. This finds the empty cells of an average over many cells |
+
+**Their variance.** A silent set $G$ adds $\sigma_G^2\sum_G\eta_{it}^2$, where
+
+$$
+\sigma_G^2 = \min\Bigl(\hat\sigma_t^2,\ \frac{3}{m_G}\,\overline{(Y-y)^2}\Bigr), \qquad
+m_G = \frac{(\sum_G\ell_{it}^2)^2}{\sum_G\ell_{it}^4}.
+$$
+
+$\hat\sigma_t^2$ is the mean squared outcome residual at the node, and the average runs over the rows there with
+a value other than $y$. The factor $3/m_G$ is the rule of three, the upper 95% limit of a rate that $m_G$ equal rows
+did not show once. A silent group of 500 rows so counts for little, and one of 12 for much. For silent directions
+the part of $\eta$ takes the place of $\eta$ and of $\ell$.
+
+With many nodes some are silent by chance while others show more events than their share. So the silent
+variances of a side are summed over the nodes to $S$, and what chance explains is taken off. Let $v_t$ be the
+variance of the outcome at the node. The leading sets that vary have squared deviations above $v_t$ by $E$ in
+sum, with noise $D$, the root of the sum of the $\eta^4(Y-\bar Y)^4$. The variance of the silent rows is
+
+$$
+\hat V^s = \frac{1}{n^2}\sum_{\text{sides}}\max\bigl(0,\ S - \max(0,\ \min(E, D) + D)\bigr), \qquad
+s = \frac{\hat V^s}{\hat V^s + \hat V},
+$$
+
+with $\hat V$ the reported variance. $S$, $E$ and $D$ are formed for each cause of a hazard fit.
+
+| $s$ | what is reported |
+| --- | --- |
+| above 0.10 | no interval: `few_deciding_units_plugin`, for this estimate alone |
+| above 0.01 and at most 0.10 | the interval, under [`sparse_arm_plugin`](#inference-status) |
+| at most 0.01 | nothing changes |
+
+If a share $s$ of the variance is missing, a nominal 95% interval covers 0.944 at $s = 0.05$ and 0.937 at
+$s = 0.10$. $\hat V^s$ is a cautious bound and no estimate, because the rate behind it is an upper limit. The rows
+are counted as rows on a clustered fit and under replicate weights too. A repeated fit is withheld when one of its
+splits is. `src/cleverly/inference/_silent_outcomes.py` holds the rule, and `tests/unit/test_silent_outcomes.py` and
+`tests/unit/test_silent_outcome_routes.py` check it on each kind of fit.
+
+**What it costs.** The rule sees that no variation was observed, and not whether the interval misses. Good
+intervals are lost with the bad ones. The figures below come from simulations of 100 to 3,000 fits for each law,
+made while the rule was built. No committed artifact holds them.
+
+| fit | intervals that the rule withholds | their coverage before |
+| --- | --- | --- |
+| a group of 12 with an event probability of 0.1 | 44% to 54% | 0.56 to 0.78 |
+| a survival fit, 24 to 40 high doses, two nodes | 35% to 61%, because one node without an event is mostly enough | 0.63 to 0.90 |
+| a projection of an effect on a group of 24 | 31% to 49%, because one arm without an event is enough | 0.88 to 0.97 |
+| a hazard fit over four visits, a group of 60 with the risk of the others, 24 of them treated | 8% of the intervals of the group's product with treatment | 0.87 |
+| the same with a log odds of -0.8 in the group | 41% of them | 0.93 |
+| an average effect in a model with ten rare modifiers and 15 followers with an event | 4% to 6% | 0.72 to 1.00 |
+
+The cost is highest in a hazard fit over several visits. There every interval of the group's
+coefficients together covers 0.95 before the rule, and the withheld ones do not have a short standard error.
+They are the samples with few events, and the data do not tell them from the samples of the other laws.
+On that law 140 rows in the group with one cause, or 200 with two, bring the loss under 1% when the group has
+the risk of the others, and 140 still lose 2.6% when its risk is lower. Neither number is a safe minimum for
+other data, because the events of the group at each visit decide, and not its rows.
+
+**If a coefficient is withheld**, merge the group with another, use fewer visits or wider intervals, or report the
+point estimate without an interval. The other coefficients keep theirs.
+
+**Known misses.** In each of these cases the interval is shown, although it can be too short.
+
+- One event among many deciding rows. The variance is then read from that event.
+- A group that the model reads only through a product, such as $V\cdot X$ without $V$.
+- A direction that a cell with no event and a cell of events alone read together.
+- High doses among doses spread evenly below them, with no gap of a factor of two, or that hold less than
+  half of their side.
+- A few rows with loadings just below those of a silent group and with another risk: an event there speaks for the
+  group.
+- A silent late node after early nodes with events in the group. The netting can leave a missing share of up
+  to 0.44 unseen after nine early events, and of 0.24 after 100.
+- A contrast of two separate fits, or of two blip nodes. It has no joint record and takes the worse status of its
+  inputs.
+
+After the rule, a group of 24 or more rows had shown intervals that covered 0.93 to 1.00 on most of the
+laws, and 0.90 with 80 rows over four nodes. A group of 12 covered 0.80 to 0.95 and carries the label. What is left is the
+skewness of a few rows, which [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) keeps.
 
 ## Joint test of projection coefficients
 
@@ -1613,7 +1722,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"truncated_cumulative_plugin"` | an `LTMLE` or `SDR` fit, on either survival model, or a `SurvivalDRTMLE(guard=())` fit, whose resolved cumulative bound (`g_bounds=`) clips more than 5% of a scored node's rows of a regimen, or, under `g_bounds="auto"`, admits a cumulative probability below 0.01 while a few rows carry the influence curve (relative SD of the variance above 0.125). The status reaches every estimate that reads the regimen. [Finite-sample choices](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F33](../roadmap.md#f33-other-intervention-and-design-compositions) |
 | `"adaptive_baseline_plugin"` | a `SequentialGComputation`, `SequentialIPW` or `ParametricGFormula` fit that reads a model fitted by a learner other than `GLM`. A g-computation fit reads its outcome regressions, an IPW fit reads its treatment and censoring models, and a parametric g-formula fit reads its covariate, outcome, hazard and natural-treatment models. [Sequential baselines](sequential-baselines.md#inference) and [parametric g-formula](parametric-gformula.md#status) give the reason. A `StructuralNestedMean` fit with `n_folds=1` and a learner other than `GLM` takes it too. [Structural dynamic effects](structural-dynamic-effects.md#status) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | none; fit `LTMLE` or `SDR` |
 | `"no_cluster_variance_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=` and fewer than 3 effective clusters $K$ in the fit or one reported baseline stratum, or an `LTMLE` fit with fewer than 3. A Student t reference with $K - 2$ degrees of freedom has none left. [Clusters](#clusters) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
-| `"few_deciding_units_plugin"` | an estimate that fewer than 3 clusters decide (rows, on data without clusters, and sampling units under replicate weights), although the fit holds more: a coefficient, contrast, curve point or fitted level of a projection or a working model, such as one whose feature is on in two rows, and an estimate of a `StructuralNestedMean` fit. An estimate with more than 1% of its variance in directions that one unit alone sets takes it too, and so does one that reads a cell where no row received one of the arms, or a risk row of a [score assessment](conditional-effects.md#external-scores) that such a cell could move by more than 0.25 standard errors, or one of a longitudinal working model that only cells with one outcome value set. An estimate of a `StructuralNestedMean` fit takes it with fewer than half an event behind it, or with more than 10% of its variance in cells whose outcome never varies ([rare events](structural-dynamic-effects.md#rare-events-and-constant-cells)). A parameter status: the other estimates of the fit keep their status and their intervals. [Leverage of a projection coefficient](#leverage-of-a-projection-coefficient) and [deciding units of a structural model](structural-dynamic-effects.md#deciding-rows-and-clusters) give the counts | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
+| `"few_deciding_units_plugin"` | an estimate that fewer than 3 clusters decide (rows, on data without clusters, and sampling units under replicate weights), although the fit holds more: a coefficient, contrast, curve point or fitted level of a projection or a working model, such as one whose feature is on in two rows, and an estimate of a `StructuralNestedMean` fit. An estimate with more than 1% of its variance in directions that one unit alone sets takes it too, and so does one that reads a cell where no row received one of the arms, or a risk row of a [score assessment](conditional-effects.md#external-scores) that such a cell could move by more than 0.25 standard errors, or one of a longitudinal working model that only cells with one outcome value set. An estimate of a projection or a working model takes it when rows of [one outcome value](#rows-of-one-outcome-value) would hold more than 10% of its variance. An estimate of a `StructuralNestedMean` fit takes it with fewer than half an event behind it, or with more than 10% of its variance in cells whose outcome never varies ([rare events](structural-dynamic-effects.md#rare-events-and-constant-cells)). A parameter status: the other estimates of the fit keep their status and their intervals. [Leverage of a projection coefficient](#leverage-of-a-projection-coefficient) and [deciding units of a structural model](structural-dynamic-effects.md#deciding-rows-and-clusters) give the counts | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"few_cluster_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=`, or a longitudinal fit, with 3 effective clusters $K$ (rounded), in the fit or one reported baseline stratum, up to one below the fit's interval floor, or above it where one cluster dominates ($I>1.07$). A measured family's floor is the count from which its measured contrast passes. Every other fit takes 10 (point treatment) or 20 (longitudinal). [Clusters](#clusters) gives the floors and the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"unmeasured_estimand_plugin"` | an estimate of a measured fit family for which no study sets an interval floor below 40 clusters, on a fit that reads at least the family's floor but fewer than 40 positive-mass clusters: its kind has no entry, its magnitude, follow share or panel lies outside the measured ones, or it was derived after the fit. A study at one cluster count sets no floor. The estimate records the reason in `estimand_floor_reasons`. [Clusters](#clusters) gives the rule | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"few_cluster_estimand_plugin"` | an estimate of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
@@ -1667,7 +1776,7 @@ estimate that reads a failed arm stack. The builder of a bounded mean stamps
 A `TMLE` report stamps `"sparse_arm_plugin"` on an arm estimate below the arm support floor
 ([Arm leverage correction](#arm-leverage-correction)), and `TMLE`, `LTMLE`, `SDR`, `IPSI` and
 `BlipProjection` stamp `"sparse_arm_plugin"` or `"few_deciding_units_plugin"` on a coefficient that
-few units decide ([Leverage of a projection coefficient](#leverage-of-a-projection-coefficient)).
+few units or [rows of one outcome value](#rows-of-one-outcome-value) decide.
 `StructuralNestedMean` stamps either on an estimate that few units or
 [rare events](structural-dynamic-effects.md#rare-events-and-constant-cells) decide.
 The other estimates keep the fit status, so read each

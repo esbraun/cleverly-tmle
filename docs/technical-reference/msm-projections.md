@@ -497,10 +497,17 @@ rows, and its interval reads a Student $t$ on their number when it is below 40. 
 rows or clusters decide it, the coefficient keeps its value and has no interval
 (`few_deciding_units_plugin`). If every row of a level received one arm, the terms that read the
 empty cell are withheld, and the sum that describes the filled cell keeps its interval through
-`result.contrast()`. `working_model_means` reads each level's own rows. For a rare level, merge it
+`result.contrast()`. `working_model_means` reads each level's own rows. A coefficient is
+also withheld when the rows that decide it all have one outcome value, such as a rare level without an
+event among the rows that follow a regimen ([rows of one outcome value](inference.md#rows-of-one-outcome-value)). For a rare level, merge it
 with another, drop its term, or use cross-fitting. [Leverage of a projection
 coefficient](inference.md#leverage-of-a-projection-coefficient) gives the correction for each estimator and each variance, replicate
 weights and the jackknife included, and its limits.
+
+A hazard fit over several visits loses the most intervals to that rule, good ones included, because a small group
+often has a visit without an event. On a law with four visits and 60 rows in the group, 24 of them treated, about
+8% of the intervals of the group's product with treatment were withheld. All of them together covered 0.95. Fewer
+visits, wider intervals or a coarser group help, and the point estimate stays.
 
 A contrast of two coefficients is read on the rows that decide the contrast, which can be more or
 fewer than for either coefficient.

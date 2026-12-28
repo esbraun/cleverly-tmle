@@ -237,7 +237,8 @@ rows that decide that point. The influence curve carries the
 [leverage correction](inference.md#leverage-of-a-projection-coefficient) of those rows. When fewer
 than 40 rows or clusters decide an estimate, its interval reads a Student $t$ on their number.
 When fewer than 3 do, the estimate keeps its value and has no interval
-(`few_deciding_units_plugin`).
+(`few_deciding_units_plugin`). The same holds when the rows that decide it show no variation in the outcome, such as
+a level where one arm has no event ([rows of one outcome value](inference.md#rows-of-one-outcome-value)).
 
 Every other coefficient and point keeps its own reference, so a
 dense point has an interval beside a thin one. A curve's band needs every point dense:
@@ -470,6 +471,10 @@ one, is not checked: its risk row does not see that a group has no untreated row
 rows is not empty, and the interval can then cover far below its level
 ([limits](inference.md#leverage-of-a-projection-coefficient)). `tests/unit/test_score_silent_cells.py`
 checks the bound against moved cells on both scales.
+
+The calibration coefficients follow the [rule for rows of one outcome
+value](inference.md#rows-of-one-outcome-value): with few high scores and no event among them in one arm, the slope
+has no interval. The risk rows do not read that rule.
 
 **Conditions.** The remainder is the product of nuisance errors of
 [Remainders](#remainders), with $c_a$ in place of $s(a)\varphi$, so the intervals need both

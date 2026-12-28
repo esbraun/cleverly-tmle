@@ -385,6 +385,9 @@ direction that only rows of its outcome value read. A missing share $s$ shortens
 a nominal 95% interval covers 0.944 at $s = 0.05$ and 0.937 at $s = 0.10$. A lower cut would hide many average
 effects of rare outcomes that cover well.
 
+Projection and working-model coefficients take the same two cuts of $s$, with
+[a rule of their own](inference.md#rows-of-one-outcome-value) for the silent rows. No event count enters it.
+
 The rates in this section and in [the model check](#the-model-check) that name no study come from simulations of 400 to
 2,400 fits made while the rule was built. No committed artifact holds them.
 
