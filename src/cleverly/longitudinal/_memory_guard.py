@@ -319,6 +319,9 @@ class FitCounts:
         Whether the fit projects on a regimen working model.
     coefficients : int
         The coefficients of that model, over the causes; 0 without one.
+    outcome_blocks : int
+        The pairs of a cause and a node that shows that model an outcome, whose rows the record
+        of the coefficients holds (:class:`~cleverly.inference._silent_outcomes.OutcomeRows`).
     repeats : int
         Draws, every one kept by the result.
     bootstrap : int
@@ -415,6 +418,7 @@ class FitCounts:
     joint: JointCounts | None = None
     table_free_density: bool = False
     coefficients: int = 0
+    outcome_blocks: int = 0
 
     @property
     def steps(self) -> int:
@@ -1534,9 +1538,10 @@ def draw_bytes(counts: FitCounts) -> float:
         constants.get(name, 0.0) * term(counts) for name, term in TERMS.items()
     )
     # A working model keeps a corrected curve for each coefficient, and the triangle of a
-    # ``p x p`` matrix a row that records which rows decide them.
+    # ``p x p`` matrix a row that records which rows decide them.  Each block of rows that show it
+    # an outcome holds their loadings, the parts along silent directions, a weight and a code.
     p = counts.coefficients
-    total += 8.0 * counts.n * (p + p * (p + 1) / 2.0)
+    total += 8.0 * counts.n * (p + p * (p + 1) / 2.0 + counts.outcome_blocks * (2 * p + 2))
     if counts.paths is not None:
         from .hazard import path_peak
 
@@ -2881,6 +2886,10 @@ def fit_counts(
         if family.endswith("_continuous")
         else ""
     )
+    causes = len(data.cause_labels) if data.cause_labels else 1
+    terms = len(getattr(getattr(estimator, "msm", None), "terms", ()))
+    # Every node of a survival panel shows its event; another panel shows one outcome a horizon.
+    shown = max(horizons, default=0) if data.is_survival else len(horizons)
     return FitCounts(
         estimator=type(estimator).__name__,
         family=family,
@@ -2888,13 +2897,13 @@ def fit_counts(
         n_times=n_times,
         plans=int(plans),
         horizons=tuple(int(h) for h in horizons),
-        causes=len(data.cause_labels) if data.cause_labels else 1,
+        causes=causes,
         folds=int(folds),
         width=width,
         bins=bins,
         msm=getattr(estimator, "msm", None) is not None,
-        coefficients=len(getattr(getattr(estimator, "msm", None), "terms", ()))
-        * (len(data.cause_labels) if data.cause_labels else 1),
+        coefficients=terms * causes,
+        outcome_blocks=int(shown) * causes if terms else 0,
         repeats=int(repeats),
         bootstrap=int(getattr(estimator, "n_bootstrap", 0) or 0),
         jobs=effective_jobs(getattr(estimator, "n_jobs", 1)),

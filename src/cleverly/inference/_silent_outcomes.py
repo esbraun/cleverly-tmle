@@ -186,7 +186,11 @@ def one_value_parts(design: FloatArray, values: FloatArray) -> FloatArray | None
         return None
     out = np.zeros(design.shape)
     for rows, alone in found.groups:
-        out[rows] = design[rows] @ (found.whiten @ alone @ alone.T @ found.lift)
+        read = design[rows] @ (found.whiten @ alone)
+        # A row outside the direction reads it by a rounding error alone.
+        size = np.linalg.norm(read, axis=1)
+        read[size <= _NO_LOADING * np.max(size)] = 0.0
+        out[rows] = read @ (alone.T @ found.lift)
     return out
 
 

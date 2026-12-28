@@ -1758,12 +1758,63 @@ def test_a_working_model_adds_exactly_its_term() -> None:
     without = _previewed(LTMLE(regimens, **_learners()), frame, **ROLES)
     assert (with_msm.msm, without.msm) == (True, False)
     term = 8 * with_msm.n * _memory_guard.CONSTANTS["ltmle"]["RS_msm"]
-    # Two coefficients keep two corrected curves and the triangle of a 2 x 2 matrix a row.
+    # Two coefficients keep two corrected curves and the triangle of a 2 x 2 matrix a row.  The one
+    # node that shows an outcome keeps two loadings, two silent parts, a weight and a code a row.
     assert (with_msm.coefficients, without.coefficients) == (2, 0)
-    record = 8 * with_msm.n * (2 + 3)
+    assert (with_msm.outcome_blocks, without.outcome_blocks) == (1, 0)
+    record = 8 * with_msm.n * (2 + 3 + 6)
     assert _memory_guard.draw_bytes(with_msm) - _memory_guard.draw_bytes(without) == (
         pytest.approx(term * with_msm.plans * with_msm.steps + record, rel=1e-12)
     )
+
+
+def test_the_prediction_holds_the_rows_that_show_a_working_model_its_outcome() -> None:
+    """Eight coefficients over three nodes of an event, 100,000 rows: the largest such record."""
+    rng = np.random.default_rng(0)
+    n, names = 100_000, [f"W{k}" for k in range(6)]
+    frame = pd.DataFrame(rng.normal(size=(n, 6)), columns=names)
+    gone = np.zeros(n, dtype=bool)
+    for t in (1, 2, 3):
+        frame[f"A{t}"] = np.where(gone, np.nan, rng.integers(0, 2, n))
+        frame[f"Y{t}"] = np.where(gone, np.nan, rng.random(n) < 0.1)
+        gone |= frame[f"Y{t}"].to_numpy() == 1.0
+
+    def design(label: Any, horizon: int, rows: Any) -> np.ndarray:
+        return np.column_stack([_arm_design(label, horizon, rows), np.asarray(rows[names])])
+
+    estimator = LTMLE(
+        {"always": 1, "never": 0},
+        msm=MSM(design=cast(Any, design), terms=tuple("abcdefgh"), design_kind="known"),
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=1,
+        random_state=0,
+    )
+    data = LongitudinalData.from_frame(
+        frame, outcome=["Y1", "Y2", "Y3"], treatment=["A1", "A2", "A3"], baseline=names
+    )
+    counts = _memory_guard.fit_counts(
+        estimator,
+        data,
+        plans=2,
+        horizons=(1, 2, 3),
+        folds=1,
+        repeats=1,
+        paths=None,
+        multinode=True,
+        later=False,
+    )
+    assert (counts.coefficients, counts.outcome_blocks) == (8, 3)
+    tracemalloc.start()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            estimator.fit(data)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    predicted = _memory_guard.predict(counts).predicted
+    assert peak < predicted < 2 * peak
 
 
 def test_a_separable_fit_is_its_own_family() -> None:

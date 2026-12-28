@@ -666,7 +666,7 @@ class ProjectionCurve:
             return experimental_for(own, " ".join(reasons)) if reasons else own
 
         return tuple(
-            withheld if gone else shown(df, bool(few), share > LABELLED_SHARE)
+            withheld if gone else shown(df, bool(few), bool(share > LABELLED_SHARE))
             for df, gone, few, share in zip(*read, strict=True)
         )
 
