@@ -217,7 +217,8 @@ def _cells() -> dict[str, Cell]:
             "hazard_causes", 10, Law("causes", 1_000, 40, ((0.05, 0.25), (0.25, 0.25))),
             targets=("V_apart",), replicates=4_500, silent_limit=some, varies_sample=3_000,
         ),
-        gated("blip_group", 11, Law("blip", 600, 24, effect, cost=0.5)),
+        # A yes/no outcome that is constant in one arm refuses this fit, so the outcome is a cost.
+        gated("blip_group", 11, Law("blip", 600, 24, effect, cost=0.1)),
         gated("point_group", 12, Law("point", 600, 24, ((0.05, 0.5),))),
         gated("point_dose", 13, dose("point", 600, 24, fall)),
         gated("projection_group", 14, Law("projection", 600, 24, effect)),

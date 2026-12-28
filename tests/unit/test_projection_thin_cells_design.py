@@ -25,7 +25,7 @@ from cleverly.exceptions import CleverlyError
 from cleverly.inference import _projection_leverage as leverage
 from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import property_differential
-from tests.canonical.projection_thin_cells import regenerate
+from tests.canonical.projection_thin_cells import regenerate, rerun
 from tests.studies import projection_thin_cells as study
 from tests.studies import projection_thin_cells_law as laws
 from tests.studies import projection_thin_cells_properties as properties
@@ -140,7 +140,7 @@ def test_the_shards_cover_the_run_and_merge_to_its_rows(
         study.SCENARIOS
     )
     chosen = [key for key in keys if key[0] in ("rows_binary", "dense50_difference")]
-    monkeypatch.setattr(properties, "payloads", lambda budget=None: chosen)
+    monkeypatch.setattr(properties, "payloads", lambda budget=None, cells=None: chosen)
     merged = tmp_path / "merged"
     held = []
     for index in (1, 2):
@@ -685,3 +685,60 @@ def test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute() -> 
         )
         committed = pd.read_csv(study.STUDY.artifact(file))
         pd.testing.assert_frame_equal(table, committed, check_dtype=False)
+
+
+# ---- the targeted rerun of X343 ------------------------------------------------------------------
+
+
+def test_the_rerun_fits_the_selected_keys_and_no_other() -> None:
+    run = rerun.shards()
+    files = [run.checkpoint_files(3, shard, properties=True) for shard in ((1, 2), (2, 2), None)]
+    primary = 3 * len(rerun.SELECTED)
+    assert len(files[2]) == primary + sum(study.CELLS[name].kept for name in rerun.SELECTED)
+    assert set(files[0]) | set(files[1]) == set(files[2]) and not set(files[0]) & set(files[1])
+    whole = regenerate.RUN.checkpoint_files(3, None, properties=True)
+    assert set(files[2]) < set(whole)
+
+
+def _replayed(attempts: tuple[int, ...] = (1, 1, 2)) -> pd.DataFrame:
+    keys = [("rows_hazard", replicate, 4, study.SMOKE_SEED) for replicate in range(3)]
+    rows = pd.DataFrame([row for key in keys for row in properties._fit(key, None)])
+    rows["fit_attempts"] = rows["replicate"].map(dict(enumerate(attempts)))
+    rows["lost_withheld"] = 0
+    return rows
+
+
+def test_the_replay_accepts_a_row_that_the_rule_moved_and_no_other_difference() -> None:
+    old, index = _replayed(), ["cell", "replicate"]
+    size = len(old)
+    assert rerun.replay(old, old.sample(frac=1.0, random_state=1), index) == {
+        "rows": size, "moved": 0,
+    }  # fmt: skip
+    second = old["replicate"] == 1
+    moved = old.copy()
+    moved.loc[second, ["fit_attempts", "lost_withheld"]] = [3, 2]
+    moved.loc[second, "estimate"] += 1.0
+    assert rerun.replay(moved, old, index)["moved"] == second.sum()
+    # A critical value may move in its last digits, and an estimate may not.
+    assert rerun.replay(old.assign(width=old["width"] + 2e-6), old, index)["moved"] == 0
+    wrong = (
+        old.assign(estimate=old["estimate"] + 2e-6),
+        old.assign(width=old["width"] + 1e-3),
+        old.assign(covered=1 - old["covered"]),
+        # Fewer attempts, or more of them that another refusal took.
+        old.assign(fit_attempts=old["fit_attempts"] - 1),
+        old.assign(fit_attempts=old["fit_attempts"] + 1),
+        old.iloc[1:],
+    )
+    for rows in wrong:
+        with pytest.raises(rerun.ReplayMiss):
+            rerun.replay(rows, old, index)
+
+
+def test_the_joined_rows_take_each_cell_from_its_own_run() -> None:
+    names = ("rows_msm", "rows_hazard", "rows_blip")
+    old = pd.DataFrame({"cell": [f"{name}__V__corrected" for name in names], "estimate": 0.0})
+    new = pd.DataFrame({"cell": ["rows_hazard__V__corrected"] * 2, "estimate": 1.0})
+    rows = rerun.joined(new, old, rerun._fit_set(old["cell"]), names)
+    assert list(rows["cell"].str.split("__").str[0]) == [names[0], names[1], names[1], names[2]]
+    assert list(rows["estimate"]) == [0.0, 1.0, 1.0, 0.0]
