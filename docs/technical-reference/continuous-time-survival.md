@@ -285,8 +285,9 @@ still for that step and tries the step again; the pair moves on the next step. T
 
 Each pass of the walk visits every unit at every time of the walk's grid for each cause, so a
 pass costs about $n G J$, with $G$ the kept times up to the last target time. With the default
-Cox library $G$ is about the number of observed event times before the last target, which grows
-with $n$, so the walk grows about as $n^2$. On one core, with ten covariates and the default
+Cox library $G$ is about the number of observed event times before the last target.
+At fixed $J$, a pass costs about $n^2$ when $G$ grows proportionally to $n$ and about
+$n$ when ties keep $G$ fixed. The number of passes can vary. On one core, with ten covariates and the default
 library, it took about $1.3 \times 10^{-6}$ s per unit, kept time and cause (0.98 to
 $1.78 \times 10^{-6}$ over 2,000 to 12,000 units with one or two causes): 21 s of a 30 s fit at
 4,000 units with two causes and 137 s of a 179 s fit at 12,000. `n_jobs=2` and `n_jobs=4` ran the
@@ -649,7 +650,8 @@ of the nuisances plus one walk per floor. Even for the zero pair alone, a simula
 surface fits its own Cox models, draws latent levels and checks the replay at zero once.
 A successful 3 by 3 grid containing that pair adds eight estimator refits.
 At n = 4,000 with ten covariates a default fit took about 30 s on one
-core with two causes, and the walk's share grows about as $n^2$ ([Run time](#run-time)), and the curve holds one extra copy of the initial hazard
+core with two causes. Each walk depends on the number of distinct times
+([Run time](#run-time)). The curve holds one extra copy of the initial hazard
 jumps and the weight product, about 600 MB, while it runs. `planned_refits()` counts a refute's
 refits before they run, which leave out the fit's own bootstrap, and `refute(result, sample_limit=m)` refits on
 a random sample of `m` units; [refutation operations](validation-methods.md#refutation-operations)

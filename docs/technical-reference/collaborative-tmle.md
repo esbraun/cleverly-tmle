@@ -107,13 +107,18 @@ Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju e
 ### The search's cost
 
 The greedy search scores every remaining covariate at each step, so a branch scores
-$p'(p'+1)/2 + 1$ covariate sets over $p'$ encoded mechanism columns: a categorical covariate
-contributes one column per level. The empty set is the intercept and fits no learner. Each other
+$p'(p'+1)/2 + 1$ covariate sets over $p'$ encoded mechanism columns: each retained numeric
+input contributes one column and a categorical input with $L$ observed levels contributes
+$L-1$ indicators. The first sorted level is the reference. A binary category therefore
+counts once. Use the mechanism's adjustment set after constant columns are dropped. The empty set is the intercept and fits no learner. Each other
 set is cross-fitted over the $V$ outer folds on the analysis sample and over $V_{\text{inner}} + 1$
 fits in each of the $S$ selection folds, so the search fits
 $p'(p'+1)/2 \times (V + S(V_{\text{inner}} + 1))$ treatment models. At 100,000 rows and 100
-covariates with 355 encoded columns and the defaults, that is
-$63{,}190 \times 25 = 1{,}579{,}750$ fits. `strategy="ordered"` fits $p'$ sets per branch, plus
+covariates, 90 numeric inputs and ten categorical inputs with 5, 10, …, 50 levels give
+$90 + 275 - 10 = 355$ columns. With the default folds the search makes
+$63{,}190 \times 25 = 1{,}579{,}750$ treatment fits. With simple learners the 25 outcome
+fits bring the total to 1,579,775. For comparison, a four-level category, a binary
+category and a numeric input give 375 search fits and 400 total. `strategy="ordered"` fits $p'$ sets per branch, plus
 a logistic preorder of one fit per column and branch. `strategy="lasso"` fits no treatment learner
 in its search, and `patience=` stops a path once its risk stops falling.
 

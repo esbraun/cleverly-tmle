@@ -3137,12 +3137,18 @@ class TMLE:
         engine._defers_learned_tuners = True
         return engine._plan_prepared(prepared)
 
-    def _planned_fit_levels(self, data: CausalData, levels: Sequence[float]) -> PlannedFits:
-        """:meth:`_planned_fits` of :meth:`_fit_levels`: the fits of the levels ``levels`` only."""
+    def _planned_fit_levels(
+        self,
+        data: CausalData,
+        levels: Sequence[float] = (0.0, 1.0),
+        *,
+        memory_candidate: str | None = None,
+    ) -> PlannedFits:
+        """Preview prepared data at the requested levels, optionally naming a ranking candidate."""
         prepared = self._prepare_for_fit(data, **_fit_defaults())
         engine = copy.copy(self._resolved(prepared))
         engine._defers_learned_tuners = True
-        return engine._plan_prepared(prepared, levels)
+        return engine._plan_prepared(prepared, levels, memory_candidate=memory_candidate)
 
     def _plan_draws(self, data: Any) -> tuple[tuple[Folds, int], ...]:
         """The outer draws :meth:`fit` realizes on ``data`` passed with no other argument.
@@ -3189,13 +3195,21 @@ class TMLE:
         engine._plan_single(data, builder, state, intermediate_value)
         return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
 
-    def _plan_prepared(self, data: CausalData, levels: Sequence[float] = (0.0, 1.0)) -> PlannedFits:
+    def _plan_prepared(
+        self,
+        data: CausalData,
+        levels: Sequence[float] = (0.0, 1.0),
+        *,
+        memory_candidate: str | None = None,
+    ) -> PlannedFits:
         """The record of :meth:`_planned_fits` on prepared data, at the levels ``levels``."""
         builder = PlanBuilder()
         state = self._plan_fold_state()
         self._plan_deferred(data, builder)
         if not data.has_intermediate:
-            self._plan_single(data, builder, state, None, memory_note=True)
+            self._plan_single(
+                data, builder, state, None, memory_note=True, memory_candidate=memory_candidate
+            )
             return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
         levels = tuple(float(level) for level in levels)
         estimands = self._intermediate_preflight(data, levels)
@@ -3241,6 +3255,7 @@ class TMLE:
         intermediate_value: float | None,
         *,
         memory_note: bool = False,
+        memory_candidate: str | None = None,
     ) -> None:
         """The fits of :meth:`_fit_single` at one level of the intermediate, or with none.
 
@@ -3257,7 +3272,7 @@ class TMLE:
         self._plan_in_sample_tuners(data, builder)
         _, draws, config = self._draw_preflight(data, estimands)
         if memory_note:
-            self._plan_memory_note(data, estimands, draws, builder)
+            self._plan_memory_note(data, estimands, draws, builder, candidate=memory_candidate)
         self._plan_multipliers(data, draws, builder)
         flags = self._plan_flags(data, config.estimands)
         for folds, seed in draws:
@@ -3288,6 +3303,7 @@ class TMLE:
         builder: PlanBuilder,
         *,
         levels: int = 1,
+        candidate: str | None = None,
     ) -> None:
         """Note the memory check's prediction on the preview; a preview never refuses.
 
@@ -3303,10 +3319,19 @@ class TMLE:
             The preview being built.
         levels : int
             Projection results sharing this set of nuisance fits.
+        candidate : str or None
+            Exposure named by a ranking preview.
         """
         prediction = self._point_memory_prediction(data, estimands, draws, levels)
         if prediction is not None:
-            builder.note(point_memory.preview_note(prediction))
+            prefix = "" if candidate is None else f"Candidate {candidate!r}. "
+            if candidate is not None:
+                # PlanBuilder absorbs this shared explanation once across candidates.
+                builder.note(
+                    "Candidate memory checks exclude joint adjustment and accumulated results. "
+                    "There is no peak prediction for the whole ranking."
+                )
+            builder.note(prefix + point_memory.preview_note(prediction))
 
     def _fits_no_learner(self, data: CausalData, estimands: Sequence[str]) -> bool:
         """Whether this fit reads the observed law alone and its nuisances skip every learner.

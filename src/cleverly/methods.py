@@ -1202,7 +1202,8 @@ class Runtime:
         :func:`cleverly.learners.thread_limit` block, which by default limits nothing. An
         integer also sets the ``n_jobs`` of the default learner library's forests and
         cross-validated penalties while they fit; a learner you configure keeps its own thread
-        argument (CatBoost ``thread_count``, a forest's ``n_jobs``). At an integer setting,
+        argument (a forest's ``n_jobs``, for example). CatBoost's training ``thread_count``
+        does not set the count for ``predict_proba``. At an integer setting,
         results are bitwise equal across ``n_jobs`` unless a learner sets its own thread count.
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or

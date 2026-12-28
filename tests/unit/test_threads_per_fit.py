@@ -737,3 +737,68 @@ def test_overlapping_torch_fits_restore_torchs_count_once() -> None:
         first.__exit__(None, None, None)
     assert first_count == 2
     assert torch.threads == 8
+
+
+@pytest.mark.parametrize("prediction", [None, 1])
+def test_catboost_prediction_example(
+    monkeypatch: pytest.MonkeyPatch, prediction: int | None
+) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    from sklearn.base import clone
+
+    page = (SRC.parents[1] / "docs/user-guide/run-time-and-memory.md").read_text(encoding="utf8")
+    example = next(
+        block.split("```")[0]
+        for block in page.split("```python")[1:]
+        if "class BinaryCatBoost" in block
+    )
+    namespace: dict[str, Any] = {}
+    exec(example, namespace)
+    calls: list[tuple[Any, Any, Any]] = []
+    models: list[Any] = []
+
+    class Backend:
+        def __init__(self, **options: Any) -> None:
+            assert options["thread_count"] == 1 and options["random_seed"] == 17
+            models.append(self)
+
+        def fit(self, x: Any, y: Any, sample_weight: Any) -> None:
+            self.classes_ = np.array([1, 0])
+            assert get_thread_limit() == 1
+            assert sample_weight is not None and len(sample_weight) == len(y)
+
+        def predict_proba(self, x: Any, **kw: Any) -> Any:
+            assert get_thread_limit() == 1
+            calls.append((self, x, kw))
+            return np.tile([0.4, 0.6], (len(x), 1))
+
+    monkeypatch.setitem(sys.modules, "catboost", SimpleNamespace(CatBoostClassifier=Backend))
+    adapter = namespace["BinaryCatBoost"](prediction_threads=prediction, random_state=17)
+    frame = _frame()
+    frame["wt"] = np.linspace(1, 2, len(frame))
+    TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=clone(adapter),
+        n_folds=3,
+        random_state=0,
+        q_bounds=(-30.0, 30.0),
+        threads_per_fit=1,
+        estimands=["ate"],
+    ).fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"], weights="wt")
+    assert len(models) == len(calls) == 3
+    assert {id(m) for m, _, _ in calls} == {id(m) for m in models}
+    assert all(
+        kw == ({} if prediction is None else {"thread_count": prediction}) for _, _, kw in calls
+    )
+    model, matrix, _ = calls[-1]
+    with thread_limit(1):
+        np.testing.assert_array_equal(
+            model.predict_proba(matrix), model.predict_proba(matrix, thread_count=1)
+        )
+        fitted = clone(adapter).fit(
+            matrix, np.arange(len(matrix)) % 2, sample_weight=np.ones(len(matrix))
+        )
+        np.testing.assert_array_equal(fitted.classes_, [1, 0])
+    assert [kw for _, _, kw in calls[3:]] == [{}, {"thread_count": 1}]
