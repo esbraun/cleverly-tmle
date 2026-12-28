@@ -398,7 +398,7 @@ def refuse_untrainable_leave_two_out(
     data : CausalData
         The data of the fit.
     folds : Folds
-        The drawn split, with at least three folds.
+        The drawn split. A split of two folds always refuses: no fold is left to train on.
     super_learner_roles : sequence of tuple
         ``(role, task, rows, target, label)`` for each primary regression whose learner is
         a package :class:`~cleverly.learners.SuperLearner`, as
