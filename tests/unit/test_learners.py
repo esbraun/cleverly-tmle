@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 import pytest
 from sklearn.dummy import DummyRegressor
@@ -831,12 +829,16 @@ class TestLibrary:
         )
         assert np.isfinite(result["ate"].psi)
 
-    @pytest.mark.parametrize("stored", [np.array([0.25]), 0.25], ids=["per class", "scalar"])
-    def test_the_mechanism_record_reads_either_layout_of_c(self, stored: Any) -> None:
-        """``C_`` is an array per class under the legacy layout and a float otherwise."""
+    @pytest.mark.parametrize("per_class", [True, False], ids=["per class", "scalar"])
+    def test_the_mechanism_record_reads_either_layout_of_c(self, per_class: bool) -> None:
+        """The chosen penalty is an array per class under the legacy layout and a float otherwise.
+
+        scikit-learn stores it as ``C_``, and from 1.10 on as ``alpha_ = 1 / C``.
+        """
         from sklearn.linear_model import LogisticRegressionCV
 
         from cleverly.estimators._mechanism_fit import describe_mechanism
+        from cleverly.learners._sklearn_logistic import ALPHA_PENALTY
 
         rng = np.random.default_rng(7)
         x = rng.normal(size=(200, 2))
@@ -849,7 +851,8 @@ class TestLibrary:
             max_iter=1000,
         ).fit(x, a)
         # Set the layout here: the keyword that chooses it is deprecated in scikit-learn.
-        model.C_ = stored
+        name, stored = ("alpha_", 4.0) if ALPHA_PENALTY else ("C_", 0.25)
+        setattr(model, name, np.array([stored]) if per_class else stored)
         assert describe_mechanism(model).C == 0.25
 
     def test_the_mechanism_record_reads_the_lasso_l1_ratio(self) -> None:
