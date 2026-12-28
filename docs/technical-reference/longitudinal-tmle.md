@@ -986,6 +986,13 @@ one standard deviation of the outcome is outside the rule, for a mean and for a 
 with a risk of .03 to .05 and a true risk of .60 in the empty history, two policies with the same late
 start had shifts just below the cutoff. The interval of one mean covered .73 and the interval of the
 difference .77 (n = 1,000, 300 samples).
+
+The cutoff reads the shift in standard errors, so it also selects samples by their standard error.
+Where the outcome is skewed, an estimate and its standard error rise together, and the samples that
+keep the interval are those with the larger estimates. In a law with a rare large outcome (n = 1,000),
+the intervals shown for policies just past the cutoff covered .77 of 115 for a mean and .89 of 278 for
+a difference, with no error in the empty history. Over all samples the coverage was .93 and .96.
+
 [F46](../roadmap.md#f46-inference-for-histories-that-no-unit-has) names the result that reopens the
 interval.
 

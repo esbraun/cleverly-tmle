@@ -261,9 +261,23 @@ def test_an_earlier_visit_keeps_the_sum() -> None:
     assert min(early) > 0.0 < min(late)
     floor = sds[0] * early[0] + sds[1] * early[1]
     shift = result["ate_regimen[one vs two @ t=3]"].unseen.shift
-    # Both plans have the same followers, so their predictions at visit 3 are close.
-    net = max(sds) * abs(late[0] - late[1])
-    assert floor + 0.9 * net < shift < floor + 0.5 * (sds[0] * late[0] + sds[1] * late[1])
+    # Visit 3 unit by unit.  A unit without treatment at visit 2 has the chance of its path under
+    # the policy, over the fitted one, times the late start of .3.
+    waiting = ((frame["A2"] == 0) & (frame["C2"] == 1) & (frame["Y2"] == 0)).to_numpy()
+    fits = [
+        next(f for f in result.fits.values() if (f.regimen.label, f.horizon) == (name, 3))
+        for name in ("one", "two")
+    ]
+    treated = frame["A1"].to_numpy()[waiting] == 1
+    paths = np.array([np.where(treated, p * 0.2, (1 - p) * 0.7) for p in (0.5, 0.7)])
+    chance = np.array([f.cumulative_unbounded[waiting, 1] for f in fits])
+    mass = 0.3 * paths / chance / len(frame)
+    assert mass.sum(axis=1) == pytest.approx(late, rel=1e-9)
+    predicted = np.array([f.steps[2].targeted_by_arm[waiting, 1] for f in fits])
+    lead = np.argmax(mass, axis=0)
+    net = np.array(sds)[lead] * np.abs(mass[0] - mass[1])
+    net += mass.min(axis=0) * np.abs(predicted[0] - predicted[1])
+    assert shift == pytest.approx(floor + np.minimum(net, sds @ mass).sum(), rel=1e-9)
     # At horizon 2 the same visit is the last one.
     second = result["ate_regimen[one vs two @ t=2]"].unseen.shift
     assert second < 0.6 * (level("one", 2).unseen.shift + level("two", 2).unseen.shift)
