@@ -780,11 +780,11 @@ class TestTheComposedDenominatorAtThreeArms:
 
     def test_its_label_names_the_bound_each_factor_met(self, missing_fit: Any) -> None:
         report = missing_fit.diagnostics.support()
-        label = report._bound_label("P(A=a,Delta=1|W)")
-        assert label == (
-            f"[{report.bounds[0]:.4g}, {report.bounds[1]:.4g}] x "
-            f"[{report.nuisance_bound:.4g}, 1], factor by factor"
-        )
+        low, high = report.bounds
+        assert (
+            "The joint probability of the treatment and a recorded outcome is capped at "
+            f"[{low:.3f}, {high:.3f}] x [{report.nuisance_bound:.3f}, 1.000], factor by factor."
+        ) in " ".join(str(report.summary(detail="full")).split())
 
 
 def _curve(result: Any, gamma: list[float], **kwargs: Any) -> dict[tuple[float, str], float]:

@@ -149,16 +149,28 @@ treatment policy effect, with the outcome recorded on every row or missing at ra
 fits the mean of a fixed or rule-based treatment plan over several time points, and the contrast
 of two plans, with cross-fitting on. `representer=AnalyticRepresenter()` builds the weights from
 the fitted treatment model. The default, `representer=DirectRiesz()`, learns the weights on the
-same effects without a treatment or censoring model. Its four simulation studies have passed. A
-point fit with the default learned weights, cross-fitted and without weights or clusters, reads
-supported for a binary outcome's arm means, ATE and risk and odds ratios, for a binary arm mean
-with missing outcomes, and for a continuous outcome with declared bounds under a smooth policy
-declared as one piece over a declared treatment range, as the [Riesz reference](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence)
-lists. Over time, a cross-fitted fit at two time points, without weights or clusters, reads
-supported for the plan means and their contrast on a binary outcome with dropout, with either
-kind of weights at their defaults; any other configuration over time reads experimental, except
-the fit with `AnalyticRepresenter()` and `submodel="weighted"`, which matches `LTMLE` exactly
-and reads as `LTMLE` does.
+same effects without a treatment or censoring model.
+
+With the default direct representer and a binary outcome, both arm means, the ATE,
+the risk ratio and the odds ratio read
+`experimental` (`sparse_arm_plugin`), whether outcomes are complete or missing at random.
+Without treatment probabilities, the fit cannot [check the effective number of rows in each arm](inference.md#treatment-groups-with-few-effective-rows).
+If the fit converges and qualifies for inference, it reports intervals without adjusting
+for the influence of individual rows.
+
+With one round of cross-fitting, no sampling weights or clusters and the default direct weights,
+[study row RZ01](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence) covers all
+four types of effect with complete outcomes. RZ02 covers the arm means and ATE with outcomes
+missing at random. A smooth policy matching RZ03 reads `supported` (`influence_curve`).
+That study used a continuous outcome with declared bounds and a policy defined in one piece
+over the declared treatment range.
+
+The [study of treatment plans](../technical-reference/method-evidence/riesz-regimen.md)
+covered two time points and a binary outcome with dropout. With one round of cross-fitting
+and no sampling weights or clusters, the plan means and their contrast read supported at
+the defaults for either kind of correction weight. Other settings over time read experimental
+with one exception. A fit with `AnalyticRepresenter()` and `submodel="weighted"` matches
+`LTMLE` exactly and takes its label.
 
 `effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect, and
 [scope and refusals](../technical-reference/scope-and-refusals.md#riesz-representer-tmle) lists

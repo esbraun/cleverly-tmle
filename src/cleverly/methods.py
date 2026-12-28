@@ -4113,7 +4113,8 @@ class RieszTMLEMethod:
     Raises
     ------
     MethodConfigurationError
-        When a setting has no Riesz implementation (a bootstrap, fold evaluation or fold
+        When ``targeting`` is not a :class:`RieszTargeting`, a setting has no Riesz
+        implementation (a bootstrap, fold evaluation or fold
         targeting, independent representer folds), a direct fit turns cross-fitting off, a
         representer that fits no mechanism is given a mechanism setting, or a setting would
         be ignored.
@@ -4150,6 +4151,10 @@ class RieszTMLEMethod:
             raise MethodConfigurationError(
                 "representer must be AnalyticRepresenter(), DirectRiesz() or a "
                 f"ProvidedRepresenter; got {self.representer!r}"
+            )
+        if not isinstance(self.targeting, RieszTargeting):
+            raise MethodConfigurationError(
+                f"targeting must be a RieszTargeting instance, got {type(self.targeting).__name__}"
             )
         defaults = {
             "models": ModelSpec(),
