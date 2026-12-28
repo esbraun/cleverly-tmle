@@ -177,6 +177,28 @@ def test_a_row_of_weight_zero_is_not_predicted() -> None:
         )
 
 
+@pytest.mark.parametrize("weighed", [True, False])
+def test_an_arm_of_projection_weight_zero_is_not_predicted(weighed: bool) -> None:
+    from cleverly.data import CausalData
+
+    data = frame([0, 1], treated=0.0)
+    rows = ProjectionRows(
+        TERMS,
+        _interaction(data["A"], data),
+        np.ones(N, dtype=bool),
+        ("at arm 1",),
+        lambda _: (_interaction(1.0, data), 1.0 - weighed * data["V"].to_numpy()),
+        checks_projection=False,
+    )
+    causal = CausalData.from_frame(data, outcome="Y", treatment="A", covariates=["V", "W"])
+    folds = (random_partition(N, 5, seed=0),)
+    if weighed:
+        refuse_unidentified_projection(rows, causal, folds, by_fold=True)
+    else:
+        with pytest.raises(_UnidentifiedProjectionError):
+            refuse_unidentified_projection(rows, causal, folds, by_fold=True)
+
+
 # ---- R2: an update that its rows do not identify ------------------------------------------------
 
 
@@ -332,6 +354,29 @@ def test_each_stratum_updates_from_its_own_rows(axis: Any) -> None:
     refused(data, "inside baseline stratum S=1", **strata, **axis)
 
 
+def test_rows_of_weight_zero_do_not_inform_an_update() -> None:
+    data = frame(np.arange(24), treated=np.tile([0.0, 1.0], 12))
+    data["wt"] = np.where((data["V"] == 1.0) & (data["A"] == 1.0), 0.0, 1.0)
+    refused(data, "cannot be updated at arm 1", columns={"weights": "wt"}, **msm())
+    # The other arm's rare rows are enough for a contrast, which both arms share.
+    fit(data, columns={"weights": "wt"}, **contrast())
+
+
+def test_an_arm_of_projection_weight_zero_does_not_inform_an_update() -> None:
+    def weights(arm: Any, data: Any) -> np.ndarray:
+        return np.ones(len(data["V"])) * (np.asarray(arm) != 2.0)
+
+    # On this basis the third arm's rows span the other arms' predictions.
+    shared: dict[str, Any] = {
+        "design": lambda arm, x: _additive(arm, x)[:, [0, 2]],
+        "terms": ("one", "V"),
+        "design_kind": "known",
+    }
+    data = frame(np.arange(24), treated=2.0, arms=3)
+    fit(data, msm=MSM(**shared))
+    refused(data, "at arm 0", msm=MSM(**shared, weights=weights, weights_kind="known"))
+
+
 # ---- R3: a projection that only rows of weight 0 identify ---------------------------------------
 
 
@@ -385,6 +430,25 @@ def test_a_lost_replicate_is_the_same_at_every_coding() -> None:
     summary = results[0].estimates["msm[a:V]"].bootstrap
     assert np.isfinite(summary.ci).all() and summary.withheld_reason is None
     assert "did not identify" in str(first.summary())
+
+
+@pytest.mark.parametrize("scale", ["difference", "log_ratio"])
+def test_a_stratum_that_loses_the_feature_counts(scale: str) -> None:
+    """Each stratum holds one rare row, so most resamples leave one of them without it."""
+    data = one_row_an_arm().assign(S=np.arange(N) % 2)
+    settings = {"columns": {"strata": "S"}, "cross_fit": False, "n_bootstrap": 60}
+    result = fit(data, **settings, **contrast(scale)).single()
+    assert result.bootstrap.n_unidentified == result.bootstrap.n_failed > 30
+    for estimate in result.estimates.values():
+        assert np.isnan(estimate.bootstrap.ci).all()
+
+
+@pytest.mark.parametrize("axis", [msm("log"), contrast("log_ratio")], ids=["msm", "contrast"])
+def test_the_coefficient_table_holds_a_withheld_interval(axis: Any) -> None:
+    result = fit(one_row_an_arm(), cross_fit=False, **axis).single()
+    for scale in ("link", "ratio"):
+        table = result.coefficients(scale=scale)
+        assert np.isfinite(table["psi"]).all() and table["std_err"].isna().any()
 
 
 def one_row_an_arm() -> pd.DataFrame:
@@ -534,3 +598,29 @@ def test_the_score_loop_stops_on_the_calibrated_scores(monkeypatch: pytest.Monke
     assert fitted[-1] <= tol and np.all(fitted[:-1] > tol)
     # The same rounds read on the coefficients would stop at another one.
     assert np.argmax(coefficients <= tol) != len(rounds) - 1 or coefficients[-1] > tol
+
+
+@pytest.mark.parametrize("strata", [False, True])
+def test_the_stop_does_not_read_rows_of_weight_zero(strata: bool) -> None:
+    """A row of weight 0 far from the others takes no part, so no round is added for it."""
+    data = frame(np.arange(60), treated=np.tile([0.0, 1.0], 30)).assign(wt=1.0)
+    data["S"] = np.arange(N) % 2
+    far = pd.DataFrame({"Y": 5.0, "A": [0.0, 1.0], "V": 1e6, "W": 0.0, "wt": 0.0, "S": [0, 1]})
+    columns = {"weights": "wt", **({"strata": "S"} if strata else {})}
+    drop = [] if strata else ["S"]
+    settings = {"cross_fit": False, "columns": columns, **contrast("log_ratio")}
+    alone, beside = (
+        fit(x.drop(columns=drop), **settings).single()
+        for x in (data, pd.concat([data, far], ignore_index=True))
+    )
+    near, far_off = (
+        [
+            [shift for _, _, shift in fluctuation.projection.trace]
+            for fluctuation in result.fluctuations.values()
+            if fluctuation.projection is not None
+        ]
+        for result in (alone, beside)
+    )
+    assert len(near) == (2 if strata else 1)
+    for one, other in zip(near, far_off, strict=True):
+        assert other == pytest.approx(one, rel=1e-3, abs=1e-12)

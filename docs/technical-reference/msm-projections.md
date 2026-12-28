@@ -534,8 +534,10 @@ applies inside each validation fold, and the message names the fold. For a conti
 the quadrature rule, so observed doses outside `doses=` do not count. Each column is scaled to unit
 mean square, singular values below $10^{-10}$ of the largest count as zero, and a row is in the span
 when at most $10^{-6}$ of its length is outside. The error is a `DataError` that names the arm and
-the terms. `tests/unit/test_projection_fold_rank.py` checks each case beside a fit that must run, and
-that the fits that run do not depend on the coding of the modifier.
+the terms. `tests/unit/test_projection_fold_rank.py` checks each case beside a fit that must run. It
+compares the `TMLE` fits with pooled targeting and with an additive model at three codings of the
+modifier. `DRTMLE` keeps a small dependence on the units, because its own alternation stops on scores
+in those units.
 
 A few rows in the cell satisfy the rule, and the interval can still cover below its level there
 ([limits](inference.md#leverage-of-a-projection-coefficient)).

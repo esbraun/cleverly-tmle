@@ -19,7 +19,7 @@ import numpy as np
 from .._refusal import RefusalReason
 from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData, arm_share
-from ..exceptions import CapabilityError, DataError
+from ..exceptions import CapabilityError, DataError, _UnidentifiedProjectionError
 from ..inference.influence import ParameterEstimate
 from ..learners._fitting import infer_task
 
@@ -509,6 +509,7 @@ def check_stratified_msm_design(
             evaluated.subset(rows)
         except DataError as error:
             inner = error.refusal
+            # The class is kept, because a bootstrap counts a rank failure apart.
             raise type(error).from_refusal(
                 replace(
                     inner,
@@ -560,7 +561,12 @@ def check_stratified_projection_rank(contrast: Any, data: CausalData) -> None:
             else np.zeros((design.shape[1], design.shape[1]))
         )
         try:
-            check_projection_rank(gram, contrast.terms, axis="rows of the modifiers")
+            check_projection_rank(
+                gram,
+                contrast.terms,
+                axis="rows of the modifiers",
+                error=_UnidentifiedProjectionError,
+            )
         except DataError as error:
             inner = error.refusal
             raise type(error).from_refusal(
