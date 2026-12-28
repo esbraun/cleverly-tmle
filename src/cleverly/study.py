@@ -7199,6 +7199,10 @@ class CausalStudy:
     ) -> None:
         if protocol is not None and not isinstance(protocol, StudyProtocol):
             raise MethodConfigurationError("protocol must be a StudyProtocol or None")
+        from .learners._settled import own_copy
+
+        # A repeated outcome is declared as a list, which the caller could still edit.
+        design = own_copy(design, {})
         self._design = design
         self._data = design.prepare(data)
         self._protocol = protocol
@@ -7317,6 +7321,9 @@ class CausalStudy:
                     + "."
                 ),
             )
+        from .learners._settled import own_copy
+
+        estimand = own_copy(estimand, {})
         effect = (provider or ExplicitAdjustmentProvider()).identify(self, estimand)
         return replace(effect, protocol=self.protocol, _study=self)
 
@@ -8876,7 +8883,15 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         >>> sorted(result.estimates)
         ['ate']
         """
-        normalized = self._checked_method(method, overrides)
+        from .learners._settled import already_settled, own_copy
+
+        memo: dict[int, Any] = {}
+        normalized = own_copy(self._checked_method(method, overrides), memo)
+        effect = own_copy(self, memo)
+        with already_settled(memo):
+            return effect._run_method(normalized)
+
+    def _run_method(self, normalized: EstimationMethod) -> Any:
         assert self._study is not None
         if self.functional.axis == "trial":
             return self._estimate_trial(normalized)

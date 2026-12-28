@@ -46,6 +46,7 @@ __all__ = [
     "matrix_from_columns",
     "numeric_column",
     "own_frame",
+    "own_series",
     "refuse_non_numeric",
     "resolve_backend",
 ]
@@ -269,6 +270,29 @@ def own_frame(frame: nw.DataFrame[Any]) -> Any:
         with pa.ipc.new_stream(sink, native.schema) as writer:
             writer.write_table(native)
         return pa.ipc.open_stream(sink.getvalue()).read_all()
+    return _through_pickle(native)
+
+
+def own_series(native: Any) -> Any:
+    """A copy of one native column that shares no array memory with it.
+
+    Parameters
+    ----------
+    native : Series
+        A pandas or polars series, or a pyarrow chunked array.
+
+    Returns
+    -------
+    Series
+        The copy, by the rules of :func:`own_frame`.
+    """
+    if nw.dependencies.is_pandas_series(native):
+        frame = native.to_frame(name="value")
+        return own_frame(nw.from_native(frame, eager_only=True))["value"].rename(native.name)
+    if nw.dependencies.is_polars_series(native):
+        return own_frame(nw.from_native(native.to_frame("value"), eager_only=True))["value"].rename(
+            native.name
+        )
     return _through_pickle(native)
 
 

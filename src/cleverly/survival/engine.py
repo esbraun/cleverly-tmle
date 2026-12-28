@@ -51,6 +51,7 @@ from ..inference.multiplier import (
     check_band_draws,
 )
 from ..learners._fitting import seed_unset
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit, thread_limit
 from ..provenance import build as provenance_build
 from ..provenance import design_fingerprint, fingerprint_array, fold_fingerprint
@@ -1019,6 +1020,7 @@ class ContinuousSurvivalTMLE:
 
     # --------------------------------------------------------------------- fit
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()
@@ -1105,6 +1107,7 @@ class ContinuousSurvivalTMLE:
         )
         return container
 
+    @fits_a_copy
     @records_fit
     @cost_checked("_planned_fit_data")
     def fit_data(self, data: Any) -> ContinuousSurvivalResult:
@@ -1122,6 +1125,7 @@ class ContinuousSurvivalTMLE:
         """
         return self._fit_data(data)
 
+    @fits_a_copy
     @carries_threads
     def refit(
         self,

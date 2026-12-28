@@ -76,6 +76,7 @@ from ..inference.results import (
 )
 from ..interventions import Incremental
 from ..learners._fitting import refuse_classifier_outcome
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds
 from ..learners.super_learner import resolve_learner
@@ -1163,6 +1164,7 @@ class MediationTMLE:
 
     # ------------------------------------------------------------------ fit
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()

@@ -380,6 +380,7 @@ from ..learners._keeping import (
     reopened,
 )
 from ..learners._keeping import draw as keeping_draw
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
     _POST_DRAW_REMEDY,
@@ -2791,6 +2792,7 @@ class TMLE:
 
     # ------------------------------------------------------------------- fit
 
+    @fits_a_copy
     @records_fit
     @keeps_learners
     @carries_threads
@@ -2993,6 +2995,7 @@ class TMLE:
         with continued_by(resolved):
             return resolved._fit_prepared(prepared)
 
+    @fits_a_copy
     @carries_threads
     @cost_checked("_planned_fit_levels")
     def _fit_levels(self, data: CausalData, levels: Sequence[float]) -> TMLEResultSet:
@@ -4084,6 +4087,7 @@ class TMLE:
             draws.append((folds, nuisance, seed))
         return scaler, tuple(draws)
 
+    @fits_a_copy
     @carries_threads
     @nested
     def refit(
