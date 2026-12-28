@@ -678,6 +678,67 @@ def test_a_declared_newton_solve_does_not_read_the_units() -> None:
     check_newton_units()
 
 
+def check_newton_weighted_form() -> None:
+    stop = StopContext(None, 1.0)
+    for options in ({"iterate": "best"}, *({"stopping": rule, "stop": stop} for rule in RULES)):
+        fits = []
+        for unit in (1.0, 1e-4):
+            at, columns = cells(unit, seed=1)
+            settings = {"target_weights": True, "warn": False, **options}
+            fits.append(solve_fluctuation(at.y, at.initial, columns, at.weights, **settings))
+            assert fits[-1].converged
+            same_fit(fits[0], fits[-1], atol=1e-14)
+
+
+def test_a_newton_solve_in_the_weighted_form_does_not_read_the_units(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check_newton_weighted_form()
+    mutate(
+        monkeypatch,
+        iterative,
+        iterative,
+        "_solve_fluctuation_ruled",
+        [("basis.weights[mask]", "fit_weights[mask]")],
+    )
+    with pytest.raises(AssertionError):
+        check_newton_weighted_form()
+
+
+def check_recorded_errors() -> None:
+    """The errors recorded for the coefficients are those of the user's columns."""
+    stop = StopContext(None, 1.0)
+    at = law("binary")
+    x = at.covariate(MIXED)
+    for options in ({"iterate": "best"}, *({"stopping": rule, "stop": stop} for rule in RULES)):
+        fit = newton(at, MIXED, **options)
+        q = fit.targeted.observed
+        hessian = (x * (at.weights * q * (1 - q))[:, None]).T @ x
+        np.testing.assert_allclose(
+            fit.epsilon_std_error, np.sqrt(np.diag(np.linalg.inv(hessian))), rtol=1e-6
+        )
+        assert fit.hessian_condition == pytest.approx(np.linalg.cond(hessian), rel=1e-6)
+    # A feature no row carries has no error, as under the default solver.
+    at.basis[:, 2] = 0.0
+    fit = newton(at, iterate="best")
+    assert fit.converged and fit.epsilon_std_error is None
+
+
+def test_a_newton_solve_records_the_errors_of_its_own_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check_recorded_errors()
+    mutate(
+        monkeypatch,
+        iterative,
+        iterative,
+        "_solve_fluctuation_ruled",
+        [("_observe_at_fit(detail, fit_submodel, fit_weights, current, y, mask)", "pass")],
+    )
+    with pytest.raises((AssertionError, TypeError)):
+        check_recorded_errors()
+
+
 def test_newton_exits_on_raw_columns_are_caught(monkeypatch: pytest.MonkeyPatch) -> None:
     mutate(
         monkeypatch,
@@ -685,7 +746,7 @@ def test_newton_exits_on_raw_columns_are_caught(monkeypatch: pytest.MonkeyPatch)
         iterative,
         "_solve_fluctuation_ruled",
         [
-            ("design @ basis.metric.transform", "design"),
+            ("design @ basis.metric.transform, basis.weights[mask]", "design, fit_weights[mask]"),
             ("basis.metric.transform @ step", "step"),
         ],
     )
@@ -707,9 +768,9 @@ def test_a_direction_without_spread_is_never_met() -> None:
 # ---- The weighted form --------------------------------------------------------------------------
 
 
-def cells(unit: float) -> tuple[Law, Submodel]:
+def cells(unit: float, seed: int = 4) -> tuple[Law, Submodel]:
     """Four disjoint cells, one of them in another unit."""
-    at = law("binary", seed=4)
+    at = law("binary", seed)
     x = at.basis[:, [0]] * [1.0, 1.0, 1.0, unit]
     cell = 2 * (at.basis[:, 1] > 0) + at.a.astype(int)
     h = np.where(cell[:, None] == np.arange(4), x / np.where(at.a == 1, at.g, 1 - at.g)[:, None], 0)

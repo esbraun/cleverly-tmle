@@ -989,7 +989,8 @@ $Q^*_a(W)$ term, so the threshold of such a column is about the one an arm colum
 `tests/unit/test_stopping_rule.py` computes each threshold by hand with `pandas` group sums for a
 clustered continuous fixture.
 
-The rule decides the outer test of the solver. The inner Newton step keeps `tol=min(tol, 1e-12)`.
+The rule decides the outer test of the solver. The inner Newton step keeps `tol=min(tol, 1e-12)`,
+divided by the largest leverage for [columns the user codes](#columns-the-user-codes).
 On an unbounded iterative fit the rule therefore changes `converged`, `failure`, `n_iter` and the
 warning. It moves the estimate when the shrink binds after the first step, under `step_bound=`,
 and under `algorithm="one_step"`. The witnesses are in `tests/unit/test_stopping_rule.py`.
@@ -1351,7 +1352,7 @@ what that tolerance allows.
 
 | case | what happens |
 | --- | --- |
-| `algorithm="iterative"` with every option at its default | the shipped Newton solver, whose fit does not read the coding beyond rounding |
+| `algorithm="iterative"` with every option at its default | the shipped Newton solver. Its root does not depend on the coding. Its inner exits read the raw columns, so with a column in very small units a solve can end just short of `tol` and warn |
 | `algorithm="iterative"` with a declared rule or `iterate="best"` | the Newton solve runs in the basis that makes $A$ the identity, because its exits read each column |
 | `target_weights=True` | the weighted form moves the covariate's size into the weights, so each column is first divided by its weighted mean size |
 | a continuous-dose `msm=` | $A$ and $G$ read the fitting covariate and weights of its weighted form |

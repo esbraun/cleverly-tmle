@@ -861,11 +861,12 @@ def _solve_fluctuation_ruled(
 ) -> Fluctuation:
     """:func:`solve_fluctuation` under a declared stopping rule, a best iterate, or both.
 
-    The inner Newton solve is the shipped one, with its own ``tol``.  Under a declared rule the
-    outer test changes: the step loop ends when the largest score over its threshold is at most
-    one (:func:`~cleverly.fluctuation._score.rule_ratio_at`), or when a Newton step moves
-    nothing, and ``converged`` is the rule's verdict at the reported fit.  The trace stays the
-    relative score norm, so it reads the same under every rule.
+    The inner Newton solve is the shipped one, with its own ``tol`` (a free basis changes both,
+    as below).  Under a declared rule the outer test changes: the step loop ends when the largest
+    score over its threshold is at most one
+    (:func:`~cleverly.fluctuation._score.rule_ratio_at`), or when a Newton step moves nothing, and
+    ``converged`` is the rule's verdict at the reported fit.  The trace stays the relative score
+    norm, so it reads the same under every rule.
 
     Under ``iterate="best"`` each iterate ``k >= 1`` is offered to a
     :class:`~cleverly.fluctuation._score.BestIterate` by the 2-norm of its raw score vector, and
@@ -911,9 +912,14 @@ def _solve_fluctuation_ruled(
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
     carried = tuple(fit.shrunk(alpha) for fit in carry_fits)
     epsilon = np.zeros(fit_submodel.dim)
-    design, inner_tol = fit_submodel.observed[mask], min(tol, 1e-12)
+    design, design_weights, inner_tol = (
+        fit_submodel.observed[mask],
+        fit_weights[mask],
+        min(tol, 1e-12),
+    )
     if basis is not None:
-        design = design @ basis.metric.transform
+        # The metric's own weights: the weighted form's still read the units of a column.
+        design, design_weights = design @ basis.metric.transform, basis.weights[mask]
         inner_tol /= max(basis.leverage, 1.0)
     scale = score_scale(submodel.observed, w, mask)
     score_before = score_columns(y, current.observed, submodel.observed, w, mask)
@@ -936,7 +942,7 @@ def _solve_fluctuation_ruled(
             design,
             y[mask],
             logit(current.observed[mask]),
-            fit_weights[mask],
+            design_weights,
             tol=inner_tol,
         )
         if basis is not None:
@@ -984,6 +990,10 @@ def _solve_fluctuation_ruled(
         if converged
         else _classify(_reach(epsilon, basis), current, detail, alpha, iterations, max_iter, mask)
     )
+    if basis is not None:
+        # The solve saw the whitened columns, and the record is about the user's.
+        detail = NewtonDetail()
+        _observe_at_fit(detail, fit_submodel, fit_weights, current, y, mask)
     if not converged and warn:
         cause = _FAILURE_TEXT[failure] if failure else "cause not identified"
         if ratio is not None:
