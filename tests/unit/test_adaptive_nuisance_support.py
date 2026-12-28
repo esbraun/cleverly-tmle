@@ -97,11 +97,20 @@ def test_a_fixed_basis_pipeline_with_a_parametric_final_step_is_parametric() -> 
     assert nuisance_family(make_pipeline(SplineTransformer(), LogisticRegression())) == "adaptive"
 
 
-def test_a_row_whose_study_measured_its_learners_keeps_its_label() -> None:
-    """``T37.few_cluster``: the learned-rule study's own fit carries no adaptive qualifier."""
-    case = next(case for case in support_cases.CASES if case.row == "T37.few_cluster")
+def test_a_fit_of_named_parametric_learners_carries_no_adaptive_qualifier() -> None:
+    """The learned-rule study's own fit at 30 clusters: a fixed-basis pipeline is not adaptive."""
+    from tests.studies import _learned_rule_compositions_law as study
+
+    case = support_cases._observed(
+        "none",
+        "learned-rule-compositions",
+        "clustered_few__declared",
+        "_learned_rule_compositions_law.py:148",
+        "_learned_rule_compositions_law",
+        lambda _: study.draw("clustered_few", 1_020, 0),
+        lambda _, frame: study.fit(frame, "clustered_few", study.base.outcome_learner(), 0),
+    )
     classification = support_cases.classification(case)
-    assert classification.row is not None and classification.row.id == "T37.few_cluster"
     assert classification.key.dependence == "t"
     assert ADAPTIVE_NUISANCE not in classification.key.qualifiers
     assert adaptive_nuisance_shortfall(classification, "wald_t") is None
@@ -276,7 +285,7 @@ def test_the_measured_counts_are_the_study_s_own() -> None:
     assert f"LTMLE at {ltmle} clusters" in T_REFERENCE_NOTE
 
 
-_UNMEASURED_ROWS = ("T11.fold_evaluated", "T37.few_cluster", "D05", "G26.clusters_20")
+_UNMEASURED_ROWS = ("T11.fold_evaluated", "D05", "G26.clusters_20")
 
 
 @pytest.mark.parametrize("row", _UNMEASURED_ROWS)

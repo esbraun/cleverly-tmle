@@ -26,7 +26,8 @@ S10   reporting   ``ey_optimal_rule``, ``cross_fit=False``                    2
 
 A cell gates only when the estimate it bounds reads supported, because a limit's label is never
 better than its estimate's. S8 to S10 bound estimates that read
-experimental, so they report and add no registry row. Every target varies by replication: it
+experimental, so they report and add no registry row. S1 to S6 gated when the study ran; their
+estimates have read experimental since X332, so their rows license no limit now. Every target varies by replication: it
 is :math:`\theta_n \pm S\sigma_0\bar\nu_n` at the fit's own fold rules, refit and checked on
 every row, and on the optimal value's upper side :math:`\theta_s + S\sigma_0\nu_{\sup}` (S7) or
 :math:`\theta_s + S\sigma_0\sqrt M` (S9, S10).
@@ -361,11 +362,11 @@ def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, 
 def check_support(scenario: str, measured: law.Measured) -> None:
     """Stop the run when a cell's estimate does not read the label its role needs.
 
-    A gated cell's estimates read ``supported`` and a reporting cell's ``experimental`` at the
-    declared configuration (plan section 5.1). A change in either is a change of the design.
+    The estimates of the cells in ``law.SUPPORTED`` read ``supported`` and every other cell's
+    ``experimental`` at the declared configuration (plan section 5.1).
     """
     cell = "S1" if scenario in law.GAP_LAWS else scenario
-    expected = "supported" if cell in law.GATED else "experimental"
+    expected = "supported" if cell in law.SUPPORTED else "experimental"
     for label, reading in measured.readings.items():
         if reading.support_label != expected:
             raise law.HarnessMismatch(

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Iterator
+from itertools import combinations
 from typing import Any, ClassVar
 
 import numpy as np
@@ -44,6 +45,7 @@ from cleverly.bases import Linear, Modifiers, Sieve
 from cleverly.estimators import TMLE
 from cleverly.exceptions import MethodConfigurationError
 from cleverly.interventions import LearnedRule
+from cleverly.interventions._rule_learners import pair_seed
 from cleverly.learners._fitting import seed_unset
 from cleverly.learners.super_learner import resolve_learner
 from cleverly.longitudinal import ParametricGFormula
@@ -420,7 +422,8 @@ def test_the_parametric_g_formula_seeds_declared_learners(random_state: int | No
 
 
 def test_the_learned_rule_ep_learner_takes_each_fold_seed(recorded: list[Any]) -> None:
-    """The EP loss fits its declared learner directly, so it takes the fold's seed there."""
+    """The EP loss fits its declared learner directly, so it takes the seed of the fold there, and
+    the seed of the pair where the rule is learned without two folds."""
     result = learned_rule_support.fit(
         learned_rule=LearnedRule(
             loss="ep",
@@ -429,9 +432,10 @@ def test_the_learned_rule_ep_learner_takes_each_fold_seed(recorded: list[Any]) -
             learner=_RecordsSeed(),
         )
     )
-    _, fold_seeds = learned_rule_law.split_seeds(result)
-    assert recorded
-    assert set(recorded) == set(fold_seeds)
+    split_seed, fold_seeds = learned_rule_law.split_seeds(result)
+    pairs = combinations(range(len(fold_seeds)), 2)
+    pair_seeds = {pair_seed(split_seed, *pair) for pair in pairs}
+    assert set(recorded) == set(fold_seeds) | pair_seeds
 
 
 def test_a_nested_object_without_set_params_is_refused_by_name() -> None:
