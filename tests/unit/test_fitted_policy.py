@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from sklearn.base import BaseEstimator, RegressorMixin
+from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import tests.discrete_law_policy_point as grid_law
@@ -33,8 +34,12 @@ from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.interventions import (
     DoseQuantile,
     FittedPolicy,
+    JointPolicy,
     ModifiedPolicy,
+    Piece,
+    Randomizer,
     Shift,
+    Stochastic,
 )
 from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen
@@ -550,3 +555,260 @@ def test_a_longitudinal_preview_never_calls_fit(panel: pd.DataFrame) -> None:
     (row,) = [row for row in plan.rows if row.role == "fitted policy"]
     assert row.fits == 3
     assert "fit_policy" in plan.unpreviewed
+
+
+_KEEP = ModifiedPolicy("keep", apply=lambda a, h: np.asarray(a), policy_kind="known")
+_ZERO = ModifiedPolicy("zero", apply=lambda a, h: np.zeros(len(a)), policy_kind="known")
+
+
+def _alternating(*policies: Any) -> FittedPolicy:
+    choices = iter(policies)
+    return FittedPolicy("alternate", fit=lambda frame: next(choices), target="fold_average")
+
+
+@pytest.fixture
+def balanced(monkeypatch: pytest.MonkeyPatch) -> pd.DataFrame:
+    """Each fold contains whole copies of the uniform law, with unequal fold sizes."""
+    from cleverly.longitudinal import estimator
+
+    grid = pd.MultiIndex.from_product(
+        [range(2), range(3), range(2), range(4)], names=["A", "B", "C", "U"]
+    ).to_frame(index=False)
+    owner = np.repeat(np.arange(4), len(grid) * np.array([2, 3, 4, 5]))
+    folds = Folds(assignment=owner, n_folds=4)
+    monkeypatch.setattr(
+        estimator._SequentialEstimator, "_folds", lambda self, data, seed=None: folds
+    )
+    frame = pd.concat([grid] * 14, ignore_index=True)
+    frame["Y"] = frame.B.astype(float)
+    frame["W"] = frame.U % 2
+    frame["fold"] = owner
+    return frame
+
+
+def _balanced_fit(
+    frame: pd.DataFrame,
+    estimator: type,
+    node: Any,
+    *,
+    constant: bool = False,
+    survival: bool = False,
+) -> Any:
+    treatments = ["A", "B", "C"] if survival else ["A", "B"]
+    plan = (_KEEP, node, _KEEP) if survival else (_KEEP, node)
+    g = {
+        name: {a: np.full(len(frame), 1 / k) for a in range(k)}
+        for name, k in zip(treatments, [2, 3, 2][: len(treatments)], strict=True)
+    }
+    learner = DummyRegressor() if constant else CellMeans()
+    options = _long_settings(
+        n_folds=4,
+        outcome_learner=learner,
+        pseudo_learner=learner,
+        q_bounds=None if survival else (-1.0, 3.0),
+        horizons=[3] if survival else None,
+    )
+    return estimator([DynamicRegimen("q", plan)], **options).fit(
+        frame,
+        treatment=treatments,
+        baseline=["W"],
+        outcome=("Y1", "Y2", "Y3") if survival else "Y",
+        treatment_probabilities=g,
+    )
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_categorical_fold_means(balanced: pd.DataFrame, estimator: type, reverse: bool) -> None:
+    order = (_ZERO, _KEEP) if reverse else (_KEEP, _ZERO)
+    result = _balanced_fit(balanced, estimator, _alternating(*order, *order))
+    expected = [float(k % 2 == int(reverse)) for k in range(4)]
+    # Uniform B has mean one. Exact cell averages need only floating-point slack.
+    assert next(iter(result.estimates.values())).psi == pytest.approx(np.mean(expected), abs=1e-12)
+    fit = next(iter(loads(dumps(result)).fits.values()))
+    # The fit stores fold means scaled from [-1, 3] to [0, 1].
+    np.testing.assert_allclose(4 * np.asarray(fit.fold_estimates) - 1, expected, rtol=0, atol=1e-12)
+    assigned = np.where(balanced.fold % 2 == int(reverse), balanced.B, 0)
+    np.testing.assert_array_equal(fit.policy[1], np.eye(3)[assigned])
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+def test_categorical_fold_numerators(balanced: pd.DataFrame, estimator: type) -> None:
+    mixed = ModifiedPolicy(
+        "mix",
+        apply=lambda a, h, e: np.asarray(a) * e,
+        randomizer=Randomizer((0, 1), (0.75, 0.25)),
+        policy_kind="known",
+    )
+    result = _balanced_fit(
+        balanced, estimator, _alternating(_KEEP, mixed, _ZERO, mixed), constant=True
+    )
+    fit = next(iter(result.fits.values()))
+    # A constant regression leaves the entire shift to the ratio. Allow for the
+    # logistic solver (1e-10 on a scaled score), undoing the outcome range
+    # of four and the smallest fold share of 1/7 at each of two visits.
+    keep = np.array([1.0, 0.25, 0.0, 0.25])
+    assert next(iter(result.estimates.values())).psi == pytest.approx(keep.mean(), abs=6e-9)
+    p = keep[balanced.fold]
+    ratio = p + (1 - p) * 3 * (balanced.B == 0)
+    np.testing.assert_allclose(fit.node_ratio[:, 1], ratio, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(fit.cumulative_numerator[:, 1], ratio / 6, rtol=0, atol=1e-14)
+
+
+def test_categorical_fold_survival(balanced: pd.DataFrame) -> None:
+    frame = balanced.assign(Y1=0, Y2=0, Y3=(balanced.U <= balanced.B).astype(int))
+    result = _balanced_fit(frame, LTMLE, _alternating(_KEEP, _ZERO, _KEEP, _KEEP), survival=True)
+    fit = next(f for f in result.fits.values() if f.horizon == 3)
+    # The event risk is (1+B)/4. Three folds keep B, one sets it to zero.
+    # Allow one solver tolerance (1e-10) per visit on this unit scale.
+    assert next(iter(result.estimates.values())).psi == pytest.approx(
+        (3 * 0.5 + 0.25) / 4, abs=3e-10
+    )
+    ratio = np.where(frame.fold == 1, 3 * (frame.B == 0), 1)
+    np.testing.assert_allclose(fit.steps[2].clever, ratio, rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+@pytest.mark.parametrize(
+    ("route", "randomized"), [("classifier", False), ("classifier", True), ("density", True)]
+)
+def test_categorical_fold_mixed(
+    balanced: pd.DataFrame, estimator: type, randomized: bool, route: str
+) -> None:
+    frame = balanced.assign(D=balanced.U + 4.0 * balanced.A + 8.0 * balanced.C)
+    keep, off = [JointPolicy(p.name, {"B": p}, policy_kind="known") for p in (_KEEP, _ZERO)]
+
+    def mix(p: float) -> JointPolicy:
+        return JointPolicy(
+            "mix",
+            {"keep": keep.components, "off": off.components},
+            randomizer=Randomizer(("keep", "off"), (p, 1 - p)),
+            policy_kind="known",
+        )
+
+    policies = (keep, mix(0.75), mix(0.25), off) if randomized else (keep, off, keep, off)
+    regimen = DynamicRegimen("q", (_KEEP, _alternating(*policies)))
+    result = estimator(
+        [regimen],
+        **_long_settings(
+            n_folds=4,
+            q_bounds=(-1.0, 3.0),
+            ratio=route,
+            density_bins=4 if route == "density" else None,
+            treatment_learner=CellProbabilities(),
+        ),
+    ).fit(
+        frame, treatment=["A", ["B", "D"]], continuous_treatment=["D"], baseline=["W"], outcome="Y"
+    )
+    # The categorical component is uniform at every dose. The off policy triples mass at zero.
+    fit = next(iter(result.fits.values()))
+    keep_rates = [1.0, 0.75, 0.25, 0.0] if randomized else [1.0, 0.0, 1.0, 0.0]
+    p = np.asarray(keep_rates)[frame.fold]
+    ratio = p + (1 - p) * 3 * (frame.B == 0)
+    np.testing.assert_allclose(fit.node_ratio[:, 1], ratio, rtol=0, atol=1e-12)
+    if randomized:
+        second = np.choose(frame.fold, [0.0, 0.25, 0.75, 0.0])
+        np.testing.assert_array_equal(fit.policy[1], np.column_stack([1 - second, second]))
+    assert next(iter(result.estimates.values())).psi == pytest.approx(
+        np.mean(keep_rates), abs=1e-12
+    )
+
+
+def test_categorical_fold_collapsed_rule(balanced: pd.DataFrame) -> None:
+    """Only Stochastic enters the rule collapse, so exercise the resolver directly."""
+    from cleverly.longitudinal import LongitudinalData
+
+    data = LongitudinalData.from_frame(balanced, treatment=["A"], baseline=["W"], outcome="Y")
+    folds = Folds(assignment=balanced.fold.to_numpy(), n_folds=4)
+
+    def resolve(p: float) -> Any:
+        node = Stochastic(lambda h: np.tile([1 - p, p], (len(h), 1)), "draw", density_kind="known")
+        return regimen_module._resolve_plan(DynamicRegimen("q", (node,)), data, collapse=True)
+
+    rule, draw = resolve(0.0), resolve(0.5)
+    plan = regimen_module._stitched_plan(rule.regimen, (rule, draw, draw, draw), folds, ())
+    p = np.where(balanced.fold == 0, 0.0, 0.5)
+    np.testing.assert_array_equal(plan.policy_at(1), np.column_stack([1 - p, p]))
+    np.testing.assert_array_equal(plan.values, draw.values)
+    assert not plan.point_mass_nodes
+
+
+def test_categorical_fold_after_tuned_dose(balanced: pd.DataFrame) -> None:
+    # Give each dose all three B levels, so the shift cannot change their mean.
+    dose = np.random.default_rng(5).normal(size=(len(balanced) // 24, 1, 8))
+    frame = balanced.assign(D=np.tile(dose, (1, 3, 1)).ravel())
+    cap = Shift(0.1, cap=DoseQuantile(0.5), target="fold_average")
+
+    def fit(node: Any) -> Any:
+        return LTMLE(
+            [DynamicRegimen("q", (cap, node))], **_long_settings(n_folds=4, q_bounds=(-1.0, 3.0))
+        ).fit(frame, treatment=["D", "B"], continuous_treatment=["D"], baseline=["W"], outcome="Y")
+
+    fixed = fit(_KEEP)
+    same = fit(_alternating(*([_KEEP] * 4)))
+    a, b = (next(iter(r.estimates.values())) for r in (fixed, same))
+    assert a.psi == b.psi
+    assert a.plugin_std_error == b.plugin_std_error
+    np.testing.assert_array_equal(
+        next(iter(fixed.fits.values())).node_ratio, next(iter(same.fits.values())).node_ratio
+    )
+    # B is independent of the dose in the law. The second visit's regression
+    # is exactly B and the first carries the fold mean to solver precision.
+    changed = fit(_alternating(_KEEP, _ZERO, _KEEP, _ZERO))
+    assert next(iter(changed.estimates.values())).psi == pytest.approx(0.5, abs=1e-8)
+
+
+def _reflect(p: float) -> ModifiedPolicy:
+    identity = (Piece(-np.inf, np.inf),)
+    if p == 0:
+        return ModifiedPolicy("keep", pieces=identity, policy_kind="known")
+    reflect = (
+        Piece(-np.inf, 0.0, lambda a, h: -a, lambda b, h: -b, lambda b, h: -np.ones_like(b)),
+        Piece(0.0, np.inf),
+    )
+    return ModifiedPolicy(
+        "reflect",
+        pieces={0: identity, 1: reflect},
+        randomizer=Randomizer((0, 1), (1 - p, p)),
+        policy_kind="known",
+    )
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+@pytest.mark.parametrize("route", ["classifier", "density"])
+@pytest.mark.parametrize("rates", [(0.75, 0.25), (0.25, 0.75), (0.0, 0.75), (0.75, 0.0)])
+@pytest.mark.parametrize("constant", [False, True])
+def test_dose_fold_law(
+    balanced: pd.DataFrame, estimator: type, route: str, rates: tuple[float, float], constant: bool
+) -> None:
+    """Reflect negative doses with probability p. The induced ratio is 1 +/- p."""
+    index = 4 * balanced.B + balanced.U
+    dose = np.sign(index - 5.5) * (4 * (index % 6) + 2 * balanced.A + balanced.C + 0.5) / 24
+    frame = balanced.assign(D=dose, Y=dose, W=balanced.C)
+    node = _alternating(*(_reflect(p) for p in rates * 2))
+    learner = DummyRegressor() if constant else LinearRegression()
+    result = estimator(
+        [DynamicRegimen("q", (_KEEP, node))],
+        **_long_settings(
+            n_folds=4,
+            q_bounds=(-2.0, 2.0),
+            ratio=route,
+            density_bins=4 if route == "density" else None,
+            treatment_learner=CellMeans(),
+            outcome_learner=learner,
+            pseudo_learner=learner,
+        ),
+    ).fit(frame, treatment=["A", "D"], continuous_treatment=["D"], baseline=["W"], outcome="Y")
+    fit = next(iter(result.fits.values()))
+    # The 48 symmetric midpoints have mean absolute dose 1/2.
+    # Allow for the solver on the four-unit outcome range and unequal folds.
+    expected = np.asarray(rates * 2) / 2
+    assert next(iter(result.estimates.values())).psi == pytest.approx(expected.mean(), abs=6e-9)
+    np.testing.assert_allclose(4 * np.asarray(fit.fold_estimates) - 2, expected, rtol=0, atol=6e-9)
+    p = np.asarray(rates * 2)[frame.fold]
+    np.testing.assert_allclose(fit.node_ratio[:, 1], 1 + p * np.sign(dose), rtol=0, atol=1e-12)
+    np.testing.assert_array_equal(fit.policy[1], np.column_stack([1 - p, p]))
+    plan = result.repeats[0].replay_recipe.plans[0]
+    stay, moved = plan.carry_targets(2)
+    np.testing.assert_array_equal(stay, dose)
+    np.testing.assert_array_equal(moved, np.where(p > 0, np.abs(dose), dose))

@@ -344,7 +344,7 @@ def _intervened(plan: Plan, time: int, g: FloatArray) -> FloatArray:
         assert assigned is not None
         out = np.zeros((n, levels))
         for probability, level_map in assigned:
-            out = out + probability * induced_probabilities(level_map, g)
+            out = out + np.asarray(probability).reshape(-1, 1) * induced_probabilities(level_map, g)
         return out
     if plan.is_policy_node(time):
         return np.asarray(plan.policy_at(time), dtype=float)

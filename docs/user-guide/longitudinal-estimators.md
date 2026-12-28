@@ -14,13 +14,15 @@ time](longitudinal.md) declares the roles.
 the last time point, fitting an outcome regression at each one and correcting it with the treatment
 and censoring models.
 
-With `n_folds > 1`, each outer training fold runs an untargeted backward regression sequence. One
-pooled fluctuation per node then targets the out-of-fold predictions over every follower. The fit
-stores the realized assignment in `result.folds`.
+With `n_folds > 1`, each group of held-out rows (a fold) gets predictions from regressions
+trained on the other rows. At each visit, `LTMLE` usually corrects the predictions across
+folds in one step. With [a policy chosen from the data](longitudinal-plans.md#choose-a-policy-from-the-data)
+and `target="fold_average"`, it corrects each fold separately under that fold's policy.
+The fit stores the fold assignments in `result.folds`.
 [Cross-fitting the recursion](../technical-reference/longitudinal-tmle.md#cross-fitting-the-recursion)
 gives the steps and the published result they follow.
 
-Each node's fluctuation solves its score over every follower, as on a single-fold fit.
+In the pooled case, each node's fluctuation solves its score over every follower.
 `res.diagnostics.score_equations()` reports one `solver` row per node.
 
 The default learners are expensive over time. Every node fits an outcome, a treatment and a
