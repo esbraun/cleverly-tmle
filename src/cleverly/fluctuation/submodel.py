@@ -285,6 +285,11 @@ class Submodel:
         Whether the rows the fluctuation is fitted on are known to leave the covariate columns
         linearly dependent, as in a validation fold that holds no row of a rare feature.  The
         Newton solvers then leave out the direction those rows do not see.
+    free_basis:
+        Whether the columns are a basis the user codes, as the terms of a working model or of a
+        conditional contrast are.  A solver then takes its steps, norms and stopping tests in a
+        basis built from the design (:class:`~cleverly.fluctuation._basis.FreeBasis`), so the
+        fit does not depend on the coding.  The estimator that solves the submodel sets it.
     """
 
     observed: FloatArray
@@ -295,6 +300,7 @@ class Submodel:
     contrast_columns: dict[float, int] = field(default_factory=dict)
     fitting: FittingForm | None = None
     singular: bool = False
+    free_basis: bool = False
 
     def __post_init__(self) -> None:
         check_arms(self.observed, self.arms, "submodel")
@@ -348,6 +354,7 @@ class Submodel:
             self.group,
             dict(self.arm_columns),
             dict(self.contrast_columns),
+            free_basis=self.free_basis,
         )
 
     def column_for(self, level: float) -> FloatArray:
@@ -1682,6 +1689,46 @@ def fitting_form(
     return submodel, weights
 
 
+def walk_form(
+    submodel: Submodel, weights: FloatArray, mask: BoolArray, *, target_weights: bool
+) -> tuple[Submodel, FloatArray]:
+    r""":func:`fitting_form` for a walk whose steps are free of the coding of the basis.
+
+    :func:`weighted_form` moves :math:`|h|` into the weights, so a column in other units would
+    change the information of its coefficient, and with it the length of a step.  Each column is
+    therefore divided by its weighted mean size
+    :math:`P_n w |h_j| / P_n w 1\{h_j \ne 0\}` over the scored rows first.  The covariate
+    :math:`\operatorname{sign}(h)` and its coefficient do not change.  A row loads at most one
+    column there, so a recoding can only rescale or reorder the columns.
+
+    Parameters
+    ----------
+    submodel : Submodel
+        The scoring submodel.
+    weights : ndarray
+        ``(n,)`` observation weights.
+    mask : ndarray of bool
+        The scored rows.
+    target_weights : bool
+        Whether the fit asked for the weighted form of the fluctuation.
+
+    Returns
+    -------
+    tuple of (Submodel, ndarray)
+        The fitting submodel and the fitting weights.
+    """
+    form, fit_weights = fitting_form(submodel, weights, target_weights=target_weights)
+    if not target_weights or submodel.fitting is not None:
+        return form, fit_weights
+    loaded = submodel.observed != 0.0
+    scored = np.where(mask, weights, 0.0)
+    mass = scored @ loaded
+    size = np.divide(
+        scored @ np.abs(submodel.observed), mass, out=np.ones(submodel.dim), where=mass > 0.0
+    )
+    return form, fit_weights / np.where(loaded.any(axis=1), loaded @ size, 1.0)
+
+
 def restrict(submodel: Submodel, mask: BoolArray | IntArray) -> Submodel:
     """Row-subset a submodel, by boolean mask or by integer index.
 
@@ -1961,6 +2008,7 @@ def stratify(
                 for name in piece.names
             ),
             first.group,
+            free_basis=first.free_basis,
         )
     blocks = [
         Submodel(
@@ -1976,4 +2024,5 @@ def stratify(
         {arm: np.hstack([block.arms[arm] for block in blocks]) for arm in blocks[0].arms},
         tuple(name for block in blocks for name in block.names),
         blocks[0].group,
+        free_basis=pieces[0].free_basis,
     )
