@@ -27,7 +27,7 @@ from cleverly import (
 from cleverly.bases import Linear, Modifiers
 from cleverly.estimators import TMLE
 from cleverly.estimators._arm_leverage import label_sparse_arms
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.inference._projection_leverage import Unread, empty_cells
 from cleverly.inference.influence import restamp_parameter_statuses, with_precedent_status
 from cleverly.inference.multiplier import simultaneous_bands
@@ -380,17 +380,8 @@ def test_a_working_model_finds_the_empty_cell_of_a_modifier_far_from_zero(
     low, high = levels
     frame = draw(tuple(range(0, ROWS, 4)), treated=1)
     frame["V"] = np.where(frame["V"] == 1.0, high, low)
-    result = working_model(frame)
-    names = list(result.estimates)
-    assert not any(estimate.supplies_inference for estimate in result.estimates.values())
-
-    def mean(arm: float, level: float) -> Any:
-        return result.contrast(
-            lambda t: t[0] + arm * t[1] + level * (t[2] + arm * t[3]), names
-        ).supplies_inference
-
-    assert [mean(0.0, low), mean(1.0, low), mean(1.0, high)] == [True, True, True]
-    assert not mean(0.0, high)
+    with pytest.raises(DataError, match="cannot be updated at arm 0"):
+        working_model(frame)
 
 
 @pytest.mark.parametrize("levels", [(36.6, 36.7), (7.40, 7.41), (120.0, 121.0), (2.019, 2.024)])
@@ -409,14 +400,19 @@ def test_many_equal_rows_do_not_hide_an_empty_cell(
     # Forty untreated rows at the higher level fill the cell again.
     for filled in (0, 40):
         frame.loc[rows - filled : rows, "A"] = 0
-        result = TMLE(
+        estimator = TMLE(
             msm=MSM.linear(modifiers=("V",)),
             outcome_learner=LinearRegression(),
             treatment_learner=DummyClassifier(),
             q_bounds=(-12.0, 14.0),
             random_state=0,
             **({"n_folds": 2} if cross_fit else {"cross_fit": False}),
-        ).fit(frame, outcome="Y", treatment="A", covariates=["V"])[None]
+        )
+        if not filled:
+            with pytest.raises(DataError, match="cannot be updated at arm 0"):
+                estimator.fit(frame, outcome="Y", treatment="A", covariates=["V"])
+            continue
+        result = estimator.fit(frame, outcome="Y", treatment="A", covariates=["V"])[None]
 
         def shown(arm: float, level: float, result: Any = result) -> bool:
             slopes = np.array([1.0, arm, level, arm * level])
@@ -427,26 +423,17 @@ def test_many_equal_rows_do_not_hide_an_empty_cell(
             )
 
         assert shown(0.0, levels[0]) and shown(1.0, levels[0]) and shown(1.0, levels[1])
-        assert shown(0.0, levels[1]) is bool(filled)
+        assert shown(0.0, levels[1])
 
 
-def test_an_interpolated_mean_reads_the_empty_cell_of_close_levels() -> None:
-    """The mean a fifth of the way to the empty cell has a fifth of its bias."""
+def test_a_working_model_finds_the_empty_cell_of_close_levels() -> None:
+    """Two levels at 1 and 1 + 1/8192, with no untreated row at the second."""
     gap = 1.0 / 8192.0
     frame = draw(tuple(range(0, ROWS, 2)), treated=1).assign(W=0.0)
     frame.loc[::4, "V"], frame.loc[::4, "A"] = 0.0, 0
     frame["V"] = 1.0 + gap * frame["V"]
-    result = working_model(frame)
-
-    def shown(level: float) -> bool:
-        slopes = np.array([1.0, 0.0, level, 0.0])
-        return bool(
-            result.contrast(
-                lambda t: float(slopes @ t), list(result.estimates), gradient=lambda t: slopes
-            ).supplies_inference
-        )
-
-    assert shown(1.0) and not shown(1.0 + 0.2 * gap)
+    with pytest.raises(DataError, match="cannot be updated at arm 0"):
+        working_model(frame)
 
 
 def test_a_cell_that_one_stratum_leaves_empty_withholds_the_marginal_coefficient() -> None:
@@ -639,21 +626,10 @@ def working_model(frame: Any, **settings: Any) -> Any:
     return results[None]
 
 
-@pytest.mark.parametrize("repeats", [1, 3])
-def test_a_thin_cell_of_one_arm_withholds_what_reads_the_empty_cell(repeats: int) -> None:
-    """Every row with ``V = 1`` is treated: arm 0 has no row there, so its slope is not read."""
-    result = working_model(draw(tuple(range(1, 61, 2))), repeats=repeats)
-    read = {name: estimate.supplies_inference for name, estimate in result.estimates.items()}
-    assert read == {
-        "msm[(intercept)]": True,
-        "msm[a]": True,
-        "msm[V]": False,
-        "msm[a:V]": False,
-    }
-    assert all(estimate.stamped_df is None for estimate in result.estimates.values())
-    # The sum of the two withheld slopes is the slope of arm 1, which 30 rows decide.
-    both = result.contrast(lambda t: t[0] + t[1], ["msm[V]", "msm[a:V]"])
-    assert both.supplies_inference
+def test_a_working_model_refuses_a_level_that_one_arm_lacks() -> None:
+    """Every row with ``V = 1`` is treated, so nothing fits the update of arm 0 there."""
+    with pytest.raises(DataError, match=r"at arm 0.*do not identify the terms \['V', 'a:V'\]"):
+        working_model(draw(tuple(range(1, 61, 2))))
 
 
 def dose_frame(rare: int) -> Any:

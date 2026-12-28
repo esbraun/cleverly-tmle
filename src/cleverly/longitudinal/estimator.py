@@ -4212,7 +4212,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     "baseline" if bool(np.all(self.msm.design[:, :, column] == 1.0)) else ratio
                 )
                 rows.append(row)
-        return self.data.frame_like({key: [row[key] for row in rows] for key in rows[0]})
+        return self.data.frame_like(columns_of(rows))
 
     def plot(self, **kwargs: Any) -> Any:
         """Plot the fit: its curve over time, or its estimates when it has no curve.

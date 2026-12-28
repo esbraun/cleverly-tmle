@@ -4414,6 +4414,8 @@ T1_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "levels_separate": "note",
         "null_scale": "note",
         "bootstrap_failed": "warning",
+        "bootstrap_unidentified": "warning",
+        "bootstrap_withheld": "warning",
         "bootstrap_describes": "note",
         "split_spread": "note",
         "spread_missing": "note",
@@ -4460,6 +4462,11 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "those were the resamples where a treatment group was rarest, the remaining "
             "spread, and any interval from it, can be too narrow."
         ),
+        "bootstrap_unidentified": (
+            "In {count} of the {requested} resamples the rows did not identify the working "
+            "model's terms, because a feature was too rare."
+        ),
+        "bootstrap_withheld": "{reason}",
         "bootstrap_describes": (
             "These numbers describe the replicate estimates. The fitted result's summary "
             "says whether they give a confidence interval for this fit."

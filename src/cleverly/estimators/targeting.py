@@ -823,11 +823,12 @@ class ProjectionFluctuation:
         so that a caller rebuilding the covariate -- ``res.diagnostics.support()`` does -- does not
         have to guess at it.
     trace:
-        One ``(outer, relative outcome score, relative shift in beta)`` row per round.
+        One ``(outer, relative outcome score, relative shift of the fitted log ratio)`` row
+        per round (:func:`fitted_shift`).
         Kept for the reason the mechanism's trace is: a loop that stalls should be visible
         rather than inferred.
     converged, failure:
-        Whether the shift in ``beta`` reached ``tol``, and why it stopped if not.
+        Whether that shift reached ``tol``, and why it stopped if not.
         Reported, never raised, on the terms every other targeting failure is.
     """
 
@@ -889,6 +890,34 @@ def reported_beta(
     return contrast.project(predictions, weights).beta
 
 
+def fitted_shift(designs: Sequence[FloatArray], old: FloatArray, new: FloatArray) -> float:
+    r"""How far the fitted values :math:`\varphi^\top\beta` moved, relative to their size.
+
+    :math:`\max_i |\varphi_i^\top(\beta' - \beta)| / (1 + \max_i |\varphi_i^\top\beta|)`.  An
+    alternation of a projection with a fluctuation stops on it, because the covariate reads
+    :math:`\beta` through these values alone and they do not depend on how the basis is coded.
+
+    Parameters
+    ----------
+    designs : sequence of ndarray
+        One ``(n_k, p)`` design per block of coefficients, over the rows the shift is read on.
+    old, new : ndarray
+        The ``(K * p,)`` coefficients of two rounds, block after block.
+
+    Returns
+    -------
+    float
+        The largest relative shift over the blocks, each read against its own fitted values.
+    """
+    before = np.asarray(old, dtype=float).reshape(len(designs), -1)
+    after = np.asarray(new, dtype=float).reshape(len(designs), -1)
+    shift = 0.0
+    for design, b0, b1 in zip(designs, before, after, strict=True):
+        moved = float(np.max(np.abs(design @ (b1 - b0)), initial=0.0))
+        shift = max(shift, moved / (1.0 + float(np.max(np.abs(design @ b0), initial=0.0))))
+    return shift
+
+
 def solve_with_projection(
     data: CausalData,
     nuisance: NuisanceEstimates,
@@ -928,7 +957,10 @@ def solve_with_projection(
     :math:`\bar Q^*`.  ``epsilon`` stays one interpretable coefficient vector rather than
     a running sum along a path of submodels.
 
-    Convergence is judged on the shift in :math:`\beta`, relative to its size.  The stall
+    Convergence is judged on the shift of the fitted log ratio :math:`\varphi(V)^\top\beta`
+    over the rows of positive weight, relative to its size (:func:`fitted_shift`).  The shift of
+    :math:`\beta` itself would read the units of the basis, so a recoded modifier would stop
+    the loop at another round.  The stall
     rule inherited from :data:`_STALL_FACTOR` stops a badly conditioned fit rather than
     letting it spin.
 
@@ -944,8 +976,8 @@ def solve_with_projection(
     sliced nuisances, because the covariate is row-wise and the two agree.
 
     ``stop`` is the context of a declared stopping rule over **all** the rows, and a fold's
-    solves receive ``stop.restrict(rows)``.  The loop's own exit tests the shift in ``beta``
-    and does not read the rule.
+    solves receive ``stop.restrict(rows)``.  The loop's own exit tests the shift of the fitted
+    log ratio and does not read the rule.
 
     ``intermediate_value`` is the level of a controlled direct effect projection: every
     covariate the loop builds carries the intermediate's selection and density at it
@@ -973,6 +1005,10 @@ def solve_with_projection(
         strata_rows = [np.flatnonzero(data.strata == code) for code in range(data.n_strata)]
         parts = [contrast.subset(rows_s) for rows_s in strata_rows]
 
+        designs = [
+            part.design[w[rows_s] > 0.0] for part, rows_s in zip(parts, strata_rows, strict=True)
+        ]
+
         def project(fit: InitialFit) -> FloatArray:
             raw = _raw_arms(fit, contrast.arms, scaler)
             return np.concatenate(
@@ -983,6 +1019,7 @@ def solve_with_projection(
             )
 
     else:
+        designs = [contrast.design[w > 0.0]]
 
         def project(fit: InitialFit) -> FloatArray:
             return contrast.project(_raw_arms(fit, contrast.arms, scaler), w).beta
@@ -1007,7 +1044,7 @@ def solve_with_projection(
 
     for outer in range(1, max_outer + 1):
         solved = project(fluctuation.targeted)
-        shift = float(np.max(np.abs(solved - beta))) / (1.0 + float(np.max(np.abs(beta))))
+        shift = fitted_shift(designs, beta, solved)
         trace.append((outer, fluctuation.relative_score_norm, shift))
         if shift <= spec.tol:
             break

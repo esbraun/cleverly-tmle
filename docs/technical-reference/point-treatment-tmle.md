@@ -1190,8 +1190,9 @@ stale-ratio witness (`order="benkeser"`, seed 5, step 0.01) the restated ratio r
 the solver's own ratio is 0.966. Six mutation controls fail the audit, among them an exit that
 reads the solver's ratio and a restatement that keeps the old thresholds.
 
-The projection exits of an MSM test the shift in $\beta$. They are not outcome-score tests, and
-the rule does not change them.
+The exit of a log-ratio projection of a contrast tests the shift in the fitted log ratio
+$\varphi(V)^\top\beta$ over the rows of positive weight. It is not an outcome-score test, and the
+rule does not change it.
 
 #### Where the rule applies
 
