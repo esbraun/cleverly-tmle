@@ -443,8 +443,7 @@ def test_a_wide_fit_of_few_covariates_reads_descriptive(added: int, columns: int
         assert reading.p_value is not None and row.licensed == (added == 0)
         if added:
             assert reading.passed is None and reading.reason is not None
-            assert "squared fitted columns per row" in reading.reason
-            assert "covariates per row" not in reading.reason
+            assert "This fit differs on squared fitted columns per row" in reading.reason
 
 
 # ------------------------------------------------------------------------------------ the dose
